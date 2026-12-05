@@ -16,7 +16,13 @@ from numpy.typing import NDArray
 from PIL import Image
 from torch import Tensor
 
-from ..contact_tool import render_contact_chat
+from ..contact_tool import (
+    contact_assistant_turn,
+    contact_template_options,
+    render_contact_chat,
+    thinking_template_options,
+    verify_contact_target,
+)
 from ..schema import ContactLabel
 
 
@@ -26,6 +32,7 @@ class ModelSpec:
     revision: str
     trust_remote_code: bool = False
     onevision_video: bool = False
+    native_chat_tokens: bool = False
 
 
 MODEL_SPECS: Mapping[str, ModelSpec] = {
@@ -42,6 +49,15 @@ MODEL_SPECS: Mapping[str, ModelSpec] = {
         trust_remote_code=True,
     ),
     "M4": ModelSpec("Qwen/Qwen3.8-27B", "37561816e66b5b9153b1b64c10968c18c1e6f4a0"),
+}
+EVALUATION_MODEL_SPECS: Mapping[str, ModelSpec] = {
+    **MODEL_SPECS,
+    "M5": ModelSpec(
+        "Qwen/Qwen4-35B-A3B",
+        "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+        trust_remote_code=True,
+        native_chat_tokens=True,
+    ),
 }
 
 _PROCESSOR_FILES = (
@@ -62,6 +78,10 @@ _PROCESSOR_FILES = (
     "processing_lfm3_vl.py",
     "image_processing_lfm3_vl.py",
     "video_processing_lfm3_vl.py",
+    "encoding_qwen4.py",
+    "processing_qwen4.py",
+    "tokenization_qwen4.py",
+    "tiktoken.model",
 )
 
 _TURN_START = "<|im_start|>"
@@ -170,11 +190,16 @@ class VlmInputs:
         enable_thinking: bool = False,
     ) -> str:
         """Render the checkpoint's generation prefix, including its reasoning mode."""
+        options = (
+            thinking_template_options(enable_thinking=enable_thinking)
+            if self.spec.native_chat_tokens
+            else {"enable_thinking": enable_thinking}
+        )
         rendered: str = self.processor.apply_chat_template(
             list(messages),
             tokenize=False,
             add_generation_prompt=True,
-            enable_thinking=enable_thinking,
+            **options,
         )
         return rendered
 
@@ -225,6 +250,19 @@ class VlmInputs:
         if enable_thinking and assistant_text is not None:
             raise ValueError("Supervised chats require the non-thinking prefix")
 
+        if self.spec.native_chat_tokens:
+            assistant = None
+            if assistant_text is not None:
+                self._encode_plain_text(assistant_text, "Assistant answer")
+                assistant = {"role": "assistant", "content": assistant_text}
+            return self._encode_native_chat(
+                messages,
+                images=images,
+                videos=videos,
+                options=thinking_template_options(enable_thinking=enable_thinking),
+                assistant=assistant,
+            )
+
         prefix = self.render_generation_prompt(
             messages,
             enable_thinking=enable_thinking,
@@ -267,6 +305,21 @@ class VlmInputs:
             )
         if reasoning:
             self._encode_plain_text(reasoning, "Assistant reasoning")
+        if self.spec.native_chat_tokens:
+            assistant = contact_assistant_turn(
+                messages,
+                label=label,
+                enable_thinking=enable_thinking,
+                reasoning=reasoning,
+            )
+            return self._encode_native_chat(
+                messages,
+                images=(),
+                videos=videos,
+                options=contact_template_options(enable_thinking=enable_thinking),
+                assistant=assistant,
+                label=label,
+            )
         rendered = render_contact_chat(
             self.processor.apply_chat_template,
             messages,
@@ -286,6 +339,68 @@ class VlmInputs:
             )
         return batch
 
+    def _encode_native_chat(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        images: Sequence[Image.Image],
+        videos: Sequence[VideoFrames],
+        options: dict[str, Any],
+        assistant: dict[str, Any] | None,
+        label: ContactLabel | None = None,
+    ) -> dict[str, Tensor]:
+        # Qwen4 encodes text and protocol segments separately. Re-encoding
+        # the rendered string changes token IDs and can turn literal tags
+        # in the question into protocol delimiters.
+        prompt: list[int] = self.processor.apply_chat_template(
+            list(messages), tokenize=True, add_generation_prompt=True, **options
+        )
+        ids = prompt
+        if assistant is not None:
+            ids = self.processor.apply_chat_template(
+                [*messages, assistant],
+                tokenize=True,
+                add_generation_prompt=False,
+                **options,
+            )
+            if ids[: len(prompt)] != prompt:
+                raise ValueError(
+                    "Qwen4 supervision changed the generation prompt tokens"
+                )
+
+        media = self._media_inputs(images, videos)
+        batch: dict[str, Tensor] = dict(
+            self.processor(input_ids=ids, return_tensors="pt", **media)
+        )
+        batch.pop("video_metadata", None)
+        if assistant is None:
+            return batch
+
+        input_ids = batch["input_ids"]
+        suffix = ids[len(prompt) :]
+        start = input_ids.size(1) - len(suffix)
+        if start < len(prompt) or input_ids[0, start:].tolist() != suffix:
+            raise ValueError("Qwen4 media processing changed the assistant target")
+        eos = self.tokenizer.eos_token_id
+        if suffix.count(eos) != 1:
+            raise ValueError("Expected one Qwen4 assistant turn-end token")
+        end = suffix.index(eos) + 1
+        if self.tokenizer.decode(suffix[end:]).strip():
+            raise ValueError("Unexpected tokens after the Qwen4 assistant turn")
+        if label is not None:
+            verify_contact_target(
+                self.tokenizer.decode(suffix[:end]),
+                label,
+                enable_thinking=options["enable_thinking"],
+            )
+        elif self.tokenizer.decode(suffix[: end - 1]) != assistant["content"]:
+            raise ValueError("The Qwen4 template changed the assistant answer")
+
+        labels = torch.full_like(input_ids, -100)
+        labels[:, start : start + end] = input_ids[:, start : start + end]
+        batch["labels"] = labels
+        return batch
+
     def _encode_rendered(
         self,
         rendered: str,
@@ -293,7 +408,6 @@ class VlmInputs:
         images: Sequence[Image.Image],
         videos: Sequence[VideoFrames],
     ) -> dict[str, Tensor]:
-        kwargs: dict[str, Any] = {}
         for name, payload, token_id in (
             ("image", images, self.image_token_id),
             ("video", videos, self.video_token_id),
@@ -301,6 +415,19 @@ class VlmInputs:
             marker = self.tokenizer.convert_ids_to_tokens(token_id)
             if rendered.count(marker) != len(payload):
                 raise ValueError(f"Chat {name} placeholders do not match media inputs")
+        return dict(
+            self.processor(
+                text=rendered,
+                add_special_tokens=False,
+                return_tensors="pt",
+                **self._media_inputs(images, videos),
+            )
+        )
+
+    def _media_inputs(
+        self, images: Sequence[Image.Image], videos: Sequence[VideoFrames]
+    ) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {}
         if images:
             kwargs["images"] = list(images)
         if videos and self.spec.onevision_video:
@@ -325,11 +452,7 @@ class VlmInputs:
                 ],
                 do_sample_frames=False,
             )
-        return dict(
-            self.processor(
-                text=rendered, add_special_tokens=False, return_tensors="pt", **kwargs
-            )
-        )
+        return kwargs
 
     def _assistant_labels(
         self,
@@ -425,12 +548,12 @@ def load_inputs(
     """Load tokenizer and processor at the pinned Hub revision.
 
     Set local_files_only=False to fetch the allowlisted assets on first use.
-    Custom processor code for M1 and M3 is loaded from those local snapshots.
+    Custom processor code is loaded from the pinned local snapshots.
     """
     from huggingface_hub import snapshot_download
     from transformers import AutoProcessor
 
-    spec = MODEL_SPECS[model]
+    spec = EVALUATION_MODEL_SPECS[model]
     snapshot = Path(
         snapshot_download(
             spec.repo_id,

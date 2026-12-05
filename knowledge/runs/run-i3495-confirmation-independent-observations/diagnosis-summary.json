@@ -1,0 +1,286 @@
+{
+  "condition_sha256": {
+    "diagnose-match_complete-B-control.json": "0d5decdbde1edc88518605c31d4476c18c7d5279aa3536db44de1f4f4046512c",
+    "diagnose-match_complete-pair_flipped-1-42.json": "05be6b4ffad87b9c6af0bdd7087f3cfe4bd5261c7091ebc3756eaf33b428b6bc",
+    "diagnose-match_complete-pair_flipped-1-43.json": "eb46906159ca211b8c55a49a16a2932d836eb8410655b393b480bf690d4abbae",
+    "diagnose-match_complete-pair_flipped-1-44.json": "297e18e31a6ae0cdf2ecf36a8c07ba49e9ccc36604b582c90027ec7c2484e7d3",
+    "diagnose-match_complete-pair_flipped-2-42.json": "ca959052fd6466b3cfa2f2466ab706800ce9123c2d8609cc76798620d3c4f791",
+    "diagnose-match_complete-pair_flipped-2-43.json": "3e442a949695ba09776dc83dc976c8b0b01a7244ba0bcab41c3867213a5c62d0",
+    "diagnose-match_complete-pair_flipped-2-44.json": "78d1abf970ecf331f2b55aaa90e1ae8b679663d475b4b9b26b5ccc50c401e3c0",
+    "diagnose-match_complete-serve_missing-1-42.json": "499432c0b21a3caddfeceda0854d661efca2138fdebb85e09ce9cc17178bf1fd",
+    "diagnose-match_complete-serve_missing-1-43.json": "e067bf35ea896a7e8f67c60386e13d248ee3ae58a71d0d68da2293d022241cdb",
+    "diagnose-match_complete-serve_missing-1-44.json": "c05ba7fed21b006889eaae8353d30a69efdd1e326c84ef7dac595025b4432d18",
+    "diagnose-match_complete-serve_missing-2-42.json": "dbbce80ec2b1bfce274d41894f5c66017491df852026fc8097d3b8f2ac1e05d3",
+    "diagnose-match_complete-serve_missing-2-43.json": "536f8358f2bb5a92db9a8af8b1ee6211515b6841219df691e7e48f4483eff5c3",
+    "diagnose-match_complete-serve_missing-2-44.json": "aa3480ea386cf7ac530437bad948cf8e5ec165ea6e3c072e2109b4e468184edf",
+    "diagnose-match_complete-winner_flipped-1-42.json": "8a2aa2212fa83956b5b134385c70db7c06422c05308385bc4a75f400c2d6fee4",
+    "diagnose-match_complete-winner_flipped-1-43.json": "47e80a97c72c8ac164b51c4874b8fc6bd258a51bc1a9abfe2c3e3f357615755f",
+    "diagnose-match_complete-winner_flipped-1-44.json": "0bef5405edd13521d564d45b0fbc5e35f858d233660899118cb1afed3949abe4",
+    "diagnose-match_complete-winner_flipped-2-42.json": "a43709cb153feb68ac0b207eaaf9c076e5d8775557a16ca156f5f38a448f0548",
+    "diagnose-match_complete-winner_flipped-2-43.json": "36a7592bff68ef1410a1273bf172abf4b0612d01769bac156331d2cf1c0bb797",
+    "diagnose-match_complete-winner_flipped-2-44.json": "b5cafc98cdcf1128a9c844cbf5eb4b2ede1a22028ba74f6ad040677e37430d2a",
+    "diagnose-unconstrained-B-control.json": "572de069e3db21ef9896d82bdec1a91f5d92e1bc44dc17ecf32879322a6df6a5",
+    "diagnose-unconstrained-pair_flipped-1-42.json": "d7abc169ce7d6e6f9efc52deed1602a0e75ae34a67e7c72c2c6e04a3ff42a7d7",
+    "diagnose-unconstrained-pair_flipped-1-43.json": "856b492d1e7565f837d14993a706751cb0a30244f2a0ca3378e589b822d96f65",
+    "diagnose-unconstrained-pair_flipped-1-44.json": "4f38f48271c757b213b0a73c4cea62dda0b7266f3ac67167a4c1bccad5a70bf4",
+    "diagnose-unconstrained-pair_flipped-2-42.json": "fca93589fdbc353eb0d8e18c19c77d76c85d72b05f63e131f3ce47a0d0cc2713",
+    "diagnose-unconstrained-pair_flipped-2-43.json": "515897f2de6172133da657f5bece1349c7bdf943732f20d8a5342f1524515124",
+    "diagnose-unconstrained-pair_flipped-2-44.json": "10136fc864d6abf2069f2de0f88782b5303eb5475890be547f44581aab53093a",
+    "diagnose-unconstrained-serve_missing-1-42.json": "1635e4e7291998f8b99caed6df8211381a6f655b358fa4eec2a4695c61a12768",
+    "diagnose-unconstrained-serve_missing-1-43.json": "45a6ca230f83ea9a48c30ece779827db3dc940555643d08541647b2bfc88e904",
+    "diagnose-unconstrained-serve_missing-1-44.json": "14dd87a1bb99c4fa5242997d12b444eade32b91aa44efdc0436ec8c0eb8e2b9f",
+    "diagnose-unconstrained-serve_missing-2-42.json": "9a56bce8bf344a35eeaf8d731e1294755f62ce5b457e63999b9e69d524bf0228",
+    "diagnose-unconstrained-serve_missing-2-43.json": "9b31b3cda6d76f7ce37d2125f5345d0c596db4eac2d8341eb989aad6d4e32922",
+    "diagnose-unconstrained-serve_missing-2-44.json": "5ba02c05fcabac35d12560a2fa9f16caaf3c39dbd941c4b20f23e5d1e8cf418d",
+    "diagnose-unconstrained-winner_flipped-1-42.json": "186d5b648c590081b132ad47230a8e8c07d002319cda36c1ee1fe3e685e52cc5",
+    "diagnose-unconstrained-winner_flipped-1-43.json": "6a20fa12455ed00d208ae59b9483db7590a6c84a1d67a3576e15a768d632668a",
+    "diagnose-unconstrained-winner_flipped-1-44.json": "fbf4435c4118ef00e12824684e6ea5b7a7c60a4f4a2a8456c4e186cf370a1bdc",
+    "diagnose-unconstrained-winner_flipped-2-42.json": "6e95d2f0b21fcd464faa4389cb56d5785997f36d59b73792a1aaad69b97fe467",
+    "diagnose-unconstrained-winner_flipped-2-43.json": "b29ba0c9ddf9ff63e896dcc186f75ad2a52f12c2149c24e5dea26751f6371a06",
+    "diagnose-unconstrained-winner_flipped-2-44.json": "3b3a84303960b61dc6b7bf65b01d20ba68f86641e95c268c4abb2d8de4dd0ce8"
+  },
+  "conflicts_on_confirmed_values": [],
+  "summary": {
+    "match_complete": {
+      "conditions": {
+        "B-control": {
+          "facts": 753,
+          "score_after confirmed": 30,
+          "sources_agree": 144,
+          "terminal_cause confirmed": 25,
+          "unique_under_rules": 19,
+          "unscored": 23,
+          "winner_team confirmed": 34,
+          "with_0_sources": 85,
+          "with_1_source": 524,
+          "with_multiple_sources": 144
+        },
+        "pair_flipped-1-42": {},
+        "pair_flipped-1-43": {
+          "facts": 20,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 2,
+          "with_0_sources": 9,
+          "with_1_source": 11
+        },
+        "pair_flipped-1-44": {},
+        "pair_flipped-2-42": {
+          "facts": 25,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 4,
+          "with_0_sources": 13,
+          "with_1_source": 12
+        },
+        "pair_flipped-2-43": {
+          "facts": 19,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 2,
+          "with_0_sources": 10,
+          "with_1_source": 9
+        },
+        "pair_flipped-2-44": {
+          "facts": 14,
+          "score_after confirmed": 3,
+          "winner_team confirmed": 1,
+          "with_0_sources": 11,
+          "with_1_source": 3
+        },
+        "serve_missing-1-42": {},
+        "serve_missing-1-43": {},
+        "serve_missing-1-44": {},
+        "serve_missing-2-42": {},
+        "serve_missing-2-43": {},
+        "serve_missing-2-44": {},
+        "winner_flipped-1-42": {
+          "facts": 9,
+          "score_after confirmed": 2,
+          "winner_team confirmed": 2,
+          "with_0_sources": 6,
+          "with_1_source": 3
+        },
+        "winner_flipped-1-43": {
+          "facts": 8,
+          "score_after confirmed": 1,
+          "winner_team confirmed": 2,
+          "with_0_sources": 4,
+          "with_1_source": 4
+        },
+        "winner_flipped-1-44": {
+          "facts": 2,
+          "winner_team confirmed": 1,
+          "with_0_sources": 1,
+          "with_1_source": 1
+        },
+        "winner_flipped-2-42": {
+          "facts": 20,
+          "score_after confirmed": 2,
+          "winner_team confirmed": 8,
+          "with_0_sources": 11,
+          "with_1_source": 9
+        },
+        "winner_flipped-2-43": {
+          "facts": 21,
+          "score_after confirmed": 2,
+          "winner_team confirmed": 8,
+          "with_0_sources": 13,
+          "with_1_source": 8
+        },
+        "winner_flipped-2-44": {
+          "facts": 44,
+          "score_after confirmed": 7,
+          "winner_team confirmed": 6,
+          "with_0_sources": 19,
+          "with_1_source": 25
+        }
+      },
+      "families": {
+        "B-control": {
+          "facts": 753,
+          "score_after confirmed": 30,
+          "sources_agree": 144,
+          "terminal_cause confirmed": 25,
+          "unique_under_rules": 19,
+          "unscored": 23,
+          "winner_team confirmed": 34,
+          "with_0_sources": 85,
+          "with_1_source": 524,
+          "with_multiple_sources": 144
+        },
+        "pair_flipped": {
+          "facts": 78,
+          "score_after confirmed": 15,
+          "winner_team confirmed": 9,
+          "with_0_sources": 43,
+          "with_1_source": 35
+        },
+        "serve_missing": {},
+        "winner_flipped": {
+          "facts": 104,
+          "score_after confirmed": 14,
+          "winner_team confirmed": 27,
+          "with_0_sources": 54,
+          "with_1_source": 50
+        }
+      }
+    },
+    "unconstrained": {
+      "conditions": {
+        "B-control": {
+          "facts": 747,
+          "score_after confirmed": 28,
+          "sources_agree": 141,
+          "terminal_cause confirmed": 25,
+          "unique_under_rules": 18,
+          "unscored": 23,
+          "winner_team confirmed": 34,
+          "with_0_sources": 81,
+          "with_1_source": 525,
+          "with_multiple_sources": 141
+        },
+        "pair_flipped-1-42": {},
+        "pair_flipped-1-43": {
+          "facts": 20,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 2,
+          "with_0_sources": 9,
+          "with_1_source": 11
+        },
+        "pair_flipped-1-44": {},
+        "pair_flipped-2-42": {
+          "facts": 25,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 4,
+          "with_0_sources": 13,
+          "with_1_source": 12
+        },
+        "pair_flipped-2-43": {
+          "facts": 19,
+          "score_after confirmed": 4,
+          "winner_team confirmed": 2,
+          "with_0_sources": 10,
+          "with_1_source": 9
+        },
+        "pair_flipped-2-44": {
+          "facts": 14,
+          "score_after confirmed": 3,
+          "winner_team confirmed": 1,
+          "with_0_sources": 11,
+          "with_1_source": 3
+        },
+        "serve_missing-1-42": {},
+        "serve_missing-1-43": {},
+        "serve_missing-1-44": {},
+        "serve_missing-2-42": {},
+        "serve_missing-2-43": {},
+        "serve_missing-2-44": {},
+        "winner_flipped-1-42": {
+          "facts": 4,
+          "winner_team confirmed": 2,
+          "with_0_sources": 2,
+          "with_1_source": 2
+        },
+        "winner_flipped-1-43": {
+          "facts": 8,
+          "score_after confirmed": 1,
+          "winner_team confirmed": 2,
+          "with_0_sources": 4,
+          "with_1_source": 4
+        },
+        "winner_flipped-1-44": {
+          "facts": 2,
+          "winner_team confirmed": 1,
+          "with_0_sources": 1,
+          "with_1_source": 1
+        },
+        "winner_flipped-2-42": {
+          "facts": 15,
+          "winner_team confirmed": 8,
+          "with_0_sources": 7,
+          "with_1_source": 8
+        },
+        "winner_flipped-2-43": {
+          "facts": 16,
+          "winner_team confirmed": 8,
+          "with_0_sources": 9,
+          "with_1_source": 7
+        },
+        "winner_flipped-2-44": {
+          "facts": 44,
+          "score_after confirmed": 7,
+          "winner_team confirmed": 6,
+          "with_0_sources": 19,
+          "with_1_source": 25
+        }
+      },
+      "families": {
+        "B-control": {
+          "facts": 747,
+          "score_after confirmed": 28,
+          "sources_agree": 141,
+          "terminal_cause confirmed": 25,
+          "unique_under_rules": 18,
+          "unscored": 23,
+          "winner_team confirmed": 34,
+          "with_0_sources": 81,
+          "with_1_source": 525,
+          "with_multiple_sources": 141
+        },
+        "pair_flipped": {
+          "facts": 78,
+          "score_after confirmed": 15,
+          "winner_team confirmed": 9,
+          "with_0_sources": 43,
+          "with_1_source": 35
+        },
+        "serve_missing": {},
+        "winner_flipped": {
+          "facts": 89,
+          "score_after confirmed": 8,
+          "winner_team confirmed": 27,
+          "with_0_sources": 42,
+          "with_1_source": 47
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+# Tennis Web
+
+招待した選手が、試合の流れ・強みと課題・配球・各ポイントの映像をブラウザでふり返るためのWebアプリ。親Issue: #3538。
+
+| ディレクトリ | 責務 | 状態 |
+|---|---|---|
+| [frontend/](frontend/README.md) | Next.js（App Router）の選手向けUI。Vercelに公開する | プロトタイプ（デモデータ） |
+| [backend/](backend/README.md) | FastAPIで保存済みの analytics データを読む | 開発用の試合一覧・詳細 API |
+| [deployment/](deployment/README.md) | DB・API のローカル起動と Vercel 設定 | V6 の開発用 DB と Vercel のプロトタイプ設定 |
+| `tests/` | 指標の写像、OpenAPI、PostgreSQL との API 結合 | Python CI で検証 |
+
+## 接続の構成
+
+ブラウザ → Next.jsサーバー（Vercel）→ 認証付きHTTPSトンネル → ローカルPCのFastAPI → PostgreSQL・ローカルストレージ。
+トンネルの秘密とDB接続情報はブラウザに渡さない。動画などの大きなファイルは、Vercelを経由せず短期の署名付きURLで配信する予定。
+
+## データ契約
+
+[OpenAPI](backend/openapi.json) が `tennis-web.v0` の正本です。[TypeScript の型](frontend/src/lib/contract/types.ts) と合成デモもこの契約に合わせています。指標と座標の写像は [backend README](backend/README.md) を参照してください。

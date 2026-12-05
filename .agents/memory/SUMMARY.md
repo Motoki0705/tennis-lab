@@ -13,7 +13,7 @@
 - 指標記録済みでbackfill不能な旧ckptの手動削除は認められた（2026-06-21 PLCS）。通常のpruneは検証済み予測を要求する。
 - Colabの複数条件の学習は1セッションで順に実行し、VMを作り直しても保存済みの段階とcheckpointから再開できるようにする。
 - 独立した目的の変更は別PRに分ける。同じ目的を成立させる実装・テスト・文書はまとめる。
-- 評価・学習には、条件を変えない最速化（連続バッチ、前処理の並行など）を常に入れる。
+- 評価・学習は条件を変えない最速化を入れ、GPUを空けない（次jobを先に積む）。
 - 人間が確定した得点側・スコア記録（Clip Studio の projects.json など）は正解とし、映像からのAI判断と食い違ったらAI判断の誤りとして直す。
 - PR CI成功後にmainが進んでも、コンフリクトが無ければmainを取り込まず既存の成功でマージする。コンフリクト時だけ修正後にCIをやり直し、マージ後のmain CIは待たない。
 - 非商用研究限定の外部手法コードは研究用途として使ってよい。改変はMotoki0705配下の公開forkにcommitし、tennis-labには接続コード・固定commit・ライセンス情報だけを置く。
@@ -21,13 +21,14 @@
 - 公開文書は英語を既定にし、日本語・簡体字中国語を別ファイルで維持する。資産のハッシュ値はコードに置く。
 - 実装名から機能・方式が伝わるようにし、Issue番号は追跡情報に置く。knowledgeの既存run IDは保全する。
 - 範囲・完了条件に必須でない追加計測は、安価でも推奨しない（2回繰り返された判断）。観測と未特定の点を記録して終える。
+- Tennis Web（src/tennis_web）のフロントエンド実装を委任するときは、Sol（Codex）ではなくOpusを共通ランナーで起動する。
 - 学習用Web資料は、明示ライセンスに加え、収集が禁止されていない公開資料を30条の4で非公開の内部学習に使う。規約が個人利用に限る資料は除外し代替を探す。
 
 ## [environment](environment/index.md) — 環境の癖
 
 - WSL2のVMが動いたままdistroが再起動する場合がある。旧プロセスの回収はPID 1の開始時刻とプロセス一覧で確認する。
 - WSL2で学習がtracebackなしに複数回止まり、RAM上限への到達が疑われた。別件ではメモリ不足で親のbackground workerが終了した。
-- DINO計測で1秒ごとのnvidia-smi照会がタイムアウトし、監視がworkerを停止した。停止判定の0.17秒前にもDINOのheartbeatが更新されていた。過去のGPU停止の原因は未特定。
+- nvidia-smi照会のタイムアウトで監視が生きたworkerを止めた。0.17秒前にもheartbeatは更新されていた。
 - WSL2のPLCS multiview学習では16GB GPUのVRAM上限付近でWindowsホストが短周期に固まった。ピークVRAMに余裕を残す。
 
 ## [gotcha](gotcha/index.md) — 落とし穴
@@ -38,7 +39,6 @@
 - run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 - boardは「回復/悪化」や「腰/肩」を受理する。「回復/悪化/coverage」は私的パスとして拒否されるため、中黒で区切る。
 - S1身体配置の診断に solver の wall_seconds が入り、artifact IDと下流のID・execution keyが実行ごとに変わる。バイト一致は計時値を正規化するか配列単位で比べる。
-- 別PRで互換表の対象ファイルが変わると表が適用されなくなる。実ソースの識別を固定するテストがある場合はマージ後のCIにも影響する。
 - Claude Codeの会話を再開したら監視プロセスの生存とjobの状態を確かめる。以前の会話が終わると監視も止まった例がある。
 - Codexワーカーのeventsに429の再接続エラーが1件でも残ると、最終報告まで完了したターンもruntime_errorになり、宣言した待機の結果が渡らない。final.mdとjob状態を照合して手動で再開する。
 - codex-followupのtimerは作成時のスクリプトを絶対パスで参照する。timerが動いている間はそのcheckoutの変更や削除に注意する。
@@ -58,3 +58,4 @@
 - 共有.venvで使われるsrcは実行時のカレントディレクトリで決まる。試すworktreeから実行・enqueueする。
 - 依存先がopenの子は、依存先PRのheadがbranchの祖先であることを再開時に検査する。依存先の修正後は、親がそのheadを子のbranchへmergeしてから再開する。
 - 共有venvのstandalone Pythonではimport testsがsite-packagesを指す場合がある。pytestと同じimport解決を前提にしない。
+- queue workerのPATHは最小で、nvidia-smi等が見つからない。jobでは絶対パスを使う。

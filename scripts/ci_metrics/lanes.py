@@ -30,11 +30,15 @@ def digest(value: Any) -> str:
 
 def source_test_files(root: Path) -> list[str]:
     config = tomllib.loads((root / "pyproject.toml").read_text())
-    patterns = config["tool"]["pytest"]["ini_options"]["python_files"]
+    options = config["tool"]["pytest"]["ini_options"]
+    patterns = options["python_files"]
     return sorted(
-        path.relative_to(root).as_posix()
-        for path in (root / "tests").rglob("*.py")
-        if path.is_file() and any(fnmatch.fnmatchcase(path.name, p) for p in patterns)
+        {
+            path.relative_to(root).as_posix()
+            for testpath in options.get("testpaths", ["tests"])
+            for path in root.glob(f"{testpath}/**/*.py")
+            if path.is_file() and any(fnmatch.fnmatchcase(path.name, p) for p in patterns)
+        }
     )
 
 

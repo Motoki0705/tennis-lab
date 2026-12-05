@@ -9,6 +9,7 @@ from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     RelaxedConstraint,
@@ -16,9 +17,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     connection_members,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     MatchInput,
     SequenceEdge,
     SequenceState,
+    TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import (
     PointOption,
@@ -29,9 +32,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     EvidenceCost,
     Lattice,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    resolve_clip_timing,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
     RosterSpan,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    SequenceRules,
+    bounded_contacts_enabled,
 )
 from src.utils.tennis_match import (
     PointContext,
@@ -67,6 +77,7 @@ class JointGraph:
     relaxed_constraint: RelaxedConstraint | None = None
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
+    contact_timing: tuple[tuple[ContactTiming, ...], ...] = ()
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -254,15 +265,54 @@ def _charge_rosters(
     )
 
 
+class OnePointPerClipError(ValueError):
+    """The required one-point-per-clip path does not exist."""
+
+
+def _one_point_window(
+    window: tuple[tuple[PointOption, ...], ...],
+) -> tuple[tuple[PointOption, ...], ...]:
+    """Track whether a point has been awarded at each internal layer."""
+    layers = {
+        key: index
+        for index, key in enumerate(
+            (start, scored)
+            for start in range(len(window))
+            for scored in (False, True)
+            if start or not scored
+        )
+    }
+    constrained = []
+    for start, scored in layers:
+        row = []
+        for option in window[start]:
+            awards_point = option.point is not None
+            if scored and awards_point:
+                continue
+            scored_after = scored or awards_point
+            if option.stop == len(window):
+                if scored_after:
+                    row.append(replace(option, stop=len(layers)))
+            else:
+                row.append(replace(option, stop=layers[option.stop, scored_after]))
+        constrained.append(tuple(row))
+    return tuple(constrained)
+
+
 def build_graph(
     observed: MatchInput,
     evidence: PlayerEvidence,
     *,
+    terminal_mode: TerminalMode,
+    sequence_rules: SequenceRules,
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
     retain_roster_history: bool = False,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
+    if terminal_mode not in TERMINAL_MODES:
+        raise ValueError("Choose an explicit terminal mode for whole-match DP")
+    bounded_contacts = bounded_contacts_enabled(sequence_rules)
     setup = observed.setup
     if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
         raise ValueError("Joint inference requires a doubles game match")
@@ -275,10 +325,18 @@ def build_graph(
         raise ValueError("Joint inference requires nonoverlapping clip windows")
 
     started = perf_counter()
+    if bounded_contacts:
+        observed = replace(
+            observed,
+            clips=tuple(resolve_clip_timing(clip) for clip in observed.clips),
+        )
     opening = opening_roster(observed)
     windows = tuple(
-        clip_options(clip, observed, opening, evidence) for clip in observed.clips
+        clip_options(clip, observed, opening, evidence, bounded_contacts=bounded_contacts)
+        for clip in observed.clips
     )
+    if bounded_contacts:
+        windows = tuple(_one_point_window(window) for window in windows)
     ranges = []
     choice_ranges = []
     choices: list[PointOption] = []
@@ -459,8 +517,22 @@ def build_graph(
             check_budget(count, len(states))
         layers.append(tuple(arcs))
     layers.append(())
+    allowed_final = (
+        frozenset(state for state in reached[-1] if service_context(state) is None)
+        if terminal_mode == "match_complete"
+        else None
+    )
+    if bounded_contacts:
+        if not reached[-1]:
+            raise OnePointPerClipError(
+                "No legal path scores exactly one point in each clip"
+            )
+        if allowed_final is not None and not allowed_final:
+            raise OnePointPerClipError(
+                "No legal path scores exactly one point in each clip and completes the match"
+            )
     return JointGraph(
-        Lattice(initial, tuple(layers)),
+        Lattice(initial, tuple(layers), allowed_final),
         tuple(states),
         tuple(service_context(state) for state in range(len(states))),
         tuple(choices),
@@ -470,4 +542,7 @@ def build_graph(
         relaxed_constraint=relaxed_constraint,
         roster_history=tuple(paid_rosters) if retain_roster_history else (),
         window_choices=tuple(choice_ranges) if retain_roster_history else (),
+        contact_timing=tuple(tuple(clip.timing.values()) for clip in observed.clips)
+        if bounded_contacts and retain_roster_history
+        else (),
     )

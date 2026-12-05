@@ -428,7 +428,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://tennis_analytics:tennis_analytics@127.0.0.1:${{ job.services.postgres.ports[5432] }}/tennis_analytics
           CI_REQUIRE_POSTGRES: "1"
           CUDA_VISIBLE_DEVICES: ""
-        run: .venv/bin/python -m pytest -n 0 -m postgres tests/integration/tennis_scene/analytics
+        run: .venv/bin/python -m pytest -n 0 -m postgres tests/integration/tennis_scene/analytics src/tennis_web/tests
 
   python:
     name: Python

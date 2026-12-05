@@ -9,6 +9,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import cached_property
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
@@ -20,10 +21,13 @@ import torch
 from torch import Tensor
 from torch.nn.functional import pad
 
-from src.tasks.event_vlm.contact_tool import THINK_END, contact_template_options
+from src.tasks.event_vlm.contact_tool import (
+    THINK_END,
+    contact_template_options,
+)
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
 
 from .model_files import model_snapshot, model_source
 from .scoring import (
@@ -34,15 +38,17 @@ from .scoring import (
     SamplingSettings,
 )
 from .tool_generation import (
+    QWEN4_PARSER,
     OneVisionContactTool,
     VllmContactTool,
     structured_output_config,
 )
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
-VLLM_MODELS = frozenset({"M2", "M3", "M4"})
-M4_THINKING_MAX_NEW_TOKENS = 65536
-M4_THINKING_PROMPT_TOKENS = 8192
+VLLM_MODELS = frozenset({"M2", "M3", "M4", "M5"})
+THINKING_MODELS = frozenset({"M4", "M5"})
+THINKING_MAX_NEW_TOKENS = 65536
+THINKING_CONTEXT = {"M4": 73728, "M5": 69632}
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -146,6 +152,8 @@ def _finish_completion(
     tokenizer: Any,
     ids: Sequence[int],
     thinking_end_id: int | None,
+    *,
+    native_chat_tokens: bool = False,
 ) -> Completion:
     if thinking_end_id is None:
         return completion
@@ -154,11 +162,15 @@ def _finish_completion(
             completion, thinking_text=completion.text, thinking_tokens=len(ids)
         )
     boundary = ids.index(thinking_end_id)
-    reasoning, answer = tokenizer.batch_decode(
-        [ids[:boundary], ids[boundary + 1 :]],
-        skip_special_tokens=False,
-        clean_up_tokenization_spaces=False,
-    )
+    if native_chat_tokens:
+        reasoning = tokenizer.decode(list(ids[:boundary]))
+        answer = tokenizer.decode(list(ids[boundary + 1 :]))
+    else:
+        reasoning, answer = tokenizer.batch_decode(
+            [ids[:boundary], ids[boundary + 1 :]],
+            skip_special_tokens=False,
+            clean_up_tokenization_spaces=False,
+        )
     return replace(
         completion,
         thinking_text=reasoning,
@@ -194,10 +206,18 @@ def generation_settings(
 ) -> GenerationSettings:
     sampling = None
     if seed is not None and not enable_thinking:
-        raise ValueError("A sampling seed requires M4 thinking")
+        raise ValueError("A sampling seed requires thinking mode")
     if enable_thinking:
-        if model != "M4":
-            raise ValueError("Thinking is enabled only for M4")
+        if model not in THINKING_MODELS:
+            raise ValueError("Thinking is enabled only for M4 and M5")
+        if (
+            model == "M5"
+            and max_new_tokens is not None
+            and max_new_tokens < THINKING_MAX_NEW_TOKENS
+        ):
+            raise ValueError(
+                f"M5 thinking requires --max-new-tokens of at least {THINKING_MAX_NEW_TOKENS}"
+            )
         configuration = _generation_config(model_snapshot(cache, model))
         parameters = {
             key: configuration[key]
@@ -206,22 +226,18 @@ def generation_settings(
         }
         if configuration.get("do_sample") is not True or len(parameters) != 3:
             raise ValueError(
-                "The pinned M4 generation_config.json must declare sampling, temperature, top_p and top_k"
+                f"The pinned {model} generation_config.json must declare sampling, "
+                "temperature, top_p and top_k"
             )
         sampling = SamplingSettings.model_validate(parameters)
+    default_tokens, default_context = (
+        (THINKING_MAX_NEW_TOKENS, THINKING_CONTEXT[model])
+        if enable_thinking
+        else (DEFAULT_MAX_NEW_TOKENS, 8192)
+    )
     return GenerationSettings(
-        max_new_tokens=max_new_tokens
-        if max_new_tokens is not None
-        else (
-            M4_THINKING_MAX_NEW_TOKENS if enable_thinking else DEFAULT_MAX_NEW_TOKENS
-        ),
-        max_length=max_length
-        if max_length is not None
-        else (
-            M4_THINKING_MAX_NEW_TOKENS + M4_THINKING_PROMPT_TOKENS
-            if enable_thinking
-            else 8192
-        ),
+        max_new_tokens=max_new_tokens if max_new_tokens is not None else default_tokens,
+        max_length=max_length if max_length is not None else default_context,
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
@@ -250,13 +266,38 @@ def _stop_sources(source: Path, adapter: ModelAdapter) -> dict[str, tuple[int, .
     }
 
 
-def _thinking_end_token_id(tokenizer: Any) -> int:
+def _thinking_end_token_id(
+    tokenizer: Any, model: str, chat_template_kwargs: dict[str, Any]
+) -> int:
+    parser = None
+    if model == "M5":
+        from vllm.reasoning import (  # type: ignore[import-not-found]
+            ReasoningParserManager,
+        )
+
+        parser = ReasoningParserManager.get_reasoning_parser(QWEN4_PARSER)(
+            tokenizer, chat_template_kwargs=chat_template_kwargs
+        )
+        if parser.reasoning_end_str != THINK_END:
+            raise ValueError(
+                f"The qwen4 reasoning parser must declare a thinking delimiter of {THINK_END}"
+            )
     token_id = tokenizer.convert_tokens_to_ids(THINK_END)
     if (
-        not isinstance(token_id, int)
+        type(token_id) is not int
+        or token_id < 0
         or tokenizer.convert_ids_to_tokens(token_id) != THINK_END
     ):
-        raise ValueError("The M4 tokenizer must define the thinking delimiter")
+        raise ValueError(
+            f"The thinking tokenizer must define the {THINK_END} delimiter"
+        )
+    if parser is not None and (
+        parser.reasoning_end_token_ids - parser.implicit_reasoning_end_token_ids
+        != {token_id}
+    ):
+        raise ValueError(
+            "The qwen4 explicit thinking end ID differs from the tokenizer"
+        )
     return token_id
 
 
@@ -272,9 +313,9 @@ class TransformersBackend:
     ):
         if settings.do_sample:
             raise ValueError("Thinking requires vLLM for candidate-specific seeds")
-        if model == "M3":
+        if model in ("M3", "M5"):
             raise ValueError(
-                "M3 Transformers inference is unverified; use the vLLM backend"
+                f"{model} Transformers inference is unverified; use the vLLM backend"
             )
         snapshot = model_snapshot(cache, model)
         source = model_source(snapshot, checkpoint)
@@ -294,7 +335,7 @@ class TransformersBackend:
         self._processor_lock = Lock()
         self.model = AutoModelForImageTextToText.from_pretrained(
             source,
-            trust_remote_code=MODEL_SPECS[model].trust_remote_code,
+            trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
             dtype=torch.bfloat16,
             device_map={"": "cuda:0"},
             local_files_only=True,
@@ -333,7 +374,7 @@ class TransformersBackend:
         }
         if self.contact_tool is not None:
             runtime.update(self.contact_tool.runtime)
-            runtime["tool_template_revision"] = MODEL_SPECS["M2"].revision
+            runtime["tool_template_revision"] = EVALUATION_MODEL_SPECS["M2"].revision
         return runtime
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
@@ -485,6 +526,10 @@ class VllmBackend:
             RequestOutputKind,
         )
 
+        self.native_qwen4 = model == "M5"
+        if self.native_qwen4:
+            from vllm.renderers import qwen4  # type: ignore[import-not-found]
+
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
         options = contact_template_options(enable_thinking=settings.enable_thinking)
@@ -503,17 +548,19 @@ class VllmBackend:
             else None
         )
         structured_config = (
-            structured_output_config(settings.enable_thinking)
+            structured_output_config(settings.enable_thinking, model=model)
             if self.contact_tool is not None
             else None
         )
         self.tool_chat_template = (
             self.adapter.inputs.processor.chat_template
-            if self.contact_tool is not None
+            if self.contact_tool is not None and not self.native_qwen4
             else None
         )
-        if self.contact_tool is not None and not isinstance(
-            self.tool_chat_template, str
+        if (
+            self.contact_tool is not None
+            and not self.native_qwen4
+            and not isinstance(self.tool_chat_template, str)
         ):
             raise ValueError("The model has no pinned tool chat template")
         self.concurrency = concurrency
@@ -526,10 +573,17 @@ class VllmBackend:
             else None
         )
         self.mtp_tokens = mtp_tokens
+        model_options = {}
+        if self.native_qwen4:
+            model_options = {
+                "tokenizer_mode": "qwen4",
+                "engram_config": {"cpu_offload": True},
+                "kv_cache_dtype": "bfloat16",
+            }
         self.model = LLM(
             model=str(source),
             tokenizer=str(snapshot),
-            trust_remote_code=MODEL_SPECS[model].trust_remote_code,
+            trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
             dtype="bfloat16",
             max_model_len=settings.max_length,
             max_num_seqs=concurrency,
@@ -545,10 +599,17 @@ class VllmBackend:
             media_io_kwargs={
                 "video": {"video_backend": VIDEO_LOADER, "num_frames": -1}
             },
+            **model_options,
         )
+        if self.native_qwen4 and not isinstance(
+            self.model.renderer, qwen4.Qwen4Renderer
+        ):
+            raise RuntimeError("M5 requires the native Qwen4 chat renderer")
         self.tokenizer = self.model.get_tokenizer()
         self.thinking_end_id = (
-            _thinking_end_token_id(self.tokenizer) if settings.enable_thinking else None
+            _thinking_end_token_id(self.tokenizer, model, self.chat_template_kwargs)
+            if settings.enable_thinking
+            else None
         )
         sampling = self.model.model_config.get_diff_sampling_param()
         if settings.sampling is None:
@@ -556,6 +617,8 @@ class VllmBackend:
         else:
             sampling.update(settings.sampling.model_dump(), seed=settings.seed)
         sampling["max_tokens"] = settings.max_new_tokens
+        if self.native_qwen4:
+            sampling["spaces_between_special_tokens"] = False
         if self.contact_tool is not None:
             sampling.update(
                 structured_outputs=self.contact_tool.params, skip_special_tokens=False
@@ -568,6 +631,12 @@ class VllmBackend:
         self.eos_ids = sorted(self.sampling_params["_all_stop_token_ids"])
         if not self.eos_ids:
             raise ValueError("The vLLM model must declare a stop token")
+        if self.native_qwen4:
+            expected = sorted(_generation_config(snapshot)["eos_token_id"])
+            if self.eos_ids != expected:
+                raise ValueError(
+                    f"M5 effective stop IDs {self.eos_ids} differ from {expected}"
+                )
 
     def _effective_sampling_params(self) -> dict[str, Any]:
         from msgspec import structs, to_builtins  # type: ignore[import-not-found]
@@ -586,6 +655,22 @@ class VllmBackend:
         result: dict[str, Any] = to_builtins(structs.asdict(effective))
         return result
 
+    @cached_property
+    def kv_cache_budget(self) -> dict[str, int] | None:
+        if not self.native_qwen4:
+            return None
+        engine_config = self.model.llm_engine.vllm_config
+        # vLLM reports the capacity across the initialized KV cache groups.
+        capacity = getattr(engine_config.cache_config, "kv_cache_size_tokens", None)
+        if type(capacity) is not int or capacity < 0:
+            raise RuntimeError(
+                "vLLM did not report the allocated GPU KV token capacity"
+            )
+        return {
+            "capacity_tokens": capacity,
+            "required_tokens": self.concurrency * self.settings.max_length,
+        }
+
     @property
     def runtime(self) -> dict[str, Any]:
         engine_config = self.model.llm_engine.vllm_config
@@ -595,6 +680,7 @@ class VllmBackend:
             "transformers": version("transformers"),
             "vllm": version("vllm"),
             "eos_token_ids": self.eos_ids,
+            "thinking_end_token_id": self.thinking_end_id,
             "eos_tokens": self.tokenizer.convert_ids_to_tokens(self.eos_ids),
             "sampling_params": self.sampling_params,
             "chat_template_kwargs": self.chat_template_kwargs,
@@ -615,6 +701,17 @@ class VllmBackend:
                 else None
             ),
         }
+        if self.kv_cache_budget is not None:
+            runtime["kv_cache_budget"] = self.kv_cache_budget
+        if self.native_qwen4:
+            runtime.update(
+                tokenizer_mode=self.model.model_config.tokenizer_mode,
+                tokenizer=type(self.adapter.inputs.tokenizer).__name__,
+                trust_remote_code=self.model.model_config.trust_remote_code,
+                kv_cache_dtype=engine_config.cache_config.cache_dtype,
+                engram_cpu_offload=engine_config.engram_config.cpu_offload,
+                cuda=torch.version.cuda,
+            )
         if self.contact_tool is not None:
             config = engine_config.structured_outputs_config
             runtime.update(self.contact_tool.runtime)
@@ -623,8 +720,11 @@ class VllmBackend:
                 "enable_in_reasoning": config.enable_in_reasoning,
                 "reasoning_parser": config.reasoning_parser,
                 "reasoning_end_token_id": self.thinking_end_id,
-                "reasoning_parser_plugin": Path(config.reasoning_parser_plugin).name
-                or None,
+                "reasoning_parser_plugin": (
+                    Path(config.reasoning_parser_plugin).name
+                    if config.reasoning_parser_plugin
+                    else None
+                ),
             }
         return runtime
 
@@ -681,7 +781,9 @@ class VllmBackend:
             tokens[end] if finish_reason == "stop" and end < len(tokens) else None
         )
         text = output.text
-        if self.thinking_end_id is not None or self.contact_tool is not None:
+        if self.native_qwen4:
+            text = self.tokenizer.decode(list(tokens[:end]))
+        elif self.thinking_end_id is not None or self.contact_tool is not None:
             text = self.tokenizer.decode(
                 tokens[:end],
                 skip_special_tokens=False,
@@ -700,6 +802,7 @@ class VllmBackend:
             self.tokenizer,
             tokens[:end],
             self.thinking_end_id,
+            native_chat_tokens=self.native_qwen4,
         )
         if self.contact_tool is not None:
             answer = completion.final_answer if self.settings.enable_thinking else text
@@ -710,6 +813,14 @@ class VllmBackend:
         return completion
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+        if (budget := self.kv_cache_budget) is not None:
+            capacity, required = budget["capacity_tokens"], budget["required_tokens"]
+            if capacity < required:
+                raise ValueError(
+                    f"vLLM GPU KV cache has {capacity} tokens, requires {required} "
+                    f"for --batch-size {self.concurrency} and "
+                    f"--max-length {self.settings.max_length}"
+                )
         engine = self.model.llm_engine
         remaining = iter(prompts)
         prepared: deque[Future[PreparedPrompt]] = deque()

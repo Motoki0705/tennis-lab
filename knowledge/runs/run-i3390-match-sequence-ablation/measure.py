@@ -157,6 +157,8 @@ def measure(
     graph = build_graph(
         match,
         evidence,
+        terminal_mode="unconstrained",
+        sequence_rules="legacy",
         check_budget=budget.check,
         relaxed_constraint=condition.relaxed_constraint,
     )

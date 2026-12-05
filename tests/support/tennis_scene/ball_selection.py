@@ -15,16 +15,13 @@ from src.tennis_scene.pipeline.components.ball.selection.contracts import (
     BallCandidateSet,
     BallPointsMethod,
 )
-from src.tennis_scene.pipeline.components.ball.selection.tracklet_dp import (
-    TrackletDPConfig,
-)
 from src.tennis_scene.pipeline.components.ball.selection.wasb import WasbConfig
 from src.utils.geometry.keypoints import denormalize_grid_keypoints
 
 
 def selector_config(method: BallPointsMethod, max_candidates: int) -> BallPointsConfig:
     defaults = OmegaConf.load(Path(__file__).parents[3] / "src/tennis_scene/configs/pipeline.yaml").ball_points
-    return BallPointsConfig(method, max_candidates, WasbConfig(**defaults.wasb), TrackletDPConfig(**defaults.tracklet_dp))
+    return BallPointsConfig(method, max_candidates, WasbConfig(**defaults.wasb))
 
 
 def synthetic_evidence(maps: NDArray[np.float32], size: tuple[int, int], *, subpixel: bool = True) -> BallHeatmapEvidence:

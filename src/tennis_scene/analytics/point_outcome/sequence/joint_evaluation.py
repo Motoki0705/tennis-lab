@@ -10,7 +10,13 @@ from statistics import median
 from typing import Any
 
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    MatchInput,
+    TimedServe,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     Fact,
     ReferencePoint,
@@ -66,7 +72,7 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
     end = before.end_for(edge.winner)
     agrees = point.outcome.winner_side in (None, end)
     return {
-        "point_start": point.serves[0].frame if point.serves else None,
+        "point_start": _start_frame(graph, arc),
         "point_end": point.outcome.terminal_frame if agrees else None,
         "server_side": context.court_end if point.serves else None,
         "service_court": context.service_court if point.serves else None,
@@ -86,8 +92,13 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
 
 
 def _point_opening(graph: JointGraph, arc: Arc) -> tuple[int, str] | None:
+    """Identify a point candidate by its first observed serve."""
     point = graph.choices[arc.choice].point
-    if point is None or not point.serves:
+    if (
+        point is None
+        or not point.serves
+        or point.outcome.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED
+    ):
         return None
     serve = point.serves[0]
     return serve.frame, serve.attempt.source_event_id
@@ -193,8 +204,29 @@ def count_bounds(values: Iterable[Hashable]) -> dict[str, list[int]] | None:
 
 
 def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
-    opening = _point_opening(graph, arc)
-    return None if opening is None else opening[0]
+    point = graph.choices[arc.choice].point
+    if point is None or not point.serves:
+        return None
+    first = point.serves[0]
+    outcome = point.outcome
+    if (
+        isinstance(first, TimedServe) and first.timing_hold_reason is not None
+    ) or outcome.hold_reason in (
+        "point_start_unresolved",
+        "serve_not_observed",
+        CONTACT_TIME_ORDER_UNRESOLVED,
+    ):
+        return None
+    # The local rules check a contact's side before checking whether it is a serve.
+    if (
+        outcome.hold_reason == "contact_side_unknown"
+        and not outcome.serve_attempts
+        and outcome.evidence_event_ids
+        and outcome.evidence_event_ids[0] != first.attempt.source_event_id
+    ):
+        return None
+    frame: int = first.frame
+    return frame
 
 
 def _attempt_projections(
@@ -319,7 +351,7 @@ def _reference_frame(ref: ReferencePoint) -> int | None:
 def _row(
     graph: JointGraph,
     support: Layers,
-    rules: Layers,
+    rules: Layers | None,
     index: int,
     ref: ReferencePoint,
     fps: float,
@@ -356,13 +388,13 @@ def _row(
         at_opening = _covering(graph, arcs, start)
         if (
             _same_point(graph, at_opening)
-            and _start_frame(graph, at_opening[0]) == start
+            and all(_start_frame(graph, arc) == start for arc in at_opening)
         ):
             point_openings.add(start)
             if all(graph.score_edge(arc).game_ended for arc in at_opening):
                 game_ends.add(start)
     matched_start = next(iter(opening.candidates)) if opening.confirmed else None
-    rules_after = {
+    rules_after = set() if rules is None else {
         graph.score_after(arc).match.count
         for arc in _covering(
             graph, (arc for row in rules[first:stop] for arc in row), frame
@@ -427,11 +459,15 @@ def _whole_path(
     layers: Layers,
     refs: tuple[ReferencePoint, ...],
     source_windows: tuple[SourceWindow, ...] | None = None,
+    *,
+    splits: frozenset[str] | None = None,
 ) -> bool:
     per_window: list[list[tuple[ReferencePoint, SourceWindow | None]]] = [
         [] for _ in graph.window_layers
     ]
     for index, ref in enumerate(refs):
+        if splits is not None and ref.split not in splits:
+            continue
         source = None if source_windows is None else source_windows[index]
         per_window[index if source is None else source.window].append(
             (ref if source is None else source.shift_reference(ref), source)
@@ -452,7 +488,7 @@ def _whole_path(
                 for matched in range(len(targets) + 1):
                     if (arc.before, matched) not in current:
                         continue
-                    if choice.point is None:
+                    if choice.point is None or (splits is not None and not targets):
                         following.add((arc.after, matched))
                     elif matched < len(targets):
                         target, frame, source = targets[matched]
@@ -574,7 +610,7 @@ def _progress(
 def evaluate_joint(
     graph: JointGraph,
     layers: Layers,
-    rules: Layers,
+    rules: Layers | None,
     observed: MatchInput,
     references: References,
     *,
@@ -582,6 +618,8 @@ def evaluate_joint(
     source_windows: tuple[SourceWindow, ...] | None = None,
     include_attempt_errors: bool = False,
     include_fact_status: bool = False,
+    include_winner_values: bool = False,
+    include_split_paths: bool = False,
 ) -> dict[str, Any]:
     if source_windows is not None:
         check_source_windows(observed, references, source_windows)
@@ -614,6 +652,12 @@ def evaluate_joint(
     }
     groups["overall"] = _groups(rows, stops)
     for row in rows:
+        if include_winner_values:
+            row["confirmed_winners"] = {
+                name: next(iter(fact.candidates)) if fact.confirmed else None
+                for name in ("winner_team", "winner_side")
+                for fact in (row["facts"][name],)
+            }
         if include_fact_status:
             facts = {
                 **row["facts"],
@@ -655,6 +699,22 @@ def evaluate_joint(
                 )
             }
             if splits is None
+            else {}
+        ),
+        **(
+            {
+                "score_path_by_split": {
+                    split: _whole_path(
+                        graph, layers, references.points, source_windows,
+                        splits=frozenset((split,)),
+                    )
+                    for split in groups if split != "overall"
+                },
+                "requested_score_path_included": (
+                    _whole_path(graph, layers, references.points, source_windows, splits=splits)
+                ),
+            }
+            if include_split_paths
             else {}
         ),
     }

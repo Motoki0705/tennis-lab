@@ -9,6 +9,9 @@ from math import ceil, floor
 
 from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES, GeometryEvent
 from src.tennis_scene.analytics.point_outcome.auto_point import PointSegment
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+)
 from src.tennis_scene.analytics.point_outcome.rules import (
     PointOutcome,
     ServeAttempt,
@@ -50,6 +53,8 @@ class PointOption:
     start_frame: int = 0
     stop_frame: int = 0
     rejected_contacts: frozenset[str] = frozenset()
+    observation_window: tuple[int, int] | None = None
+    source_event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +67,19 @@ class _ServicePath:
 
 
 def _has_gap(clip: ClipObservation, start: int, stop: int) -> bool:
-    return not clip.track.valid[start:stop].all() or (
-        clip.track.event_coverage is not None
-        and not clip.track.event_coverage[start:stop].all()
+    if clip.timing and not 0 <= start <= stop <= len(clip.track.valid):
+        return True
+    return (
+        not clip.track.valid[start:stop].all()
+        or (
+            clip.track.event_coverage is not None
+            and not clip.track.event_coverage[start:stop].all()
+        )
+        or (
+            bool(clip.timing)
+            and clip.track.estimated is not None
+            and bool(clip.track.estimated[start:stop].any())
+        )
     )
 
 
@@ -78,7 +93,7 @@ def _service_paths(
     service_limit = observed.setup.rules.profile.service_attempts
     first = serves[0]
     opening_observed = first.attempt.serve_number is not None and not _has_gap(
-        clip, start, first.frame
+        clip, start, first.time_bounds[1]
     )
     # Unseen earlier faults can change the pending attempt. Unseen lets leave
     # the set of legal calls unchanged but make the replay index unknown.
@@ -95,11 +110,15 @@ def _service_paths(
             if pending is None:
                 continue
             if pending.in_play:
-                if not _has_gap(clip, serves[index - 1].frame, serve.frame):
+                previous_first, previous_last = serves[index - 1].time_bounds
+                following_first, following_last = serve.time_bounds
+                if not _has_gap(clip, previous_first, following_last):
                     continue
                 # A replay of a live point starts again with first service.
                 pending, replays = ServiceState(), replays + 1
-                numbering_observed = True
+                numbering_observed = 0 <= previous_last <= following_first < len(
+                    clip.track.valid
+                ) and _has_gap(clip, previous_last, following_first)
             for call in _CALLS:
                 after = pending.after_attempt(
                     call,
@@ -154,10 +173,13 @@ def _serve(
 ) -> ObservedServe:
     if found is not None:
         return found
+    timing = clip.timing.get(event.source_event_id)
+    disordered = event.source_event_id in clip.ambiguous_order
     start, stop = ceil(event.lower), floor(event.upper) + 1
     end = (
         court_side(event.court_side)
         if event.status == "certain"
+        and not disordered
         and 0 <= start < stop <= len(clip.track.valid)
         and not _has_gap(clip, start, stop)
         else None
@@ -173,10 +195,10 @@ def _serve(
             None,
             event.source_event_id,
             None,
-            "serve_result_unobserved",
+            CONTACT_TIME_ORDER_UNRESOLVED if disordered else "serve_result_unobserved",
         ),
-        opening_pair_end(opening, clip.roster(event.frame), end),
-    )
+        opening_pair_end(opening, clip.contact_roster(event), end),
+    ).with_timing(timing)
 
 
 def _point_options(
@@ -189,8 +211,11 @@ def _point_options(
     stop: int,
     shots: tuple[GeometryEvent, ...],
     repairs: int,
+    bounded_contacts: bool,
 ) -> Iterator[PointOption]:
-    local = infer_local_point(clip, observed, segment, opening)
+    local = infer_local_point(
+        clip, observed, segment, opening, bounded_contacts=bounded_contacts
+    )
     found = {serve.attempt.source_event_id: serve for serve in local.serves}
     serve_events = tuple(shot for shot in shots if shot.subtype in SERVE_SUBTYPES)
     if not serve_events:
@@ -211,11 +236,38 @@ def _point_options(
         _serve(clip, observed, opening, event, found.get(event.source_event_id))
         for event in serve_events
     )
-    contacts = tuple(
-        evidence.attempts.get((clip.clip_id, event.source_event_id))
-        for event in serve_events
+    original_events = (
+        {
+            proposal.event.source_event_id: proposal.event
+            for proposal in clip.contact_proposals
+        }
+        if clip.timing and clip.contact_proposals is not None
+        else {}
     )
-    missing_tail = _has_gap(clip, serves[-1].frame, segment.end)
+
+    def player_vote(serve: ObservedServe) -> PlayerAttempt | None:
+        source_id = serve.attempt.source_event_id
+        vote = evidence.attempts.get((clip.clip_id, source_id))
+        original = original_events.get(source_id)
+        if original is None or vote is None:
+            return vote
+        first, last = serve.time_bounds
+        if local.outcome.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED:
+            return None
+        if original.lower <= first <= last <= original.upper:
+            return vote
+        # A roster span can still support the pair assignment after retiming.
+        # Pointwise hitter and return observations remain tied to their own windows.
+        fields = {
+            key: item
+            for key, item in vote.fields.items()
+            if item.roster_span is not None
+            and item.roster_span[1] <= first <= last < item.roster_span[2]
+        }
+        return PlayerAttempt(fields, (*vote.holds, "player_contact_time_unresolved"))
+
+    contacts = tuple(player_vote(serve) for serve in serves)
+    missing_tail = _has_gap(clip, serves[-1].time_bounds[0], segment.end)
     options: dict[
         tuple[LocalPoint | None, bool, bool, frozenset[str]], PointOption
     ] = {}
@@ -302,6 +354,8 @@ def clip_options(
     observed: MatchInput,
     opening: CourtRoster | None,
     evidence: PlayerEvidence,
+    *,
+    bounded_contacts: bool,
 ) -> tuple[tuple[PointOption, ...], ...]:
     """Join or split observed contacts and allow a score in a supported gap."""
     shots = tuple(
@@ -328,6 +382,15 @@ def clip_options(
         else {}
     )
     cuts = tuple(sorted({*observed_cuts, *gaps.values()}))
+    cut_bounds: dict[int, tuple[int, int]] = {
+        shot.frame: clip.timing[shot.source_event_id].admissible
+        for shot in shots
+        if shot.frame in starts[1:] and shot.source_event_id in clip.timing
+    }
+
+    def bounds(frame: int) -> tuple[int, int]:
+        return cut_bounds.get(frame, (frame, frame))
+
     index = {frame: i for i, frame in enumerate(cuts)}
     rows: list[list[PointOption]] = [[] for _ in cuts[:-1]]
     for i, (start, next_frame) in enumerate(pairwise(observed_cuts)):
@@ -364,6 +427,7 @@ def clip_options(
                 stop=index[stop],
                 shots=tuple(shot for shot in shots if start <= shot.frame < stop),
                 repairs=repairs,
+                bounded_contacts=bounded_contacts,
             ):
                 options.append(option)
                 # Take the original edge for zero extra points, or route it
@@ -381,10 +445,31 @@ def clip_options(
                 reason=reason,
             )
         )
-    return tuple(
-        tuple(
-            replace(option, start_frame=start, stop_frame=cuts[option.stop])
-            for option in options
+    def finalize(option: PointOption, start: int) -> PointOption:
+        stop = cuts[option.stop]
+        observation_window = None
+        event_ids: tuple[str, ...] = ()
+        if bounded_contacts:
+            # A point can route through a gap after its local evidence was scored.
+            observed_start, observed_stop = (
+                (option.point.start, option.point.end)
+                if option.point is not None
+                else (start, stop)
+            )
+            observation_window = (observed_start, observed_stop)
+            event_ids = tuple(
+                event.source_event_id
+                for event in clip.events_in_window(observed_start, observed_stop)
+            )
+        return replace(
+            option,
+            start_frame=max(0, bounds(start)[0]),
+            stop_frame=min(frames, bounds(stop)[1]),
+            observation_window=observation_window,
+            source_event_ids=event_ids,
         )
+
+    return tuple(
+        tuple(finalize(option, start) for option in options)
         for start, options in zip(cuts[:-1], rows, strict=True)
     )

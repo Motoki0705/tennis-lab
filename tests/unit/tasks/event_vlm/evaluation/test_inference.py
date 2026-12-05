@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import sys
 from base64 import b64decode
 from collections.abc import Callable
 from concurrent.futures import Future
 from copy import copy
 from pathlib import Path
 from threading import Event, Lock
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -23,6 +24,7 @@ from src.tasks.event_vlm.evaluation.inference import (
     _finish_completion,
     _stop_index,
     _stop_sources,
+    _thinking_end_token_id,
     _video_chat,
     candidate_seed,
     collate_chats,
@@ -41,7 +43,11 @@ from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Chat
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames, VlmInputs
+from src.tasks.event_vlm.vlm_inputs import (
+    EVALUATION_MODEL_SPECS,
+    VideoFrames,
+    VlmInputs,
+)
 
 
 def _prompt(name: str) -> Prompt:
@@ -123,7 +129,7 @@ def test_video_chat_preserves_pixels_presentation_ticks_and_view_order() -> None
         assert metadata["do_sample_frames"] is False
 
 
-@pytest.mark.parametrize("model", tuple(MODEL_SPECS))
+@pytest.mark.parametrize("model", tuple(EVALUATION_MODEL_SPECS))
 def test_greedy_generation_defaults_to_1024_output_tokens(
     model: str, tmp_path: Path
 ) -> None:
@@ -140,8 +146,12 @@ def test_greedy_generation_defaults_to_1024_output_tokens(
     assert not settings.do_sample
 
 
-def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("model", "max_new_tokens", "max_length"),
+    (("M4", 65536, 73728), ("M5", 65536, 69632)),
+)
+def test_thinking_uses_sampling_from_the_pinned_snapshot(
+    model: str, max_new_tokens: int, max_length: int, tmp_path: Path
 ) -> None:
     def thinking(model: str) -> GenerationSettings:
         return generation_settings(
@@ -155,7 +165,7 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
 
     with pytest.raises(ValueError, match="only for M4"):
         thinking("M2")
-    spec = MODEL_SPECS["M4"]
+    spec = EVALUATION_MODEL_SPECS[model]
     snapshot = (
         tmp_path
         / ("models--" + spec.repo_id.replace("/", "--"))
@@ -165,17 +175,29 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="must declare sampling"):
-        thinking("M4")
+        thinking(model)
     sampling = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
     (snapshot / "generation_config.json").write_text(
         json.dumps({"do_sample": True, **sampling}), encoding="utf-8"
     )
-    settings = thinking("M4")
-    assert settings.max_new_tokens == 65536
-    assert settings.max_length == 73728
+    settings = thinking(model)
+    assert settings.max_new_tokens == max_new_tokens
+    assert settings.max_length == max_length
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling
+
+
+def test_m5_thinking_rejects_a_smaller_generation_budget(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires --max-new-tokens of at least 65536"):
+        generation_settings(
+            "M5",
+            tmp_path,
+            enable_thinking=True,
+            max_new_tokens=65535,
+            max_length=69632,
+            seed=None,
+        )
 
 
 @pytest.mark.parametrize(
@@ -207,17 +229,80 @@ def test_thinking_split_uses_delimiter_id(reasoning: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("marker", "decoded_marker", "explicit_ids", "error"),
+    [
+        ("</think>", "</think>", {248069}, None),
+        (None, "</think>", {248069}, "must declare a thinking delimiter"),
+        ("</think>", "<unk>", {248069}, "tokenizer must define"),
+        ("</think>", "</think>", set(), "explicit thinking end ID differs"),
+        ("</think>", "</think>", {248069, 248070}, "explicit thinking end ID differs"),
+    ],
+)
+def test_m5_resolves_a_single_explicit_thinking_end_id(
+    monkeypatch: pytest.MonkeyPatch,
+    marker: str | None,
+    decoded_marker: str,
+    explicit_ids: set[int],
+    error: str | None,
+) -> None:
+    tokenizer = SimpleNamespace(
+        convert_tokens_to_ids={"</think>": 248069}.get,
+        convert_ids_to_tokens={248069: decoded_marker}.get,
+    )
+    options = {"enable_thinking": True, "reasoning_effort": "xhigh"}
+
+    def parser_for_tokenizer(
+        actual_tokenizer: object, *, chat_template_kwargs: dict[str, Any]
+    ) -> SimpleNamespace:
+        assert actual_tokenizer is tokenizer and chat_template_kwargs == options
+        return SimpleNamespace(
+            reasoning_end_str=marker,
+            reasoning_end_token_ids=explicit_ids | {248071},
+            implicit_reasoning_end_token_ids={248071},
+        )
+
+    def get_reasoning_parser(name: str) -> Callable[..., SimpleNamespace]:
+        assert name == "qwen4"
+        return parser_for_tokenizer
+
+    reasoning = ModuleType("vllm.reasoning")
+    monkeypatch.setattr(
+        reasoning,
+        "ReasoningParserManager",
+        SimpleNamespace(get_reasoning_parser=get_reasoning_parser),
+        raising=False,
+    )
+    monkeypatch.setitem(sys.modules, reasoning.__name__, reasoning)
+    if error is None:
+        assert _thinking_end_token_id(tokenizer, "M5", options) == 248069
+    else:
+        with pytest.raises(ValueError, match=error):
+            _thinking_end_token_id(tokenizer, "M5", options)
+
+
+@pytest.mark.parametrize(
     ("prompt_tokens", "max_length", "fits"),
-    [(8192, 73728, True), (8193, 73728, False), (4151, 69632, False)],
+    [
+        (8192, 73728, True),
+        (8193, 73728, False),
+        (4096, 69632, True),
+        (4151, 69632, False),
+    ],
 )
 def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
-    prompt_tokens: int, max_length: int, fits: bool
+    prompt_tokens: int, max_length: int, fits: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     backend = VllmBackend.__new__(VllmBackend)
     engine_input = {"prompt_token_ids": [1] * prompt_tokens}
     backend.model = SimpleNamespace(
-        _preprocess_chat_one=lambda *args, **kwargs: engine_input
+        _preprocess_chat_one=lambda *args, **kwargs: engine_input,
+        llm_engine=SimpleNamespace(
+            vllm_config=SimpleNamespace(
+                cache_config=SimpleNamespace(kv_cache_size_tokens=73728)
+            )
+        ),
     )
+    backend.native_qwen4 = max_length == 69632
     backend.tool_chat_template = "pinned"
     backend.chat_template_kwargs = {}
     backend.tools = None
@@ -235,18 +320,22 @@ def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
     if fits:
         assert backend._render_chat(prompt, decoded).engine_input == engine_input
     else:
+        backend.concurrency = backend.decode_workers = 1
+        monkeypatch.setattr(backend, "_decode_video", lambda _: ([], 0.0))
         with pytest.raises(
             ValueError,
             match=rf"Candidate expanded requires {prompt_tokens + 65536} context tokens.*--max-length {max_length}",
         ):
-            backend._render_chat(prompt, decoded)
+            next(backend.generate([prompt]))
 
 
+@pytest.mark.parametrize("native_qwen4", (False, True), ids=("M4", "M5"))
 @pytest.mark.parametrize("ended", (True, False), ids=("delimiter_id", "literal_only"))
 @pytest.mark.parametrize("answer_format", ("free", "tool_call"))
 def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_id(
     ended: bool,
     answer_format: AnswerFormat,
+    native_qwen4: bool,
 ) -> None:
     reasoning = "Spelling: </think>"
     answer = "<tool_call>" if answer_format == "tool_call" else "{}"
@@ -254,15 +343,17 @@ def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_i
     text = f"{reasoning}</think>{answer}" if ended else reasoning
 
     class Tokenizer:
-        def decode(
-            self,
-            ids: list[int],
-            *,
-            skip_special_tokens: bool,
-            clean_up_tokenization_spaces: bool,
-        ) -> str:
+        def decode(self, ids: list[int], **kwargs: bool) -> str:
+            if native_qwen4:
+                assert not kwargs
+                return {(13, 23): reasoning, (47,): answer, tuple(tokens): text}[
+                    tuple(ids)
+                ]
             assert ids == tokens
-            assert not skip_special_tokens and not clean_up_tokenization_spaces
+            assert kwargs == {
+                "skip_special_tokens": False,
+                "clean_up_tokenization_spaces": False,
+            }
             return text
 
         def batch_decode(
@@ -272,6 +363,7 @@ def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_i
             skip_special_tokens: bool,
             clean_up_tokenization_spaces: bool,
         ) -> list[str]:
+            assert not native_qwen4
             assert ids == [[13, 23], [47]]
             assert not skip_special_tokens and not clean_up_tokenization_spaces
             return [reasoning, answer]
@@ -283,6 +375,7 @@ def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_i
         return True
 
     backend = VllmBackend.__new__(VllmBackend)
+    backend.native_qwen4 = native_qwen4
     backend.tokenizer = Tokenizer()
     backend.thinking_end_id = 42
     backend.eos_ids = [99]
@@ -456,8 +549,13 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
     assert [r.completion.stop_token_id for r in results] == [42, 42, 42]
 
 
+@pytest.mark.parametrize(
+    ("native_qwen4", "cache_tokens"),
+    [(True, 65536), (True, 65535), (False, 65535)],
+    ids=["qwen4-exact", "qwen4-one-short", "qwen3-continuous-batching"],
+)
 def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, native_qwen4: bool, cache_tokens: int
 ) -> None:
     T = TypeVar("T")
 
@@ -485,8 +583,16 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     class Engine:
         def __init__(self) -> None:
             self.active: dict[str, int | None] = {}
+            self.vllm_config = SimpleNamespace(
+                cache_config=SimpleNamespace(
+                    kv_cache_size_tokens=cache_tokens,
+                    num_gpu_blocks=128,
+                    block_size=1024,
+                )
+            )
 
         def add_request(self, request_id: str, prompt: str, params: Params) -> None:
+            assert not native_qwen4 or cache_tokens == 65536
             assert request_id == prompt
             assert len(self.active) < 2
             self.active[request_id] = params.seed
@@ -501,6 +607,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     def execute(order: list[str]) -> list[tuple[str, int | None, str]]:
         backend = VllmBackend.__new__(VllmBackend)
         backend.model = SimpleNamespace(llm_engine=Engine())
+        backend.native_qwen4 = native_qwen4
         backend.config = Params()
         backend.settings = GenerationSettings(
             max_new_tokens=16384,
@@ -511,6 +618,13 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
             sampling=SamplingSettings(temperature=1, top_p=0.95, top_k=20),
         )
         backend.concurrency = backend.decode_workers = 2
+        if native_qwen4:
+            assert backend.kv_cache_budget == {
+                "capacity_tokens": cache_tokens,
+                "required_tokens": 65536,
+            }
+        else:
+            assert backend.kv_cache_budget is None
         monkeypatch.setattr(backend, "_decode_video", lambda _prompt: ([], 0.0))
         monkeypatch.setattr(
             backend,
@@ -531,6 +645,10 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     monkeypatch.setattr(
         "src.tasks.event_vlm.evaluation.inference.ThreadPoolExecutor", ImmediateExecutor
     )
+    if native_qwen4 and cache_tokens == 65535:
+        with pytest.raises(ValueError, match="65535 tokens, requires 65536"):
+            execute(["slow", "fast", "refill"])
+        return
     direct = execute(["slow", "fast", "refill"])
     assert [name for name, _, _ in direct] == ["fast", "refill", "slow"]
     assert sorted(direct) == sorted(execute(["fast", "refill", "slow"]))

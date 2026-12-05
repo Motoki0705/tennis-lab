@@ -68,8 +68,13 @@ def test_gallery_is_written_outside_the_store(tmp_path: Path, monkeypatch: pytes
         Review(tmp_path / "store/scene.json", tmp_path / "store/gallery")
 
 
-def test_ball_points_movie_marks_reacquisition(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("version", [4, 5])
+def test_ball_points_gallery_renders_smoothing_and_reacquisition(
+    monkeypatch: pytest.MonkeyPatch, version: int,
+) -> None:
+    node = "ball_points/cam0"
     review = Review.__new__(Review)
+    review.references = {node: {"schema": "ball_points", "version": version}}
     labels: list[tuple[int, str]] = []
     frame = 0
 
@@ -84,15 +89,35 @@ def test_ball_points_movie_marks_reacquisition(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(review, "sheet", lambda *args: "ball_points.png")
     monkeypatch.setattr(review, "movie", render_movie)
     monkeypatch.setattr("src.tennis_scene.visualization.review.gallery._text", capture_label)
-    _, details = review.render_ball_points("ball_points/cam0", "cam0", {
+    observed = np.array([True, True, False, True])
+    payload: dict[str, Any] = {
         "uv_px": np.array([[2., 3.], [4., 5.], [0., 0.], [8., 9.]]),
-        "observed": np.array([True, True, False, True]),
+        "observed": observed,
         "confidence": np.array([.8, .9, 0., .7]),
-        "selection": {"method": "wasb", "reselected": np.zeros(4, bool),
-                      "track_start": np.array([True, False, False, True])},
-    })
-    assert [index for index, label in labels if label == "track reacquired"] == [3]
-    assert dict(details)["reacquired frames"] == "1"
+        "smoothing": {
+            "source_observed": observed,
+            "rejected": np.zeros(4, bool),
+            "interpolated": ~observed,
+            "smoothed": np.array([False, True, False, True]),
+            "restored_turn": np.zeros(4, bool),
+        },
+    }
+    if version == 5:
+        payload["selection"] = {
+            "method": "wasb", "reselected": np.zeros(4, bool),
+            "track_start": np.array([True, False, False, True]),
+        }
+    descriptor = {"artifact_id": "a" * 64, "provenance": {"origin": "component"}}
+    monkeypatch.setattr(StoreReader, "payload", lambda self, node: (payload, descriptor))
+
+    _, details = review.render(node)
+
+    details_by_name = dict(details)
+    assert details_by_name["observed frames"] == "3"
+    assert details_by_name["interpolated"] == "1"
+    assert details_by_name["smoothed"] == "2"
+    assert [index for index, label in labels if label == "track reacquired"] == ([3] if version == 5 else [])
+    assert details_by_name.get("reacquired frames") == ("1" if version == 5 else None)
 
 
 def test_gallery_renderers_keep_gaps_on_the_source_frame_axis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

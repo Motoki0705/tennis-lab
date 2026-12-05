@@ -1,4 +1,5 @@
 from .processors import (
+    EVALUATION_MODEL_SPECS,
     MODEL_SPECS,
     TokenCounts,
     VideoFrames,
@@ -6,4 +7,11 @@ from .processors import (
     load_inputs,
 )
 
-__all__ = ["MODEL_SPECS", "TokenCounts", "VideoFrames", "VlmInputs", "load_inputs"]
+__all__ = [
+    "EVALUATION_MODEL_SPECS",
+    "MODEL_SPECS",
+    "TokenCounts",
+    "VideoFrames",
+    "VlmInputs",
+    "load_inputs",
+]

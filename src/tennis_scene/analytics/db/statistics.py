@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import asdict, replace
-from hashlib import sha256
-from io import StringIO
 from typing import Any
 
 from sqlalchemy import Connection, Engine, select
@@ -18,9 +16,9 @@ from src.tennis_scene.analytics.export import (
     MATCH_SEQUENCE_TABLES,
     OUTCOME_GT_TABLES,
     export_records,
+    json_export_sha256,
     outcome_gt_records,
     query_records,
-    write_json,
 )
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
@@ -43,7 +41,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     available_score,
 )
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
@@ -204,9 +202,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
     }
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
-    output = StringIO()
-    write_json(
-        output,
+    fingerprint: str = json_export_sha256(
         {
             "version": version,
             "input_policy": policy.to_record(),
@@ -217,7 +213,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
             "inputs": payload,
         },
     )
-    return sha256(output.getvalue().encode()).hexdigest()
+    return fingerprint
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
@@ -225,6 +221,23 @@ def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
     if policy.mode != ANNOTATED_SEQUENCE:
         raise ValueError("An annotated sequence input policy is required")
     return _fingerprint(tables, policy, version=_ANNOTATED_SEQUENCE_VERSION)
+
+
+def statistics_generation_matches(
+    tables: Tables, current_policy: InputPolicy, saved_policy: InputPolicy,
+    generation: str | None,
+) -> bool:
+    """Check whether the saved generation still describes these validated inputs."""
+    if current_policy != saved_policy:
+        return False
+    versions = (
+        (_ANNOTATED_SEQUENCE_VERSION,) if saved_policy.mode == ANNOTATED_SEQUENCE
+        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
+    )
+    return any(
+        generation == _fingerprint(tables, saved_policy, version=version)
+        for version in versions
+    )
 
 
 def _cell_key(record: MetricRecord) -> tuple[str, str, str, str | None, str]:
@@ -685,6 +698,14 @@ def _validate_sequence_projection(tables: Tables) -> None:
         row["point_id"] for row in projections if row["point_id"] is not None
     }:
         raise ValueError("Annotated sequence rows do not cover the match inventory")
+    source_frames = (
+        {
+            clip_id: {event["source_event_id"]: event["frame"] for event in rows}
+            for clip_id, rows in group_rows(tables["ball_events"], "clip_id").items()
+        }
+        if run["settings"].get("sequence_rules") == "bounded_single_point"
+        else None
+    )
     by_point = {}
     for row in projections:
         point_id = row["point_id"]
@@ -694,8 +715,15 @@ def _validate_sequence_projection(tables: Tables) -> None:
             continue
         clip_id = row["clip_id"]
         point = projected[point_id]
-        fields = point_columns({**row, "clip_id": clips[clip_id]["clip_id"]})
         anchor = events[row["anchor_event_id"]]
+        fields = point_columns(
+            {
+                **row,
+                "clip_id": clips[clip_id]["clip_id"],
+                "anchor_source_event_id": anchor["source_event_id"],
+            },
+            source_event_frames=source_frames[clip_id] if source_frames is not None else None,
+        )
         if (
             anchor["clip_id"] != clip_id or anchor["point_id"] != point_id
             or anchor["frame"] != row["anchor_frame"]
@@ -1045,11 +1073,19 @@ class _Evidence:
         clip = self.rows["clips"][row["clip_id"]]
         frame = row["anchor_frame"]
         choices = set(row["evidence"]["option_indices"])
+        anchor = self.rows["ball_events"].get(row["anchor_event_id"])
+
+        def covers_anchor(option: Row) -> bool:
+            evidence = option["evidence"]
+            if anchor is not None and "observation_window" in evidence:
+                return anchor["source_event_id"] in evidence["source_event_ids"]
+            return bool(option["start_frame"] <= frame < option["stop_frame"])
+
         options = [
             option for option in self.tables["match_sequence_options"]
             if option["clip_id"] == clip["id"] and (
                 option["option_index"] in choices or (
-                    option["status"] != "supported" and option["start_frame"] <= frame < option["stop_frame"]
+                    option["status"] != "supported" and covers_anchor(option)
                 )
             )
         ]
@@ -1123,13 +1159,8 @@ def statistics_evidence(
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=snapshot["filters"].get("comparison_estimator"),
     )
-    generation = snapshot["filters"].get("generation")
-    versions = (
-        (_ANNOTATED_SEQUENCE_VERSION,) if policy.mode == ANNOTATED_SEQUENCE
-        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
-    )
-    if policy != current_policy or not any(
-        generation == _fingerprint(tables, policy, version=version) for version in versions
+    if not statistics_generation_matches(
+        tables, current_policy, policy, snapshot["filters"].get("generation")
     ):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."

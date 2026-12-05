@@ -8,7 +8,6 @@
 - [評価先を見せてはいけない目視判定は、結果を含まない別の子Issueで委任する](blind-review-needs-clean-child-issue.md)
 - [掲示板では日本語に英字の語をスラッシュで続けると私的パスとして拒否されることがある](board-japanese-slash-private-path.md)
 - [body_placementのartifact IDはsolverの計時値を含み、同じ入力でも実行ごとに変わる](body-placement-artifact-id-includes-solver-timing.md)
-- [別PRで互換表の対象が変わると、キャッシュが無効になり実ソースの固定テストも落ちることがある](cache-compat-table-cross-pr-break.md)
 - [Claude Codeのbackgroundの監視は、会話のプロセスが終わると一緒に止まり、再開した会話へ通知は届かない](claude-background-monitor-dies-with-session.md) (claude)
 - [Codexの429再接続エラーが1件あると、完了したターンもruntime_errorになり待機宣言が渡らない](codex-429-reconnect-fails-completed-turn.md)
 - [codex-scheduled-followupのtimerは登録時のcli_heartbeat.pyを絶対パスで参照する](codex-followup-timer-script-path.md)
@@ -28,3 +27,4 @@
 - [共有venvのpython -m srcは起動したcheckoutのソースを読む](src-imported-from-cwd.md)
 - [積み上げた子のワーカーは、依存先PRのheadが動くと再開を拒否される](stacked-worker-resume-ancestor-check.md)
 - [共有venvで import tests は外部の同名パッケージを指すことがある](tests-dir-not-a-package.md)
+- [training queueのworkerは最小のPATHでjobを実行する](training-queue-service-minimal-path.md)

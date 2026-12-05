@@ -41,3 +41,15 @@ def test_viterbi_and_marginals_include_every_connected_alternative() -> None:
     assert weighted.marginal[0] == pytest.approx((1 / 4, 3 / 4))
     assert weighted.marginal[1] == pytest.approx((3 / 4,))
     assert support.connected[0] == (direct, first)
+
+
+def test_terminal_filter_precedes_minimizing_rejections_and_weighting() -> None:
+    cheaper = Arc(0, 1, 1, 0, EvidenceCost())
+    finished = Arc(0, 2, 1, 1, EvidenceCost(rejected=1))
+    lattice = Lattice((0,), ((cheaper, finished), ()), frozenset({2}))
+    support = reachability(lattice)
+    assert support.rejected == 1
+    assert support.prefix_endpoints[-1] == {2}
+    assert support.connected == ((finished,), ())
+    assert support.through_windows(((0, 1),)) == support.connected
+    assert weighted_paths(lattice, support, players=1, repairs=1).best == ((0, finished),)

@@ -365,7 +365,7 @@ class Review(StoreReader):
             ])
         return [image, timeline], details
 
-    @renders("ball_points", "ball_points", (3, 4, 5))
+    @renders("ball_points", "ball_points", (4, 5))
     def render_ball_points(self, node: str, camera: str, value: dict[str, Any]) -> RenderResult:
         positions = _array(value["uv_px"])
         observed: np.ndarray = _array(value["observed"]).astype(bool)
@@ -387,13 +387,10 @@ class Review(StoreReader):
         self.movie(node, camera, draw)
         details = [("observed frames", str(_count(observed))),
                    ("missing frames", str(_count(~observed)))]
-        if "smoothing" in value:
-            smoothing = value["smoothing"]
-            details.extend((name, str(_count(_array(smoothing[name]))))
-                           for name in ("source_observed", "rejected", "interpolated", "smoothed", "restored_turn"))
-            details.append(("point", "LOESS at accepted real observations; fills are diagnostic only"))
-        else:
-            details.append(("point", "detector observations only (historical v3)"))
+        smoothing = value["smoothing"]
+        details.extend((name, str(_count(_array(smoothing[name]))))
+                       for name in ("source_observed", "rejected", "interpolated", "smoothed", "restored_turn"))
+        details.append(("point", "LOESS at accepted real observations; fills are diagnostic only"))
         if selection is not None:
             details.extend([("selector", selection["method"]), ("reselected frames", str(_count(_array(selection["reselected"]))))])
         if track_start is not None:

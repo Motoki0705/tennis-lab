@@ -1,6 +1,6 @@
 # Tennis Lab Knowledge Summary
 
-更新日: 2026-12-03
+更新日: 2026-12-05
 
 研究トピックごとの**現在の判断**（採用中の構成とその根拠、未解決の課題、次の実験）をまとめた入口です。数値・条件・考察の正本は各[ノード](nodes/)、再現手順は[runs](runs/)にあります。2026-11-05までの日付順の記録は、[凍結アーカイブ](history/summary-2026-11-05.md)に原文のまま残しています。
 
@@ -19,10 +19,10 @@
 - **動作確認**　公開3カメラのMeiji clip_000で、既定設定がSceneResult v2の保存まで完走。独立した3D精度・全frameの目視品質は未確認。 [標準pipeline](nodes/tennis_scene/000028-run-multiview-sample-standard-pipeline-20261021.md) · [クリーン導入](nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)
 - **ボール3Dの平滑化**: 三角測量の後、局所運動のconsensusで外れ値を除き、頑健な2次LOESSをかけます（既定で有効）。[導入時の比較](nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)では3D有効frameが821→859/1010に増え、隣接移動量のp95も下がりました。一方、元の2D観測への再投影中央値は3.554→4.810 pxに増えました。滑らかさと観測追従の交換関係であり、3D精度の向上とは扱いません。
 - **ボール3Dの評価基盤**（2026-11-03）: clip_000の人間参照を使い、[固定入力のCPU replay比較](nodes/tennis_scene/000032-run-ball3d-evaluation-foundation-20261103.md)を作りました。[レビュー修正後](nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)、全方式に共通の768点でのLOVO中央値/p90は、既定が8.97/25.40 px、LOESSなしが9.70/28.02 pxです。共通点は全対象の52.53%に限られ、可用性を条件とする比較です。[誤差分解](nodes/tennis_scene/000034-run-ball3d-error-decomposition-20261103.md)では、top-8候補にargmax失敗の約半数を回収できる候補がある一方、既存の採用maskを保つ3D候補oracleの改善は小さく、校正誤差と同期ずれも分離できていません。
-- **3Dイベントと採点**　明治V6の全試合DPは得点後の正解包含11→69/69。valの事前基準は1/2件、人間の例外採用。ID・rootと手首の必須化は未達、サービス順・エンド交替・ゲーム内点数の連続性を維持。 [方式比較](nodes/tennis_scene/000183-run-i3353-match-sequence.md) · [入力・制約](nodes/tennis_scene/000192-run-i3390-match-sequence-ablation.md)
+- **全試合DPと統計**　明治V6ではE012の`bounded_single_point`を採用。新版のtestで得点後スコアの確定6→7/11。欠測・時刻ずれの4水準で全seedの勝者保持が改善し、誤確定4→0件。C21の得点率はA・Bとも[0, 1]で、統計方針は#3545で見直す。 [採否の根拠](nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md)
 - **V4打者・V5帰属**　val 59/60・test 49/51一致、誤確定0。[打者GT](nodes/tennis_scene/000110-run-i2759-v4-hitter-rule-eval.md) V5ペア側238/238一致、試行番号87/94保留。[監査](nodes/tennis_scene/000119-run-meiji-v5-identity-attribution-audit.md)
 - **multiview-v6**　公開69本は#2748の標準入力。4人実測94.59%→99.24%、4人配置90.74%→97.33%、確定GT連結271/271。 [監査](nodes/tennis_scene/000181-run-i3113-meiji-v6-quality-audit.md)
-- **球・接触の誤差**　現行Cを維持。詳細注釈ではDPが開発の2D位置・欠測に強い。testは両方式とも確認した2D・3D位置誤差と2D欠測を通過、3D欠測・接触削除・時刻ずれは最弱から未達。 [Auto](nodes/tennis_scene/000193-run-meiji-v6-error-propagation.md) · [新旧比較](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
+- **球・接触の誤差**　Autoは現行Cを維持。C23のtestでは従来の全試合DP・C15とも、確認した2D・3D位置誤差と2D欠測を通過。3D欠測・接触削除・時刻ずれは最弱水準から未達。 [Auto](nodes/tennis_scene/000193-run-meiji-v6-error-propagation.md) · [C23の比較](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
 
 - **動画一括推論の現行本番構成**: [player証拠と特徴分離のCPU統合](nodes/tennis_scene/000072-run-i1752-player-main-cpu-20261119.md)で、共有コートload・clip単位のplayer side判定・ball両機能off・ダブルス2・DINO/ViTPose fp16を明示します。ballありのbenchmarkも共通設定で選択可能です。保存済み3clipの単独/共有判定は#2270と完全一致しました。全69clipのplayer証拠の採否、新構成のGPU再測定と本番実行は未確認です。
 - **固定3クリップの動画一括推論**　同一HEAD・ボール無効で逐次PyTorch FP16は2,186秒、モデル共有は1,686秒、横断バッチ追加は1,707秒、TensorRT FP16は1,319秒でした。主要5モデルと身体モデルのロードは共有で18→6回。TensorRTは横断バッチPyTorch比でPeak VRAM 4.49→1.76 GiB、Peak RSS 8.16→3.77 GiB。全条件で3件と12選手IDが揃い、TensorRTのC1比3D関節差はP95 9.06 mm、最大0.698 m、SMPL有効フレームは1減りました。固定順で各1回の結果です。 [同一入力の統制比較](nodes/tennis_scene/000107-run-i2696-exec-system-ablation.md)
@@ -73,7 +73,7 @@
 - **選手選別**　全試合形式でダブルス幅・滞在25%を既定にしました。meiji_4cam全69件の保存観測を使った再生で、3D選手フレームは13,218件増え、停止は14件から11件に減りました。Meiji 3cam開発用4件の選別数は同じでした。4カメラの誤選別率は未測定です。[選別の比較](nodes/person_tracking/000014-run-i2440-player-selection.md)
 - **根拠と限界**: 追跡方式は指標ごとに優位が入れ替わり、一律の勝者はありません（[run 10](nodes/person_tracking/000012-run-i964-tracker-hybrids-r10-20260930.md)）。予約した未見3clipの一回採点はpair F1 .720（3clip中2clipで決定）で、side欠測のclipも母数に残しています。旧追跡でのMeiji 4clip評価（[pair F1 0.997](nodes/player_association/000002-run-i933-association-meiji.md)）は、旧検出・旧追跡に限った結果です。AFLinkの重みは、利用条件が一次資料で未確認のまま使っています（[LICENSES.md](../LICENSES.md)）。
 - **同一追跡での選手選別**　Meiji 3cam予約3本で、画像2Dからシングルス幅のコート座標選別へ替えると選手precision 63.25→100%、group IDF1 74.98→99.71%。全件pair F1は77.35→99.43%で、対応が成立した共通2本では99.42→99.30%でした。選手観測でコート向きを決める4cam 69本では、画像2Dは全件が向き判定で停止し、シングルス幅の標準選別は55本で三角測量まで完了しました。 [固定入力の比較](nodes/person_tracking/000015-run-i2634-player-selection-ablation.md)
-- **検出・統合姿勢の置換候補**　速度はRF-DETR-L PT16/TRT16（TRT16のP50は26.43 ms/画像）、精度と速度はECDet-L/X O365 PT16が候補です。ECPoseは高速で、欠測込み平均OKSは大きく低下しました。Co-DINO Swin-L PT16を高Recallのオフライン候補に加え、実BBoxでViTPose-H・選手ID・3D品質を確認します。 [既存比較](nodes/player_detection/000011-run-meiji-player-model-comparison.md) · [Co-DINO比較](nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md)
+- **検出・統合姿勢の置換候補**　速度はRF-DETR-L PT16/TRT16、精度と速度はECDet-L/X O365 PT16、高Recallのオフライン候補はCo-DINO Swin-L PT16です。ECPoseは欠測込みOKSが低下し、時系列2モデルの標準設定は精度・速度のParetoで劣後しました。実BBoxで2D姿勢・選手ID・3D品質を確認します。 [Co-DINO](nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md) · [時系列と単フレームの比較](nodes/player_detection/000013-run-meiji-temporal-detr-detection.md)
 - **次の実験**: clip_000の全pipelineでの品質確認と、ダブルスの独立ラベルを用いた選別・IDの評価。#937で学習した選手検出器は、明示的なcheckpoint指定のときだけ使います。
 - **後続の方針**　既存経路での再構成は #2460 のパイロットまでとし、#2445 の3D軌跡による選手選別は新経路の #2470 に統合します。[担当親の方針](https://github.com/Motoki0705/tennis-lab/issues/1739#issuecomment-7184189944)
 
@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [自由生成A0](nodes/event_vlm/000014-group-i3388-event-vlm-a0.md)と[tool callの64件比較](nodes/event_vlm/000029-group-i3474-submit-contact-val64.md)を測定。次はM4の非思考・思考tool callでval全件を評価 |
+| Event VLM | [M4のA0 tool call](nodes/event_vlm/000032-group-i3506-m4-submit-contact-val848.md)をA1比較用に固定。[val 848件の思考比較](nodes/event_vlm/000038-group-i3478-m5-event-vlm-a0.md)で大分類精度はM4 40.32%、M5 46.94%、詳細分類は18.01%、23.90%。M5は5.58 GPU時間 |

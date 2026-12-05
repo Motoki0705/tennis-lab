@@ -3,13 +3,21 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
+from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
-from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
+from src.tasks.event_vlm.evaluation.inference import (
+    CompletedPrompt,
+    Completion,
+    Prompt,
+    candidate_seed,
+)
 from src.tasks.event_vlm.evaluation.scoring import (
     AnswerFormat,
     GenerationSettings,
@@ -30,7 +38,7 @@ from src.tasks.event_vlm.schema import (
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
 from src.tasks.event_vlm.sft.chat import Example, make_example
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, MODEL_SPECS
 from src.tasks.event_vlm.web_events import SPLIT_USES
 
 
@@ -175,12 +183,17 @@ def test_cli_rejects_test_before_opening_the_release(
     assert not output.exists()
 
 
-@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
+@pytest.mark.parametrize(
+    ("model", "answer_format"), (("M4", "free"), ("M4", "tool_call"), ("M5", "free"))
+)
 def test_cli_rejects_transformers_thinking_before_opening_the_release(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], answer_format: AnswerFormat
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+    answer_format: AnswerFormat,
 ) -> None:
     output = tmp_path / "output"
-    args = _args(tmp_path / "absent", "a" * 64, output, model="M4")
+    args = _args(tmp_path / "absent", "a" * 64, output, model=model)
     with pytest.raises(SystemExit) as error:
         cli.main(
             [
@@ -200,16 +213,29 @@ def test_cli_rejects_transformers_thinking_before_opening_the_release(
     assert not output.exists()
 
 
-@pytest.mark.parametrize("thinking", [False, True], ids=["nonthinking", "thinking"])
-def test_cli_selects_m4_tool_run_defaults(
+@pytest.mark.parametrize(
+    ("model", "thinking", "context", "concurrency", "batched_tokens", "tool_prefix"),
+    [
+        ("M4", False, 8192, 8, 16384, None),
+        ("M4", True, 73728, 32, 8192, "\n\n"),
+        ("M5", True, 69632, 1, None, ""),
+    ],
+    ids=["m4-nonthinking", "m4-thinking", "m5-thinking"],
+)
+def test_cli_selects_pinned_tool_run_defaults(
     tmp_path: Path,
     release: tuple[Path, str],
     monkeypatch: pytest.MonkeyPatch,
+    model: str,
     thinking: bool,
+    context: int,
+    concurrency: int,
+    batched_tokens: int | None,
+    tool_prefix: str | None,
 ) -> None:
     dataset, sha = release
-    output = tmp_path / "m4"
-    spec = MODEL_SPECS["M4"]
+    output = tmp_path / "output"
+    spec = EVALUATION_MODEL_SPECS[model]
     snapshot = (
         tmp_path
         / "hf"
@@ -228,18 +254,21 @@ def test_cli_selects_m4_tool_run_defaults(
         pass
 
     def backend(
-        model: str,
+        selected_model: str,
         cache: Path,
         checkpoint: Path | None,
         generation: GenerationSettings,
         **options: object,
     ) -> None:
-        assert model == "M4"
+        assert selected_model == model
         assert (generation.max_new_tokens, generation.max_length, generation.seed) == (
-            (65536, 73728, 0) if thinking else (1024, 8192, None)
+            65536 if thinking else 1024,
+            context,
+            0 if thinking else None,
         )
         assert (options["concurrency"], options["max_num_batched_tokens"]) == (
-            (32, 8192) if thinking else (8, 16384)
+            concurrency,
+            batched_tokens,
         )
         assert options["mtp_tokens"] is None
         raise BackendReached
@@ -247,7 +276,7 @@ def test_cli_selects_m4_tool_run_defaults(
     monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
     monkeypatch.setattr(cli, "GpuMemory", nullcontext)
     monkeypatch.setattr(cli, "VllmBackend", backend)
-    args = [*_args(dataset, sha, output, model="M4"), "--answer-format", "tool_call"]
+    args = [*_args(dataset, sha, output, model=model), "--answer-format", "tool_call"]
     if thinking:
         args.append("--enable-thinking")
     with pytest.raises(BackendReached):
@@ -255,13 +284,16 @@ def test_cli_selects_m4_tool_run_defaults(
     request_path = output / "run_request.json"
     request = json.loads(request_path.read_text())
     assert (request["batch_size"], request["max_num_batched_tokens"]) == (
-        (32, 8192) if thinking else (8, 16384)
+        concurrency,
+        batched_tokens,
     )
     if thinking:
-        assert request.pop("tool_call_answer_prefix") == "\n\n"
+        assert request.pop("tool_call_answer_prefix") == tool_prefix
         request_path.write_text(json.dumps(request), encoding="utf-8")
         with pytest.raises(ValueError, match="saved evaluation settings differ"):
             cli.main([*args, "--resume"])
+    else:
+        assert "tool_call_answer_prefix" not in request
 
 
 @pytest.mark.parametrize("engine", ["transformers", "vllm"])
@@ -284,6 +316,244 @@ def test_cli_requires_merged_weights_for_a_peft_adapter(
             ]
         )
     assert not output.exists()
+
+
+@pytest.mark.parametrize("changed", ("model", "engram"))
+def test_m5_resume_checks_shard_contents_under_the_same_hub_links(
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    changed: str,
+) -> None:
+    dataset, sha = release
+    spec = EVALUATION_MODEL_SPECS["M5"]
+    repository = tmp_path / "hf" / ("models--" + spec.repo_id.replace("/", "--"))
+    snapshot = repository / "snapshots" / spec.revision
+    snapshot.mkdir(parents=True)
+    blobs = repository / "blobs"
+    blobs.mkdir()
+    (snapshot / "config.json").write_text(
+        '{"model_type":"qwen4_moe"}', encoding="utf-8"
+    )
+    shards = {
+        "model": "model.language_model.layers.0.self_attn.q_proj.weight",
+        "engram": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_0.weight",
+    }
+    weight_map = {}
+    blob_by_kind = {}
+    for index, (kind, tensor) in enumerate(shards.items(), 1):
+        filename = f"model-{index:05d}-of-00002.safetensors"
+        weight_map[tensor] = filename
+        original = kind.encode()
+        blob = blobs / sha256(original).hexdigest()
+        blob.write_bytes(original)
+        (snapshot / filename).symlink_to(blob)
+        blob_by_kind[kind] = blob
+    (snapshot / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": weight_map}), encoding="utf-8"
+    )
+
+    started: list[str] = []
+
+    def interrupt(model: str, *_args: object, **_kwargs: object) -> None:
+        started.append(model)
+        raise RuntimeError("simulated interruption")
+
+    monkeypatch.setattr(cli, "GpuMemory", nullcontext)
+    monkeypatch.setattr(cli, "VllmBackend", interrupt)
+    output = tmp_path / "output"
+    flags = _args(dataset, sha, output, model="M5")
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        cli.main(flags)
+    run_request = (output / "run_request.json").read_bytes()
+    assert len(json.loads(run_request)["model_files_sha256"]) == 64
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        cli.main([*flags, "--resume"])
+
+    blob_by_kind[changed].write_bytes(changed.swapcase().encode())
+    with pytest.raises(
+        ValueError, match="saved model file identity is missing or differs"
+    ):
+        cli.main([*flags, "--resume"])
+    assert started == ["M5", "M5"]
+    assert (output / "run_request.json").read_bytes() == run_request
+
+
+@pytest.fixture
+def interrupted_m5(
+    tmp_path: Path, release: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, list[str], dict[str, Any], list[str]]:
+    dataset, sha = release
+    output = tmp_path / "m5"
+    runtime = {
+        "vllm": "qwen4-build",
+        "xgrammar": "0.2.9",
+        "sampling_params": {
+            "temperature": 1.0,
+            "structured_outputs": {"structural_tag": "submit_contact"},
+        },
+        "structured_outputs_config": {"backend": "xgrammar"},
+        "request_seed": "candidate-specific SHA-256",
+        "eos_token_ids": [248044, 248046],
+        "thinking_end_token_id": 248069,
+        "kv_cache_budget": {"capacity_tokens": 234685, "required_tokens": 208896},
+    }
+    completed: list[str] = []
+
+    class FakeBackend:
+        def __init__(self, *_: object, **__: object):
+            self.runtime = runtime
+
+        def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+            request = json.loads((output / "run_request.json").read_bytes())
+            assert request["runtime_identity"]["batch_size"] == 3
+            assert request["runtime_identity"]["max_length"] == 69632
+            answer = (
+                "<tool_call>\n<function=submit_contact>\n"
+                "<parameter=status>\nresolved\n</parameter>\n"
+                "<parameter=kind>\nbounce\n</parameter>\n"
+                "<parameter=subtype>\nbounce\n</parameter>\n</function>\n</tool_call>"
+            )
+            for prompt in prompts:
+                completed.append(prompt.candidate_id)
+                yield CompletedPrompt(
+                    prompt,
+                    Completion(
+                        f"Reasoning.</think>{answer}",
+                        100,
+                        60,
+                        40,
+                        "stop",
+                        thinking_text="Reasoning.",
+                        final_answer=answer,
+                        thinking_tokens=2,
+                        thinking_end_token_id=248069,
+                        stop_token_id=248046,
+                    ),
+                    0.0,
+                    1.0,
+                    3,
+                    request_seed=candidate_seed(0, prompt.candidate_id),
+                )
+                if len(completed) == 1:
+                    raise RuntimeError("Interrupted after one prediction")
+
+    spec = EVALUATION_MODEL_SPECS["M5"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    (snapshot / "generation_config.json").write_text(
+        '{"do_sample":true,"temperature":1.0,"top_p":0.95,"top_k":20}', encoding="utf-8"
+    )
+    monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
+    monkeypatch.setattr(cli, "VllmBackend", FakeBackend)
+    monkeypatch.setattr(
+        cli,
+        "GpuMemory",
+        lambda: nullcontext(
+            SimpleNamespace(sample_timeouts=0, observed_peak=lambda: (100, None))
+        ),
+    )
+    flags = [
+        *_args(dataset, sha, output, model="M5"),
+        "--enable-thinking",
+        "--answer-format",
+        "tool_call",
+        "--batch-size",
+        "3",
+    ]
+    with pytest.raises(RuntimeError, match="Interrupted after one prediction"):
+        cli.main(flags)
+    return output, flags, runtime, completed
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("vllm", "other-qwen4-build"),
+        ("xgrammar", "0.2.10"),
+        ("eos_token_ids", [248046]),
+        ("thinking_end_token_id", 248070),
+        ("sampling_params", {"temperature": 0.75}),
+        ("structured_outputs_config", {"backend": "outlines"}),
+        ("candidate_seeds_sha256", None),
+    ),
+)
+def test_m5_resume_rejects_changed_runtime_before_changing_artifacts(
+    interrupted_m5: tuple[Path, list[str], dict[str, Any], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    value: Any,
+) -> None:
+    output, flags, runtime, completed = interrupted_m5
+    with (output / "raw.jsonl").open("ab") as handle:
+        handle.write(b'{"candidate_id":')
+    names = ("run_request.json", "run.json", "raw.jsonl")
+    original = {name: (output / name).read_bytes() for name in names}
+    if field == "candidate_seeds_sha256":
+        monkeypatch.setattr(
+            "src.tasks.event_vlm.evaluation.resume.candidate_seed",
+            lambda seed, candidate: candidate_seed(seed + 1, candidate),
+        )
+    else:
+        runtime[field] = value
+    with pytest.raises(ValueError, match="saved generation runtime differs"):
+        cli.main([*flags, "--resume"])
+    assert {name: (output / name).read_bytes() for name in names} == original
+    assert len(completed) == 1
+
+
+@pytest.mark.parametrize(
+    "evidence", ["request-only", "legacy-run", "incomplete", "different-saved-run"]
+)
+def test_m5_resume_uses_saved_runtime_evidence(
+    interrupted_m5: tuple[Path, list[str], dict[str, Any], list[str]],
+    evidence: str,
+) -> None:
+    output, flags, _, completed = interrupted_m5
+    request_path, run_path = output / "run_request.json", output / "run.json"
+    request, run = (
+        json.loads(request_path.read_bytes()),
+        json.loads(run_path.read_bytes()),
+    )
+    assert request["runtime_identity"] == run["runtime_identity"]
+    assert run["runtime"]["kv_cache_budget"] == {
+        "capacity_tokens": 234685,
+        "required_tokens": 208896,
+    }
+    assert len(request["runtime_identity"]["structured_outputs_sha256"]) == 64
+    if evidence in {"legacy-run", "incomplete"}:
+        del request["runtime_identity"]
+        del run["runtime_identity"]
+        request_path.write_text(json.dumps(request))
+        run_path.write_text(json.dumps(run))
+    if evidence in {"request-only", "incomplete"}:
+        run_path.unlink()
+    if evidence == "different-saved-run":
+        run["runtime"]["xgrammar"] = "different-from-request"
+        run_path.write_text(json.dumps(run))
+    if evidence in {"incomplete", "different-saved-run"}:
+        before = {file.name: file.read_bytes() for file in output.iterdir()}
+        with pytest.raises(ValueError, match="saved .*generation runtime"):
+            cli.main([*flags, "--resume"])
+        assert {file.name: file.read_bytes() for file in output.iterdir()} == before
+        assert len(completed) == 1
+    else:
+        cli.main([*flags, "--resume"])
+        prediction_file = output / "raw.jsonl"
+        result = json.loads(run_path.read_bytes())
+        assert len(read_raw(prediction_file)) == len(set(completed)) == 2
+        assert result["resumed_predictions"] == 1
+        assert (
+            result["runtime_identity"]
+            == json.loads(request_path.read_bytes())["runtime_identity"]
+        )
 
 
 def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
@@ -354,7 +624,12 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     raw = output / "raw.jsonl"
 
     class FakeBackend:
-        runtime = {"test": True}
+        runtime: dict[str, Any] = {"vllm": "0.34.0", "eos_token_ids": [248046]}
+        if answer_format == "tool_call":
+            runtime.update(
+                sampling_params={"structured_outputs": {"structural_tag": "contact"}},
+                structured_outputs_config={"backend": "xgrammar"},
+            )
 
         def __init__(
             self, *_: object, concurrency: int, views: int, **_options: object
@@ -457,11 +732,22 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
 
     request_path = output / "run_request.json"
     request = json.loads(request_path.read_bytes())
-    if answer_format == "free":
-        # The base branch's free runs lack the answer_format key.
-        del request["generation"]["answer_format"]
+    if answer_format in {"free", "tool_call"}:
+        # Legacy M2 runs can omit all or part of the runtime settings.
+        if answer_format == "free":
+            del request["generation"]["answer_format"]
+        del request["runtime_identity"]
         request_path.write_text(json.dumps(request), encoding="utf-8")
+        record_path = output / "run.json"
+        record = json.loads(record_path.read_bytes())
+        del record["runtime_identity"]
+        if answer_format == "free":
+            del record["runtime"]
+        else:
+            del record["runtime"]["sampling_params"]
+        record_path.write_text(json.dumps(record), encoding="utf-8")
     cli.main([*flags, "--resume"])
+    assert json.loads(request_path.read_bytes())["runtime_identity"]["vllm"] == "0.34.0"
     rows = read_raw(raw)
     assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]

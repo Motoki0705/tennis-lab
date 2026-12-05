@@ -22,15 +22,26 @@ from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENC
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    resolve_clip_timing,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.opening import OpeningEnd
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    BOUNDED_RESULT_VERSION,
     ESTIMATOR,
     PLAYER_PINS,
     RESULT_VERSION,
+    JointProjection,
     SequenceProjection,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    ONE_POINT_PER_CLIP_INFEASIBLE,
+    sequence_rule_settings,
 )
 from src.tennis_scene.analytics.statistics_attribution import group_rows
 
 _TABLES = Base.metadata.tables
+_BASELINE_RESULT_VERSION = "match_sequence.v1"
 Row = dict[str, Any]
 
 
@@ -47,16 +58,29 @@ class SequenceComparison:
         sha256_value(self.player_evidence_sha256, "comparison player evidence")
 
 
-def point_columns(projection: Mapping[str, Any]) -> Row:
+def point_columns(
+    projection: Mapping[str, Any],
+    *,
+    source_event_frames: Mapping[str, int] | None = None,
+) -> Row:
     facts = projection["facts"]
+    start = facts["point_start"]["confirmed"]
+    end = facts["point_end"]["confirmed"]
+    if source_event_frames is not None:
+        # S4 reads the original annotation timeline. The sequence facts retain
+        # the estimated timing and common point rows link to release frames.
+        anchor = projection["anchor_source_event_id"]
+        terminal = facts["terminal_event_id"]["confirmed"]
+        start = source_event_frames[anchor] if start is not None else None
+        end = source_event_frames[terminal] if end is not None and terminal else None
     before = facts["score_before"]["confirmed"]
     after = facts["score_after"]["confirmed"]
     cause = facts["terminal_cause"]["confirmed"]
     return {
         "point_key": projection["projection_key"],
         "match_point_key": f"{projection['clip_id']}:{projection['projection_key']}",
-        "start_frame": projection["anchor_frame"],
-        "end_frame": facts["point_end"]["confirmed"],
+        "start_frame": start,
+        "end_frame": end,
         "score_status": "auto"
         if before is not None and after is not None
         else "unknown",
@@ -96,6 +120,7 @@ def _store_clip(
     *,
     scene_schema: int,
     manifest: str,
+    bounded: bool,
 ) -> None:
     common = {"owner_team_id": owner, "match_context_id": match_id}
     clip_id = _insert(
@@ -113,12 +138,16 @@ def _store_clip(
     scope = {**common, "clip_id": clip_id, "sequence_run_id": sequence_id}
     clip_scope = {"owner_team_id": owner, "clip_id": clip_id}
     point_scope = {**common, "clip_id": clip_id}
+    source_frames = (
+        {event.source_event_id: event.frame for event in clip.events} if bounded else None
+    )
     points, members = {}, {}
     for row in projections:
         if not row["evidence"]["same_point"]:
             continue
         stored_point_id = _insert(
-            connection, _TABLES["points"], {**point_scope, **point_columns(row)}
+            connection, _TABLES["points"],
+            {**point_scope, **point_columns(row, source_event_frames=source_frames)},
         )
         points[row["projection_key"]] = stored_point_id
         for key in row["evidence"]["member_source_event_ids"]:
@@ -299,6 +328,7 @@ def persist_annotated_sequence(
     identity_condition: str,
     source_head: str,
     comparison: SequenceComparison | None = None,
+    opening: OpeningEnd | None = None,
 ) -> Row:
     release = observed.release
     setup = observed.match.setup
@@ -318,6 +348,28 @@ def persist_annotated_sequence(
         "repair_weight": 2.0,
     }
     estimator = ESTIMATOR if comparison is None else comparison.estimator
+    bounded = False
+    held = False
+    if isinstance(result, JointProjection):
+        settings["terminal_mode"] = result.terminal_mode
+        bounded = result.sequence_rules == "bounded_single_point"
+        if bounded:
+            settings["sequence_rules"] = result.sequence_rules
+            settings["sequence_rule_settings"] = sequence_rule_settings(result.sequence_rules)
+            if opening is not None:
+                settings["opening"] = "first_server_a"
+                settings["opening_evidence"] = asdict(opening)
+        if result.hold_reason is not None:
+            if not bounded or result.hold_reason != ONE_POINT_PER_CLIP_INFEASIBLE:
+                raise ValueError("Unexpected whole-match sequence hold")
+            held = True
+    result_version = (
+        _BASELINE_RESULT_VERSION
+        if estimator == BASELINE_VERSION
+        else BOUNDED_RESULT_VERSION
+        if bounded
+        else RESULT_VERSION
+    )
     pins = {
         **observed.pins,
         "c16": (
@@ -337,20 +389,30 @@ def persist_annotated_sequence(
 
     settings = loads(dumps(settings))
     input_sha = digest_json(
-        {"version": RESULT_VERSION, "settings": settings, "pins": pins}
+        {"version": result_version, "settings": settings, "pins": pins}
     )
-    result_sha = digest_json(asdict(result))
+    projection = asdict(result)
+    # The inference choices identify the input, and the digest covers the stored rows.
+    if isinstance(result, JointProjection):
+        del projection["terminal_mode"], projection["sequence_rules"], projection["hold_reason"]
+    result_sha = digest_json(projection)
     summary = {
         "input_mode": ANNOTATED_SEQUENCE,
         "event_source": "annotation",
         "oracle_clip_boundaries": False,
         "identity_condition": identity_condition,
         "identity_links_sha256": pins["player_identity_links_sha256"],
-        "result_version": RESULT_VERSION,
+        "result_version": result_version,
         "input_sha256": input_sha,
     }
     if comparison is not None:
         summary["comparison_estimator"] = estimator
+    if isinstance(result, JointProjection):
+        summary["terminal_mode"] = result.terminal_mode
+        if bounded:
+            summary["sequence_rules"] = result.sequence_rules
+        if held:
+            summary["hold_reason"] = result.hold_reason
     identity = {
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
@@ -360,37 +422,64 @@ def persist_annotated_sequence(
         "manual_supplement_sha256": None,
         "derived_inputs_sha256": input_sha,
         "schema_version": SCHEMA_VERSION,
-        "definition_version": RESULT_VERSION,
+        "definition_version": result_version,
     }
     matches, runs = _TABLES["match_contexts"], _TABLES["match_sequence_runs"]
     points = group_rows(result.points, "clip_id")
     options = group_rows(result.options, "clip_id")
     transitions = group_rows(result.transitions, "clip_id")
     clips = {clip.clip_id: clip for clip in release.clips}
-    if (
-        set(clips) != points.keys()
-        or set(clips) != options.keys()
+    if set(clips) != points.keys():
+        raise ValueError("Annotated sequence output must cover every pinned clip")
+    if held:
+        if options or transitions or any(
+            row["evidence"]["same_point"]
+            or row["evidence"]["hold_reason"] != ONE_POINT_PER_CLIP_INFEASIBLE
+            for row in result.points
+        ):
+            raise ValueError("A held match cannot have supported points or transitions")
+    elif (
+        set(clips) != options.keys()
         or not transitions.keys() <= clips.keys()
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
+    views = {clip.clip_id: clip for clip in observed.match.clips}
     for clip_id, clip_options in options.items():
         contacts = {
             event.source_event_id: event.frame
             for event in clips[clip_id].events
             if event.adopted_in_v4
         }
+        timed_clip = resolve_clip_timing(views[clip_id]) if bounded else None
         for row in clip_options:
-            expected = {
-                key for key, frame in contacts.items()
-                if row["start_frame"] <= frame < row["stop_frame"]
-            }
+            if timed_clip is None:
+                expected = {
+                    key for key, frame in contacts.items()
+                    if row["start_frame"] <= frame < row["stop_frame"]
+                }
+            else:
+                window = row["evidence"].get("observation_window")
+                if (
+                    not isinstance(window, list)
+                    or len(window) != 2
+                    or any(type(frame) is not int for frame in window)
+                    or not 0 <= window[0] < window[1] <= len(timed_clip.track.valid)
+                ):
+                    raise ValueError(
+                        f"{clip_id}: option {row['option_index']} needs a valid observation window"
+                    )
+                expected = {
+                    event.source_event_id
+                    for event in timed_clip.events_in_window(*window)
+                }
             sources = row["evidence"].get("source_event_ids")
             if (
                 not isinstance(sources, list)
                 or not all(isinstance(key, str) for key in sources)
                 or len(sources) != len(expected)
                 or set(sources) != expected
+                or not expected <= contacts.keys()
             ):
                 raise ValueError(
                     f"{clip_id}: option {row['option_index']} source_event_ids "
@@ -421,7 +510,7 @@ def persist_annotated_sequence(
                 {
                     "owner_team_id": owner_team_id,
                     "match_context_id": match_id,
-                    "result_version": RESULT_VERSION,
+                    "result_version": result_version,
                     "estimator": estimator,
                     "rule_version": setup.rules.profile.version,
                     "source_head": source_head,
@@ -441,10 +530,11 @@ def persist_annotated_sequence(
                     sequence_id,
                     clips[clip_id],
                     points[clip_id],
-                    options[clip_id],
+                    options.get(clip_id, []),
                     transitions.get(clip_id, []),
                     scene_schema=release.scene_schema_version,
                     manifest=release.manifest_sha256,
+                    bounded=bounded,
                 )
         else:
             stored = (
@@ -462,6 +552,7 @@ def persist_annotated_sequence(
             match_id, sequence_id = stored["match_context_id"], stored["id"]
             if (
                 stored["input_sha256"] != input_sha
+                or stored["result_version"] != result_version
                 or stored["estimator"] != estimator
                 or stored["settings"] != settings
                 or stored["input_pins"] != pins

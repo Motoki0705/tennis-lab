@@ -170,7 +170,10 @@ def predict(
         raise ValueError("Degraded input differs from the frozen development receipt")
     budget.phase = "inference"
     baseline = infer_baseline(inputs.match)
-    graph = build_graph(inputs.match, inputs.players, check_budget=budget.check)
+    graph = build_graph(
+        inputs.match, inputs.players, terminal_mode="unconstrained",
+        sequence_rules="legacy", check_budget=budget.check,
+    )
     support = reachability(graph.lattice)
     rules = reachability(graph.lattice, rules_only=True).connected
     budget.check(budget.arcs, budget.states)

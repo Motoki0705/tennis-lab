@@ -141,20 +141,6 @@ namespaces = false
 "src.tasks.player_association.review" = ["static/*.html", "static/*.css", "static/*.js"]
 "src.tennis_scene.visualization.pose_comparison" = ["index.html"]
 "src.tennis_scene.visualization.review" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
-"src.tennis_scene.pipeline.provenance" = [
-    "ball_court_side_cache_compatibility.json",
-    "batched_tensorrt_fp32_cache_compatibility.json",
-    "ecpose_recipe_cache_compatibility.json",
-    "event_detection_cache_compatibility.json",
-    "fp32_cache_compatibility.json",
-    "multiview_pose_cache_compatibility.json",
-    "multiview_scene_cache_compatibility.json",
-    "multiview_tracking_cache_compatibility.json",
-    "people_models_cache_compatibility.json",
-    "pose_comparison_cache_compatibility.json",
-    "standard_recipe_cache_compatibility.json",
-    "tensorrt_fp32_cache_compatibility.json",
-]
 "src.tasks.player_detection.annotation.pose" = ["WORKER.md"]
 "src.synthetic_data_generation.dataset.court.review" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
 "src.synthetic_data_generation.alignment.manual" = ["static/*.html", "static/*.css", "static/*.js", "static/*.mjs"]
@@ -377,7 +363,7 @@ module = [
 disallow_untyped_decorators = false
 
 [[tool.mypy.overrides]]
-module = ["tests.*"]
+module = ["tests.*", "src.tennis_web.tests.*"]
 disallow_untyped_defs = false
 disallow_untyped_decorators = false
 warn_unused_ignores = false
@@ -420,7 +406,7 @@ precision = 2
 directory = "htmlcov"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "src/tennis_web/tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

@@ -13,7 +13,7 @@
 
 ## 取り込みで分かった残課題
 
-公開済み v6 の配置設定には新設8項目がないため、現行の再生では8項目を明示する。採点の基準は空の override の再生に限るので、基準は固定評価commit `9bdf7f64` の checkout で作る。G90F45 を基準に再開するには、v6 の再生成か評価の再合意が要る。参照の符号の誤りと未解消の反転、固定されている再生範囲、FastHMR・`ecpose` の未検証範囲は最終報告に記録した。 [残課題と再開の条件](report.md#残課題と再開の着手条件) · [再生手順](../../../src/tennis_scene/evaluation/body_placement/README.md#meiji-multiview-v6-evaluation)
+公開済み v6 の配置設定には新設8項目がないため、現行の再生では8項目を明示する。採点の基準は空の override の再生に限るので、基準は固定評価commit `9bdf7f64` の checkout で作る。G90F45 を基準に再開するには、v6 の再生成か評価の再合意が要る。参照の符号の誤りと未解消の反転、固定されている再生範囲、FastHMR・`ecpose` の未検証範囲は最終報告に記録した。 [残課題と再開の条件](report.md#残課題と再開の着手条件) · [再生手順](https://github.com/Motoki0705/tennis-lab/blob/dd0ddc39e36057263cb6449673e37f7258e16f38/src/tennis_scene/evaluation/body_placement/README.md#meiji-multiview-v6-evaluation)
 
 ## 最終testの事前登録
 

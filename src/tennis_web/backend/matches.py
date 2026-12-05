@@ -1,0 +1,427 @@
+"""Read match scopes and project persisted point and score facts."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+
+from sqlalchemy import Connection, Select, exists, select
+
+from src.tennis_scene.analytics.db.models import MatchContext, MetricSnapshot
+from src.tennis_scene.analytics.db.statistics import (
+    read_statistics_tables,
+    statistics_generation_matches,
+)
+from src.tennis_scene.analytics.input_policy import match_scoring_rules
+from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
+    TERMINAL_CAUSES_BY_SOURCE,
+)
+from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
+from src.tennis_scene.analytics.point_outcome.auto_score import available_score
+from src.tennis_scene.analytics.statistics_attribution import Row, only_known
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_inputs import (
+    CanonicalPoint,
+    statistics_input,
+)
+from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_web.backend.schemas import (
+    Game,
+    LostCounts,
+    MatchCoverage,
+    MatchDetail,
+    MatchFormat,
+    MatchResult,
+    MatchSource,
+    MatchSummary,
+    Point,
+    PointEnding,
+    PointEndings,
+    PointMedia,
+    PointScore,
+    PointServer,
+    PointWinner,
+    SideCounts,
+    TerminalCause,
+)
+from src.tennis_web.backend.shots import ShotProjection, sequence_fact
+from src.tennis_web.backend.snapshots import (
+    SavedGeneration,
+    metric_cells,
+    metric_definitions,
+    read_generation,
+)
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import (
+    CountPair,
+    ScoreCount,
+    Side,
+    game_ended,
+    game_rule,
+    match_over,
+    other_side,
+)
+
+_CONFIRMED_CAUSE_ROUTES = frozenset(
+    {
+        ConfirmationRoute.REVIEWED_TERMINAL,
+        ConfirmationRoute.GT_TERMINAL,
+        ConfirmationRoute.REVIEWED_DF,
+        ConfirmationRoute.NET_STOP,
+        ConfirmationRoute.NET_DOUBLE_FAULT,
+    }
+)
+
+
+class MetricsStaleError(Exception):
+    """Saved statistics no longer match the current analytics input rows."""
+
+
+def _published_matches() -> Select[tuple[MatchContext]]:
+    has_snapshots = exists().where(
+        MetricSnapshot.match_context_id == MatchContext.id,
+        MetricSnapshot.owner_team_id == MatchContext.owner_team_id,
+        MetricSnapshot.archived.is_(False),
+    )
+    return select(MatchContext).where(
+        MatchContext.sport_type == "soft_tennis", has_snapshots
+    )
+
+
+def list_matches(
+    connection: Connection, c16_documents: C16Documents | None = None
+) -> list[MatchSummary]:
+    matches = connection.execute(
+        _published_matches().order_by(MatchContext.id)
+    ).mappings()
+    return [
+        _project_match(connection, dict(match), c16_documents).summary
+        for match in matches
+    ]
+
+
+def get_match(
+    connection: Connection, match_id: int, c16_documents: C16Documents | None = None
+) -> MatchDetail | None:
+    match = (
+        connection.execute(_published_matches().where(MatchContext.id == match_id))
+        .mappings()
+        .one_or_none()
+    )
+    if match is None:
+        return None
+    data = _project_match(connection, dict(match), c16_documents, require_current=True)
+    return MatchDetail(
+        **data.summary.model_dump(),
+        metric_definitions=metric_definitions(data.generation),
+        metrics=metric_cells(data.generation),
+        insights=[],
+        games=data.games,
+        point_endings=data.point_endings,
+        points=data.points,
+    )
+
+
+@dataclass(frozen=True)
+class _MatchProjection:
+    summary: MatchSummary
+    generation: SavedGeneration
+    games: list[Game]
+    points: list[Point]
+    point_endings: PointEndings
+
+
+def _project_match(
+    connection: Connection,
+    match: Row,
+    c16_documents: C16Documents | None,
+    *,
+    require_current: bool = False,
+) -> _MatchProjection:
+    generation = read_generation(connection, match)
+    policy = generation.policy
+    tables, actual_policy = read_statistics_tables(
+        connection,
+        match["id"],
+        match["owner_team_id"],
+        policy.mode,
+        dict(policy.sources),
+        policy.outcome_gt,
+        geometry_line_call_reference=policy.geometry_line_call_reference,
+        comparison_estimator=generation.comparison_estimator,
+    )
+    is_current = statistics_generation_matches(
+        tables, actual_policy, policy, generation.id
+    )
+    if require_current and not is_current:
+        raise MetricsStaleError(f"Match {match['id']} inputs have changed")
+    data = statistics_input(tables, input_policy=actual_policy)
+    projected_shots = ShotProjection(tables, c16_documents)
+    rules = match_scoring_rules(match)
+    point_rows = [
+        _project_point(point, index, projected_shots)
+        for index, point in enumerate(
+            (point for point in data.points if point.local), 1
+        )
+    ]
+    points = [row.point for row in point_rows]
+    games, result = _games(point_rows, rules)
+    shots = [shot for point in points for shot in point.shots]
+    ingest = tables["ingest_runs"][0]
+    summary = MatchSummary(
+        id=f"m-{match['id']}",
+        title=f"{match['dataset_id']} / {match['video_id']}",
+        played_on=None,
+        venue=None,
+        sport="soft_tennis",
+        format=MatchFormat(
+            kind="doubles", games_to_play=match["rules_json"].get("match_games")
+        ),
+        sides=(projected_shots.side("A"), projected_shots.side("B")),
+        players=list(projected_shots.players.values()),
+        pairs=list(projected_shots.pairs.values()),
+        result=result,
+        coverage=MatchCoverage(
+            points_total=len(points),
+            points_with_winner=sum(point.winner is not None for point in points),
+            points_with_confirmed_winner=sum(
+                point.winner is not None and point.winner.status == "confirmed"
+                for point in points
+            ),
+            unresolved_point_candidates=sum(
+                not point.local and point.sequence is not None for point in data.points
+            ),
+            shots_total=len(shots),
+            shots_with_landing=sum(shot.landing is not None for shot in shots),
+        ),
+        source=MatchSource.model_validate(
+            {
+                "input_policy": policy.mode,
+                "release": ingest["dataset_id"],
+                "manifest_sha256": ingest["v4_manifest_sha256"],
+                "generation": generation.id,
+                "definition_version": only_known(
+                    row["definition_version"] for row in generation.snapshots
+                ),
+                "generated_at": generation.generated_at,
+            }
+        ),
+        metrics_status="current" if is_current else "stale",
+        is_demo=False,
+    )
+    return _MatchProjection(
+        summary, generation, games, points, _point_endings(point_rows)
+    )
+
+
+def _score(point: CanonicalPoint, when: str) -> ScoreCount | None:
+    column = f"score_{when}_json"
+    return only_known(
+        count_from_dict(view.row[column])
+        for view in point.local
+        if view.row[column] is not None
+        and (
+            available_score(view.row)
+            or view.row["score_source"] == MATCH_SEQUENCE_SOURCE
+        )
+    )
+
+
+def _counts(pair: CountPair) -> SideCounts:
+    return SideCounts(A=pair[0], B=pair[1])
+
+
+@dataclass(frozen=True)
+class _PointProjection:
+    point: Point
+    games_before: CountPair | None
+    games_at_close: CountPair | None
+    score_confirmed: bool
+    confirmed_loss: tuple[TerminalCause, Side] | None
+
+
+def _project_point(
+    point: CanonicalPoint, index: int, projection: ShotProjection
+) -> _PointProjection:
+    root = point.local[0]
+    row = root.row
+    before, after = _score(point, "before"), _score(point, "after")
+    if point.sequence is not None:
+        # Analytics uses physical end labels in some sequence populations. The
+        # Web scoreboard uses the separately persisted logical scoring teams.
+        server = only_known(view.row["server_team"] for view in point.local)
+        winner = only_known(view.row["winner_team"] for view in point.local)
+        games_before = _sequence_games(point, "before")
+        closed = (
+            _sequence_games(point, "after")
+            if sequence_fact(point.sequence, "game_boundary") is True
+            else None
+        )
+    else:
+        server, winner = point.server, point.winner
+        games_before = before.games if before is not None else None
+        closed = (
+            after.games
+            if before is not None and after is not None and game_ended(before, after)
+            else None
+        )
+    confirmed = point.sequence is None and any(
+        view.confirmed_outcome and view.winner == winner for view in point.local
+    )
+    player = only_known(view.server_player for view in point.local)
+    ordered_shots = (shot for shot in point.shots if shot.exclusion is None)
+    start, end = row["start_frame"], row["end_frame"]
+    observed_cause = only_known(view.cause for view in point.local)
+    cause: TerminalCause = observed_cause if observed_cause is not None else "unknown"
+    point_winner = (
+        PointWinner(side=winner, status="confirmed" if confirmed else "estimated")
+        if winner is not None
+        else None
+    )
+    return _PointProjection(
+        Point(
+            id=f"p-{root.id}",
+            index=index,
+            game_index=sum(games_before) if games_before is not None else None,
+            score_before=PointScore(
+                games=_counts(before.games), points=_counts(before.points)
+            )
+            if before is not None
+            else None,
+            server=PointServer(side=server, player_id=player)
+            if server is not None
+            else None,
+            winner=point_winner,
+            terminal_cause=cause,
+            rally_length=len(point.rally_contact_ids)
+            if point.rally_contact_ids is not None
+            else None,
+            duration_sec=(end - start) / root.clip["fps"]
+            if start is not None and end is not None
+            else None,
+            media=PointMedia(video_available=False, clip_id=root.clip["clip_id"]),
+            shots=[
+                projection.shot(shot, order)
+                for order, shot in enumerate(ordered_shots, 1)
+            ],
+        ),
+        games_before,
+        closed,
+        row["score_status"] == "confirmed",
+        _confirmed_loss(point, point_winner, cause),
+    )
+
+
+def _confirmed_loss(
+    point: CanonicalPoint,
+    winner: PointWinner | None,
+    cause: TerminalCause,
+) -> tuple[TerminalCause, Side] | None:
+    if (
+        point.key is None
+        or point.reason == "point_identity_unknown"
+        or winner is None
+        or winner.status != "confirmed"
+        or cause == "unknown"
+    ):
+        return None
+    if not any(
+        view.cause == cause
+        and view.cause_route in _CONFIRMED_CAUSE_ROUTES
+        and (
+            view.cause_route != ConfirmationRoute.GT_TERMINAL
+            or (view.outcome_gt is not None and view.outcome_gt.confidence == "high")
+        )
+        for view in point.local
+    ):
+        return None
+    return cause, other_side(winner.side)
+
+
+def _point_endings(points: list[_PointProjection]) -> PointEndings:
+    losses = Counter(
+        row.confirmed_loss for row in points if row.confirmed_loss is not None
+    )
+    return PointEndings(
+        causes=[
+            PointEnding(
+                cause=cause,
+                lost=LostCounts(
+                    A=losses[cause, "A"] if losses else None,
+                    B=losses[cause, "B"] if losses else None,
+                ),
+            )
+            for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]
+        ],
+        excluded_points=len(points) - losses.total(),
+    )
+
+
+def _sequence_games(point: CanonicalPoint, when: str) -> CountPair | None:
+    games = sequence_fact(point.sequence, f"games_{when}")
+    if games is None:
+        return None
+    return count_from_dict({"games": games, "points": [0, 0]}).games
+
+
+def _games(
+    rows: list[_PointProjection], rules: ScoringRules | None
+) -> tuple[list[Game], MatchResult]:
+    groups: dict[CountPair, list[_PointProjection]] = defaultdict(list)
+    for row in rows:
+        if row.games_before is not None:
+            groups[row.games_before].append(row)
+    # Alternatives may place different observed points in the same game with
+    # incompatible before-counts. Only publish a game when the counts agree.
+    indexes = Counter(sum(before) for before in groups)
+    games = []
+    result = MatchResult(games=None, winner=None, status="unknown")
+    for before, points in sorted(groups.items(), key=lambda item: sum(item[0])):
+        if indexes[sum(before)] != 1:
+            continue
+        after = only_known(row.games_at_close for row in points)
+        winner = _game_winner(before, after)
+        server = only_known(
+            row.point.server.side for row in points if row.point.server is not None
+        )
+        is_final = (
+            rules is not None
+            and game_rule(rules, ScoreCount(games=before)).kind == "final_game"
+        )
+        games.append(
+            Game(
+                index=sum(before),
+                server=server,
+                winner=winner,
+                games_after=_counts(after) if after is not None else None,
+                is_final_game=is_final,
+            )
+        )
+        if (
+            rules is not None
+            and after is not None
+            and match_over(rules, ScoreCount(games=after))
+        ):
+            if result.winner is not None:
+                raise ValueError("Match has multiple resolved final scores")
+            confirmed = any(
+                row.games_at_close == after and row.score_confirmed for row in points
+            )
+            result = MatchResult(
+                games=_counts(after),
+                winner=winner,
+                status="confirmed" if confirmed else "estimated",
+            )
+    return games, result
+
+
+def _game_winner(before: CountPair, after: CountPair | None) -> Side | None:
+    if after is None:
+        return None
+    change = (after[0] - before[0], after[1] - before[1])
+    if change == (1, 0):
+        return "A"
+    if change == (0, 1):
+        return "B"
+    raise ValueError("A persisted game boundary must award one game to one side")

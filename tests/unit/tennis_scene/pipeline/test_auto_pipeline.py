@@ -613,11 +613,3 @@ def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
     assert (points.uv_px[10] == 0).all() and points.confidence[10] == 0
     one_camera = replace(source, videos=source.videos[:1])
     assert not gather_balls(one_camera, {"ball_cam0": points}).observed[0, 10, 0]
-
-    tracklet_args = ("ball_points.method=tracklet_dp", "ball_points.max_candidates=8")
-    unmodified = runtime(tmp_path, overrides=tracklet_args)
-    no_turns = runtime(tmp_path, overrides=(*tracklet_args, "ball_points.tracklet_dp.enable_turns=false"))
-    before, after = ({n.name: n.settings for n in standard_definition(cfg, source, code_identity="test", overrides=stages)}
-                     for cfg in (unmodified, no_turns))
-    assert before[detector] == after[detector]
-    assert before[node]["tracklet_dp"]["enable_turns"] and not after[node]["tracklet_dp"]["enable_turns"]

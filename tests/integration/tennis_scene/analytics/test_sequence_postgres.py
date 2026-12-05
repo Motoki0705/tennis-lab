@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from runpy import run_path
 from types import SimpleNamespace
@@ -23,33 +24,39 @@ from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_stream_fingerprints,
     resolve_stream_evidence,
 )
+from src.tennis_scene.analytics.db.geometry import _reconcile_events
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
+    _validate_sequence_projection,
     generate_statistics,
     read_statistics_tables,
     statistics_evidence,
 )
 from src.tennis_scene.analytics.export import export_records
-from src.tennis_scene.analytics.geometry import BallTrajectory
+from src.tennis_scene.analytics.geometry import BallTrajectory, extract_geometry
+from src.tennis_scene.analytics.geometry_v4 import GeometryClip
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
 )
+from src.tennis_scene.analytics.ingest import sequence_store
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
-from src.tennis_scene.analytics.point_outcome.sequence import joint
+from src.tennis_scene.analytics.point_outcome.sequence import joint, joint_evaluation
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
     BASELINE_VERSION,
     infer_baseline,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     ClipPrediction,
     LocalPoint,
     MatchInput,
@@ -75,6 +82,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
+from src.tennis_scene.ball_events.rules import BallEvent
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
@@ -199,6 +207,189 @@ def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
     )
 
 
+def test_terminal_modes_store_separate_idempotent_runs(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    match = observed.match
+    near_end = InitialCondition(ScoreCount(games=(4, 1), points=(3, 0)), "A", 1)
+    match = replace(match, setup=replace(match.setup, initial=(near_end,)))
+    observed = replace(observed, match=match)
+    evidence = PlayerEvidence({}, {}, {})
+    persist = partial(
+        persist_annotated_sequence,
+        postgres_db,
+        owner,
+        observed,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    by_mode = {
+        mode: persist(project_sequence(match, evidence, terminal_mode=mode, sequence_rules="legacy"))
+        for mode in TERMINAL_MODES
+    }
+    current, complete = (by_mode[mode] for mode in TERMINAL_MODES)
+    for key in ("ingest_run_id", "match_context_id", "sequence_run_id", "result_sha256"):
+        assert current[key] != complete[key]
+
+    stored = []
+    for mode, receipt in by_mode.items():
+        assert persist(project_sequence(match, evidence, terminal_mode=mode, sequence_rules="legacy")) == receipt
+        with postgres_db.connect() as connection:
+            records = export_records(
+                connection, owner_team_id=owner,
+                match_context_id=receipt["match_context_id"],
+            )
+        [run] = records["match_sequence_runs"]
+        [ingest] = records["ingest_runs"]
+        assert run["settings"]["terminal_mode"] == mode
+        assert run["result_version"] == ingest["definition_version"] == "match_sequence.v2"
+        assert run["input_sha256"] == ingest["derived_inputs_sha256"]
+        stored.append(run)
+    current_run, complete_run = stored
+    assert current_run["input_pins"] == complete_run["input_pins"]
+    assert current_run["input_sha256"] != complete_run["input_sha256"]
+
+
+def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    evidence = PlayerEvidence({}, {}, {})
+    result = project_sequence(
+        observed.match,
+        evidence,
+        terminal_mode="match_complete",
+        sequence_rules="bounded_single_point",
+    )
+    persist = partial(
+        persist_annotated_sequence,
+        postgres_db,
+        owner,
+        observed,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    receipt = persist(result)
+    assert persist(result) == receipt
+    with postgres_db.connect() as connection:
+        records = export_records(
+            connection,
+            owner_team_id=owner,
+            match_context_id=receipt["match_context_id"],
+        )
+    [run] = records["match_sequence_runs"]
+    [point] = records["match_sequence_points"]
+    assert run["result_version"] == "match_sequence.v4"
+    assert run["settings"]["sequence_rules"] == "bounded_single_point"
+    assert run["settings"]["sequence_rule_settings"]["clip_policy"] == "one_point_per_clip"
+    assert point["point_id"] is None
+    assert point["evidence"]["hold_reason"] == "one_point_per_clip_infeasible"
+    assert {
+        (fact["confirmed"], tuple(fact["candidates"]), fact["hold_reason"])
+        for fact in point["facts"].values()
+    } == {(None, (), "one_point_per_clip_infeasible")}
+    for table in ("points", "serve_attempts", "match_sequence_options", "match_sequence_transitions"):
+        assert not records[table]
+
+
+def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    [source_clip] = observed.release.clips
+    [view] = observed.match.clips
+    opening, second = source_clip.events
+    first_fault = replace(
+        opening, source_event_id="first-net", frame=28, kind="net",
+        subtype="net_fault", court_side=0,
+    )
+    last_fault = replace(first_fault, source_event_id="second-net", frame=50)
+    raw_events = (opening, first_fault, second, last_fault)
+    source_clip = replace(source_clip, events=raw_events)
+    view = replace(view, events=annotation_events(raw_events))
+    observed = replace(
+        observed,
+        match=replace(observed.match, clips=(view,)),
+        release=replace(observed.release, clips=(source_clip,)),
+    )
+    measured = [
+        BallEvent("shot", 21, 21 / view.track.fps, 1.0, {}, ()),
+        BallEvent("net", 28, 28 / view.track.fps, 1.0, {}, ()),
+        BallEvent("shot", 41, 41 / view.track.fps, 1.0, {}, ()),
+        BallEvent("net", 49, 49 / view.track.fps, 1.0, {}, ()),
+    ]
+    monkeypatch.setattr(
+        contact_timing, "analyze_ball_events", lambda *_: (measured, {})
+    )
+    projection = project_sequence(
+        observed.match, PlayerEvidence({}, {}, {}),
+        terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    candidate = next(
+        row for row in projection.options
+        if row["start_frame"] == 41 and row["evidence"]["serves"]
+    )
+    missing_serve = {
+        **candidate,
+        "evidence": {**candidate["evidence"], "source_event_ids": ["second-net"]},
+    }
+    invalid = replace(
+        projection,
+        options=tuple(missing_serve if row is candidate else row for row in projection.options),
+    )
+    with pytest.raises(ValueError, match="source_event_ids"):
+        persist_annotated_sequence(
+            postgres_db, owner, observed, invalid,
+            identity_condition="match_default", source_head="f" * 40,
+        )
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, observed, projection,
+        identity_condition="match_default", source_head="f" * 40,
+    )
+    with postgres_db.connect() as connection:
+        tables = export_records(
+            connection, owner_team_id=owner, match_context_id=receipt["match_context_id"],
+        )
+        [clip] = tables["clips"]
+        events, _, _ = _reconcile_events(
+            connection,
+            owner_team_id=owner,
+            clip_db_id=clip["id"],
+            clip=GeometryClip(
+                source_clip.clip_id, "train", "c" * 64, "a" * 64, "b" * 64,
+                view.track, view.events,
+            ),
+        )
+    [point] = tables["points"]
+    [sequence] = [row for row in tables["match_sequence_points"] if row["point_id"] == point["id"]]
+    assert (point["start_frame"], point["end_frame"]) == (20, 50)
+    assert (sequence["facts"]["point_start"]["confirmed"], sequence["facts"]["point_end"]["confirmed"]) == (21, 49)
+    assert sequence["attempts"]["second"]["frame"] == 40
+    stored_candidate = next(
+        row for row in tables["match_sequence_options"]
+        if row["option_index"] == candidate["option_index"]
+    )
+    assert stored_candidate["evidence"]["observation_window"] == [41, 60]
+    assert stored_candidate["evidence"]["source_event_ids"] == ["second", "second-net"]
+    source_frames = {event.source_event_id: event.frame for event in events}
+    assert [source_frames[key] for key in stored_candidate["evidence"]["source_event_ids"]] == [40, 50]
+    assert {event.point_end_frame for event in events} == {50}
+    extract_geometry(
+        view.track, events, profile=SOFT_TENNIS_STANDARD, match_format="doubles"
+    )
+    _validate_sequence_projection(tables)
+
+
 def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
@@ -206,7 +397,7 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     indexes = []
     generations = []
     match_ids = []
@@ -226,6 +417,10 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
         with postgres_db.begin() as connection:
             database = export_records(
                 connection, owner_team_id=team, match_context_id=match_id,
+            )
+            [sequence_run] = database["match_sequence_runs"]
+            assert sequence_run["result_version"] == (
+                "match_sequence.v2" if scope is None else "match_sequence.v1"
             )
             [clip] = database["clips"]
             _scoped_identity(connection, team, clip["id"])
@@ -309,7 +504,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
         assert not np.array_equal(obs.match.clips[0].track.positions, clip.track.positions)
         results = []
         for estimator, projection in (
-            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}))),
+            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")),
             (BASELINE_VERSION, project_score_prefix(obs.match, infer_baseline(obs.match))),
         ):
             receipt = persist_annotated_sequence(
@@ -439,7 +634,7 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     scope = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -581,7 +776,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert unchanged["metric_snapshots"][0]["id"] == gt["metric_snapshots"]
 
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     result = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -610,7 +805,11 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert by_anchor[20]["facts"]["score_after"]["bounds"]["points"] == [0, 1, 0, 1]
         assert set(by_anchor[20]["facts"]["winner_team"]["candidates"]) == {"A", "B"}
         assert set(by_anchor[20]["facts"]["server_team"]["candidates"]) == {"A", "B"}
+        assert by_anchor[20]["facts"]["server_team"]["confirmed"] is None
         assert by_anchor[20]["facts"]["winner_team"]["confirmed"] is None
+        [sequence] = db["match_sequence_runs"]
+        assert sequence["settings"]["terminal_mode"] == "unconstrained"
+        assert sequence["settings"]["opening"] == "unknown"
         assert by_anchor[40]["point_id"] is None
         assert by_anchor[40]["facts"]["game_boundary"]["candidates"] == [False]
         assert by_anchor[40]["facts"]["game_boundary"]["confirmed"] is None
@@ -728,6 +927,159 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         )
 
 
+_FIRST_OBSERVED_RETURN = V4Event(
+    "return", 32, "shot", "groundstroke_forehand", "certain", 0, -1, True, True, None, {}
+)
+
+
+def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MeijiObservations:
+    observed = _observations(tmp_path)
+    [clip] = observed.release.clips
+    [local] = observed.match.clips
+    events = (first, clip.events[1])
+    match = replace(
+        observed.match, clips=(replace(local, events=annotation_events(events)),)
+    )
+    return replace(
+        observed,
+        match=match,
+        release=replace(observed.release, clips=(replace(clip, events=events),)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_contact", "hold_reason"),
+    [
+        (
+            V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
+            "point_start_unresolved",
+        ),
+        (_FIRST_OBSERVED_RETURN, "serve_not_observed"),
+    ],
+)
+def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
+    postgres_db: Engine, tmp_path: Path, first_contact: V4Event, hold_reason: str
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    observed = _missing_opening_observations(tmp_path, first_contact)
+    projection = project_sequence(
+        observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy"
+    )
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+    scope = persist_annotated_sequence(
+        postgres_db,
+        team,
+        observed,
+        projection,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    with postgres_db.begin() as connection:
+        stored = export_records(
+            connection, owner_team_id=team, match_context_id=scope["match_context_id"]
+        )
+        [stored_clip] = stored["clips"]
+        _scoped_identity(connection, team, stored_clip["id"])
+        [point] = stored["points"]
+        [anchor] = [
+            row for row in stored["ball_events"] if row["source_event_id"] == "second"
+        ]
+        [sequence] = [
+            row for row in stored["match_sequence_points"]
+            if row["anchor_event_id"] == anchor["id"]
+        ]
+        assert point["start_frame"] is None
+        assert sequence["point_id"] == point["id"]
+        assert sequence["anchor_frame"] == 40
+        assert sequence["facts"]["point_start"]["confirmed"] is None
+        assert any(
+            row["status"] == "supported"
+            and row["evidence"]["local_outcome"]["hold_reason"] == hold_reason
+            for row in stored["match_sequence_options"]
+        )
+
+    statistics = generate_statistics(
+        postgres_db,
+        match_context_id=scope["match_context_id"],
+        owner_team_id=team,
+        manifest_sha256=V6_MANIFEST,
+        identity_manifest_sha256=V6_MANIFEST,
+        mode=ANNOTATED_SEQUENCE,
+    )
+    assert statistics["metric_snapshots"]
+
+
+def test_reingest_preserves_the_previous_start_projection_generation(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    observed = _missing_opening_observations(tmp_path, _FIRST_OBSERVED_RETURN)
+    evidence = PlayerEvidence({}, {}, {})
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    persist = partial(
+        persist_annotated_sequence,
+        postgres_db,
+        owner,
+        observed,
+        identity_condition="match_default",
+    )
+
+    def legacy_start(graph, arc):
+        opening = joint_evaluation.observed_opening(graph, arc)
+        return None if opening is None else opening[0]
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(joint_evaluation, "_start_frame", legacy_start)
+        legacy.setattr(sequence_store, "RESULT_VERSION", "match_sequence.v1")
+        previous = project_sequence(observed.match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
+        previous_scope = persist(previous, source_head="e" * 40)
+    with postgres_db.begin() as connection:
+        clips = Base.metadata.tables["clips"]
+        clip_id = connection.execute(
+            select(clips.c.id).where(clips.c.match_context_id == previous_scope["match_context_id"])
+        ).scalar_one()
+        _scoped_identity(connection, owner, clip_id)
+        previous_records = export_records(
+            connection, owner_team_id=owner,
+            match_context_id=previous_scope["match_context_id"],
+        )
+    [previous_point] = previous_records["points"]
+    [previous_run] = previous_records["match_sequence_runs"]
+    assert previous_point["start_frame"] == 40
+    assert previous_run["result_version"] == "match_sequence.v1"
+
+    current = project_sequence(observed.match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
+    current_scope = persist(current, source_head="f" * 40)
+    assert persist(current, source_head="f" * 40) == current_scope
+    for key in ("ingest_run_id", "match_context_id", "sequence_run_id", "result_sha256"):
+        assert previous_scope[key] != current_scope[key]
+    with postgres_db.connect() as connection:
+        assert export_records(
+            connection, owner_team_id=owner,
+            match_context_id=previous_scope["match_context_id"],
+        ) == previous_records
+        previous_tables, _ = read_statistics_tables(
+            connection, previous_scope["match_context_id"], owner,
+            ANNOTATED_SEQUENCE, None, None,
+        )
+        current_records = export_records(
+            connection, owner_team_id=owner,
+            match_context_id=current_scope["match_context_id"],
+        )
+    [current_point] = current_records["points"]
+    [current_run] = current_records["match_sequence_runs"]
+    [current_ingest] = current_records["ingest_runs"]
+    assert current_point["start_frame"] is None
+    assert previous_tables["points"][0]["start_frame"] == 40
+    assert current_run["result_version"] == "match_sequence.v2"
+    assert current_ingest["definition_version"] == current_run["result_version"]
+    assert current_run["settings"] == previous_run["settings"]
+    assert current_run["input_pins"] == previous_run["input_pins"]
+    assert current_run["input_sha256"] != previous_run["input_sha256"]
+
+
 def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     postgres_db: Engine,
     tmp_path: Path,
@@ -781,8 +1133,8 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         )
         for serves in (replay, second_serve)
     )
-    monkeypatch.setattr(joint, "clip_options", lambda *_: (options,))
-    projected = project_sequence(match, PlayerEvidence({}, {}, {}))
+    monkeypatch.setattr(joint, "clip_options", lambda *_, **__: (options,))
+    projected = project_sequence(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     [point] = projected.points
     assert point["facts"]["terminal_cause"]["confirmed"] is None
     assert point["facts"]["terminal_event_id"]["confirmed"] == "terminal"
@@ -901,11 +1253,13 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
             PLAYER_PINS["gt_id"],
             "digest disagrees",
         ),
+        (None, None, "requires --sequence-terminal-mode"),
+        ("--sequence-terminal-mode", "unconstrained", "requires --sequence-rules"),
     ],
 )
 def test_sequence_ingest_rejects_incompatible_inputs(
-    flag: str,
-    value: str,
+    flag: str | None,
+    value: str | None,
     message: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -928,7 +1282,9 @@ def test_sequence_ingest_rejects_incompatible_inputs(
         "--sequence-player-observations-sha256",
         PLAYER_PINS["match_default"],
     ]
-    assert main([*args, flag, value]) == 1
+    if flag is not None and value is not None:
+        args.extend((flag, value))
+    assert main(args) == 1
     assert message in capsys.readouterr().err
 
 

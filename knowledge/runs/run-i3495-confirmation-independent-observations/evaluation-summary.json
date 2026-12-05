@@ -1,0 +1,190 @@
+{
+  "adopt": false,
+  "commit": "4e68cb1593786ea1ca7ace26127711b33f871512",
+  "modes": {
+    "match_complete": {
+      "M1": [
+        30,
+        13,
+        30
+      ],
+      "M2": [
+        34,
+        8,
+        34
+      ],
+      "M3": [
+        25,
+        25,
+        25
+      ],
+      "M4": {
+        "improved": false,
+        "levels": {
+          "B5-0.001": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "B5-0.0025": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "E4-1": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "E4-2": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          }
+        },
+        "noninferior": true
+      },
+      "c20": {
+        "E010": {
+          "facts.correct": 5802,
+          "facts.wrong": 11,
+          "serve_attempts.correct": 3311,
+          "serve_attempts.wrong": 0
+        },
+        "E013": {
+          "facts.correct": 7870,
+          "facts.wrong": 182,
+          "serve_attempts.correct": 3471,
+          "serve_attempts.wrong": 0
+        },
+        "baseline": {
+          "facts.correct": 7908,
+          "facts.wrong": 182,
+          "serve_attempts.correct": 3474,
+          "serve_attempts.wrong": 0
+        }
+      },
+      "c20_resources": {
+        "peak_rss_kib": 1086496,
+        "wall_seconds": 27.98657336999895
+      },
+      "clean_conflicts": {},
+      "main_resources": {
+        "peak_rss_kib": 1040272,
+        "wall_seconds": 31.89741950000098
+      }
+    },
+    "unconstrained": {
+      "M1": [
+        28,
+        13,
+        28
+      ],
+      "M2": [
+        34,
+        8,
+        34
+      ],
+      "M3": [
+        25,
+        25,
+        25
+      ],
+      "M4": {
+        "improved": false,
+        "levels": {
+          "B5-0.001": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "B5-0.0025": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "E4-1": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          },
+          "E4-2": {
+            "changes_percentage_points": {
+              "42": 0.0,
+              "43": 0.0,
+              "44": 0.0
+            },
+            "improved": false,
+            "mean_change_percentage_points": 0.0,
+            "noninferior": true
+          }
+        },
+        "noninferior": true
+      },
+      "c20": {
+        "E010": {
+          "facts.correct": 5730,
+          "facts.wrong": 11,
+          "serve_attempts.correct": 3293,
+          "serve_attempts.wrong": 0
+        },
+        "E013": {
+          "facts.correct": 7774,
+          "facts.wrong": 167,
+          "serve_attempts.correct": 3470,
+          "serve_attempts.wrong": 0
+        },
+        "baseline": {
+          "facts.correct": 7812,
+          "facts.wrong": 167,
+          "serve_attempts.correct": 3473,
+          "serve_attempts.wrong": 0
+        }
+      },
+      "c20_resources": {
+        "peak_rss_kib": 1086436,
+        "wall_seconds": 28.725135336000676
+      },
+      "clean_conflicts": {},
+      "main_resources": {
+        "peak_rss_kib": 1039936,
+        "wall_seconds": 32.16945299400322
+      }
+    }
+  }
+}

@@ -200,7 +200,7 @@ B0×S1とR1×S1の4視点動画を、急変・旋回・スイング各2本ずつ
 
 ## 固定validationの参照heading採点と採否
 
-採点maskを固定した #2871 の `08bff9311183555ade7423b68dea5984672f63fe`（merge `5d7932225e3406ab3aa8b82aedba604483d81c2b`）を使用した。観測から作ったmaskの行数は4本とも #2871 の保管値と一致した。各条件のtraceを元frame・timestamp・raw ID・body segmentで照合した。採点可能数の分母は観測だけで固定し、角度差は全11系列で物理正面が有効な共通行に限った。90°超は参照との不一致の件数。人手の誤反転ラベルはない。 [採点規約](../../../src/tennis_scene/evaluation/body_placement/README.md#shared-scoring-mask) · [行数と基準別の差](final/validation-heading.json)
+採点maskを固定した #2871 の `08bff9311183555ade7423b68dea5984672f63fe`（merge `5d7932225e3406ab3aa8b82aedba604483d81c2b`）を使用した。観測から作ったmaskの行数は4本とも #2871 の保管値と一致した。各条件のtraceを元frame・timestamp・raw ID・body segmentで照合した。採点可能数の分母は観測だけで固定し、角度差は全11系列で物理正面が有効な共通行に限った。90°超は参照との不一致の件数。人手の誤反転ラベルはない。 [採点規約](https://github.com/Motoki0705/tennis-lab/blob/fada8e3adb0c2497bcdd9edeb55ce382c1b768ec/src/tennis_scene/evaluation/body_placement/README.md#shared-scoring-mask) · [行数と基準別の差](final/validation-heading.json)
 
 | 条件 | 鼻・両耳 採点可能 / 16,316 | 中央値 / p95（°） | p95差 vs B0×S0・B0×S1（°） | 90°超 / 14,557共通行 | D0 採点可能 / 16,351 | D0 中央値 / p95（°） | D0 p95差（°） | D0 90°超 / 14,592共通行 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

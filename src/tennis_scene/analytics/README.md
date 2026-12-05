@@ -39,14 +39,14 @@ Each definition lists the count relation and required numerator and denominator 
 ```bash
 data_root="$PWD/data"
 meiji="$data_root/tennis_multiview/processed/meiji_4cam"
-inputs=(--data-root "$data_root" --v4-root "$meiji/benchmarks/multiview-v4" --projects "$meiji/projects.json")
+inputs=(--data-root "$data_root" --release-root "$meiji/benchmarks/multiview-v4" --projects "$meiji/projects.json")
 
 .venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" > v4-audit.json
 .venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" --format csv > v4-audit.csv
 .venv/bin/python -m src.tennis_scene.analytics ingest "${inputs[@]}" --owner-team 1
 ```
 
-`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands default to the pinned Meiji V4 manifest and SHA256SUMS. Pass `--release-root` and the release's `--manifest-sha256` for an alternate V4 or SceneResult v5 release with detailed V4 annotations. `--v4-root` remains an alias. The existing `v4_manifest_sha256` field stores the pinned annotation release and `clips.scene_schema_version` identifies the exported scene format. Use `--projects-sha256` to pin the score file. The audit records the input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
+`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands default to the pinned Meiji V4 manifest and SHA256SUMS. Pass `--release-root` and the release's `--manifest-sha256` for an alternate V4 or SceneResult v5 release with detailed V4 annotations. The existing `v4_manifest_sha256` field stores the pinned annotation release and `clips.scene_schema_version` identifies the exported scene format. Use `--projects-sha256` to pin the score file. The audit records the input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
 
 - S1 verifies the manifest, each `clip.json`, the adopted scene index, its NPZ and metadata, and the event component descriptor and sparse arrays against the release's SHA256SUMS. Camera media references are checked against the manifest, scene index and checksum inventory. `checksum_verification` reports how many files were read and hashed. Clip metadata retains release-relative paths and digests for the verified scene and event component.
 - The selected Clip Studio video must contain the same clip IDs, camera origins and clip bounds as V4. Time and camera-offset comparisons use an absolute tolerance of 1 ns for floating-point representation. Confirmed points use the existing scoring rules and service order. Unconfirmed score statuses stay visible in the audit and in clip metadata. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
@@ -272,12 +272,16 @@ Save this JSON as the Hybrid policy for the current producers.
 
 ### Store and inspect an annotated match sequence
 
-Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The opening is 0–0 with unknown first server, end and individual service order. The observed timeline and `jsta-2021.v1` determine the legal transitions. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+
+The [read-only C16 court end projection](player_observations/court_ends.py) selects the C16 document by the SHA-256 in `match_sequence_runs.input_pins`. It uses resolved evidence from the serve attempt whose clip, source event ID and frame equal the persisted point's opening anchor. When a legacy ingest leaves the team labels unanchored, the C16 opening roster supplies display labels. A bounded run can align those labels using the same measured opening serve or persisted scoring-pair assignments. The projection provides display-side labels, court ends, and reasons for withheld positions, including an unregistered SHA-256.
 
 ```bash
 analytics=(.venv/bin/python -m src.tennis_scene.analytics)
 "${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
   --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --sequence-terminal-mode unconstrained \
+  --sequence-rules bounded_single_point \
   --sequence-identity match_default --sequence-player-observations "$player_observations" \
   --sequence-player-observations-sha256 "$player_observations_sha256"
 
@@ -295,7 +299,8 @@ For the GT ID diagnostic use `--sequence-identity gt_id` with its corresponding 
 
 - `match_sequence_runs` identifies the inference version, settings, input hashes and result digest. `match_sequence_points` stores the observed opening or uncovered interval, each field's confirmed value, candidates, score bounds and holds, plus the source contacts and possible attempts.
 - `match_sequence_options` records local point, service and boundary alternatives, including unsupported choices and the reason. `match_sequence_transitions` keeps the connected minimum-rejection edges, ordered states and evidence charges. It preserves the association between the score, winner, service context and game boundary on each edge.
-- Confirmation requires agreement on the opening serve and field value across all complete minimum-rejection paths. The common point and attempt tables receive the matching consensus rows. The sequence tables retain unprojected candidates for inspection. Optional points in uncovered windows remain alternatives in the scoring graph.
+- Confirmation requires agreement on the opening serve and field value across all complete minimum-rejection paths. The common point and attempt tables receive the matching consensus rows. The sequence tables retain unprojected candidates for inspection. Under `bounded_single_point`, an infeasible match stores a hold for each clip with `one_point_per_clip_infeasible`.
+- The common point boundaries and attempt anchors use the frames of the source events in the release. The sequence facts and option evidence retain the estimated contact timing. Under `bounded_single_point`, each option records the observation window used by the DP and the IDs of the contacts in that window. Evidence lookups resolve those IDs to their original release events. A confirmed sequence end without a unique source event leaves the common point end unset with `terminal_source_event_unresolved`.
 - The generation marks inferred scalar cells as `reference`. Service and return point rates use the role, attempt number, and winner from each supported transition as a unit. Outcome-dependent confirmations, including singleton winner or serve-number results, contribute to rate bounds. An unlinked point contributes a hold to point populations, including unreturned-point counts and conditional point rates, with its sequence evidence ID. Individual rally cells use resolved point IDs. Shot and landing rates retain their contact and observed-landing populations.
 - The terminal event and terminal cause have separate consensus. A confirmed event supplies its frame uncertainty to the rally calculation even when the cause is held.
 - `metrics evidence` follows sequence projections, transitions and contacts to the pinned camera-frame locations. Scored A/B and the end occupied by a registered pair are distinct facts. Pair statistics require resolved attribution.

@@ -13,7 +13,7 @@ from typing import get_args
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.sft.release import Release
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -29,6 +29,7 @@ from src.utils.paths import PROJECT_ROOT
 
 from .format_comparison import compare_formats
 from .inference import (
+    THINKING_MODELS,
     VLLM_MODELS,
     Backend,
     TransformersBackend,
@@ -36,6 +37,7 @@ from .inference import (
     generation_settings,
 )
 from .model_files import model_files_sha256
+from .resume import generation_runtime_identity, validate_resume_runtime
 from .runner import (
     EvaluationInputs,
     GpuMemory,
@@ -44,7 +46,7 @@ from .runner import (
     validation_rows,
 )
 from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
-from .tool_generation import M4_THINKING_TOOL_PREFIX
+from .tool_generation import THINKING_TOOL_PREFIXES
 from .val_bundle import pack_val, unpack_val
 
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -192,37 +194,26 @@ def _input_settings(args: argparse.Namespace) -> EvaluationInputs:
 
 def _run(args: argparse.Namespace) -> None:
     start = perf_counter()
-    model_identity = model_files_sha256(args.cache, args.model, args.checkpoint)
-    settings = _input_settings(args)
-    generation = generation_settings(
-        args.model,
-        args.cache,
-        max_new_tokens=args.max_new_tokens,
-        max_length=args.max_length,
-        enable_thinking=args.enable_thinking,
-        seed=args.seed,
-        answer_format=args.answer_format,
-    )
-    release = Release.load(
-        args.dataset, args.inputs or args.dataset.parent, args.sha256
-    )
-    rows = validation_rows(release, args.split, args.limit)
     engine: Engine = args.engine or (
         "vllm" if args.model in VLLM_MODELS else "transformers"
     )
+    if args.model == "M5" and (engine != "vllm" or args.checkpoint is not None):
+        raise ValueError(
+            "M5 requires its pinned base snapshot and the Qwen4 vLLM backend"
+        )
     if args.answer_format == "tool_call" and (engine == "transformers") != (
         args.model == "M1"
     ):
         raise ValueError(
-            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M4"
+            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M5"
         )
     default_batch = 1
     default_batched_tokens = None
     if engine == "vllm":
         default_batch = {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1)
-        if args.model == "M4" and generation.enable_thinking:
+        if args.model == "M4" and args.enable_thinking:
             default_batch, default_batched_tokens = 32, 8192
-        elif args.model == "M4" and generation.answer_format == "tool_call":
+        elif args.model == "M4" and args.answer_format == "tool_call":
             default_batch, default_batched_tokens = 8, 16384
     batch_size = args.batch_size if args.batch_size is not None else default_batch
     max_num_batched_tokens = (
@@ -238,17 +229,32 @@ def _run(args: argparse.Namespace) -> None:
         raise ValueError("The batched token budget requires vLLM and a positive value")
     if args.mtp_tokens is not None and (
         engine != "vllm"
-        or args.model != "M4"
+        or args.model not in ("M4", "M5")
         or args.checkpoint is not None
         or args.mtp_tokens < 1
     ):
         raise ValueError(
-            "MTP requires the pinned M4 base model, vLLM and a positive token count"
+            "MTP requires a pinned M4 or M5 base model, vLLM and a positive token count"
         )
+    settings = _input_settings(args)
+    generation = generation_settings(
+        args.model,
+        args.cache,
+        max_new_tokens=args.max_new_tokens,
+        max_length=args.max_length,
+        enable_thinking=args.enable_thinking,
+        seed=args.seed,
+        answer_format=args.answer_format,
+    )
+    release = Release.load(
+        args.dataset, args.inputs or args.dataset.parent, args.sha256
+    )
+    rows = validation_rows(release, args.split, args.limit)
+    model_identity = model_files_sha256(args.cache, args.model, args.checkpoint)
     output: Path = args.output_dir
     if not args.resume:
         output.mkdir(parents=True, exist_ok=False)
-    spec = MODEL_SPECS[args.model]
+    spec = EVALUATION_MODEL_SPECS[args.model]
     ordered_ids = [row.candidate.candidate_id for row in rows]
     ordered_ids_digest = hashlib.sha256(json.dumps(ordered_ids).encode()).hexdigest()
     run_request = {
@@ -266,15 +272,14 @@ def _run(args: argparse.Namespace) -> None:
         "max_num_batched_tokens": max_num_batched_tokens,
         "mtp_tokens": args.mtp_tokens,
     }
-    if (
-        args.model == "M4"
-        and generation.enable_thinking
-        and generation.answer_format == "tool_call"
-    ):
-        run_request["tool_call_answer_prefix"] = M4_THINKING_TOOL_PREFIX
+    if generation.enable_thinking and generation.answer_format == "tool_call":
+        run_request["tool_call_answer_prefix"] = THINKING_TOOL_PREFIXES[args.model]
     request_path = output / "run_request.json"
+    record_path = output / "run.json"
     with (output / "raw.jsonl").open("a+b") as handle:
         flock(handle, LOCK_EX | LOCK_NB)
+        saved_identity = None
+        saved_run = None
         if args.resume:
             saved_request = json.loads(request_path.read_bytes())
             if (
@@ -285,16 +290,25 @@ def _run(args: argparse.Namespace) -> None:
             saved_request["generation"] = GenerationSettings.model_validate(
                 saved_request["generation"]
             ).model_dump(mode="json")
+            if "runtime_identity" in saved_request:
+                saved_identity = saved_request.pop("runtime_identity")
+                if not isinstance(saved_identity, dict):
+                    raise ValueError(
+                        "The saved request has an invalid runtime identity"
+                    )
             if saved_request != run_request:
                 raise ValueError(
                     "The saved evaluation settings differ from this request"
                 )
+            if record_path.exists():
+                saved_run = json.loads(record_path.read_bytes())
+                if not isinstance(saved_run, dict):
+                    raise ValueError("The saved evaluation run must be a JSON object")
         else:
             write_json_atomic(request_path, run_request)
-        saved = read_completed_predictions(handle)
+        saved, complete_end = read_completed_predictions(handle)
         resumed = len(saved)
         saved_tokens = sum(row.generated_tokens for row in saved)
-        record_path = output / "run.json"
         if resumed < len(rows):
             with GpuMemory() as memory:
                 load_start = perf_counter()
@@ -321,16 +335,36 @@ def _run(args: argparse.Namespace) -> None:
                         max_num_batched_tokens=max_num_batched_tokens,
                         mtp_tokens=args.mtp_tokens,
                     )
+                model_load_seconds = perf_counter() - load_start
+                runtime = backend.runtime
+                runtime_identity = generation_runtime_identity(
+                    runtime, generation, batch_size, ordered_ids
+                )
+                if args.resume:
+                    validate_resume_runtime(
+                        saved_identity,
+                        saved_run,
+                        runtime_identity,
+                        model=args.model,
+                        has_predictions=bool(saved),
+                    )
+                run_request["runtime_identity"] = runtime_identity
                 run = {
                     **run_request,
                     "schema_version": "event_vlm.eval_run.v1",
                     "split": args.split,
-                    "model_load_seconds": perf_counter() - load_start,
-                    "runtime": backend.runtime,
+                    "model_load_seconds": model_load_seconds,
+                    "runtime": runtime,
                     "wall_seconds": None,
                     "count": resumed,
                 }
-                write_json_atomic(record_path, run)
+
+                def start_generation() -> None:
+                    if saved_identity is None:
+                        write_json_atomic(request_path, run_request)
+                    write_json_atomic(record_path, run)
+                    handle.truncate(complete_end)
+
                 raw = evaluate(
                     release,
                     rows,
@@ -345,6 +379,7 @@ def _run(args: argparse.Namespace) -> None:
                     generation=generation,
                     saved=saved,
                     peak_memory=memory.observed_peak,
+                    before_generation=start_generation,
                 )
             wall_seconds = perf_counter() - start
             peak, peak_unavailable = memory.observed_peak()
@@ -371,6 +406,17 @@ def _run(args: argparse.Namespace) -> None:
                 peak_vram_unavailable_reasons=sorted(missing_vram),
             )
         else:
+            if saved_run is None:
+                raise ValueError("The completed evaluation is missing run.json")
+            recorded_identity = saved_identity or saved_run.get("runtime_identity")
+            if recorded_identity is not None:
+                validate_resume_runtime(
+                    saved_identity,
+                    saved_run,
+                    recorded_identity,
+                    model=args.model,
+                    has_predictions=bool(saved),
+                )
             raw = evaluate(
                 release,
                 rows,
@@ -386,7 +432,8 @@ def _run(args: argparse.Namespace) -> None:
                 saved=saved,
                 peak_memory=lambda: (None, None),
             )
-            run = json.loads(record_path.read_text())
+            handle.truncate(complete_end)
+            run = saved_run
         run["count"] = len(raw)
         write_json_atomic(output / "metrics.json", score(raw))
         write_json_atomic(record_path, run)
@@ -405,7 +452,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--dataset", type=_project_path, required=True)
     run.add_argument("--inputs", type=_project_path)
     run.add_argument("--sha256", required=True)
-    run.add_argument("--model", choices=tuple(MODEL_SPECS), required=True)
+    run.add_argument("--model", choices=tuple(EVALUATION_MODEL_SPECS), required=True)
     run.add_argument("--cache", type=_project_path, required=True)
     run.add_argument("--checkpoint", type=_project_path)
     run.add_argument("--engine", choices=get_args(Engine))
@@ -430,7 +477,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument(
         "--enable-thinking",
         action="store_true",
-        help="use M4's thinking generation prefix",
+        help="use thinking mode with M4 or M5",
     )
     run.add_argument("--seed", type=int)
     run.add_argument("--limit", type=int)
@@ -460,8 +507,8 @@ def main(argv: list[str] | None = None) -> None:
     unpack.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
-        if args.enable_thinking and args.model != "M4":
-            parser.error("Only M4 supports --enable-thinking in this evaluation")
+        if args.enable_thinking and args.model not in THINKING_MODELS:
+            parser.error("Only M4 and M5 support --enable-thinking in this evaluation")
         if args.enable_thinking and args.engine == "transformers":
             parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
         if args.seed is not None and not args.enable_thinking:
