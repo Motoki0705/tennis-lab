@@ -12,7 +12,7 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -895,6 +895,7 @@ def _check_joint_reference_changes_only_scoring(
         service: str,
         *,
         change_test: bool = False,
+        final_peak_kib: int | None = None,
     ) -> dict[str, Any]:
         nonlocal inference_finished
         inference_finished = False
@@ -929,12 +930,21 @@ def _check_joint_reference_changes_only_scoring(
             process_rss.reset_rss_peak()
             budget = comparison.ConditionBudget()
             result: dict[str, Any] = comparison.run(options, budget)
+            if final_peak_kib is not None:
+                # Simulate a peak reached after the graph's last budget check.
+                def read_final_peak(field: str) -> int:
+                    assert field == "VmHWM"
+                    return final_peak_kib
+
+                guarded.setattr(process_rss, "rss_kib", read_final_peak)
             budget.check(budget.arcs, budget.states)
             result["execution"] = budget.receipt()
         assert opened == guarded_paths
         return result
 
-    original = run(1, "A", 44, "unreturned", "in")
+    limit_kib = 2 * 1024**2
+    original = run(1, "A", 44, "unreturned", "in", final_peak_kib=limit_kib)
+    assert original["execution"]["peak_rss_kib"] == limit_kib
     changed = run(-1, "B", 56, "double_fault", "fault")
     changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
     assert predictions[0] == predictions[1] == predictions[2]
@@ -946,32 +956,14 @@ def _check_joint_reference_changes_only_scoring(
     assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
     assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
-    _check_condition_budget_limit(comparison, monkeypatch)
 
-
-def _check_condition_budget_limit(
-    comparison: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Exercise the original limit without allocating 2 GiB in CI.
-    peak_kib = 2 * 1024**2
-
-    def read_peak(field: str) -> int:
-        assert field == "VmHWM"
-        return peak_kib
-
-    with monkeypatch.context() as measurement:
-        measurement.setattr(process_rss, "rss_kib", read_peak)
-        budget = comparison.ConditionBudget()
-        budget.check(6, 6)
-        assert budget.receipt()["peak_rss_kib"] == peak_kib
-
-        peak_kib += 1
-        with pytest.raises(
-            RuntimeError,
-            match=rf"^Condition budget exceeded: .*'peak_rss_kib': {peak_kib},",
-        ):
-            budget.check(6, 6)
+    over_limit_kib = limit_kib + 1
+    with pytest.raises(
+        RuntimeError,
+        match=rf"^Condition budget exceeded: .*'peak_rss_kib': {over_limit_kib},",
+    ):
+        run(1, "A", 44, "unreturned", "in", final_peak_kib=over_limit_kib)
+    assert opened == guarded_paths
 
 
 @pytest.mark.parametrize(
