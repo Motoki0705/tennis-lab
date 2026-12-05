@@ -53,7 +53,7 @@ export CUDA_VISIBLE_DEVICES=''
 `comparison/` に `clip_062`、`clip_013`、`clip_014` と、位置差の95パーセンタイルが最大のクリップを出力する。
 最大のクリップが重複した場合は1本にまとめる。同値なら ID 順で選ぶ。
 既存の [3D人物比較の描画処理](../../../src/tennis_scene/README.md#3d人物比較ページ) と
-[`open_placement_clip`](../../../src/tennis_scene/evaluation/body_placement/README.md) を使う。
+[`open_placement_clip`](https://github.com/Motoki0705/tennis-lab/blob/455ef5c0850ff2efe90a12d3ea98b304d4d88892/src/tennis_scene/evaluation/body_placement/README.md) を使う。
 左が v5、右が v6 で、同じ元フレームの4視点に実測関節と配置の root を投影し、コート上面図を添える。
 矢印は yaw と補償回転から復号した、配置済みの身体の正面を表す。反転の集計と同じ有効条件を使う。
 色はフレームごとの GT ID、`mix` は混合トラック、`?` は帰属保留を表す。

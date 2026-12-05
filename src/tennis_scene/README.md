@@ -378,60 +378,13 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
 [`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
 
-### 明治4カメラの T2 再構成版
+### 明治4カメラの公開済み multiview-v6
 
-`python -m src.tennis_scene.meiji_v6` は、v5 が固定した映像と観測から T2 追跡を作り、身体経路を再実行します。
-保存済み i2363 の dataset の `videos` ディレクトリと `progress.json`、i2444 の候補 store を指定します。
-記述子と配列は v5 の参照で照合します。外観特徴の参照は、v5 がハッシュで固定した採用前の i2363 索引から取得します。
+公開版は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` にあります。
+`manifest.json` の各クリップの `scene.path` を公開ルートから解決し、[`load_scene_result`](archive.py) で
+SceneResult v5 を読み込めます。選手観測の読み込みと集計は [analytics の手順](analytics/README.md#meiji-v6-player-observations) を参照してください。
 
-```bash
-inputs=(
-  --dataset "$I2363_DATASET/videos"
-  --progress "$I2363_PROGRESS"
-  --candidates "$I2444_CANDIDATES"
-)
-pilot=(
-  --work outputs/meiji-v6-pilot --placement-profile s1-b0
-  --clip video_000/clip_013 --clip video_000/clip_014 --clip video_000/clip_062
-)
-.venv/bin/python -m src.tennis_scene.meiji_v6 check-inputs "${inputs[@]}" --work outputs/meiji-v6-input-check
-.venv/bin/python -m src.tennis_scene.meiji_v6 prepare "${inputs[@]}" "${pilot[@]}"
-```
-
-`check-inputs` は全69クリップを照合します。`prepare` は CPU で T2 と代表視点を作成します。
-共有 training queue に同じ引数で `run` を登録すると HMR2、GVHMR、身体配置、SceneResult 組立まで進みます。
-GPU 段の先行計算には `precompute` を使います。`place` は `precompute.json` または `run.json` に記録された
-GPU 成果物を照合して読み込み、CPU で配置と組立を実行します。
-段階ごとの記録に処理時間・メモリと、対象クリップ、設定、成果物の SHA-256 を保存します。
-HMR2 は映像を使う直前と処理を終えた直後に固定 SHA-256 を照合します。この二回の照合の間だけ映像が
-入れ替わり元に戻った場合は、検出できません。
-`release` は現在のコードと固定入力から身体各段の実行キーを検証します。実行キーが変わった段から
-再計算してください。manifest は身体成果物の生成時の commit と公開物を組み立てた commit を記録します。
-
-```bash
-.venv/bin/python -m src.tennis_scene.meiji_v6 release "${inputs[@]}" "${pilot[@]}"
-```
-
-`release` は同じ v4 注釈を新しい SceneResult に適用し、v5 のボール NPY、イベントのラベル・元フレーム・
-`source_event_id` と split を照合します。映像と `clip.json` をハードリンクして staging に組み立て、
-`manifest.json`、`SHA256SUMS` と凍結 v4/v5 を検証してから原子的に採用します。同じコマンドの再実行で
-`status="verified"` を返します。パイロットの採用先は作業 store の `release/` で、manifest に暫定配置と GT 未結合を明記します。
-
-全69クリップを組み立てるときは、確定済みの配置プロファイルと、独立目視判定を取り込んだ GT 文書を指定します。
-`GT_SHA` と `VISUAL_REVIEW_SHA` には、それぞれ GT 文書と独立目視判定の確定時に記録した SHA-256 を使います。
-確定済みの `s1-b0` は保存済み設定に `max_nfev=800`、`orientation_mode=correction_yaw`、`solver_method=whole` を適用します。 [#2882 の採否記録](https://github.com/Motoki0705/tennis-lab/issues/2882#issuecomment-7316832767)
-
-```bash
-.venv/bin/python -m src.tennis_scene.meiji_v6 release "${inputs[@]}" \
-  --work "$WORK" --placement-profile s1-b0 \
-  --identity-gt "$GT" --identity-gt-sha256 "$GT_SHA" \
-  --identity-visual-review-sha256 "$VISUAL_REVIEW_SHA"
-```
-
-このコマンドは作業 store の `release/` に組み立てます。`--publish` を追加すると、公開先
-`data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` を使います。
-版2の GT 文書の追跡 artifact ID と記述子 SHA-256 を全クリップで照合します。SceneResult v5 は
-GT を `source=annotation` として保持し、manifest と各 scene が同じ標準リンク文書の SHA-256 を参照します。
+SceneResult v5 は GT を `source=annotation` として保持します。manifest と各 scene は同じ標準リンク文書の SHA-256 を参照します。
 [GT 文書と標準サイドカーの仕様](player_identity/README.md)
 
 各クリップの `scene/components/multiview_tracking/` には T2 の記述子と全トラックの配列を含めます。
@@ -439,14 +392,7 @@ manifest の `tracking.path` は公開ルートからの相対パスです。`SH
 `player_identities.tracking_annotation` の GT 文書から、公開物の追跡と選手 ID の対応を照合できます。
 上流の観測、骨格候補、校正・時刻合わせは SHA-256 参照で記録します。
 
-公開物から CPU で place 段を再生するときは、manifest 内の `scene.path` と `scene.sha256` を
-[`open_placement_clip`](evaluation/body_placement/README.md) に渡します。保存済みの身体入力・代表視点・GVHMR を読み、
-ハッシュが一致する SMPL 幾何資産を `cpu_geometry` に渡すと `replay_placement` で再生できます。
-
-公開 manifest に結び付けた `match_default` には `meiji_v6.identity.publish_auto_sidecars` を使います。
-公開版のルート、生成済みの Auto 文書のディレクトリ、公開 manifest の SHA-256 を渡します。リンク文書が固定した
-`auto_link_inputs.json` にある追跡参照と GT の SHA-256 を公開 manifest に照合し、
-`benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` に保存します。
+公開済みの `match_default` は `benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` にあります。
 
 | `videos/video_000/` のファイル | `schema` | フィールド |
 |---|---|---|
