@@ -97,7 +97,12 @@ def load_trace(probe: Path, trace: Path) -> dict[str, np.ndarray]:
 
 
 def draw_missing(
-    examples: list[dict[str, Any]], directory: Path, base: dict, plan: dict
+    examples: list[dict[str, Any]],
+    directory: Path,
+    base: dict,
+    plan: dict,
+    *,
+    a4_jpegs: Path | None = None,
 ) -> Path:
     from frozen_views import IMAGE_SIZE, FrozenViews, decode_jpeg
     from matplotlib import pyplot as plt
@@ -114,7 +119,10 @@ def draw_missing(
     cameras = {row["base_sample_id"]: row for row in frozen.calibration()}
     if len(examples) != 16:
         raise ValueError("The figure requires all sixteen A3 missing points")
-    plot, axes = plt.subplots(8, 6, figsize=(11.5, 12.0), squeeze=False)
+    panels = 4 if a4_jpegs is not None else 3
+    plot, axes = plt.subplots(
+        8, panels * 2, figsize=(11.5 * panels / 3, 12), squeeze=False
+    )
     plot.subplots_adjust(
         left=0.02, right=0.98, top=0.965, bottom=0.06, hspace=0.26, wspace=0.085
     )
@@ -131,10 +139,20 @@ def draw_missing(
         overlay[y - y0, x - x0] = point["class"]
         label = point["physical_name"].replace("_", " ")
         title = f"{point['view_index']:02d} · {label}"
-        for i, (image, caption) in enumerate(
-            zip((a0, a3, a3), (title, "A3", "Caster class"), strict=True)
-        ):
-            ax = axes[n % 8, 3 * (n // 8) + i]
+        columns = (
+            [(a0, title), (a3, "A3"), (a3, "A3 caster class")]
+            if a4_jpegs
+            else [(a0, title), (a3, "A3"), (a3, "Caster class")]
+        )
+        if a4_jpegs is not None:
+            a4_jpeg = a4_jpegs / f"{key}.jpg"
+            check_file(a4_jpeg, point["a4_sha256"])
+            status = "missing" if point["a4_missing"] else "matched"
+            columns.append(
+                (decode_jpeg(a4_jpeg.read_bytes(), IMAGE_SIZE)[crop], f"A4 · {status}")
+            )
+        for i, (image, caption) in enumerate(columns):
+            ax = axes[n % 8, panels * (n // 8) + i]
             ax.imshow(image, interpolation="nearest")
             if i == 2:
                 ax.imshow(cmap[overlay], interpolation="nearest")
@@ -151,7 +169,12 @@ def draw_missing(
         frameon=False,
         fontsize=8.5,
     )
-    path = directory / "a3-missing-stripe-shadow-classes.png"
+    name = (
+        "a3-a4-missing-stripes.png"
+        if a4_jpegs
+        else "a3-missing-stripe-shadow-classes.png"
+    )
+    path = directory / name
     plot.savefig(path, dpi=106)
     plt.close(plot)
     return path
