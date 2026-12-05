@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "37ed0968c4d4475a94262d0778e05a5f",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=saved parent verification; content_sha256=17919f1a16256fc25209b115668505d1ba8d5be5f07293d064c1e69afefa4cbe; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=17919f1a16256fc25209b115668505d1ba8d5be5f07293d064c1e69afefa4cbe; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3248]; round 1のmajor 5件に対応した。修正commit `c0d7e125766d16a754dc653d335f661d9fb6626f`、記録commit `ad84b02581373146d9ac7819e6623875e44f7d9c`（新HEAD）。この round では教材・知識項目の新規生成・検査は行っていない（読み取り制限の起動確認を除く）。修正後のreleaseは新しい版 `curated-3146-v2-r1`（旧 `curated-3146-v2` は書き換えていない）。",
+      "verifies": []
+    },
+    "id": "a469166f777a4506ad80798615fe58b2",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9d8da48905b1431899660b0e910dd12f",
+      "delegation": null,
+      "issue": null,
+      "parent": 2750,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T08:48:29.153741+00:00"
+      },
+      "recorded_at": "2026-12-02T08:48:29.153759+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
