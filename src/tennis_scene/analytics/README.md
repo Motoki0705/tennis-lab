@@ -266,6 +266,8 @@ Run `db upgrade` to allow the new bounds cells in revision `0011`. A downgrade p
 
 Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The V4 annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.
 
+Auto accepts the V3 rule detector and observed contact replay v2 as rule stream producers. It checks the producer of every rule stream, including clips with zero inferred points.
+
 `ball_events.adopted_in_v4` records the V4 annotation decision. `statistical_eligible` records whether the selected observation can enter statistics. Point membership, event status and attribution still affect metric eligibility. V3 rule contacts at a ball tracking gap remain available as evidence and have `statistical_eligible=false`. The `net` kind describes a contact with the net. The S4 `net_plane_crossings` table records the time and geometry of plane crossings separately.
 
 Use `metrics generate --mode gt|hybrid|auto|annotated_sequence|reviewed_sequence` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
@@ -348,7 +350,7 @@ Frozen multiview-v5 uses a detached pair of sidecars bound to the release manife
 
 Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
 
-[Detector windows](../unsegmented/README.md) have unassigned splits and require `--clip-boundaries observed`, SceneResult v2 assemblies and identity features with component execution provenance. Use the manifest and identity links SHA-256 values in the reconstruction's release receipt.
+For a saved `tennis_scene_auto_windows_v1` release, use `--clip-boundaries observed` and the manifest and identity links SHA-256 values from its release receipt. These clips have unassigned splits and require SceneResult v2 assemblies and identity features with component execution provenance.
 
 ```json
 {
@@ -389,7 +391,9 @@ The ledger reads the boundary type from the ingest's recorded C3 settings and ch
 
 The ingest records its observation policy and the limit of 1,024 distinct states per point. The point's `evidence_json.score_reconstruction` contains the surviving transitions, the C3/S3 observations used to constrain them and the forward-pass counts. Its `game_counts` shows per-team estimates before and after the point, with bounds where the candidates disagree. A unique before/after score pair uses `points.score_status=auto` and `points.score_source=auto_score`. A missing point, overlapping point identity, empty candidate set or limit violation stops the ledger with a reason. An empty clip records its reason in its metadata, and the suffix records `score_chain_interrupted`. Auto uses `P0`. Confirmed-anchor policies `P1` and `P2` are for explicit GT or Hybrid evaluation.
 
-Each possible transition determines whether it supplies a break, game or match point opportunity and gives its result. Service and return game rates require fully observed regular games. Auto score rates treat every potentially eligible unit as outcome-dependent because the rule winner affects which score transitions and opportunities can be observed. Even a singleton score stays outside the independent denominator. Each exclusion records its feasible outcomes in `confirmation_evidence.excluded_units`. The rate bounds let all included exclusions vary between a loss and a win. These intervals describe the covered prefix and its candidate-supported opportunities. A held point or unknown pair participation contributes an unknown reason. Reingest the pinned observations to construct the `analytics.auto_score.v4` candidate ledger when replacing a v2 or v3 preview. The separate evaluation compares its output with the confirmed counts from `projects.json`.
+Each possible transition determines whether it supplies a break, game or match point opportunity and gives its result. Service and return game rates require fully observed regular games. Auto score rates treat every potentially eligible unit as outcome-dependent because the rule winner affects which score transitions and opportunities can be observed. Even a singleton score stays outside the independent denominator. Each exclusion records its feasible outcomes in `confirmation_evidence.excluded_units`. The rate bounds let all included exclusions vary between a loss and a win. These intervals describe the covered prefix and its candidate-supported opportunities. A held point or unknown pair participation contributes an unknown reason.
+
+Auto statistics require an `analytics.auto_score.v4` candidate ledger. Reingest the pinned observations if the stored ingest has an older ledger or lacks one. The separate evaluation compares the ledger with the confirmed counts from `projects.json`.
 
 ### Register another contact model
 
@@ -530,8 +534,6 @@ Substitutions use read-only evaluation policies. Each case selects one event str
 The hitter substitution uses only test shots with a visual label and a matched shot in both streams. It swaps the visual and rule hitters in each direction while holding the contacts, S3 identity intervals, point results and score fixed within that direction. It reports per-player and per-pair shot counts and terminal error rates using the existing confirmation rules.
 
 Pass a second Auto context with `--observed-context` for results on the same fixed clips with inferred point boundaries. The evaluation uses the inferred point containing the reference opening serve, or the reference terminal frame when the opening serve is missing.
-
-The unsegmented pilot values in the comparison record come from C6's detector-window evaluation. The unsegmented CLI evaluation uses that window pipeline in the full-video task #2992. [C6 pilot #2961](https://github.com/Motoki0705/tennis-lab/issues/2961) · [Full-video evaluation #2992](https://github.com/Motoki0705/tennis-lab/issues/2992)
 
 ## Tests
 

@@ -39,8 +39,8 @@ Observed and estimated positions both receive weight **1**. Annotation points
 pass through unchanged. Triangulation uses all usable views with DLT and pixel
 least-squares refinement. It applies **no smoothing, interpolation-duration
 limit, reprojection-based view selection, speed/height bound, or minimum
-trajectory-length gate**. The model/v2 path retains its existing observed-only
-LOESS, consensus and reconstruction policy and schemas.
+trajectory-length gate**. The detector path applies LOESS and consensus to
+observed points.
 
 Fewer than two usable views produce a zero-filled missing point with
 `missing_reasons="insufficient_views"` and rejection code 1. A failed geometric
@@ -101,15 +101,6 @@ Binding also pins expected import identities. Loading an older adopted artifact
 after changing the requested bundle or annotation revision fails; import the
 requested revision first. Final scene assembly accepts the shared ball-output
 base contract; the binder declares its annotation trajectory port.
-
-## Legacy v2 import
-
-`ball_annotations.py::import_ball_annotations` remains the temporary v2 import
-used by [component qualification](../../../../tests/benchmarks/component_pipeline.py).
-It reads `<directory>/<camera>_annotations.json`, preserves numeric point kinds,
-and only accepts observed coordinates as measurements. It does not acquire v3
-usage semantics or convert old annotations. Imports record `origin=import`;
-their declared upstream artifact bindings remain mandatory.
 
 ## Validation
 

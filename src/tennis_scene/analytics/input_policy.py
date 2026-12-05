@@ -31,7 +31,6 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_ANCHOR_POLICY,
     AUTO_SCORE_SOURCE,
     AUTO_SCORE_VERSION,
-    LEGACY_SCORE_VERSION,
     SCORE_EVIDENCE,
     reconstruct_auto_ledger,
     score_columns,
@@ -322,7 +321,6 @@ def _validate_rule_point(
     inference = clip["metadata_json"].get("point_inference", {})
     if (
         stream["source_kind"] != "rule"
-        or stream["producer"] not in POINT_RULE_PRODUCERS
         or prediction["clip_id"] != point["clip_id"]
         or stream["clip_id"] != point["clip_id"]
         or prediction["point_key"] != point["point_key"]
@@ -469,25 +467,23 @@ def _validate_auto_scores(
     summary = run["summary_json"]
     config = summary.get(SCORE_EVIDENCE)
     if config is None:
-        if any(
+        if policy.mode == "auto" or any(
             point["score_source"] == AUTO_SCORE_SOURCE or SCORE_EVIDENCE in point["evidence_json"]
             for point in tables["points"]
         ) or any(SCORE_EVIDENCE in clip["metadata_json"] for clip in tables["clips"]):
-            raise ValueError("Automatic scores require a versioned reconstruction")
-        # Earlier Auto ingests retain their point outcomes without a score.
+            raise ValueError(
+                "Automatic scores require a versioned reconstruction. Reingest the pinned observations."
+            )
         return
     policy.require("score", AUTO_SCORE_SOURCE)
     [match] = tables["match_contexts"]
     estimator = config.get("estimator_version")
-    if estimator not in (LEGACY_SCORE_VERSION, AUTO_SCORE_VERSION):
+    if estimator != AUTO_SCORE_VERSION:
         raise ValueError(f"Unsupported Auto score estimator {estimator!r}. Reingest the pinned observations.")
     score_rules_from_dict(config.get("rules"))
     if (
         policy.mode != "auto"
-        or config != score_configuration(
-            match["rules_json"], match["first_server"],
-            legacy=estimator == LEGACY_SCORE_VERSION,
-        )
+        or config != score_configuration(match["rules_json"], match["first_server"])
         or policy.score_anchor_policy != config["anchor_policy"]
         or run["derived_inputs_sha256"] != digest_json(summary)
     ):
@@ -555,8 +551,15 @@ def validate_inputs(
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
     for stream in streams.values():
-        policy.require("events", stream["source_kind"])
-        frames = clips[stream["clip_id"]]["num_frames"]
+        source_kind = stream["source_kind"]
+        policy.require("events", source_kind)
+        clip = clips[stream["clip_id"]]
+        if source_kind == "rule" and stream["producer"] not in POINT_RULE_PRODUCERS:
+            raise ValueError(
+                f"{clip['clip_id']}: Unsupported rule stream producer {stream['producer']!r}. "
+                "Reingest the pinned observations."
+            )
+        frames = clip["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):
             raise ValueError("Event stream status disagrees with its coverage")

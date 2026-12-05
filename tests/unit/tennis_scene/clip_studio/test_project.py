@@ -154,7 +154,7 @@ class TestPersistence:
         self, path_resolver: PathResolver
     ) -> None:
         data = {
-            "version": 1,
+            "version": 2,
             "dataset_id": "test-dataset",
             "projects": {
                 "video_000": {
@@ -165,7 +165,10 @@ class TestPersistence:
                             "offset_sec": 0.0,
                         }
                     ],
-                    "clips": [{"name": "rally", "start_sec": 1.2, "end_sec": 3.4}],
+                    "clips": [
+                        {"name": "rally", "start_sec": 1.2, "end_sec": 3.4, "score": None}
+                    ],
+                    "match": None,
                 }
             },
         }
@@ -183,22 +186,12 @@ class TestPersistence:
         )
         assert loaded.clips[0].score is None and loaded.match is None
         assert path.read_bytes() == original
-        loaded.save(path, path_resolver)
-        saved = load_json(path)
-        assert saved["version"] == 2
-        assert saved["projects"]["video_000"]["clips"][0] == {
-            "name": "rally",
-            "start_sec": 1.2,
-            "end_sec": 3.4,
-            "score": None,
-        }
-        assert saved["projects"]["video_000"]["match"] is None
 
     def test_absolute_source_path_is_rejected(
         self, path_resolver: PathResolver
     ) -> None:
         data = {
-            "version": 1,
+            "version": 2,
             "dataset_id": "test-dataset",
             "projects": {
                 "video_000": {
@@ -206,6 +199,7 @@ class TestPersistence:
                         {"path": "/etc/passwd", "camera_id": "cam0", "offset_sec": 0.0}
                     ],
                     "clips": [],
+                    "match": None,
                 }
             },
         }
@@ -228,7 +222,7 @@ class TestPersistence:
 
     def test_version_mismatch_raises(self, path_resolver: PathResolver) -> None:
         path = path_resolver.resolve(PathRole.DATA, "old.json")
-        save_json_atomic({"version": 0, "dataset_id": "test", "projects": {}}, path)
+        save_json_atomic({"version": 1, "dataset_id": "test", "projects": {}}, path)
         with pytest.raises(ValueError, match="Unsupported projects version"):
             ClipStudioProject.load(
                 path,

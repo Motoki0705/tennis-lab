@@ -21,7 +21,7 @@ from src.utils.checksum import dual_sha256
 from src.utils.video import read_video_frame
 
 from .diagnostics import DiagnosedVideoCourt, publish_video_drift
-from .store import VideoCourtArtifact, VideoCourtStore
+from .store import VideoCourtArtifact
 
 
 def _measure(job: tuple[Path, int, dict[str, Any], DriftConfig]) -> dict[str, Any]:
@@ -86,64 +86,3 @@ def build_video_drift(base: VideoCourtArtifact, sources: tuple[ClipSource, ...],
     reports = {camera: {clip: summarize_clip(values) for clip, values in groups.items()} for camera, groups in grouped.items()}
     return publish_video_drift(base, directory, protocol={'settings': asdict(config), 'frame_plan': frame_plan,
         'provenance': provenance, 'temporal_pooling': False, 'common_h_refit': False}, reports=reports)
-
-
-def rebind_fixed_video_court(
-    base: VideoCourtArtifact, sources: tuple[ClipSource, ...], *,
-    dataset_id: str, video_id: str, output: Path, workers: int,
-) -> VideoCourtArtifact:
-    """Keep a fixed recording's fitted homographies and inspect each new clip."""
-    base.verify()
-    if (base.manifest["dataset_id"], base.manifest["video_id"]) != (dataset_id, video_id):
-        raise ValueError("Shared court belongs to a different recording")
-    if (not sources or len({s.clip_id for s in sources}) != len(sources)
-            or type(workers) is not int or workers < 1
-            or any(s.clip_id.split("/")[0] != video_id or set(s.camera_ids) != set(base.cameras) for s in sources)):
-        raise ValueError("Rebound court requires the complete camera axis and unique clips from one video")
-    store = VideoCourtStore(output)
-    if store.root == base.root:
-        raise ValueError("Rebound court requires a separate store")
-    config = DriftConfig()
-    jobs: list[tuple[Path, int, dict[str, Any], DriftConfig]] = []
-    keys: list[tuple[str, str]] = []
-    media: dict[Path, str] = {}
-    documents = {}
-    for camera_id, original in sorted(base.cameras.items()):
-        if original["status"] != "accepted":
-            raise ValueError(f"{camera_id}: fixed court has no accepted homography")
-        members = {}
-        for source in sources:
-            video = source.video(camera_id)
-            if [video.width, video.height] != original["size_wh"]:
-                raise ValueError(f"{source.clip_id}/{camera_id}: fixed court image size differs")
-            members[source.clip_id] = {
-                "sha256": video.sha256, "num_frames": video.num_frames, "fps": video.fps,
-            }
-            media[video.path] = video.sha256
-            frames = sorted({0, video.num_frames // 2, video.num_frames - 1})
-            keys.extend((camera_id, source.clip_id) for _ in frames)
-            jobs.extend((video.path, frame, original, config) for frame in frames)
-        documents[camera_id] = {
-            **original, "sources": members, "identity": {
-                **original["identity"], "sources": members, "rebound_from": base.digest,
-                "drift_config": asdict(config),
-            },
-        }
-    if any(dual_sha256(path) != digest for path, digest in media.items()):
-        raise ValueError("Rebound court source media changed before inspection")
-    if workers == 1:
-        measured = list(map(_measure, jobs))
-    else:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            measured = list(pool.map(_measure, jobs))
-    if any(dual_sha256(path) != digest for path, digest in media.items()):
-        raise ValueError("Rebound court source media changed during inspection")
-    per_clip: dict[str, dict[str, list[dict[str, Any]]]] = {
-        camera: {source.clip_id: [] for source in sources} for camera in documents
-    }
-    for (camera, clip), frame in zip(keys, measured, strict=True):
-        per_clip[camera][clip].append(frame)
-    for camera, document in documents.items():
-        document["clips"] = {clip: summarize_clip(frames) for clip, frames in per_clip[camera].items()}
-    with store.lock():
-        return store.publish(documents)

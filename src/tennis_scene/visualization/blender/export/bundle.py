@@ -24,7 +24,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import cv2
 import numpy as np
 
 from src.submodules.vendor.gvhmr.body_model import load_smpl_faces
@@ -132,35 +131,19 @@ def _write_plate(
     video_path: Path,
     output_dir: Path,
     *,
-    frame_range: range,
-    max_width: int | None,
+    frame_count: int,
     quality: int,
 ) -> None:
-    """Write a contiguous source interval into ``output_dir/%05d.jpg``.
-
-    Filenames retain source frame indices. ``max_width=None`` preserves the
-    original resolution; an integer caps the width without upscaling. Callers
-    own validation against scene/camera metadata and partial-bundle cleanup.
-    """
+    """Write the full source video at its original resolution into numbered JPEGs."""
     info = probe_video_info(video_path)
-    if (
-        frame_range.step != 1
-        or not 0 <= frame_range.start < frame_range.stop <= info.frame_count
-    ):
-        raise ValueError("frame_range must be a non-empty contiguous video interval.")
-    if max_width is not None and max_width <= 0:
-        raise ValueError("max_width must be positive or None.")
+    if frame_count <= 0 or frame_count != info.frame_count:
+        raise ValueError("Plate frame count must match the non-empty source video.")
     if not 1 <= quality <= 100:
         raise ValueError("quality must be in [1, 100].")
     output_dir.mkdir(parents=True)
     with RandomAccessVideoReader(video_path) as reader:
-        for frame_index in frame_range:
+        for frame_index in range(frame_count):
             frame = reader.read(frame_index)
-            if max_width is not None and frame.shape[1] > max_width:
-                height = max(1, round(frame.shape[0] * max_width / frame.shape[1]))
-                frame = cv2.resize(
-                    frame, (max_width, height), interpolation=cv2.INTER_AREA
-                )
             target = output_dir / f"{frame_index:05d}.jpg"
             target.write_bytes(encode_jpeg(frame, quality=quality))
 
@@ -299,8 +282,7 @@ def export_blender_bundle(
         _write_plate(
             video_path,
             output_dir / "plate",
-            frame_range=range(scene.num_frames),
-            max_width=None,
+            frame_count=scene.num_frames,
             quality=config.plate_jpeg_quality,
         )
 

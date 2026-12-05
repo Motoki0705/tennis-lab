@@ -119,9 +119,6 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 - `court_side_clip000_diagnosis.py --qualification <failed run> --output <new directory>` は
   clip_000のball gateとcourt_side停止をCPU再現し、観測view別の元cost平均を分解する。
   production phaseはlabelを開かず、規則・閾値・storeを書き換えない。
-  `court_side_clip000_counterfactuals.py --qualification <failed run> --e9-cache <cache> --output <new directory>`
-  は同じdev clipのball注釈（observedのみ）とe9 top-1を診断専用で代入し、全仮説と品質を保存する。
-  e9 cacheの媒体・採用窓差を保持し、本番のside成果物をpublishしない。
 
 - `pipeline_stop_collection.py --report <qualification root> --queue <shared queue> --job <id> --output <new directory>`
   はclip_000のcourt_side停止をCPUで回収する。保存済み全artifactのhash/型/依存と人物元row・box・pose、
@@ -151,35 +148,6 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   ```
 
 - `coco17_placement.py`: 身体配置の数値診断。入力と使い方は[motion_alignment](../../src/tennis_scene/motion_alignment/README.md#保存済みデータでの確認)を参照。
-- `component_pipeline.py`: 既定`pipeline.yaml`で構造化clipを1本処理する実clip qualification。変更する設定はroot path・device・`execution.ball_detection=load`だけ。
-  ball・人物対応は[確認済みデータのimport](../../src/tennis_scene/pipeline/imports/README.md)で埋め、`evaluation.json`の`imported_nodes`に列挙する。
-  storeは`--report`配下に作り、clipの`annotations/`へは書かない。import以外の全component実行（sideはimportしたballから`court_side`が決める）、scene export、全段load-only再開を検査する。
-  DINO拡張はrepo rootから`build_dino_extension.sh`を実行してrun directory内にbuildし、`PYTHONPATH`に加え、DINO binaryを`TENNIS_LAB_DINO_EXTENSION`で選ぶ。GPU実行は共有training queue経由:
-
-  ```bash
-  R=/home/kamimura/projects/tennis-lab; OUT=$R/outputs/tennis_scene/evaluate/<run>
-  bash tests/benchmarks/build_dino_extension.sh $R $OUT/dino_extension && \
-  PYTHONPATH=.:$OUT/dino_extension/lib TENNIS_LAB_DINO_EXTENSION=$OUT/dino_extension/lib/MultiScaleDeformableAttention.so \
-  .venv/bin/python tests/benchmarks/component_pipeline.py \
-      --repo $R --clip $R/data/tennis_multiview/processed/meiji_3cam/dataset/videos/video_000/clips/clip_000 --report $OUT
-  ```
-
-  `--dataset <dataset>`を付けると、clipのstoreを`<clip>/annotations/tennis_scene`に作り、
-  `generate_pseudo_annotations`で`annotation.json`を公開した後、SLCSのreaderで読み戻す
-  （v1 layoutのdatasetを新しい出力先へ再生成する経路）。`--seed-from <source clip>`はその前に
-  clipを作る（mediaはhard link、import入力はcopy、`dataset.json`へ登録。既存clipには書かない）。
-  SLCS学習に使うDINO特徴は、その後`python -m src.tasks.slcs.scripts.precompute_dino_tokens data.dataset_root=<dataset>`で作る
-  （`paths.output_root`の末尾を`slcs`などtask名にすると、task出力の先頭と衝突してpath contractが停止する）。
-- `court_side_clips.py`: 構造化datasetの全clipで、[court side](../../src/tasks/court_side/README.md)を検出器のballと外注注釈のball（`observed`点だけ、参照）の両方から決め、
-  判定・停止理由・全仮説のscore・一致と、camera別の検出器ballと注釈ballの一致（`court_side.reprojection_px`以内のframe数）を`--report`の`<--name>.json`（既定`decisions.json`）へ書く。`observe`（GPU、共有training queue経由）は
-  court検出・校正とball検出だけを`--report/stores/<clip>`へ実行し、人物・身体は無効にする。`decide`（CPU）は保存済みartifactを読むだけで、
-  `--override court_side.<field>=<value>`で閾値を変えて再判定できる。
-
-  ```bash
-  R=/home/kamimura/projects/tennis-lab; OUT=$R/outputs/court_side/evaluate/meiji_clips/<run-id>
-  PYTHONPATH=. .venv/bin/python tests/benchmarks/court_side_clips.py --repo $R \
-      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --report $OUT
-  ```
 - `player_detection_clips.py`: 標準pipelineのcourt ROI付き人物検出を、既定の選手重みと明示したCOCO重みで比較する（GPU、共有training queue経由）。
   `--repo`・`--dataset`・`--report`を必須とし、両variantのcomponent storeと`comparison.json`を出力する。
   ラベルに無い予測をFPとせず、旧boxとの一致率・既知非選手への反応・未照合件数を分ける。指標の正本は
@@ -207,7 +175,7 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   幾何の`sigma_m`と外観の`slope`・`center`を当てはめて`calibration.json`へ書く（ラベル付きclipを指定すると停止する）。
   `--phase evaluate`（CPU）は、ラベル付きclipを`--config`（既定は[player_association README](../../src/tasks/player_association/README.md)の候補A、
   `--geometry-only`で外観なし）で対応付けて採点し、`evaluate.json`とclipごとのコート平面の図（`figures/<clip>.png`）を書く。
-  どちらもsideを`court_side_clips.py`の注釈ballによる判定（`--sides`）から読み、trackの外観を`--report/appearance`にcacheする。
+  どちらも`--sides`で渡した注釈ballに基づく保存済みコート向き判定を読み、trackの外観を`--report/appearance`にcacheする。
 
   ```bash
   R=/home/kamimura/projects/tennis-lab; OBS=$R/outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927

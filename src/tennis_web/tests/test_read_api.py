@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.db.models import (
     BallEvent,
     Clip,
     FlightArc,
+    MatchContext,
     MetricSnapshot,
     Organization,
     PlayerIdentityMap,
@@ -364,6 +365,12 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert client.get("/v0/matches/m-9999").status_code == 404
         assert client.get("/v0/matches/demo-001").status_code == 404
         assert detail["source"]["generation"] == report["generation"]
+        with postgres_db.connect() as connection:
+            imported = connection.scalar(
+                select(MatchContext.created_at).where(MatchContext.id == match_id)
+            )
+        assert imported is not None and imported.tzinfo is not None
+        assert datetime.fromisoformat(detail["importedAt"]) == imported
         assert detail["metricsStatus"] == "current"
         assert detail["coverage"]["pointsWithConfirmedWinner"] == 4
         assert detail["points"][0]["scoreBefore"] == {

@@ -33,7 +33,7 @@ def inputs(tmp_path: Path) -> tuple[Path, Path, Path]:
     save_video_rgb(rgb, video, fps=30.0)
     K = np.array([[50.0, 0, 32.0], [0, 50.0, 24.0], [0, 0, 1.0]])
     R = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])
-    t = np.array([0.0, 3.0, 20.0])
+    translations = np.array([[-5.0, 3.0, 20.0], [0.0, 3.0, 20.0]])
     body_valid = np.array([[False, True, True, False, True, False, False]])
     ball_valid = np.array([True, True, False, True, False, False, True])
     positions = np.tile([2.0, -3.0, 1.0], (1, frames, 1)).astype(np.float32)
@@ -45,10 +45,10 @@ def inputs(tmp_path: Path) -> tuple[Path, Path, Path]:
     ball = np.stack(
         [np.arange(frames) / 10, np.zeros(frames), np.ones(frames)], axis=1
     ).astype(np.float32)
-    cam = ball @ R.T + t
-    uv = (cam[:, :2] / cam[:, 2:] @ K[:2, :2].T + K[:2, 2]) / [width, height]
+    cam = ball @ R.T + translations[:, None, :]
+    uv = (cam[..., :2] / cam[..., 2:] @ K[:2, :2].T + K[:2, 2]) / [width, height]
     ball[~ball_valid] = 0
-    fits = [{"K": K.tolist(), "R": R.tolist(), "t": t.tolist()}] * views
+    fits = [{"K": K.tolist(), "R": R.tolist(), "t": t.tolist()} for t in translations]
     scene = SceneResult(
         num_frames=frames,
         fps=30.0,
@@ -65,7 +65,7 @@ def inputs(tmp_path: Path) -> tuple[Path, Path, Path]:
         human_kp_2d=np.zeros((1, views, frames, 17, 2), np.float32),
         human_kp_vis=np.zeros((1, views, frames, 17), np.float32),
         ball_3d=ball,
-        ball_uv=np.tile(uv, (views, 1, 1)).astype(np.float32),
+        ball_uv=uv.astype(np.float32),
         ball_vis=np.ones((views, frames), bool),
         player_track_ids=np.array([7], np.int32),
         player_observed=body_valid.copy(),
@@ -106,13 +106,15 @@ def _config() -> BlenderBundleConfig:
 
 def _export(inputs: tuple[Path, Path, Path], output: Path) -> Path:
     scene, faces, regressor = inputs
-    return export_blender_bundle(
+    manifest = export_blender_bundle(
         scene_path=scene,
         smpl_faces_path=faces,
         smpl_joint_regressor_path=regressor,
         output_dir=output,
         config=_config(),
     )
+    assert isinstance(manifest, Path)
+    return manifest
 
 
 @pytest.mark.parametrize("version", [2, 3])
@@ -158,7 +160,7 @@ def test_rejects_camera_mismatch_before_publishing(
 ) -> None:
     scene = load_scene_result(inputs[0])
     assert scene.ball_uv is not None
-    scene.ball_uv[1, :, 0] += 0.5
+    scene.ball_uv = scene.ball_uv[::-1].copy()
     save_scene_result(scene, inputs[0])
     output = tmp_path / "bundle"
     with pytest.raises(ValueError, match="reprojection error"):
@@ -189,18 +191,3 @@ def test_rejects_video_length_mismatch_and_removes_partial_bundle(
     with pytest.raises(ValueError, match="scene has 7"):
         _export(inputs, output)
     assert not output.exists()
-
-
-def test_rejects_legacy_scene_without_inferring_masks(
-    inputs: tuple[Path, Path, Path],
-    tmp_path: Path,
-) -> None:
-    from src.tennis_scene.schema import SCENE_MASK_FIELDS, SCENE_REASON_FIELDS
-
-    scene = load_scene_result(inputs[0])
-    scene.metadata.pop("scene_schema_version")
-    for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
-        setattr(scene, name, None)
-    save_scene_result(scene, inputs[0])
-    with pytest.raises(ValueError, match="requires SceneResult v2"):
-        _export(inputs, tmp_path / "bundle")

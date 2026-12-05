@@ -28,10 +28,8 @@ from src.utils.tennis_scoring import (
 
 PROJECTS_SCHEMA_VERSION = 2
 IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-CLIP_V1_KEYS = {"name", "start_sec", "end_sec"}
-CLIP_V2_KEYS = CLIP_V1_KEYS | {"score"}
-PROJECT_V1_KEYS = {"sources", "clips"}
-PROJECT_V2_KEYS = PROJECT_V1_KEYS | {"match"}
+CLIP_KEYS = {"name", "start_sec", "end_sec", "score"}
+PROJECT_KEYS = {"sources", "clips", "match"}
 
 ScoreStatus = Literal["auto", "confirmed", "unknown", "not_point", "multiple_points"]
 BeforeSource = Literal["chain", "anchor"]
@@ -320,13 +318,9 @@ class Clip:
         }
 
     @classmethod
-    def from_dict(
-        cls, data: dict[str, Any], *, version: int = PROJECTS_SCHEMA_VERSION
-    ) -> Clip:
-        _require_exact_keys(
-            data, CLIP_V1_KEYS if version == 1 else CLIP_V2_KEYS, name="clip"
-        )
-        raw_score = data.get("score")
+    def from_dict(cls, data: dict[str, Any]) -> Clip:
+        _require_exact_keys(data, CLIP_KEYS, name="clip")
+        raw_score = data["score"]
         try:
             score = ClipScore.from_dict(raw_score) if raw_score is not None else None
         except ValueError as error:
@@ -419,19 +413,14 @@ class ClipStudioProject:
         *,
         dataset_id: str,
         video_id: str,
-        version: int = PROJECTS_SCHEMA_VERSION,
     ) -> ClipStudioProject:
-        _require_exact_keys(
-            data,
-            PROJECT_V1_KEYS if version == 1 else PROJECT_V2_KEYS,
-            name=f"project {video_id}",
-        )
-        raw_match = data.get("match")
+        _require_exact_keys(data, PROJECT_KEYS, name=f"project {video_id}")
+        raw_match = data["match"]
         project = cls(
             dataset_id=dataset_id,
             video_id=video_id,
             sources=[ClipSource.from_dict(item, resolver) for item in data["sources"]],
-            clips=[Clip.from_dict(item, version=version) for item in data["clips"]],
+            clips=[Clip.from_dict(item) for item in data["clips"]],
             match=MatchSettings.from_dict(raw_match) if raw_match is not None else None,
         )
         errors = project.validate()
@@ -487,10 +476,10 @@ class ClipStudioProjects:
             data, {"version", "dataset_id", "projects"}, name="projects"
         )
         version = data["version"]
-        if type(version) is not int or version not in (1, PROJECTS_SCHEMA_VERSION):
+        if type(version) is not int or version != PROJECTS_SCHEMA_VERSION:
             raise ValueError(
                 f"Unsupported projects version {version!r}; "
-                f"expected 1 or {PROJECTS_SCHEMA_VERSION}"
+                f"expected {PROJECTS_SCHEMA_VERSION}"
             )
         dataset_id = str(data["dataset_id"])
         dataset_error = _validate_identifier(dataset_id, field_name="dataset_id")
@@ -505,7 +494,6 @@ class ClipStudioProjects:
                 resolver,
                 dataset_id=dataset_id,
                 video_id=str(video_id),
-                version=version,
             )
             for video_id, value in raw_projects.items()
         }

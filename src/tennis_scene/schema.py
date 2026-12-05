@@ -26,6 +26,18 @@ from src.tennis_scene.player_identity_schema import validate_scene_player_identi
 COURT_REFERENCE_PROVENANCE_KEY = "court_reference_provenance"
 
 
+def require_scene_schema_version(metadata: dict[str, Any]) -> int:
+    if not isinstance(metadata, dict):
+        raise TypeError("Scene metadata must be a dictionary")
+    version = metadata.get("scene_schema_version")
+    if type(version) is not int or version not in (2, 3, 4, 5):
+        raise ValueError(
+            f"Unsupported SceneResult schema version {version!r} "
+            "(metadata.scene_schema_version must be an integer from 2 to 5)"
+        )
+    return version
+
+
 @dataclass
 class SceneResult:
     """Result of tennis scene 3D reconstruction.
@@ -33,15 +45,13 @@ class SceneResult:
     Player-related arrays use ``(P, T, ...)`` as the canonical shape. Camera
     observations use a leading camera axis ``N``.
 
-    For legacy v1, ``player_position`` / ``player_yaw`` are the PLCS placement and
-    ``gvhmr_aligned_*`` fields are the alternative placement obtained by
-    aligning GVHMR world motion to PLCS. Both are retained so downstream
-    consumers choose the representation they need.
-
     V2 uses triangulated hips and calibrated incam body recovery for the primary
     placement. Local vertices are root-centered canonical posed vertices and
     global_orient is a renderer compensation rotation; raw incam parameters live
     in the body stage artifact. All reconstruction validity is explicit.
+
+    The ``gvhmr_aligned_*`` fields represent placement from aligning GVHMR
+    world motion to PLCS. Saved component descriptors include these fields.
 
     V5 attaches video-scoped identity columns to the existing player rows.
     Its ball-event format is identified independently by metadata.ball_events.
@@ -107,8 +117,8 @@ class SceneResult:
     player_kp_3d_rejection_code: NDArray[np.uint8] | None = None
     ball_rejection_code: NDArray[np.uint8] | None = None
 
-    # Optional in the dataclass so historical v1/v2 archives and artifacts can
-    # omit these fields. Newer schemas enforce the columns for each source.
+    # V2 archives and artifacts omit these fields. Event schemas enforce the
+    # columns for each source.
     ball_event_frame: NDArray[np.int32] | None = field(default=None, metadata={"artifact_optional": True})
     ball_event_kind: NDArray[np.uint8] | None = field(default=None, metadata={"artifact_optional": True})
     ball_event_coverage: NDArray[np.bool_] | None = field(default=None, metadata={"artifact_optional": True})
@@ -128,12 +138,7 @@ class SceneResult:
 
     @property
     def schema_version(self) -> int:
-        if not isinstance(self.metadata, dict):
-            raise TypeError("Scene metadata must be a dictionary")
-        value = self.metadata.get("scene_schema_version", 1)
-        if type(value) is not int or value not in (1, 2, 3, 4, 5):
-            raise ValueError("Unsupported SceneResult schema version")
-        return value
+        return require_scene_schema_version(self.metadata)
 
 
 SCENE_MASK_FIELDS = (
@@ -148,17 +153,10 @@ SCENE_REASON_FIELDS = (
 def validate_scene_result_arrays(result: SceneResult) -> None:
     """V2 and later require explicit reconstruction validity, including empty scenes.
 
-    Versionless historical archives are v1 and retain their original contract.
     Validity is never inferred from zero-filled geometry or 2D visibility.
     """
     version = result.schema_version
     validate_scene_ball_events(result, version=version)
-    if version == 1:
-        present = [name for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS) if getattr(result, name) is not None]
-        if present:
-            raise ValueError(f"v1 scenes have no reconstruction validity fields: {present}")
-        validate_scene_player_identities(result, version=version)
-        return
     frames = result.num_frames
     if frames < 1 or not np.isfinite(result.fps) or result.fps <= 0 or min(result.width, result.height) < 1:
         raise ValueError("Invalid v2 scene timeline/image metadata")

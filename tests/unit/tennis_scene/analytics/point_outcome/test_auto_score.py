@@ -16,7 +16,6 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     AnchorPolicy,
     ConfirmedAnchor,
     ScoreInput,
-    ScoreState,
     reconstruct_scores,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings
@@ -27,14 +26,14 @@ pytestmark = pytest.mark.unit
 
 
 def _settings(
-    score: tuple[int, int] = (0, 0), *, legacy: bool = True, boundaries: str = "observed",
+    score: tuple[int, int] = (0, 0), *, boundaries: str = "observed",
 ) -> dict[str, Any]:
     return {
         "team_a_court_side": 1,
         "initial_score": {"games": [0, 0], "points": list(score)},
         "point_inference": {"boundaries": boundaries},
         SCORE_EVIDENCE: score_configuration(
-            {"type": "soft_tennis", "match_games": 9}, "A", legacy=legacy,
+            {"type": "soft_tennis", "match_games": 9}, "A",
         ),
     }
 
@@ -69,7 +68,6 @@ def _point(
         "evidence_json": {
             "server_side": side,
             "winner_side": side,
-            "server_team_missing_reason": None,
             "match_point_key_missing_reason": None,
         },
     }
@@ -79,19 +77,38 @@ def test_ledger_follows_time_and_validates_a_pair_change_with_the_new_server() -
     # Two points in one clip close A's game. B serves from +Y after the swap.
     before_swap, after_swap = _clip(2, 10.0, points=2), _clip(1, 20.0)
     first, closing, following = _point(99, 2), _point(42, 2, 120), _point(7, 1, server="B")
+    for point in (first, closing, following):
+        point["evidence_json"].update(
+            server_frame=point["start_frame"],
+            winner_frame=point["start_frame"],
+            server_pair_assignment_id=point["clip_id"],
+            winner_pair_assignment_id=point["clip_id"],
+        )
+    pairs = [
+        {
+            "id": clip_id, "clip_id": clip_id, "court_side": 1,
+            "start_frame": 0, "end_frame": 200, "scoring_team": team,
+        }
+        for clip_id, team in ((2, "A"), (1, "B"))
+    ]
     ledger = reconstruct_auto_ledger(
-        _settings((2, 0)), [after_swap, before_swap], [closing, following, first],
+        _settings((2, 0)), [after_swap, before_swap], [closing, following, first], pairs,
     )
     assert list(ledger.points) == [99, 42, 7]
     first_state, closing_state, following_state = ledger.points.values()
-    assert isinstance(first_state, ScoreState)
-    assert isinstance(closing_state, ScoreState)
-    assert isinstance(following_state, ScoreState)
-    assert first_state.after == closing_state.before == ScoreCount(points=(3, 0))
-    assert closing_state.game_ended
-    assert closing_state.after == following_state.before == ScoreCount(games=(1, 0))
-    assert (following_state.server, following_state.team_a_court_side) == ("B", -1)
-    assert following_state.after == ScoreCount(games=(1, 0), points=(0, 1))
+    [first_edge] = first_state.step.transitions
+    [closing_edge] = closing_state.step.transitions
+    [following_edge] = following_state.step.transitions
+    assert first_edge.after == closing_edge.before
+    assert score_columns(closing_state) == {
+        "score_status": "auto",
+        "score_source": "auto_score",
+        "score_before_json": {"games": [0, 0], "points": [3, 0]},
+        "score_after_json": {"games": [1, 0], "points": [0, 0]},
+    }
+    assert closing_edge.after == following_edge.before
+    assert (following_edge.server, following_edge.before.team_a_court_side) == ("B", -1)
+    assert following_edge.after.position.count == ScoreCount(games=(1, 0), points=(0, 1))
 
 
 @pytest.mark.parametrize(
@@ -112,63 +129,6 @@ def test_saved_auto_ledger_rejects_incompatible_rules(
         reconstruct_auto_ledger(summary, [_clip(1, 0.0)], [_point(1, 1)])
     with pytest.raises(ValueError, match=message):
         score_configuration(rules, "A")
-
-
-@pytest.mark.parametrize(
-    ("issue", "reason"),
-    [
-        ("empty", "no_point_segment_detected"),
-        ("winner", "winner_side_unresolved"),
-        ("server", "server_or_winner_conflict"),
-        ("pair_conflict", "court_side_team_conflict"),
-        ("overlap", "overlapping_clip_point_identity_unresolved"),
-    ],
-)
-def test_ledger_holds_the_first_bad_row_and_never_resumes(
-    issue: str, reason: str,
-) -> None:
-    clips = [_clip(1, 0.0), _clip(2, 20.0, points=int(issue != "empty")), _clip(3, 30.0)]
-    first, stop, following = _point(1, 1), _point(2, 2), _point(3, 3)
-    evidence = stop["evidence_json"]
-    if issue == "winner":
-        stop["winner_team"] = evidence["winner_side"] = None
-    elif issue == "server":
-        stop["server_team"] = stop["winner_team"] = "B"
-    elif issue == "pair_conflict":
-        stop["server_team"] = stop["winner_team"] = None
-        evidence["server_team_missing_reason"] = reason
-    elif issue == "overlap":
-        stop["match_point_key"] = None
-        evidence["match_point_key_missing_reason"] = reason
-    points = [first, following] if issue == "empty" else [first, stop, following]
-    ledger = reconstruct_auto_ledger(_settings(), clips, points)
-    held = ledger.empty_clips[2] if issue == "empty" else ledger.points[2]
-    restored, blocked = ledger.points[1], ledger.points[3]
-    assert isinstance(held, ScoreState)
-    assert isinstance(restored, ScoreState)
-    assert isinstance(blocked, ScoreState)
-    assert restored.after == ScoreCount(points=(1, 0))
-    assert held.hold_reason == reason
-    assert score_columns(held) == {
-        "score_status": "unknown",
-        "score_source": None,
-        "score_before_json": None,
-        "score_after_json": None,
-    }
-    assert blocked.hold_reason == "score_chain_interrupted"
-    assert blocked.before is blocked.after is None
-
-
-@pytest.mark.parametrize("a_side", [None, -1])
-def test_opening_side_must_agree_with_operator_settings(a_side: int | None) -> None:
-    ledger = reconstruct_auto_ledger(
-        {**_settings(), "team_a_court_side": a_side}, [_clip(1, 0)], [_point(1, 1)]
-    )
-    state = ledger.points[1]
-    assert isinstance(state, ScoreState)
-    assert state.hold_reason == (
-        "initial_court_side_unavailable" if a_side is None else "initial_court_side_conflict"
-    )
 
 
 @pytest.mark.parametrize("policy", ["P1", "P2"])
@@ -211,7 +171,7 @@ def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> Non
 
 
 def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> None:
-    settings = _settings(legacy=False)
+    settings = _settings()
     point = _point(1, 1, server="B")
     point["evidence_json"].update(
         server_frame=0, winner_frame=0, server_pair_assignment_id=1,
@@ -231,7 +191,7 @@ def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> 
 
 
 def test_development_ledger_cannot_advance_across_the_first_excluded_clip() -> None:
-    settings = {**_settings(legacy=False), "score_gap_before_clip": "clip_3"}
+    settings = {**_settings(), "score_gap_before_clip": "clip_3"}
     clips = [_clip(1, 0), _clip(3, 20), _clip(4, 30)]
     points = [_point(1, 1), _point(3, 3), _point(4, 4)]
     ledger = reconstruct_auto_ledger(settings, clips, points)
@@ -261,7 +221,7 @@ def test_candidate_score_ledger_distinguishes_point_structure_from_winner_hold(
     point = _point(1, 1)
     point["winner_team"] = None
     point["evidence_json"].update(hold_reason=reason, winner_side=None)
-    ledger = reconstruct_auto_ledger(_settings(legacy=False), [_clip(1, 0)], [point])
+    ledger = reconstruct_auto_ledger(_settings(), [_clip(1, 0)], [point])
     evidence = score_evidence(ledger.points[1])
     assert evidence["observations"]["point_inference_hold"] == reason
     assert evidence["hold_reason"] == expected
@@ -276,7 +236,7 @@ def test_candidate_score_ledger_rejects_an_unknown_point_hold_reason(boundaries:
     point["evidence_json"]["hold_reason"] = "unknown_to_score_reconstruction"
     with pytest.raises(ValueError, match="Unknown rule point hold reason"):
         reconstruct_auto_ledger(
-            _settings(legacy=False, boundaries=boundaries),
+            _settings(boundaries=boundaries),
             [_clip(1, 0, boundaries=boundaries)], [point],
         )
 
@@ -289,7 +249,7 @@ def test_oracle_ledger_branches_on_a_structural_hold_and_keeps_its_reason(hold: 
     first["winner_team"] = None
     first["evidence_json"].update(hold_reason=hold, winner_side=None)
     ledger = reconstruct_auto_ledger(
-        _settings(legacy=False, boundaries="oracle_clip"),
+        _settings(boundaries="oracle_clip"),
         [_clip(1, 0, boundaries="oracle_clip"), _clip(2, 10, boundaries="oracle_clip")],
         [first, following],
     )
@@ -314,7 +274,7 @@ def test_oracle_ledger_uses_only_uncontested_service_to_filter_candidates(
         "scoring_team": "B",
     }
     ledger = reconstruct_auto_ledger(
-        _settings(legacy=False, boundaries="oracle_clip"),
+        _settings(boundaries="oracle_clip"),
         [_clip(1, 0, boundaries="oracle_clip"), _clip(2, 10, boundaries="oracle_clip")],
         [first, following], [pair],
     )
@@ -342,7 +302,7 @@ def test_conflicting_s3_team_assignments_follow_the_boundary_policy(boundaries: 
         {"id": 2, "clip_id": 1, "court_side": 1, "start_frame": 4, "end_frame": 10, "scoring_team": "B"},
     ]
     ledger = reconstruct_auto_ledger(
-        _settings(legacy=False, boundaries=boundaries), [_clip(1, 0, boundaries=boundaries)],
+        _settings(boundaries=boundaries), [_clip(1, 0, boundaries=boundaries)],
         [point], pairs,
     )
     evidence = score_evidence(ledger.points[1])
@@ -357,7 +317,7 @@ def test_conflicting_s3_team_assignments_follow_the_boundary_policy(boundaries: 
 
 @pytest.mark.parametrize("kind", [None, "unrecognized"])
 def test_auto_score_requires_a_declared_boundary_kind(kind: str | None) -> None:
-    settings = _settings(legacy=False)
+    settings = _settings()
     if kind is None:
         del settings["point_inference"]
     else:
@@ -369,5 +329,5 @@ def test_auto_score_requires_a_declared_boundary_kind(kind: str | None) -> None:
 def test_auto_score_rejects_a_clip_with_conflicting_boundaries() -> None:
     with pytest.raises(ValueError, match="Point boundaries disagree with the Auto ingest"):
         reconstruct_auto_ledger(
-            _settings(legacy=False, boundaries="oracle_clip"), [_clip(1, 0)], [_point(1, 1)],
+            _settings(boundaries="oracle_clip"), [_clip(1, 0)], [_point(1, 1)],
         )

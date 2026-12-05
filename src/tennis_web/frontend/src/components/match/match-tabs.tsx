@@ -4,26 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
 
+import { activeAnalysisTab, ANALYSIS_TABS, matchPath, type AnalysisTab } from "@/lib/navigation/analysis-tabs";
 import { cn } from "@/lib/utils";
 
-const TABS = [
-  { href: "", label: "まとめ" },
-  { href: "/court", label: "コート分析" },
-  { href: "/points", label: "ポイントと映像" },
-] as const;
-
-export function MatchTabs({ matchId }: { matchId: string }) {
-  const pathname = usePathname();
-  const base = `/matches/${matchId}`;
+/** Registered analysis tabs of a match, with the one `pathname` shows selected. */
+export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly AnalysisTab[]; matchId: string; pathname: string }) {
+  const active = activeAnalysisTab(tabs, matchId, pathname);
   return (
     <nav aria-label="試合の表示切り替え" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <ul className="flex w-fit gap-1 rounded-xl bg-muted p-1">
-        {TABS.map((tab) => {
-          const href = `${base}${tab.href}`;
-          const active = pathname === href;
+        {tabs.map((tab) => {
+          const href = matchPath(matchId, tab.segment);
+          const selected = tab === active;
           return (
-            <li key={tab.href} className="relative">
-              {active && (
+            <li key={tab.segment} className="relative">
+              {selected && (
                 <motion.span
                   layoutId="match-tab"
                   className="absolute inset-0 rounded-lg bg-card shadow-sm"
@@ -32,10 +27,10 @@ export function MatchTabs({ matchId }: { matchId: string }) {
               )}
               <Link
                 href={href}
-                aria-current={active ? "page" : undefined}
+                aria-current={selected ? "page" : undefined}
                 className={cn(
                   "relative block rounded-lg px-4 py-2 text-sm whitespace-nowrap transition-colors",
-                  active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                  selected ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {tab.label}
@@ -46,4 +41,8 @@ export function MatchTabs({ matchId }: { matchId: string }) {
       </ul>
     </nav>
   );
+}
+
+export function MatchTabs({ matchId }: { matchId: string }) {
+  return <AnalysisTabsNav tabs={ANALYSIS_TABS} matchId={matchId} pathname={usePathname()} />;
 }
