@@ -10,6 +10,7 @@ import torch
 from safetensors.torch import load_file, save_file
 from torch import Tensor, nn
 
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.base.training.random_state import (
     capture_random_state,
     restore_random_state,
@@ -29,7 +30,7 @@ from src.tasks.event_vlm.sft.training.loop import (
     supervised_loss,
     train_update,
 )
-from src.tasks.event_vlm.sft.training.model import language_lora_targets
+from src.tasks.event_vlm.sft.training.model import language_lora_targets, merge_adapter
 
 
 def test_only_answer_and_turn_end_contribute_to_causal_loss() -> None:
@@ -231,7 +232,12 @@ def test_checkpoint_restores_optimizer_scheduler_and_next_update(
             device,
         )
     checkpoint = tmp_path / "step-000002"
-    identity = {"settings": cfg.model_dump(), "backend": "cpu"}
+    identity = {
+        "settings": cfg.model_dump(),
+        "backend": "cpu",
+        "model": "Qwen/Qwen3.8-27B",
+        "revision": "37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+    }
     expected_rng = capture_random_state()
     save_checkpoint(checkpoint, model, optimizer, scheduler, identity, {"step": 2})
     expected_lr = scheduler.get_last_lr()
@@ -274,9 +280,16 @@ def test_checkpoint_restores_optimizer_scheduler_and_next_update(
 
     with pytest.raises(ValueError, match="does not match"):
         read_checkpoint(checkpoint, {**identity, "backend": "changed"})
+    checkpoint_sha256 = sha256_file(checkpoint / "checkpoint.json")
+    merged = tmp_path / "merged"
+    with pytest.raises(ValueError, match="does not match the pinned M2"):
+        merge_adapter("M2", tmp_path, checkpoint, checkpoint_sha256, merged)
     (checkpoint / ADAPTER_WEIGHTS).write_bytes(b"corrupt")
     with pytest.raises(ValueError, match="SHA-256"):
         read_checkpoint(checkpoint, identity)
+    with pytest.raises(ValueError, match="SHA-256"):
+        merge_adapter("M4", tmp_path, checkpoint, checkpoint_sha256, merged)
+    assert not merged.exists()
 
 
 def test_language_lora_targets_exclude_vision_projector_and_head() -> None:

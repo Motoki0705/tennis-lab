@@ -213,6 +213,8 @@ def _run(args: argparse.Namespace) -> None:
         default_batch = {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1)
         if args.model == "M4" and args.enable_thinking:
             default_batch, default_batched_tokens = 32, 8192
+        elif args.model == "M2" and args.enable_thinking:
+            default_batched_tokens = 8192
         elif args.model == "M4" and args.answer_format == "tool_call":
             default_batch, default_batched_tokens = 8, 16384
     batch_size = args.batch_size if args.batch_size is not None else default_batch
@@ -477,7 +479,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument(
         "--enable-thinking",
         action="store_true",
-        help="use thinking mode with M4 or M5",
+        help="use thinking mode with M2, M4 or M5",
     )
     run.add_argument("--seed", type=int)
     run.add_argument("--limit", type=int)
@@ -508,7 +510,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "run":
         if args.enable_thinking and args.model not in THINKING_MODELS:
-            parser.error("Only M4 and M5 support --enable-thinking in this evaluation")
+            parser.error(
+                "Only M2, M4 and M5 support --enable-thinking in this evaluation"
+            )
         if args.enable_thinking and args.engine == "transformers":
             parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
         if args.seed is not None and not args.enable_thinking:

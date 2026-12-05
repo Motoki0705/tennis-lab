@@ -1,4 +1,4 @@
-"""Prepare the fixed Event VLM SFT dataset and fine-tune M4."""
+"""Prepare the fixed Event VLM dataset and fine-tune a pinned A1 model."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from . import VERSION
 from .measure import measure
 from .release import FrozenInputs, Release, assemble, verify
 from .training.bundle import pack_train, unpack_train
+from .training.config import TRAINING_MODELS, TrainingConfig
 from .web_windows import WebArchive, build_web_windows
 
 _INPUT_ROOT = "data/event_vlm"
@@ -132,6 +133,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "prepared_inputs",
             PathRole.ARTIFACT,
             PathDirection.INPUT,
@@ -205,19 +215,24 @@ def _parser() -> argparse.ArgumentParser:
         "unpack-train", help="verify and unpack a train bundle"
     )
     prepare = commands.add_parser(
-        "prepare-train", help="save the fixed M4 training tensors"
+        "prepare-train", help="save the fixed A1 training tensors"
     )
     prepare_text = commands.add_parser(
         "prepare-train-text", help="render A1 tool calls from the cached video grids"
     )
-    trainer = commands.add_parser("train-m4", help="fine-tune the M4 A1 adapter")
+    trainer = commands.add_parser(
+        "train", aliases=["train-m4"], help="fine-tune the configured A1 adapter"
+    )
+    merge = commands.add_parser(
+        "merge-adapter", help="export a verified A1 checkpoint as full BF16 weights"
+    )
     for command in (pack, prepare, prepare_text, trainer):
         command.add_argument("--inputs", required=True, type=_project_path)
-    for command in (pack, unpack, prepare, prepare_text, trainer):
+    for command in (pack, unpack, prepare, prepare_text, trainer, merge):
         command.add_argument("--output", required=True, type=_project_path)
     for command in (unpack, prepare, prepare_text, trainer):
         command.add_argument("--manifest-sha256", required=True)
-    for command in (prepare, prepare_text, trainer):
+    for command in (prepare, prepare_text, trainer, merge):
         command.add_argument("--cache", required=True, type=_project_path)
     for command in (prepare, trainer):
         command.add_argument(
@@ -229,6 +244,7 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--workers", type=int, default=4)
     for command in (prepare, prepare_text):
         command.add_argument("--max-length", type=int, default=8192)
+        command.add_argument("--model", choices=TRAINING_MODELS, default="M4")
     prepare_text.add_argument("--vision-sha256", required=True)
     trainer.add_argument(
         "--config", dest="training_config", required=True, type=_project_path
@@ -257,6 +273,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     trainer.add_argument("--reference-kernels", action="store_true")
     trainer.add_argument("--data-workers", type=int, default=2)
+    merge.add_argument("--model", choices=TRAINING_MODELS, required=True)
+    merge.add_argument("--checkpoint", required=True, type=_project_path)
+    merge.add_argument("--checkpoint-sha256", required=True)
     return parser
 
 
@@ -276,7 +295,9 @@ def main(argv: list[str] | None = None) -> None:
         roots = RuntimePathRoots(
             project_root=PROJECT_ROOT,
             data_root=input_root if input_root is not None else PROJECT_ROOT,
-            checkpoint_root=values.get("resume", PROJECT_ROOT),
+            checkpoint_root=values.get(
+                "resume", values.get("checkpoint", PROJECT_ROOT)
+            ),
             artifact_root=PROJECT_ROOT,
             output_root=output.parent if output is not None else PROJECT_ROOT,
             cache_root=cache_root if cache_root is not None else PROJECT_ROOT,
@@ -312,6 +333,18 @@ def main(argv: list[str] | None = None) -> None:
         )
         return
 
+    if args.command == "merge-adapter":
+        from .training.model import merge_adapter
+
+        merge_adapter(
+            args.model,
+            paths.declared("cache").path,
+            paths.declared("checkpoint").path,
+            args.checkpoint_sha256,
+            paths.declared("output").path,
+        )
+        return
+
     inputs = paths.declared("inputs").path
     if args.command == "pack-train":
         print(
@@ -338,6 +371,7 @@ def main(argv: list[str] | None = None) -> None:
             paths.declared("output").path,
             max_length=args.max_length,
             workers=args.workers,
+            model=args.model,
             reuse_combined=reuse,
         )
         print(json.dumps(receipt, sort_keys=True))
@@ -354,15 +388,24 @@ def main(argv: list[str] | None = None) -> None:
             max_length=args.max_length,
             answer_format="tool_call",
             render=render_tool_chat,
+            model=args.model,
         )
         print(json.dumps(receipt, sort_keys=True))
-    elif args.command == "train-m4":
-        from .training.config import TrainingConfig
-        from .training.runner import train_m4
+    elif args.command in ("train", "train-m4"):
+        from .training.runner import train
 
         config = paths.declared("training_config").path
-        train_m4(
-            cfg=TrainingConfig.model_validate_json(config.read_bytes()),
+        try:
+            value = json.loads(config.read_bytes())
+            if args.command == "train-m4" and isinstance(value, dict):
+                value.setdefault("model", "M4")
+            cfg = TrainingConfig.model_validate(value)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.command == "train-m4" and cfg.model != "M4":
+            parser.error("train-m4 requires an M4 configuration. Use train for M2.")
+        train(
+            cfg=cfg,
             data_root=inputs,
             prepared_root=paths.declared("prepared_inputs").path,
             prepared_sha256=args.prepared_sha256,

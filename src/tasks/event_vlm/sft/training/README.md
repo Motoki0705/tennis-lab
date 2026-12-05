@@ -1,4 +1,4 @@
-# M4 label-only supervised fine-tuning
+# M2 and M4 label-only supervised fine-tuning
 
 The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. The input plans
 come from `prepare_chat` and the fixed video processor from `ModelAdapter`.
@@ -6,12 +6,14 @@ The shared `submit_contact` renderer supplies the training and evaluation
 prompt. The assistant tool call and turn-end token supply the causal loss.
 The JSON chat is also available for throughput measurements.
 Selecting the corresponding hidden positions before the vocabulary projection
-reduces memory use with M4's 248,320-token vocabulary. A micro-batch right-pads separate
+reduces memory use with the 248,320-token vocabulary. A micro-batch right-pads separate
 sequences and preserves the order of their video tensors. Examples of similar
 length share a micro-batch within the same optimizer update. The frozen
 vision encoder and merger run under `no_grad`.
 
-[m4-a1.json](m4-a1.json) sets rank 16, alpha 32, dropout 0.05, AdamW at
+`train --config` selects the model and hyperparameters from
+[m2-a1.json](m2-a1.json) or [m4-a1.json](m4-a1.json). Both set rank 16,
+alpha 32, dropout 0.05, AdamW at
 `1e-4`, 3% warmup, cosine decay, three epochs, and seed 0. Each optimizer
 update averages the supervised tokens of up to 16 examples and clips the
 gradient norm to 1.0. LoRA covers linears in the language model's full attention,
@@ -51,16 +53,20 @@ python -m "$module" unpack-train \
 Encode the staged videos in a CPU job with the pinned processor overlay on
 `PYTHONPATH`. The `vision/` cache holds pixels and video grids. The `json/`
 cache holds input IDs, modality IDs, attention masks and labels. Each manifest
-pins the files' SHA-256 and order. The text manifest pins the vision manifest.
+pins the model revision, files' SHA-256 and order. The text manifest pins the vision manifest.
 Training reads the pair in prefetched, pinned-memory batches.
 
 ```bash
+model=M2
+prepared="$TENNIS_MEIJI_IA_ROOT/inputs/m2-train-prepared-split"
 HF_HUB_OFFLINE=1 python -m "$module" prepare-train \
+    --model "$model" \
     --inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train" --manifest-sha256 "$train_manifest_sha256" \
     --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --workers 4 \
-    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared-split"
+    --output "$prepared"
 ```
 
+For M4, set `model=M4` and use `inputs/train-prepared-split` under the same root.
 For the existing combined cache, add
 `--prepared-inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared"
 --prepared-sha256 "$combined_manifest_sha256"` to that command. It verifies
@@ -75,16 +81,17 @@ new text manifest SHA-256.
 
 ```bash
 HF_HUB_OFFLINE=1 python -m "$module" prepare-train-text \
+    --model "$model" \
     --inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train" --manifest-sha256 "$train_manifest_sha256" \
     --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --vision-sha256 "$vision_manifest_sha256" \
-    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared-split"
+    --output "$prepared"
 ```
 
 ## LSF job and checkpoint resume
 
 Use the private `/hpc_share/$USER/train-3445` root and the [locked meiji-ia
 environment](../../../../../.agents/skills/tennis-meiji-ia/references/environment.md).
-Use a hard link copy of the existing M4 Hub model directory from
+Use a hard link copy of the existing Hub model directory for the selected model from
 `/hpc_share/$USER/eval-3388/cache/hf` to this root's `cache/hf`. The runner
 requests the fixed revision and loads the model and processor in offline mode.
 Install the pinned processor packages and PEFT into this root's `overlay`.
@@ -105,8 +112,8 @@ locked PyTorch headers. Pass `flash-attn` to build that overlay separately.
 The trainer records the linear kernel implementations selected by
 Transformers and raises if the fast path resolves to its PyTorch reference.
 
-Follow the evaluation job order for #3445 before submitting from the checkout
-at the chosen training commit. The script uses one exclusive GPU and one LSF slot,
+Submit from the checkout at the chosen training commit. Set `SFT_MODEL=M2`
+to use the M2 recipe and prepared input. The script uses one exclusive GPU and one LSF slot,
 with `-W 720`. The trainer stops at an optimizer boundary with time reserved
 for checkpoint publication, aiming for segments of at most ten hours before
 LSF finalization. It targets a checkpoint every 20 minutes or sooner and
@@ -115,7 +122,7 @@ epoch end and at the end of each segment.
 
 ## Throughput and resume smoke tests
 
-The selected configuration uses BF16, micro-batch 1, FlashAttention 2 and full
+The measured M4 configuration uses BF16, micro-batch 1, FlashAttention 2 and full
 activation checkpointing with 16-example optimizer groups. The trainer enables
 the deterministic FlashAttention backward kernel and records it in the
 checkpoint identity. The throughput comparison
@@ -125,6 +132,7 @@ tool-call cache and saves a checkpoint before its final update.
 
 ```bash
 commit=$(git rev-parse HEAD)
+export SFT_MODEL="$model"
 bash "$training/meiji.sh" submit "$commit" \
     --smoke-examples 320 --checkpoint-at-step 1 --stop-after-step 3
 SFT_RESUME_OF="$previous_run_id" bash "$training/meiji.sh" submit "$commit" \
@@ -141,6 +149,18 @@ RNG state. The manifest is uploaded after those files. The wrapper records
 LSF timing and device telemetry. `updates.jsonl` and `summary.json` record loss,
 tokens, update time, and PyTorch's peak allocated and reserved device memory.
 
-Evaluate the epoch adapters on val with the M4 non-thinking tool-call settings
-from #3506. Select by overall
-detailed macro-F1, using coarse accuracy to break ties.
+## Evaluate epoch checkpoints
+
+In a CPU job, merge each verified checkpoint into the pinned BF16 base. Supply
+the SHA-256 of the checkpoint's `checkpoint.json`.
+
+```bash
+HF_HUB_OFFLINE=1 python -m "$module" merge-adapter --model "$model" \
+    --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --checkpoint "$epoch_checkpoint" \
+    --checkpoint-sha256 "$checkpoint_sha256" --output "$merged_checkpoint"
+```
+
+Use [the evaluator](../../evaluation/README.md) with `--checkpoint "$merged_checkpoint"`
+and the same non-thinking tool-call settings as the model's A0 run on val.
+For M2, select the checkpoint with the highest overall detailed accuracy. For
+M4, the #3445 recipe selects by detailed macro-F1 with coarse accuracy as the tiebreaker.

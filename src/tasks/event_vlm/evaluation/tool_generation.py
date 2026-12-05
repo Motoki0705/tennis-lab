@@ -25,7 +25,7 @@ from ..schema import ContactLabel
 
 TOOL_PARSER = "qwen3_coder"
 REASONING_PARSER = "qwen3"
-THINKING_TOOL_PREFIXES = {"M4": "\n\n", "M5": ""}
+THINKING_TOOL_PREFIXES = {"M2": "\n\n", "M4": "\n\n", "M5": ""}
 _REASONING_PLUGIN = Path(__file__).with_name("qwen3_contact_reasoning.py")
 QWEN4_PARSER = "qwen4"
 _QWEN4_REASONING_PLUGIN = Path(__file__).with_name("qwen4_contact_reasoning.py")

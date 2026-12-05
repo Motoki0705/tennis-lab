@@ -1,4 +1,4 @@
-"""Fine-tune the pinned M4 adapter on the verified A1 training partition."""
+"""Fine-tune a pinned adapter on the verified A1 training partition."""
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ from .checkpoint import (
     restore_training_state,
     save_checkpoint,
 )
-from .config import TrainingConfig
+from .config import TrainingConfig, training_model_spec
 from .loop import epoch_order, make_optimizer, train_update
-from .model import MODEL, linear_kernel_bindings, load_model
+from .model import linear_kernel_bindings, load_model
 from .prepared import PreparedInputs
 from .text import AnswerFormat
 
@@ -49,7 +49,7 @@ class Progress:
     peak_reserved_bytes: int = 0
 
 
-def train_m4(
+def train(
     *,
     cfg: TrainingConfig,
     data_root: Path,
@@ -74,6 +74,7 @@ def train_m4(
     data_workers: int,
 ) -> None:
     started = monotonic()
+    spec = training_model_spec(cfg.model)
     if smoke_examples is None and answer_format != "tool_call":
         raise ValueError("Full A1 training requires the shared tool-call format")
     if not 1 <= segment_seconds <= 36000:
@@ -92,6 +93,7 @@ def train_m4(
         manifest_sha256,
         [row.candidate.candidate_id for row in rows],
         cfg.max_length,
+        model=cfg.model,
         answer_format=answer_format,
     )
     lengths = [entry.tokens.total for entry in dataset.entries]
@@ -140,12 +142,12 @@ def train_m4(
     kernels = linear_kernel_bindings(reference=reference_kernels)
     identity = {
         "git_commit": commit,
-        "model": MODEL.repo_id,
-        "revision": MODEL.revision,
+        "model": spec.repo_id,
+        "revision": spec.revision,
         "variant": "a1",
         "answer_format": answer_format,
         "precision": precision,
-        "config": cfg.model_dump(),
+        "config": cfg.model_dump(exclude={"model"}),
         "source_manifest_sha256": SOURCE_SHA256,
         "train_manifest_sha256": manifest_sha256,
         "prepared_manifest_sha256": prepared_sha256,

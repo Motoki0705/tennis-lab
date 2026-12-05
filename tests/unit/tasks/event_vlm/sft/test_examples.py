@@ -265,18 +265,29 @@ def test_prepared_train_tensors_round_trip_without_reencoding(
     monkeypatch.setattr(
         prepared, "prepare_chat", lambda row, variant, *, for_training: object()
     )
-    monkeypatch.setattr(
-        prepared.ModelAdapter, "load", lambda model, cache: fake_adapter
-    )
+
+    def load_m2(model: str, cache: Path) -> SimpleNamespace:
+        assert model == "M2" and cache == tmp_path
+        return fake_adapter
+
+    monkeypatch.setattr(prepared.ModelAdapter, "load", load_m2)
 
     output = tmp_path / "prepared"
     receipt = prepared.prepare_inputs(
-        tmp_path, "a" * 64, tmp_path, output, max_length=32, workers=0
+        tmp_path, "a" * 64, tmp_path, output, max_length=32, workers=0, model="M2"
     )
-    dataset = prepared.PreparedInputs(
-        output, receipt["manifest_sha256"], "a" * 64, [row.candidate.candidate_id], 32
+    params = (
+        output,
+        receipt["manifest_sha256"],
+        "a" * 64,
+        [row.candidate.candidate_id],
+        32,
     )
+    with pytest.raises(ValueError, match="M4 processor"):
+        prepared.PreparedInputs(*params, model="M4")
+    dataset = prepared.PreparedInputs(*params, model="M2")
     replay = dataset[0]
+    assert replay.model_revision == "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
     assert calls == [tmp_path]
     assert dataset.pad_token_id == 7 and replay.tokens == ChatTokens(3, 0, 1, 0, 2)
     torch.testing.assert_close(replay.batch, encoded.batch, atol=0, rtol=0)
@@ -394,7 +405,7 @@ def test_reuse_combined_cache_and_supervise_only_the_new_assistant_call(
     write_json_atomic(
         legacy / "manifest.json",
         {
-            **prepared._identity(train_sha256),
+            **prepared._identity(train_sha256, "M4"),
             "schema_version": 1,
             "context_length": 128,
             "max_length": 128,

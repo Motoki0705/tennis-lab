@@ -1,20 +1,24 @@
-"""Load the M4 snapshot and attach LoRA only to language attention and MLPs."""
+"""Load the pinned Qwen snapshot and attach LoRA to language attention and MLPs."""
 
 from __future__ import annotations
 
 import inspect
 import re
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import torch
 from torch import nn
 
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
+from src.tasks.event_vlm.evaluation.model_files import model_snapshot
+from src.utils.inference_benchmark_inputs import read_pinned_json
 
-from .config import TrainingConfig
+from .checkpoint import ADAPTER_CONFIG, ADAPTER_WEIGHTS
+from .config import TrainingConfig, training_model_spec
 
-MODEL = MODEL_SPECS["M4"]
 _LANGUAGE_LINEAR = re.compile(
     r"model\.language_model\.layers\.\d+\.(self_attn|linear_attn|mlp)\.[^.]+"
 )
@@ -29,7 +33,7 @@ def language_lora_targets(model: nn.Module) -> list[str]:
             targets.append(name)
             groups.add(match[1])
     if groups != {"self_attn", "linear_attn", "mlp"}:
-        raise ValueError("Missing M4 language attention or MLP projections")
+        raise ValueError("Missing Qwen language attention or MLP projections")
     return sorted(targets)
 
 
@@ -44,6 +48,7 @@ def load_model(
 ) -> tuple[Any, list[str]]:
     from transformers import AutoModelForImageTextToText, BitsAndBytesConfig
 
+    spec = training_model_spec(config.model)
     quantization = None
     if precision == "nf4":
         quantization = BitsAndBytesConfig(
@@ -57,8 +62,8 @@ def load_model(
         raise ValueError(f"Unsupported training precision: {precision}")
 
     model = AutoModelForImageTextToText.from_pretrained(
-        MODEL.repo_id,
-        revision=MODEL.revision,
+        spec.repo_id,
+        revision=spec.revision,
         cache_dir=cache_dir,
         local_files_only=True,
         token=False,
@@ -69,7 +74,9 @@ def load_model(
         **({"quantization_config": quantization} if quantization is not None else {}),
     )
     if model.config.model_type != "qwen3_5":
-        raise ValueError("Unexpected architecture in the pinned M4 snapshot")
+        raise ValueError(
+            f"Unexpected architecture in the pinned {config.model} snapshot"
+        )
     if quantization is not None:
         import peft  # type: ignore[import-not-found]
 
@@ -99,7 +106,7 @@ def attach_adapters(
         model = get_peft_model(
             model,
             LoraConfig(
-                revision=MODEL.revision,
+                revision=training_model_spec(config.model).revision,
                 task_type="CAUSAL_LM",
                 target_modules=targets,
                 r=config.rank,
@@ -118,9 +125,59 @@ def attach_adapters(
     actual = {name for name, param in model.named_parameters() if param.requires_grad}
     if actual != expected:
         raise ValueError(
-            "Trainable parameters differ from the selected M4 language adapters"
+            f"Trainable parameters differ from the selected {config.model} language adapters"
         )
     return model, targets
+
+
+def merge_adapter(
+    model: str, cache: Path, checkpoint: Path, checkpoint_sha256: str, output: Path
+) -> None:
+    """Export verified LoRA weights as a full BF16 snapshot for vLLM evaluation."""
+    spec = training_model_spec(model)
+    if output.exists():
+        raise FileExistsError(output)
+    info = read_pinned_json(checkpoint / "checkpoint.json", checkpoint_sha256)
+    identity = info["identity"]
+    if info["schema_version"] != 1 or (identity["model"], identity["revision"]) != (
+        spec.repo_id,
+        spec.revision,
+    ):
+        raise ValueError(f"Checkpoint does not match the pinned {model} snapshot")
+    for name in (ADAPTER_CONFIG, ADAPTER_WEIGHTS):
+        verify_file(checkpoint / name, info["files"][name])
+
+    from peft import PeftModel
+    from transformers import AutoModelForImageTextToText
+
+    snapshot = model_snapshot(cache, model)
+    base = AutoModelForImageTextToText.from_pretrained(
+        snapshot, dtype=torch.bfloat16, local_files_only=True, use_safetensors=True
+    )
+    adapter = PeftModel.from_pretrained(
+        base, checkpoint / "adapter", is_trainable=False
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as temporary:
+        stage = Path(temporary) / "snapshot"
+        adapter.merge_and_unload(safe_merge=True).save_pretrained(stage)
+        # Preserve the base model's processor and generation settings byte for byte.
+        (stage / "generation_config.json").unlink(missing_ok=True)
+        for name in (
+            "config.json",
+            "generation_config.json",
+            "chat_template.jinja",
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "preprocessor_config.json",
+            "processor_config.json",
+            "video_preprocessor_config.json",
+            "merges.txt",
+            "vocab.json",
+        ):
+            if (snapshot / name).is_file():
+                copyfile(snapshot / name, stage / name)
+        stage.rename(output)
 
 
 def linear_kernel_bindings(*, reference: bool) -> dict[str, str]:
@@ -137,7 +194,7 @@ def linear_kernel_bindings(*, reference: bool) -> dict[str, str]:
         expected = modeling_qwen3_5.__name__ if reference else fast_module
         if not module.startswith(expected):
             raise RuntimeError(
-                f"M4 {key} resolved to {module!r}, expected {expected!r}"
+                f"Qwen {key} resolved to {module!r}, expected {expected!r}"
             )
         bindings[key] = module
     return bindings

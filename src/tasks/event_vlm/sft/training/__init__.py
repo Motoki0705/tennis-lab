@@ -1,1 +1,1 @@
-"""Label-only supervised fine-tuning of the pinned M4 video-language model."""
+"""Label-only supervised fine-tuning of the pinned M2 and M4 models."""

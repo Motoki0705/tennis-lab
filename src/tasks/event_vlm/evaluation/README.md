@@ -58,11 +58,14 @@ Explicit flags override the file. The default output and total token budgets
 are 1,024 and 8,192. `--limit` selects a fixed subset ranked by candidate ID hash,
 with the first example from each source placed at the front.
 
-M4 on vLLM additionally accepts `--enable-thinking`, which selects the
-thinking chat template and sampling parameters from the pinned `generation_config.json`.
-This mode uses `xhigh` and defaults to 65,536 generated tokens, a 73,728-token
-context, 32 concurrent requests, a batched token budget of 8,192, and
-`--seed 0`, with MTP disabled. The default context reserves 8,192 tokens for
+M2 and M4 on vLLM accept `--enable-thinking`, which selects the thinking chat
+template and requires sampling parameters from the pinned `generation_config.json`.
+M4 uses `xhigh` and M2 uses its template's default thinking behavior. The pinned
+M2 snapshot ships without `generation_config.json`. The evaluator reports the
+missing file before loading the model.
+Thinking defaults to 65,536 generated tokens, a 73,728-token context,
+8 concurrent requests on M2 and 32 on M4, a batched token budget of 8,192,
+and `--seed 0`, with MTP disabled. The default context reserves 8,192 tokens for
 the expanded prompt. The runner checks the prompt after video expansion and
 raises an error before submitting a request if the context cannot fit the
 full requested generation budget. Use `--max-length` to raise the context
@@ -80,8 +83,8 @@ the defaults. The native tokenizer must agree with the `qwen4`
 reasoning parser on a single explicit thinking-end ID. The evaluator saves
 that ID, the native stop IDs and the effective settings in `run.json`.
 
-On the native Qwen4 path, the initialized engine must report enough GPU KV
-cache tokens for `--batch-size` multiplied by `--max-length`. The evaluator
+For M2 thinking and the native Qwen4 path, the initialized engine must report
+enough GPU KV cache tokens for `--batch-size` multiplied by `--max-length`. The evaluator
 records the group-aware capacity and required tokens in `run.json` under
 `runtime.kv_cache_budget`, and rejects a shortfall before submitting requests.
 
@@ -113,7 +116,7 @@ structural tag as Chat Completions. The request selects `submit_contact` by
 name with `strict: true` and `parallel_tool_calls: false`. XGrammar applies
 the tag through `SamplingParams.structured_outputs`. This path shares the
 video renderer, prefetch and continuous batching with free generation. In
-M4 thinking mode `qwen3` activates the mask at `</think>`. The packaged
+M2 and M4 thinking mode `qwen3` activates the mask at `</think>`. The packaged
 parser plugin removes the implicit end on `<tool_call>` in vLLM 0.34.0.
 The grammar then requires the pinned template's two-newline token (ID 271)
 before the XML call. In non-thinking mode the template includes its

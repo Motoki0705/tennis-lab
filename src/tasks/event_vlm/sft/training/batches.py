@@ -29,7 +29,9 @@ def collate_chats(chats: list[EncodedChat], *, pad_token_id: int) -> MicroBatch:
     """Keep each example in its own sequence and gather only causal targets."""
     for chat in chats:
         if set(chat.batch) != {*_TEXT_KEYS, *_VIDEO_KEYS}:
-            raise ValueError(f"Unexpected M4 video tensors for {chat.candidate_id}")
+            raise ValueError(
+                f"Unexpected training video tensors for {chat.candidate_id}"
+            )
         if any(chat.batch[key].shape != (1, chat.length) for key in _TEXT_KEYS):
             raise ValueError(f"Inconsistent text lengths for {chat.candidate_id}")
         labels = chat.batch["labels"][0]

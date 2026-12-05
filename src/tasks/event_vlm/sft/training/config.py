@@ -1,6 +1,20 @@
-"""Settings for single-device M4 A1 fine-tuning."""
+"""Settings for single-device label-only fine-tuning."""
+
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs.processors import ModelSpec
+
+TrainingModel = Literal["M2", "M4"]
+TRAINING_MODELS = get_args(TrainingModel)
+
+
+def training_model_spec(model: str) -> ModelSpec:
+    if model not in TRAINING_MODELS:
+        raise ValueError(f"Unsupported A1 training model: {model}. Choose M2 or M4.")
+    return MODEL_SPECS[model]
 
 
 class TrainingConfig(BaseModel):
@@ -8,6 +22,7 @@ class TrainingConfig(BaseModel):
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False
     )
 
+    model: TrainingModel
     rank: int = Field(gt=0)
     alpha: int = Field(gt=0)
     dropout: float = Field(ge=0, lt=1)

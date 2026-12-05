@@ -19,16 +19,14 @@ from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Example, prepare_chat
 from src.tasks.event_vlm.sft.release import Release
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VlmInputs
+from src.tasks.event_vlm.vlm_inputs import VlmInputs
 from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .bundle import load_train_release, training_rows
+from .config import training_model_spec
 from .text import AnswerFormat, ChatRenderer, encode_text, render_json_chat
 
-_REVISION = MODEL_SPECS["M4"].revision
-_VISION_SCHEMA = "m4_a1.vision.v1"
-_TEXT_SCHEMA = "m4_a1.text.v1"
 _VISION_KEYS = {"pixel_values_videos", "video_grid_thw"}
 _TEXT_KEYS = {"input_ids", "attention_mask", "mm_token_type_ids", "labels"}
 
@@ -50,10 +48,14 @@ class PreparedExample(TensorFile):
     tokens: ChatTokens
 
 
-def _identity(train_sha256: str) -> dict[str, Any]:
+def _cache_schema(model: str, content: str) -> str:
+    return f"{model.lower()}_a1.{content}.v1"
+
+
+def _identity(train_sha256: str, model: str) -> dict[str, Any]:
     return {
         "train_manifest_sha256": train_sha256,
-        "model_revision": _REVISION,
+        "model_revision": training_model_spec(model).revision,
         "variant": "a1",
         "processor_versions": {
             name: version(name)
@@ -67,12 +69,15 @@ def _manifest(
     sha256: str,
     train_sha256: str,
     candidate_ids: list[str],
+    model: str,
     **requirements: Any,
 ) -> dict[str, Any]:
     manifest: dict[str, Any] = read_pinned_json(root / "manifest.json", sha256)
-    identity = {**_identity(train_sha256), **requirements}
+    identity = {**_identity(train_sha256, model), **requirements}
     if any(manifest.get(key) != value for key, value in identity.items()):
-        raise ValueError("Prepared inputs do not match the train release and processor")
+        raise ValueError(
+            f"Prepared inputs do not match the train release and {model} processor"
+        )
     if [entry["candidate_id"] for entry in manifest["examples"]] != candidate_ids:
         raise ValueError("Prepared input order differs from the train release")
     return manifest
@@ -114,16 +119,21 @@ def _pad_id(inputs: VlmInputs, max_length: int) -> int:
     pad_id = inputs.tokenizer.pad_token_id
     if type(pad_id) is not int or not 1 <= max_length <= inputs.context_length:
         raise ValueError(
-            "M4 preprocessing requires a padding token and a usable context cap"
+            "Preprocessing requires a padding token and a usable context cap"
         )
     return pad_id
 
 
 def _vision_entries(
-    root: Path, sha256: str, train_sha256: str, candidate_ids: list[str]
+    root: Path, sha256: str, train_sha256: str, candidate_ids: list[str], model: str
 ) -> list[VisionExample]:
     manifest = _manifest(
-        root, sha256, train_sha256, candidate_ids, schema_version=_VISION_SCHEMA
+        root,
+        sha256,
+        train_sha256,
+        candidate_ids,
+        model,
+        schema_version=_cache_schema(model, "vision"),
     )
     return [VisionExample(**entry) for entry in manifest["examples"]]
 
@@ -131,7 +141,7 @@ def _vision_entries(
 def _text_path(root: Path, answer_format: AnswerFormat) -> Path:
     if answer_format not in ("json", "tool_call"):
         raise ValueError(f"Unsupported A1 answer format: {answer_format}")
-    return root / answer_format
+    return root.joinpath(answer_format)
 
 
 def _save_text_manifest(
@@ -143,13 +153,14 @@ def _save_text_manifest(
     max_length: int,
     answer_format: AnswerFormat,
     started: float,
+    model: str,
 ) -> dict[str, Any]:
     manifest = root / "manifest.json"
     write_json_atomic(
         manifest,
         {
-            **_identity(train_sha256),
-            "schema_version": _TEXT_SCHEMA,
+            **_identity(train_sha256, model),
+            "schema_version": _cache_schema(model, "text"),
             "vision_manifest_sha256": vision_sha256,
             "answer_format": answer_format,
             "context_length": inputs.context_length,
@@ -180,6 +191,7 @@ class _Encoder(Dataset[tuple[VisionExample, PreparedExample]]):
         output: Path,
         max_length: int,
         legacy: tuple[Path, list[PreparedExample]] | None,
+        model: str,
     ) -> None:
         self.release = release
         self.rows = rows
@@ -187,6 +199,7 @@ class _Encoder(Dataset[tuple[VisionExample, PreparedExample]]):
         self.output = output
         self.max_length = max_length
         self.legacy = legacy
+        self.model = model
         self.adapter: ModelAdapter | None = None
 
     def __len__(self) -> int:
@@ -194,7 +207,7 @@ class _Encoder(Dataset[tuple[VisionExample, PreparedExample]]):
 
     def __getitem__(self, index: int) -> tuple[VisionExample, PreparedExample]:
         if self.adapter is None:
-            self.adapter = ModelAdapter.load("M4", self.cache)
+            self.adapter = ModelAdapter.load(self.model, self.cache)
         row = self.rows[index]
         candidate_id = row.candidate.candidate_id
         chat = prepare_chat(row, "a1", for_training=True)
@@ -211,7 +224,7 @@ class _Encoder(Dataset[tuple[VisionExample, PreparedExample]]):
             batch, tokens = _read_tensors(root, index, entry), entry.tokens
         if batch.keys() != _VISION_KEYS | _TEXT_KEYS:
             raise ValueError(
-                f"Unexpected M4 processor tensor fields for {candidate_id}"
+                f"Unexpected {self.model} processor tensor fields for {candidate_id}"
             )
 
         vision = {name: batch[name] for name in _VISION_KEYS}
@@ -243,9 +256,11 @@ def prepare_inputs(
     *,
     max_length: int,
     workers: int,
+    model: str = "M4",
     reuse_combined: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     """Materialize JSON and vision caches, optionally splitting verified old tensors."""
+    training_model_spec(model)
     if workers < 0:
         raise ValueError("Expected nonnegative workers")
     if output.exists():
@@ -254,7 +269,7 @@ def prepare_inputs(
     release = load_train_release(data_root, manifest_sha256)
     rows = training_rows(release)
     candidate_ids = [row.candidate.candidate_id for row in rows]
-    inputs = ModelAdapter.load("M4", cache).inputs
+    inputs = ModelAdapter.load(model, cache).inputs
     pad_id = _pad_id(inputs, max_length)
     legacy = None
     if reuse_combined is not None:
@@ -264,6 +279,7 @@ def prepare_inputs(
             sha256,
             manifest_sha256,
             candidate_ids,
+            model,
             schema_version=1,
             max_length=max_length,
             context_length=inputs.context_length,
@@ -276,7 +292,7 @@ def prepare_inputs(
         stage = Path(temporary) / "inputs"
         for folder in ("vision", "json"):
             (stage / folder).mkdir(parents=True, mode=0o700)
-        encoder = _Encoder(release, rows, cache, stage, max_length, legacy)
+        encoder = _Encoder(release, rows, cache, stage, max_length, legacy, model)
         loader = DataLoader(
             encoder,
             batch_size=None,
@@ -292,8 +308,8 @@ def prepare_inputs(
         write_json_atomic(
             vision_manifest,
             {
-                **_identity(manifest_sha256),
-                "schema_version": _VISION_SCHEMA,
+                **_identity(manifest_sha256, model),
+                "schema_version": _cache_schema(model, "vision"),
                 "examples": [asdict(entry) for entry in vision],
             },
         )
@@ -306,6 +322,7 @@ def prepare_inputs(
             max_length,
             "json",
             started,
+            model,
         )
         receipt["vision_bytes"] = sum(entry.bytes for entry in vision)
         if reuse_combined is not None:
@@ -326,8 +343,10 @@ def prepare_text_inputs(
     max_length: int,
     answer_format: AnswerFormat,
     render: ChatRenderer,
+    model: str = "M4",
 ) -> dict[str, Any]:
     """Publish a new chat format from the pinned grids without reading pixels."""
+    training_model_spec(model)
     started = monotonic()
     output = _text_path(root, answer_format)
     if output.exists():
@@ -338,8 +357,9 @@ def prepare_text_inputs(
         vision_sha256,
         manifest_sha256,
         [row.candidate.candidate_id for row in rows],
+        model,
     )
-    inputs = ModelAdapter.load("M4", cache).inputs
+    inputs = ModelAdapter.load(model, cache).inputs
     _pad_id(inputs, max_length)
     with TemporaryDirectory(dir=root) as temporary:
         stage = Path(temporary) / answer_format
@@ -365,6 +385,7 @@ def prepare_text_inputs(
             max_length,
             answer_format,
             started,
+            model,
         )
         write_json_atomic(stage / "receipt.json", receipt)
         stage.rename(output)
@@ -380,21 +401,28 @@ class PreparedInputs(Dataset[EncodedChat]):
         candidate_ids: list[str],
         max_length: int,
         *,
+        model: str = "M4",
         answer_format: AnswerFormat = "json",
     ) -> None:
+        self.revision = training_model_spec(model).revision
         self.text = _text_path(root, answer_format)
         manifest = _manifest(
             self.text,
             sha256,
             train_sha256,
             candidate_ids,
-            schema_version=_TEXT_SCHEMA,
+            model,
+            schema_version=_cache_schema(model, "text"),
             max_length=max_length,
             answer_format=answer_format,
         )
         self.vision = root / "vision"
         self.visual_entries = _vision_entries(
-            self.vision, manifest["vision_manifest_sha256"], train_sha256, candidate_ids
+            self.vision,
+            manifest["vision_manifest_sha256"],
+            train_sha256,
+            candidate_ids,
+            model,
         )
         self.context_length: int = manifest["context_length"]
         self.pad_token_id: int = manifest["pad_token_id"]
@@ -409,7 +437,7 @@ class PreparedInputs(Dataset[EncodedChat]):
         vision = _read_tensors(self.vision, index, self.visual_entries[index])
         return EncodedChat(
             entry.candidate_id,
-            _REVISION,
+            self.revision,
             self.context_length,
             {**text, **vision},
             entry.tokens,

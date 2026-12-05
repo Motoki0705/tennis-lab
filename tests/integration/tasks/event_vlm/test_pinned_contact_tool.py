@@ -20,6 +20,7 @@ from src.tasks.event_vlm.contact_tool import (
     parse_contact_tool,
     render_contact_chat,
 )
+from src.tasks.event_vlm.evaluation.inference import _thinking_end_token_id
 from src.tasks.event_vlm.evaluation.tool_generation import (
     OneVisionContactTool,
     VllmContactTool,
@@ -131,7 +132,7 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
 ) -> None:
     label = ContactLabel(status="no_event")
     prompt, target, _ = _encoded_target(
-        adapter_for(model), video, label, cached_grid=model == "M4"
+        adapter_for(model), video, label, cached_grid=model in ("M2", "M4")
     )
     assert QUESTION in prompt
     assert "<tools>" in prompt and "submit_contact" in prompt
@@ -141,7 +142,7 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
         "kind": None,
         "subtype": None,
     }
-    if model == "M4":
+    if model in ("M2", "M4"):
         assert prompt.endswith("<think>\n\n</think>\n\n")
 
 
@@ -256,7 +257,7 @@ def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     adapter = adapter_for(model)
     label = ContactLabel(status="unresolved")
     _, valid, target_ids = _encoded_target(
-        adapter, video, label, cached_grid=model == "M4"
+        adapter, video, label, cached_grid=model in ("M2", "M4")
     )
     tokenizer = adapter.inputs.tokenizer
     messages = [
@@ -306,7 +307,32 @@ def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     assert not accepts('{"status":"unresolved","kind":null,"subtype":null}')
 
 
-def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
+def test_m2_template_uses_the_pinned_thinking_token_boundary(
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+) -> None:
+    adapter = adapter_for("M2")
+    tokenizer = adapter.inputs.tokenizer
+    prompt, target, ids = _encoded_target(
+        adapter,
+        video,
+        ContactLabel(status="no_event"),
+        reasoning="No contact is visible.",
+    )
+    assert prompt.endswith("<think>\n")
+    assert tokenizer.encode(prompt, add_special_tokens=False)[-2:] == [248068, 198]
+    boundary = ids.index(248069)
+    assert ids[boundary : boundary + 3] == [248069, 271, 248058]
+    assert ids[-1] == 248046
+    assert "</think>\n\n<tool_call>\n" in target
+    options = contact_template_options(enable_thinking=True, model="M2")
+    assert options == {"enable_thinking": True, "tools": [CONTACT_TOOL]}
+    assert _thinking_end_token_id(tokenizer, "M2", options) == 248069
+
+
+@pytest.mark.parametrize("model", ("M2", "M4"))
+def test_qwen3_thinking_uses_only_the_explicit_token_as_grammar_boundary(
+    model: str,
     adapter_for: Callable[[str], ModelAdapter],
     video: tuple[VideoFrames, ...],
     monkeypatch: pytest.MonkeyPatch,
@@ -324,7 +350,7 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
         StructuredOutputManager,
     )
 
-    adapter = adapter_for("M4")
+    adapter = adapter_for(model)
     rationale = "The ball changes direction immediately after touching the surface."
     label = ContactLabel(status="resolved", kind="bounce", subtype="bounce")
     prompt, target, target_ids = _encoded_target(
@@ -335,7 +361,7 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
     assert reasoning.strip() == rationale
     assert json.loads(parse_contact_tool(answer)) == label.model_dump()
 
-    options = structured_output_config(True)
+    options = structured_output_config(True, model=model)
     assert options["backend"] == "xgrammar" and not options["enable_in_reasoning"]
     monkeypatch.setattr(
         ReasoningParserManager,
@@ -358,7 +384,7 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
     answer_ids = target_ids[target_ids.index(end) + 1 :]
     assert answer_ids[:2] == [271, tool]
     xgr: Any = pytest.importorskip("xgrammar")
-    native = VllmContactTool(tokenizer, "M4", enable_thinking=True)
+    native = VllmContactTool(tokenizer, model, enable_thinking=True)
     assert native.agrees_with_protocol(answer)
     compiled = xgr.GrammarCompiler(
         xgr.TokenizerInfo.from_huggingface(tokenizer)
@@ -378,7 +404,7 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
                 reasoner=None,
                 reasoning_parser_kwargs={
                     "chat_template_kwargs": contact_template_options(
-                        enable_thinking=True
+                        enable_thinking=True, model=model
                     )
                 },
                 reasoning_ended=None,
