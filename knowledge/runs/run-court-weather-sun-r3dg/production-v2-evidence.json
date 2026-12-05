@@ -1,0 +1,1769 @@
+{
+  "schema": "court_weather_sun_s2_production_v2_evidence_v1",
+  "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+  "request_sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+  "geometry_fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+  "diagnostic_fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+  "queue_runs": [
+    {
+      "name": "geometry-006000",
+      "job_id": "0-8203603922666871230_2026-12-04T14-54-37-333128769Z_4094391_i2710-r3dg-b00-tnt-geometry-006000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 353.211434673,
+      "completion_receipt_sha256": "b1d35bb8b64328689de5f63527a9c956ee788534b76dabbaa72723896e116354",
+      "execution_log_sha256": "81a2c4751fae007a789a73c707053a6963c5c07b17b8f4c15f92edfa1f2593c5",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "9d5068f859b2a98f8d368e1e85ed24ca7e6e7f281b2a77eb33f0087f05840d88",
+        "bytes": 150364
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "85b2d2405368dc5a04a197ad0f9481fc8140f1f60cead5357f59630a51a47186",
+        "bytes": 2126
+      },
+      "nvidia_smi_peak_mib": 3122,
+      "gaussians": 1048445,
+      "wall_seconds": 335.3458938029944,
+      "peak_allocated_bytes": 2818861056,
+      "peak_reserved_bytes": 3498049536,
+      "sampled_peak_device_bytes": 4319870976,
+      "host_max_rss_bytes": 3564572672,
+      "output_bytes": 4824234652,
+      "first_step": 3001,
+      "last_step": 6000,
+      "input_checkpoint_sha256": "c27a70f5a048062bc0d139c6c22140e484bb446414936281e266354a831360bc",
+      "terminal_checkpoint": {
+        "name": "geometry-006000.pt",
+        "sha256": "19fb3c48eb17e9b25095cee2f304c4a7e9f482d4046e36f5820230a778ff666f",
+        "bytes": 801049335
+      },
+      "frozen_sha256": "5325a0b6517980d7cc5d9284feb02467be6dafc18cbe2909bcf09c9224b667bc",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "5d3cbcfc613c3d8c37aa68b478db74902924ec8c94b14c033dd4236a1543de78",
+        "bytes": 11453
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "7b8f823faea8031963545b24fd6148d95426dd5d00b3875bc34080e0b7486d76",
+        "bytes": 12216
+      },
+      "steady_median_seconds_per_step": 0.07362199004273862,
+      "step_cuda_event_seconds_total": 220.06748794174194
+    },
+    {
+      "name": "geometry-009000",
+      "job_id": "0-8203603922296757498_2026-12-04T14-54-37-703242501Z_4094953_i2710-r3dg-b00-tnt-geometry-009000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 262.611629387,
+      "completion_receipt_sha256": "3330a4a9b02e6c8f2b4b311133ff4b5a5502c8395551e89a37a14cf6715270b1",
+      "execution_log_sha256": "de0a80400d29313604879e5c1cf8345cfbfe616e0089771e7c0ad69f7c919a84",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "10e87697f8e08240127fa06297f6720fb5b877c40b33373597edd7260934a31d",
+        "bytes": 151823
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "c1567a07a91a1a720be1b07fe6153e80731cd6f0707ce888d770210b17e02926",
+        "bytes": 1580
+      },
+      "nvidia_smi_peak_mib": 2662,
+      "gaussians": 692515,
+      "wall_seconds": 240.68135257501854,
+      "peak_allocated_bytes": 2304864768,
+      "peak_reserved_bytes": 2910846976,
+      "sampled_peak_device_bytes": 3837526016,
+      "host_max_rss_bytes": 3584466944,
+      "output_bytes": 3586856683,
+      "first_step": 6001,
+      "last_step": 9000,
+      "input_checkpoint_sha256": "19fb3c48eb17e9b25095cee2f304c4a7e9f482d4046e36f5820230a778ff666f",
+      "terminal_checkpoint": {
+        "name": "geometry-009000.pt",
+        "sha256": "80689cf565a1fde20d355997fdf29407ee8447c1fe805a8fa4b03b3a8252ece4",
+        "bytes": 529118967
+      },
+      "frozen_sha256": "427a2880ea355f7d88ea10c618ce9e40e5b00b1e07195f555142b076823c94d1",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "5ffb033f2270d8594c8221e36b48439285d828f6bb039c0bd835aab1a2c3d8fc",
+        "bytes": 11453
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "8def15d9c9feed5d53f21b186b42f26cb98331d1f017d1777d2ab7e15fbce271",
+        "bytes": 12171
+      },
+      "steady_median_seconds_per_step": 0.05848160199820995,
+      "step_cuda_event_seconds_total": 175.60671396255492
+    },
+    {
+      "name": "geometry-012000",
+      "job_id": "0-8203603921876774631_2026-12-04T14-54-38-123225368Z_4095247_i2710-r3dg-b00-tnt-geometry-012000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 223.407416037,
+      "completion_receipt_sha256": "e71feeff2c328bdac88946534bd759d1674671be9383790ee0417fae4b6de9a7",
+      "execution_log_sha256": "6df28960a3b604b2bd7aa97a349f0efa88faca38a6d8aebe3629b69d758c9244",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "745bf3846702dd46550e24da41fa889bdd25671514ec709f10c505f83f9feb50",
+        "bytes": 152123
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "a2014c3fe429c0bc252021aa4eb56fb8f2325bff27d2f025a17979d2ce4a78de",
+        "bytes": 1340
+      },
+      "nvidia_smi_peak_mib": 2938,
+      "gaussians": 513473,
+      "wall_seconds": 205.9970220559626,
+      "peak_allocated_bytes": 1495539200,
+      "peak_reserved_bytes": 2826960896,
+      "sampled_peak_device_bytes": 4126932992,
+      "host_max_rss_bytes": 3245756416,
+      "output_bytes": 2370230941,
+      "first_step": 9001,
+      "last_step": 12000,
+      "input_checkpoint_sha256": "80689cf565a1fde20d355997fdf29407ee8447c1fe805a8fa4b03b3a8252ece4",
+      "terminal_checkpoint": {
+        "name": "geometry-012000.pt",
+        "sha256": "68ab3bb8f902ed2196bf681267a7e4abcc6151c2740003c1f2b690c96ec0cc3d",
+        "bytes": 392331319
+      },
+      "frozen_sha256": "d3e0d4069937f5f0f4afa0bef907ebb33c48001f9749a2086a3bf61e08222ed3",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "07d0488373d25d50263cc393ad29097deffab8fa216d452478bd3747c63cf05d",
+        "bytes": 11454
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "3109ec4bb8ec37f2da2fe285012f057844775e6a43919a5fbd4fefe1920ca4b4",
+        "bytes": 3790
+      },
+      "steady_median_seconds_per_step": 0.047805984038859606,
+      "step_cuda_event_seconds_total": 143.32164847946166
+    },
+    {
+      "name": "geometry-015000",
+      "job_id": "0-8203603921492092054_2026-12-04T14-54-38-507907945Z_4095637_i2710-r3dg-b00-tnt-geometry-015000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 208.555403258,
+      "completion_receipt_sha256": "976e2b65ae55bd2856848a435439b546be4db1be026c6dfe1cabe8354f69d129",
+      "execution_log_sha256": "0534974efdf518970b954c75f344408875b361f589d265e0f7dabdb4c71ea787",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "6ab16ff27eeba39eef91c9575f2b2f5cf19d6bf05a60641211a3091012931008",
+        "bytes": 152291
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "060fcd9b6c98f7af5be36adfc6caafe65a1fdb83d90064c3fc8acea598a2ad20",
+        "bytes": 1253
+      },
+      "nvidia_smi_peak_mib": 3528,
+      "gaussians": 513473,
+      "wall_seconds": 190.34143272798974,
+      "peak_allocated_bytes": 1086436864,
+      "peak_reserved_bytes": 3445620736,
+      "sampled_peak_device_bytes": 4745592832,
+      "host_max_rss_bytes": 2944614400,
+      "output_bytes": 2354004195,
+      "first_step": 12001,
+      "last_step": 15000,
+      "input_checkpoint_sha256": "68ab3bb8f902ed2196bf681267a7e4abcc6151c2740003c1f2b690c96ec0cc3d",
+      "terminal_checkpoint": {
+        "name": "geometry-015000.pt",
+        "sha256": "8854bf2cd4a376ad69e7b805d624b9912b69211d22ba95f6d6fecdf078f2fed9",
+        "bytes": 392331255
+      },
+      "frozen_sha256": "5c3689b35193a5dccc251be77efb437084a453b37a8d583426fec9431ed97917",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "6eb2a2ee8314ce4f7ff3a5225075ff37ea5e1eb7b8385c335a73c0eb0226fcc4",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "781c1320535297a280002102427d0cf6971b6a5734da5595a42dc3d9f0dfea5b",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.04695279902080074,
+      "step_cuda_event_seconds_total": 129.52029849052428
+    },
+    {
+      "name": "geometry-018000",
+      "job_id": "0-8203603921086536417_2026-12-04T14-54-38-913463582Z_4095953_i2710-r3dg-b00-tnt-geometry-018000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 180.128063387,
+      "completion_receipt_sha256": "3b48cab45aa2debe21dadbf3d36f2984831da8f41a16034811328eac51e7e743",
+      "execution_log_sha256": "8d8545d34807dba8642ddbe32c9a6e7df2e7b9fcd7e97f104b260144620ac461",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "03c75347710f339ce14063c334a554641a44460664869b550cd4acd2eb9ad29d",
+        "bytes": 152401
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "f1bb707622c6c7a8d2bb47bd6278bd930c63e30d0976e625f28bedd9ae281d19",
+        "bytes": 1073
+      },
+      "nvidia_smi_peak_mib": 3366,
+      "gaussians": 513473,
+      "wall_seconds": 167.33229832001962,
+      "peak_allocated_bytes": 1103738368,
+      "peak_reserved_bytes": 3275751424,
+      "sampled_peak_device_bytes": 4575723520,
+      "host_max_rss_bytes": 2935726080,
+      "output_bytes": 2354004203,
+      "first_step": 15001,
+      "last_step": 18000,
+      "input_checkpoint_sha256": "8854bf2cd4a376ad69e7b805d624b9912b69211d22ba95f6d6fecdf078f2fed9",
+      "terminal_checkpoint": {
+        "name": "geometry-018000.pt",
+        "sha256": "970a34ca2a59670d51d799fd16691f5dacb20f063ee920fca2bd5993a1aef87c",
+        "bytes": 392331319
+      },
+      "frozen_sha256": "ef50d682460e19cbe41ccac1c6fecff6d38c1f1b03e65a184e10b44c0f5df223",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "26675483734143710d1c1b81b2147b40e45ec9b89b922df21522467878c43d42",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "b85fcf3632182c57eddfcd17ad85bb1ca2020a6144a599141e220a2b02dba1d8",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.04327346902573481,
+      "step_cuda_event_seconds_total": 120.42579020500183
+    },
+    {
+      "name": "geometry-021000",
+      "job_id": "0-8203603920665577012_2026-12-04T14-54-39-334422987Z_4096433_i2710-r3dg-b00-tnt-geometry-021000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 166.773042416,
+      "completion_receipt_sha256": "d16fe8a59dc6e8dec2881ce55d2283afb3d0761d04968afc93d39855993247ff",
+      "execution_log_sha256": "8aa29d005c75fa120cdf17bf62f9a1a776ee2437af81c7e0fe5412d347b4609a",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "88609d16f48e2384b9ce9e3b7dbb605101e48202d1bcee27eb2026dbac153d84",
+        "bytes": 152381
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "5cb516ad2ae87b902b83cea18ac6da7dbe9c6e8e123783cfe5f504516d5ba9c6",
+        "bytes": 1016
+      },
+      "nvidia_smi_peak_mib": 3702,
+      "gaussians": 513473,
+      "wall_seconds": 159.12398502702126,
+      "peak_allocated_bytes": 1122505216,
+      "peak_reserved_bytes": 3628072960,
+      "sampled_peak_device_bytes": 4928045056,
+      "host_max_rss_bytes": 2927136768,
+      "output_bytes": 2354004116,
+      "first_step": 18001,
+      "last_step": 21000,
+      "input_checkpoint_sha256": "970a34ca2a59670d51d799fd16691f5dacb20f063ee920fca2bd5993a1aef87c",
+      "terminal_checkpoint": {
+        "name": "geometry-021000.pt",
+        "sha256": "d7c00769e1ce7935bb479a2bba2ad84d847567de4a542a975bbf66d96265fa1b",
+        "bytes": 392331255
+      },
+      "frozen_sha256": "119846be30e3d2fc2fb06be79b815245641edee8f916b2d7c32f761100d33dca",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "d0490edbc4144c00686fe2bc26a4465d4f9afb36fc1849ca8c42283b00fe7cf6",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "4e2b80130c671617e5336180c3d5954c2b1096932abb2cc40a8e458933828113",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.042486348014790565,
+      "step_cuda_event_seconds_total": 117.60454442596435
+    },
+    {
+      "name": "geometry-024000",
+      "job_id": "0-8203603920295675550_2026-12-04T14-54-39-704324449Z_4097040_i2710-r3dg-b00-tnt-geometry-024000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 179.762096764,
+      "completion_receipt_sha256": "efd86ae8e4bf7377b6c844bab5b368e0822c0764006e1ec2d5f288cab2c61bb7",
+      "execution_log_sha256": "3219c1c1d3316ef2b660098faffefaf01fcbf17eb59a9dcb0d1cdc426dc735ec",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "9b27d6c72c560d5e288eb0aa0fef54bfc0eb5cc3a74546053738f9274fe01ef9",
+        "bytes": 152426
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "0e97601c86d19d0a5c4bc6357d0c9fbb1140fe8d413cc34b51a12fe776f73815",
+        "bytes": 1075
+      },
+      "nvidia_smi_peak_mib": 3924,
+      "gaussians": 513473,
+      "wall_seconds": 169.43381681799656,
+      "peak_allocated_bytes": 1137116672,
+      "peak_reserved_bytes": 3860856832,
+      "sampled_peak_device_bytes": 5160828928,
+      "host_max_rss_bytes": 2926596096,
+      "output_bytes": 2354004047,
+      "first_step": 21001,
+      "last_step": 24000,
+      "input_checkpoint_sha256": "d7c00769e1ce7935bb479a2bba2ad84d847567de4a542a975bbf66d96265fa1b",
+      "terminal_checkpoint": {
+        "name": "geometry-024000.pt",
+        "sha256": "e406b9760279ca7961b451006c98589c1d3556598adc8cb39cc43f7128bdc2f0",
+        "bytes": 392331319
+      },
+      "frozen_sha256": "d32d9c669309c0c65ab7e0657bc72f5f9e6ef61e5b779717f46eed99df6f9e1d",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "5ec1c52ac83a5eae668a589bf8b33763595bff6c83b49eb1f29e580699e9a913",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "af7b0df0a00565809e69bcd1f74739bea44db544eb964f528e0ee5df153b4f68",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.044425013998989016,
+      "step_cuda_event_seconds_total": 122.11158513069152
+    },
+    {
+      "name": "geometry-027000",
+      "job_id": "0-8203603919910521615_2026-12-04T14-54-40-089478384Z_4097364_i2710-r3dg-b00-tnt-geometry-027000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 172.889778832,
+      "completion_receipt_sha256": "057a4fca7f4999d3b33a53b99816f52d9177374e83e4a3e9f24df2402470a62c",
+      "execution_log_sha256": "20a4a0d39dc93532b6cf4c812e6fc9afa6219bc3d9fdc457bab62b46e4167ae3",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "97b959d2120bd9396a711c1bc432b09e04dc5fb7bd8d361182c2455a178273b8",
+        "bytes": 152397
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "64763432fc5b743d18152039fbc4ad666b00ef4790e201a273392553db7339e6",
+        "bytes": 1044
+      },
+      "nvidia_smi_peak_mib": 3492,
+      "gaussians": 513473,
+      "wall_seconds": 162.39600873098243,
+      "peak_allocated_bytes": 1153545728,
+      "peak_reserved_bytes": 3407872000,
+      "sampled_peak_device_bytes": 4707844096,
+      "host_max_rss_bytes": 2892115968,
+      "output_bytes": 2354004272,
+      "first_step": 24001,
+      "last_step": 27000,
+      "input_checkpoint_sha256": "e406b9760279ca7961b451006c98589c1d3556598adc8cb39cc43f7128bdc2f0",
+      "terminal_checkpoint": {
+        "name": "geometry-027000.pt",
+        "sha256": "27ab4bf34ce683863a7d8b699349d615b6541bba644ee4bac73ac3003c9722fa",
+        "bytes": 392331319
+      },
+      "frozen_sha256": "78500d96e1d93b05f965aaf4abfc3db480600ed90bea4662f386ea480f4d5fa1",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "404766c7385a40ef97f5dc15a4b8a754602d82559feb53d9b21281a4fba3c142",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "8f6c7baf24e65d554cdf3d5c1f489d4591e97a2c76a705471ad6bdc776373975",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.042550272948574275,
+      "step_cuda_event_seconds_total": 118.32409417915345
+    },
+    {
+      "name": "geometry-030000",
+      "job_id": "0-8203603919489338100_2026-12-04T14-54-40-510661899Z_4097696_i2710-r3dg-b00-tnt-geometry-030000.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 177.772412467,
+      "completion_receipt_sha256": "22d7c07d3e9a59405ef69ca15acb499005f6c3a1e2be7f69708c167cac281436",
+      "execution_log_sha256": "caab00180633e76074a927e6af3b2af542efbd01227f584bf979a7ecd7944353",
+      "gpu_metrics": {
+        "name": "geometry-metrics.json",
+        "sha256": "099e1b8e84f9bfcccfd6c52d705c50df7ed040318ed4ea85c993fbb958d7ab74",
+        "bytes": 152429
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "5e24fb7632a666e15b86a50aa100e82cb5bf9f5b7ba6f0b26d20f6e49766ecca",
+        "bytes": 1074
+      },
+      "nvidia_smi_peak_mib": 3346,
+      "gaussians": 513473,
+      "wall_seconds": 168.5557176010334,
+      "peak_allocated_bytes": 1168455680,
+      "peak_reserved_bytes": 3254779904,
+      "sampled_peak_device_bytes": 4554752000,
+      "host_max_rss_bytes": 4335489024,
+      "output_bytes": 2481347201,
+      "first_step": 27001,
+      "last_step": 30000,
+      "input_checkpoint_sha256": "27ab4bf34ce683863a7d8b699349d615b6541bba644ee4bac73ac3003c9722fa",
+      "terminal_checkpoint": {
+        "name": "geometry-030000.pt",
+        "sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+        "bytes": 392331319
+      },
+      "frozen_sha256": "7488ae94a85e1f6f5ff9605dead699d2ed27a881da02550a8ae8b73deb67c9a0",
+      "settings": {
+        "name": "geometry-settings.json",
+        "sha256": "25b4d7ed1f97a8d87e65002534b3ee5cc42751733939b4257a31a1edac5b4218",
+        "bytes": 11455
+      },
+      "density_trace": {
+        "name": "densification.jsonl",
+        "sha256": "f12df04fa4dc40ba4e44c3d80abb31457ecc03a780c7a68ae88da2e65c21a832",
+        "bytes": 200
+      },
+      "steady_median_seconds_per_step": 0.04291939799441025,
+      "step_cuda_event_seconds_total": 119.22230948257446,
+      "point_cloud": {
+        "name": "geometry-030000.ply",
+        "sha256": "e5f50eeb9fd407bab34165a09a13a2510b8908eb48076fda43a76883907d172d",
+        "bytes": 127342835
+      }
+    },
+    {
+      "name": "visibility",
+      "job_id": "0-8203603919024218540_2026-12-04T14-54-40-975781459Z_4098137_i2710-r3dg-b00-tnt-visibility.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+      "queue_seconds": 20.781098556,
+      "completion_receipt_sha256": "bfe4cd5e12f647395a7c5a6eb431ef18f0b1d5fd5a193fdccc906bb70bcaa4f6",
+      "execution_log_sha256": "c4339b274343c58ae5d51206828d077dcef41750bbc1290197a1043111e772fd",
+      "gpu_metrics": {
+        "name": "visibility-metrics.json",
+        "sha256": "4ef4ca3a13d9546d1e13e7ce2fdc10b29f079d50568bcba591763b9bf1a172d8",
+        "bytes": 1304
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "6d07ec4d02f605dd1186181a152ba182014275946ac4e86b987b3307b0e1c402",
+        "bytes": 112
+      },
+      "nvidia_smi_peak_mib": 560,
+      "gaussians": 513473,
+      "wall_seconds": 13.186773401976097,
+      "peak_allocated_bytes": 312886784,
+      "peak_reserved_bytes": 343932928,
+      "sampled_peak_device_bytes": 1633419264,
+      "host_max_rss_bytes": 2296496128,
+      "output_bytes": 153,
+      "cache_key": "03dd643652a2d3525ced489c86bf92a013d13f0d39749eae845e9ebeec8b2021",
+      "cache_files": [
+        {
+          "name": "areas.npy",
+          "sha256": "bd51485956c3db386e2f211bc84a441d27fb09aa508ecf40dae19db522080492",
+          "bytes": 131449216
+        },
+        {
+          "name": "directions.npy",
+          "sha256": "081270518620a359a9971ac806b6e6a86ff371903b07be7989e133182367dd8c",
+          "bytes": 394347392
+        },
+        {
+          "name": "manifest.json",
+          "sha256": "45ce6affec7b5a2185e3025a264575b5d57f3d96205ca43fea0fa7579251cf33",
+          "bytes": 986
+        },
+        {
+          "name": "visibility.npy",
+          "sha256": "d54ad0f97a61455e1acf07c82e89321174392906207d30fe9dda2f73ccdedf00",
+          "bytes": 131449216
+        }
+      ],
+      "visibility_bytes": 657246810,
+      "input_checkpoint_sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+      "frozen_sha256": "7488ae94a85e1f6f5ff9605dead699d2ed27a881da02550a8ae8b73deb67c9a0",
+      "caster_gaussians": 451503,
+      "zero_visibility_rays": 30589428,
+      "total_hemisphere_rays": 32862272
+    },
+    {
+      "name": "direct-sun-v2",
+      "job_id": "0-8203603918538149265_2026-12-04T14-54-41-461850734Z_4098571_i2710-r3dg-b00-tnt-direct-sun-v2.job",
+      "state": "done",
+      "execution_head": "3213024975978337c7960539a1d5ff19a3ff4b03",
+      "fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+      "queue_seconds": 23.093979058,
+      "completion_receipt_sha256": "1899949a4e9cff27ae6b831a3b2b4157eac9784db4acbf01517a41f78c686bea",
+      "execution_log_sha256": "f7d4babb4434254f069778c266678f77ac2d69866039cb959af1a6d50d6d5dbb",
+      "gpu_metrics": {
+        "name": "direct-sun-trace-metrics.json",
+        "sha256": "a4dbc05f0a9487ce07c423fe20e981622690be7e497ee8e16822457ad175aa7c",
+        "bytes": 600
+      },
+      "smi_samples": {
+        "name": "nvidia-smi.csv",
+        "sha256": "6bb4c86b004c86696562a76fc9ffd8c00786004212b7f924d23adb5755160f97",
+        "bytes": 145
+      },
+      "nvidia_smi_peak_mib": 3944,
+      "gaussians": 513473,
+      "wall_seconds": 16.570873852993827,
+      "peak_allocated_bytes": 684555776,
+      "peak_reserved_bytes": 3892314112,
+      "sampled_peak_device_bytes": 5181800448,
+      "host_max_rss_bytes": 1971683328,
+      "output_bytes": 5670438,
+      "artifacts": [
+        {
+          "name": "direct-sun-trace.npz",
+          "sha256": "98ca2a867da1c2e2bb89a89b219cd9fc24bddd2c2f85843c0b79da2442f2ff91",
+          "bytes": 5033658
+        },
+        {
+          "name": "direct-sun-trace.json",
+          "sha256": "2f42ded3bbfb43273ea08187c1964dec01727a8f4d3302628723d9addfc0cf01",
+          "bytes": 636594
+        },
+        {
+          "name": "direct-sun.json",
+          "sha256": "0d58ddd8ef7a29d2939b2e165dd3008c44ed17cc919695c3dd599524a77cda46",
+          "bytes": 645319
+        },
+        {
+          "name": "first-hit-analysis.json",
+          "sha256": "e5514c02038d0e9b8cbc4e94ec98ee283b3899aee4ea0bae0a6f050714cad229",
+          "bytes": 7664
+        }
+      ],
+      "frozen_sha256": "7488ae94a85e1f6f5ff9605dead699d2ed27a881da02550a8ae8b73deb67c9a0",
+      "input_checkpoint_sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+      "caster_gaussians": 451503,
+      "native_fixture": {
+        "first_hits": [
+          1,
+          -1
+        ],
+        "rgb_exact": true,
+        "max_pixel_weight": 0.9135934710502625
+      }
+    }
+  ],
+  "density": {
+    "maximum_sampled_gaussians": 1110105,
+    "after_selected_updates": {
+      "3100": 853618,
+      "5000": 1107941,
+      "5900": 1045951,
+      "6000": 1048445,
+      "6100": 826112,
+      "7000": 860268,
+      "8900": 703800,
+      "9000": 692515,
+      "9100": 523268,
+      "9900": 513473
+    },
+    "last_density_update": 9900,
+    "geometry_after_final_update": 513473
+  },
+  "local_queue_seconds": {
+    "previous": 979.3833681169999,
+    "this_batch": 1968.986354835,
+    "total": 2948.369722952,
+    "total_gpu_hours": 0.8189915897088889
+  },
+  "a100_gpu_hours": 0.0,
+  "direct_sun": {
+    "passed": false,
+    "first_hit_direction": "solar_center",
+    "max_fake_blocked_fraction": 0.05,
+    "lights": [
+      {
+        "light_id": "a000-e45-i125",
+        "base_sample_id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+        "azimuth_deg": 0,
+        "elevation_deg": 45,
+        "interior_visibility": {
+          "count": 156672,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 156672,
+        "blocked_floor_points": 156504,
+        "real_blocked_floor_points": 6813,
+        "fake_blocked_floor_points": 149691,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.04348575367647059,
+        "fake_blocked_fraction": 0.9554419424019608,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 1712,
+            "gaussians": 27,
+            "positive_capture_contribution": 26,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0028905803337693214,
+              0.18993358314037323,
+              0.8149440169334412
+            ],
+            "max_pixel_weight": 0.9831079840660095
+          },
+          "outside_court": {
+            "floor_points": 2029,
+            "gaussians": 61,
+            "positive_capture_contribution": 60,
+            "max_pixel_weight_p10_p50_p90": [
+              0.005094496533274651,
+              0.09555725008249283,
+              0.7050763964653015
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 3072,
+            "gaussians": 113,
+            "positive_capture_contribution": 109,
+            "max_pixel_weight_p10_p50_p90": [
+              5.2579555631382395e-05,
+              0.09874279797077179,
+              0.5911084175109863
+            ],
+            "max_pixel_weight": 0.9339736700057983
+          },
+          "near_floor": {
+            "floor_points": 19575,
+            "gaussians": 297,
+            "positive_capture_contribution": 251,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.01332993432879448,
+              0.2830112218856812
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 130116,
+            "gaussians": 2448,
+            "positive_capture_contribution": 2249,
+            "max_pixel_weight_p10_p50_p90": [
+              1.2652488749154148e-06,
+              0.08797545358538628,
+              0.6036832332611085
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": false,
+        "post_gate_passed": true,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a000-e75-i100",
+        "base_sample_id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+        "azimuth_deg": 0,
+        "elevation_deg": 75,
+        "interior_visibility": {
+          "count": 156672,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 156672,
+        "blocked_floor_points": 156651,
+        "real_blocked_floor_points": 6324,
+        "fake_blocked_floor_points": 150327,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.040364583333333336,
+        "fake_blocked_fraction": 0.9595013786764706,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 1617,
+            "gaussians": 29,
+            "positive_capture_contribution": 27,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0008353890036232772,
+              0.20501473546028137,
+              0.769640290737152
+            ],
+            "max_pixel_weight": 0.9831079840660095
+          },
+          "outside_court": {
+            "floor_points": 1852,
+            "gaussians": 50,
+            "positive_capture_contribution": 50,
+            "max_pixel_weight_p10_p50_p90": [
+              0.008239577151834966,
+              0.08607640117406845,
+              0.6357640385627747
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 2855,
+            "gaussians": 96,
+            "positive_capture_contribution": 92,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0014335199375636876,
+              0.11331528052687645,
+              0.5948724448680878
+            ],
+            "max_pixel_weight": 0.9339736700057983
+          },
+          "near_floor": {
+            "floor_points": 33976,
+            "gaussians": 347,
+            "positive_capture_contribution": 294,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.02930920571088791,
+              0.3993486404418948
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 116351,
+            "gaussians": 1961,
+            "positive_capture_contribution": 1808,
+            "max_pixel_weight_p10_p50_p90": [
+              1.5651294233975932e-06,
+              0.08395738154649734,
+              0.6089664697647095
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": false,
+        "post_gate_passed": true,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a090-e45-i075",
+        "base_sample_id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+        "azimuth_deg": 90,
+        "elevation_deg": 45,
+        "interior_visibility": {
+          "count": 140800,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 140800,
+        "blocked_floor_points": 140800,
+        "real_blocked_floor_points": 3310,
+        "fake_blocked_floor_points": 137490,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.02350852272727273,
+        "fake_blocked_fraction": 0.9764914772727272,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 789,
+            "gaussians": 22,
+            "positive_capture_contribution": 21,
+            "max_pixel_weight_p10_p50_p90": [
+              1.4116925558482763e-05,
+              0.06826984137296677,
+              0.6369314938783649
+            ],
+            "max_pixel_weight": 0.9831079840660095
+          },
+          "outside_court": {
+            "floor_points": 1466,
+            "gaussians": 44,
+            "positive_capture_contribution": 43,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0010095474077388643,
+              0.14096058160066605,
+              0.7372083306312562
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 1055,
+            "gaussians": 33,
+            "positive_capture_contribution": 33,
+            "max_pixel_weight_p10_p50_p90": [
+              0.016788633167743684,
+              0.21648669242858887,
+              0.5426923632621765
+            ],
+            "max_pixel_weight": 0.7553800940513611
+          },
+          "near_floor": {
+            "floor_points": 19535,
+            "gaussians": 439,
+            "positive_capture_contribution": 387,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.06721654534339905,
+              0.633092701435089
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 117955,
+            "gaussians": 2899,
+            "positive_capture_contribution": 2721,
+            "max_pixel_weight_p10_p50_p90": [
+              1.627442106837407e-05,
+              0.13012035191059113,
+              0.6469709038734437
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a090-e75-i075",
+        "base_sample_id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+        "azimuth_deg": 90,
+        "elevation_deg": 75,
+        "interior_visibility": {
+          "count": 152064,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 152064,
+        "blocked_floor_points": 152064,
+        "real_blocked_floor_points": 4117,
+        "fake_blocked_floor_points": 147947,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.027074126683501683,
+        "fake_blocked_fraction": 0.9729258733164983,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 980,
+            "gaussians": 23,
+            "positive_capture_contribution": 18,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.04331361874938011,
+              0.6436590313911439
+            ],
+            "max_pixel_weight": 0.9831079840660095
+          },
+          "outside_court": {
+            "floor_points": 1426,
+            "gaussians": 38,
+            "positive_capture_contribution": 37,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0014183647232130173,
+              0.11507944390177727,
+              0.5239454776048666
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 1711,
+            "gaussians": 62,
+            "positive_capture_contribution": 60,
+            "max_pixel_weight_p10_p50_p90": [
+              0.014498216938227415,
+              0.18802078068256378,
+              0.5200177311897277
+            ],
+            "max_pixel_weight": 0.8616732954978943
+          },
+          "near_floor": {
+            "floor_points": 36649,
+            "gaussians": 443,
+            "positive_capture_contribution": 390,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.07338134944438934,
+              0.6510913729667664
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 111298,
+            "gaussians": 2173,
+            "positive_capture_contribution": 2027,
+            "max_pixel_weight_p10_p50_p90": [
+              3.3460231861681685e-06,
+              0.11304432898759842,
+              0.6477405667304992
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a180-e45-i125",
+        "base_sample_id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+        "azimuth_deg": 180,
+        "elevation_deg": 45,
+        "interior_visibility": {
+          "count": 156672,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 156672,
+        "blocked_floor_points": 156672,
+        "real_blocked_floor_points": 6462,
+        "fake_blocked_floor_points": 150210,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.041245404411764705,
+        "fake_blocked_fraction": 0.9587545955882353,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 826,
+            "gaussians": 20,
+            "positive_capture_contribution": 17,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.04135404992848635,
+              0.8540196716785432
+            ],
+            "max_pixel_weight": 0.9472917318344116
+          },
+          "outside_court": {
+            "floor_points": 2081,
+            "gaussians": 70,
+            "positive_capture_contribution": 66,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0002625212306156755,
+              0.1654602661728859,
+              0.6210551977157592
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "net_or_post": {
+            "floor_points": 3555,
+            "gaussians": 143,
+            "positive_capture_contribution": 137,
+            "max_pixel_weight_p10_p50_p90": [
+              0.00032404779340140533,
+              0.1910073161125183,
+              0.7588315367698669
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "near_floor": {
+            "floor_points": 25472,
+            "gaussians": 700,
+            "positive_capture_contribution": 628,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.12871557474136353,
+              0.6899624228477479
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 124738,
+            "gaussians": 3369,
+            "positive_capture_contribution": 3190,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0001425333786755802,
+              0.16813874244689941,
+              0.6928439497947694
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": false,
+        "post_gate_passed": true,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a180-e75-i125",
+        "base_sample_id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+        "azimuth_deg": 180,
+        "elevation_deg": 75,
+        "interior_visibility": {
+          "count": 156672,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 156672,
+        "blocked_floor_points": 156672,
+        "real_blocked_floor_points": 7233,
+        "fake_blocked_floor_points": 149439,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.046166513480392156,
+        "fake_blocked_fraction": 0.9538334865196079,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 2097,
+            "gaussians": 29,
+            "positive_capture_contribution": 26,
+            "max_pixel_weight_p10_p50_p90": [
+              5.463490651891335e-07,
+              0.11912444233894348,
+              0.6755590558052063
+            ],
+            "max_pixel_weight": 0.9844127297401428
+          },
+          "outside_court": {
+            "floor_points": 2271,
+            "gaussians": 60,
+            "positive_capture_contribution": 56,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0017405833816155798,
+              0.06860298663377762,
+              0.4964087039232254
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 2865,
+            "gaussians": 88,
+            "positive_capture_contribution": 83,
+            "max_pixel_weight_p10_p50_p90": [
+              0.001033726625610143,
+              0.19350936263799667,
+              0.6362541794776916
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "near_floor": {
+            "floor_points": 39600,
+            "gaussians": 582,
+            "positive_capture_contribution": 521,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.12569858133792877,
+              0.6831705629825592
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 109839,
+            "gaussians": 2467,
+            "positive_capture_contribution": 2321,
+            "max_pixel_weight_p10_p50_p90": [
+              1.9261037959950136e-05,
+              0.14338837563991547,
+              0.6874923110008241
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": false,
+        "post_gate_passed": true,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a270-e45-i100",
+        "base_sample_id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+        "azimuth_deg": 270,
+        "elevation_deg": 45,
+        "interior_visibility": {
+          "count": 140800,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 140800,
+        "blocked_floor_points": 140800,
+        "real_blocked_floor_points": 5172,
+        "fake_blocked_floor_points": 135628,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.03673295454545455,
+        "fake_blocked_fraction": 0.9632670454545454,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 2544,
+            "gaussians": 16,
+            "positive_capture_contribution": 14,
+            "max_pixel_weight_p10_p50_p90": [
+              0.015358700416982174,
+              0.1956665888428688,
+              0.8040182292461395
+            ],
+            "max_pixel_weight": 0.9844127297401428
+          },
+          "outside_court": {
+            "floor_points": 1963,
+            "gaussians": 61,
+            "positive_capture_contribution": 60,
+            "max_pixel_weight_p10_p50_p90": [
+              0.008663407526910305,
+              0.10659360140562057,
+              0.5799219012260437
+            ],
+            "max_pixel_weight": 0.9674756526947021
+          },
+          "net_or_post": {
+            "floor_points": 665,
+            "gaussians": 20,
+            "positive_capture_contribution": 19,
+            "max_pixel_weight_p10_p50_p90": [
+              0.023383985832333566,
+              0.2105490118265152,
+              0.627971082925797
+            ],
+            "max_pixel_weight": 0.9780649542808533
+          },
+          "near_floor": {
+            "floor_points": 24710,
+            "gaussians": 396,
+            "positive_capture_contribution": 336,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.05465087294578552,
+              0.5567152202129364
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 110918,
+            "gaussians": 2551,
+            "positive_capture_contribution": 2377,
+            "max_pixel_weight_p10_p50_p90": [
+              7.632719643879682e-06,
+              0.12407945841550827,
+              0.6474568247795105
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      },
+      {
+        "light_id": "a270-e75-i125",
+        "base_sample_id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+        "azimuth_deg": 270,
+        "elevation_deg": 75,
+        "interior_visibility": {
+          "count": 152064,
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.0,
+          "p99": 0.0
+        },
+        "shadow_checks": {
+          "net_midpoint": false,
+          "negative_x_post": false,
+          "positive_x_post": false
+        },
+        "floor_roi_points": 152064,
+        "blocked_floor_points": 152064,
+        "real_blocked_floor_points": 4834,
+        "fake_blocked_floor_points": 147230,
+        "unattributed_blocked_floor_points": 0,
+        "real_blocked_fraction": 0.031789246632996634,
+        "fake_blocked_fraction": 0.9682107533670034,
+        "groups": {
+          "height_at_least_5m": {
+            "floor_points": 1099,
+            "gaussians": 18,
+            "positive_capture_contribution": 15,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.1595008224248886,
+              0.7406955599784851
+            ],
+            "max_pixel_weight": 0.9844127297401428
+          },
+          "outside_court": {
+            "floor_points": 1815,
+            "gaussians": 46,
+            "positive_capture_contribution": 45,
+            "max_pixel_weight_p10_p50_p90": [
+              0.005769699579104781,
+              0.08486523106694221,
+              0.5408363938331604
+            ],
+            "max_pixel_weight": 0.9202499985694885
+          },
+          "net_or_post": {
+            "floor_points": 1920,
+            "gaussians": 32,
+            "positive_capture_contribution": 30,
+            "max_pixel_weight_p10_p50_p90": [
+              0.008324760664254428,
+              0.1935938373208046,
+              0.5645366668701176
+            ],
+            "max_pixel_weight": 0.779553234577179
+          },
+          "near_floor": {
+            "floor_points": 40117,
+            "gaussians": 402,
+            "positive_capture_contribution": 345,
+            "max_pixel_weight_p10_p50_p90": [
+              0.0,
+              0.05240127816796303,
+              0.5945852041244511
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          },
+          "above_floor": {
+            "floor_points": 107113,
+            "gaussians": 2033,
+            "positive_capture_contribution": 1891,
+            "max_pixel_weight_p10_p50_p90": [
+              2.45105379690358e-06,
+              0.09667838364839554,
+              0.6152451992034912
+            ],
+            "max_pixel_weight": 0.9900000095367432
+          }
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "passed": false,
+        "nominal_post_profiles": [
+          {
+            "net_x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          },
+          {
+            "net_x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "passed": false,
+            "max_profile_visibility": 0.0
+          }
+        ]
+      }
+    ],
+    "first_hit_cpu_analysis": {
+      "per_light": [
+        {
+          "light_id": "a180-e75-i125",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.008530881299495653,
+              0.030833623243395177,
+              0.10522434148286545
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.2773232323232323
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009375426178448528,
+              0.03515471816314656,
+              0.1131272654316867
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.08675424940139659
+          }
+        },
+        {
+          "light_id": "a180-e45-i125",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.007642704721190702,
+              0.026123216065473236,
+              0.09586469474748154
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.2964824120603015
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.008377941264914613,
+              0.02961646007898363,
+              0.1002646109623327
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.08145873751382898
+          }
+        },
+        {
+          "light_id": "a270-e75-i125",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009544866088863716,
+              0.03730225158574373,
+              0.12343311301418872
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.24957000772739737
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.010407629516888272,
+              0.0435358359893163,
+              0.1490394506250558
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.07629326038856162
+          }
+        },
+        {
+          "light_id": "a000-e75-i100",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009512981323995126,
+              0.03589280709821391,
+              0.11323057332899075
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.25709324228867436
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.010158144791168743,
+              0.03961519513661678,
+              0.12874196969844254
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.09211781591907246
+          }
+        },
+        {
+          "light_id": "a000-e45-i125",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.008823780301636865,
+              0.03053813921065174,
+              0.09526249663010906
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.30656449553001275
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.00901384042996662,
+              0.03205540882304052,
+              0.10390622875002851
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.08629223154723477
+          }
+        },
+        {
+          "light_id": "a090-e45-i075",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.007905969705901447,
+              0.026416074947067283,
+              0.0976917356020852
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.2794471461479396
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.008782624216275153,
+              0.031308498488263024,
+              0.10425719499249253
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.08294688652452206
+          }
+        },
+        {
+          "light_id": "a270-e45-i100",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.008981692149261986,
+              0.03325763471171821,
+              0.11554772248070182
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.23694860380412788
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009561590719600815,
+              0.037643999337480485,
+              0.1350395858486315
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.0746136785733605
+          }
+        },
+        {
+          "light_id": "a090-e75-i075",
+          "near_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009426329504186962,
+              0.03526888390305342,
+              0.10235806074905907
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.2791344920734536
+          },
+          "above_floor": {
+            "peak_distance_m_p10_p50_p90": [
+              0.009940941637255344,
+              0.03786179225541008,
+              0.11672534250270256
+            ],
+            "fraction_with_individual_alpha_gt_0_1": 0.0835145285629571
+          }
+        }
+      ],
+      "groups": {
+        "height_at_least_5m": {
+          "unique_first_hit_gaussians": 88,
+          "first_hit_occurrences": 11664,
+          "center_height_m_p10_p50_p90": [
+            5.0553131319834765,
+            5.424611908574391,
+            6.323421290768819
+          ],
+          "maximum_sigma_m_p10_p50_p90": [
+            0.5440383791923523,
+            1.0293321013450623,
+            3.2424549102783202
+          ],
+          "opacity_p10_p50_p90": [
+            0.04458614438772202,
+            0.9999594688415527,
+            1.0
+          ],
+          "capture_max_pixel_weight_p10_p50_p90": [
+            0.0,
+            0.12063079327344894,
+            0.740695559978485
+          ],
+          "positive_capture_contribution": 78
+        },
+        "outside_court": {
+          "unique_first_hit_gaussians": 230,
+          "first_hit_occurrences": 14903,
+          "center_height_m_p10_p50_p90": [
+            0.20252638941963724,
+            1.0224710641188524,
+            3.777421970883466
+          ],
+          "maximum_sigma_m_p10_p50_p90": [
+            0.49371875524520875,
+            0.8304308950901031,
+            1.7298562765121457
+          ],
+          "opacity_p10_p50_p90": [
+            0.9917550265789032,
+            0.9999964237213135,
+            1.0
+          ],
+          "capture_max_pixel_weight_p10_p50_p90": [
+            0.003345092455856503,
+            0.1150500439107418,
+            0.632730734348297
+          ],
+          "positive_capture_contribution": 225
+        },
+        "net_or_post": {
+          "unique_first_hit_gaussians": 277,
+          "first_hit_occurrences": 17698,
+          "center_height_m_p10_p50_p90": [
+            0.11198338853149688,
+            0.5991971526310622,
+            2.2025589543272157
+          ],
+          "maximum_sigma_m_p10_p50_p90": [
+            0.08936216831207276,
+            0.3171709179878235,
+            0.8498457431793213
+          ],
+          "opacity_p10_p50_p90": [
+            0.24034792184829715,
+            0.9999489784240723,
+            0.9999999284744263
+          ],
+          "capture_max_pixel_weight_p10_p50_p90": [
+            0.0009871850023046135,
+            0.17728132009506226,
+            0.720624852180481
+          ],
+          "positive_capture_contribution": 269
+        },
+        "near_floor": {
+          "unique_first_hit_gaussians": 1037,
+          "first_hit_occurrences": 239634,
+          "center_height_m_p10_p50_p90": [
+            0.01869263501953995,
+            0.0941931125532629,
+            0.17182996006857384
+          ],
+          "maximum_sigma_m_p10_p50_p90": [
+            0.0648286908864975,
+            0.24157461524009705,
+            0.6793122053146362
+          ],
+          "opacity_p10_p50_p90": [
+            0.06074871271848679,
+            0.9990059733390808,
+            0.9999986886978149
+          ],
+          "capture_max_pixel_weight_p10_p50_p90": [
+            0.0,
+            0.09680540859699249,
+            0.669279670715332
+          ],
+          "positive_capture_contribution": 921
+        },
+        "above_floor": {
+          "unique_first_hit_gaussians": 8019,
+          "first_hit_occurrences": 928328,
+          "center_height_m_p10_p50_p90": [
+            0.325828493449138,
+            0.9294980524235998,
+            2.839147195941571
+          ],
+          "maximum_sigma_m_p10_p50_p90": [
+            0.15214248597621918,
+            0.37398460507392883,
+            0.9386408567428587
+          ],
+          "opacity_p10_p50_p90": [
+            0.3418522894382477,
+            0.9998880624771118,
+            1.0
+          ],
+          "capture_max_pixel_weight_p10_p50_p90": [
+            5.899411844438903e-05,
+            0.15031665563583374,
+            0.6854782104492186
+          ],
+          "positive_capture_contribution": 7596
+        }
+      }
+    },
+    "notes": [
+      "Group labels follow v2 geometry rules. Positive max pixel weight measures captured-view contribution.",
+      "Distance is measured from the shifted origin to the peak of the recorded Gaussian along the centre ray.",
+      "Per-Gaussian alpha excludes all other Gaussian contributions and does not recompute disk visibility.",
+      "The elevated group does not establish which Gaussians originate from people in the captures."
+    ]
+  },
+  "unrun": [
+    "A100 material",
+    "32-view QA",
+    "1024 training edits"
+  ],
+  "illustrative_local_extrapolation": {
+    "description": "Scale the seed-density four-capture warm material and render p10/p90 by final count. This excludes cold solar cache, QA, I/O, and queue overhead. A100 speed is unmeasured.",
+    "remaining_material_and_1024_warm_edits_gpu_hours": {
+      "p10": 4.333941596879421,
+      "p90": 4.915094189258379
+    }
+  }
+}

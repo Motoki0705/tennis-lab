@@ -1,0 +1,535 @@
+{
+  "schema": "court_weather_sun_s2_production_evidence_v1",
+  "execution_head": "1bde5f43e31474221329076ddca6056b43b9e565",
+  "fork_commit": "07f4f816c8f3c3261c7d50de200c75002270771b",
+  "production_request_sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+  "fixture": {
+    "terminal_receipt": {
+      "job_id": "0-8203611302600543636_2026-12-04T12-51-37-399456363Z_1214672_i2710-r3dg-b00-fixture.job",
+      "stage": "fixture",
+      "state": "done",
+      "exit_code": 0,
+      "queue_elapsed_seconds": 31.775425988,
+      "execution_log_sha256": "9bd4851fde4346665d0f8677c1eede207f93b4bf14a9c43e8a0bf23511c823d8"
+    },
+    "weather_box": {
+      "receivers": 950,
+      "casters": 569,
+      "checks": [
+        {
+          "sign": 1,
+          "outside_panel_visibility": [
+            1.0,
+            1.0
+          ],
+          "inside_post_visibility": [
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "sign": -1,
+          "outside_panel_visibility": [
+            1.0,
+            1.0
+          ],
+          "inside_post_visibility": [
+            0.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    "observed_post_shadow_endpoints_m": [
+      [
+        1.065000057220459,
+        1.0700000524520874
+      ],
+      [
+        1.0750000476837158,
+        1.0700000524520874
+      ]
+    ],
+    "max_direct_linear_increment": 0.32332223653793335,
+    "chunked_brdf_max_abs_error": 0.0,
+    "restored_geometry_sha256": "8a708d1c839814233450ef2ef44c68bb65ca78161a0b625d7a9f2e831f46bca6",
+    "metrics": {
+      "wall_seconds": 19.457906876981724,
+      "peak_allocated_bytes": 27603456,
+      "peak_reserved_bytes": 44040192,
+      "sampled_peak_device_bytes": 1337720832,
+      "host_max_rss_bytes": 2229739520,
+      "output_bytes": 1429435
+    },
+    "files": [
+      {
+        "name": "fixture-checks.json",
+        "sha256": "ba729822089b98c50247099684eeb630e26ac07d96f7b700015e29bca492e854",
+        "bytes": 1754
+      },
+      {
+        "name": "fixture-geometry.pt",
+        "sha256": "a615e5f159b1794eba44760735e8633cc9b17fcce24e21504bce616ea07a458e",
+        "bytes": 274614
+      },
+      {
+        "name": "fixture-linear.npz",
+        "sha256": "0cac3397f7cdb6dd0a4319a54a64d9a087850b58bbdae4479662a85fa253bfbc",
+        "bytes": 199680
+      },
+      {
+        "name": "fixture-material.pt",
+        "sha256": "b7eeb48326e379696494a7ca94e27f81477b2b958d8df01a89b5c40a16cb09fd",
+        "bytes": 953204
+      },
+      {
+        "name": "fixture-metrics.json",
+        "sha256": "4fd6bb6c84a67268a0b299a7d265a38e77e832b303b7d263edac672927ea6897",
+        "bytes": 607
+      },
+      {
+        "name": "fork-head.txt",
+        "sha256": "e6bf84d58346e89cc7e5d6c70e5230c44cd32eb6b65688d38dc8075324e51d9e",
+        "bytes": 41
+      },
+      {
+        "name": "nvidia-smi.csv",
+        "sha256": "cd13a924109681265616f4757967f3ba2bf61003fdf5b1910e284830cee6cc21",
+        "bytes": 200
+      }
+    ]
+  },
+  "geometry": {
+    "terminal_receipt": {
+      "job_id": "0-8203611302228566243_2026-12-04T12-51-37-771433756Z_1215001_i2710-r3dg-b00-geometry-003000.job",
+      "stage": "geometry-003000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 156.911225338,
+      "execution_log_sha256": "7ed2b89ff3b2c91d89b148d925426cec0b71793ae2eace2fcbdaf338ae00f326"
+    },
+    "completed_steps": 1799,
+    "last_checkpoint_step": 1500,
+    "checkpoints": [
+      {
+        "name": "geometry-000620.pt",
+        "sha256": "5ffc81314cb8cd2dc2c9abe73aae9b41118c24309e3d265bf9da3b919496bb0f",
+        "bytes": 221279159,
+        "step": 620,
+        "gaussians": 289583,
+        "frozen_sha256": "61baa3c4185374e2b8cb9fb9b20a0acfade42a4bfdce19fe03156f67dffebed6",
+        "parameters_bytes": 71816584,
+        "adam_moments_bytes": 143633168,
+        "accumulators_bytes": 5791660
+      },
+      {
+        "name": "geometry-001000.pt",
+        "sha256": "60ab81285b2ee273af4b3c688037fcd87a1b0ad07c8e1ea6180178a379a08396",
+        "bytes": 748075063,
+        "step": 1000,
+        "gaussians": 979105,
+        "frozen_sha256": "90da1cd993e118f09c47379aa40f66455ff68a021dd50041243bc2a7d8632268",
+        "parameters_bytes": 242818040,
+        "adam_moments_bytes": 485636080,
+        "accumulators_bytes": 19582100
+      },
+      {
+        "name": "geometry-001500.pt",
+        "sha256": "74efabef7df8d6a59d7692c57948abbd9bfd22e7e523ced82e007e50bcb0690b",
+        "bytes": 1992154103,
+        "step": 1500,
+        "gaussians": 2607482,
+        "frozen_sha256": "77fc30971311ff6e66e4f18a6d8fc267abd2838d32c3f29ed8fc331ff4dfd876",
+        "parameters_bytes": 646655536,
+        "adam_moments_bytes": 1293311072,
+        "accumulators_bytes": 52149640
+      }
+    ],
+    "densification": [
+      {
+        "step": 700,
+        "normal_candidates": 129194,
+        "gaussians_before_split": 290879,
+        "gaussians_before_final_prune": 418806,
+        "low_weight_candidates": 5243
+      },
+      {
+        "step": 800,
+        "normal_candidates": 168438,
+        "gaussians_before_split": 398584,
+        "gaussians_before_final_prune": 563648,
+        "low_weight_candidates": 791
+      },
+      {
+        "step": 900,
+        "normal_candidates": 211819,
+        "gaussians_before_split": 549527,
+        "gaussians_before_final_prune": 753259,
+        "low_weight_candidates": 386
+      },
+      {
+        "step": 1000,
+        "normal_candidates": 270794,
+        "gaussians_before_split": 745930,
+        "gaussians_before_final_prune": 1002325,
+        "low_weight_candidates": 1099
+      },
+      {
+        "step": 1100,
+        "normal_candidates": 310122,
+        "gaussians_before_split": 1004328,
+        "gaussians_before_final_prune": 1291002,
+        "low_weight_candidates": 429
+      },
+      {
+        "step": 1200,
+        "normal_candidates": 354822,
+        "gaussians_before_split": 1309677,
+        "gaussians_before_final_prune": 1625246,
+        "low_weight_candidates": 547
+      },
+      {
+        "step": 1300,
+        "normal_candidates": 350912,
+        "gaussians_before_split": 1658047,
+        "gaussians_before_final_prune": 1955807,
+        "low_weight_candidates": 696
+      },
+      {
+        "step": 1400,
+        "normal_candidates": 342927,
+        "gaussians_before_split": 2006577,
+        "gaussians_before_final_prune": 2279490,
+        "low_weight_candidates": 748
+      },
+      {
+        "step": 1500,
+        "normal_candidates": 370246,
+        "gaussians_before_split": 2349779,
+        "gaussians_before_final_prune": 2633601,
+        "low_weight_candidates": 7696
+      },
+      {
+        "step": 1600,
+        "normal_candidates": 350057,
+        "gaussians_before_split": 2704796,
+        "gaussians_before_final_prune": 2961724,
+        "low_weight_candidates": 1616
+      },
+      {
+        "step": 1700,
+        "normal_candidates": 382136,
+        "gaussians_before_split": 3058811,
+        "gaussians_before_final_prune": 3328498,
+        "low_weight_candidates": 4931
+      },
+      {
+        "step": 1800,
+        "normal_candidates": 381364,
+        "gaussians_before_split": 3435231
+      }
+    ],
+    "nvidia_smi_max_mib": 10412,
+    "nvidia_smi_samples": {
+      "name": "nvidia-smi.csv",
+      "sha256": "8399d55e60bb23b9a852b9fe9f42e4aa377d32f043dff846aaf7e453ba138d32",
+      "bytes": 955
+    },
+    "failure": {
+      "step": 1800,
+      "operation": "Append Adam exp_avg_sq rows in densify_and_split",
+      "requested_mib": 680.0,
+      "pytorch_allocated_gib_at_error": 6.91,
+      "pytorch_reserved_unallocated_gib_at_error": 3.09,
+      "pytorch_limit_gib": 10.65,
+      "cuda_reported_total_gib": 15.9,
+      "cuda_reported_free_gib_at_error": 4.7
+    }
+  },
+  "memory_projection": {
+    "kind": "linear continuation of early density and current implementation memory only",
+    "observed_density_interval_steps": [
+      1300,
+      1800
+    ],
+    "density_increase_per_step": 3554.368,
+    "projected_gaussians_before_split_step_3000": 7700472.6,
+    "by_memory_api": {
+      "nvidia_smi": {
+        "baseline_mib": 1167,
+        "at_failure_window_mib": 10412,
+        "projected_step_at_13_gib": 2077.612370990537,
+        "projected_gib_at_step_3000": 22.409633225809117
+      },
+      "cuda_device": {
+        "baseline_mib": 2151.75,
+        "at_failure_window_mib": 11468.8,
+        "projected_step_at_13_gib": 1975.0821086380276,
+        "projected_gib_at_step_3000": 23.53706868624525
+      }
+    }
+  },
+  "dependency_exits": [
+    {
+      "job_id": "0-8203611301802837450_2026-12-04T12-51-38-197162549Z_1215355_i2710-r3dg-b00-geometry-006000.job",
+      "stage": "geometry-006000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.565185748,
+      "execution_log_sha256": "3763561b117529b81bfc8789c86c82861b41a3674f0bb8ba4a96d5a05cff7cd2"
+    },
+    {
+      "job_id": "0-8203611301428078598_2026-12-04T12-51-38-571921401Z_1215843_i2710-r3dg-b00-geometry-009000.job",
+      "stage": "geometry-009000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.387965152,
+      "execution_log_sha256": "62f73efe22729206295d9e424aca126ca5c1354526bfdc1cc85d5c4636d7e5ca"
+    },
+    {
+      "job_id": "0-8203611301041550407_2026-12-04T12-51-38-958449592Z_1216230_i2710-r3dg-b00-geometry-012000.job",
+      "stage": "geometry-012000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.398738206,
+      "execution_log_sha256": "c4a174cd40d9ac0ca5e606b2e96839f42f07f4fbaef3b721dbf70a1b0e0509df"
+    },
+    {
+      "job_id": "0-8203611300633401250_2026-12-04T12-51-39-366598749Z_1216556_i2710-r3dg-b00-geometry-015000.job",
+      "stage": "geometry-015000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.363783362,
+      "execution_log_sha256": "e3b66e77a02aecb9ab27da09ac52cd0ad77765cd16a78d691377afd77a593156"
+    },
+    {
+      "job_id": "0-8203611300215727313_2026-12-04T12-51-39-784272686Z_1216962_i2710-r3dg-b00-geometry-018000.job",
+      "stage": "geometry-018000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.368182831,
+      "execution_log_sha256": "c10ba713a68b44876d7b9550e9f78e4a250d95afd134ea65f51a3111694f0aae"
+    },
+    {
+      "job_id": "0-8203611299809153676_2026-12-04T12-51-40-190846323Z_1217310_i2710-r3dg-b00-geometry-021000.job",
+      "stage": "geometry-021000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.361637739,
+      "execution_log_sha256": "4915a34f81b500e5202af2e4f958d2d7d4fc5738f32b6cbfb90adc969d6e9a73"
+    },
+    {
+      "job_id": "0-8203611299385227755_2026-12-04T12-51-40-614772244Z_1217749_i2710-r3dg-b00-geometry-024000.job",
+      "stage": "geometry-024000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.398435204,
+      "execution_log_sha256": "168949dd209a6f60200bd87ecca7538220827177ea1763671d5b3ffe868dbebf"
+    },
+    {
+      "job_id": "0-8203611298966220592_2026-12-04T12-51-41-033779407Z_1218124_i2710-r3dg-b00-geometry-027000.job",
+      "stage": "geometry-027000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.373514511,
+      "execution_log_sha256": "d864a749804ee77315b61d51d2b609159bbfa21c769ddb473fb141ab256ed9d7"
+    },
+    {
+      "job_id": "0-8203611298494803264_2026-12-04T12-51-41-505196735Z_1218528_i2710-r3dg-b00-geometry-030000.job",
+      "stage": "geometry-030000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.395968776,
+      "execution_log_sha256": "69fade7c60b53b914eaee0e1c6465664c05d8bce3d5b150f9d8dd413fa3d2d13"
+    },
+    {
+      "job_id": "0-8203611298080356314_2026-12-04T12-51-41-919643685Z_1218973_i2710-r3dg-b00-visibility.job",
+      "stage": "visibility",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.401367679,
+      "execution_log_sha256": "b2f9bcfb20607f66adc118d799869344929b676fcebaa8b240335dfc044d330b"
+    },
+    {
+      "job_id": "0-8203611297721038283_2026-12-04T12-51-42-278961716Z_1219330_i2710-r3dg-b00-material-000500.job",
+      "stage": "material-000500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.437966078,
+      "execution_log_sha256": "af5a2a4326a767bc7ffe368645ffebb03d85e201823a9d9fcda1bb5a846525f8"
+    },
+    {
+      "job_id": "0-8203611297332406798_2026-12-04T12-51-42-667593201Z_1219524_i2710-r3dg-b00-material-001000.job",
+      "stage": "material-001000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.371664447,
+      "execution_log_sha256": "71463784358804bf47348aca50a6084bf73b6dce31e64aa2d34b291f1ed57169"
+    },
+    {
+      "job_id": "0-8203611296930776159_2026-12-04T12-51-43-069223840Z_1219689_i2710-r3dg-b00-material-001500.job",
+      "stage": "material-001500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.366565907,
+      "execution_log_sha256": "573096c8e668e01afb1566dae0ae4ffd73f8eef638bef31903e21521299bbfa2"
+    },
+    {
+      "job_id": "0-8203611296513689685_2026-12-04T12-51-43-486310314Z_1219875_i2710-r3dg-b00-material-002000.job",
+      "stage": "material-002000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.380002686,
+      "execution_log_sha256": "bd220dcf8fe3687902d151306f5d3a9eed8090a70f656ac9692019ee826ea644"
+    },
+    {
+      "job_id": "0-8203611296172383613_2026-12-04T12-51-43-827616386Z_1220089_i2710-r3dg-b00-material-002500.job",
+      "stage": "material-002500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.398924127,
+      "execution_log_sha256": "7924cc396026da64d2260717cb80b34a59f9a69c666e64fc75fcc26279692fa3"
+    },
+    {
+      "job_id": "0-8203611295810321531_2026-12-04T12-51-44-189678468Z_1220173_i2710-r3dg-b00-material-003000.job",
+      "stage": "material-003000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.381592915,
+      "execution_log_sha256": "455242c00a4bcd21e27d2e59092f3ba9829698e5d642f6eb4db1200ad9ad39ac"
+    },
+    {
+      "job_id": "0-8203611295443371516_2026-12-04T12-51-44-556628483Z_1220266_i2710-r3dg-b00-material-003500.job",
+      "stage": "material-003500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.427313044,
+      "execution_log_sha256": "b48e2df1f00f56b4a25d8e30024208dc25ec526cd7b6a6d96e32f26c6c05abb5"
+    },
+    {
+      "job_id": "0-8203611295070238790_2026-12-04T12-51-44-929761209Z_1220474_i2710-r3dg-b00-material-004000.job",
+      "stage": "material-004000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.406155327,
+      "execution_log_sha256": "e9df3253447905696d55b422b85d5e2d8c205f43ead05d590447ea503df8c684"
+    },
+    {
+      "job_id": "0-8203611294726087082_2026-12-04T12-51-45-273912917Z_1220572_i2710-r3dg-b00-material-004500.job",
+      "stage": "material-004500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.387307747,
+      "execution_log_sha256": "2c76b3c91cff2eebe4cd015dacc09c399a34aeacfa53d46a788d4bb086a2dbd5"
+    },
+    {
+      "job_id": "0-8203611294366290598_2026-12-04T12-51-45-633709401Z_1220743_i2710-r3dg-b00-material-005000.job",
+      "stage": "material-005000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.499231739,
+      "execution_log_sha256": "adb3f8d6fa8951ddb95eb5864f2823c22d448354484a8a828ec81a0155cbb62e"
+    },
+    {
+      "job_id": "0-8203611294056971995_2026-12-04T12-51-45-943028004Z_1220926_i2710-r3dg-b00-material-005500.job",
+      "stage": "material-005500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.384374051,
+      "execution_log_sha256": "12162f35a27748a480f65d84aaef48ae374c59a14c60835dff4267ccfacf85f7"
+    },
+    {
+      "job_id": "0-8203611293718599448_2026-12-04T12-51-46-281400551Z_1220998_i2710-r3dg-b00-material-006000.job",
+      "stage": "material-006000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.394937721,
+      "execution_log_sha256": "1e81e1b8ffeccc5d90afb86578c928a85db9e87001e2e3d4d384c2b671970eb5"
+    },
+    {
+      "job_id": "0-8203611293377831391_2026-12-04T12-51-46-622168608Z_1221077_i2710-r3dg-b00-material-006500.job",
+      "stage": "material-006500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.432558555,
+      "execution_log_sha256": "44122de952baee5f2d0e028568105233b63452943b67077fe0d9f65d245410b6"
+    },
+    {
+      "job_id": "0-8203611293058119492_2026-12-04T12-51-46-941880507Z_1221276_i2710-r3dg-b00-material-007000.job",
+      "stage": "material-007000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.367965534,
+      "execution_log_sha256": "a0b447bf7b4e0771c4610ede5c9ce0d4e5b0e112957d5c80bdf23dfefc388a65"
+    },
+    {
+      "job_id": "0-8203611292705388329_2026-12-04T12-51-47-294611670Z_1221349_i2710-r3dg-b00-material-007500.job",
+      "stage": "material-007500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.402229708,
+      "execution_log_sha256": "acb53814a8cac62b71c9f9161fa18b1808b5cb4472499ffda46777bf3fea5317"
+    },
+    {
+      "job_id": "0-8203611292364618626_2026-12-04T12-51-47-635381373Z_1221516_i2710-r3dg-b00-material-008000.job",
+      "stage": "material-008000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.354046846,
+      "execution_log_sha256": "1b07a19f3ff5a197763f44c60769d09ca52bbae35b8551560ed566e11b50cc8e"
+    },
+    {
+      "job_id": "0-8203611292020582853_2026-12-04T12-51-47-979417146Z_1221691_i2710-r3dg-b00-material-008500.job",
+      "stage": "material-008500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.374914408,
+      "execution_log_sha256": "3c91a2b05f7617889020b808049502aa78eb42b16dc701ed73a19d7b7b70dc13"
+    },
+    {
+      "job_id": "0-8203611291673073513_2026-12-04T12-51-48-326926486Z_1221765_i2710-r3dg-b00-material-009000.job",
+      "stage": "material-009000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.369297717,
+      "execution_log_sha256": "d3a11f29c25bb3bdc9e868ee31189d1f042a7e22cfc16027b1caa9c4c5095882"
+    },
+    {
+      "job_id": "0-8203611291357081048_2026-12-04T12-51-48-642918951Z_1221844_i2710-r3dg-b00-material-009500.job",
+      "stage": "material-009500",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.362282661,
+      "execution_log_sha256": "6ee0b6478b7a28188c66b775a70829ea6db84508c05320d7073a9cf1699a0b1b"
+    },
+    {
+      "job_id": "0-8203611291015237093_2026-12-04T12-51-48-984762906Z_1222005_i2710-r3dg-b00-material-010000.job",
+      "stage": "material-010000",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.429881443,
+      "execution_log_sha256": "fcc9efea27215546df2f6620308cd72d812c4a46082e9da3db9b0858b2fd91b0"
+    },
+    {
+      "job_id": "0-8203611290683117389_2026-12-04T12-51-49-316882610Z_1222121_i2710-r3dg-b00-direct-sun.job",
+      "stage": "direct-sun",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_elapsed_seconds": 0.358093697,
+      "execution_log_sha256": "f650b544c671244447e420702fb01dfc6a26b0b438067d69d42c5754cec78d77"
+    }
+  ],
+  "log_sha_definition": "Job output through the terminal exit line, or complete successful log.",
+  "queue_elapsed_definition": "Queue execution start through terminal publication, excluding FIFO waiting.",
+  "earlier_queue_occupied_seconds": 453.753128564,
+  "production_fixture_and_geometry_queue_seconds": 188.686651326,
+  "production_dependency_exit_queue_seconds": 12.302085565999997,
+  "total_s2_queue_seconds": 654.7418654559999,
+  "gate_and_generation_status": {
+    "visibility_bake": "not_run",
+    "material_fit": "not_run",
+    "direct_sun": "not_run",
+    "formal_qa_32": "not_submitted",
+    "generation_1024": "not_submitted"
+  }
+}
