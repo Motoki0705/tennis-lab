@@ -28,13 +28,6 @@ repo側の `export/` はimportしません。Blenderスクリプトは移動前�
 - `_look_rotation`・`_key_visibility`: カメラの向きと、frame 0からの有効性maskによる表示キー。
 - `_build_compositor(scene, *, name)`: Bloomのcompositorを設定します。
 
-repo側の `bundle._write_plate(video_path, output_dir, *, frame_range, max_width, quality)` は
-SceneResultに依存しません。`frame_range=range(start, stop)`（stopは含まず、stepは1）で
-指定区間だけを読み、`output_dir/%05d.jpg` に元動画のframe番号で保存します。
-`max_width=None` は元解像度を保ち、正の整数は縦横比を保って幅を制限します（拡大しません）。
-複数カメラでは `output_dir` をカメラごとに指定します。動画とcameraの整合検査・失敗時の
-bundle削除は呼出側の責務です。既存のreveal exporterは全区間・元解像度で呼びます。
-
 ## 入力と書き出し
 
 `input`はARTIFACT root相対のscene archive、component storeのdirectory、または`scene.json`です。
@@ -66,7 +59,7 @@ SMPL facesはCHECKPOINT root、regressorはPROJECT rootから解決します。
 ├── player_valid.npy
 ├── ball_positions.npy   # 無効frameはNaN
 ├── ball_valid.npy
-└── plate/%05d.jpg       # 元動画のframe 0からの連番
+└── plate/%05d.jpg       # 元解像度でframe 0からの連番
 ```
 
 world座標はコート座標（m、XY地面、+Z上）です。rendererと同じSMPL配置変換を使います。

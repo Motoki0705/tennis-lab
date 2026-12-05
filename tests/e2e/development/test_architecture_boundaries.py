@@ -407,6 +407,13 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.visualization.blender.export.placement_ranking",
     "src.tennis_scene.visualization.blender.shots.player_placement",
     "src.tennis_scene.visualization.blender.shots.validate_placement",
+    "src.tennis_scene.scripts.export_blender_rays",
+    "src.tennis_scene.visualization.blender.export.rays",
+    "src.tennis_scene.visualization.blender.export.rays_configuration",
+    "src.tennis_scene.visualization.blender.shots.ball_rays",
+    "src.tennis_scene.visualization.blender.shots.camera_planes",
+    "src.tennis_scene.visualization.blender.shots.ray_timeline",
+    "src.tennis_scene.visualization.blender.shots.validate_rays",
     "src.tennis_scene.pipeline.components.blcs",
     # Model ownership and cleanup now belong to the inference runtime.
     "src.tennis_scene.pipeline.components.base",
@@ -2640,26 +2647,17 @@ def test_tennis_scene_configuration_consumers_import_from_domain_modules(
 def test_configuration_consumer_rejects_a_forwarded_paths_schema(
     repository_snapshot: _RepositorySnapshot,
 ) -> None:
-    consumer = (
-        REPOSITORY_ROOT
-        / "src/tennis_scene/visualization/blender/export/rays_configuration.py"
-    )
-    source = repository_snapshot.texts[consumer]
+    consumer = REPOSITORY_ROOT / "src/tennis_scene/scripts/export_blender.py"
     direct_import = f"from {_SCENE_CONFIGURATION}.common import PATHS_SCHEMA"
     forwarded_import = f"from {_SCENE_CONFIGURATION}.pipeline import PATHS_SCHEMA"
-    assert source.count(direct_import) == 1
-    mutated = ast.parse(source.replace(direct_import, forwarded_import))
-    violations = _configuration_import_violations(
-        {**repository_snapshot.trees, consumer: mutated}, (consumer,)
+    assert not _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: ast.parse(direct_import)}, (consumer,)
     )
-    line = next(
-        node.lineno
-        for node in mutated.body
-        if isinstance(node, ast.ImportFrom)
-        and node.module == f"{_SCENE_CONFIGURATION}.pipeline"
+    violations = _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: ast.parse(forwarded_import)}, (consumer,)
     )
     assert violations == [
-        f"{consumer.relative_to(REPOSITORY_ROOT)}:{line}: "
+        f"{consumer.relative_to(REPOSITORY_ROOT)}:1: "
         f"{_SCENE_CONFIGURATION}.pipeline.PATHS_SCHEMA is not defined there"
     ]
 
