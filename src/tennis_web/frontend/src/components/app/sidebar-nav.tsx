@@ -3,12 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import type { SidebarMatchGroup } from "@/lib/navigation/match-groups";
 import { isWithin } from "@/lib/navigation/paths";
 import { SIDEBAR_FEATURES, type SidebarFeature } from "@/lib/navigation/sidebar-features";
 import { cn } from "@/lib/utils";
-
-export type SidebarMatchItem = { id: string; title: string; href: string; dateLabel: string };
-export type SidebarMatchGroup = { key: string; label: string; matches: SidebarMatchItem[] };
 
 const itemClass = (active: boolean) =>
   cn(
