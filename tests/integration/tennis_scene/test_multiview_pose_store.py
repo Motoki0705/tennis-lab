@@ -42,6 +42,7 @@ from src.tennis_scene.pipeline.components.people.person_features import (
 from src.tennis_scene.pipeline.orchestration.people_artifacts import (
     require_current_people_artifacts,
 )
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.video_artifact import publish_document
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
@@ -313,23 +314,9 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     assert tracking.index_path.read_bytes() == before
 
 
-def test_republishing_legacy_candidates_preserves_the_pinned_identity(
+def test_republishing_candidates_uses_the_current_source_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Outputs of publish_candidates at the pre-integration main commit 329dc6880f94.
-    artifact_id = "f38f15795f89961aad6413e0c5cb787f3ec684e6b8a9cec7e435ba07c149e10a"
-    execution_key = "1a23770335514e82b3aa10c02cc64ac29d4c3aa89953c84c901e3f3772d12dc3"
-    # The reviewed people-model patch at 3fe84cf99ba1 normalized these sources.
-    reviewed_sources = {
-        "__init__.py": "4cb7a9c4a001f11726b09ce79e4674fae85fdb1bb2b3936d2fba7164736c4cc9",
-        "__main__.py": "c3056d2019731fd608e0a1e4dd46051899736b7e4e4d00d8a3136d58bdb63eed",
-        "assignment.py": "4f1d2957172881be94c0e22cba3af436d7f32590e656a5c11e9d2bcce8a00428",
-        "geometry.py": "0e67b91c73ee443a5823e79d88403505a735f4aa29d459fd553076f120474585",
-        "inputs.py": "d76356d7346396ea3b507936711e4e7c66eaf83b6b34b6d9f63ffc9c6f780cc1",
-        "reconstruct.py": "ccde28aea2a2f5c7ad3059c3af1d864fd4d4ce0405776d6b2ce37296c1680ef7",
-        "schema.py": "7e70f79178f9647694f2b36440896776fbe21f5a173b09efd70f4d64615de44e",
-        "storage.py": "3e39fa34670499b1c9f7e0db71011e5df575afb85083f85295f92840e35959dd",
-    }
     observations = observed_inputs(cameras(), [[np.empty((0, 17, 3))]] * 3)
     refs = {"person_detection/cam0": ArtifactRef(
         "1" * 64, "components/person_detection/cam0/fixture.json", "2" * 64, "person_detections", 2, "3" * 64
@@ -337,20 +324,22 @@ def test_republishing_legacy_candidates_preserves_the_pinned_identity(
     inputs = SavedPoseInputs(observations, refs, {"digest": "a" * 64, "evidence": "ball"}, ("dino", "vitpose-h"))
     destination, origin = tmp_path / "candidates", tmp_path / "observations"
     candidates = reconstruct(observations)
-    with monkeypatch.context() as historical:
-        historical.setattr(pose_storage, "source_digests", lambda _: reviewed_sources)
-        for _ in range(2):
-            ref = publish_candidates(destination, origin, inputs, candidates, DEFAULT_CONFIG)
-            assert (ref.artifact_id, ref.execution_key) == (artifact_id, execution_key)
-    source, recorded, result = read_candidate_store(destination, expected_artifact_id=artifact_id)
+    ref = publish_candidates(destination, origin, inputs, candidates, DEFAULT_CONFIG)
+    assert publish_candidates(destination, origin, inputs, candidates, DEFAULT_CONFIG) == ref
+
+    store = ClipStore(destination, json_value(observations.source))
+    current_sources = pose_storage.source_digests(Path(pose_storage.__file__).parent)
+    assert store.descriptor(ref)["identity"]["implementation"] == document_digest(current_sources)
+    source, recorded, result = read_candidate_store(destination, expected_artifact_id=ref.artifact_id)
     assert (source, recorded) == (observations.source, ref)
     np.testing.assert_array_equal(result.frame_offsets, [0, 0])
 
+    monkeypatch.setattr(pose_storage, "source_digests", lambda _: {**current_sources, "storage.py": "0" * 64})
     rebuilt = publish_candidates(destination, origin, inputs, candidates, DEFAULT_CONFIG)
-    assert rebuilt.artifact_id != artifact_id and rebuilt.execution_key != execution_key
+    assert rebuilt.artifact_id != ref.artifact_id and rebuilt.execution_key != ref.execution_key
     assert (destination / ref.path).is_file()
     with pytest.raises(ValueError, match="pinned artifact"):
-        read_candidate_store(destination, expected_artifact_id=artifact_id)
+        read_candidate_store(destination, expected_artifact_id=ref.artifact_id)
 
 
 @pytest.mark.parametrize(

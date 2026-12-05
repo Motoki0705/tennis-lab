@@ -76,7 +76,6 @@ annotations/
 !/tests/support/agents_ops/fixtures/storage-recovery-boundaries.json
 !/scripts/ci_metrics/lanes.json
 !/scripts/ci_metrics/system-deps.json
-!/src/tennis_scene/pipeline/provenance/*_cache_compatibility.json
 *.xml
 
 # Model files and checkpoints
