@@ -22,6 +22,7 @@ from scripts.analysis.point_confirmation.replay import (
     MaskRow,
     Reference,
     enumerate_worlds,
+    one_point_options,
     validate_reference,
 )
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
@@ -118,6 +119,73 @@ def test_world_replay_obeys_terminal_condition_and_distance() -> None:
     }
     assert terminal.values[1][0]["score_after"] == {after}
     assert terminal.values[1][0]["winner_team"] == {"A"}
+
+
+def test_one_point_mask_keeps_rejected_splits_without_scoring_twice() -> None:
+    rows = (
+        (
+            PointOption(1, rejected=2),
+            PointOption(1, LocalPoint(0, 5, PointOutcome())),
+            PointOption(2, LocalPoint(0, 10, PointOutcome()), rejected=1),
+        ),
+        (
+            PointOption(2, rejected=3),
+            PointOption(2, LocalPoint(5, 10, PointOutcome())),
+        ),
+    )
+    options = one_point_options(rows)
+    assert len(options) == 3
+    spans = [
+        (row.option.point.start, row.option.point.end, row.skipped_rejections)
+        for row in options
+        if row.option.point is not None
+    ]
+    assert set(spans) == {(0, 5, 3), (0, 10, 0), (5, 10, 2)}
+
+
+def test_global_minimum_rejection_is_chosen_before_the_distance_limit() -> None:
+    before = ScoreCount((4, 3), (3, 0))
+    expected_after = ScoreCount((4, 3), (3, 1))
+    setup = MatchSetup(
+        ScoringRules.soft_tennis(9),
+        "doubles",
+        (InitialCondition(before, first_server="A", team_a_end=1),),
+    )
+    cue = MaskRow(
+        PointOption(
+            1,
+            point=LocalPoint(0, 1, PointOutcome(winner_side=1)),
+            latent=True,
+        ),
+        (),
+        {},
+    )
+    reference = Reference(
+        ReferencePoint(
+            "sample",
+            "train",
+            before=before,
+            after=expected_after,
+            winner="B",
+            winner_side=-1,
+            server="B",
+            game_ended=False,
+            reference_opening_a_end=1,
+        ),
+        dict.fromkeys(LOCAL_ITEMS),
+    )
+    report = enumerate_worlds(
+        setup,
+        (reference,),
+        Mask(((cue,),), {}, 1),
+        "unconstrained",
+        distances=(0, 1),
+    )
+    assert report.rejection_by_distance == {0: 1, 1: 0, "exact": 0}
+    assert report.values[0][0]["winner_team"] == {"B"}
+    assert report.minimum_values[0][0]["winner_team"] == set()
+    assert report.values["exact"][0]["winner_team"] == {"A", "B"}
+    assert report.minimum_values["exact"][0]["winner_team"] == {"A"}
 
 
 def test_historic_reference_and_rows_are_reduced_to_train() -> None:

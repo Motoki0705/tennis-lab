@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Hashable, Sequence
+from collections.abc import Collection, Hashable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, cast, get_args
@@ -10,13 +10,19 @@ from typing import Any, cast, get_args
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     MatchInput,
+    SequenceState,
     TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import ReferencePoint
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import (
     PointOption,
     clip_options,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.joint import _cost
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    ClipObservation,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
@@ -42,7 +48,7 @@ KNOWN_CAUSES: tuple[str, ...] = tuple(
 )
 SERVE_CALLS: tuple[AdjudicatedServiceCall, ...] = ("fault", "in", "let")
 UNOBSERVED = "<unobserved value>"
-MAX_EXACT_AMBIGUOUS = 22
+UNREACHABLE = 10**9
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +72,7 @@ class MaskRow:
     option: PointOption
     serves: tuple[tuple[Any, ...], ...]
     fixed: dict[str, Hashable]
+    skipped_rejections: int = 0
 
     @property
     def winner_side(self) -> Hashable | None:
@@ -168,24 +175,33 @@ def make_rows(
     players: PlayerEvidence,
 ) -> tuple[tuple[MaskRow, ...], ...]:
     opening = opening_roster(match)
-    windows = []
-    for clip in match.clips:
-        options = clip_options(clip, match, opening, players)
-        # The ledger has one point per clip. Keep local options for this one
-        # scored span, before any match scoring, lattice costs or reachability.
-        windows.append(
-            tuple(
-                MaskRow(option, attempt_values(option.point.serves), {})
-                for layer in options
-                for option in layer
-                if option.point is not None
-                and option.start_frame == 0
-                and option.stop_frame == len(clip.track.valid)
-                and option.rejected == 0
-                and not option.rejected_contacts
-            )
-        )
-    return tuple(windows)
+    return tuple(
+        one_point_options(clip_options(clip, match, opening, players))
+        for clip in match.clips
+    )
+
+
+def one_point_options(window: Sequence[Sequence[PointOption]]) -> tuple[MaskRow, ...]:
+    """Cover the entire clip with one score and any number of rejected intervals."""
+
+    def walk(
+        index: int,
+        chosen: PointOption | None,
+        skipped: int,
+    ) -> Iterator[MaskRow]:
+        if index == len(window):
+            if chosen is not None and chosen.point is not None:
+                yield MaskRow(chosen, attempt_values(chosen.point.serves), {}, skipped)
+            return
+        for option in window[index]:
+            if not index < option.stop <= len(window):
+                raise ValueError("A local option must advance within its clip")
+            if option.point is None:
+                yield from walk(option.stop, chosen, skipped + option.rejected)
+            elif chosen is None:
+                yield from walk(option.stop, option, skipped)
+
+    return tuple(walk(0, None, 0))
 
 
 def mask_with_replacements(
@@ -203,54 +219,79 @@ def mask_with_replacements(
     return replace(mask, clips=tuple(rows))
 
 
-def service_matches(
+def _cost_option(row: MaskRow, mask: Mask) -> PointOption:
+    option = row.option
+    point = option.point
+    assert point is not None
+    removed = {
+        name
+        for name, enabled in (
+            ("serve_end", mask.use_end),
+            ("service_court", mask.use_court),
+        )
+        if not enabled
+    }
+    if removed:
+        contacts = tuple(
+            replace(
+                contact,
+                fields={
+                    name: value
+                    for name, value in contact.fields.items()
+                    if name not in removed
+                },
+            )
+            if contact is not None
+            else None
+            for contact in option.contacts
+        )
+        serves = tuple(
+            replace(
+                serve,
+                end=serve.end if mask.use_end else None,
+                court=serve.court if mask.use_court else None,
+                opening_pair_end=serve.opening_pair_end if mask.use_end else None,
+            )
+            for serve in point.serves
+        )
+        option = replace(option, point=replace(point, serves=serves), contacts=contacts)
+    if "winner_side" in row.fixed:
+        point = option.point
+        assert point is not None
+        winner = cast(CourtEnd, row.fixed["winner_side"])
+        option = replace(
+            option,
+            point=replace(
+                point,
+                outcome=replace(point.outcome, winner_side=winner),
+            ),
+        )
+    return option
+
+
+def rejection_count(
     row: MaskRow,
+    option: PointOption,
+    evidence: PlayerEvidence,
     context: PointContext,
     state: MatchState,
     start: CourtEnd,
-    mask: Mask,
-) -> bool:
-    point = row.option.point
-    assert point is not None
-    server = context.server.team
-    server_pair = start if server == "A" else -start
-    expected = {
-        "serve_end": context.court_end,
-        "service_court": context.service_court,
-        "server_pair": server_pair,
-        f"pair_end_{start}": state.team_a_end,
-        f"pair_end_{-start}": -state.team_a_end,
-    }
-    skip = set()
-    if not mask.use_end:
-        skip.add("serve_end")
-    if not mask.use_court:
-        skip.add("service_court")
-    for serve, contact in zip(point.serves, row.option.contacts, strict=True):
-        if mask.use_end and serve.end not in (None, context.court_end):
-            return False
-        if mask.use_court and serve.court not in (None, context.service_court):
-            return False
-        if (contact is None or "possible_track_relink" not in contact.holds) and (
-            serve.opening_pair_end not in (None, server_pair)
-        ):
-            return False
-        if contact is None:
-            continue
-        for key, candidate in contact.fields.items():
-            if key in skip:
-                continue
-            if key in ("server_player", "receiver"):
-                slot = mask.slots.get(str(candidate.value))
-                if slot is not None and (
-                    slot != (server_pair, context.server.slot)
-                    if key == "server_player"
-                    else slot[0] == server_pair
-                ):
-                    return False
-            elif candidate.value != expected[key]:
-                return False
-    return True
+    winner: CourtEnd,
+    *,
+    reasons: list[dict[str, Any]] | None = None,
+) -> int:
+    team = "A" if winner == state.team_a_end else "B"
+    cost, roster_conflicts = _cost(
+        option,
+        evidence,
+        context,
+        SequenceState(state, start),
+        team,
+        reasons=reasons,
+    )
+    # A roster span is clip-scoped. Each path has just one scored option
+    # in this clip, so each conflicting distinct span is charged once.
+    return int(cost.rejected) + len(roster_conflicts) + row.skipped_rejections
 
 
 def _service_realizations(
@@ -260,6 +301,7 @@ def _service_realizations(
     double_fault: bool,
     incomplete: bool,
     point_replay: bool,
+    linked_returns: frozenset[str],
 ) -> frozenset[Hashable]:
     """Resolve the calls and retry counters permitted by one local option."""
     if not observed:
@@ -285,7 +327,9 @@ def _service_realizations(
             ):
                 continue
             for call in SERVE_CALLS:
-                if result not in (None, call):
+                if result not in (None, call) or (
+                    event_id in linked_returns and call != "in"
+                ):
                     continue
                 after = state.after_attempt(
                     call,
@@ -313,13 +357,19 @@ def _service_realizations(
 def _admissible_fields(
     row: MaskRow,
     setup: MatchSetup,
+    winner: CourtEnd,
     receiver_won: bool,
 ) -> tuple[dict[str, frozenset[Hashable] | None], ...]:
     option = row.option
     point = option.point
     assert point is not None
     outcome = point.outcome
-    cause: Hashable = row.fixed.get("terminal_cause", outcome.terminal_cause)
+    terminal_rejected = row.winner_side not in (None, winner)
+    cause: Hashable = (
+        "unknown"
+        if terminal_rejected
+        else row.fixed.get("terminal_cause", outcome.terminal_cause)
+    )
     causes = KNOWN_CAUSES if cause == "unknown" else (cause,)
     replaced_calls = "serve_attempts" in row.fixed
     may_be_double = (
@@ -329,13 +379,33 @@ def _admissible_fields(
     attempts = cast(
         tuple[tuple[Any, ...], ...], row.fixed.get("serve_attempts", row.serves)
     )
-    shot = row.fixed.get("deciding_shot", outcome.deciding_contact_event_id)
+    shot = (
+        None
+        if terminal_rejected
+        else row.fixed.get(
+            "deciding_shot",
+            outcome.deciding_contact_event_id,
+        )
+    )
+    starts_with_observed_serve = bool(point.serves) and (
+        outcome.hold_reason not in ("point_start_unresolved", "serve_not_observed")
+        and not (
+            outcome.hold_reason == "contact_side_unknown"
+            and not outcome.serve_attempts
+            and outcome.evidence_event_ids
+            and outcome.evidence_event_ids[0] != point.serves[0].attempt.source_event_id
+        )
+    )
     start = row.fixed.get(
         "point_start",
-        point.serves[0].frame
-        if point.serves
-        and outcome.hold_reason not in ("point_start_unresolved", "serve_not_observed")
-        else None,
+        point.serves[0].frame if starts_with_observed_serve else None,
+    )
+    linked_returns = frozenset(
+        serve.attempt.source_event_id
+        for serve, contact in zip(point.serves, option.contacts, strict=True)
+        if contact is not None
+        and contact.return_event is not None
+        and serve.attempt.source_event_id not in option.rejected_contacts
     )
     outcomes = []
     for double_fault, eligible in (
@@ -354,16 +424,24 @@ def _admissible_fields(
                 double_fault=double_fault,
                 incomplete=option.latent,
                 point_replay=option.reason == "point_replay_in_gap",
+                linked_returns=linked_returns,
             )
             if attempts
             else None
         )
         if attempts and not serve_values:
             continue
+        decisive = (
+            attempts[-1][0]
+            if double_fault and option.double_fault and attempts
+            else shot
+        )
         outcomes.append(
             {
                 "terminal_cause": domain,
-                "deciding_shot": frozenset((shot,)) if shot is not None else None,
+                "deciding_shot": frozenset((decisive,))
+                if decisive is not None
+                else None,
                 "serve_attempts": serve_values,
                 "point_start": frozenset((start,)) if start is not None else None,
             }
@@ -371,60 +449,114 @@ def _admissible_fields(
     return tuple(outcomes)
 
 
-@dataclass(frozen=True, slots=True)
-class Projection:
-    reference_allowed: bool
-    # Each value receives the smallest additional change to this point.
-    values: dict[str, dict[Hashable, int]]
+PointValues = dict[str, frozenset[Hashable]]
+CostProfile = tuple[int, ...]
+StateKey = tuple[MatchState, CourtEnd]
+Points = list[dict[str, set[Hashable]]]
+Distance = int | str
 
 
-def project(
-    rows: Sequence[MaskRow],
-    setup: MatchSetup,
+def point_worlds(
+    choices: dict[str, frozenset[Hashable] | None],
     ref: Reference,
     winner: CourtEnd,
-    receiver_won: bool,
-) -> Projection | None:
-    values: dict[str, dict[Hashable, int]] = {name: {} for name in LOCAL_ITEMS}
-    compatible = False
-    alternatives = (
-        choices
-        for row in rows
-        if row.winner_side in (None, winner)
-        for choices in _admissible_fields(row, setup, receiver_won)
-    )
-    for choices in alternatives:
-        # A missing observation admits the reference and a distinct value.
-        # Two witnesses suffice for the uniqueness query on that field.
-        pools = {
-            name: domain
-            if domain is not None
-            else frozenset(
-                value for value in (ref.value(name), UNOBSERVED) if value is not None
+) -> Iterator[tuple[int, PointValues]]:
+    """Group point values by whether any known point-local fact changed."""
+    anchors = {name: ref.value(name) for name in LOCAL_ITEMS}
+    pools = {}
+    for name, domain in choices.items():
+        anchor = anchors[name]
+        if domain is None:
+            # For an unobserved field the reference and another possible value
+            # suffice to witness ambiguity without assigning a fabricated value.
+            domain = (
+                frozenset((UNOBSERVED,))
+                if anchor is None
+                else frozenset((anchor, UNOBSERVED))
             )
-            for name, domain in choices.items()
-        }
-        agrees = ref.point.winner_side in (winner, None) and all(
-            ref.value(name) is None or ref.value(name) in pool
-            for name, pool in pools.items()
-        )
-        compatible |= agrees
-        for name, pool in pools.items():
-            reference = ref.value(name)
-            for value in pool:
-                distance = int(
-                    not agrees or reference is not None and value != reference
-                )
-                values[name][value] = min(values[name].get(value, 1), distance)
-    if not any(values["terminal_cause"]):
-        return None
-    return Projection(compatible, values)
+        pools[name] = domain
+    if ref.point.winner_side not in (None, winner) or any(
+        value is not None and value not in pools[name]
+        for name, value in anchors.items()
+    ):
+        yield 1, pools
+        return
+    yield (
+        0,
+        {
+            name: domain if anchors[name] is None else frozenset((anchors[name],))
+            for name, domain in pools.items()
+        },
+    )
+    changeable = {
+        name
+        for name, value in anchors.items()
+        if value is not None and len(pools[name]) > 1
+    }
+    if len(changeable) == 1:
+        [name] = changeable
+        yield 1, {**pools, name: pools[name] - {anchors[name]}}
+    elif changeable:
+        yield 1, pools
 
 
 @dataclass(slots=True)
 class SearchResult:
-    worlds: dict[int, int]
-    values: dict[int, list[dict[str, set[Hashable]]]]
+    """Projected support of all legal and globally minimum-rejection worlds."""
+
+    rejection_by_distance: dict[Distance, int | None]
+    values: dict[Distance, Points]
+    minimum_values: dict[Distance, Points]
+
+    @property
+    def minimum_rejected(self) -> int | None:
+        return self.rejection_by_distance["exact"]
+
+    def exists(self, distance: Distance, *, minimum_only: bool) -> bool:
+        cost = self.rejection_by_distance[distance]
+        return cost is not None and (not minimum_only or cost == self.minimum_rejected)
+
+
+@dataclass(slots=True)
+class CandidateWorlds:
+    charges: tuple[int, int]
+    values: dict[tuple[int, int], dict[str, set[Hashable]]]
+
+
+def _add_cost(
+    accumulated: CostProfile,
+    adjoining: CostProfile,
+    increments: tuple[int, int],
+) -> CostProfile:
+    """Accumulate the minimum with each change budget and without a budget."""
+    unchanged, changed = increments
+    limited = tuple(
+        min(
+            previous,
+            adjoining[budget] + unchanged,
+            adjoining[budget - 1] + changed if budget else UNREACHABLE,
+        )
+        for budget, previous in enumerate(accumulated[:-1])
+    )
+    return (*limited, min(accumulated[-1], adjoining[-1] + min(increments)))
+
+
+def _joined_cost(
+    prefix: CostProfile,
+    suffix: CostProfile,
+    limit: Distance,
+    changed: int,
+) -> int:
+    if limit == "exact":
+        return prefix[-1] + suffix[-1]
+    assert isinstance(limit, int)
+    return min(
+        (
+            prefix[index] + suffix[limit - changed - index]
+            for index in range(limit - changed + 1)
+        ),
+        default=UNREACHABLE,
+    )
 
 
 def enumerate_worlds(
@@ -434,161 +566,239 @@ def enumerate_worlds(
     mode: TerminalMode,
     *,
     distances: Collection[int],
-    varying: Collection[int] | None = None,
     first_server_is_a: bool = True,
 ) -> SearchResult:
-    """Visit legal sequences of winners, factoring independent point-local values."""
+    """Enumerate complete one-score-per-clip replays, sharing identical rule states.
+
+    A prefix affects its continuation only through the replay state, opening end,
+    change budget and integer charge. Keeping the minimum prefix and suffix
+    charge for each budget is sufficient to test whether each scored hypothesis
+    belongs to a legal world or to a global minimum-rejection world.
+    """
+    if mode not in TERMINAL_MODES or not distances or min(distances) < 0:
+        raise ValueError("Choose a terminal mode and nonnegative search distances")
+    if len(refs) != len(mask.clips):
+        raise ValueError("Supply one mask for each point in the reference chronology")
     setup = opening_setup(setup, mask.opening_a_end, first_server_is_a)
-    limits = sorted(distances)
-    values: dict[int, list[dict[str, set[Hashable]]]] = {
-        limit: [{name: set() for name in ITEMS} for _ in refs] for limit in limits
-    }
-    counts = dict.fromkeys(limits, 0)
-    path: list[tuple[Projection, dict[str, Hashable]]] = []
-    movable = frozenset(range(len(refs)) if varying is None else varying)
+    limits: tuple[Distance, ...] = (*sorted(set(distances)), "exact")
+    profile_size = max(distances) + 2
+    empty = (UNREACHABLE,) * profile_size
+    zero = (0,) * profile_size
+    evidence = PlayerEvidence(mask.slots, {}, {})
+    priced = tuple(
+        tuple((row, _cost_option(row, mask)) for row in options)
+        for options in mask.clips
+    )
 
     @cache
-    def moves(state: MatchState, winner_side: CourtEnd) -> tuple[MatchState, ...]:
-        winner = "A" if state.team_a_end == winner_side else "B"
-        return cast(
-            tuple[MatchState, ...], transition(setup, state, PointWon(winner)).states
-        )
+    def is_final(state: MatchState) -> bool:
+        return bool(match_over(setup.rules, state.count))
 
     @cache
     def context_for(state: MatchState) -> PointContext:
         return point_context(setup, state)
 
-    # Scoring state can repeat across visits. This memoizes rule calls and
-    # individual point predicates, without joining prefixes or suffixes.
     @cache
-    def options(
+    def advance(state: MatchState, end: CourtEnd) -> tuple[MatchState, ...]:
+        winner = "A" if state.team_a_end == end else "B"
+        return cast(
+            tuple[MatchState, ...], transition(setup, state, PointWon(winner)).states
+        )
+
+    @cache
+    def alternatives(
         index: int,
         context: PointContext,
-        a_end: CourtEnd,
+        state_end: CourtEnd,
         start: CourtEnd,
-        end: CourtEnd,
-    ) -> Projection | None:
-        state = replace(initial[0], team_a_end=a_end)
-        rows = tuple(
-            row
-            for row in mask.clips[index]
-            if service_matches(row, context, state, start, mask)
-            and (not row.option.double_fault or end != context.court_end)
-        )
-        return project(rows, setup, refs[index], end, end != context.court_end)
-
-    def absorb(distance: int) -> None:
-        for limit in limits:
-            if distance > limit:
+        winner: CourtEnd,
+    ) -> CandidateWorlds:
+        # The evidence cost and local admissibility depend on the service
+        # context and ends, independent of the current numeric score.
+        state = replace(initial[0], team_a_end=state_end)
+        values: dict[tuple[int, int], dict[str, set[Hashable]]] = {}
+        cheapest = [UNREACHABLE, UNREACHABLE]
+        for row, option in priced[index]:
+            receiver_won = winner != context.court_end
+            if option.double_fault and not receiver_won:
                 continue
-            counts[limit] += 1
-            for index, (projection, facts) in enumerate(path):
-                projected = values[limit][index]
-                for name, value in facts.items():
-                    projected[name].add(value)
-                base = int(not projection.reference_allowed)
-                for name, choices in projection.values.items():
-                    for value, cost in choices.items():
-                        if distance - base + cost <= limit and (
-                            not cost or index in movable
-                        ):
-                            projected[name].add(value)
-
-    def walk(index: int, state: MatchState, start: CourtEnd, distance: int) -> None:
-        finished = match_over(setup.rules, state.count)
-        if index == len(refs):
-            if mode == "unconstrained" or finished:
-                absorb(distance)
-            return
-        if finished:
-            return
-        context = context_for(state)
-        for end in (-1, 1):
-            evidence = options(index, context, state.team_a_end, start, end)
-            if evidence is None:
+            options = _admissible_fields(row, setup, winner, receiver_won)
+            if not options:
                 continue
-            cost = int(not evidence.reference_allowed)
-            if distance + cost > limits[-1] or cost and index not in movable:
-                continue
-            winner = "A" if state.team_a_end == end else "B"
-            for following in moves(state, end):
-                path.append(
-                    (
-                        evidence,
-                        {
-                            "winner_side": end,
-                            "winner_team": winner,
-                            "score_after": following.count,
-                        },
+            cost = rejection_count(row, option, evidence, context, state, start, winner)
+            for choices in options:
+                for changed, pools in point_worlds(choices, refs[index], winner):
+                    cheapest[changed] = min(cheapest[changed], cost)
+                    grouped = values.setdefault(
+                        (changed, cost), {name: set() for name in LOCAL_ITEMS}
                     )
-                )
-                walk(index + 1, following, start, distance + cost)
-                path.pop()
+                    for name, domain in pools.items():
+                        grouped[name].update(domain)
+        return CandidateWorlds((cheapest[0], cheapest[1]), values)
+
+    def local_moves(
+        index: int,
+        state: MatchState,
+        start: CourtEnd,
+    ) -> Iterator[tuple[CourtEnd, CandidateWorlds, StateKey]]:
+        if is_final(state):
+            return
+        for end in (-1, 1):
+            options = alternatives(
+                index, context_for(state), state.team_a_end, start, end
+            )
+            if min(options.charges) == UNREACHABLE:
+                continue
+            for following in advance(state, end):
+                if index + 1 == len(refs):
+                    if mode == "match_complete" and not is_final(following):
+                        continue
+                elif is_final(following):
+                    continue
+                yield end, options, (following, start)
 
     initial = initial_states(setup)
-    if all(mask.clips):
-        for state in initial:
-            walk(0, state, state.team_a_end, 0)
-    return SearchResult(counts, values)
+    prefixes: list[dict[StateKey, CostProfile]] = [
+        {(state, state.team_a_end): zero for state in initial}
+    ]
+    for index in range(len(refs)):
+        future: dict[StateKey, CostProfile] = {}
+        for (state, start), costs in prefixes[-1].items():
+            for _, local, key in local_moves(index, state, start):
+                future[key] = _add_cost(future.get(key, empty), costs, local.charges)
+        prefixes.append(future)
 
-
-def ambiguous_indices(mask: Mask) -> tuple[int, ...]:
-    """Only a winner can branch the score replay (local values are factored)."""
-    return tuple(
-        index
-        for index, rows in enumerate(mask.clips)
-        if {row.winner_side for row in rows} not in ({-1}, {1})
+    minimum = tuple(
+        min((profile[i] for profile in prefixes[-1].values()), default=UNREACHABLE)
+        for i in range(profile_size)
     )
+    global_minimum = minimum[-1]
+    best = {
+        limit: None if cost == UNREACHABLE else cost
+        for limit in limits
+        for cost in (minimum[-1] if limit == "exact" else minimum[cast(int, limit)],)
+    }
+    all_values: dict[Distance, Points] = {
+        limit: [{name: set() for name in ITEMS} for _ in refs] for limit in limits
+    }
+    minimum_values: dict[Distance, Points] = {
+        limit: [{name: set() for name in ITEMS} for _ in refs] for limit in limits
+    }
+    suffixes = dict.fromkeys(prefixes[-1], zero)
+    for index in reversed(range(len(refs))):
+        current = {}
+        for (state, start), prefix_costs in prefixes[index].items():
+            suffix_costs = empty
+            for end, local, key in local_moves(index, state, start):
+                tail = suffixes.get(key)
+                if tail is None:
+                    continue
+                suffix_costs = _add_cost(suffix_costs, tail, local.charges)
+                if refs[index].point.split != "train":
+                    continue
+                # Projection is existential. Every point hypothesis is checked
+                # against a compatible prefix and suffix with the exact same
+                # replay state. No scores from outside train enter the report.
+                facts: dict[str, Hashable] = {
+                    "winner_side": end,
+                    "winner_team": "A" if state.team_a_end == end else "B",
+                    "score_after": key[0].count,
+                }
+                for limit in limits:
+                    joined = (
+                        _joined_cost(prefix_costs, tail, limit, 0),
+                        _joined_cost(prefix_costs, tail, limit, 1),
+                    )
+                    for (changed, charge), pool in local.values.items():
+                        total = joined[changed] + charge
+                        if total >= UNREACHABLE:
+                            continue
+                        targets = [all_values[limit][index]]
+                        if total == global_minimum:
+                            targets.append(minimum_values[limit][index])
+                        for target in targets:
+                            for name, value in facts.items():
+                                target[name].add(value)
+                            for name, domain in pool.items():
+                                target[name].update(domain)
+            if suffix_costs[-1] != UNREACHABLE:
+                current[(state, start)] = suffix_costs
+        suffixes = current
+    return SearchResult(best, all_values, minimum_values)
 
 
-def reference_exclusions(
+def reference_rejections(
     setup: MatchSetup,
     refs: Sequence[Reference],
     chronology: Sequence[tuple[MatchState, ...]],
     mask: Mask,
-) -> dict[str, list[str]]:
-    """Explain the train points rejected by the strict, one-point mask."""
-    result = {}
-    for ref, states, rows in zip(refs, chronology, mask.clips, strict=True):
+    clips: Sequence[ClipObservation],
+) -> dict[str, dict[str, Any]]:
+    """Record the cheapest local hypotheses realizing each adjudicated train point."""
+    result: dict[str, dict[str, Any]] = {}
+    evidence = PlayerEvidence(mask.slots, {}, {})
+    for ref, states, rows, clip in zip(
+        refs, chronology, mask.clips, clips, strict=True
+    ):
         point = ref.point
         if point.split != "train":
             continue
         if point.winner is None or point.reference_opening_a_end is None:
             raise ValueError("Reference score replay lacks a winner or starting end")
-        causes = []
+        playable = []
         for state in states:
             context = point_context(setup, state)
-            winner_end = state.end_for(point.winner)
-            receiver_won = winner_end != context.court_end
+            end = state.end_for(point.winner)
             for row in rows:
-                violations = set()
-                if row.winner_side not in (None, winner_end):
-                    violations.add("winner_side")
-                if not service_matches(
-                    row, context, state, point.reference_opening_a_end, mask
+                option = _cost_option(row, mask)
+                domains = _admissible_fields(row, setup, end, end != context.court_end)
+                if not any(
+                    change == 0
+                    for values in domains
+                    for change, _ in point_worlds(values, ref, end)
                 ):
-                    violations.add("serve_observations")
-                allowed = _admissible_fields(row, setup, receiver_won)
-                if not allowed:
-                    violations.add("incompatible_service_and_terminal_cause")
-                    causes.append(violations)
                     continue
-                for option in allowed:
-                    causes.append(
-                        violations
-                        | {
-                            name
-                            for name, domain in option.items()
-                            if domain is not None
-                            and (value := ref.value(name)) is not None
-                            and value not in domain
-                        }
-                    )
-        if not causes:
-            result[point.clip_id] = ["no_unrejected_one_point_option"]
-        elif all(causes):
-            least = min(map(len, causes))
-            result[point.clip_id] = sorted(
-                set().union(*(items for items in causes if len(items) == least))
+                reasons: list[dict[str, Any]] = []
+                rejection = rejection_count(
+                    row,
+                    option,
+                    evidence,
+                    context,
+                    state,
+                    point.reference_opening_a_end,
+                    end,
+                    reasons=reasons,
+                )
+                playable.append((rejection, row, reasons))
+        if not playable:
+            result[point.clip_id] = {"minimum_rejected": None}
+            continue
+        cost, row, reasons = min(playable, key=lambda candidate: candidate[0])
+        if not cost:
+            continue
+        frames = {event.source_event_id: event.frame for event in clip.events}
+        local = row.option.point
+        assert local is not None
+        contacts = []
+        for serve, observed in zip(local.serves, row.option.contacts, strict=True):
+            event = serve.attempt.source_event_id
+            if event not in row.option.rejected_contacts:
+                continue
+            reply = observed.return_event if observed is not None else None
+            contacts.append(
+                {
+                    "serve_event_id": event,
+                    "serve_frame": frames[event],
+                    "linked_return_event_id": reply,
+                    "linked_return_frame": frames[reply] if reply is not None else None,
+                }
             )
+        result[point.clip_id] = {
+            "minimum_rejected": cost,
+            "skipped_rejections": row.skipped_rejections,
+            "span": [row.option.start_frame, row.option.stop_frame],
+            "double_fault": row.option.double_fault,
+            "rejected_contacts": contacts,
+            "reasons": reasons,
+        }
     return result

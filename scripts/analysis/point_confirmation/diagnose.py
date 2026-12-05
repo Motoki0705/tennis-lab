@@ -6,7 +6,6 @@ import resource
 from collections import Counter
 from collections.abc import Hashable, Sequence
 from dataclasses import asdict, replace
-from itertools import groupby
 from pathlib import Path
 from time import perf_counter
 from typing import Any, cast
@@ -61,15 +60,14 @@ from .local_evidence import (
     with_dropped_frames,
 )
 from .replay import (
-    MAX_EXACT_AMBIGUOUS,
+    Distance,
     Mask,
     Reference,
     SearchResult,
-    ambiguous_indices,
     enumerate_worlds,
     make_rows,
     mask_with_replacements,
-    reference_exclusions,
+    reference_rejections,
     validate_reference,
 )
 
@@ -284,16 +282,15 @@ def upper_rows(
     refs: Sequence[Reference],
     dp: dict[str, Row],
     *,
-    distances: Sequence[int],
-    region: set[int] | None = None,
+    distances: Sequence[Distance],
+    minimum_only: bool,
 ) -> Row:
     output = {}
     for distance in distances:
-        worlds = search.worlds[distance]
+        worlds = search.exists(distance, minimum_only=minimum_only)
+        projections = search.minimum_values if minimum_only else search.values
         train = [
-            (index, ref)
-            for index, ref in enumerate(refs)
-            if ref.point.split == "train" and (region is None or index in region)
+            (index, ref) for index, ref in enumerate(refs) if ref.point.split == "train"
         ]
         by_item = {}
         for name in ITEMS:
@@ -306,7 +303,7 @@ def upper_rows(
                 dp_confirmed += value is not None
                 if not worlds:
                     continue
-                seen = search.values[distance][index][name]
+                seen = projections[distance][index][name]
                 if len(seen) == 1:
                     unique.append(clip)
                     if value is None:
@@ -332,7 +329,11 @@ def upper_rows(
                 "dp_held_without_counterexample": under,
                 "dp_singleton_value_disagreement": disagree,
             }
-        output[str(distance)] = {"score_trajectories": worlds, "items": by_item}
+        output[str(distance)] = {
+            "legal_worlds_exist": worlds,
+            "minimum_rejected_within_distance": search.rejection_by_distance[distance],
+            "items": by_item,
+        }
     return output
 
 
@@ -343,64 +344,33 @@ def upper_bound(
     mode: TerminalMode,
     rows: dict[str, Row],
 ) -> Row:
-    ambiguous = ambiguous_indices(mask)
-    distances = (
-        (0, 1, 2, 3, len(refs))
-        if len(ambiguous) <= MAX_EXACT_AMBIGUOUS
-        else (0, 1, 2, 3)
-    )
+    distances = (0, 1, 2, 3)
+    report_distances: tuple[Distance, ...] = (*distances[1:], "exact")
     result = enumerate_worlds(
         observed.match.setup, refs, mask, mode, distances=distances
     )
-    count_regions = []
-    if len(refs) not in distances:
-        for _, indexes in groupby(
-            enumerate(ambiguous), key=lambda pair: pair[1] - pair[0]
-        ):
-            region = {index for _, index in indexes}
-            if len(region) > MAX_EXACT_AMBIGUOUS:
-                continue
-            train = [
-                refs[i].point.clip_id
-                for i in sorted(region)
-                if refs[i].point.split == "train"
-            ]
-            if not train:
-                continue
-            search = enumerate_worlds(
-                observed.match.setup,
-                refs,
-                mask,
-                mode,
-                distances=(len(region),),
-                varying=region,
-            )
-            count_regions.append(
-                {
-                    "train_points": train,
-                    "conditional_exact": upper_rows(
-                        search,
-                        refs,
-                        rows,
-                        distances=(len(region),),
-                        region=region,
-                    )[str(len(region))],
-                }
-            )
     return {
-        "train_locally_ambiguous_winners": [
-            ref.point.clip_id
-            for i, ref in enumerate(refs)
-            if ref.point.split == "train" and i in ambiguous
-        ],
         "train_empty_masks": [
             ref.point.clip_id
             for ref, options in zip(refs, mask.clips, strict=True)
             if ref.point.split == "train" and not options
         ],
-        "reference_world_included": bool(result.worlds[0]),
-        "search": upper_rows(result, refs, rows, distances=distances[1:]),
-        "exact_regions": count_regions,
+        "minimum_rejected": result.minimum_rejected,
+        "reference_local_values_rejected": result.rejection_by_distance[0],
+        "search": upper_rows(
+            result,
+            refs,
+            rows,
+            distances=report_distances,
+            minimum_only=True,
+        ),
+        "all_legal": upper_rows(
+            result,
+            refs,
+            rows,
+            distances=report_distances,
+            minimum_only=False,
+        ),
     }
 
 
@@ -437,7 +407,10 @@ def condition_report(
     )
     players = _players(observed, document)
     graph = build_graph(observed.match, players, terminal_mode=mode)
-    connected = reachability(graph.lattice).connected
+    support = reachability(graph.lattice)
+    connected = support.connected
+    dp_rejected = support.rejected
+    del support
     official = score_match(graph, connected, observed.match, reference, splits=TRAIN)[
         "train"
     ]
@@ -525,7 +498,7 @@ def condition_report(
     del connected, graph
     if len(rows) != 47:
         raise ValueError("E001 requires exactly the 47 train output rows")
-    upper = {}
+    upper: Row = {}
     if case == CONTROL:
         chronology = validate_reference(
             observed.match.setup, refs, mode, first_server_is_a=True
@@ -547,18 +520,24 @@ def condition_report(
             ),
         }
         for name, variant in masks.items():
+            if name in variants and not any(variants[name]):
+                # No supported substitutions were found anywhere in this mask.
+                upper[name] = dict(upper["current"])
+                continue
             upper[name] = upper_bound(variant, refs, observed, mode, rows)
-            upper[name]["train_reference_exclusions"] = reference_exclusions(
-                observed.match.setup,
-                refs,
-                chronology,
-                variant,
-            )
+        upper["current"]["train_reference_rejections"] = reference_rejections(
+            observed.match.setup,
+            refs,
+            chronology,
+            mask,
+            observed.match.clips,
+        )
     return {
         "rows": rows,
         "official": official,
         "upper": upper,
         "reference_replay_verified": case == CONTROL,
+        "dp_minimum_rejected": dp_rejected,
         "observation_sha256": digest_json(edited.edits),
         "player_evidence_sha256": digest_json(document),
         "resources": {

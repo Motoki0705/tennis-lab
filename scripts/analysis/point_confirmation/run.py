@@ -31,6 +31,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation imp
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
+    V6_MANIFEST,
     MeijiObservations,
     read_meiji_observations,
     read_meiji_references,
@@ -143,8 +144,15 @@ def measure_separately(
     return cast(Row, report)
 
 
-def _upper_cell(control: Row, mask: str, item: str, distance: str) -> str:
-    result = control["upper"][mask]["search"].get(distance)
+def _upper_cell(
+    control: Row,
+    mask: str,
+    item: str,
+    distance: str,
+    *,
+    selection: str = "search",
+) -> str:
+    result = control["upper"][mask][selection].get(distance)
     if result is None:
         return "—"
     value = result["items"][item]["U"]
@@ -161,48 +169,110 @@ def tables(modes: Row) -> str:
     lines = [
         "# E001 train の診断結果",
         "",
-        "上限の比較は k=3。複数の合法世界で値が変わった点を除いた件数を U とする。",
-        "経路なしは、探索範囲内でマスクと規則を同時に満たす世界が得られなかった場合。",
+        "表1・表2は全試合の厳密な探索。複数の世界で値が変わった点を除いた件数を U とする。",
+        "最小棄却は全試合での棄却数の最小値を先に求め、その値を達成する世界を集計する。",
         "",
         "## 表1　DP とマスクの上限",
         "",
-        "| モード | 項目 | D | U_cur | U_design | U_cur − D | U_design − D |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        "| モード | 項目 | D | 最小 U_cur | 最小 U_design | 最小 U_cur − D | 最小 U_design − D | 全合法 U_cur | 全合法 U_design | 全合法 U_cur − D | 全合法 U_design − D |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for mode, conditions in modes.items():
         control = conditions[CONTROL.label]
         for item in ITEMS:
-            dp = str(control["upper"]["current"]["search"]["3"]["items"][item]["D"])
-            current = _upper_cell(control, "current", item, "3")
-            design = _upper_cell(control, "design", item, "3")
+            dp = str(control["upper"]["current"]["search"]["exact"]["items"][item]["D"])
+            current = _upper_cell(control, "current", item, "exact")
+            design = _upper_cell(control, "design", item, "exact")
+            legal = _upper_cell(
+                control, "current", item, "exact", selection="all_legal"
+            )
+            legal_design = _upper_cell(
+                control, "design", item, "exact", selection="all_legal"
+            )
             lines.append(
                 f"| {mode} | {item} | {dp} | {current} | {design} | "
-                f"{_difference(current, dp)} | {_difference(design, dp)} |"
+                f"{_difference(current, dp)} | {_difference(design, dp)} | "
+                f"{legal} | {legal_design} | {_difference(legal, dp)} | "
+                f"{_difference(legal_design, dp)} |"
             )
     lines.extend(
         (
             "",
             "## 表2　関門別の寄与とサーブ観測の除外",
             "",
-            "| モード | 項目 | 欠測関門のみ ΔU | 時刻窓のみ ΔU | サーブ面なし U | サーブ端なし U | サーブ面・端なし U |",
-            "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+            "| モード | 世界 | 項目 | 欠測関門のみ ΔU | 時刻窓のみ ΔU | サーブ面なし U | サーブ端なし U | サーブ面・端なし U |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
         )
     )
     for mode, conditions in modes.items():
         control = conditions[CONTROL.label]
-        for item in ITEMS:
-            current = _upper_cell(control, "current", item, "3")
-            gap = _difference(_upper_cell(control, "gap_only", item, "3"), current)
-            time = _difference(_upper_cell(control, "time_only", item, "3"), current)
-            ablations = " | ".join(
-                _upper_cell(control, mask, item, "3")
-                for mask in (
+        for selection, worlds in (("search", "最小棄却"), ("all_legal", "全合法")):
+            for item in ITEMS:
+                ablated = (
                     "without_service_court",
                     "without_serve_end",
                     "without_service_court_or_serve_end",
                 )
-            )
-            lines.append(f"| {mode} | {item} | {gap} | {time} | {ablations} |")
+                cells = {
+                    mask: _upper_cell(control, mask, item, "exact", selection=selection)
+                    for mask in ("current", "gap_only", "time_only", *ablated)
+                }
+                gap = _difference(cells["gap_only"], cells["current"])
+                time = _difference(cells["time_only"], cells["current"])
+                ablations = " | ".join(cells[mask] for mask in ablated)
+                lines.append(
+                    f"| {mode} | {worlds} | {item} | {gap} | {time} | {ablations} |"
+                )
+    lines.extend(
+        (
+            "",
+            "## 参照から変える点数と一意性",
+            "",
+            "各セルは k=1・2・3・全試合の厳密値の順。経路なしは、指定範囲でその世界が得られなかった場合。",
+            "",
+            "| モード | マスク | 項目 | 最小棄却 U | 全合法 U |",
+            "| --- | --- | --- | --- | --- |",
+        )
+    )
+    for mode, conditions in modes.items():
+        for mask in ("current", "design"):
+            for item in ITEMS:
+                distance_cells = [
+                    " / ".join(
+                        _upper_cell(
+                            conditions[CONTROL.label],
+                            mask,
+                            item,
+                            distance,
+                            selection=selection,
+                        )
+                        for distance in ("1", "2", "3", "exact")
+                    )
+                    for selection in ("search", "all_legal")
+                ]
+                lines.append(
+                    f"| {mode} | {mask} | {item} | {distance_cells[0]} | {distance_cells[1]} |"
+                )
+    lines.extend(
+        (
+            "",
+            "## 最小棄却数",
+            "",
+            "| モード | 現行 DP | 1クリップ1得点 | k=0 | k=1 | k=2 | k=3 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        )
+    )
+    for mode, conditions in modes.items():
+        control = conditions[CONTROL.label]
+        upper = control["upper"]["current"]
+        budgets = " | ".join(
+            str(upper["search"][str(k)]["minimum_rejected_within_distance"])
+            for k in (1, 2, 3)
+        )
+        lines.append(
+            f"| {mode} | {control['dp_minimum_rejected']} | {upper['minimum_rejected']} | "
+            f"{upper['reference_local_values_rejected']} | {budgets} |"
+        )
     lines.extend(("", "## 表3　対照での確定を失った段階", ""))
     for mode, conditions in modes.items():
         lines.extend(
@@ -372,6 +442,68 @@ def complete_report(output: Path, modes: Row, head: str) -> None:
     print("Train-only diagnostic and evaluator parity completed")
 
 
+def collect(
+    output: Path,
+    head: str,
+    train_clips: set[str],
+    *,
+    prior: Row | None = None,
+) -> None:
+    all_modes = {}
+    for mode in TERMINAL_MODES:
+        conditions: Row = {}
+        previous = prior["modes"][mode] if prior is not None else None
+        for case in CONDITIONS:
+            if case == CONTROL or previous is None:
+                report = json.loads((output / f"{mode}-{case.label}.json").read_text())
+                if report["commit"] != head:
+                    raise ValueError(
+                        "New measurements must match the collection commit"
+                    )
+                if previous is not None:
+                    earlier = previous[case.label]
+                    for key in (
+                        "rows",
+                        "official",
+                        "observation_sha256",
+                        "player_evidence_sha256",
+                    ):
+                        if earlier[key] != report[key]:
+                            raise ValueError(
+                                "Saved hold inventory differs on the remeasured control"
+                            )
+                    strict = earlier["upper"]["current"]
+                    report["prior_unrejected_mask"] = {
+                        key: strict[key]
+                        for key in (
+                            "reference_world_included",
+                            "train_empty_masks",
+                            "train_reference_exclusions",
+                        )
+                    }
+                    report["prior_unrejected_mask"]["legal_trajectories"] = {
+                        limit: row["score_trajectories"]
+                        for limit, row in strict["search"].items()
+                    }
+                    assert prior is not None
+                    report["prior_unrejected_mask"]["commit"] = prior["commit"]
+            else:
+                assert prior is not None
+                report = {**previous[case.label], "commit": prior["commit"]}
+            if report["rows"].keys() != train_clips:
+                raise ValueError(
+                    "Every condition must report exactly the V6 train clips"
+                )
+            report["inventory"] = inventory(report["rows"])
+            if case in DEGRADED:
+                report["losses"] = losses(
+                    conditions[case.control]["rows"], report["rows"]
+                )
+            conditions[case.label] = report
+        all_modes[mode] = conditions
+    complete_report(output, all_modes, head)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
@@ -383,15 +515,17 @@ def main() -> None:
         "--case", choices=[case.label for case in CONDITIONS], action="append"
     )
     parser.add_argument("--collect", action="store_true")
+    parser.add_argument("--inventory-report", type=Path)
+    parser.add_argument("--inventory-sha256")
     args = parser.parse_args()
     head = source_commit()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
     modes = args.terminal_mode or TERMINAL_MODES
     cases = [case for case in CONDITIONS if not args.case or case.label in args.case]
+    data_root = args.data_root.resolve()
+    root = data_root / "tennis_multiview/processed/meiji_4cam"
     if not args.collect:
-        data_root = args.data_root.resolve()
-        root = data_root / "tennis_multiview/processed/meiji_4cam"
         fixed = read_pinned_json(args.players, PLAYER_PINS["match_default"])
         original = read_meiji_observations(
             root, boundaries="observed", opening="unknown"
@@ -414,23 +548,21 @@ def main() -> None:
                 print(f"Measured {mode}/{case.label}", flush=True)
         return
 
-    all_modes = {}
-    for mode in TERMINAL_MODES:
-        conditions: Row = {}
-        for case in CONDITIONS:
-            report = json.loads((output / f"{mode}-{case.label}.json").read_text())
-            if report.pop("commit") != head:
-                raise ValueError(
-                    "The condition artifacts must share the current experiment commit"
-                )
-            report["inventory"] = inventory(report["rows"])
-            if case in DEGRADED:
-                report["losses"] = losses(
-                    conditions[case.control]["rows"], report["rows"]
-                )
-            conditions[case.label] = report
-        all_modes[mode] = conditions
-    complete_report(output, all_modes, head)
+    prior = None
+    if (args.inventory_report is None) != (args.inventory_sha256 is None):
+        raise ValueError("Provide both the inventory report and its digest")
+    if args.inventory_report is not None:
+        prior_bytes = args.inventory_report.read_bytes()
+        if sha256(prior_bytes).hexdigest() != args.inventory_sha256:
+            raise ValueError("Saved hold inventory digest does not match")
+        prior = json.loads(prior_bytes)
+    manifest = read_pinned_json(
+        root / "benchmarks/multiview-v6/manifest.json", V6_MANIFEST
+    )
+    train_clips = {
+        row["clip_id"] for row in manifest["clips"] if row["split"] == "train"
+    }
+    collect(output, head, train_clips, prior=prior)
 
 
 if __name__ == "__main__":
