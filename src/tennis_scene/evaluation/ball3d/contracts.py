@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 
 from src.tasks.ball_detection.inference.trajectory_gate import TrajectoryGateConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
-from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsV4
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     LocalCourtCalibration,
 )
@@ -59,7 +59,7 @@ class ViewInput:
     local_calibration: LocalCourtCalibration
     half_turn: bool
     detections: BallDetectionOutput
-    points: BallPointsV4
+    points: BallPointsOutput
     detector_config: DetectorReplayConfig
     smoothing_config: TemporalSmoothingConfig
     court: CourtViewObservations

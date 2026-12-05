@@ -139,11 +139,7 @@ def saved_scene(
         != document_digest(json_value(references.get(node)))
     ):
         raise ValueError("Saved scene completion differs from the selected workflow")
-    if "person_precision" in receipt:
-        saved_precision = receipt["person_precision"]
-    else:
-        # Receipts written before precision was configurable used FP32 for both models.
-        saved_precision = {"dino_detector": "fp32", "vitpose": "fp32"}
+    saved_precision = receipt.get("person_precision")
     requested_precision = _person_precision(people_runtime)
     if saved_precision != requested_precision:
         raise ValueError(

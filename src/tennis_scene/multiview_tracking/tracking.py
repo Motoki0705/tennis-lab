@@ -158,14 +158,12 @@ def track(
     fps: float,
     config: TrackingConfig,
     views: ReprojectionViews | None = None,
-    reassign_overlaps: bool = True,
 ) -> PoseTracks:
     return track_with_diagnostics(
         candidates,
         fps=fps,
         config=config,
         views=views,
-        reassign_overlaps=reassign_overlaps,
     )[0]
 
 
@@ -175,9 +173,8 @@ def track_with_diagnostics(
     fps: float,
     config: TrackingConfig,
     views: ReprojectionViews | None = None,
-    reassign_overlaps: bool = True,
 ) -> tuple[PoseTracks, FragmentIntegration | None]:
-    enabled = reassign_overlaps and config.fragment_integration is not None
+    enabled = config.fragment_integration is not None
     if views is not None and not enabled:
         raise ValueError("Reprojection views require overlap reassignment")
     stage = prepare_tracking(candidates, fps=fps, config=config)
@@ -257,7 +254,7 @@ def _reassignment_document(
 def solve_tracking(
     stage: TrackingStage,
     *,
-    reassignment: ReassignmentPlan | None = None,
+    reassignment: ReassignmentPlan | None,
     appearance: CandidateAppearance | None = None,
     calibration: Calibration | None = None,
     pooling: PoolingConfig | None = None,
@@ -281,60 +278,45 @@ def solve_tracking(
     if settings is None and (appearance is not None or reassignment is not None):
         raise ValueError("Stage-2 options require fragment integration")
     if settings is not None:
-        fragments, rows, graphs = stage.fragments, stage.fragment_rows, stage.graphs
-        if reassignment is not None:
-            fragments, rows, graphs = (
-                reassignment.pieces,
-                reassignment.rows,
-                (reassignment.graph,),
-            )
+        if reassignment is None:
+            raise ValueError("Fragment integration requires an observation reassignment plan")
+        fragments, rows, graph = reassignment.pieces, reassignment.rows, reassignment.graph
         appearance_diagnostics = None
         if appearance is not None and calibration is not None and pooling is not None:
             from src.tennis_scene.multiview_tracking.appearance import pool, score_links
 
-            nodes = {i for graph in graphs for i in graph.rewards}
             prototypes = {
                 i: pool(rows[i], candidates, appearance, frames, fps, pooling)
-                for i in nodes
+                for i in graph.rewards
             }
-            scored = [
-                score_links(graph.links, prototypes, calibration) for graph in graphs
-            ]
-            links_for_solve = [edges for edges, _ in scored]
+            links_for_solve, counts = score_links(graph.links, prototypes, calibration)
             appearance_diagnostics = {
                 **appearance.diagnostics(candidates),
                 "pooling": json_value(pooling),
                 "calibration": json_value(calibration),
-                "links": [counts for _, counts in scored],
+                "links": [counts],
             }
         else:
-            links_for_solve = [list(graph.links) for graph in graphs]
-        solutions = tuple(
-            assign_slots(
-                graph.cores,
-                graph.rewards,
-                edges,
-                exclusive_groups=graph.exclusive_groups,
-                time_limit_seconds=settings.slot_time_limit_seconds,
-            )
-            for graph, edges in zip(graphs, links_for_solve, strict=True)
+            links_for_solve = list(graph.links)
+        solution = assign_slots(
+            graph.cores,
+            graph.rewards,
+            links_for_solve,
+            exclusive_groups=graph.exclusive_groups,
+            time_limit_seconds=settings.slot_time_limit_seconds,
         )
-        assignments = tuple(
-            slot for solution in solutions for slot in solution.assignments
-        )
-        active = {i for slot in assignments for i in slot.fragments}
-        if reassignment is not None:
-            for index, (_, current) in enumerate(pairwise(fragments)):
-                i, j = index, index + 1
-                if reassignment.origins[i] != reassignment.origins[j] or (
-                    i not in active and j not in active
-                ):
-                    continue
-                predecessor[current.first] = -1
-                link_margin[current.first] = -1
-                link_ambiguous[current.first] = False
+        active = {i for slot in solution.assignments for i in slot.fragments}
+        for index, (_, current) in enumerate(pairwise(fragments)):
+            i, j = index, index + 1
+            if reassignment.origins[i] != reassignment.origins[j] or (
+                i not in active and j not in active
+            ):
+                continue
+            predecessor[current.first] = -1
+            link_margin[current.first] = -1
+            link_ambiguous[current.first] = False
         joined = []
-        for slot in assignments:
+        for slot in solution.assignments:
             joins = []
             for link, margin in slot.links:
                 before, after = fragments[link.before], fragments[link.after]
@@ -392,17 +374,15 @@ def solve_tracking(
         integration = FragmentIntegration(
             len(stage.fragments),
             slots,
-            tuple(solution.diagnostics for solution in solutions),
-            tuple(solution.timing for solution in solutions),
+            (solution.diagnostics,),
+            (solution.timing,),
             appearance_diagnostics,
-            None
-            if reassignment is None
-            else _reassignment_document(
+            _reassignment_document(
                 reassignment,
                 ids,
                 active,
                 set(selection.selected_track_ids),
-                solutions[0].diagnostics.status,
+                solution.diagnostics.status,
             ),
         )
     count = len(ids)

@@ -12,7 +12,6 @@ from src.tasks.court_side.hypothesis import EvidenceKind
 from src.tennis_scene.pipeline.components.ball.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
-    BallPointsV4,
 )
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
@@ -115,17 +114,15 @@ class PinnedSideInputs:
             is_calibration = node == "court_calibration"
             if not is_calibration and self.evidence == "player":
                 selection = PlayerSelectionModule.io
-                # Both selection versions preserve the same observed box fields.
-                # Their tracking feature contracts are independent of this geometry.
-                if ref.schema != selection.output_schema or ref.version not in {2, 3}:
+                if (ref.schema, ref.version) != (selection.output_schema, selection.version):
                     raise ValueError(f"Invalid court side input schema: {node}")
                 tracks = {field.name: payload["tracks"][field.name] for field in fields(PlayerBoxObservations)}
                 player_boxes[node.split("/")[1]] = ArtifactCodec(PlayerBoxObservations).load(tracks, directory, arrays)
                 continue
             if is_calibration and (ref.schema, ref.version) == ("local_court_calibration", 1):
                 output_type: type[Any] = CourtCalibrationOutput
-            elif not is_calibration and ref.schema == BALL_POINTS_PORT.schema and ref.version in {4, BALL_POINTS_PORT.version}:
-                output_type = BallPointsV4 if ref.version == 4 else BallPointsOutput
+            elif not is_calibration and (ref.schema, ref.version) == (BALL_POINTS_PORT.schema, BALL_POINTS_PORT.version):
+                output_type = BallPointsOutput
             else:
                 raise ValueError(f"Invalid court side input schema: {node}")
             codec = ArtifactCodec(output_type)

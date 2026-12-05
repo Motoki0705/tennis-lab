@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsV4
+from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsOutput
 from src.tennis_scene.pipeline.components.people.identity import PlayerIdentitiesOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.observation_types import (
@@ -39,9 +39,9 @@ def gather_people(source: ClipSource, artifacts: Mapping[str, Any]) -> ObjectObs
 
 
 def gather_balls(source: ClipSource, artifacts: Mapping[str, Any]) -> ObjectObservations:
-    rows: list[BallPointsV4] = [artifacts[f"ball_{c}"] for c in source.camera_ids]
+    rows: list[BallPointsOutput] = [artifacts[f"ball_{c}"] for c in source.camera_ids]
     for camera_id, row in zip(source.camera_ids, rows, strict=True):
-        if not isinstance(row, BallPointsV4):
+        if not isinstance(row, BallPointsOutput):
             raise TypeError("Point consumers require detector points with explicit observed masks")
         if row.camera_id != camera_id or not np.array_equal(row.frame_indices, np.arange(source.num_frames)):
             raise ValueError("Ball artifact camera/timeline mismatch")

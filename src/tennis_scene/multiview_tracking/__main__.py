@@ -66,15 +66,8 @@ def main() -> None:
         type=Path,
         help="Original 2D observation and calibration store pinned by the candidates",
     )
-    parser.add_argument(
-        "--legacy-fragment-linking",
-        action="store_true",
-        help="Use non-overlapping fragment links to reproduce the former assignment",
-    )
     parser.add_argument("--players-per-side", required=True, type=int, choices=(1, 2))
     args = parser.parse_args()
-    if args.legacy_fragment_linking and args.observations_store is not None:
-        parser.error("--observations-store requires overlap reassignment")
     paths = {
         "candidates": args.candidates.expanduser().resolve(),
         "output": args.output.expanduser().resolve(),
@@ -93,7 +86,7 @@ def main() -> None:
     resolved = PATH_BOUNDARY.validate(
         paths, resolver=PathResolver(roots), independent_artifact_inputs=True
     )
-    if "observations" not in paths and not args.legacy_fragment_linking:
+    if "observations" not in paths:
         print(
             "Overlap reassignment is enabled. Pass --observations-store to verify duplicate-person hypotheses by reprojection.",
             file=sys.stderr,
@@ -106,7 +99,6 @@ def main() -> None:
         observations=resolved.declared("observations").path
         if "observations" in paths
         else None,
-        reassign_overlaps=not args.legacy_fragment_linking,
     )
     print(args.output.expanduser() / ref.path)
 
