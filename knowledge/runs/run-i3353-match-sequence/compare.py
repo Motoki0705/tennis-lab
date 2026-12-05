@@ -204,7 +204,10 @@ def run(args: argparse.Namespace, budget: ConditionBudget) -> dict:
         condition=args.identity,
     )
     baseline_prediction = infer_baseline(match)
-    graph = build_graph(match, evidence, terminal_mode="unconstrained", check_budget=budget.check)
+    graph = build_graph(
+        match, evidence, terminal_mode="unconstrained",
+        sequence_rules="legacy", check_budget=budget.check,
+    )
     support = reachability(graph.lattice)
     forward = support.through_windows(graph.window_layers)
     rules = reachability(graph.lattice, rules_only=True).connected

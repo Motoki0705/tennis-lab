@@ -23,10 +23,7 @@ from src.tennis_scene.analytics.geometry import (
     MatchFormat,
 )
 from src.tennis_scene.analytics.hitter import HitterScene
-from src.tennis_scene.analytics.point_outcome.evidence import (
-    CONTACT_TIME_GUARD_FRAMES,
-    LINE_GUARD_M,
-)
+from src.tennis_scene.analytics.point_outcome.evidence import LINE_GUARD_M
 from src.tennis_scene.analytics.point_outcome.inputs import (
     AUTO_SOURCE,
     UNSUPPORTED_CONTACT,
@@ -45,6 +42,9 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     PointOutcome,
     ServeAttempt,
     predict_point,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    CONTACT_TIME_GUARD_FRAMES,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import (

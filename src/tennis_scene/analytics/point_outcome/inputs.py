@@ -23,7 +23,9 @@ from src.tennis_scene.analytics.hitter import (
 )
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip
-from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    CONTACT_TIME_GUARD_FRAMES,
+)
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.ball_events.rules import (

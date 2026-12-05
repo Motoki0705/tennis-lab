@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL
 from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
     run_evaluation,
 )
+from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -110,6 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument(
         "--terminal-mode", choices=TERMINAL_MODES, action="append", required=True
     )
+    evaluate.add_argument("--sequence-rules", choices=SEQUENCE_RULES, required=True)
     evaluate.add_argument("--split", choices=SPLITS, action="append", required=True)
     evaluate.add_argument("--candidate", required=True)
     evaluate.add_argument("--players", required=True, type=Path)
@@ -182,6 +184,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if preregistration is not None
                     else None
                 ),
+                sequence_rules=args.sequence_rules,
             )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

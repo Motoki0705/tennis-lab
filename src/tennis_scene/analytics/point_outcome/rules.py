@@ -18,10 +18,17 @@ from src.tennis_scene.analytics.geometry import (
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
-    LINE_GUARD_M,
     OUT_CALLS,
     OUT_DIRECTION_UNCERTAIN,
     FlightEvidence,
+)
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    FLIGHT_GAP_HOLDS,
+    GAP_BOUNDARY_UNCERTAIN,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    DETAILED_SERVICE_LINE_ERROR_M,
+    FLIGHT_MEASUREMENT_ERROR_M,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.utils.tennis_rules import standard_rule_profile
@@ -107,22 +114,22 @@ def _flight(events: Sequence[GeometryEvent], start: int) -> _Flight:
 
 def _net_stop(
     evidence: FlightEvidence, shot: GeometryEvent, flight: _Flight
-) -> GeometryEvent | None:
+) -> tuple[GeometryEvent | None, str | None]:
     if not flight.contacts or flight.contacts[0].kind != "net":
-        return None
+        return None, None
     net = flight.contacts[0]
     if net.subtype == "net_fault":
-        return net
+        return net, None
     # A coarse contact can be net-in. Check how far the ball actually
     # progressed after contact, including sign jitter close to the net.
     bounces = flight.bounces
-    if (
-        net.subtype is None
-        and bounces
-        and evidence.stopped_at_net(shot, net, bounces[0])
-    ):
-        return net
-    return None
+    if net.subtype is None and bounces:
+        reason = evidence.net_stop_hold(shot, net, bounces[0])
+        if reason is None:
+            return net, None
+        if reason in FLIGHT_GAP_HOLDS:
+            return None, reason
+    return None, None
 
 
 def _net_support(flight: _Flight, net: GeometryEvent) -> tuple[GeometryEvent, ...]:
@@ -151,14 +158,18 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 
 def _serve_result(
-    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight
+    evidence: FlightEvidence,
+    geo: ShotGeometry,
+    flight: _Flight,
+    *,
+    use_detailed_service_line: bool,
 ) -> tuple[AttemptResult, FaultCause | None, GeometryEvent | None, str | None]:
     shot = geo.shot_event
     first = flight.contacts[0] if flight.contacts else None
     if first is not None and first.subtype == "service_let":
         reason = evidence.link_hold(shot, first)
         return ("unknown" if reason else "let"), None, first, reason
-    net = _net_stop(evidence, shot, flight)
+    net, net_hold = _net_stop(evidence, shot, flight)
     if net is not None:
         reason = evidence.link_hold(shot, net)
         return (
@@ -169,14 +180,38 @@ def _serve_result(
         )
     calls, reason = _landing_call(evidence, geo, flight)
     bounce = flight.bounces[0] if flight.bounces else None
+    if (
+        calls
+        and bounce is not None
+        and evidence.interval_timing
+        and shot.source_event_id not in evidence.matches
+        and bounce.source_event_id not in evidence.matches
+    ):
+        return "unknown", None, bounce, "service_contacts_uncorroborated"
+    reply = flight.next_shot
+    if (
+        use_detailed_service_line
+        and evidence.profile.sport_type == "soft_tennis"
+        and reason == "near_line"
+        and bounce is not None
+        and flight.contacts == (bounce,)
+        and bounce.source_event_id in evidence.matches
+        and "line_call_bounds_m" in geo.quality
+        and reply is not None
+        and evidence.covers(*evidence.flight_span(shot, reply))
+        and _returned_after_bounce(evidence, shot, flight)
+    ):
+        calibrated, _ = evidence.landing(
+            geo, bounce, guard_m=DETAILED_SERVICE_LINE_ERROR_M
+        )
+        if calibrated == {"in"}:
+            return "in", None, bounce, None
     if calls and calls <= OUT_CALLS:
         return "fault", _fault_direction(calls), bounce, None
-    if (
-        bounce is not None
-        and reason == "self_court_bounce"
-        and evidence.own_half_bounce(shot, bounce)
-    ):
-        return "fault", "other", bounce, None
+    if bounce is not None and reason == "self_court_bounce":
+        reason = evidence.own_half_bounce_hold(shot, bounce)
+        if reason is None:
+            return "fault", "other", bounce, None
     if calls == {"in"}:
         if (
             first is not None
@@ -186,7 +221,7 @@ def _serve_result(
         ):
             return "let", None, first, None
         return "in", None, bounce, None
-    return "unknown", None, bounce, reason
+    return "unknown", None, bounce, net_hold or reason
 
 
 def _returned_after_bounce(
@@ -201,8 +236,7 @@ def _returned_after_bounce(
         and flight.bounces
         and evidence.link_hold(shot, flight.bounces[0]) is None
         and evidence.link_hold(flight.bounces[0], reply) is None
-        and shot.court_side * evidence.track.xyz(flight.bounces[0].frame)[1]
-        < -LINE_GUARD_M
+        and evidence.lands_across_net(shot, flight.bounces[0])
         and all(
             event.kind != "net" or event.subtype in ("net_in", None)
             for event in flight.contacts
@@ -241,7 +275,8 @@ def _serve_restart_problem(
 ) -> tuple[str, tuple[GeometryEvent, ...]] | None:
     if outcome.upper >= restart.lower:
         return "ambiguous_event_order", ()
-    if not evidence.covers(outcome.frame, restart.frame):
+    first, last = evidence.flight_span(outcome, restart)
+    if not evidence.covers(first, last):
         return "serve_restart_tracking_gap", ()
     # A labelled dead-ball observation can sit between attempts. An
     # unidentified contact or an unclassified exclusion can hide play there.
@@ -249,7 +284,8 @@ def _serve_restart_problem(
         (
             event
             for event in events
-            if outcome.frame <= event.frame <= restart.frame
+            if evidence.flight_span(event, event)[1] >= first
+            and evidence.flight_span(event, event)[0] <= last
             and event.source_event_id
             not in (outcome.source_event_id, restart.source_event_id)
             and (
@@ -279,11 +315,23 @@ def predict_point(
     match_format: MatchFormat,
     retry_candidates: Collection[str] = (),
     dead_ball_ids: Collection[str] = (),
+    bounded_contacts: bool = False,
+    excluded_contact_windows: Sequence[tuple[float, float]] = (),
 ) -> PointOutcome:
     if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
+    if bounded_contacts and mode != DETAILED_ANNOTATIONS:
+        raise ValueError("Bounded contact rules require detailed annotations")
     annotated = mode != "auto_events"
-    evidence = FlightEvidence(trajectory, events, profile, corroborate=annotated)
+    evidence = FlightEvidence(
+        trajectory,
+        events,
+        profile,
+        corroborate=annotated,
+        flight_error_m=FLIGHT_MEASUREMENT_ERROR_M if bounded_contacts else None,
+        excluded_contact_windows=excluded_contact_windows,
+        interval_timing=bounded_contacts,
+    )
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
@@ -373,13 +421,10 @@ def predict_point(
                     return hold("serve_contact_uncertain", shot)
                 server_side = side
                 before = trajectory.event_coverage
+                earliest, latest = evidence.flight_span(shot, shot)
                 if (
-                    shot.frame < SERVE_LEAD_IN_S * trajectory.fps
-                    or (
-                        annotated
-                        and before is not None
-                        and not before[: shot.frame].all()
-                    )
+                    earliest < SERVE_LEAD_IN_S * trajectory.fps
+                    or (annotated and before is not None and not before[:latest].all())
                     or any(
                         event.excluded_reason and event.kind == "shot"
                         for event in events[:index]
@@ -387,13 +432,18 @@ def predict_point(
                 ):
                     service = None
 
-            result, fault, outcome, reason = _serve_result(evidence, geo, flight)
+            result, fault, outcome, reason = _serve_result(
+                evidence,
+                geo,
+                flight,
+                use_detailed_service_line=bounded_contacts,
+            )
             uncovered_serve = mode == DETAILED_ANNOTATIONS and not evidence.covers(
                 ceil(shot.lower), floor(shot.upper)
             )
             corroborating_bounce = None
             if uncovered_serve:
-                result, fault, reason = "unknown", None, "tracking_gap"
+                result, fault, reason = "unknown", None, evidence.contact_gap_reason()
             elif (
                 reason == "uncertain_contact"
                 and outcome is not None
@@ -416,29 +466,37 @@ def predict_point(
                 and reply.court_side == -side
                 and flight.interruption is None
                 and not flight.bounces
-                and evidence.link_hold(shot, reply) is None
-                and any(
-                    crossing.is_primary and crossing.arc_index == geo.flight_arc_index
-                    for crossing in geometry.crossings
-                )
             ):
-                volley = reply
-                nets = [contact for contact in flight.contacts if contact.kind == "net"]
-                if nets:
-                    confirmed = next(
-                        (
-                            contact
-                            for contact in nets
-                            if evidence.link_hold(shot, contact) is None
-                            and evidence.link_hold(contact, reply) is None
-                        ),
-                        None,
+                link_hold = evidence.link_hold(shot, reply)
+                if link_hold in FLIGHT_GAP_HOLDS:
+                    reason = link_hold
+                if link_hold is None and (
+                    any(
+                        crossing.is_primary
+                        and crossing.arc_index == geo.flight_arc_index
+                        for crossing in geometry.crossings
                     )
-                    volley_net = outcome = confirmed or nets[0]
-                    if confirmed is not None:
-                        result, reason = "let", None
-                    else:
-                        reason = "serve_volley_net_contact_unresolved"
+                    or evidence.crosses_in_gap(shot, reply)
+                ):
+                    volley = reply
+                    nets = [
+                        contact for contact in flight.contacts if contact.kind == "net"
+                    ]
+                    if nets:
+                        confirmed = next(
+                            (
+                                contact
+                                for contact in nets
+                                if evidence.link_hold(shot, contact) is None
+                                and evidence.link_hold(contact, reply) is None
+                            ),
+                            None,
+                        )
+                        volley_net = outcome = confirmed or nets[0]
+                        if confirmed is not None:
+                            result, reason = "let", None
+                        else:
+                            reason = "serve_volley_net_contact_unresolved"
             attempts.append(
                 ServeAttempt(
                     service.number if service is not None else None,
@@ -539,6 +597,8 @@ def predict_point(
                     outcome,
                 )
             if next_serve:
+                if reason is not None and reason in FLIGHT_GAP_HOLDS:
+                    return hold(reason, shot)
                 return hold(
                     "serve_restart_unresolved"
                     if result == "unknown"
@@ -576,7 +636,7 @@ def predict_point(
         elif not rally or last_shot is None or last_shot.court_side != -side:
             return hold("same_side_or_unresolved_consecutive_contacts", shot)
 
-        net = _net_stop(evidence, shot, flight)
+        net, net_hold = _net_stop(evidence, shot, flight)
         first_bounce = flight.bounces[0] if flight.bounces else None
         calls, line_hold = _landing_call(evidence, geo, flight)
         if net is not None:
@@ -623,26 +683,31 @@ def predict_point(
                     -side,
                     cause_hold=OUT_DIRECTION_UNCERTAIN if cause == "unknown" else None,
                 )
-            if line_hold == "self_court_bounce" and evidence.own_half_bounce(
-                shot, first_bounce
-            ):
-                if live_reply is not None:
-                    return hold(
-                        "terminal_landing_followed_by_contact",
+            if line_hold == "self_court_bounce":
+                line_hold = evidence.own_half_bounce_hold(shot, first_bounce)
+                if line_hold is None:
+                    if live_reply is not None:
+                        return hold(
+                            "terminal_landing_followed_by_contact",
+                            shot,
+                            first_bounce,
+                            live_reply,
+                        )
+                    return decided(
+                        "other",
                         shot,
                         first_bounce,
-                        live_reply,
+                        -side,
+                        detail="failed_to_clear_no_net",
                     )
-                return decided(
-                    "other", shot, first_bounce, -side, detail="failed_to_clear_no_net"
-                )
         if calls == {"in"} and len(flight.bounces) >= 2:
             first, second = flight.bounces[:2]
             reason = evidence.link_hold(first, second)
+            side_error_m = evidence.gap_error(*evidence.flight_span(first, second))
             if reason:
                 if live_reply is None:
                     return hold(reason, shot, first, second)
-            elif side * trajectory.xyz(second.frame)[1] < -LINE_GUARD_M:
+            elif evidence.lands_across_net(shot, second, error_m=side_error_m or 0.0):
                 if live_reply is not None:
                     return hold(
                         "terminal_landing_followed_by_contact",
@@ -656,9 +721,18 @@ def predict_point(
                     "unreturned", shot, second, side, detail=detail, extra=(first,)
                 )
             elif live_reply is None:
-                return hold("second_bounce_side_unresolved", shot, first, second)
+                return hold(
+                    GAP_BOUNDARY_UNCERTAIN
+                    if side_error_m is not None
+                    else "second_bounce_side_unresolved",
+                    shot,
+                    first,
+                    second,
+                )
         if reply is not None:
             last_shot = shot
             continue
-        return hold(line_hold or flight.interruption or "no_decisive_contact", shot)
+        return hold(
+            net_hold or line_hold or flight.interruption or "no_decisive_contact", shot
+        )
     return hold("no_live_contact")

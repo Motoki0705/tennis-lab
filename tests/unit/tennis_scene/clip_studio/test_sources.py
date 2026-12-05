@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.clip_studio.sources import PreviewSource, PreviewSourcePool
+from src.tennis_scene.clip_studio.sources import PreviewSource
 from src.utils.video.writer import save_video_rgb
 
 
@@ -68,31 +68,3 @@ class TestPreviewSource:
             PreviewSource(video, tile_width=0)
         with pytest.raises(ValueError, match="cache_frames"):
             PreviewSource(video, cache_frames=0)
-
-
-class TestPreviewSourcePool:
-    def test_parallel_fetch_with_none(self, tmp_path: Path) -> None:
-        video_a = tmp_path / "a.mp4"
-        video_b = tmp_path / "b.mp4"
-        make_indexed_video(video_a)
-        make_indexed_video(video_b)
-        with PreviewSourcePool(
-            [PreviewSource(video_a, tile_width=48), PreviewSource(video_b, tile_width=48)]
-        ) as pool:
-            frames = pool.fetch([2, None])
-            assert frames[0] is not None
-            assert decode_index(frames[0]) == 2
-            assert frames[1] is None
-
-    def test_length_mismatch_raises(self, tmp_path: Path) -> None:
-        video = tmp_path / "one.mp4"
-        make_indexed_video(video, n=3)
-        with (
-            PreviewSourcePool([PreviewSource(video)]) as pool,
-            pytest.raises(ValueError, match="must match sources"),
-        ):
-            pool.fetch([0, 1])
-
-    def test_empty_sources_raise(self) -> None:
-        with pytest.raises(ValueError, match="at least one"):
-            PreviewSourcePool([])

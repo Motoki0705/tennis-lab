@@ -24,10 +24,7 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     rule_contacts,
     rule_stream,
 )
-from src.tennis_scene.analytics.point_outcome.evidence import (
-    CONTACT_TIME_GUARD_FRAMES,
-    LINE_GUARD_M,
-)
+from src.tennis_scene.analytics.point_outcome.evidence import LINE_GUARD_M
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
@@ -53,6 +50,9 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
     ScoreState,
     reconstruct_scores,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    CONTACT_TIME_GUARD_FRAMES,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS

@@ -41,7 +41,7 @@ def score_match(
     references: References,
     *,
     splits: frozenset[str] | None,
-) -> Row:
+) -> tuple[Row, list[Row]]:
     """Use the C18 correspondence, confirmation and scoring rules."""
     report = evaluate_joint(
         graph,
@@ -94,7 +94,14 @@ def score_match(
                 for field in ("winner_team", "winner_side")
             },
         }
-    return groups
+    point_status = [
+        {
+            key: row[key]
+            for key in ("clip_id", "correct_facts", "wrong_facts", "included_facts", "holds")
+        }
+        for row in report["rows"]
+    ]
+    return groups, point_status
 
 
 def winner_retention(control: Mapping[str, Any], degraded: Mapping[str, Any]) -> Row:
@@ -133,6 +140,7 @@ def summarize(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row:
             "M4": studies,
             "conditions": {
                 name: {
+                    **({"hold_reason": item["hold_reason"]} if "hold_reason" in item else {}),
                     "wrong": _wrong(item["splits"][split]),
                     "score_after_inclusion": item["splits"][split][
                         "score_after_inclusion"
