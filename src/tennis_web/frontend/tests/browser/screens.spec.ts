@@ -72,6 +72,21 @@ async function expectSelected(page: Page, isMobile: boolean, title: string, segm
   await closeSidebar(page, isMobile);
 }
 
+/**
+ * Controls (links, buttons, radios) that hold another tab stop inside. A
+ * radio group then needs more than one Tab to leave, and the inner stop is
+ * announced as part of the control.
+ */
+function nestedTabStops(page: Page) {
+  return page.evaluate(() => {
+    const controls = "a[href], button, [role=button], [role=radio], [role=tab], [role=link], [role=checkbox], [role=option], [role=menuitem], [role=switch]";
+    const stops = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1']), [contenteditable='true']";
+    return [...document.querySelectorAll(controls)].flatMap((control) =>
+      [...control.querySelectorAll(stops)].map((inner) => `${control.outerHTML.slice(0, 80)} holds ${inner.outerHTML.slice(0, 80)}`),
+    );
+  });
+}
+
 for (const screen of SCREENS) {
   test(`${screen.name} renders without console errors`, async ({ page }, info) => {
     const errors = collectErrors(page);
@@ -81,6 +96,7 @@ for (const screen of SCREENS) {
     await page.waitForLoadState("networkidle");
     await page.screenshot({ path: info.outputPath(`${info.project.name}-${screen.name}.png`), fullPage: true });
     expect(errors).toEqual([]);
+    expect(await nestedTabStops(page)).toEqual([]);
   });
 }
 
@@ -215,6 +231,11 @@ test("an insight links to its evidence on the court map", async ({ page }) => {
 });
 
 const KIND_LABELS = ["確定", "参考", "範囲", "出せません"];
+/** A rate's shots in four groups, empty groups left out; "none" only when no shot might belong. */
+const RATE_COUNTS = "結果あり \\d+本（ミス \\d+・イン \\d+）(／範囲に使った \\d+本)?(／保留 \\d+本)?(／所属未確定 \\d+本)?|この条件の打球はありません";
+/** What a mean's dots and value count, when the condition has rows. */
+const MEAN_DOTS = "点: (測れた\\d+本|図に出せる\\d+本（座標を出せない打球 \\d+本）)／平均: 採用\\d+本(・保留 \\d+本)?(・所属未確定 \\d+本)?";
+const MEAN_COUNTS = `${MEAN_DOTS}|この条件の打球は0本（所属未確定 \\d+本）|この条件の打球はありません`;
 
 test("the stroke screen compares the five strokes with value kinds and counts", async ({ page }, info) => {
   const errors = collectErrors(page);
@@ -225,9 +246,15 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
     const card = cards.nth(i);
     await expect(card.getByRole("heading")).toHaveText(new RegExp(`^${label}\\d+本$`));
     await expect(card.getByText("ミス率")).toBeVisible();
-    await expect(card.getByText(/^(結果あり \d+本（ミス \d+・イン \d+）／保留 \d+本|この条件の打球はありません)$/).first()).toBeVisible();
-    await expect(card.getByText(/^(点: 測れた\d+本／平均: 採用\d+本(・保留 \d+本)?|測れた打球は\d+本ありますが、平均に使える打球はありません|測れた打球がありません（この条件の打球 \d+本）|この条件の打球はありません)$/)).toHaveCount(2);
+    await expect(card.getByText(new RegExp(`^(${RATE_COUNTS})$`)).first()).toBeVisible();
+    await expect(card.getByText(new RegExp(`^(${MEAN_COUNTS})$`))).toHaveCount(2);
   }
+  // Forehands whose court end is unresolved have no court position: the landing map, the height strip and the
+  // detail's court say how many are not drawn, while the stored mean still adopts their heights.
+  const forehand = cards.first();
+  await expect(forehand.locator("figcaption")).toContainText(/・座標を出せない打球 [1-9]\d*本/);
+  await expect(forehand.getByRole("group", { name: "打点の高さ" }).getByText(/^点: 図に出せる\d+本（座標を出せない打球 [1-9]\d*本）／平均: 採用\d+本/)).toBeVisible();
+  await expect(page.getByText(/座標を出せない打球 [1-9]\d*本は図にありません。/)).toBeVisible();
   // Unknown strokes and centre volleys are counted but kept out of the five; shots without a pair count for neither pair.
   await expect(page.getByText(/種類がわからない\d+本とセンターボレー\d+本は、種類ごとの母数に入れていません。/)).toBeVisible();
   await expect(page.getByText(/打ったペアがわからない[1-9]\d*本は、どちらのペアにも入れていません。/)).toBeVisible();
@@ -257,10 +284,12 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
   // Only the chosen stroke is in the tab order.
   await expect(strokes.locator("[tabindex='0']")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "バックを詳しく見る" })).toBeVisible();
-  // Ground strokes are never hit at the net in the demo: that zone shows a dash, not a zero.
-  const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前この条件の打球はありません/ });
+  // Ground strokes are never hit at the net in the demo: that zone shows a dash, not a zero, and still
+  // counts the backhands whose zone is unresolved, which might belong to it.
+  const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前/ });
   await expect(netFront.getByText("—")).toBeVisible();
   await expect(netFront.getByText("出せません")).toBeVisible();
+  await expect(netFront).toContainText(/結果あり 0本（ミス 0・イン 0）／所属未確定 [1-9]\d*本/);
   // Every listed shot says whether a person confirmed its result, and on what it rests.
   const items = page.getByRole("region", { name: "バックを詳しく見る" }).getByRole("list", { name: "打球の一覧" }).getByRole("listitem");
   await expect(items.first()).toBeVisible();
@@ -347,6 +376,24 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   await expect(netFront).toHaveAttribute("aria-checked", "true");
   expect(await outline(netFront)).toBe("none");
 
+  // That Tab entered the zone list at the chosen zone. Its badges take no focus, so the arrows move the
+  // choice and the next Tab leaves the list.
+  const list = page.getByRole("radiogroup", { name: "エリアを選ぶ" });
+  await expect(list.getByRole("radio", { checked: true })).toBeFocused();
+  await expect(list.getByRole("radio", { checked: true })).toContainText("ネット前");
+  await expect(list.locator("[tabindex]:not([tabindex='-1'])")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(page).toHaveURL(/zone=service_line/);
+  await expect(list.getByRole("radio", { name: /^サービスライン付近/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(list.locator(":focus")).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.closest("[aria-labelledby='zone-detail']") !== null)).toBe(true);
+  // The badges inside the list are explained outside it.
+  await expect(page.getByText(/^「少数」: 結果を数えた打球が/)).toBeVisible();
+  // Put the focus down, so the tooltip of the focused badge closes before the legend's opens.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+
   await page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /中間/ }).click();
   await expect(page).toHaveURL(/zone=midcourt/);
   await expect(page.getByText(/エリアがわからない\d+本はどのエリアにも入れていません。/)).toBeVisible();
@@ -354,10 +401,10 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   const legend = page.getByText("数字の見方:").locator("..");
   for (const label of KIND_LABELS) await expect(legend.getByText(label, { exact: true })).toBeVisible();
   await legend.getByText("範囲", { exact: true }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("保留の打球の結果しだいで動く幅");
+  await expect(page.getByRole("tooltip")).toContainText("「範囲に使った」打球の結果しだいで動く幅");
   await page.mouse.move(0, 0);
   // Every zone row states the shots its rate counted and held, and the kind of its miss rate.
-  const counts = /結果あり \d+本（ミス \d+・イン \d+）／保留 \d+本|この条件の打球はありません/;
+  const counts = new RegExp(RATE_COUNTS);
   const zoneRows = page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio");
   await expect(zoneRows).toHaveCount(5);
   for (const row of await zoneRows.all()) {
@@ -371,7 +418,7 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   for (const value of await breakdown.locator("dd").all()) {
     await expect(value.getByRole("img", { name: new RegExp(`^(${KIND_LABELS.join("|")})$`) })).toHaveCount(1);
   }
-  await expect(detail.getByText(/^点: 測れた\d+本／平均: 採用\d+本/)).toHaveCount(2);
+  await expect(detail.getByText(new RegExp(`^(${MEAN_DOTS})$`))).toHaveCount(2);
   for (const row of await detail.getByRole("listitem").all()) await expect(row).toContainText(counts);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-zones-midcourt.png`), fullPage: true });
   expect(errors).toEqual([]);

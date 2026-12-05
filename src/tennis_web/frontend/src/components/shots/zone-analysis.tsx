@@ -13,7 +13,7 @@ import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomain } from "./measure-strip";
-import { FewShotsBadge, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
+import { FEW_SHOTS, FewShotsBadge, FewShotsNote, knownResults, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
@@ -25,6 +25,7 @@ import {
   ShotCourtLegend,
   SidePicker,
   unattributedShots,
+  unplacedShots,
   useShotParams,
   type ShotScreenData,
 } from "./shot-screen";
@@ -55,6 +56,10 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const selectedRow = shown.some((r) => r.id === selectedShot) ? selectedShot : null;
   const chooseZone = (z: ContactZone) => set({ zone: z === DEFAULT_ZONE ? null : z, shot: null });
   const zoneRadio = useRovingRadios(CONTACT_ZONES, zone, chooseZone);
+  const fewZones = CONTACT_ZONES.some((z) => {
+    const known = knownResults(data.table[side][shotConditionKey({ zone: z })].miss.value);
+    return known !== null && known < FEW_SHOTS;
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -94,7 +99,9 @@ export function ZoneAnalysis(data: ShotScreenData) {
             />
           </div>
           <p className="text-[11px] text-muted-foreground">
-            手前のコートの帯か、帯の名前を押すとエリアを選べます。名前は矢印キーでも選べます。{team.label}が下から上へ打つ向きにそろえています。
+            手前のコートの帯か、帯の名前を押すとエリアを選べます。名前は矢印キーでも選べます。
+            {unplacedShots(shown) > 0 && `座標を出せない打球 ${unplacedShots(shown)}本は図にありません。`}
+            {team.label}が下から上へ打つ向きにそろえています。
           </p>
           <ShotCourtLegend color={color} trajectory contact />
         </div>
@@ -102,6 +109,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-col gap-2 rounded-2xl border bg-card p-4">
             <p className="text-sm font-medium">エリアごとのミス率</p>
+            {/* The badges inside the radios take no focus; the legend above and the note below explain them. */}
             <div role="radiogroup" aria-label="エリアを選ぶ" className="flex flex-col">
               {CONTACT_ZONES.map((z) => {
                 const miss = data.table[side][shotConditionKey({ zone: z })].miss;
@@ -116,23 +124,22 @@ export function ZoneAnalysis(data: ShotScreenData) {
                       active ? "bg-muted font-medium" : "hover:bg-muted/60",
                     )}
                   >
-                    <span className="min-w-0">
+                    {/* On a phone the name and the counts take the whole width; the bar and the value share the next line. */}
+                    <span className="col-span-2 min-w-0 sm:col-span-1">
                       <span className="block truncate">{ZONE_LABEL[z]}</span>
                       <RateCounts cell={miss} rows={inZone(z)} className="text-[11px]" />
                     </span>
-                    {/* On a phone the bar takes its own row under the name and the value. */}
-                    <span className="order-last col-span-2 sm:order-none sm:col-span-1">
-                      {miss.value.kind !== "unavailable" && <RatioTrack value={miss.value} color={color} />}
-                    </span>
+                    <span>{miss.value.kind !== "unavailable" && <RatioTrack value={miss.value} color={color} />}</span>
                     <span className="flex items-center gap-1.5">
-                      <span className="font-numeric w-14 text-right tabular-nums">{metricText(miss.value, "ratio")}</span>
-                      <FewShotsBadge value={miss.value} />
-                      <ShotKindBadge kind={miss.value.kind} />
+                      <span className="font-numeric min-w-14 text-right whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
+                      <FewShotsBadge value={miss.value} focusable={false} />
+                      <ShotKindBadge kind={miss.value.kind} focusable={false} />
                     </span>
                   </button>
                 );
               })}
             </div>
+            {fewZones && <FewShotsNote />}
           </div>
 
           <section aria-labelledby="zone-detail" className="flex flex-col gap-4 rounded-2xl border bg-card p-4">
@@ -159,6 +166,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   unit="m"
                   cell={cells.height}
                   samples={rows.map((r) => r.contact?.heightM ?? null)}
+                  unplaced={rows.filter((r) => r.contact === null).length}
                   domain={measureDomain(data.shots.map((r) => r.contact?.heightM ?? null), 0.5, 0)}
                   color={color}
                 />
@@ -171,15 +179,14 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
                   return (
                     <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
-                      <span className="min-w-0">
-                        <span className="block truncate">{STROKE_LABEL[stroke]}</span>
-                        <RateCounts cell={miss} rows={rows.filter((r) => r.stroke === stroke)} className="text-[11px]" />
-                      </span>
-                      <span className="font-numeric tabular-nums">{metricText(miss.value, "ratio")}</span>
+                      <span className="min-w-0 truncate">{STROKE_LABEL[stroke]}</span>
+                      <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
                       <span className="flex items-center gap-1">
                         <FewShotsBadge value={miss.value} />
                         <ShotKindBadge kind={miss.value.kind} />
                       </span>
+                      {/* The counts take the whole width, so the badges never squeeze them. */}
+                      <RateCounts cell={miss} rows={rows.filter((r) => r.stroke === stroke)} className="col-span-3 text-[11px]" />
                     </li>
                   );
                 })}

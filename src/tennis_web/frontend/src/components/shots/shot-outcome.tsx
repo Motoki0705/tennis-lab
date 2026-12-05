@@ -2,7 +2,7 @@ import { CircleCheck, CircleDashed, CircleSlash } from "lucide-react";
 
 import { KIND_META } from "@/components/metrics/value-kind";
 import {
-  OUTCOME_DEPENDENT_CONFIRMATION,
+  OUTCOME_DEPENDENT_EXCLUSIONS,
   outcomeSourceLabel,
   reasonLabel,
   SHOT_RESULT_LABEL,
@@ -36,9 +36,13 @@ export function OutcomeKindPill({ kind, className }: { kind: ShotAnalysisOutcome
   );
 }
 
-/** True when the result is known but the miss rates count it as unresolved. */
-export function isHeldResult(outcome: ShotAnalysisOutcome): boolean {
-  return outcome.result !== null && outcome.holdReason === OUTCOME_DEPENDENT_CONFIRMATION;
+/**
+ * True when the miss rates leave the shot out because its result decides
+ * whether it could be confirmed, and run their range over it: a result only
+ * one outcome could confirm, or a landing that was not observed.
+ */
+export function isRangedShot(outcome: ShotAnalysisOutcome): boolean {
+  return outcome.holdReason !== null && OUTCOME_DEPENDENT_EXCLUSIONS.has(outcome.holdReason);
 }
 
 /** The result of a shot as the miss rate reads it, with its kind. */
@@ -61,17 +65,19 @@ export function OutcomeResult({ outcome, className }: { outcome: ShotAnalysisOut
 
 /** Where the result comes from, or why there is none, in one line. */
 export function outcomeBasis(outcome: ShotAnalysisOutcome): string {
+  let basis: string;
   if (outcome.result === null) {
     if (outcome.holdReason === null) throw new Error("An outcome without a result needs a hold reason.");
-    return `結果不明の理由: ${reasonLabel(outcome.holdReason)}`;
+    basis = `結果不明の理由: ${reasonLabel(outcome.holdReason)}`;
+  } else {
+    if (outcome.source === null) throw new Error("An outcome with a result needs its source.");
+    basis = `判定: ${outcomeSourceLabel(outcome.source)}`;
   }
-  if (outcome.source === null) throw new Error("An outcome with a result needs its source.");
-  const basis = `判定: ${outcomeSourceLabel(outcome.source)}`;
-  return isHeldResult(outcome) ? `${basis}（ミス率では保留）` : basis;
+  return isRangedShot(outcome) ? `${basis}（ミス率では範囲に使う）` : basis;
 }
 
 /** Key to the outcome pills of a shot list. */
-export function OutcomeLegend({ held }: { held: boolean }) {
+export function OutcomeLegend({ ranged }: { ranged: boolean }) {
   return (
     <div className="flex flex-col gap-1 text-[11px] leading-snug text-muted-foreground">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -83,9 +89,9 @@ export function OutcomeLegend({ held }: { held: boolean }) {
           </span>
         ))}
       </p>
-      {held && (
+      {ranged && (
         <p>
-          「ミス率では保留」の打球は、片方の結果しか確かめられない根拠（次の打球が続いた、など）で決まっています。ミス率の母数には入れていません。
+          「ミス率では範囲に使う」の打球は、片方の結果しか確かめられない根拠（次の打球が続いた、など）で決まった打球と、着地点が見えずミスかどうか決まらない打球です。ミス率の母数には入れず、範囲の上限・下限を決めるのに使います。
         </p>
       )}
     </div>

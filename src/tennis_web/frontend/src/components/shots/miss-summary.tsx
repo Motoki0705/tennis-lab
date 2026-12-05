@@ -14,12 +14,27 @@ export const SHOT_KIND_HELP: KindHelp = {
   confirmed: "人が確認した結果や測った値だけで、この条件の打球をすべて数えた値です。",
   reference: "自動判定や推定を含むか、保留の打球を除いて計算した値です。保留の打球を含めると変わる可能性があります。",
   interval:
-    "保留の打球の結果しだいで動く幅です。片方の結果しか確かめられない打球（次の打球が続いた、など）を保留にしていて、下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です。",
+    "「範囲に使った」打球の結果しだいで動く幅です。範囲に使ったのは、片方の結果しか確かめられない打球（次の打球が続いた、など）と、着地点が見えずミスかどうか決まらない打球です。下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です。そのほかの保留と所属未確定の打球は、範囲にも入れていません。",
   unavailable: "この条件では計算に使える打球がないため、出せません。",
 };
 
-export function ShotKindBadge({ kind, compact, className }: { kind: MetricValue["kind"]; compact?: boolean; className?: string }) {
-  return <ValueKindBadge kind={kind} help={SHOT_KIND_HELP} compact={compact} className={className} />;
+/**
+ * The kind of a value on the shot screens. Inside a control, pass
+ * `focusable={false}`: the badge then has no tab stop, and the legend outside
+ * explains it.
+ */
+export function ShotKindBadge({
+  kind,
+  compact,
+  focusable,
+  className,
+}: {
+  kind: MetricValue["kind"];
+  compact?: boolean;
+  focusable?: boolean;
+  className?: string;
+}) {
+  return <ValueKindBadge kind={kind} help={SHOT_KIND_HELP} compact={compact} focusable={focusable} className={className} />;
 }
 
 export function ShotKindLegend() {
@@ -31,42 +46,59 @@ export function knownResults(value: MetricValue): number | null {
   return value.kind === "unavailable" ? null : value.denominator;
 }
 
-export function FewShotsBadge({ value, className }: { value: MetricValue; className?: string }) {
+const FEW_SHOTS_HELP = `結果を数えた打球が${FEW_SHOTS}本未満です。ほかとの差は偶然の範囲かもしれないので、決めつけずに映像で確かめてください。`;
+
+/** "少数" beside a rate with few counted results. Inside a control, pass `focusable={false}` and explain it with `FewShotsNote` outside. */
+export function FewShotsBadge({ value, focusable = true, className }: { value: MetricValue; focusable?: boolean; className?: string }) {
   const known = knownResults(value);
   if (known === null || known >= FEW_SHOTS) return null;
+  const badge = (
+    <span
+      tabIndex={focusable ? 0 : undefined}
+      className={cn(
+        "inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap text-amber-900",
+        className,
+      )}
+    >
+      少数
+    </span>
+  );
+  if (!focusable) return badge;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          tabIndex={0}
-          className={cn(
-            "inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap text-amber-900",
-            className,
-          )}
-        >
-          少数
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-60">
-        結果を数えた打球が{FEW_SHOTS}本未満です。ほかとの差は偶然の範囲かもしれないので、決めつけずに映像で確かめてください。
-      </TooltipContent>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
+      <TooltipContent className="max-w-60">{FEW_SHOTS_HELP}</TooltipContent>
     </Tooltip>
   );
 }
 
-/** "結果あり 7本（ミス 2・イン 5）" and "／保留 9本", or that the condition has no shots. */
-function rateCountParts(population: RatePopulation, shots: number): string[] {
-  if (shots === 0) return ["この条件の打球はありません"];
-  const { counted, errors, held } = population;
-  return [`結果あり ${counted}本（ミス ${errors}・イン ${counted - errors}）`, `／保留 ${held}本`];
+/** The meaning of "少数", for lists whose badges cannot take the focus. */
+export function FewShotsNote({ className }: { className?: string }) {
+  return <p className={cn("text-[11px] leading-snug text-muted-foreground", className)}>「少数」: {FEW_SHOTS_HELP}</p>;
 }
 
-export function rateCountsText(population: RatePopulation, shots: number): string {
-  return rateCountParts(population, shots).join("");
+/**
+ * The four groups of a rate's shots as parts that each stay on one line:
+ * "結果あり 27本（ミス 1・イン 26）", "／範囲に使った 5本", "／保留 2本",
+ * "／所属未確定 20本". Empty groups are left out; with no shot at all, the
+ * condition has none.
+ */
+function rateCountParts({ counted, errors, ranged, held, uncertain }: RatePopulation): string[] {
+  if (counted + ranged + held + uncertain === 0) return ["この条件の打球はありません"];
+  return [
+    `結果あり ${counted}本（ミス ${errors}・イン ${counted - errors}）`,
+    ...(ranged > 0 ? [`／範囲に使った ${ranged}本`] : []),
+    ...(held > 0 ? [`／保留 ${held}本`] : []),
+    ...(uncertain > 0 ? [`／所属未確定 ${uncertain}本`] : []),
+  ];
 }
 
-/** The counts as text that wraps only between its parts. */
-function CountParts({ parts }: { parts: string[] }) {
+export function rateCountsText(population: RatePopulation): string {
+  return rateCountParts(population).join("");
+}
+
+/** Text that wraps only between its parts. */
+export function CountParts({ parts }: { parts: string[] }) {
   return parts.map((part) => (
     <span key={part} className="inline-block whitespace-nowrap">
       {part}
@@ -78,7 +110,7 @@ function CountParts({ parts }: { parts: string[] }) {
 export function RateCounts({ cell, rows, className }: { cell: ShotCell; rows: ShotAnalysisRow[]; className?: string }) {
   return (
     <span className={cn("font-numeric block text-xs font-normal text-muted-foreground", className)}>
-      <CountParts parts={rateCountParts(ratePopulation(cell, rows), rows.length)} />
+      <CountParts parts={rateCountParts(ratePopulation(cell, rows))} />
     </span>
   );
 }
@@ -107,7 +139,9 @@ function ShareBar({ value }: { value: MetricValue }) {
 /**
  * Miss rate with its kind and population, and the four kinds of miss below it
  * on the same 0–100% scale, each with its own kind and count. `rows` are the
- * shots under the same side and condition.
+ * shots under the same side and condition. The four kinds count the same shots
+ * as the miss rate (the row check makes sure), so their range moves with the
+ * same ranged shots.
  */
 export function MissSummary({ cells, rows, color, className }: { cells: ShotCellSet; rows: ShotAnalysisRow[]; color: string; className?: string }) {
   const miss = cells.miss.value;
@@ -127,13 +161,25 @@ export function MissSummary({ cells, rows, color, className }: { cells: ShotCell
       {miss.kind !== "unavailable" && <RatioTrack value={miss} color={color} />}
       <div className="flex flex-col gap-0.5 text-[11px] leading-snug text-muted-foreground">
         <p className="font-numeric">
-          <CountParts parts={rateCountParts(population, rows.length)} />
+          <CountParts parts={rateCountParts(population)} />
         </p>
-        {population.uncertain !== null && population.uncertain > 0 && (
-          <p>ほかに、打ったペアやエリアが決まらず、この条件に入るかわからない打球が {population.uncertain}本あります</p>
+        {miss.kind === "interval" && (
+          <p className="font-numeric">
+            <CountParts
+              parts={[
+                `範囲に使った${population.ranged}本が`,
+                `すべてインなら ${formatValue(miss.low, "ratio")}%、`,
+                `すべてミスなら ${formatValue(miss.high, "ratio")}%`,
+              ]}
+            />
+          </p>
         )}
-        {miss.kind === "interval" && miss.reference !== null && <p>数えた分だけなら {formatValue(miss.reference, "ratio")}%</p>}
       </div>
+      <p className="text-[11px] leading-snug text-muted-foreground">
+        <CountParts
+          parts={[`内訳: 結果あり ${population.counted}本のうち`, ...(population.ranged > 0 ? [`・範囲は同じ${population.ranged}本で動く`] : [])]}
+        />
+      </p>
       {/* In a narrow card the bars take their own line under each kind of miss. */}
       <dl className="@container flex flex-col gap-1" aria-label={`ミスの内訳（結果あり ${population.counted}本のうち）`}>
         {SHOT_ERRORS.map((error) => {

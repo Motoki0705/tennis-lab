@@ -16,8 +16,12 @@ type Row = {
   stroke: string | null;
   zone: string | null;
   speedKmh: number | null;
+  contact: { heightM: number | null } | null;
   outcome: { result: string | null; holdReason: string | null };
 };
+
+/** Holds whose shots a range runs over, as `OUTCOME_DEPENDENT_EXCLUSIONS` of the contract. */
+const RANGED = new Set(["outcome_dependent_confirmation", "serve_number_depends_on_own_result", "geometry_landing_outcome_dependent_missing"]);
 
 /** Every row of `/shots`, read the way the screens read it. */
 async function shotRows(request: APIRequestContext, headers: Record<string, string>): Promise<Row[]> {
@@ -80,15 +84,28 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           await expect(main.getByRole("radiogroup", { name: "打った場所のエリア" }).getByRole("radio")).toHaveCount(5);
           const baseline = sideA.filter((r) => r.zone === "baseline");
           await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(baseline.length, 12));
-          // The zone row states the rate's population as the rows count it: results counted, misses, and held shots.
+          // The zone row states the rate's population as the rows count it: results counted, misses, the shots a range
+          // runs over and the other held shots; the shots that might belong come from the cell alone.
           const counted = baseline.filter((r) => r.outcome.result !== null && r.outcome.holdReason === null);
           const misses = counted.filter((r) => r.outcome.result !== "legal").length;
-          const population = `結果あり ${counted.length}本（ミス ${misses}・イン ${counted.length - misses}）／保留 ${baseline.length - counted.length}本`;
-          console.log(`${viewport.name} baseline A: ${population}`);
-          await expect(main.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /^ベースライン付近/ })).toContainText(population);
-          // The speed strip draws every measured row and says how many of them the mean adopted.
+          const ranged = baseline.filter((r) => RANGED.has(r.outcome.holdReason ?? "")).length;
+          const held = baseline.length - counted.length - ranged;
+          const population =
+            `結果あり ${counted.length}本（ミス ${misses}・イン ${counted.length - misses}）` +
+            (ranged > 0 ? `／範囲に使った ${ranged}本` : "") +
+            (held > 0 ? `／保留 ${held}本` : "");
+          const zoneRow = main.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /^ベースライン付近/ });
+          console.log(`${viewport.name} baseline A: ${await zoneRow.textContent()}`);
+          await expect(zoneRow).toContainText(population);
+          // The speed strip draws every measured row; the height strip leaves out the rows without court
+          // coordinates, which the stored mean may still adopt.
           const measured = baseline.filter((r) => r.speedKmh !== null).length;
-          await expect(main.getByText(new RegExp(`^(点: 測れた${measured}本／平均: 採用\\d+本|測れた打球は${measured}本ありますが)`)).first()).toBeVisible();
+          await expect(main.getByRole("group", { name: "球速" }).getByText(new RegExp(`^点: 測れた${measured}本／平均: 採用\\d+本`))).toBeVisible();
+          const plotted = baseline.filter((r) => r.contact !== null && r.contact.heightM !== null).length;
+          const unplaced = baseline.filter((r) => r.contact === null).length;
+          const dots = unplaced > 0 ? `点: 図に出せる${plotted}本（座標を出せない打球 ${unplaced}本）` : `点: 測れた${plotted}本`;
+          console.log(`${viewport.name} baseline A height: ${dots}`);
+          await expect(main.getByRole("group", { name: "打点の高さ" }).getByText(new RegExp(`^${dots}／平均: 採用\\d+本`))).toBeVisible();
         }
         // Every listed shot says how its result was decided.
         for (const item of await main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").all()) {

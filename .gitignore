@@ -83,6 +83,7 @@ annotations/
 !/src/tennis_web/frontend/package-lock.json
 !/src/tennis_web/frontend/tsconfig.json
 !/src/tennis_web/frontend/components.json
+!/src/tennis_web/tests/demo-analytics-rules.json
 !/src/tennis_web/site/package.json
 !/src/tennis_web/site/package-lock.json
 !/src/tennis_web/site/tsconfig.json

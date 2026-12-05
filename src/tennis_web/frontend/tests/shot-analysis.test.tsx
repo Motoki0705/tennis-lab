@@ -3,10 +3,10 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { measureFootnote } from "../src/components/shots/measure-strip";
-import { MissSummary, FEW_SHOTS, SHOT_KIND_HELP } from "../src/components/shots/miss-summary";
+import { MissSummary, FEW_SHOTS, rateCountsText, SHOT_KIND_HELP } from "../src/components/shots/miss-summary";
 import { shotPointHref } from "../src/components/shots/shot-list";
 import { OutcomeResult, outcomeBasis } from "../src/components/shots/shot-outcome";
-import { filterByResult, unattributedShots } from "../src/components/shots/shot-screen";
+import { filterByResult, unattributedShots, unplacedShots } from "../src/components/shots/shot-screen";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import {
   ANALYSIS_STROKES,
@@ -14,10 +14,12 @@ import {
   CONTACT_ZONES,
   joinShotPages,
   OUTCOME_DEPENDENT_CONFIRMATION,
+  OUTCOME_DEPENDENT_EXCLUSIONS,
   reasonLabel,
   rowsUnder,
   checkRowsAgainstCells,
   meanPopulation,
+  ratePopulation,
   SHOT_ERRORS,
   shotConditionKey,
   shotConditions,
@@ -123,12 +125,18 @@ test("demo rows exclude serves and keep unknown strokes and centre volleys with 
     Object.values(coverage.byStroke).reduce((a, b) => a + b, 0) + coverage.unknownStroke + coverage.volleyCenter,
     coverage.analyzedShots,
   );
+  assert.ok(page.shots.some((r) => r.zone !== null && r.contact === null));
   for (const row of page.shots) {
     if (row.zone === null) {
       assert.ok(row.zoneMissingReason, `${row.id} needs a reason for its missing zone`);
       continue;
     }
-    assert.ok(row.contact);
+    if (row.contact === null) {
+      // The zone comes from the distance to the net, which stays when the court end of the pair is unresolved.
+      assert.equal(row.contactMissingReason, "team_end_unresolved", `${row.id} has a zone without a contact`);
+      assert.ok(row.landing === null && row.trajectory === null);
+      continue;
+    }
     const y = Math.abs(row.contact.y);
     assert.ok(ZONE_RANGE[row.zone].from <= y && y < ZONE_RANGE[row.zone].to, `${row.id} at ${y} m is not in ${row.zone}`);
   }
@@ -228,39 +236,51 @@ test("an unavailable miss rate says by counts why it is missing, with a dash, ne
   assert.doesNotMatch(empty, /serve_attempt|サーブ/);
   assert.doesNotMatch(empty, /0%/);
   assert.doesNotMatch(empty, /少数/);
-  assert.match(textOf(render(cells, someRows(4))), /結果あり 0本（ミス 0・イン 0）／保留 4本/);
+  const heldOnly = shotCell(unavailable, 0, 0, 4);
+  assert.match(textOf(render({ ...cells, miss: heldOnly, errors: errorsOf(heldOnly) }, someRows(4))), /結果あり 0本（ミス 0・イン 0）／保留 4本/);
+  // No row under the condition, but 7 shots might belong: the condition is not empty.
+  const candidates = shotCell(unavailable, 0, 0, 7);
+  const uncertain = textOf(render({ ...cells, miss: candidates, errors: errorsOf(candidates) }, []));
+  assert.match(uncertain, /結果あり 0本（ミス 0・イン 0）／所属未確定 7本/);
+  assert.doesNotMatch(uncertain, /この条件の打球はありません/);
 });
 
-test("each kind of miss rate states the shots it counted and held, and few counted results are flagged", () => {
+test("each kind of miss rate states the shots it counted, ranged, held and might count", () => {
   // 8 counted (2 misses), 1 held under the condition and 2 more that might belong.
   const reference = shotCell({ kind: "reference", value: 0.25, numerator: 2, denominator: 8, unresolved: 3 }, 2, 8, 3);
   const few = render({ miss: reference, errors: errorsOf(reference), speed: reference, height: reference }, someRows(9));
   assert.ok(8 < FEW_SHOTS);
   assert.match(few, /参考/);
-  assert.match(textOf(few), /結果あり 8本（ミス 2・イン 6）／保留 1本/);
-  assert.match(few, /この条件に入るかわからない打球が 2本/);
+  assert.match(textOf(few), /結果あり 8本（ミス 2・イン 6）／保留 1本／所属未確定 2本/);
+  assert.doesNotMatch(textOf(few), /範囲に使った/);
   assert.match(few, /少数/);
 
-  // 21 counted (3 misses) and 9 held whose results move the rate between 3/30 and 12/30.
-  const interval = shotCell({ kind: "interval", low: 3 / 30, high: 12 / 30, reference: null, denominator: 21, unresolved: 9 }, 3, 21, 0, 9);
-  const confirmed = shotCell({ kind: "confirmed", value: 1 / 21, numerator: 1, denominator: 21 }, 1, 21);
-  const range = render({ miss: interval, errors: errorsOf(confirmed), speed: interval, height: interval }, someRows(30));
+  // 21 counted (3 misses), 9 whose results move the rate between 3/30 and 12/30, 2 more held and 4 that might belong.
+  const interval = shotCell({ kind: "interval", low: 3 / 30, high: 12 / 30, reference: null, denominator: 21, unresolved: 15 }, 3, 21, 6, 9);
+  // The kinds of miss count the same shots, so their ranges move with the same 9.
+  const errorRange = shotCell({ kind: "interval", low: 1 / 30, high: 10 / 30, reference: null, denominator: 21, unresolved: 15 }, 1, 21, 6, 9);
+  const range = textOf(render({ miss: interval, errors: errorsOf(errorRange), speed: interval, height: interval }, someRows(32)));
   assert.match(range, /10–40%/);
-  assert.match(textOf(range), /結果あり 21本（ミス 3・イン 18）／保留 9本/);
-  assert.doesNotMatch(range, /入るかわからない/);
+  assert.match(range, /結果あり 21本（ミス 3・イン 18）／範囲に使った 9本／保留 2本／所属未確定 4本/);
+  assert.match(range, /範囲に使った9本がすべてインなら 10%、すべてミスなら 40%/);
   assert.doesNotMatch(range, /少数/);
-  // Every breakdown value carries its own count and kind.
-  assert.match(range, /ミスの内訳（結果あり 21本のうち）/);
-  assert.equal(range.match(/>1本</g)?.length, SHOT_ERRORS.length);
-  assert.equal(range.match(/role="img" aria-label="確定"/g)?.length, SHOT_ERRORS.length);
+  // Every breakdown value carries its own count and kind, and says which shots move its range.
+  const html = render({ miss: interval, errors: errorsOf(errorRange), speed: interval, height: interval }, someRows(32));
+  assert.match(html, /ミスの内訳（結果あり 21本のうち）/);
+  assert.match(range, /内訳: 結果あり 21本のうち・範囲は同じ9本で動く/);
+  assert.equal(html.match(/>1本</g)?.length, SHOT_ERRORS.length);
+  assert.equal(html.match(/role="img" aria-label="範囲"/g)?.length, SHOT_ERRORS.length);
 
+  const confirmed = shotCell({ kind: "confirmed", value: 1 / 21, numerator: 1, denominator: 21 }, 1, 21);
   const exact = render({ miss: confirmed, errors: errorsOf(confirmed), speed: confirmed, height: confirmed }, someRows(21));
   assert.match(exact, /確定/);
-  assert.match(textOf(exact), /結果あり 21本（ミス 1・イン 20）／保留 0本/);
+  assert.match(textOf(exact), /結果あり 21本（ミス 1・イン 20）/);
+  assert.doesNotMatch(textOf(exact), /範囲に使った|保留|所属未確定/);
 });
 
-test("the shot screens read a range as the results of held shots, not of points", () => {
-  assert.match(SHOT_KIND_HELP.interval, /^保留の打球の結果しだいで動く幅です/);
+test("the shot screens read a range as the results of the ranged shots, not of points", () => {
+  assert.match(SHOT_KIND_HELP.interval, /^「範囲に使った」打球の結果しだいで動く幅です/);
+  assert.match(SHOT_KIND_HELP.interval, /そのほかの保留と所属未確定の打球は、範囲にも入れていません/);
   for (const help of Object.values(SHOT_KIND_HELP)) assert.doesNotMatch(help, /ポイント|勝敗/);
 });
 
@@ -269,15 +289,47 @@ test("a mean says what its dots and its value each count", () => {
   const mean = shotCell({ kind: "reference", value: 105, numerator: 3, denominator: 3, unresolved: 2 }, 3, 3, 2);
   assert.equal(measureFootnote(mean, speeds), "点: 測れた4本／平均: 採用3本・保留 2本");
   const none = shotCell({ kind: "unavailable", reason: "contact_not_certain" }, 0, 0, 2);
-  assert.equal(measureFootnote(none, [100, 110]), "測れた打球は2本ありますが、平均に使える打球はありません");
-  assert.equal(measureFootnote(none, [null, null, null]), "測れた打球がありません（この条件の打球 3本）");
-  assert.equal(measureFootnote(none, []), "この条件の打球はありません");
+  assert.equal(measureFootnote(none, [100, 110]), "点: 測れた2本／平均: 採用0本・保留 2本");
+  assert.equal(measureFootnote(shotCell(unavailable, 0, 0, 3), [null, null, null]), "点: 測れた0本／平均: 採用0本・保留 3本");
+  assert.equal(measureFootnote(none, []), "この条件の打球は0本（所属未確定 2本）");
+  assert.equal(measureFootnote(shotCell(unavailable, 0, 0), []), "この条件の打球はありません");
   const confirmed = shotCell({ kind: "confirmed", value: 105, numerator: 2, denominator: 2 }, 2, 2);
   assert.equal(measureFootnote(confirmed, [100, 110]), "点: 測れた2本／平均: 採用2本");
-  // A mean cannot adopt more shots than the rows measured, nor hold fewer shots than the rows it left out.
-  assert.throws(() => meanPopulation(mean, [100, null]), /adopts 3 shots of 1 measured rows/);
-  assert.throws(() => meanPopulation(mean, [...speeds, 95]), /leaves 3 rows out but holds 2 shots/);
-  assert.deepEqual(meanPopulation({ ...mean, value: { ...mean.value, unresolved: 5 } as MetricValue }, speeds), { measured: 4, adopted: 3, held: 2, uncertain: 3 });
+  // A mean adopts only shots of its condition, and holds every row it did not adopt.
+  assert.throws(() => meanPopulation(mean, [100, null]), /adopts 3 of 2 rows and holds 2 shots/);
+  assert.throws(() => meanPopulation(mean, [...speeds, 95]), /adopts 3 of 6 rows and holds 2 shots/);
+  assert.deepEqual(meanPopulation(shotCell({ ...mean.value, unresolved: 5 } as MetricValue, 3, 3, 5), speeds), {
+    plotted: 4,
+    adopted: 3,
+    held: 2,
+    uncertain: 3,
+  });
+});
+
+test("a mean may adopt shots the court cannot place, and the strip says so (#3614 round 2)", () => {
+  // Ten heights adopted; one row has no court coordinates (its court end is unresolved), so nine can be drawn.
+  const heights = [1.1, 1.2, 0.9, 1.0, 1.3, 0.8, 1.05, 1.15, 0.95, null];
+  const adopted = shotCell({ kind: "confirmed", value: 1.062, numerator: 10, denominator: 10 }, 10, 10);
+  assert.deepEqual(meanPopulation(adopted, heights), { plotted: 9, adopted: 10, held: 0, uncertain: 0 });
+  assert.equal(measureFootnote(adopted, heights, 1), "点: 図に出せる9本（座標を出せない打球 1本）／平均: 採用10本");
+
+  // The demo has such shots; every screen check passes on them and the stored means keep them.
+  let unplacedAdopted = 0;
+  for (const m of demoMatches()) {
+    const rows = demoShotPage(m.id)?.shots ?? [];
+    const table = shotMetricTable(m);
+    assert.ok(table);
+    assert.doesNotThrow(() => checkRowsAgainstCells(table, rows), m.id);
+    for (const side of ["A", "B"] as const) {
+      for (const condition of shotConditions()) {
+        const under = rowsUnder(rows, side, condition);
+        const { plotted, adopted: n } = meanPopulation(table[side][shotConditionKey(condition)].height, under.map((r) => r.contact?.heightM ?? null));
+        if (n > plotted) unplacedAdopted += 1;
+      }
+    }
+  }
+  assert.ok(unplacedAdopted > 0);
+  assert.ok(unplacedShots(page.shots) > 0);
 });
 
 test("the result filter groups shots as the miss rate counts them", () => {
@@ -386,6 +438,55 @@ test("rows that disagree with the rates stop the screen instead of contradicting
   assert.throws(() => checkRowsAgainstCells(table, dropped), /Shot rows disagree/);
 });
 
+test("the five rates of a condition must count the same shots", () => {
+  // A reference net error rate that holds one more unknown shot than its miss rate, consistent in itself.
+  const cell = match.metrics.find((c) => c.metricId === "shot.net_error_rate" && c.value.kind === "reference" && c.evidence !== null);
+  assert.ok(cell?.evidence && cell.value.kind === "reference");
+  const { evidence } = cell;
+  const replacement: MetricCell = {
+    ...cell,
+    value: { ...cell.value, unresolved: cell.value.unresolved + 1 },
+    evidence: {
+      ...evidence,
+      status: "partial",
+      unknownCount: evidence.unknownCount + 1,
+      unknownByReason: { ...evidence.unknownByReason, shot_team_unknown: (evidence.unknownByReason.shot_team_unknown ?? 0) + 1 },
+    },
+  };
+  const table = shotMetricTable(withCell(cell, replacement));
+  assert.ok(table);
+  assert.throws(
+    () => checkRowsAgainstCells(table, page.shots),
+    new RegExp(`The net_error rate of side ${cell.side} under ${cell.condition?.replace(/[?&]/g, "\\$&")} counts other shots than its miss rate`),
+  );
+});
+
+test("an unavailable rate keeps the shots that might belong (demo-001, A forehand at the net)", () => {
+  const table = shotMetricTable(match);
+  assert.ok(table);
+  const condition = { stroke: "forehand", zone: "net_front" } as const;
+  const cell = table.A[shotConditionKey(condition)].miss;
+  const under = rowsUnder(page.shots, "A", condition);
+  assert.equal(cell.value.kind, "unavailable");
+  assert.equal(under.length, 0);
+  assert.equal(rateCountsText(ratePopulation(cell, under)), "結果あり 0本（ミス 0・イン 0）／所属未確定 7本");
+});
+
+test("an estimated landing decides no demo outcome: a rally that went on stays one-sided (demo-001-p7-s2)", () => {
+  const row = page.shots.find((r) => r.id === "demo-001-p7-s2");
+  assert.equal(row?.landing?.source, "estimated");
+  assert.deepEqual(row.outcome, { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION });
+  assert.equal(shotOutcomeGroup(row.outcome), "unresolved");
+  for (const m of demoMatches()) {
+    for (const r of demoShotPage(m.id)?.shots ?? []) {
+      if (r.outcome.source !== "geometry_line_call_candidate") continue;
+      // A row whose court end is unresolved hides its landing, observed or not.
+      if (r.landing === null) assert.equal(r.landingMissingReason, "team_end_unresolved", r.id);
+      else assert.equal(r.landing.source, "observed", r.id);
+    }
+  }
+});
+
 test("demo rates take their kind by the analytics' rule (#3590)", () => {
   const cellOf = (matchId: string, side: "A" | "B", condition: string) => {
     const cell = demoMatches()
@@ -412,7 +513,7 @@ test("demo rates take their kind by the analytics' rule (#3590)", () => {
       for (const condition of shotConditions()) {
         const value: MetricValue = table[side][shotConditionKey(condition)].miss.value;
         const under = rowsUnder(rows, side, condition);
-        if (under.some((r) => r.outcome.holdReason === OUTCOME_DEPENDENT_CONFIRMATION)) assert.equal(value.kind, "interval");
+        if (under.some((r) => OUTCOME_DEPENDENT_EXCLUSIONS.has(r.outcome.holdReason ?? ""))) assert.equal(value.kind, "interval");
         if (under.some((r) => shotOutcomeGroup(r.outcome) !== "unresolved" && r.outcome.kind === "reference")) assert.notEqual(value.kind, "confirmed");
       }
     }
@@ -465,8 +566,13 @@ test("a shot's result says whether a person confirmed it, and why a result is mi
   assert.equal(outcomeBasis({ result: "legal", kind: "reference", source: "geometry_line_call_candidate", holdReason: null }), "判定: 着地点からの自動判定");
   assert.equal(
     outcomeBasis({ result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION }),
-    "判定: 次の打球が続いた（ミス率では保留）",
+    "判定: 次の打球が続いた（ミス率では範囲に使う）",
   );
+  assert.equal(
+    outcomeBasis({ result: null, kind: "unavailable", source: null, holdReason: "geometry_landing_outcome_dependent_missing" }),
+    "結果不明の理由: 着地点が見えていない（ミス率では範囲に使う）",
+  );
+  assert.equal(outcomeBasis({ result: null, kind: "unavailable", source: null, holdReason: "geometry_line_call_uncertain" }), "結果不明の理由: ラインぎわで判定できない");
   assert.match(outcomeBasis({ result: null, kind: "unavailable", source: null, holdReason: "some_new_reason" }), /結果不明の理由: some_new_reason/);
   assert.equal(reasonLabel("geometry_landing_outcome_dependent_missing"), "着地点が見えていない");
 });

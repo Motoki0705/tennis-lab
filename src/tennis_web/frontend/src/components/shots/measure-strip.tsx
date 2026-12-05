@@ -17,28 +17,34 @@ export function measureDomain(values: (number | null)[], step: number, floor?: n
 
 /**
  * What the dots and the mean each count, in parts that each stay on one line.
- * The contract does not say which rows a mean adopted, so the dots are every
- * measured row and the two counts are stated side by side.
+ * The two differ: the dots are the rows that can draw their value, the mean is
+ * the measurements the analytics adopted, which may include rows without court
+ * coordinates (`unplaced`) and leaves out held rows that have a value.
  */
-function footnoteParts(cell: ShotCell, samples: (number | null)[]): string[] {
-  const shots = samples.length;
-  if (shots === 0) return ["この条件の打球はありません"];
-  const { measured, adopted, held } = meanPopulation(cell, samples);
-  if (measured === 0) return [`測れた打球がありません`, `（この条件の打球 ${shots}本）`];
-  if (cell.value.kind === "unavailable") return [`測れた打球は${measured}本ありますが、`, "平均に使える打球はありません"];
-  return [`点: 測れた${measured}本`, `／平均: 採用${adopted}本`, ...(held === 0 ? [] : [`・保留 ${held}本`])];
+function footnoteParts(cell: ShotCell, samples: (number | null)[], unplaced: number): string[] {
+  const { plotted, adopted, held, uncertain } = meanPopulation(cell, samples);
+  if (samples.length === 0) return uncertain === 0 ? ["この条件の打球はありません"] : ["この条件の打球は0本", `（所属未確定 ${uncertain}本）`];
+  return [
+    ...(unplaced > 0 ? [`点: 図に出せる${plotted}本`, `（座標を出せない打球 ${unplaced}本）`] : [`点: 測れた${plotted}本`]),
+    `／平均: 採用${adopted}本`,
+    ...(held > 0 ? [`・保留 ${held}本`] : []),
+    ...(uncertain > 0 ? [`・所属未確定 ${uncertain}本`] : []),
+  ];
 }
 
-/** The footnote of a mean as one string; `samples` are the measurements of the rows under the condition. */
-export function measureFootnote(cell: ShotCell, samples: (number | null)[]): string {
-  return footnoteParts(cell, samples).join("");
+/**
+ * The footnote of a mean as one string; `samples` are the drawable values of
+ * the rows under the condition, and `unplaced` of them lack court coordinates.
+ */
+export function measureFootnote(cell: ShotCell, samples: (number | null)[], unplaced = 0): string {
+  return footnoteParts(cell, samples, unplaced).join("");
 }
 
 /**
  * A mean from the metric cell beside the individual shots it summarises, as a
- * strip of dots on a shared axis. The dots are the measured rows on screen; the
- * number is the stored statistic, and the footnote says how many of the dots it
- * adopted.
+ * strip of dots on a shared axis. The dots are the rows on screen that can draw
+ * their value; the number is the stored statistic, and the footnote counts
+ * both. `unplaced` rows lack court coordinates, so their value is not drawn.
  */
 export function MeasureStrip({
   label,
@@ -47,6 +53,7 @@ export function MeasureStrip({
   samples,
   domain,
   color,
+  unplaced = 0,
 }: {
   label: string;
   unit: "kmh" | "m";
@@ -54,13 +61,14 @@ export function MeasureStrip({
   samples: (number | null)[];
   domain: MeasureDomain | null;
   color: string;
+  unplaced?: number;
 }) {
   const { value } = cell;
   const measured = samples.filter((v): v is number => v !== null);
   const at = (v: number) => (domain ? ((v - domain.min) / (domain.max - domain.min)) * 100 : 0);
   const center = value.kind === "confirmed" || value.kind === "reference" ? value.value : null;
   return (
-    <div className="flex flex-col gap-1">
+    <div role="group" aria-label={label} className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs text-muted-foreground">{label}</span>
         <span className="flex items-center gap-1.5">
@@ -96,7 +104,7 @@ export function MeasureStrip({
         </div>
       )}
       <p className="text-[11px] leading-snug text-muted-foreground">
-        {footnoteParts(cell, samples).map((part) => (
+        {footnoteParts(cell, samples, unplaced).map((part) => (
           <span key={part} className="inline-block whitespace-nowrap">
             {part}
           </span>

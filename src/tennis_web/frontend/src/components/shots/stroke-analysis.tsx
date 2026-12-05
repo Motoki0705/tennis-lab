@@ -21,23 +21,30 @@ import { ShotList } from "./shot-list";
 import {
   filterByResult,
   HeldNote,
+  isUnplaced,
   MatchCoverage,
   readResultFilter,
   ResultPicker,
   ShotCourtLegend,
   SidePicker,
   unattributedShots,
+  unplacedShots,
   useShotParams,
   type ShotScreenData,
 } from "./shot-screen";
 
-/** What the landing map can draw: a landing, or the end of a ball stopped by the net. */
+/**
+ * The shots of a landing map in disjoint groups: drawn at the landing, drawn
+ * where the path into the net ends, placed on the court but with nothing to
+ * draw here, and without court coordinates at all.
+ */
 function landingCounts(rows: ShotAnalysisRow[]) {
-  const net = (r: ShotAnalysisRow) => !r.landing && r.outcome.result === "net_error";
+  const net = (r: ShotAnalysisRow) => !r.landing && r.outcome.result === "net_error" && r.trajectory !== null;
   return {
     landed: rows.filter((r) => r.landing).length,
     net: rows.filter(net).length,
-    missing: rows.filter((r) => !r.landing && !net(r)).length,
+    missing: rows.filter((r) => !r.landing && !net(r) && !isUnplaced(r)).length,
+    unplaced: unplacedShots(rows),
   };
 }
 
@@ -95,6 +102,7 @@ function StrokeCard({
           </div>
           <figcaption className="text-[11px] leading-snug text-muted-foreground">
             着地点 {counts.landed}・ネット {counts.net}・着地点なし {counts.missing}
+            {counts.unplaced > 0 && `・座標を出せない打球 ${counts.unplaced}本`}
           </figcaption>
         </figure>
         <div className="flex min-w-0 flex-col gap-3">
@@ -105,6 +113,7 @@ function StrokeCard({
             unit="m"
             cell={cells.height}
             samples={rows.map((r) => r.contact?.heightM ?? null)}
+            unplaced={rows.filter((r) => r.contact === null).length}
             domain={domains.height}
             color={color}
           />
@@ -124,15 +133,14 @@ function ZoneSplit({ side, stroke, data, rows }: { side: SideId; stroke: Analysi
           const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
           return (
             <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
-              <span className="min-w-0">
-                <span className="block truncate">{ZONE_LABEL[zone]}</span>
-                <RateCounts cell={miss} rows={rows.filter((r) => r.zone === zone)} className="text-[11px]" />
-              </span>
-              <span className="font-numeric tabular-nums">{metricText(miss.value, "ratio")}</span>
+              <span className="min-w-0 truncate">{ZONE_LABEL[zone]}</span>
+              <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
               <span className="flex items-center gap-1">
                 <FewShotsBadge value={miss.value} />
                 <ShotKindBadge kind={miss.value.kind} />
               </span>
+              {/* The counts take the whole width, so the badges never squeeze them. */}
+              <RateCounts cell={miss} rows={rows.filter((r) => r.zone === zone)} className="col-span-3 text-[11px]" />
             </li>
           );
         })}
@@ -235,7 +243,9 @@ export function StrokeAnalysis(data: ShotScreenData) {
             </div>
             <ShotCourtLegend color={color} trajectory contact />
             <p className="text-[11px] text-muted-foreground">
-              通り道があるのは{shown.filter((r) => r.trajectory).length}/{shown.length}本です。{team.label}が下から上へ打つ向きにそろえています。
+              通り道があるのは{shown.filter((r) => r.trajectory).length}/{shown.length}本です。
+              {unplacedShots(shown) > 0 && `座標を出せない打球 ${unplacedShots(shown)}本は図にありません。`}
+              {team.label}が下から上へ打つ向きにそろえています。
             </p>
           </div>
           <div className="flex min-w-0 flex-col gap-4">

@@ -302,60 +302,84 @@ const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, reado
   out_both: ["out_both"],
 };
 
-/** The population behind a rate cell, in shots. */
+/**
+ * The shots behind a rate cell, in four disjoint groups. Only the counted
+ * shots and the ranged ones move the value; the held and uncertain ones are
+ * left out of both its value and its range.
+ */
 export interface RatePopulation {
   /** Shots whose result the rate counts. */
   counted: number;
   /** Counted shots with the rate's error. */
   errors: number;
-  /** Shots under the condition whose result the rate holds: unknown, or confirmed only by an outcome-dependent route. */
+  /** Shots under the condition the rate excluded because only one outcome could be confirmed; a range runs over their results. */
+  ranged: number;
+  /** Other shots under the condition whose result the rate holds as unknown. */
   held: number;
-  /** Further held shots that might belong to the condition (an unresolved zone or pair); null when the cell does not say. */
-  uncertain: number | null;
+  /** Shots that might belong to the condition: their pair or zone is unresolved. */
+  uncertain: number;
+}
+
+/** Shots a cell holds as unresolved: its unknown shots and its outcome-dependent exclusions. */
+function unresolvedOf(evidence: MetricEvidence): number {
+  return evidence.unknownCount + dependentExclusions(evidence);
 }
 
 /**
  * The population of a rate cell, from its evidence and the rows under the same
- * side and condition. The cell's `unresolved` holds the rows' held shots and
- * the shots that might belong; their difference is `uncertain`.
+ * side and condition. The rows the rate did not count are its ranged and held
+ * shots; the rest of its unknown shots are the uncertain ones. Every kind of
+ * value has its evidence, so an unavailable rate keeps its counts too.
  */
-export function ratePopulation({ value, evidence }: ShotCell, rows: ShotAnalysisRow[]): RatePopulation {
-  const held = rows.length - evidence.denominator;
-  const unresolved = value.kind === "confirmed" ? 0 : value.kind === "unavailable" ? null : value.unresolved;
-  const uncertain = unresolved === null ? null : unresolved - held;
-  if (held < 0 || (uncertain !== null && uncertain < 0)) {
-    throw new Error(`A rate counts ${evidence.denominator} of ${rows.length} rows and holds ${unresolved ?? "?"} shots.`);
+export function ratePopulation({ evidence }: ShotCell, rows: ShotAnalysisRow[]): RatePopulation {
+  const ranged = dependentExclusions(evidence);
+  const held = rows.length - evidence.denominator - ranged;
+  const uncertain = unresolvedOf(evidence) - ranged - held;
+  // The excluded and unknown shots of a cell include every row under its condition that it did not count.
+  if (held < 0 || uncertain < 0) {
+    throw new Error(
+      `A rate counts ${evidence.denominator} of ${rows.length} rows, excludes ${ranged} by their outcome and holds ${evidence.unknownCount} as unknown.`,
+    );
   }
-  return { counted: evidence.denominator, errors: evidence.numerator, held, uncertain };
-}
-
-/** The shots behind a mean cell: measured rows (the dots) and the measurements the mean adopted. */
-export interface MeanPopulation {
-  measured: number;
-  adopted: number;
-  /** Rows under the condition the mean did not adopt: not measured, or measured but held (a contact that is not certain). */
-  held: number;
-  /** Further held shots that might belong to the condition; null when the cell does not say. */
-  uncertain: number | null;
-}
-
-/** The population of a mean cell, from its evidence and the measurements of the rows under the same side and condition. */
-export function meanPopulation({ value, evidence }: ShotCell, measurements: (number | null)[]): MeanPopulation {
-  const measured = measurements.filter((v) => v !== null).length;
-  // The mean adopts measured shots only, so it can never adopt more than the rows measured.
-  if (evidence.denominator > measured) throw new Error(`A mean adopts ${evidence.denominator} shots of ${measured} measured rows.`);
-  const held = measurements.length - evidence.denominator;
-  const unresolved = value.kind === "confirmed" ? 0 : value.kind === "unavailable" ? null : value.unresolved;
-  const uncertain = unresolved === null ? null : unresolved - held;
-  if (uncertain !== null && uncertain < 0) throw new Error(`A mean leaves ${held} rows out but holds ${unresolved} shots.`);
-  return { measured, adopted: evidence.denominator, held, uncertain };
+  return { counted: evidence.denominator, errors: evidence.numerator, ranged, held, uncertain };
 }
 
 /**
- * Checks that the rows and the cells describe the same shots: every rate's
- * evidence counts the rows with a counted result as its denominator and the
- * rows with its error as its numerator, whatever the kind of the value. A
- * mean never adopts more shots than the rows measured.
+ * The shots behind a mean cell. The stored mean and the strip of dots count
+ * different things: the mean adopts the measurements the analytics took, the
+ * dots are the rows that can show their value. A row without court
+ * coordinates has no contact, so its height cannot be drawn although the mean
+ * may have adopted it.
+ */
+export interface MeanPopulation {
+  /** Rows under the condition with a value to draw. */
+  plotted: number;
+  /** Measurements the stored mean adopted. */
+  adopted: number;
+  /** Rows under the condition the mean did not adopt: not measured, or held (a contact that is not certain). */
+  held: number;
+  /** Shots that might belong to the condition: their pair or zone is unresolved. */
+  uncertain: number;
+}
+
+/** The population of a mean cell, from its evidence and the drawable values of the rows under the same side and condition. */
+export function meanPopulation({ evidence }: ShotCell, drawable: (number | null)[]): MeanPopulation {
+  const held = drawable.length - evidence.denominator;
+  const uncertain = unresolvedOf(evidence) - held;
+  // A mean adopts only shots of its condition, and every row it did not adopt is one of its unknown shots.
+  if (held < 0 || uncertain < 0) {
+    throw new Error(`A mean adopts ${evidence.denominator} of ${drawable.length} rows and holds ${unresolvedOf(evidence)} shots.`);
+  }
+  return { plotted: drawable.filter((v) => v !== null).length, adopted: evidence.denominator, held, uncertain };
+}
+
+/**
+ * Checks that the rows and the cells describe the same shots, and stops only
+ * on what the contract rules out: every rate's evidence counts the rows with a
+ * counted result as its denominator and the rows with its error as its
+ * numerator, whatever the kind of the value; the five rates share one
+ * population (one confirmation policy); a cell never holds fewer shots than
+ * the rows it left out. A mean may adopt more shots than the rows can draw.
  */
 export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysisRow[]): void {
   for (const side of ["A", "B"] as const) {
@@ -364,6 +388,7 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
       const under = rowsUnder(rows, side, condition);
       const counted = under.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
       const cells = table[side][key];
+      const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
       for (const [rate, errors] of Object.entries(ERROR_RATE)) {
         const cell = rate === "miss" ? cells.miss : cells.errors[rate as ShotError];
         const hits = counted.filter((r) => (errors as readonly (string | null)[]).includes(r.outcome.result)).length;
@@ -373,6 +398,9 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
               `${counted.length} rows with a counted result and ${hits} with the error, ` +
               `the cell counts ${cell.evidence.denominator} and ${cell.evidence.numerator}.`,
           );
+        }
+        if (shared(cell) !== shared(cells.miss)) {
+          throw new Error(`The ${rate} rate of side ${side} under ${key} counts other shots than its miss rate.`);
         }
         ratePopulation(cell, under);
       }

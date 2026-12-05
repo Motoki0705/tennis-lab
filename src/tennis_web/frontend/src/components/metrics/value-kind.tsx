@@ -40,38 +40,44 @@ export type KindHelp = Record<MetricValue["kind"], string>;
 /**
  * The kind of a value. `compact` shows only the icon, for rows where the
  * kind sits beside each value; its label stays in the accessible name.
+ * `focusable={false}` drops the tooltip and the tab stop, for a badge inside a
+ * control (a radio, a button); the screen then explains the kinds outside it.
  */
 export function ValueKindBadge({
   kind,
   className,
   help,
   compact = false,
+  focusable = true,
 }: {
   kind: MetricValue["kind"];
   className?: string;
   help?: KindHelp;
   compact?: boolean;
+  focusable?: boolean;
 }) {
   const meta = KIND_META[kind];
   const Icon = meta.icon;
+  const badge = (
+    <span
+      tabIndex={focusable ? 0 : undefined}
+      role={compact ? "img" : undefined}
+      aria-label={compact ? meta.label : undefined}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap",
+        compact && "px-1",
+        meta.className,
+        className,
+      )}
+    >
+      <Icon className="size-3" aria-hidden />
+      {!compact && meta.label}
+    </span>
+  );
+  if (!focusable) return badge;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          tabIndex={0}
-          role={compact ? "img" : undefined}
-          aria-label={compact ? meta.label : undefined}
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap",
-            compact && "px-1",
-            meta.className,
-            className,
-          )}
-        >
-          <Icon className="size-3" aria-hidden />
-          {!compact && meta.label}
-        </span>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
       <TooltipContent className="max-w-60">
         {compact && `${meta.label}: `}
         {(help ?? KIND_HELP)[kind]}

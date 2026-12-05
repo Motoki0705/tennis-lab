@@ -65,6 +65,15 @@ export function unattributedShots(shots: ShotAnalysisRow[]): number {
   return shots.filter((r) => r.hitter.side === null).length;
 }
 
+/** A shot the court cannot place: no contact, landing or path, for example because the court end of its pair is unresolved. */
+export function isUnplaced(row: ShotAnalysisRow): boolean {
+  return row.contact === null && row.landing === null && row.trajectory === null;
+}
+
+export function unplacedShots(shots: ShotAnalysisRow[]): number {
+  return shots.filter(isUnplaced).length;
+}
+
 /** Match-wide population of the analysis, both sides together, as the API reports it. */
 export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalysisCoverage; unattributed: number }) {
   const excluded = Object.fromEntries(Object.entries(coverage.excludedByReason).filter(([code]) => code !== "serve_attempt"));
@@ -97,11 +106,11 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
   );
 }
 
-/** What "保留" means in the footnotes, the filter and the marks. */
+/** The groups of shots in the footnotes, and the shots the filter and the marks leave uncounted. */
 export function HeldNote() {
   return (
     <p className="text-[11px] leading-snug text-muted-foreground">
-      率の下の「結果あり」はミス率の母数に入れた打球、「保留」はその条件の打球のうち母数に入れられなかった打球（結果がわからない、片方の結果しか確かめられない、打った瞬間が確かでない）です。エリアや打ったペアが決まらず、その条件に入るかわからない打球は、別に本数を示します。球速・打点高の点は測れた打球すべてで、平均に採用した本数は点の下に書きます。
+      率の下の本数は、その条件の打球を4つに分けたものです。「結果あり」はミス率の母数に入れた打球、「範囲に使った」は片方の結果しか確かめられない打球や着地点が見えない打球で、範囲の上限・下限はこの打球の結果しだいで決まります。「保留」はそのほかに母数へ入れられなかった打球（結果がわからない、打った瞬間が確かでない）、「所属未確定」はエリアや打ったペアが決まらず、その条件に入るかわからない打球です。コート図の印と絞り込みの「数えない」は、範囲に使った打球と保留の打球を合わせたものです。球速・打点の高さの点は図に出せる打球で、平均に採用した本数は点の下に書きます。コート上の位置が出せない打球も、球速や高さを測れていれば平均に入ります。
     </p>
   );
 }
@@ -120,7 +129,7 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
       {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated={false} />, "イン")}
       {mark(<ShotMark x={0} y={0} r={0.5} color={color} call="out" estimated={false} />, "ミス（アウト・ネット）")}
-      {mark(<ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} />, "保留")}
+      {mark(<ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} />, "ミス率に数えない")}
       {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated />, "着地点は推定")}
       {contact && mark(<ShotMark x={0} y={0} r={0.5} color={color} call="contact" estimated={false} />, "打った場所")}
       {trajectory && (
@@ -137,7 +146,7 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
 
 export type ResultFilter = ShotOutcomeGroup | "all";
 const RESULTS: readonly ResultFilter[] = ["all", "miss", "legal", "unresolved"];
-const RESULT_LABEL: Record<ResultFilter, string> = { all: "すべて", miss: "ミス", legal: "イン", unresolved: "保留" };
+const RESULT_LABEL: Record<ResultFilter, string> = { all: "すべて", miss: "ミス", legal: "イン", unresolved: "数えない" };
 
 /**
  * The `result` search parameter: a display filter for the court and the list,

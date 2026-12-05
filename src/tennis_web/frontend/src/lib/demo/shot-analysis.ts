@@ -5,10 +5,10 @@
  * the contract's shape, with their evidence. The screens only display what
  * this returns.
  *
- * The cells follow the analytics' own rules: each shot becomes a sample
- * (counted, unknown or excluded) as `statistics._shot_population` and the miss
- * samples decide, the counts become a snapshot as `statistics._cell` does, and
- * the snapshot becomes a value as `backend.snapshots.metric_value` maps it.
+ * The outcomes and the cells follow main's rules, copied once in
+ * [analytics-rules.ts](./analytics-rules.ts). This file invents the facts those
+ * rules read: the recorded result and its route, S4's landing, and the
+ * measurements.
  */
 import {
   ANALYSIS_STROKES,
@@ -16,14 +16,11 @@ import {
   CONTACT_ZONE_VERSION,
   CONTACT_ZONES,
   isAnalysisStroke,
-  OUTCOME_DEPENDENT_CONFIRMATION,
-  OUTCOME_DEPENDENT_EXCLUSIONS,
   SHOT_ERRORS,
   SHOT_METRIC_UNITS,
   shotConditionKey,
   shotConditions,
   ZONE_RANGE,
-  type ShotConditionParts,
   type ShotError,
 } from "@/lib/contract/shot-analysis";
 import { COURT } from "@/lib/court/geometry";
@@ -32,18 +29,29 @@ import type {
   ContactZone,
   MetricCell,
   MetricDefinition,
-  MetricEvidence,
-  MetricValue,
   Point,
   ShotAnalysisCoverage,
   ShotAnalysisMetricId,
-  ShotAnalysisOutcome,
   ShotAnalysisRow,
   ShotPage,
   ShotTrajectory,
   SideId,
   TrajectoryPoint,
 } from "@/lib/contract/types";
+import {
+  adoptOutcome,
+  cellOf,
+  CONTACT_NOT_CERTAIN,
+  excludedSample,
+  meanSample,
+  population,
+  rateSample,
+  SHOT_RATE_ERRORS,
+  type LandingResult,
+  type OutcomeFacts,
+  type Sample,
+  type ShotRateId,
+} from "./analytics-rules";
 import { createRng, type Rng } from "./random";
 
 const SAMPLE_HZ = 15;
@@ -52,7 +60,13 @@ const GRAVITY = 9.81;
 const UNATTRIBUTED_SHARE = 0.03;
 /** Share of rally shots whose contact is not certain: they keep their measurements but no statistic adopts them. */
 const UNCERTAIN_CONTACT_SHARE = 0.04;
-const CONTACT_NOT_CERTAIN = "contact_not_certain";
+/**
+ * Share of rally shots whose court end stays unresolved. The API cannot turn
+ * their positions into court coordinates, so they have no contact, landing or
+ * path, while the analytics still adopts their speed and contact height.
+ */
+const UNRESOLVED_END_SHARE = 0.04;
+const TEAM_END_UNRESOLVED = "team_end_unresolved";
 
 const LABELS: Record<ShotAnalysisMetricId, [string, string]> = {
   "shot.miss_rate": ["ミス率", "結果がわかった打球のうち、ネットかアウトになった割合。"],
@@ -146,130 +160,51 @@ function trajectoryOf(rng: Rng, row: ShotAnalysisRow, side: SideId): Pick<ShotAn
   return { trajectory, trajectoryMissingReason: null };
 }
 
-type Result = NonNullable<ShotAnalysisOutcome["result"]>;
-
-/** The line call of an observed landing, as the geometry would make it; null when it does not decide. */
-function lineCall(row: ShotAnalysisRow): Result | null {
-  if (!row.landing || row.landing.call === "unknown") return null;
-  if (row.landing.call === "in") return "legal";
-  const wide = Math.abs(row.landing.x) > COURT.doublesHalfWidth;
-  const long = Math.abs(row.landing.y) > COURT.halfLength;
+/** S4's line test of a demo landing; a landing outside neither line cannot be called. */
+function lineTest(landing: NonNullable<ShotAnalysisRow["landing"]>): LandingResult {
+  if (landing.call === "in") return "in";
+  if (landing.call === "unknown") return "uncertain";
+  const wide = Math.abs(landing.x) > COURT.doublesHalfWidth;
+  const long = Math.abs(landing.y) > COURT.halfLength;
   if (wide && long) return "out_both";
   if (long) return "out_long";
   if (wide) return "out_wide";
-  return null;
+  return "uncertain";
 }
 
 /**
- * The adopted outcome of a demo shot, by the backend's precedence: a reviewed
- * ending first, then the line call of the landing, then evidence that can only
- * confirm one result, which the miss rates hold as unresolved.
+ * The facts behind a demo shot's outcome: a reviewed ending for some points'
+ * last shots, a net stop, or a rally that went on; and S4's landing.
  */
-function outcomeOf(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolean): ShotAnalysisOutcome {
+function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolean, hold: string | null): OutcomeFacts {
   const cause = point.terminalCause;
+  let immediate: OutcomeFacts["immediate"] = null;
   if (last && cause !== "unknown" && point.winner?.status === "confirmed" && rng.chance(0.5)) {
-    const result: Result = (SHOT_ERRORS as readonly string[]).includes(cause) ? (cause as ShotError) : "legal";
-    return { result, kind: "confirmed", source: "reviewed_terminal_cause", holdReason: null };
+    immediate = { result: (SHOT_ERRORS as readonly string[]).includes(cause) ? (cause as ShotError) : "legal", route: "reviewed_terminal_cause" };
+  } else if (row.netFault) {
+    immediate = { result: "net_error", route: "annotated_net_stop" };
+  } else if (!last) {
+    immediate = { result: "legal", route: "continued_play" };
   }
-  const call = lineCall(row);
-  if (call !== null) return { result: call, kind: "reference", source: "geometry_line_call_candidate", holdReason: null };
-  if (row.netFault) return { result: "net_error", kind: "reference", source: "annotated_net_stop", holdReason: OUTCOME_DEPENDENT_CONFIRMATION };
-  if (!last) return { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION };
-  const holdReason = row.landing ? "geometry_line_call_uncertain" : "geometry_landing_outcome_dependent_missing";
-  return { result: null, kind: "unavailable", source: null, holdReason };
+  const landing = row.landing && { source: row.landing.source, result: lineTest(row.landing) };
+  return { hold, immediate, landing };
 }
 
-/** One shot as a statistic sees it: counted (with its error or measurement), unknown, or outside the population. */
-type Sample =
-  | { kind: "counted"; hit: boolean; measurement: number | null; reference: boolean }
-  | { kind: "unknown"; reason: string }
-  | { kind: "excluded"; reason: string };
-
-const unknown = (reason: string): Sample => ({ kind: "unknown", reason });
-const excluded = (reason: string): Sample => ({ kind: "excluded", reason });
-
-/**
- * Whether a shot belongs to a side and condition, in the order the analytics
- * checks it: other strokes, bins and pairs are outside; a shot that might
- * belong (its contact is not certain, or its zone or pair is unresolved) is
- * unknown. Returns null for a shot that belongs.
- */
-function population(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotConditionParts): Sample | null {
-  if (stroke !== undefined && !isAnalysisStroke(row.stroke)) return excluded(row.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
-  if ((stroke !== undefined && row.stroke !== stroke) || (zone !== undefined && row.zone !== null && row.zone !== zone)) return excluded("other_bin");
-  if (row.hitter.side !== null && row.hitter.side !== side) return excluded("other_shot_subject");
-  if (row.outcome.holdReason === CONTACT_NOT_CERTAIN) return unknown(CONTACT_NOT_CERTAIN);
-  if (zone !== undefined && row.zone === null) return unknown(row.zoneMissingReason ?? "contact_zone_missing");
-  if (row.hitter.side === null) return unknown("shot_team_unknown");
-  return null;
+/** What the analytics measured for a shot, kept even when the row cannot place it on the court. */
+interface Measured {
+  speedKmh: number | null;
+  heightM: number | null;
+  estimated: boolean;
 }
 
-/** A miss sample: a result confirmed only by an outcome-dependent route, or a landing that hides it, is excluded. */
-function rateSample(row: ShotAnalysisRow, errors: readonly ShotError[]): Sample {
-  const { result, kind, holdReason } = row.outcome;
-  if (holdReason !== null) return OUTCOME_DEPENDENT_EXCLUSIONS.has(holdReason) ? excluded(holdReason) : unknown(holdReason);
-  if (result === null) throw new Error(`Shot ${row.id} has neither a result nor a hold reason.`);
-  return { kind: "counted", hit: (errors as readonly string[]).includes(result), measurement: null, reference: kind !== "confirmed" };
-}
-
-/** A mean sample; a measurement from an estimated path makes the mean a reference. */
-function meanSample(value: number | null, missing: string, estimated: boolean): Sample {
-  return value === null ? unknown(missing) : { kind: "counted", hit: true, measurement: value, reference: estimated };
-}
-
-function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const sample of samples) if (sample.kind === kind) counts[sample.reason] = (counts[sample.reason] ?? 0) + 1;
-  return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
-}
-
-/**
- * The snapshot of one cell and the value the API makes of it. A rate with an
- * outcome-dependent exclusion is a range even when nothing was counted;
- * otherwise any counted reference makes a reference value, and only an exact,
- * complete count with nothing unresolved is confirmed.
- */
-function cellOf(samples: Sample[], rate: boolean, base: Omit<MetricEvidence, "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason">): { value: MetricValue; evidence: MetricEvidence } {
-  const counted = samples.flatMap((s) => (s.kind === "counted" ? [s] : []));
-  const unknownByReason = tally(samples, "unknown");
-  const excludedByReason = tally(samples, "excluded");
-  const unknownCount = Object.values(unknownByReason).reduce((a, b) => a + b, 0);
-  const dependent = Object.entries(excludedByReason).reduce((a, [reason, n]) => a + (OUTCOME_DEPENDENT_EXCLUSIONS.has(reason) ? n : 0), 0);
-  const d = counted.length;
-  const n = counted.filter((s) => s.hit).length;
-  const status = d === 0 ? "unavailable" : unknownCount > 0 ? "partial" : "complete";
-  const unresolved = unknownCount + dependent;
-  let value: MetricValue;
-  let estimateKind: MetricEvidence["estimateKind"];
-  if (rate && dependent > 0) {
-    estimateKind = "bounds";
-    value = { kind: "interval", low: n / (d + dependent), high: (n + dependent) / (d + dependent), reference: null, denominator: d, unresolved };
-  } else if (d > 0) {
-    estimateKind = counted.some((s) => s.reference) ? "reference" : "exact";
-    const v = rate ? n / d : counted.reduce((a, s) => a + (s.measurement ?? 0), 0) / d;
-    value =
-      estimateKind === "exact" && status === "complete" && unresolved === 0
-        ? { kind: "confirmed", value: v, numerator: n, denominator: d }
-        : { kind: "reference", value: v, numerator: n, denominator: d, unresolved };
-  } else {
-    estimateKind = "unavailable";
-    const reasons = [...new Set([...Object.keys(unknownByReason), ...Object.keys(excludedByReason)])].sort();
-    value = { kind: "unavailable", reason: reasons.length > 0 ? reasons.join(", ") : "no_resolved_observations" };
-  }
-  return { value, evidence: { ...base, status, estimateKind, numerator: n, denominator: d, unknownCount, unknownByReason, excludedByReason } };
-}
-
-const RATE_ERRORS: [ShotAnalysisMetricId, readonly ShotError[]][] = [
-  ["shot.miss_rate", SHOT_ERRORS],
-  ["shot.net_error_rate", ["net_error"]],
-  ["shot.out_long_rate", ["out_long"]],
-  ["shot.out_wide_rate", ["out_wide"]],
-  ["shot.out_both_rate", ["out_both"]],
-];
-
-function cellsFor(rows: ShotAnalysisRow[], serves: number, generation: string): MetricCell[] {
+function cellsFor(rows: ShotAnalysisRow[], measured: Map<string, Measured>, serves: number, generation: string): MetricCell[] {
   const cells: MetricCell[] = [];
-  const serveSamples = Array.from({ length: serves }, () => excluded("serve_attempt"));
+  const serveSamples = Array.from({ length: serves }, () => excludedSample("serve_attempt"));
+  const measuredOf = (row: ShotAnalysisRow) => {
+    const found = measured.get(row.id);
+    if (!found) throw new Error(`Shot ${row.id} has no measurements.`);
+    return found;
+  };
   for (const side of ["A", "B"] as const) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
@@ -287,10 +222,15 @@ function cellsFor(rows: ShotAnalysisRow[], serves: number, generation: string): 
         };
         cells.push({ metricId, side, condition: key, ...cellOf(sampled, rate, base) });
       };
-      for (const [metricId, errors] of RATE_ERRORS) push(metricId, samples((row) => rateSample(row, errors)), true);
-      const estimated = (row: ShotAnalysisRow) => row.trajectory?.sourceKind !== "observed";
-      push("shot.mean_speed", samples((row) => meanSample(row.speedKmh, "outgoing_speed_missing", estimated(row))), false);
-      push("shot.mean_contact_height", samples((row) => meanSample(row.contact?.heightM ?? null, "contact_height_missing", estimated(row))), false);
+      for (const [metricId, errors] of Object.entries(SHOT_RATE_ERRORS) as [ShotRateId, readonly string[]][]) {
+        push(metricId, samples((row) => rateSample(row.outcome, errors)), true);
+      }
+      const mean = (pick: (m: Measured) => number | null, missing: string) => (row: ShotAnalysisRow) => {
+        const m = measuredOf(row);
+        return meanSample(pick(m), missing, m.estimated);
+      };
+      push("shot.mean_speed", samples(mean((m) => m.speedKmh, "outgoing_speed_missing")), false);
+      push("shot.mean_contact_height", samples(mean((m) => m.heightM, "contact_height_missing")), false);
     }
   }
   return cells;
@@ -327,9 +267,11 @@ export interface DemoShotAnalysis {
  */
 export function buildDemoShotAnalysis(seed: number, generation: string, points: Point[]): DemoShotAnalysis {
   const rng = createRng(seed ^ 0x5a17_c0de);
-  // A stream of its own, so the shots drawn before uncertain contacts existed stay the same.
+  // Streams of their own, so the shots drawn before uncertain contacts and unresolved ends existed stay the same.
   const contactRng = createRng(seed ^ 0x0c0f_fee5);
+  const endRng = createRng(seed ^ 0x3e9d_0e4d);
   const rows: ShotAnalysisRow[] = [];
+  const measured = new Map<string, Measured>();
   let serves = 0;
   for (const point of points) {
     for (const [i, shot] of point.shots.entries()) {
@@ -354,11 +296,24 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
         trajectoryMissingReason: null,
       };
       Object.assign(row, zoneOf(rng, row), trajectoryOf(rng, row, side));
-      row.outcome = outcomeOf(rng, row, point, i === point.shots.length - 1);
-      if (contactRng.chance(UNCERTAIN_CONTACT_SHARE)) {
-        row.outcome = { result: null, kind: "unavailable", source: null, holdReason: CONTACT_NOT_CERTAIN };
-      }
+      const facts = outcomeFacts(rng, row, point, i === point.shots.length - 1, null);
+      if (contactRng.chance(UNCERTAIN_CONTACT_SHARE)) facts.hold = CONTACT_NOT_CERTAIN;
+      row.outcome = adoptOutcome(facts);
       checkOutcome(row);
+      measured.set(row.id, { speedKmh: row.speedKmh, heightM: row.contact?.heightM ?? null, estimated: row.trajectory?.sourceKind !== "observed" });
+      if (endRng.chance(UNRESOLVED_END_SHARE)) {
+        // The zone comes from the distance to the net and stays; the court positions go, in the point list too.
+        Object.assign(row, {
+          courtEndSource: null,
+          contact: null,
+          contactMissingReason: TEAM_END_UNRESOLVED,
+          landing: null,
+          landingMissingReason: TEAM_END_UNRESOLVED,
+          trajectory: null,
+          trajectoryMissingReason: TEAM_END_UNRESOLVED,
+        });
+        Object.assign(shot, { courtEndSource: null, contact: null, contactMissingReason: TEAM_END_UNRESOLVED, landing: null, landingMissingReason: TEAM_END_UNRESOLVED });
+      }
       if (shot.stroke !== null && shot.stroke !== "volley_center" && !isAnalysisStroke(shot.stroke)) {
         throw new Error(`unexpected rally stroke ${shot.stroke}`);
       }
@@ -376,6 +331,6 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       coverage: coverageOf(rows, serves),
     },
     definitions: SHOT_METRIC_DEFINITIONS,
-    cells: cellsFor(rows, serves, generation),
+    cells: cellsFor(rows, measured, serves, generation),
   };
 }
