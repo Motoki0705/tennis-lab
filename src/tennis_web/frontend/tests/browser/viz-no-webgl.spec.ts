@@ -1,0 +1,65 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Without WebGL every part falls back to its 2D view from the same props, says
+ * why, and keeps selection and the video link working.
+ */
+test.use({ launchOptions: { args: ["--disable-webgl", "--disable-3d-apis"] } });
+
+const PAGES = [
+  { name: "court", path: "/dev/viz", stand: null },
+  { name: "trajectories", path: "/dev/viz/trajectories", stand: "trajectory-top-view" },
+  { name: "serve", path: "/dev/viz/serve", stand: "trajectory-top-view" },
+  { name: "positions", path: "/dev/viz/positions", stand: "position-top-view" },
+  { name: "pose", path: "/dev/viz/pose", stand: "pose-back-view" },
+];
+
+function collectErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  return errors;
+}
+
+async function fallback(page: Page, path: string) {
+  await page.goto(path);
+  const frame = page.getByTestId("viz-frame").first();
+  await expect(frame).toHaveAttribute("data-viz-phase", "no_webgl");
+  await expect(page.getByText(/^この端末・ブラウザでは3D表示（WebGL）を使えないため、(上|後ろ)から見た図で表示しています。$/).first()).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  // Nothing to retry: the browser has no WebGL.
+  await expect(page.getByRole("button", { name: "3Dをもう一度試す" })).toHaveCount(0);
+  return frame;
+}
+
+for (const screen of PAGES) {
+  test(`${screen.name} part falls back to 2D without WebGL`, async ({ page }, info) => {
+    const errors = collectErrors(page);
+    await fallback(page, screen.path);
+    if (screen.stand) await expect(page.getByTestId(screen.stand).first()).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${info.project.name}-viz-nowebgl-${screen.name}.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+}
+
+test("without WebGL a shot can still be picked on the 2D view and its point opened", async ({ page }) => {
+  await fallback(page, "/dev/viz/trajectories");
+  const view = page.getByTestId("trajectory-top-view");
+  await view.locator("g.cursor-pointer").first().click();
+  const card = page.getByTestId("selection-card");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "このポイントを開く" }).click();
+  await expect(page).toHaveURL(/\/matches\/demo-001\/points\?point=/);
+});
+
+test("without WebGL the serve grid keeps its four labelled panels and the pose its slider", async ({ page }) => {
+  await fallback(page, "/dev/viz/serve");
+  for (const text of ["デュース・得点", "デュース・失点", "アド・得点", "アド・失点"]) {
+    await expect(page.locator("figcaption", { hasText: text })).toBeVisible();
+  }
+  await fallback(page, "/dev/viz/pose");
+  await page.getByRole("slider").fill("0.3");
+  await expect(page.getByText("+0.30 秒")).toBeVisible();
+});

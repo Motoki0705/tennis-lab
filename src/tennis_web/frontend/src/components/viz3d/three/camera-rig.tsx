@@ -1,0 +1,64 @@
+"use client";
+
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { type PanelLayout, panelRect } from "@/lib/viz3d/panels";
+import { presetPose, type FrameState } from "@/lib/viz3d/view";
+
+import { OrbitRig } from "./orbit-rig";
+
+/**
+ * Orbit controls plus the preset views. Rendering is on demand: the rig
+ * invalidates only while the camera moves (a drag, damping, a preset
+ * transition or the benchmark orbit).
+ */
+export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelLayout | null }) {
+  const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  const size = useThree((s) => s.size);
+  const panel = layout ? panelRect(layout, size.width, size.height, 0) : { w: size.width, h: size.height };
+  const aspect = panel.w / Math.max(1, panel.h);
+  const [rig] = useState(() => new OrbitRig(camera, gl.domElement));
+  const aspectRef = useRef(aspect);
+  useEffect(() => {
+    aspectRef.current = aspect;
+  }, [aspect]);
+
+  useEffect(() => {
+    const onChange = () => invalidate();
+    rig.controls.addEventListener("change", onChange);
+    return () => {
+      rig.controls.removeEventListener("change", onChange);
+    };
+  }, [rig, invalidate]);
+  useEffect(() => () => rig.dispose(), [rig]);
+
+  const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, benchmarkNonce, onBenchmark } = frame;
+  useEffect(() => {
+    rig.configure({ interactive, wheelZoom, coarsePointer, reducedMotion });
+  }, [rig, interactive, wheelZoom, coarsePointer, reducedMotion]);
+
+  // Only explicit view changes move the camera; a resize keeps the user's orbit.
+  useLayoutEffect(() => {
+    rig.goTo(presetPose(view, aspectRef.current, focus), !reducedMotion);
+    invalidate();
+  }, [rig, view, viewNonce, focus, reducedMotion, invalidate]);
+
+  const benchmarkDone = useRef(onBenchmark);
+  useEffect(() => {
+    benchmarkDone.current = onBenchmark;
+  }, [onBenchmark]);
+  useEffect(() => {
+    if (benchmarkNonce === 0) return;
+    rig.startBenchmark((summary) => benchmarkDone.current(summary));
+    invalidate();
+  }, [rig, benchmarkNonce, invalidate]);
+
+  useFrame((_, delta) => {
+    if (rig.update(delta)) invalidate();
+  });
+
+  return null;
+}

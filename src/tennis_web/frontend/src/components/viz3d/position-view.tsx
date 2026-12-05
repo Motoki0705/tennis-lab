@@ -1,0 +1,210 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useMemo, useState } from "react";
+
+import type { SideId } from "@/lib/contract/types";
+import type { MissingCount } from "@/lib/viz3d/missing";
+import type { PanelLayout } from "@/lib/viz3d/panels";
+import { DENSITY_RAMP, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
+import { countByQuality, densityGrid, type PositionSample } from "@/lib/viz3d/positions";
+import type { ViewPreset } from "@/lib/viz3d/view";
+
+import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
+import { PositionTopView } from "./fallback/top-views";
+import { HoverNote } from "./hover-note";
+import { VizFrame } from "./viz-frame";
+
+const PositionScene = dynamic(() => import("./scenes/position-scene"), { ssr: false });
+
+export interface PositionGroup {
+  id: string;
+  label: string;
+}
+
+export interface PositionViewProps {
+  title: string;
+  samples: readonly PositionSample[];
+  /** Groups compared side by side, e.g. points won and lost. Samples in other groups are counted, not drawn. */
+  groups: readonly PositionGroup[];
+  missing?: readonly MissingCount[];
+  sideLabels: Record<SideId, string>;
+  onOpenPoint?: (pointId: string) => void;
+  initialView?: ViewPreset;
+  height?: string;
+  showPerf?: boolean;
+}
+
+type Display = "both" | "points" | "density";
+
+/**
+ * Where the players stood: discs per position and a density surface, with
+ * the groups (e.g. won/lost) in synchronised panels sharing one colour scale.
+ */
+export function PositionView({
+  title,
+  samples,
+  groups,
+  missing = [],
+  sideLabels,
+  onOpenPoint,
+  initialView = "top",
+  height,
+  showPerf,
+}: PositionViewProps) {
+  const [display, setDisplay] = useState<Display>("both");
+  const [sides, setSides] = useState<"all" | SideId>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const bySide = useMemo(() => samples.filter((s) => sides === "all" || s.side === sides), [samples, sides]);
+  const panels = useMemo(
+    () =>
+      groups.map((g) => {
+        const own = bySide.filter((s) => s.group === g.id);
+        const density = (["A", "B"] as const)
+          .filter((side) => sides === "all" || sides === side)
+          .map((side) => ({ side, grid: densityGrid(own.filter((s) => s.side === side)) }));
+        return { key: g.id, label: g.label, samples: own, density };
+      }),
+    [groups, bySide, sides],
+  );
+  const scaleMax = Math.max(0, ...panels.flatMap((p) => p.density.map((d) => d.grid.max)));
+  const layout: PanelLayout | null = panels.length > 1 ? { cols: panels.length, rows: 1, gapPx: 6 } : null;
+  const shown = panels.flatMap((p) => p.samples);
+  const outsideGroups = bySide.length - shown.length;
+  const quality = countByQuality(shown);
+  const selected = shown.find((s) => s.id === selectedId) ?? null;
+  const hovered = hoveredId ? (shown.find((s) => s.id === hoveredId) ?? null) : null;
+
+  const overlay = (
+    <div
+      className="pointer-events-none absolute inset-0 grid"
+      style={{ gap: 6, gridTemplateColumns: `repeat(${panels.length}, minmax(0, 1fr))` }}
+      data-testid="position-panel-labels"
+    >
+      {panels.map((p) => (
+        <div key={p.key} className="relative rounded-lg ring-1 ring-white/10">
+          <span className="absolute top-1.5 left-2 rounded-md bg-black/50 px-2 py-0.5 text-[11px] font-medium" style={{ color: STAGE.ink }}>
+            {p.label}{" "}
+            <span className="tabular-nums" style={{ color: STAGE.inkSecondary }}>
+              {p.samples.length}点
+            </span>
+          </span>
+        </div>
+      ))}
+      {hovered && !selected && <HoverNote title={hovered.label} details={[{ label: "位置", value: hovered.quality === "observed" ? "観測" : "推定" }]} />}
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="表示"
+          value={display}
+          options={[
+            { id: "both", label: "点と密度" },
+            { id: "points", label: "点" },
+            { id: "density", label: "密度" },
+          ]}
+          onChange={setDisplay}
+        />
+        <Segmented
+          label="ペア"
+          value={sides}
+          options={[
+            { id: "all", label: "両方" },
+            { id: "A", label: sideLabels.A },
+            { id: "B", label: sideLabels.B },
+          ]}
+          onChange={setSides}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {(["A", "B"] as const)
+          .filter((side) => sides === "all" || sides === side)
+          .map((side) => (
+            <LegendChip key={side} color={SIDE_COLOR[side]} shape="dot" label={sideLabels[side]} count={shown.filter((s) => s.side === side).length} unit="点" />
+          ))}
+        <LegendChip color="#6b7280" shape="dot" label="観測した位置" count={quality.observed} unit="点" />
+        <LegendChip color="#6b7280" shape="ring" label="推定した位置" count={quality.estimated} unit="点" />
+        {display !== "points" && <DensityKey sides={sides === "all" ? ["A", "B"] : [sides]} />}
+      </div>
+      <VizFrame
+        label={title}
+        initialView={initialView}
+        height={height}
+        showPerf={showPerf}
+        layoutKey={String(panels.length)}
+        overlay={overlay}
+        fallback={
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${panels.length}, minmax(0, 1fr))` }}>
+            {panels.map((p) => (
+              <figure key={p.key} className="flex flex-col gap-1">
+                <figcaption className="text-xs font-medium">
+                  {p.label} {p.samples.length}点
+                </figcaption>
+                <PositionTopView title={`${title}（${p.label}）`} samples={p.samples} selectedId={selectedId} onSelect={setSelectedId} />
+              </figure>
+            ))}
+          </div>
+        }
+      >
+        {(frame) => (
+          <PositionScene
+            frame={frame}
+            panels={panels}
+            layout={layout}
+            showPoints={display !== "density"}
+            showDensity={display !== "points"}
+            scaleMax={scaleMax}
+            selectedId={selectedId}
+            onHover={setHoveredId}
+            onSelect={setSelectedId}
+          />
+        )}
+      </VizFrame>
+      <CoverageNote
+        drawn={shown.length}
+        unit="点"
+        missing={missing}
+        extra={outsideGroups > 0 ? <span className="tabular-nums">・比べる組に入らない {outsideGroups}点（勝敗が未確定など）</span> : null}
+      />
+      <p className="text-xs text-muted-foreground">
+        密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。
+      </p>
+      {selected && (
+        <SelectionCard
+          title={selected.label}
+          details={[
+            { label: "ペア", value: sideLabels[selected.side] },
+            { label: "位置", value: `${selected.quality === "observed" ? "観測" : "推定"}（x ${selected.x.toFixed(1)} m・y ${selected.y.toFixed(1)} m）` },
+          ]}
+          point={selected.point}
+          onOpenPoint={onOpenPoint}
+          onClear={() => setSelectedId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function DensityKey({ sides }: { sides: readonly SideId[] }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-xs">
+      <span className="text-muted-foreground">密度</span>
+      {sides.map((side) => (
+        <span key={side} className="inline-flex items-center gap-1">
+          <span className="text-muted-foreground">低</span>
+          <span
+            aria-hidden
+            className="inline-block h-2 w-14 rounded-full"
+            style={{ background: `linear-gradient(90deg, ${DENSITY_RAMP[side].join(", ")})` }}
+          />
+          <span className="text-muted-foreground">高</span>
+        </span>
+      ))}
+    </span>
+  );
+}

@@ -15,7 +15,7 @@ npm test              # 契約・デモデータ・表示用の判定の単体�
 npm run build:demo
 npm run test:startup  # ビルド済みサーバーが読み先の誤りで起動しないこと
 npx playwright install chromium
-npm run test:e2e      # 1440px・390pxの画面とスクリーンショット（test-results/）
+npm run test:e2e      # 1440px・390pxの画面・3D部品（WebGLなしを含む）とスクリーンショット（test-results/）
 ```
 
 CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.yml) で同じ順に実行し、スクリーンショットを成果物として残す。
@@ -56,6 +56,8 @@ npm run test:e2e:auth
 | `src/lib/data/` | 読み先の切り替え（サーバー専用） |
 | `src/components/metrics/` | 確定・参考・範囲・出せませんの表示 |
 | `src/components/court/` | コート図（メートル座標、ペアAが下・ペアBが上） |
+| `src/components/viz3d/`, `src/lib/viz3d/` | コート上の3D表示の部品（[README](src/components/viz3d/README.md)） |
+| `src/app/dev/viz/` | 3D部品の確認ページ（デモ版のビルドだけ） |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |
 

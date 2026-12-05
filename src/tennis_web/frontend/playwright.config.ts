@@ -7,7 +7,13 @@ export default defineConfig({
   outputDir: "./test-results",
   workers: 1,
   timeout: 60_000,
-  use: { baseURL: `http://127.0.0.1:${port}`, browserName: "chromium", locale: "ja-JP" },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    browserName: "chromium",
+    locale: "ja-JP",
+    // The 3D parts need WebGL; CI has no GPU, so Chromium draws with SwiftShader (software).
+    launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  },
   projects: [
     { name: "pc", use: { viewport: { width: 1440, height: 900 } } },
     { name: "sp", use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } },
