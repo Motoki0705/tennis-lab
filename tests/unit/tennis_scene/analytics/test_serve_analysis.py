@@ -13,6 +13,7 @@ from src.tennis_scene.analytics.geometry import (
     GeometryEvent,
     extract_geometry,
 )
+from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
@@ -20,7 +21,12 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.serve_analysis import observe_serves
-from src.tennis_scene.analytics.statistics import Subject, _cell, _serve_analysis_sample
+from src.tennis_scene.analytics.statistics import (
+    Cell,
+    Subject,
+    _cell,
+    _serve_analysis_sample,
+)
 from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
@@ -101,6 +107,53 @@ def _input(*examples: tuple[CanonicalPoint, Row]) -> tuple[Tables, StatisticsInp
     }
     return tables, StatisticsInput(
         points, tuple(shot for point in points for shot in point.shots), {}, (), (), (),
+    )
+
+
+def _overlapping_serve(
+    sides: tuple[int, int], results: tuple[str, str], *, annotate_let: bool = False,
+) -> tuple[MatchFixture, Row]:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    views = []
+    for side, result in zip(sides, results, strict=True):
+        clip = fixture.clip(start=0.0)
+        point = fixture.point(
+            clip, key="shared-point", score_source="projects_json",
+            score_before_json={"games": [0, 0], "points": [0, 0]},
+        )
+        event = fixture.event(point, 4, "serve_overhead", -1)
+        fixture.geometry(
+            event, profile_id=1, contact_x_m=side * 1.5, outgoing_speed_mps=25.0,
+            quality_json={"contact_window_fully_observed": True, "contact_x_side": side},
+        )
+        evidence_ids = [event["id"]]
+        if annotate_let and result == "let":
+            let = fixture.event(point, 7, "service_let", kind="net")
+            evidence_ids.append(let["id"])
+        attempt = fixture.attempt(point, event, 1, result)
+        attempt.update(
+            source_kind="derived_v4_score",
+            evidence_json={
+                "number_reason": "confirmed_start_and_transitions",
+                "evidence_ball_event_ids": evidence_ids,
+            },
+        )
+        views.append(ServeView(
+            attempt, clip["global_start_sec"] + event["time_s"],
+            clip["global_start_sec"], clip["global_end_sec"], clip["fps"],
+        ))
+    [merged], holds = merge_serve_views(views)
+    assert not holds
+    fixture.tables["serve_attempts"] = [merged]
+    return fixture, merged
+
+
+def _mean_speed_cell(cells: list[Cell], outcome: str) -> Cell:
+    return next(
+        cell for cell in cells
+        if cell.record.metric_id == "serve.mean_speed" and cell.record.subject_id == "A"
+        and cell.record.filters["bins"] == {"serve_side": "deuce", "point_outcome": outcome}
     )
 
 
@@ -201,6 +254,54 @@ def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
     assert serve.speed_kmh.value == 108.0
 
 
+@pytest.mark.parametrize(
+    ("sides", "expected_side"),
+    [((1, -1), None), ((-1, 1), None), ((1, 1), "deuce")],
+    ids=["deuce-first", "ad-first", "agreement"],
+)
+def test_overlapping_serve_uses_both_contact_windows(
+    sides: tuple[int, int], expected_side: str | None,
+) -> None:
+    fixture, attempt = _overlapping_serve(sides, ("in", "in"))
+    data, cells = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    assert serve.attempt_id == attempt["id"] and serve.event_ids == (1, 2)
+    assert (serve.score_side, serve.contact_side, serve.side.value) == (
+        "deuce", expected_side, expected_side,
+    )
+    assert (serve.point_outcome.value, serve.result.value, serve.speed_kmh.value) == (
+        "won", "in", 90.0,
+    )
+    speed = _mean_speed_cell(cells, "won")
+    if expected_side is None:
+        reason = "overlapping_serve_contact_side_conflict"
+        assert serve.side.missing_reason == serve.course.missing_reason == reason
+        assert (speed.record.value, speed.record.denominator) == (None, 0)
+        assert speed.unknown_by_reason == {reason: 1}
+    else:
+        assert (speed.record.value, speed.record.denominator) == (90.0, 1)
+        assert not speed.unknown_by_reason
+
+
+@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-v4-let"])
+def test_overlapping_fault_and_let_hold_the_attempt_in_statistics(annotate_let: bool) -> None:
+    fixture, attempt = _overlapping_serve((1, 1), ("fault", "let"), annotate_let=annotate_let)
+    assert attempt["result"] == "unknown"
+    assert attempt["evidence_json"]["overlapping_conflicts"] == ["result"]
+    data, cells = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    assert (serve.side.value, serve.point_outcome.value, serve.speed_kmh.value) == (
+        "deuce", "won", 90.0,
+    )
+    reason = "overlapping_serve_evidence_conflict"
+    assert serve.result.value is None
+    assert serve.result.missing_reason == serve.outcome.hold_reason == reason
+    speed = _mean_speed_cell(cells, "won")
+    assert (speed.record.value, speed.record.denominator) == (None, 0)
+    assert speed.unknown_by_reason == {reason: 1}
+    assert not speed.record.excluded_by_reason
+
+
 def test_certain_service_let_excludes_an_attempt_with_unknown_stored_result() -> None:
     fixture = MatchFixture()
     fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
@@ -223,14 +324,10 @@ def test_certain_service_let_excludes_an_attempt_with_unknown_stored_result() ->
     assert stored["result"] == "unknown" and let_serve.result.value == "let"
     assert let_serve.annotated_let_event_ids == (let["id"],)
     assert let_serve.side.value == "deuce" and let_serve.speed_kmh.value == 72.0
-    speed = next(
-        cell.record for cell in cells
-        if cell.record.metric_id == "serve.mean_speed" and cell.record.subject_id == "A"
-        and cell.record.filters["bins"] == {"serve_side": "deuce", "point_outcome": "lost"}
-    )
-    assert speed.excluded_by_reason == {"service_let": 1}
-    assert speed.source_ids["denominator_serve_attempt_ids"] == [played["id"]]
-    assert speed.value == 108.0
+    speed_record = _mean_speed_cell(cells, "lost").record
+    assert speed_record.excluded_by_reason == {"service_let": 1}
+    assert speed_record.source_ids["denominator_serve_attempt_ids"] == [played["id"]]
+    assert speed_record.value == 108.0
 
 
 def test_gt_result_without_a_number_keeps_the_sequence_number_evidence() -> None:
@@ -257,7 +354,9 @@ def test_serve_gt_conflict_holds_only_the_disputed_facts(
     )))
     assert serve.attempt_conflicts == (conflict,)
     assert (serve.side.value, serve.point_outcome.value) == ("deuce", "lost")
-    assert (serve.number.value, serve.result.value, serve.hold) == (number, result, metric_hold)
+    assert (serve.number.value, serve.result.value, serve.result.missing_reason) == (
+        number, result, metric_hold,
+    )
 
 
 def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
@@ -269,6 +368,7 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
         _example(id=5, contact_x=-1.4),
         _example(id=6, winner="A"),
         _example(id=7, server="B", winner="A"),
+        _example(id=8, result="unknown"),
     )))
     subject = Subject("team", "A")
     condition = {"serve_side": "deuce", "point_outcome": "lost"}
@@ -284,6 +384,7 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     assert speed.record.source_ids["denominator_support_shot_geometry_ids"] == [201, 202]
     assert speed.unknown_by_reason == {
         "outgoing_speed_unavailable": 1, "score_contact_side_conflict": 1,
+        "serve_result_unresolved": 1,
     }
     assert speed.record.excluded_by_reason == {
         "service_let": 1, "outside_serve_condition": 1, "other_service_team": 1,

@@ -949,12 +949,10 @@ def _serve_analysis_sample(
         or (serve.point_outcome.value is not None and serve.point_outcome.value != bins["point_outcome"])
     ):
         return _excluded(attempt_id, "outside_serve_condition")
-    if hold := serve.hold or serve.side.missing_reason or serve.point_outcome.missing_reason:
+    if hold := serve.result.missing_reason or serve.side.missing_reason or serve.point_outcome.missing_reason:
         return _unknown(attempt_id, hold)
-    if attempt_id is None:
-        return _unknown(None, "serve_attempt_missing")
     point, shot = serve.point, serve.shot
-    assert point is not None and point.id is not None and shot is not None
+    assert attempt_id is not None and point is not None and point.id is not None and shot is not None
     evidence = {
         "points": (point.id,),
         "shots": serve.event_ids,
