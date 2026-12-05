@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import FilePath, TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -26,6 +27,8 @@ from src.tennis_web.backend.schemas import (
 )
 
 _DSN_ENV = "TENNIS_WEB_DATABASE_URL"
+_C16_ENV = "TENNIS_WEB_C16_PLAYER"
+_C16_FILE = TypeAdapter(FilePath)
 _LOGGER = logging.getLogger(__name__)
 _MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Match not found"
@@ -59,6 +62,8 @@ def create_app(url: str | URL | None = None) -> FastAPI:
         configured = url if url is not None else os.environ.get(_DSN_ENV)
         if not configured:
             raise ValueError(f"Set {_DSN_ENV} to the Web PostgreSQL reader URL")
+        c16 = os.environ.get(_C16_ENV)
+        api.state.c16_path = _C16_FILE.validate_python(c16) if c16 is not None else None
         api.state.engine = engine = read_engine(configured)
         try:
             yield
@@ -84,7 +89,9 @@ def create_app(url: str | URL | None = None) -> FastAPI:
 
     def list_matches(connection: Database) -> list[MatchSummary]:
         """List matches with saved analytics statistics."""
-        summaries: list[MatchSummary] = matches.list_matches(connection)
+        summaries: list[MatchSummary] = matches.list_matches(
+            connection, api.state.c16_path
+        )
         return summaries
 
     def get_match(id: str, connection: Database) -> MatchDetail:
@@ -92,7 +99,7 @@ def create_app(url: str | URL | None = None) -> FastAPI:
         key = _MATCH_ID.fullmatch(id)
         if key is None or (match_id := int(key[1])) >= 2**63:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
-        detail = matches.get_match(connection, match_id)
+        detail = matches.get_match(connection, match_id, api.state.c16_path)
         if detail is None:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
         return detail

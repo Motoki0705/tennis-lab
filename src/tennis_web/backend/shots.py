@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from pathlib import Path
 from typing import Any, get_args
 
+from src.tennis_scene.analytics.player_observations.court_ends import (
+    read_c16_court_ends,
+)
 from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     Tables,
@@ -15,6 +19,7 @@ from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES
 from src.tennis_web.backend.schemas import (
     ContactPosition,
+    CourtEndSource,
     LandingPosition,
     MatchPair,
     MatchSide,
@@ -46,7 +51,7 @@ def _a_end(team: Side, end: int) -> int:
 
 
 class ShotProjection:
-    def __init__(self, tables: Tables):
+    def __init__(self, tables: Tables, c16_path: Path | None = None):
         self.clips = {row["id"]: row for row in tables["clips"]}
         self.assignments = group_rows(tables["team_pair_assignments"], "clip_id")
         self.crossings = group_rows(tables["net_plane_crossings"], "flight_arc_id")
@@ -97,12 +102,20 @@ class ShotProjection:
                 )
                 if pair is not None and team is not None:
                     votes[pair].add(team)
+        self.scoring_sides = {pair: only_known(known) for pair, known in votes.items()}
+        self.c16 = (
+            read_c16_court_ends(c16_path, tables, votes)
+            if c16_path is not None and tables.get("match_sequence_runs")
+            else None
+        )
+        display_sides = self.c16.sides_by_pair.copy() if self.c16 is not None else {}
+        display_sides.update(self.scoring_sides)
         self.pairs = {
             pair: MatchPair(
                 id=pair,
                 label="ペア " + " / ".join(sorted(players)),
                 label_is_placeholder=True,
-                side=only_known(votes[pair]),
+                side=display_sides.get(pair),
                 player_ids=sorted(players),
             )
             for pair, players in sorted(members.items())
@@ -121,32 +134,48 @@ class ShotProjection:
             ],
         )
 
-    def _end(self, event: Row, frame: int) -> tuple[int | None, str | None]:
-        ends = set()
+    def _end(
+        self, event: Row, frame: int
+    ) -> tuple[int | None, CourtEndSource | None, str | None]:
+        sequence = self.sequence_by_point.get(event["point_id"])
+        candidates: list[tuple[int, CourtEndSource]] = []
+        explicit_end = sequence_fact(sequence, "team_a_end")
+        if explicit_end is not None:
+            candidates.append((_a_end("A", explicit_end), "match_sequence"))
+        for role in ("server", "winner"):
+            team, end = (
+                sequence_fact(sequence, f"{role}_{fact}") for fact in ("team", "side")
+            )
+            if team is not None and end is not None:
+                candidates.append((_a_end(team, end), "match_sequence"))
         for row in self.assignments.get(event["clip_id"], ()):
             if (
                 row["court_side"] is None
                 or not row["start_frame"] <= frame < row["end_frame"]
             ):
                 continue
-            pair = self.pairs.get(row["pair_key"])
             team = (
                 row["scoring_team"] if row["resolution_status"] == "resolved" else None
             )
-            if team is None and pair is not None:
-                team = pair.side
+            if team is None:
+                team = self.scoring_sides.get(row["pair_key"])
             if team is not None:
-                ends.add(_a_end(team, row["court_side"]))
-        sequence = self.sequence_by_point.get(event["point_id"])
-        for role in ("server", "winner"):
-            team, end = (
-                sequence_fact(sequence, f"{role}_{fact}") for fact in ("team", "side")
-            )
-            if team is not None and end is not None:
-                ends.add(_a_end(team, end))
-        if len(ends) != 1:
-            return None, "conflicting_team_ends" if ends else "team_end_unresolved"
-        return ends.pop(), None
+                candidates.append((_a_end(team, row["court_side"]), "pair_assignment"))
+        reason = "team_end_unresolved"
+        if self.c16 is not None:
+            observation = self.c16.by_point.get(event["point_id"])
+            if observation is None:
+                reason = self.c16.hold_reason
+            elif observation.a_end is not None:
+                candidates.append((observation.a_end, "c16_player_observations"))
+            elif observation.hold_reason is not None:
+                reason = observation.hold_reason
+        if not candidates:
+            return None, None, reason
+        end, source = candidates[0]
+        if any(other != end for other, _ in candidates):
+            return None, None, "conflicting_team_ends"
+        return end, source, None
 
     def _hitter(self, shot: Contact) -> ShotHitter:
         player = only_known(view.attribution.player for view in shot.views)
@@ -174,9 +203,11 @@ class ShotProjection:
                 for view in shot.views
                 if view.id == geometry["ball_event_id"]
             )
-            end, reason = self._end(geometry_event, geometry["contact_frame"])
+            end, end_source, reason = self._end(
+                geometry_event, geometry["contact_frame"]
+            )
         else:
-            end, reason = self._end(event, event["frame"])
+            end, end_source, reason = self._end(event, event["frame"])
         contact, landing = None, None
         contact_reason = landing_reason = reason
         speed, clearance = None, None
@@ -204,6 +235,7 @@ class ShotProjection:
             hitter=self._hitter(shot),
             stroke=subtype if subtype in get_args(StrokeType) else None,
             role=role if role in get_args(ShotRole) else None,
+            court_end_source=end_source,
             contact=contact,
             contact_missing_reason=contact_reason,
             landing=landing,

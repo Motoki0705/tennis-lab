@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import Connection, Select, exists, select
 
@@ -13,9 +14,14 @@ from src.tennis_scene.analytics.db.statistics import (
     read_statistics_tables,
 )
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
-from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENCE_SOURCE
+from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    MATCH_SEQUENCE_SOURCE,
+    TERMINAL_CAUSES_BY_SOURCE,
+)
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     statistics_input,
@@ -23,6 +29,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.schemas import (
     Game,
+    LostCounts,
     MatchCoverage,
     MatchDetail,
     MatchFormat,
@@ -30,18 +37,20 @@ from src.tennis_web.backend.schemas import (
     MatchSource,
     MatchSummary,
     Point,
+    PointEnding,
+    PointEndings,
     PointMedia,
     PointScore,
     PointServer,
     PointWinner,
     SideCounts,
+    TerminalCause,
 )
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
     SavedGeneration,
     metric_cells,
     metric_definitions,
-    point_endings,
     read_generation,
 )
 from src.utils.tennis_rules import ScoringRules
@@ -52,6 +61,17 @@ from src.utils.tennis_scoring import (
     game_ended,
     game_rule,
     match_over,
+    other_side,
+)
+
+_CONFIRMED_CAUSE_ROUTES = frozenset(
+    {
+        ConfirmationRoute.REVIEWED_TERMINAL,
+        ConfirmationRoute.GT_TERMINAL,
+        ConfirmationRoute.REVIEWED_DF,
+        ConfirmationRoute.NET_STOP,
+        ConfirmationRoute.NET_DOUBLE_FAULT,
+    }
 )
 
 
@@ -66,14 +86,20 @@ def _published_matches() -> Select[tuple[MatchContext]]:
     )
 
 
-def list_matches(connection: Connection) -> list[MatchSummary]:
+def list_matches(
+    connection: Connection, c16_path: Path | None = None
+) -> list[MatchSummary]:
     matches = connection.execute(
         _published_matches().order_by(MatchContext.id)
     ).mappings()
-    return [_project_match(connection, dict(match)).summary for match in matches]
+    return [
+        _project_match(connection, dict(match), c16_path).summary for match in matches
+    ]
 
 
-def get_match(connection: Connection, match_id: int) -> MatchDetail | None:
+def get_match(
+    connection: Connection, match_id: int, c16_path: Path | None = None
+) -> MatchDetail | None:
     match = (
         connection.execute(_published_matches().where(MatchContext.id == match_id))
         .mappings()
@@ -81,14 +107,14 @@ def get_match(connection: Connection, match_id: int) -> MatchDetail | None:
     )
     if match is None:
         return None
-    data = _project_match(connection, dict(match))
+    data = _project_match(connection, dict(match), c16_path)
     return MatchDetail(
         **data.summary.model_dump(),
         metric_definitions=metric_definitions(data.generation),
         metrics=metric_cells(data.generation),
         insights=[],
         games=data.games,
-        point_endings=point_endings(data.generation, len(data.points)),
+        point_endings=data.point_endings,
         points=data.points,
     )
 
@@ -99,9 +125,12 @@ class _MatchProjection:
     generation: SavedGeneration
     games: list[Game]
     points: list[Point]
+    point_endings: PointEndings
 
 
-def _project_match(connection: Connection, match: Row) -> _MatchProjection:
+def _project_match(
+    connection: Connection, match: Row, c16_path: Path | None
+) -> _MatchProjection:
     generation = read_generation(connection, match)
     policy = generation.policy
     tables, actual_policy = read_statistics_tables(
@@ -126,7 +155,7 @@ def _project_match(connection: Connection, match: Row) -> _MatchProjection:
             f"Match {match['id']} inputs differ from its saved statistics generation"
         )
     data = statistics_input(tables, input_policy=policy)
-    projected_shots = ShotProjection(tables)
+    projected_shots = ShotProjection(tables, c16_path)
     rules = match_scoring_rules(match)
     point_rows = [
         _project_point(point, index, projected_shots)
@@ -178,7 +207,9 @@ def _project_match(connection: Connection, match: Row) -> _MatchProjection:
         ),
         is_demo=False,
     )
-    return _MatchProjection(summary, generation, games, points)
+    return _MatchProjection(
+        summary, generation, games, points, _point_endings(point_rows)
+    )
 
 
 def _score(point: CanonicalPoint, when: str) -> ScoreCount | None:
@@ -204,6 +235,7 @@ class _PointProjection:
     games_before: CountPair | None
     games_at_close: CountPair | None
     score_confirmed: bool
+    confirmed_loss: tuple[TerminalCause, Side] | None
 
 
 def _project_point(
@@ -237,6 +269,13 @@ def _project_point(
     player = only_known(view.server_player for view in point.local)
     ordered_shots = (shot for shot in point.shots if shot.exclusion is None)
     start, end = row["start_frame"], row["end_frame"]
+    observed_cause = only_known(view.cause for view in point.local)
+    cause: TerminalCause = observed_cause if observed_cause is not None else "unknown"
+    point_winner = (
+        PointWinner(side=winner, status="confirmed" if confirmed else "estimated")
+        if winner is not None
+        else None
+    )
     return _PointProjection(
         Point(
             id=f"p-{root.id}",
@@ -250,12 +289,8 @@ def _project_point(
             server=PointServer(side=server, player_id=player)
             if server is not None
             else None,
-            winner=PointWinner(
-                side=winner, status="confirmed" if confirmed else "estimated"
-            )
-            if winner is not None
-            else None,
-            terminal_cause=only_known(view.cause for view in point.local) or "unknown",
+            winner=point_winner,
+            terminal_cause=cause,
             rally_length=len(point.rally_contact_ids)
             if point.rally_contact_ids is not None
             else None,
@@ -271,6 +306,46 @@ def _project_point(
         games_before,
         closed,
         row["score_status"] == "confirmed",
+        _confirmed_loss(point, point_winner, cause),
+    )
+
+
+def _confirmed_loss(
+    point: CanonicalPoint,
+    winner: PointWinner | None,
+    cause: TerminalCause,
+) -> tuple[TerminalCause, Side] | None:
+    if winner is None or winner.status != "confirmed" or cause == "unknown":
+        return None
+    if not any(
+        view.cause == cause
+        and view.cause_route in _CONFIRMED_CAUSE_ROUTES
+        and (
+            view.cause_route != ConfirmationRoute.GT_TERMINAL
+            or (view.outcome_gt is not None and view.outcome_gt.confidence == "high")
+        )
+        for view in point.local
+    ):
+        return None
+    return cause, other_side(winner.side)
+
+
+def _point_endings(points: list[_PointProjection]) -> PointEndings:
+    losses = Counter(
+        row.confirmed_loss for row in points if row.confirmed_loss is not None
+    )
+    return PointEndings(
+        causes=[
+            PointEnding(
+                cause=cause,
+                lost=LostCounts(
+                    A=losses[cause, "A"] if losses else None,
+                    B=losses[cause, "B"] if losses else None,
+                ),
+            )
+            for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]
+        ],
+        excluded_points=len(points) - losses.total(),
     )
 
 

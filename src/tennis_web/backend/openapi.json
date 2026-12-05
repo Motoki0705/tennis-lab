@@ -1540,6 +1540,22 @@
             ],
             "title": "Contactmissingreason"
           },
+          "courtEndSource": {
+            "anyOf": [
+              {
+                "enum": [
+                  "match_sequence",
+                  "pair_assignment",
+                  "c16_player_observations"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courtendsource"
+          },
           "hitter": {
             "$ref": "#/components/schemas/ShotHitter"
           },
@@ -1655,6 +1671,7 @@
           "hitter",
           "stroke",
           "role",
+          "courtEndSource",
           "contact",
           "contactMissingReason",
           "landing",

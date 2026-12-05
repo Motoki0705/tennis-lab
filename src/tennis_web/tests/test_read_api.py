@@ -202,6 +202,12 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert all(player["nameIsPlaceholder"] for player in detail["players"])
         assert all(not point["media"]["videoAvailable"] for point in detail["points"])
         assert detail["insights"] == []
+        assert detail["pointEndings"]["excludedPoints"] == 1
+        by_cause = {
+            row["cause"]: row["lost"] for row in detail["pointEndings"]["causes"]
+        }
+        assert by_cause["net_error"] == {"A": 0, "B": 1}
+        assert by_cause["double_fault"] == {"A": 1, "B": 0}
 
         by_id = {
             shot["id"]: shot for point in detail["points"] for shot in point["shots"]
@@ -218,6 +224,8 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         ) == (-3.0, 6.0, "observed")
         assert (after["landing"]["x"], after["landing"]["y"]) == (3.0, 6.0)
         assert unresolved["contact"] is None and unresolved["landing"] is None
+        assert before["courtEndSource"] == after["courtEndSource"] == "pair_assignment"
+        assert unresolved["courtEndSource"] is None
         assert (
             unresolved["contactMissingReason"]
             == unresolved["landingMissingReason"]

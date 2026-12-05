@@ -14,16 +14,16 @@ from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_scene.analytics.statistics_confirmation import (
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+)
 from src.tennis_web.backend.schemas import (
     ConfirmedValue,
     IntervalValue,
-    LostCounts,
     MetricCell,
     MetricDefinition,
     MetricEvidence,
     MetricValue,
-    PointEnding,
-    PointEndings,
     ReferenceValue,
     UnavailableValue,
 )
@@ -106,7 +106,11 @@ def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValu
     status = snapshot["status"]
     estimate = snapshot["estimate_kind"]
     denominator = snapshot["denominator"]
-    unknown = snapshot["unknown_count"]
+    unresolved = snapshot["unknown_count"] + sum(
+        count
+        for reason, count in snapshot["excluded_by_reason"].items()
+        if reason in OUTCOME_DEPENDENT_EXCLUSIONS
+    )
     value = snapshot["value"]
     low, high = snapshot["lower_bound"], snapshot["upper_bound"]
     if status not in ("complete", "partial", "unavailable"):
@@ -117,7 +121,7 @@ def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValu
             high=high,
             reference=None,
             denominator=denominator,
-            unresolved=unknown,
+            unresolved=unresolved,
         )
     if low is None and high is None:
         if status == "unavailable" and estimate == "unavailable" and value is None:
@@ -132,7 +136,7 @@ def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValu
             and value is not None
         ):
             numerator = snapshot["numerator"]
-            if status == "complete" and estimate == "exact":
+            if status == "complete" and estimate == "exact" and unresolved == 0:
                 return ConfirmedValue(
                     value=value, numerator=numerator, denominator=denominator
                 )
@@ -140,7 +144,7 @@ def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValu
                 value=value,
                 numerator=numerator,
                 denominator=denominator,
-                unresolved=unknown,
+                unresolved=unresolved,
             )
     raise ValueError(
         f"Unsupported metric coverage and estimate combination {status!r}/{estimate!r}"
@@ -216,36 +220,3 @@ def metric_definitions(generation: SavedGeneration) -> list[MetricDefinition]:
             )
         )
     return definitions
-
-
-def point_endings(generation: SavedGeneration, point_count: int) -> PointEndings:
-    """Display the saved loss counts and the size of their covered population."""
-    definition = METRIC_DEFINITIONS["point.terminal_cause_count"]
-    by_cause: dict[str, dict[str, int | None]] = {}
-    covered: set[int | str] = set()
-    for row in generation.snapshots:
-        if row["metric_id"] != definition.metric_id or row["subject_type"] != "team":
-            continue
-        cause, team = row["filters"]["terminal_cause"], row["subject_id"]
-        counts = by_cause.setdefault(cause, {})
-        if team in counts:
-            raise ValueError(
-                "Duplicate terminal cause and team in the saved statistics"
-            )
-        counts[team] = row["numerator"] if row["value"] is not None else None
-        if row["value"] is not None:
-            covered.update(row["source_ids"][definition.evidence_keys["denominator"]])
-    if len(covered) > point_count:
-        raise ValueError("Saved loss counts cover more points than the match contains")
-    return PointEndings(
-        causes=[
-            PointEnding.model_validate(
-                {
-                    "cause": cause,
-                    "lost": LostCounts(A=counts.get("A"), B=counts.get("B")),
-                }
-            )
-            for cause, counts in by_cause.items()
-        ],
-        excluded_points=point_count - len(covered),
-    )

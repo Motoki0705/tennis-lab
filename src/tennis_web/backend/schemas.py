@@ -24,6 +24,7 @@ StrokeType = Literal[
     "smash",
 ]
 ShotRole = Literal["serve", "return", "rally"]
+CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
 TerminalCause = Literal[
     "winner",
     "unreturned",
@@ -228,6 +229,7 @@ class Shot(ResponseModel):
     hitter: ShotHitter
     stroke: StrokeType | None
     role: ShotRole | None
+    court_end_source: CourtEndSource | None
     contact: ContactPosition | None
     contact_missing_reason: str | None
     landing: LandingPosition | None

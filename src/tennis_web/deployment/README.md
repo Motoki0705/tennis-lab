@@ -23,6 +23,7 @@ bash src/tennis_web/deployment/build-v6.sh
 
 ```bash
 export TENNIS_WEB_DATABASE_URL="postgresql+psycopg://tennis_web_reader:tennis_web_reader@127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}/tennis_web_dev"
+export TENNIS_WEB_C16_PLAYER="${C16_PLAYER:?構築時と同じ match-default.json を指定してください}"
 .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -30,13 +31,13 @@ export TENNIS_WEB_DATABASE_URL="postgresql+psycopg://tennis_web_reader:tennis_we
 
 ## V6 全セルの照合
 
-`TENNIS_WEB_DATABASE_URL` と構築時の `OUT` を指定して、保存直後の `metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
+`TENNIS_WEB_DATABASE_URL`、`TENNIS_WEB_C16_PLAYER`、構築時の `OUT` を指定して、`metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
 
 ```bash
 .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
 ```
 
-ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 で、照合は 9.90 秒でした。V6 では得点側 A/B と元座標のエンドが結び付かず、点に対応する 322 打球の座標は `null` でした。
+ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 316 打球のエンドを解決し、314 打点と 219 着地点を返しました。打点が `null` の 8 打球は、C16 でエンドが曖昧な 6 打球と、計測座標がない 2 打球です。前者のクリップでは保存された開始前スコアも複数候補でした。
 
 ## Vercel（プロトタイプ）
 

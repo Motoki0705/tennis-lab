@@ -98,8 +98,8 @@ export interface MatchSummary {
  * - `confirmed`: the store provides an exact value with complete coverage.
  * - `reference`: the store provides a value with partial coverage or an
  *   estimate derived from reference inputs.
- * - `interval`: the store provides bounds. `unresolved` counts unknown
- *   observations. The evidence lists additional exclusions separately.
+ * - `interval`: the store provides bounds. `unresolved` includes unknown
+ *   observations and cases excluded because confirmation depends on the outcome.
  * - `unavailable`: the store cannot compute it; `reason` says why.
  */
 export type MetricValue =
@@ -180,6 +180,8 @@ export type StrokeType =
 
 export type ShotRole = "serve" | "return" | "rally";
 
+export type CourtEndSource = "match_sequence" | "pair_assignment" | "c16_player_observations";
+
 export type LandingCall = "in" | "out" | "unknown";
 
 export interface CourtPoint {
@@ -200,6 +202,8 @@ export interface Shot {
   };
   stroke: StrokeType | null;
   role: ShotRole | null;
+  /** Evidence that fixes the orientation, when available. */
+  courtEndSource: CourtEndSource | null;
   /** Ground projection of the contact point. */
   contact: (CourtPoint & { heightM: number | null }) | null;
   contactMissingReason: string | null;
@@ -257,10 +261,10 @@ export interface Game {
   isFinalGame: boolean;
 }
 
-/** Points each side lost, by cause, from the saved statistics. */
+/** Points each side lost, over stored points with a confirmed winner and cause. */
 export interface PointEndings {
   causes: { cause: TerminalCause; lost: Record<SideId, number | null> }[];
-  /** Materialised points outside the resolved population of the displayed cells. */
+  /** Materialised points without both a confirmed winner and a confirmed cause. */
   excludedPoints: number;
 }
 

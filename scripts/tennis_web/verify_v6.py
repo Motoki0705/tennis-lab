@@ -10,6 +10,9 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from src.tennis_scene.analytics.statistics_confirmation import (
+    OUTCOME_DEPENDENT_EXCLUSIONS,
+)
 from src.tennis_web.backend.app import app
 
 _KINDS = {
@@ -58,18 +61,24 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if cell["side"] != (raw["subject_id"] if raw["subject_type"] == "team" else None):
         raise ValueError(f"Snapshot {key} disagrees on scoring side")
     kind = _KINDS[raw["status"], raw["estimate_kind"]]
+    unresolved = raw["unknown_count"] + sum(
+        raw["excluded_by_reason"].get(reason, 0)
+        for reason in OUTCOME_DEPENDENT_EXCLUSIONS
+    )
+    if kind == "confirmed" and unresolved:
+        kind = "reference"
     match kind:
         case "confirmed" | "reference":
             fields = {name: raw[name] for name in ("value", "numerator", "denominator")}
             if kind == "reference":
-                fields["unresolved"] = raw["unknown_count"]
+                fields["unresolved"] = unresolved
         case "interval":
             fields = {
                 "low": raw["lower_bound"],
                 "high": raw["upper_bound"],
                 "reference": raw["value"],
                 "denominator": raw["denominator"],
-                "unresolved": raw["unknown_count"],
+                "unresolved": unresolved,
             }
         case "unavailable":
             reasons = raw["unknown_by_reason"].keys() | raw["excluded_by_reason"].keys()
@@ -113,6 +122,7 @@ def main() -> None:
         if definitions.get(row["metric_id"]) != row["definition_version"]:
             raise ValueError(f"Unknown definition version for snapshot {row['id']}")
         _compare(cells[str(row["id"])], row)
+    shots = [shot for point in detail["points"] for shot in point["shots"]]
     print(
         json.dumps(
             {
@@ -125,10 +135,26 @@ def main() -> None:
                 "value_kinds": Counter(
                     cell["value"]["kind"] for cell in cells.values()
                 ),
+                "losses_excluded_points": detail["pointEndings"]["excludedPoints"],
+                "shots_with_court_end": sum(
+                    shot["courtEndSource"] is not None for shot in shots
+                ),
+                "court_end_sources": Counter(
+                    shot["courtEndSource"]
+                    for shot in shots
+                    if shot["courtEndSource"] is not None
+                ),
+                "shots_with_contact": sum(
+                    shot["contact"] is not None for shot in shots
+                ),
                 "contact_missing_reasons": Counter(
-                    shot["contactMissingReason"] or "available"
-                    for point in detail["points"]
-                    for shot in point["shots"]
+                    shot["contactMissingReason"] or "available" for shot in shots
+                ),
+                "shots_with_landing": sum(
+                    shot["landing"] is not None for shot in shots
+                ),
+                "landing_missing_reasons": Counter(
+                    shot["landingMissingReason"] or "available" for shot in shots
                 ),
             },
             indent=2,

@@ -200,12 +200,13 @@ function playPoint(
   const receiverSide = other(serverSide);
   const sides = Object.fromEntries(spec.sides.map((s) => [s.id, s])) as Record<SideId, MatchSide>;
 
-  const addShot = (input: Omit<Shot, "id" | "index" | "timeSec" | "clipId" | "contactMissingReason" | "landingMissingReason">) => {
+  const addShot = (input: Omit<Shot, "id" | "index" | "timeSec" | "clipId" | "courtEndSource" | "contactMissingReason" | "landingMissingReason">) => {
     const shot: Shot = {
       id: `${pointId}-s${shots.length + 1}`,
       index: shots.length + 1,
       timeSec: Number(t.toFixed(2)),
       clipId,
+      courtEndSource: null,
       contactMissingReason: input.contact === null ? "demo_contact_missing" : null,
       landingMissingReason: input.landing === null ? "demo_landing_missing" : null,
       ...input,

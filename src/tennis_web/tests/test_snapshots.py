@@ -99,6 +99,48 @@ def test_metric_unavailable_reports_the_stored_reason() -> None:
     }
 
 
+def test_metric_unresolved_includes_outcome_dependent_holds() -> None:
+    holds = {"outcome_dependent_confirmation": 69, "other_shot_role": 4}
+    bounded = metric_value(
+        _snapshot(
+            status="unavailable",
+            estimate_kind="bounds",
+            denominator=0,
+            numerator=0,
+            value=None,
+            lower_bound=0.0,
+            upper_bound=1.0,
+            unknown_count=2,
+            excluded_by_reason=holds,
+        ),
+        {},
+    ).model_dump()
+    assert bounded == {
+        "kind": "interval",
+        "low": 0.0,
+        "high": 1.0,
+        "reference": None,
+        "denominator": 0,
+        "unresolved": 71,
+    }
+    count = metric_value(
+        _snapshot(
+            status="complete",
+            estimate_kind="exact",
+            unknown_count=0,
+            excluded_by_reason=holds,
+        ),
+        {},
+    ).model_dump()
+    assert count == {
+        "kind": "reference",
+        "value": 0.5,
+        "numerator": 1,
+        "denominator": 2,
+        "unresolved": 69,
+    }
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
