@@ -787,7 +787,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -B "$RUN/trace_stripe_
 
 上の計画を `trace_stripe_shadows.py trace` に完全なSHA-256とともに渡し、共有GPUキューで実行する。計測初回の計画SHA-256は `32cc726c183ced95cb94bd201580c53c866af5f8188834ece7a100e2af277d36`。検証時は同じ入口に `--preflight` を付ける。描画済み32視点の受光点を読み取り、本番画像の生成は対象外。
 
-**A3の欠損16点で白線を横切った影の暗側309画素は、実在側11.65%（36画素）、偽側88.35%（273画素）だった。** 偽側の272画素は床の自己遮蔽、1画素は浮遊成分。欠損16交点すべてに偽側の影があり、10点では暗側が偽側のみだった。 [55交点の分類内訳と撮影視点での最大描画寄与](stripe-shadow-caster-evidence.json) · [A3欠損16点のA0・A3・分類別拡大図](figures/a3-missing-stripe-shadow-classes-publication.png)
+**A3の欠損16点で白線を横切った影の暗側309画素は、実在側11.65%（36画素）、偽側88.35%（273画素）だった。** 偽側の272画素は床の自己遮蔽、1画素は浮遊成分。欠損16交点すべてに偽側の影があり、10点では暗側が偽側のみだった。 [55交点の分類内訳と撮影視点での最大描画寄与](stripe-shadow-caster-evidence.json) · [A3欠損16点のA0・A3・分類別拡大図](https://github.com/Motoki0705/tennis-lab/blob/b64807b24bbf824dbb16f35333f7640643fee652/knowledge/runs/run-court-weather-sun-gsir/figures/a3-missing-stripe-shadow-classes-publication.png)
 
 | 群 | 影境界の交差点数 | 暗側画素 | 高さ5 m以上 | 外周 | ネット・支柱 | 床の自己遮蔽 | 浮遊成分 | 実在側 | 偽側 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -816,7 +816,7 @@ ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
 
 ### A4の直射影
 
-**8条件すべてで偽側の遮蔽は0%。実在側の面積は6条件で保存値と異なり、A4の直射確認は不合格。** 最大差は方位0°・高度45°の+252床点（+0.161パーセントポイント）。支柱影は従来の4条件で合格し、投影終端誤差は0.052〜0.089 mだった。32視点の幾何QAは未実施で、欠損数・編集面積・A4を加えた拡大図は未取得。 [測定値・クラス別の撮影時最大描画寄与](floor-filtered-direct-evidence.json)
+**8条件すべてで偽側の遮蔽は0%。実在側に移った延べ875床点はすべてv2で偽側だった。** 支柱影は従来の4条件で合格し、投影終端誤差は0.052〜0.089 mだった。実在側の面積差は6条件であり、最大は方位0°・高度45°の+252床点（+0.161パーセントポイント）。親の判断に従い、この差の内訳を照合して32視点QAに進んだ。 [測定値・クラス別の撮影時最大描画寄与](floor-filtered-direct-evidence.json)
 
 A4はA3と同じ照度比、プレー面と2 mエプロンからネット・支柱の投影を除いたマスク、sRGBとJPEGの処理を使う。分母の下限は0.0031308で、比に平滑化と上下限を適用しない。共通天候箱内のGaussian 286,506個をv2で分類し、直射の影mapの遮蔽源を高さ5 m以上・外縁から水平0.5 m超・公称ネットと支柱から水平0.3 m以内の実在側254,202個に限定した。天空光と撮影時の環境光は従来のAO volumeを参照する。直射側だけに分類を適用する構成で、AOの再bakeは行っていない。樹冠の範囲は共通天候箱の上端9.5 mと+X側面10.14 mで切れる。 [A4のfork・wheel固定情報](a4/vendor.json)
 
@@ -841,25 +841,37 @@ A4はA3と同じ照度比、プレー面と2 mエプロンからネット・支�
 | 方位270°・高度45° | 140,800 | 1,268（0.9006%） | 1,259（0.8942%） | −0.0064 | 124 | 115 |
 | 方位270°・高度75° | 152,064 | 0（0%） | 0（0%） | 0 | 0 | 0 |
 
-意図した遮蔽源の除外により、半透明のGaussianが累積opacity 0.5に達する位置、または到達の有無が変わった。方位0°・高度45°では、実在側から明側になった412点と、偽側から実在側へ変わった664点の差が、実在側+252点に対応する。A4で暗側に残ったGaussianの撮影時最大描画寄与は、8条件の全クラスで正だった。いずれもv2の幾何分類での計測値。
+8条件それぞれで、A4の実在側床点数が「v2の実在側 − 明側へ + 実在側へ」に一致することを保存済みのGPU結果から照合した。A4で実在側から外れたのは延べ605床点で、全点の直射可視率が0.5以上に移った。偽側Gaussianを外すと、受光点に達する前に光線上の累積opacityが0.5へ達するか、どのGaussianで達するかが変わる。各光線のopacity寄与は保存していない。A4で暗側に残ったGaussianの撮影時最大描画寄与は、8条件の全クラスで正だった。
+
+旧計測receiptには面積一致を要求した時点の判定を保持した。改定後の計画は同じreceiptをSHA-256で固定し、凍結した8光条件、偽側0%、新たな実在側の遮蔽源の移り変わり、支柱影4条件を照合する。計測結果の書き換えや影mapの再計算は行っていない。 [32視点QAへの進行条件](production_floor_filtered.py)
 
 | 段階 | CUDA計時／処理wall | キュー占有 | GPU総使用ピーク | ホストプロセスの最大RSS | 出力 |
 |---|---:|---:|---:|---:|---:|
 | A4の8方向、v2とA4を再計測 | 11.51／11.56秒、1.44秒/光条件 | 23.22秒 | 2,226,114,560 B | 3,205,844,992 B | 判定JSON 18,667 B |
-| A4の32視点採点 | 未実施 | 未計測 | 未計測 | 未計測 | 未取得 |
+| A4の32視点の照度計算 | 22.31／22.35秒、0.698秒/視点 | 45.33秒 | 2,333,069,312 B | 3,131,150,336 B | 照度295,804,296 B、受光点215,119,104 B |
 | 1,024枚の生成 | 定義のみ | 未計測 | 未計測 | 未計測 | 4件×256視点 |
 
-GPU job `0-8203563372112549238_2026-12-05T02-10-27-887450761Z_1046230_i2710-gsir-floor-filtered-direct-8.job` は実行HEAD `92d54b9194bad204e514707cae2775bcb2ba8e13`、終了値0。Torchピークallocated 1,505,052,672 B、reserved 1,704,984,576 B。総Gaussian 1,288,835個。S1累計GPUキュー占有は8,074.15秒（2.243時間）。A4の本番費用は未計測で、A3の参考外挿は0.26〜1.11 GPU時間。 [job ID・入出力のSHA-256・計時](floor-filtered-direct-evidence.json)
+8方向の計測は実行HEAD `92d54b9194bad204e514707cae2775bcb2ba8e13`、終了値0。Torchピークallocated 1,505,052,672 B、reserved 1,704,984,576 B。 [job ID・入出力のSHA-256・計時](floor-filtered-direct-evidence.json)
+
+32視点の照度計算は実行HEAD `7154421b590a5bffa325d2a37870d01eaca4c042`、job `0-8203562472195882126_2026-12-05T02-25-27-804117873Z_1076072_i2710-gsir-floor-filtered-qa-32.job`、終了値0。総Gaussian 1,288,835個から実在側254,202個を使い、A3の7,583,224受光点を照合した。Torchピークallocated 1,690,125,824 B、reserved 1,811,939,328 B。S1累計GPUキュー占有は8,119.48秒（2.255時間）。 [資源計測と入出力ハッシュ](floor-filtered-qa-evidence.json)
 
 #### 共通32視点の比較
+
+**A4は幾何QAに不合格。欠損6/88点、プレー面の編集89.66%、エプロン95.14%、対応点の変位p95は0.070 px。** 同じ32枚のA0ハッシュ、88交点のアンカー、光源割当と出力JPEGを照合した。欠損上限は4点で、変位p95の上限は長辺512で2 px。 [採点結果と欠損6点の記録](floor-filtered-qa-evidence.json)
 
 | 方式 | 幾何QA | 欠損/88 | 対応点変位p95（px） | プレー面の編集 | エプロンの編集 | 照度比p5 / p50 / p95 | 欠損交点の影境界と遮蔽源 |
 |---|---|---:|---:|---:|---:|---|---|
 | A1 | 合格 | 4 | 0.033 | 23.86% | 30.08% | 0.238 / 0.588 / 1.482 | 3点で交差。暗側64画素中、実在側61・偽側3。 |
 | A3 | 不合格 | 16 | 0.183 | 89.66% | 95.14% | 0.303 / 0.773 / 1.821 | 16点で交差。暗側309画素中、実在側36・偽側273。 |
-| A4 | 未実施 | — | — | — | — | — | 直射の面積一致を満たさず採点前で停止。 |
+| A4 | 不合格 | 6 | 0.070 | 89.66% | 95.14% | 0.303 / 0.799 / 1.822 | 6点で交差。暗側81画素は実在側のみ。 |
 
-凍結した1,024編集IDと太陽割当を、256視点ずつ4件に分けた。32視点用の照度計算はA3で保存した画素と床受光点を復元し、同じ `a0_court_stripes_v2` で採点する。採点処理はA3で欠損した16点のA0・A3・分類図へA4の切り出しを追加する。生成定義は同じ計画の直射判定と幾何QAの合格を確認する。32視点採点の続行には、実在側の面積差を受け入れるか親の判断が必要。生成4件は未投入。 [生成定義](production_floor_filtered.py) · [採点と作図](score_floor_filtered.py) · [A1・A3の欠損内訳](floor-apron-qa-evidence.json)
+A3で欠損した16点のうち11点がA4で対応し、5点が欠損のまま残った。A3で対応した視点28の1点がA4で欠損した。A4の欠損理由は白線の相関不足4点、探索範囲外1点、2線の推定不一致1点。6点すべてで影境界が白線を横切り、うち2点では編集境界も交差した。暗側81画素の内訳は高さ5 m以上19、外周55、ネット・支柱7。分類は採点に使った直射可視率の遮蔽源に基づく。図は左からA0、A3、A3の遮蔽クラス、A4。 [A3欠損16点の比較図](figures/a3-a4-missing-stripes-publication.png)
+
+プレー面5,651,885画素・エプロン1,873,712画素を編集し、両領域の編集画素数はA3と一致した。CPU採点と作図は実行HEAD `7154421b590a5bffa325d2a37870d01eaca4c042`、local job `20261205T022803Z_d22b455f5887_i2710-gsir-floor-filtered-score-32`、終了値0、39.423秒。幾何QAの合格receiptは発行されなかった。
+
+凍結した1,024編集IDと太陽割当を、256視点ずつ4件に分けた。32視点用の照度計算はA3の保存済み画素と床受光点を復元し、同じ `a0_court_stripes_v2` で採点する。採点処理はA3で欠損した16点のA0・A3・分類図へA4の切り出しを追加する。生成定義は同じ計画の直射判定と幾何QAの合格を確認する。生成4件は未投入。 [生成定義](production_floor_filtered.py) · [採点と作図](score_floor_filtered.py) · [A1・A3の欠損内訳](floor-apron-qa-evidence.json)
+
+1,024枚のキュー占有の参考外挿は0.20〜0.75 GPU時間。下側は32視点の照度計算wall 22.35秒、上側はキュー占有45.33秒とCPU採点・作図39.423秒の和を、それぞれ32倍した。全生成時の影map再利用、視点ごとの編集面積、JPEG書き込みの費用は未計測。
 
 再現時は初回の `A4` を空の出力先にし、直射用planの `command` が返すコマンドを共有GPUキューへ渡す。生成定義の準備はCPUで行う。
 
@@ -873,5 +885,23 @@ GATE_SHA="$(sha256sum "$A4/gate-plan.json" | cut -d ' ' -f 1)"
 .venv/bin/python -B "$RUN/check_floor_filtered_shadows.py" command \
     --plan "$A4/gate-plan.json" --plan-sha256 "$GATE_SHA"
 .venv/bin/python -B "$RUN/production_floor_filtered.py" prepare \
-    --gate-plan "$A4/gate-plan.json" --plan-sha256 "$GATE_SHA" --plan "$A4/render-plan.json"
+    --gate-plan "$A4/gate-plan.json" --plan-sha256 "$GATE_SHA" \
+    --plan "$CAMP/appearance-floor-filtered-v2/render-plan.json"
+QA_PATH="$CAMP/appearance-floor-filtered-v2"
+PLAN_SHA="$(sha256sum "$QA_PATH/render-plan.json" | cut -d ' ' -f 1)"
+.venv/bin/python -B "$RUN/production_floor_filtered.py" command \
+    --plan "$QA_PATH/render-plan.json" --plan-sha256 "$PLAN_SHA" --name qa
+```
+
+32視点の照度計算が終わったら、同じ計画でCPU採点を行う。
+
+```bash
+RECEIPT_SHA="$(sha256sum "$QA_PATH/qa/irradiance-receipt.json" | cut -d ' ' -f 1)"
+CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
+    .venv/bin/python -B "$RUN/score_floor_filtered.py" --plan "$QA_PATH/render-plan.json" \
+    --plan-sha256 "$PLAN_SHA" --irradiance-receipt-sha256 "$RECEIPT_SHA"
+ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
+    -i "$QA_PATH/qa/a3-a4-missing-stripes.png" \
+    -filter_complex 'split[a][b];[a]palettegen=max_colors=96:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
+    -frames:v 1 -compression_level 9 "$QA_PATH/qa/a3-a4-missing-stripes-publication.png"
 ```
