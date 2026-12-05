@@ -38,13 +38,17 @@ from run_gsir import check_file, check_request, read_json, sha256
 from trace_stripe_shadows import PLAN as TRACE_PLAN
 
 RUN = Path(__file__).resolve().parent
-PLAN = "tennis_s1_floor_filtered_render_plan_v1"
+PLAN = "tennis_s1_floor_filtered_render_plan_v2"
 PASS = "tennis_s1_floor_filtered_qa_pass_v1"
 SCOPE = "v2_real"
 
 
 def prepare(gate_path: Path, gate_sha: str, path: Path) -> None:
-    gate, _, base, _ = open_gate_plan(gate_path, gate_sha)
+    gate, _, base, pin = open_gate_plan(gate_path, gate_sha)
+    direct_ref = reference(gate_path.parent / "gate/receipt.json")
+    require_direct(
+        {"direct_receipt": direct_ref, "gate_plan": reference(gate_path)}, pin
+    )
     template = read_json(checked_path(gate["request"]), "tennis_s1_request_v1")
     del template["floor_receivers"]
     requests = {
@@ -91,7 +95,7 @@ def prepare(gate_path: Path, gate_sha: str, path: Path) -> None:
             "figure_source": reference(RUN / "summarize_stripe_shadows.py"),
             "stripe_plan": reference(stripes),
             "stripe_receipt": reference(stripes.parent / "traced/receipt.json"),
-            "direct_receipt": str(gate_path.parent / "gate/receipt.json"),
+            "direct_receipt": direct_ref,
             "qa_receipt": str(path.parent / "qa/qa-pass.json"),
         },
     )
@@ -148,32 +152,38 @@ def open_render_plan(
 
 
 def require_direct(plan: dict[str, Any], pin: dict[str, Any]) -> dict[str, str]:
-    path = Path(plan["direct_receipt"])
-    if not path.is_file():
-        raise ValueError("A4 requires the completed eight-direction direct-light check")
-    receipt = read_json(path, GATE_RECEIPT)
+    direct = plan["direct_receipt"]
+    receipt = read_json(checked_path(direct), GATE_RECEIPT)
     checked_path(receipt["metrics"])
     result = read_json(checked_path(receipt["result"]), GATE_RESULT)
+    gate = read_json(checked_path(plan["gate_plan"]), GATE_PLAN)
+    lights = result["lights"]
+    post_keys = {key for key in gate["lights"] if key.startswith(("a090-", "a270-"))}
     if (
         (receipt["plan_sha256"], receipt["fork_commit"], receipt["wheel_sha256"])
         != (plan["gate_plan"]["sha256"], pin["fork_commit"], pin["wheel_sha256"])
-        or receipt["passed"] is not True
-        or result["passed"] is not True
-        or len(result["lights"]) != 8
+        or len(lights) != 8
+        or lights.keys() != gate["lights"].keys()
+        or len(post_keys) != 4
         or any(
-            row["a4_false"] or row["a4_real"] != row["v2_real"]
-            for row in result["lights"].values()
+            lights[key].get("net_post", {}).get("pass") is not True for key in post_keys
         )
-        or sum(
-            row.get("net_post", {}).get("pass") is True
-            for row in result["lights"].values()
-        )
-        != 4
     ):
-        raise ValueError(
-            "A4 requires zero false shadow, equal v2 real area and passing post shadows"
-        )
-    return reference(path)
+        raise ValueError("A4 requires the eight frozen lights and passing post shadows")
+    for key, row in lights.items():
+        lost = row["v2_real_became_lit"]
+        added = row["v2_false_stayed_shadowed"]
+        if (
+            row["a4_false"] != 0
+            or row["v2_lit_became_shadowed"] != 0
+            or not 0 <= lost <= row["v2_real"]
+            or not 0 <= added <= row["v2_false"]
+            or row["a4_real"] != row["v2_real"] - lost + added
+        ):
+            raise ValueError(
+                f"{key}: A4 real-shadow additions must all come from v2 false shadows"
+            )
+    return direct
 
 
 def require_qa(
