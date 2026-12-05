@@ -7,10 +7,13 @@ from sqlalchemy import URL
 
 from src.tennis_web.backend.access_store import WEB_SCHEMA
 
+MIGRATION_DIRECTORY = Path(__file__).with_name("migrations")
 
-def migration_config(url: str | URL, *, schema: str = WEB_SCHEMA) -> Config:
+
+def migration_config(
+    url: str | URL, *, schema: str = WEB_SCHEMA, directory: Path = MIGRATION_DIRECTORY
+) -> Config:
     config = Config()
-    location = Path(__file__).with_name("migrations")
-    config.set_main_option("script_location", str(location).replace("%", "%%"))
+    config.set_main_option("script_location", str(directory).replace("%", "%%"))
     config.attributes.update(url=url, schema=schema)
     return config

@@ -8,7 +8,7 @@ from fastapi import Request, Response
 from sqlalchemy.engine import make_url
 from starlette.middleware.base import RequestResponseEndpoint
 
-from scripts.tennis_web.admin import main as web_admin
+from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
 
 

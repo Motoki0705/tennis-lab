@@ -27,7 +27,7 @@ bash src/tennis_web/deployment/build-v6.sh
 set -a
 source src/tennis_web/deployment/.env.local
 set +a
-.venv/bin/python -m scripts.tennis_web.admin db upgrade
+.venv/bin/python -m src.tennis_web.backend.admin db upgrade
 docker compose -f src/tennis_web/deployment/compose.yaml exec -T postgres \
   psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev \
   < src/tennis_web/deployment/init-auth.sql
@@ -39,7 +39,7 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 `\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールは、申請とアカウントの一部の列への記録・照会、およびセッションの発行・照会・削除に必要な権限を持ちます。
 
-Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`python -m scripts.tennis_web.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
 ### C16 観測ファイルの登録
 
@@ -63,7 +63,7 @@ API は起動時にファイル内容をファイル名の SHA-256 と照合し�
 5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
 
 ```bash
-admin=(.venv/bin/python -m scripts.tennis_web.admin)
+admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 "${admin[@]}" requests --status pending
 "${admin[@]}" players "$MATCH_ID"
 "${admin[@]}" link-player "$ACCOUNT_ID" "$TEAM_ID" "$IDENTITY_SCOPE" "$PLAYER_ID"

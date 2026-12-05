@@ -14,7 +14,6 @@ from sqlalchemy import Engine, insert, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from scripts.tennis_web.admin import main as web_admin
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.geometry import save_court_net_profile
 from src.tennis_scene.analytics.db.models import (
@@ -43,6 +42,7 @@ from src.tennis_scene.analytics.identity.pairs import (
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
+from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import read_engine
 from src.tennis_web.tests.api_support import (
     EMAIL,

@@ -16,7 +16,7 @@ const matchUrl = `/matches/m-${matchId}`;
 function admin(...args: string[]) {
   execFileSync(resolve(repo, ".venv/bin/python"), [
     "-c",
-    "import os, sys; from scripts.tennis_web.admin import main; " +
+    "import os, sys; from src.tennis_web.backend.admin.__main__ import main; " +
       "raise SystemExit(main(sys.argv[1:], url=os.environ['TENNIS_WEB_BROWSER_DATABASE_URL'], " +
       "schema=os.environ['TENNIS_WEB_BROWSER_SCHEMA']))",
     ...args,

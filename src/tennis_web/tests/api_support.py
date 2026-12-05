@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from scripts.tennis_web.admin import main as web_admin
+from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
 
 SECRET = "example integration-test signing key"

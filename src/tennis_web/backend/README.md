@@ -31,7 +31,7 @@ Next.js サーバーが 60 秒間有効な HMAC-SHA256 の Bearer トークン�
 
 映像情報や将来の配信用 URL には、閲覧アカウントと試合の組に対して確認した映像公開への同意が必要です。同意が未記録または撤回済みの場合は、ポイント内の `media.clipId` が `null` になり、映像情報の API は `404` を返します。打球の根拠には引き続き analytics のクリップ ID が含まれます。映像ファイルや配信用 URL の提供は #3568 で扱います。
 
-Web テーブルの版管理には `tennis_web.alembic_version` を使います。試合 API は読み取り専用接続の `REPEATABLE READ` で認可と取得を同じスナップショットに対して行います。申請とセッションの発行・失効には Web 専用の書き込みロールを使います。承認・停止・同意などの操作はローカル管理 CLI で実行します。[設定と操作手順](../deployment/README.md#ローカル-api)
+Web テーブルの版管理には `tennis_web.alembic_version` を使います。試合 API は読み取り専用接続の `REPEATABLE READ` で認可と取得を同じスナップショットに対して行います。申請とセッションの発行・失効には Web 専用の書き込みロールを使います。承認・停止・同意などの操作は `.venv/bin/python -m src.tennis_web.backend.admin` で実行します。[設定と操作手順](../deployment/README.md#ローカル-api)
 
 ## 指標の値
 

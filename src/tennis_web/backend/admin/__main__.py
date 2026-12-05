@@ -14,7 +14,7 @@ from sqlalchemy import URL, Connection, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.tennis_scene.analytics.db.connection import analytics_engine
+from src.tennis_scene.analytics.db.connection import analytics_engine, database_url
 from src.tennis_scene.analytics.db.models import MatchContext
 from src.tennis_web.backend import access
 from src.tennis_web.backend.access_store import (
@@ -25,10 +25,32 @@ from src.tennis_web.backend.access_store import (
     MatchGrant,
     MediaConsent,
 )
-from src.tennis_web.backend.migration import migration_config
+from src.tennis_web.backend.migration import MIGRATION_DIRECTORY, migration_config
 from src.tennis_web.backend.sessions import revoke_account_sessions
+from src.utils.configuration.paths import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
 
 _ADMIN_DSN_ENV = "TENNIS_WEB_ADMIN_DATABASE_URL"
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_web.admin",
+    fields=(
+        BoundaryPathField(
+            "migration_directory",
+            PathRole.PROJECT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+        ),
+    ),
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -209,14 +231,27 @@ def main(
         configured = url if url is not None else os.environ.get(_ADMIN_DSN_ENV)
         if not configured:
             raise ValueError(f"Set {_ADMIN_DSN_ENV} to the Web administrator URL")
+        target = database_url(configured)
         if args.action == "db":
-            config = migration_config(configured, schema=schema)
+            roots = RuntimePathRoots.from_mapping(
+                {f"{role.value}_root": "." for role in PathRole},
+                repository_root=PROJECT_ROOT,
+            )
+            paths = PATH_BOUNDARY.validate(
+                {"migration_directory": MIGRATION_DIRECTORY},
+                resolver=PathResolver(roots),
+            )
+            config = migration_config(
+                target,
+                schema=schema,
+                directory=paths.declared("migration_directory").path,
+            )
             if args.direction == "upgrade":
                 command.upgrade(config, args.revision or "head")
             else:
                 command.downgrade(config, args.revision or "base")
             return 0
-        engine = analytics_engine(configured)
+        engine = analytics_engine(target)
         try:
             with engine.begin() as connection:
                 connection = connection.execution_options(
