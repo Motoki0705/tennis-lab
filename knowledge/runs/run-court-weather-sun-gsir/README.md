@@ -749,7 +749,7 @@ CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
 | A2 | 不合格 | 27 | 0.401 | 34.33% | 20.91% | 0.306 / 0.923 / 1.828 | 4 / 11 / 11 / 1 |
 | A3 | 不合格 | 16 | 0.183 | 89.66% | 95.14% | 0.303 / 0.773 / 1.821 | 0 / 12 / 4 / 0 |
 
-A3はプレー面6,303,622画素のうち5,651,885画素、エプロン1,969,384画素のうち1,873,712画素を編集した。プレー面とエプロンの対象外は公称ネット742,189画素と支柱5,220画素だった。影map・AO圏外、分母下限で外れた画素は0。図の緑は適用範囲、橙はA3で除外したネット・支柱の投影。各視点の図中割合はA3と同じ画素中心で投影したプレー面に対する値。視点26の合成では、床に斑状の明暗境界が見える。 [代表4視点のA0・マスク・A3合成](figures/floor-apron-comparison-1120.png)
+A3はプレー面6,303,622画素のうち5,651,885画素、エプロン1,969,384画素のうち1,873,712画素を編集した。プレー面とエプロンの対象外は公称ネット742,189画素と支柱5,220画素だった。影map・AO圏外、分母下限で外れた画素は0。図の緑は適用範囲、橙はA3で除外したネット・支柱の投影。各視点の図中割合はA3と同じ画素中心で投影したプレー面に対する値。視点26の合成では、床に斑状の明暗境界が見える。 [代表4視点のA0・マスク・A3合成](https://github.com/Motoki0705/tennis-lab/blob/b9eddd0cf4eb0c64b1c2e95f6780bd1f306cda03/knowledge/runs/run-court-weather-sun-gsir/figures/floor-apron-comparison-1120.png)
 
 A2の欠損点で白線との交差が最も多かったのは影境界で22/27点。編集境界は15/27点で、両方が交差した11点を含む。影可視率に一部欠測があった2点でも、観測できた白線部分では両方の交差を確認した。A2の保存済み可視率を用いて、実際に編集した画素以外の可視率をNaNにして同じ境界検出を行うと、欠損27点では20点、対応した61点では15点で影境界が交差した。A3で欠けた16点すべてに影境界の交差があり、うち12点は編集境界の交差がなかった。これらの数は影境界と欠損の重なりを示す。各境界の因果効果は計測していない。
 
@@ -786,3 +786,30 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -B "$RUN/trace_stripe_
 ```
 
 上の計画を `trace_stripe_shadows.py trace` に完全なSHA-256とともに渡し、共有GPUキューで実行する。計測初回の計画SHA-256は `32cc726c183ced95cb94bd201580c53c866af5f8188834ece7a100e2af277d36`。検証時は同じ入口に `--preflight` を付ける。描画済み32視点の受光点を読み取り、本番画像の生成は対象外。
+
+**A3の欠損16点で白線を横切った影の暗側309画素は、実在側11.65%（36画素）、偽側88.35%（273画素）だった。** 偽側の272画素は床の自己遮蔽、1画素は浮遊成分。欠損16交点すべてに偽側の影があり、10点では暗側が偽側のみだった。 [55交点の分類内訳と撮影視点での最大描画寄与](stripe-shadow-caster-evidence.json) · [A3欠損16点のA0・A3・分類別拡大図](figures/a3-missing-stripe-shadow-classes-publication.png)
+
+| 群 | 影境界の交差点数 | 暗側画素 | 高さ5 m以上 | 外周 | ネット・支柱 | 床の自己遮蔽 | 浮遊成分 | 実在側 | 偽側 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A1 欠損4点 | 3 | 64 | 39 | 22 | 0 | 3 | 0 | 95.31% | 4.69% |
+| A3 欠損16点 | 16 | 309 | 16 | 4 | 16 | 272 | 1 | 11.65% | 88.35% |
+| A3 対応72点のうち交差した群 | 35 | 699 | 42 | 82 | 30 | 539 | 6 | 22.03% | 77.97% |
+
+実際に編集した暗側に絞ると、A3の欠損群は236/256画素（92.19%）、対応群は268/268画素（100%）が偽側だった。偽側の影は対応した交点にも見られた。A3欠損側の実在側24 Gaussianは撮影画像で最大描画寄与がすべて正で、分類別の中央値は高さ5 m以上0.561、外周0.370、ネット・支柱0.066だった。この集計は白線と影境界の交差を対象とする。コート全体の偽の影の面積や、遮蔽分類ごとの欠損発生率は測定していない。
+
+GPU job `0-8203564545635362254_2026-12-05T01-50-54-364637745Z_975588_i2710-gsir-stripe-shadow-casters.job` は実行HEAD `89c7b81eb36e555b175ef969108cde36f4a29508` で終了値0。187枚の影mapで境界両端2,362画素の可視率を追跡し、保存値との差は最大0。CUDA計時22.21秒、wall 22.26秒、キュー占有53.16秒。Torchピークallocated 1,675,066,368 B／reserved 1,900,019,712 B、GPU総使用ピーク2,309 MiB、host RSSピーク3,118,661,632 B。Gaussianは1,288,835個、追跡出力95,002 B。S1累計キュー占有は8,050.93秒（2.236時間）。
+
+集計と作図は同じ実行HEADで終了値0、8.70秒。GPU追跡receiptのSHA-256は `6948fb618ae8998ae4ced32f13402b9c714de4a5230e32479f66674c52b6e174`。公開JSONは集計の値を保持してインデントを1文字にし、公開図は同じ1,219×1,272 pxを128色に収めた。生成の投入とQA判定規則の変更は今回の計測に含めていない。
+
+```bash
+TRACE="$CAMP/stripe-shadow-trace-v1"
+CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
+    .venv/bin/python -B "$RUN/summarize_stripe_shadows.py" --plan "$TRACE/plan.json" \
+    --receipt-sha256 6948fb618ae8998ae4ced32f13402b9c714de4a5230e32479f66674c52b6e174 \
+    --output "$TRACE/summary"
+jq --indent 1 . "$TRACE/summary/caster-summary.json" > "$TRACE/summary/caster-summary-publication.json"
+ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
+    -i "$TRACE/summary/a3-missing-stripe-shadow-classes.png" \
+    -filter_complex 'split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
+    -frames:v 1 -compression_level 9 "$TRACE/summary/a3-missing-stripe-shadow-classes-publication.png"
+```
