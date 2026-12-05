@@ -711,9 +711,7 @@ chain, the registrar verifies the completed predecessor's saved receipt
 because LSF has already pruned those job IDs from its dependency table.
 New continuations keep their native LSF dependency and verify the exact
 preceding result. When LSF job `3562` released the GPU, the controller
-registered rain `3563 → 3565` and fog `3564 → 3566`. Job `3564`
-restored the verified step 333 and reached step 350 at the recorded
-snapshot. Its final interval remains scheduled.
+registered rain `3563 → 3565` and fog `3564 → 3566`.
 [Pinned supervisor fix](https://github.com/Motoki0705/tennis-lab/commit/84c6ce9d920a45e0290a4069392cd21e7bdebc1a) · [Recovery record](cost-evidence.json)
 
 Rain job `3563` advanced the optimizer and appearance weights for steps
@@ -724,35 +722,61 @@ nonfinite gradients. The rain attempt had a sampled device peak of
 25-update checkpoint. The terminal record matched Drive and the pending
 dependent `3565` was cancelled before dispatch.
 
-The authorized rain diagnostic is LSF job `3568` on the same A100.
-It starts from seed 42 and replays three updates on the same 1,000-update
+The rain diagnostic `3568` started from seed 42 on the same A100
+and replayed the first three attempts on the 1,000-update
 schedule with the frozen inputs, 9 frames, resolution 720×480 and batch CFG.
-Checkpoint interval 1 preserves the last successful update if step 3
-fails again. The diagnostic launcher saves the full trace, the last
-checkpoint and an outcome report on Drive. The CPU preflight validated
-429 camera views and the production input manifest.
+The first two updates sampled the same view and tick pairs as `3563`.
+Step 1 loss matched exactly. Step 2 loss was 93,356.859375 in the replay
+and 93,386.765625 in `3563`.
 
 The tracing fork checks forward and backward values at existing graph
 boundaries. It records the render, VAE input, encoder layers, posterior
 and sampled latents, SDS weights and target, loss and scaled loss,
 RGB gradient, and moving parameter gradients where reached. Hooks
-reduce detached values to scalars and leave the optimizer inputs intact.
-The report checks the sampled view and tick of the first two updates
-against the failed attempt and distinguishes missing, all-zero and
-nonfinite RGB gradients. The LSF allocation and its diagnostic
-result are pending.
+reduce detached values to scalars. Step 3 used view `frame_000161`, a clip
+starting at tick 125, diffusion timestep 444, and loss scale 128. The
+rendered RGB, VAE latents, SDS weight (0.8633933551), loss (58,998.8125),
+and scaled loss (7,551,848) were finite. The first nonfinite value in the
+568 trace entries appeared at the input gradient of the first encoder
+3D convolution during backward. Its incoming FP16 gradient was finite
+with range [−21,632, 23,648]. Its padded-input gradient, observed as BF16,
+contained both negative and positive infinity, which propagated to the
+FP32 RGB gradient. The trainer exited before the moving-parameter
+backward pass. The trace establishes the convolution boundary and is
+consistent with overflow in the scaled backward path.
+
+The diagnostic occupied the A100 for 76 s, with 70,723 MiB peak sampled
+device memory. Its first two optimizer updates took 5.042 and 4.623 s.
+The Drive result and local SHA-256 matched. CPU loading verified the
+2,338,792 B checkpoint at step 2 with optimizer, scheduler, scaler and
+RNG state. The LSF wrapper completed the measurement and the trainer
+exited with code 1 at step 3.
 [Pinned diagnostics fork](https://github.com/Motoki0705/let-it-snow/commit/7aa2d93dd3a463d6c10f44c27c8c858198904b31) ·
 [Diagnostic launcher](meiji_rain_diagnose.sh) · [Outcome extraction](summarize_rain_sds.py)
 
-Local GPU occupancy through calibration MPM totals 1.35101 GPU hours.
-Terminal A100 allocations total 0.83917 GPU hours, including both pilots
-and the failed jobs. The two fog intervals from step 333 are estimated
-at 1.20–1.46 A100 GPU hours. The pre-failure reference for both effects
-was 2.61–2.89 A100 GPU hours, calculated from the rain pilot and fog
-pilot and production rates with four setups and finalizations. The
-schedule for a completed rain run depends on resolving the failure.
-Rollout and rendering still need measurement with completed production
-checkpoints.
+The proposed next test is to restore step 2 and use loss scale 64 for the
+same attempted third update. Compare the sampled input and finite,
+unscaled RGB and parameter gradients before deciding on a longer run.
+If further precision changes are needed, a separate option is to measure
+the first VAE convolution with FP32 backward, including gradient agreement
+and VRAM. These choices require approval. The pilot rates project
+1.31–1.32 A100 GPU hours for the remaining 998 rain updates if they regain
+comparable throughput. Checkpoint transfer and retry costs and the full
+render runtime are unmeasured.
+
+Fog completed all 1,000 updates. The checksums for steps 666 and 1,000
+matched their Drive receipts. The final 51,467,816 B checkpoint was
+transferred and verified with the original config, camera and trajectory
+pins. The original 333-update allocation in the previous table and the
+two continuations used 6,418 s in total.
+
+| Fog allocation | Updates | Mean s/update | Allocated seconds | Torch allocated / reserved peak | Device peak | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `3564` | 334–666 | 6.032 | 2,199 | 51.476 / 72.500 GiB | 74,779 MiB | 7.745 GiB |
+| `3566` | 667–1,000 | 5.900 | 2,054 | 51.476 / 73.918 GiB | 76,231 MiB | 9.040 GiB |
+
+The cumulative measured occupancy is 1.36908 GPU hours locally and
+2.04167 A100 GPU hours, including pilots and failures.
 [Measured rates and calculation](cost-evidence.json)
 
 #### Calibration outputs
@@ -784,17 +808,35 @@ gate found 88 of 88 A0 anchors, zero extra misses and p95 displacement
 0.000 px at long edge 512. Preparation took 95.67 s and the geometry
 check took 19.35 s on CPU.
 
-The final fog allocation `3566` gates the local fog rollout. Its terminal
-record and result manifest must match Drive. The local job checks
-the step-1,000 checkpoint SHA, the fixed training plan and the original
-config, track and camera pins at entry. It renders the assigned 16
-fog edits and runs the common geometry evaluator over those edits and
-16 no-edit controls. The edited geometry and optical-strength report
-uses the 16 fog views, split eight per assigned strength at the nominal
-multiplier of 1.0. The complementary controls stay out of the edited
-image inventory. The frozen 32-view no-edit gate still governs the
-structural QA. A final rain checkpoint and edited rain QA are needed
-to finish the W2 comparison and release the 1,024 training renders.
+The local fog job verified final weights, the fixed training plan and
+the original config, track and camera pins. All 16 assigned fog JPEGs and
+their transmittance layers matched their checksums. The common geometry
+evaluator used those edits and the complementary 16 no-edit controls.
+The no-edit structural gate passed on all 32 frozen views. In the fog
+edits, 26 of 45 available A0 intersections matched and 19 were missing
+(9/22 for weak, 10/23 for medium). Among the matched intersections,
+displacement p95 was 0.201 px at long edge 512. The missing intersections
+remain visible in the report as failures to match the paint-line template.
+
+Both nominal calibration groups used multiplier 1.0. The table gives the
+median across views of median court attenuation `1−T_w`. The number of
+views with court pixels in each distance bin is in parentheses.
+
+| Distance | Weak fog | Medium fog |
+| --- | ---: | ---: |
+| 0–5 m | 0.186 (8) | 0.373 (8) |
+| 5–10 m | 0.481 (8) | 0.629 (8) |
+| 10–20 m | 0.728 (8) | 0.856 (8) |
+| 20 m and farther | 0.850 (3) | 0.965 (7) |
+
+The fog queue reservation lasted 65.057 s. Drawing used 3.512 s
+(0.219 s/view) and rollout took 2.355 s over 28 episode ticks with
+25,000–40,000 active Gaussians per rendered view. The GPU guard sampled a
+0.608 GiB device peak and 2.251 GiB process-tree RSS. Torch allocated
+0.141 GiB and reserved 0.188 GiB. The 16 JPEGs occupy 1,247,670 B and the
+retained layers 132,334,944 B. These rates describe the assigned early
+calibration ticks. The final rain weights and edited rain QA are still
+required before the 1,024 training renders.
 [Guarded fog entry point](render_fog_calibration.sh) ·
 [Fog checkpoint and QA](fog_calibration.py)
 [Calibration outputs and hashes](cost-evidence.json)
