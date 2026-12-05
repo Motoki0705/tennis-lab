@@ -2,6 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+:root:not([data-match-access-verified]) [data-protected-match],
+:root[data-match-history-check] body {
+  display: none;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

@@ -6,7 +6,6 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 
 from src.tennis_scene.analytics.__main__ import main
@@ -29,7 +28,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     project_sequence,
 )
-from src.tennis_web.backend.app import create_app
+from src.tennis_web.tests.api_support import approve_for_matches, web_client
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.integration.tennis_scene.analytics.test_postgres import _access_rows
 from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
@@ -140,7 +139,13 @@ def test_read_api_selects_c16_by_each_matches_digest(
         )
         wanted.append((f"m-{match_id}", end))
 
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(
+            client,
+            postgres_db,
+            schema,
+            [int(public_id.removeprefix("m-")) for public_id, _ in wanted],
+        )
         summaries = client.get("/v0/matches").raise_for_status().json()
         assert [row["id"] for row in summaries] == [match_id for match_id, _ in wanted]
         assert all(row["metricsStatus"] == "current" for row in summaries)

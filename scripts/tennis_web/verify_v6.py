@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -108,10 +109,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
     args = parser.parse_args()
+    token = os.environ.get("TENNIS_WEB_VERIFY_TOKEN")
+    if not token:
+        parser.error(
+            "Set TENNIS_WEB_VERIFY_TOKEN to a fresh token for an approved V6 account"
+        )
     report = json.loads(args.statistics.read_text(encoding="utf-8"))
     match_id = f"m-{report['match_context_id']}"
     with TestClient(app) as client:
         client.get("/healthz").raise_for_status()
+        client.headers["Authorization"] = f"Bearer {token}"
         listed = client.get("/v0/matches").raise_for_status().json()
         detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
     if [row["id"] for row in listed] != [match_id]:
