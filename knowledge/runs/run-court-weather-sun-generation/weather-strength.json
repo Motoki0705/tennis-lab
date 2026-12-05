@@ -1,0 +1,6 @@
+{
+  "schema": "court_weather_strength_calibration_v1",
+  "status": "pending",
+  "rain": {"weak": null, "medium": null},
+  "fog": {"weak": null, "medium": null}
+}
