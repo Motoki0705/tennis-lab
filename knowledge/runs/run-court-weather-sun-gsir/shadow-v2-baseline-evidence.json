@@ -1,0 +1,893 @@
+{
+  "schema": "tennis_s1_shadow_v2_baseline_evidence_v1",
+  "run_head_sha": "53299316a79f03444f7765e68a56ab5987d8e28f",
+  "job_id": "0-8203604671802133009_2026-12-04T14-42-08-197866990Z_3896986_i2710-gsir-shadow-v2-baseline.job",
+  "artifact_directory": "outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/shadow-v2-baseline-v1",
+  "queue_wall_s": 23.562267339,
+  "gpu_queue_s_total": 5366.060013062,
+  "log_sha256": "4bb0a2bc7e4e79c7e90ad268b2799948774680ca617655e392e704e072e744e5",
+  "receipt_sha256": "448d4159d675ac58702c2fc7c3e1db4085110f9d3d0fe54d3a7b3f1b6fe5eeef",
+  "receipt": {
+    "schema": "tennis_s1_shadow_v2_receipt_v1",
+    "run_id": "0-8203604671802133009_2026-12-04T14-42-08-197866990Z_3896986_i2710-gsir-shadow-v2-baseline",
+    "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+    "fork_commit": "110a99f417142f19f748c4b4576f4fa89491b0a5",
+    "files": {
+      "v2.json": "136a223a563361de27f92ce06089729dd12e3c1c85669a4544298b17d513ceb6",
+      "samples.npz": "a8674f1ae361dffed6db9ae5742f65676f20457009be1228407ee901af41d4fc",
+      "metrics.jsonl": "8b97317e5b0c4f6e70c668168f0353f3d3e51fa3ce2c208e7572e963095dd5cb"
+    }
+  },
+  "metrics": {
+    "stage": "shadow_v2",
+    "status": "completed",
+    "cuda_elapsed_s": 11.9985185546875,
+    "wall_s": 12.044295403989963,
+    "torch_peak_allocated_bytes": 1719696384,
+    "torch_peak_reserved_bytes": 1910505472,
+    "nvidia_smi_peak_mib": 2056,
+    "host_peak_rss_kib": 2154008,
+    "input_request_sha256": "761e7d31874f9b33a3719fb2eadd1c95e82ff10658f04a3f6f974765296898fe",
+    "input_probe_sha256": "04a870ed431ffb65dbe9d33c1151dff406e027d470490c2798431b7f1f54950a",
+    "input_observation_sha256": "f5be54e8dc428da3ccca4d5d3d4f940482176d392d1a1829725f30d492b14aa8",
+    "decision": "floor_self_shadow",
+    "gaussians": 1288835,
+    "box_gaussians": 286506,
+    "output_bytes": 40349976
+  },
+  "measurement": {
+    "schema": "tennis_s1_shadow_v2_v1",
+    "geometry_step": 30000,
+    "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+    "gaussians": 1288835,
+    "box_gaussians": 286506,
+    "false_shadow_limit": 0.05,
+    "tested_baseline_bias_m": 0.025,
+    "decision": "floor_self_shadow",
+    "failed_lights": [
+      "a180-e75-i125",
+      "a180-e45-i125",
+      "a270-e75-i125",
+      "a000-e75-i100",
+      "a000-e45-i125",
+      "a090-e45-i075",
+      "a270-e45-i100",
+      "a090-e75-i075"
+    ],
+    "post_shadows_passed": true,
+    "lights": {
+      "a180-e75-i125": {
+        "floor_roi_points": 156672,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998807907104,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 156672
+        },
+        "fraction_visibility_ge_0_9": 0.834335446357727,
+        "classes": {
+          "open": {
+            "floor_points": 132971,
+            "fraction_of_floor_roi": 0.8487221711601307
+          },
+          "tall": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 102,
+            "fraction_of_floor_roi": 0.0006510416666666666,
+            "distinct_gaussians": 31,
+            "max_capture_contribution": {
+              "p01": 0.014046773314476013,
+              "p10": 0.04810935631394386,
+              "p50": 0.2570880651473999,
+              "p90": 0.45118066668510437,
+              "p99": 0.5550469756126404,
+              "min": 0.011357863433659077,
+              "max": 0.560880720615387,
+              "count": 31
+            },
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 23599,
+            "fraction_of_floor_roi": 0.1506267871732026,
+            "distinct_gaussians": 3571,
+            "max_capture_contribution": {
+              "p01": 0.006360491272062063,
+              "p10": 0.03629045933485031,
+              "p50": 0.21275706589221954,
+              "p90": 0.4949116110801697,
+              "p99": 0.6710177659988403,
+              "min": 0.0027009195182472467,
+              "max": 0.785570502281189,
+              "count": 3571
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 23599,
+        "false_shadow_fraction": 0.1506267871732026,
+        "real_shadow_fraction": 0.0006510416666666666
+      },
+      "a180-e45-i125": {
+        "floor_roi_points": 156672,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998807907104,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 156672
+        },
+        "fraction_visibility_ge_0_9": 0.7898539900779724,
+        "classes": {
+          "open": {
+            "floor_points": 127116,
+            "fraction_of_floor_roi": 0.8113511029411765
+          },
+          "tall": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 145,
+            "fraction_of_floor_roi": 0.000925500408496732,
+            "distinct_gaussians": 48,
+            "max_capture_contribution": {
+              "p01": 0.047828350216150284,
+              "p10": 0.09184597432613373,
+              "p50": 0.2881850004196167,
+              "p90": 0.46998822689056396,
+              "p99": 0.5517411231994629,
+              "min": 0.044762104749679565,
+              "max": 0.560880720615387,
+              "count": 48
+            },
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 29397,
+            "fraction_of_floor_roi": 0.18763403799019607,
+            "distinct_gaussians": 4248,
+            "max_capture_contribution": {
+              "p01": 0.007373597472906113,
+              "p10": 0.037741195410490036,
+              "p50": 0.2044614851474762,
+              "p90": 0.48027047514915466,
+              "p99": 0.6702792048454285,
+              "min": 0.0016344432951882482,
+              "max": 0.785570502281189,
+              "count": 4248
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 14,
+            "fraction_of_floor_roi": 8.935866013071895e-05,
+            "distinct_gaussians": 8,
+            "max_capture_contribution": {
+              "p01": 0.036424633115530014,
+              "p10": 0.037049487233161926,
+              "p50": 0.059525951743125916,
+              "p90": 0.09542380273342133,
+              "p99": 0.13977950811386108,
+              "min": 0.03635520488023758,
+              "max": 0.14470788836479187,
+              "count": 8
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 29411,
+        "false_shadow_fraction": 0.1877233966503268,
+        "real_shadow_fraction": 0.000925500408496732
+      },
+      "a270-e75-i125": {
+        "floor_roi_points": 152064,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998807907104,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 152064
+        },
+        "fraction_visibility_ge_0_9": 0.8367792367935181,
+        "classes": {
+          "open": {
+            "floor_points": 129336,
+            "fraction_of_floor_roi": 0.8505366161616161
+          },
+          "tall": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 22728,
+            "fraction_of_floor_roi": 0.14946338383838384,
+            "distinct_gaussians": 3794,
+            "max_capture_contribution": {
+              "p01": 0.005304302554577589,
+              "p10": 0.03776686638593674,
+              "p50": 0.20571140944957733,
+              "p90": 0.4798382818698883,
+              "p99": 0.6627543568611145,
+              "min": 0.0012622377835214138,
+              "max": 0.7826926708221436,
+              "count": 3794
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 22728,
+        "false_shadow_fraction": 0.14946338383838384,
+        "real_shadow_fraction": 0.0,
+        "net_post": {
+          "post_x_m": -6.399,
+          "direction_xy": [
+            1.8369701465288538e-16,
+            1.0
+          ],
+          "expected_length_m": 0.2867056429386139,
+          "intervals_m": [
+            [
+              -0.10752877369523045,
+              0.3477748349308968
+            ],
+            [
+              0.5057373113930226,
+              0.6172402359545233
+            ],
+            [
+              0.6358240567147733,
+              0.6636997878551485
+            ]
+          ],
+          "adjacent_interval_m": [
+            -0.10752877369523045,
+            0.3477748349308968
+          ],
+          "absolute_terminal_error_m": 0.06106919199228289,
+          "pass": true
+        }
+      },
+      "a000-e75-i100": {
+        "floor_roi_points": 156672,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998211860657,
+          "p90": 0.9999998211860657,
+          "p99": 0.9999998211860657,
+          "min": 0.0,
+          "max": 0.9999998211860657,
+          "count": 156672
+        },
+        "fraction_visibility_ge_0_9": 0.8056129813194275,
+        "classes": {
+          "open": {
+            "floor_points": 129190,
+            "fraction_of_floor_roi": 0.8245889501633987
+          },
+          "tall": {
+            "floor_points": 4988,
+            "fraction_of_floor_roi": 0.03183721405228758,
+            "distinct_gaussians": 1477,
+            "max_capture_contribution": {
+              "p01": 0.014109853655099869,
+              "p10": 0.051566049456596375,
+              "p50": 0.21949870884418488,
+              "p90": 0.5881237983703613,
+              "p99": 0.8224842548370361,
+              "min": 0.008617323823273182,
+              "max": 0.9047027826309204,
+              "count": 1477
+            },
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 139,
+            "fraction_of_floor_roi": 0.000887203839869281,
+            "distinct_gaussians": 45,
+            "max_capture_contribution": {
+              "p01": 0.017275787889957428,
+              "p10": 0.037138912826776505,
+              "p50": 0.159810408949852,
+              "p90": 0.4699941873550415,
+              "p99": 0.5525916218757629,
+              "min": 0.016893403604626656,
+              "max": 0.560880720615387,
+              "count": 45
+            },
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 22266,
+            "fraction_of_floor_roi": 0.1421185661764706,
+            "distinct_gaussians": 3339,
+            "max_capture_contribution": {
+              "p01": 0.008302162401378155,
+              "p10": 0.03986359015107155,
+              "p50": 0.2105085849761963,
+              "p90": 0.4919167757034302,
+              "p99": 0.666836678981781,
+              "min": 0.0020511357579380274,
+              "max": 0.7826926708221436,
+              "count": 3339
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 89,
+            "fraction_of_floor_roi": 0.0005680657679738563,
+            "distinct_gaussians": 16,
+            "max_capture_contribution": {
+              "p01": 0.016578497365117073,
+              "p10": 0.01851586066186428,
+              "p50": 0.036655865609645844,
+              "p90": 0.1182645857334137,
+              "p99": 0.160297229886055,
+              "min": 0.016524823382496834,
+              "max": 0.16606587171554565,
+              "count": 16
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 22355,
+        "false_shadow_fraction": 0.14268663194444445,
+        "real_shadow_fraction": 0.03272441789215686
+      },
+      "a000-e45-i125": {
+        "floor_roi_points": 156672,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.0,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 156672
+        },
+        "fraction_visibility_ge_0_9": 0.282047837972641,
+        "classes": {
+          "open": {
+            "floor_points": 48678,
+            "fraction_of_floor_roi": 0.31070006127450983
+          },
+          "tall": {
+            "floor_points": 80513,
+            "fraction_of_floor_roi": 0.5138952716503268,
+            "distinct_gaussians": 5213,
+            "max_capture_contribution": {
+              "p01": 0.012301673181355,
+              "p10": 0.05792777240276337,
+              "p50": 0.2889235317707062,
+              "p90": 0.6392480731010437,
+              "p99": 0.8541463613510132,
+              "min": 0.0029511461034417152,
+              "max": 0.9684277176856995,
+              "count": 5213
+            },
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 4353,
+            "fraction_of_floor_roi": 0.027784160539215685,
+            "distinct_gaussians": 613,
+            "max_capture_contribution": {
+              "p01": 0.014747010543942451,
+              "p10": 0.04838161543011665,
+              "p50": 0.25329941511154175,
+              "p90": 0.6744440197944641,
+              "p99": 0.8705679178237915,
+              "min": 0.008525272831320763,
+              "max": 0.9093602895736694,
+              "count": 613
+            },
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 197,
+            "fraction_of_floor_roi": 0.001257404003267974,
+            "distinct_gaussians": 62,
+            "max_capture_contribution": {
+              "p01": 0.020160291343927383,
+              "p10": 0.0468168780207634,
+              "p50": 0.13824331760406494,
+              "p90": 0.44513726234436035,
+              "p99": 0.5493889451026917,
+              "min": 0.019909091293811798,
+              "max": 0.560880720615387,
+              "count": 62
+            },
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 22563,
+            "fraction_of_floor_roi": 0.1440142463235294,
+            "distinct_gaussians": 3223,
+            "max_capture_contribution": {
+              "p01": 0.007007408421486616,
+              "p10": 0.04221564903855324,
+              "p50": 0.19724945724010468,
+              "p90": 0.48109325766563416,
+              "p99": 0.6727139353752136,
+              "min": 0.0019449535757303238,
+              "max": 0.785570502281189,
+              "count": 3223
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 368,
+            "fraction_of_floor_roi": 0.0023488562091503267,
+            "distinct_gaussians": 85,
+            "max_capture_contribution": {
+              "p01": 0.009328342974185944,
+              "p10": 0.014545316807925701,
+              "p50": 0.03736766055226326,
+              "p90": 0.07065515220165253,
+              "p99": 0.14616045355796814,
+              "min": 0.009191152639687061,
+              "max": 0.15378624200820923,
+              "count": 85
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 22931,
+        "false_shadow_fraction": 0.14636310253267973,
+        "real_shadow_fraction": 0.5429368361928104
+      },
+      "a090-e45-i075": {
+        "floor_roi_points": 140800,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998807907104,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 140800
+        },
+        "fraction_visibility_ge_0_9": 0.7244673371315002,
+        "classes": {
+          "open": {
+            "floor_points": 105074,
+            "fraction_of_floor_roi": 0.7462642045454545
+          },
+          "tall": {
+            "floor_points": 10216,
+            "fraction_of_floor_roi": 0.07255681818181818,
+            "distinct_gaussians": 1155,
+            "max_capture_contribution": {
+              "p01": 0.009306029416620731,
+              "p10": 0.05658787861466408,
+              "p50": 0.28424331545829773,
+              "p90": 0.6218180060386658,
+              "p99": 0.8437850475311279,
+              "min": 0.004948245827108622,
+              "max": 0.9381483793258667,
+              "count": 1155
+            },
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 62,
+            "fraction_of_floor_roi": 0.0004403409090909091,
+            "distinct_gaussians": 9,
+            "max_capture_contribution": {
+              "p01": 0.04588984698057175,
+              "p10": 0.0470929890871048,
+              "p50": 0.06969869136810303,
+              "p90": 0.3243545591831207,
+              "p99": 0.43563833832740784,
+              "min": 0.04575616493821144,
+              "max": 0.4480031728744507,
+              "count": 9
+            },
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 25390,
+            "fraction_of_floor_roi": 0.18032670454545455,
+            "distinct_gaussians": 4347,
+            "max_capture_contribution": {
+              "p01": 0.006471424363553524,
+              "p10": 0.03853378817439079,
+              "p50": 0.1864277571439743,
+              "p90": 0.46240919828414917,
+              "p99": 0.6464824676513672,
+              "min": 0.002531622303649783,
+              "max": 0.7826926708221436,
+              "count": 4347
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 58,
+            "fraction_of_floor_roi": 0.0004119318181818182,
+            "distinct_gaussians": 11,
+            "max_capture_contribution": {
+              "p01": 0.011784994043409824,
+              "p10": 0.014160322956740856,
+              "p50": 0.04103753715753555,
+              "p90": 0.05893607810139656,
+              "p99": 0.08963628113269806,
+              "min": 0.011521068401634693,
+              "max": 0.09304743260145187,
+              "count": 11
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 25448,
+        "false_shadow_fraction": 0.18073863636363635,
+        "real_shadow_fraction": 0.07299715909090909,
+        "net_post": {
+          "post_x_m": -6.399,
+          "direction_xy": [
+            -6.123234262925839e-17,
+            -1.0
+          ],
+          "expected_length_m": 1.0700000524520874,
+          "intervals_m": [
+            [
+              -0.5716250225901603,
+              -0.4581250175833702
+            ],
+            [
+              -0.4155625157058239,
+              -0.34462501257658
+            ],
+            [
+              -0.3162500113248825,
+              -0.3162500113248825
+            ],
+            [
+              -0.1743750050663948,
+              1.1876250550150873
+            ],
+            [
+              1.513937569409609,
+              1.5423125706613066
+            ]
+          ],
+          "adjacent_interval_m": [
+            -0.1743750050663948,
+            1.1876250550150873
+          ],
+          "absolute_terminal_error_m": 0.1176250025629999,
+          "pass": true
+        }
+      },
+      "a270-e45-i100": {
+        "floor_roi_points": 140800,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998211860657,
+          "p90": 0.9999998211860657,
+          "p99": 0.9999998211860657,
+          "min": 0.0,
+          "max": 0.9999998211860657,
+          "count": 140800
+        },
+        "fraction_visibility_ge_0_9": 0.7765483260154724,
+        "classes": {
+          "open": {
+            "floor_points": 112958,
+            "fraction_of_floor_roi": 0.8022585227272727
+          },
+          "tall": {
+            "floor_points": 1238,
+            "fraction_of_floor_roi": 0.008792613636363637,
+            "distinct_gaussians": 445,
+            "max_capture_contribution": {
+              "p01": 0.0116300443187356,
+              "p10": 0.029424509033560753,
+              "p50": 0.14214834570884705,
+              "p90": 0.508481502532959,
+              "p99": 0.7611114382743835,
+              "min": 0.005134452600032091,
+              "max": 0.805389404296875,
+              "count": 445
+            },
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 16,
+            "fraction_of_floor_roi": 0.00011363636363636364,
+            "distinct_gaussians": 3,
+            "max_capture_contribution": {
+              "p01": 0.029835762456059456,
+              "p10": 0.03173888474702835,
+              "p50": 0.04019720479846001,
+              "p90": 0.050369247794151306,
+              "p99": 0.05265796184539795,
+              "min": 0.029624303802847862,
+              "max": 0.052912261337041855,
+              "count": 3
+            },
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 0,
+            "fraction_of_floor_roi": 0.0,
+            "distinct_gaussians": 0,
+            "max_capture_contribution": null,
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 26580,
+            "fraction_of_floor_roi": 0.1887784090909091,
+            "distinct_gaussians": 4297,
+            "max_capture_contribution": {
+              "p01": 0.00598019128665328,
+              "p10": 0.0373515747487545,
+              "p50": 0.18837720155715942,
+              "p90": 0.4646475613117218,
+              "p99": 0.6478073596954346,
+              "min": 0.0012163453502580523,
+              "max": 0.7826926708221436,
+              "count": 4297
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 8,
+            "fraction_of_floor_roi": 5.681818181818182e-05,
+            "distinct_gaussians": 6,
+            "max_capture_contribution": {
+              "p01": 0.0433555543422699,
+              "p10": 0.048955149948596954,
+              "p50": 0.060047902166843414,
+              "p90": 0.07924546301364899,
+              "p99": 0.09166722744703293,
+              "min": 0.04273337870836258,
+              "max": 0.09304743260145187,
+              "count": 6
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 26588,
+        "false_shadow_fraction": 0.18883522727272728,
+        "real_shadow_fraction": 0.00890625,
+        "net_post": {
+          "post_x_m": -6.399,
+          "direction_xy": [
+            1.8369701465288538e-16,
+            1.0
+          ],
+          "expected_length_m": 1.0700000524520874,
+          "intervals_m": [
+            [
+              -0.06087500005960467,
+              1.1592500537633896
+            ],
+            [
+              1.329500061273575,
+              1.4855625681579112
+            ],
+            [
+              1.584875072538853,
+              1.6700000762939453
+            ]
+          ],
+          "adjacent_interval_m": [
+            -0.06087500005960467,
+            1.1592500537633896
+          ],
+          "absolute_terminal_error_m": 0.08925000131130223,
+          "pass": true
+        }
+      },
+      "a090-e75-i075": {
+        "floor_roi_points": 152064,
+        "floor_visibility": {
+          "p01": 0.0,
+          "p10": 0.0,
+          "p50": 0.9999998807907104,
+          "p90": 0.9999998807907104,
+          "p99": 0.9999998807907104,
+          "min": 0.0,
+          "max": 0.9999998807907104,
+          "count": 152064
+        },
+        "fraction_visibility_ge_0_9": 0.8340172171592712,
+        "classes": {
+          "open": {
+            "floor_points": 128831,
+            "fraction_of_floor_roi": 0.8472156460437711
+          },
+          "tall": {
+            "floor_points": 16,
+            "fraction_of_floor_roi": 0.00010521885521885521,
+            "distinct_gaussians": 3,
+            "max_capture_contribution": {
+              "p01": 0.0516427680850029,
+              "p10": 0.05660219117999077,
+              "p50": 0.07864408195018768,
+              "p90": 0.0835627093911171,
+              "p99": 0.08466940373182297,
+              "min": 0.051091719418764114,
+              "max": 0.0847923681139946,
+              "count": 3
+            },
+            "zero_capture_contribution": 0
+          },
+          "perimeter": {
+            "floor_points": 1,
+            "fraction_of_floor_roi": 6.576178451178451e-06,
+            "distinct_gaussians": 1,
+            "max_capture_contribution": {
+              "p01": 0.08019015192985535,
+              "p10": 0.08019015192985535,
+              "p50": 0.08019015192985535,
+              "p90": 0.08019015192985535,
+              "p99": 0.08019015192985535,
+              "min": 0.08019015192985535,
+              "max": 0.08019015192985535,
+              "count": 1
+            },
+            "zero_capture_contribution": 0
+          },
+          "net_post": {
+            "floor_points": 3,
+            "fraction_of_floor_roi": 1.9728535353535355e-05,
+            "distinct_gaussians": 1,
+            "max_capture_contribution": {
+              "p01": 0.31059691309928894,
+              "p10": 0.31059691309928894,
+              "p50": 0.31059691309928894,
+              "p90": 0.31059691309928894,
+              "p99": 0.31059691309928894,
+              "min": 0.31059691309928894,
+              "max": 0.31059691309928894,
+              "count": 1
+            },
+            "zero_capture_contribution": 0
+          },
+          "self_shadow": {
+            "floor_points": 23198,
+            "fraction_of_floor_roi": 0.15255418771043772,
+            "distinct_gaussians": 3909,
+            "max_capture_contribution": {
+              "p01": 0.005771891679614782,
+              "p10": 0.040719982236623764,
+              "p50": 0.20725880563259125,
+              "p90": 0.47966036200523376,
+              "p99": 0.6625824570655823,
+              "min": 0.0014317852910608053,
+              "max": 0.785570502281189,
+              "count": 3909
+            },
+            "zero_capture_contribution": 0
+          },
+          "floating": {
+            "floor_points": 15,
+            "fraction_of_floor_roi": 9.864267676767677e-05,
+            "distinct_gaussians": 3,
+            "max_capture_contribution": {
+              "p01": 0.017377225682139397,
+              "p10": 0.022783134132623672,
+              "p50": 0.046809397637844086,
+              "p90": 0.04709566384553909,
+              "p99": 0.0471600741147995,
+              "min": 0.016776569187641144,
+              "max": 0.047167230397462845,
+              "count": 3
+            },
+            "zero_capture_contribution": 0
+          }
+        },
+        "false_shadow_points": 23213,
+        "false_shadow_fraction": 0.1526528303872054,
+        "real_shadow_fraction": 0.00013152356902356902,
+        "net_post": {
+          "post_x_m": -6.399,
+          "direction_xy": [
+            -6.123234262925839e-17,
+            -1.0
+          ],
+          "expected_length_m": 0.2867056429386139,
+          "intervals_m": [
+            [
+              -0.5721242927014828,
+              -0.5070809200406075
+            ],
+            [
+              -0.19115596711635585,
+              0.375650566071272
+            ]
+          ],
+          "adjacent_interval_m": [
+            -0.19115596711635585,
+            0.375650566071272
+          ],
+          "absolute_terminal_error_m": 0.08894492313265812,
+          "pass": true
+        }
+      }
+    }
+  }
+}

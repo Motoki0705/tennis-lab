@@ -1,0 +1,13 @@
+{
+  "schema": "tennis_s1_irradiance_vendor_v1",
+  "upstream": "https://github.com/lzhnb/GS-IR",
+  "upstream_commit": "e5a030b3957c11bb70d893cbb74835065d87ee72",
+  "fork": "https://github.com/Motoki0705/GS-IR",
+  "branch": "tennis-lab-i2710",
+  "base_commit": "51d78266a16ed90dd019b7c3a31b036465ea6618",
+  "fork_commit": "b1dc36465591fe31dd198057c34c0465100ed90e",
+  "native_build_commit": "da7eeb3998ff7ddc9f51459095d07d36ab67ac57",
+  "wheel_sha256": "0e30f83c76c09276c58ff3eaf7df1434e83a611b0faa255e358cd2678081b97b",
+  "licenses": ["MIT", "Inria non-commercial research and evaluation terms"],
+  "paths": ["tennis_s1/__main__.py", "tennis_s1/floor_irradiance.py", "tennis_s1/test_floor_irradiance.py"]
+}

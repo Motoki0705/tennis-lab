@@ -1,0 +1,3371 @@
+{
+  "schema": "tennis_s1_production_geometry_evidence_v1",
+  "run_head_sha": "8bd2fd236c89a67a3c13871feb2eafb1422a38fd",
+  "gsir_fork_sha": "9e27b70b50e4b49b58b787ba2cbbad78f0fe102a",
+  "runtime_pin_sha256": "3ed4acabb439993e3207a119461f1eada04e20c1b6eee1144af76efcbddf35aa",
+  "run_artifact_directory": "outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/production-30k-v1",
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "receiver_plan_sha256": "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea",
+  "initial_geometry_sha256": "4a0ca728314c6c60b1279eb94e80048e2c8afefe9debf9fe242935129b64e353",
+  "final_geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+  "initial_gaussians": 865620,
+  "final_gaussians": 1288835,
+  "initial_gaussians_in_weather_box": 178651,
+  "final_gaussians_in_weather_box": 286506,
+  "queue_runs": [
+    {
+      "wall_s": 308.69960548900417,
+      "cuda_elapsed_s": 308.5963125,
+      "torch_peak_allocated_bytes": 2285142016,
+      "torch_peak_reserved_bytes": 3252682752,
+      "nvidia_smi_peak_mib": 2934,
+      "host_peak_rss_kib": 2279504,
+      "output_bytes": 878820508,
+      "stage": "geometry-10000",
+      "job_id": "0-8203611762252622244_2026-12-04T12-43-57-747377755Z_1039289_i2710-gsir-prod-geometry-10000.job",
+      "state": "done",
+      "queue_wall_s": 334.233678241,
+      "receipt_sha256": "40f841a3bec1d65c1144459bdb79b40f66bc8b4f1d7b7112f6f2603b8366a4ee",
+      "request_sha256": "bb8ecbc573ded71cbabbdd1ea0b62373df65e5f63aceab7d8083dc018bb14675",
+      "metrics_sha256": "2ec3a738385eb219ed66b1fbbade98d7a9bbd7c5813b46e5b2813c261ef624c1",
+      "output_sha256": "b907049d61523d8d6c638c5f5cc95c3019e452f8959dd683ba0e173094cebce8",
+      "log_sha256": "a8d0da206570c319d6bb6eb8db69037b8b27c7de84bb17bd687898976a2045c8",
+      "first_step": 7001,
+      "last_step": 10000,
+      "steps": 3000,
+      "gaussians": 1076938,
+      "geometry_sha256": "b7e02feb2a7039cd48928f68f408a01abb4f0f93e04c51e27ca3f91fba25dbda",
+      "captures_used": 429,
+      "opacity_resets": [
+        9000
+      ],
+      "densification_count": 30,
+      "wall_s_per_step": 0.10289986849633473
+    },
+    {
+      "wall_s": 284.107579589996,
+      "cuda_elapsed_s": 284.05896875,
+      "torch_peak_allocated_bytes": 2523853312,
+      "torch_peak_reserved_bytes": 3307208704,
+      "nvidia_smi_peak_mib": 3244,
+      "host_peak_rss_kib": 2261480,
+      "output_bytes": 899881436,
+      "stage": "geometry-12500",
+      "job_id": "0-8203611761938859781_2026-12-04T12-43-58-061140218Z_1039507_i2710-gsir-prod-geometry-12500.job",
+      "state": "done",
+      "queue_wall_s": 299.892152483,
+      "receipt_sha256": "4cedcd986c04c849d36d3b638ed38a68f39363b4aff36b7cdebdcd55a7d20b4f",
+      "request_sha256": "7df9ac3988a3639733bf57adac4deab7adde1f190e499ba7aa3dc6baea5fa8c1",
+      "metrics_sha256": "1a6ce03f8b6ee408b0e6f3039838f22402cd16c5b0235f76428db6c7a223b203",
+      "output_sha256": "e70a172f7322622bf937b4baf60c9d695e4219a039dcd096ba026db093c2d0e0",
+      "log_sha256": "5fb93890ea4538631697d24f17f4d81ecff6c9adf773ca437775ee8430f2a7e3",
+      "first_step": 10001,
+      "last_step": 12500,
+      "steps": 2500,
+      "gaussians": 1102747,
+      "geometry_sha256": "aa69df6551cae8037d038e1595382f33f012b589f1cb5b0ccad3600c356f1b11",
+      "captures_used": 429,
+      "opacity_resets": [
+        12000
+      ],
+      "densification_count": 25,
+      "wall_s_per_step": 0.11364303183599841
+    },
+    {
+      "wall_s": 278.9462050150032,
+      "cuda_elapsed_s": 278.8915625,
+      "torch_peak_allocated_bytes": 2575136256,
+      "torch_peak_reserved_bytes": 3764387840,
+      "nvidia_smi_peak_mib": 3432,
+      "host_peak_rss_kib": 2341852,
+      "output_bytes": 1051727964,
+      "stage": "geometry-15000",
+      "job_id": "0-8203611761634614038_2026-12-04T12-43-58-365385961Z_1039607_i2710-gsir-prod-geometry-15000.job",
+      "state": "done",
+      "queue_wall_s": 296.470335076,
+      "receipt_sha256": "9f57979e6966597104617ab53c565013ff90ab0a41c7550ba861a86a8d510bd7",
+      "request_sha256": "b10405ee9fd579d257ec3dfb701365a8a607e177af9d3d7f626ed486a13c5b21",
+      "metrics_sha256": "a8a5c600a7e3370f812f5556371a25ffdbd7bd1823f9d8a838cb5fe821a8542b",
+      "output_sha256": "17b31ad8eabd2efcbcd63cbb0c0c3606ae87745205d651473b6e75f1dea8d161",
+      "log_sha256": "9c19c7a78fe4f11f46c176f46ead1bf44c726181a055d7cb3216e4f12656fba8",
+      "first_step": 12501,
+      "last_step": 15000,
+      "steps": 2500,
+      "gaussians": 1288835,
+      "geometry_sha256": "58e503089ed0163037c306af26262d527de54afed34b8b534dfd4b65c2fb7927",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 24,
+      "wall_s_per_step": 0.11157848200600129
+    },
+    {
+      "wall_s": 272.55907930099056,
+      "cuda_elapsed_s": 272.50721875,
+      "torch_peak_allocated_bytes": 2232803840,
+      "torch_peak_reserved_bytes": 2489319424,
+      "nvidia_smi_peak_mib": 2606,
+      "host_peak_rss_kib": 2182548,
+      "output_bytes": 1051728028,
+      "stage": "geometry-18000",
+      "job_id": "0-8203611761279723945_2026-12-04T12-43-58-720276054Z_1039677_i2710-gsir-prod-geometry-18000.job",
+      "state": "done",
+      "queue_wall_s": 290.254038208,
+      "receipt_sha256": "131d2d8baf1f507b7d16563bb8029756e9dd0b1b5978d3d9aefe6cf66d4693ea",
+      "request_sha256": "163331fdeb87ff8808dc2378923129c0a0dc2a489d4cf952ab1cd6ef380d5f78",
+      "metrics_sha256": "6140164e913c4d77c65cef5b1faad3c48dd1c42c8367f43a4c0612a1d9a1da5a",
+      "output_sha256": "9e9ff2540c634b90a219d1e246c59883182e34ffe92bfde136c78bb12810828b",
+      "log_sha256": "24a8f3f383790686fca29dc40a3fb3738f98a46e9821f612ec835887262132f4",
+      "first_step": 15001,
+      "last_step": 18000,
+      "steps": 3000,
+      "gaussians": 1288835,
+      "geometry_sha256": "e6d23d5721c627ff472444f2c8d93827482d5deb79d23c6a6a34d429064955df",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 0,
+      "wall_s_per_step": 0.09085302643366353
+    },
+    {
+      "wall_s": 251.9678331670002,
+      "cuda_elapsed_s": 251.91940625,
+      "torch_peak_allocated_bytes": 2232598528,
+      "torch_peak_reserved_bytes": 2503999488,
+      "nvidia_smi_peak_mib": 2620,
+      "host_peak_rss_kib": 2206068,
+      "output_bytes": 1051727964,
+      "stage": "geometry-21000",
+      "job_id": "0-8203611760998256179_2026-12-04T12-43-59-001743820Z_1039902_i2710-gsir-prod-geometry-21000.job",
+      "state": "done",
+      "queue_wall_s": 269.088715841,
+      "receipt_sha256": "fd42664fa2d476bf53c76627d7c5a18a22e0da0bccbd3a33a3f20459452bf97f",
+      "request_sha256": "cf363851efc4f562148be9ee75989a93b07df72fff240f8c44087d73bf0a4421",
+      "metrics_sha256": "54e1f4565d70d2ef769e9d8932aecc592b812059b7a6ad05095230ef9d495409",
+      "output_sha256": "d515bf481d09f8456f063726d1688c718163cf90a04e47799a45f734a2941d4c",
+      "log_sha256": "d76c3ad90f4e937d2ef07e0d789cd12fe7b6c48ba9d9df48a153932af4b57f05",
+      "first_step": 18001,
+      "last_step": 21000,
+      "steps": 3000,
+      "gaussians": 1288835,
+      "geometry_sha256": "558524d15c308e36bb8a36a4eeba1cb2a9fa6380c1efafada0b806ddd022c464",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 0,
+      "wall_s_per_step": 0.0839892777223334
+    },
+    {
+      "wall_s": 244.53120474601747,
+      "cuda_elapsed_s": 244.48321875,
+      "torch_peak_allocated_bytes": 2232463872,
+      "torch_peak_reserved_bytes": 2478833664,
+      "nvidia_smi_peak_mib": 2596,
+      "host_peak_rss_kib": 2206308,
+      "output_bytes": 1051727964,
+      "stage": "geometry-24000",
+      "job_id": "0-8203611760702682132_2026-12-04T12-43-59-297317867Z_1039971_i2710-gsir-prod-geometry-24000.job",
+      "state": "done",
+      "queue_wall_s": 258.841060715,
+      "receipt_sha256": "e900a27d3007ca379461994d485816f7f8418f009c6ce5e2a7348617150bda1e",
+      "request_sha256": "5a4d11ebf3cf9e3c442baf561f374ce1f0beb60f0ce20a8bd671becc8f52b05c",
+      "metrics_sha256": "6f30286c5aa82b1daae49d5c16a62462208aeb775bcae121535c70022ea20fdd",
+      "output_sha256": "620a6f4b95b3b64d2de6f8d342e4455981e393bb85e47ffbbe4050896cecdbb9",
+      "log_sha256": "e63d3bd497a766239eb67a3187b1deae393e30c791b352072c97d5d1eea1d470",
+      "first_step": 21001,
+      "last_step": 24000,
+      "steps": 3000,
+      "gaussians": 1288835,
+      "geometry_sha256": "73bffe609b76a79d47500c26d02d79457a7fe3377cd1797d65e0b336b0be63d7",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 0,
+      "wall_s_per_step": 0.08151040158200583
+    },
+    {
+      "wall_s": 240.41072959199664,
+      "cuda_elapsed_s": 240.360734375,
+      "torch_peak_allocated_bytes": 2232806912,
+      "torch_peak_reserved_bytes": 2512388096,
+      "nvidia_smi_peak_mib": 2628,
+      "host_peak_rss_kib": 2205932,
+      "output_bytes": 1051728028,
+      "stage": "geometry-27000",
+      "job_id": "0-8203611760402659756_2026-12-04T12-43-59-597340243Z_1040045_i2710-gsir-prod-geometry-27000.job",
+      "state": "done",
+      "queue_wall_s": 254.304815583,
+      "receipt_sha256": "d75a7c2a7290907cb25cecde9af11f83041db1e5f227660ef650d26ab134377c",
+      "request_sha256": "5bbfdd4876b31e5c1a2f82e6a5993c4bd19262f705ffdc20f856b9c6cc82a808",
+      "metrics_sha256": "3e4c61db8a723e678835a3d63c8c9330e3087777117f94056da9200e07eca2ca",
+      "output_sha256": "6ec2a10af7b779f97c51550cd249ee61f6262f4aea2282e307d3b8c8f2117b88",
+      "log_sha256": "d2b30ee533af8f1886bb9ac505a6638b6a256834fe443183d8b24486baaed5bb",
+      "first_step": 24001,
+      "last_step": 27000,
+      "steps": 3000,
+      "gaussians": 1288835,
+      "geometry_sha256": "4d17f6ae57fb2a2acf6d3f5958eaa96f868f44174d3df5e7990ca29ba4b828c3",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 0,
+      "wall_s_per_step": 0.08013690986399888
+    },
+    {
+      "wall_s": 238.77235799402115,
+      "cuda_elapsed_s": 238.72215625,
+      "torch_peak_allocated_bytes": 2233729024,
+      "torch_peak_reserved_bytes": 2533359616,
+      "nvidia_smi_peak_mib": 2648,
+      "host_peak_rss_kib": 2206832,
+      "output_bytes": 1051728028,
+      "stage": "geometry-30000",
+      "job_id": "0-8203611760075273279_2026-12-04T12-43-59-924726720Z_1040118_i2710-gsir-prod-geometry-30000.job",
+      "state": "done",
+      "queue_wall_s": 252.495156264,
+      "receipt_sha256": "fc67366b2dddb668b79a869efdcfcdd1314e248f9a7073fb0d75461aaffee162",
+      "request_sha256": "4efdbfd323d2b25d816dbaf7a83d27ebfe027780b0f8dffafa9437084e7b651f",
+      "metrics_sha256": "3eb5f9fcaad4d1d5e5888ea1112dc5f569bbd6b1ce7c717fd852b6a47f590524",
+      "output_sha256": "3baff19821ae6501d2bcb414f4dd6ea836c23150ab1b2ac5a3f42ed25a318a6a",
+      "log_sha256": "4bcc9cc8894e32d7394b01f019e737947edb24a10f51b0eb7d857bfe603b5bb0",
+      "first_step": 27001,
+      "last_step": 30000,
+      "steps": 3000,
+      "gaussians": 1288835,
+      "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+      "captures_used": 429,
+      "opacity_resets": [],
+      "densification_count": 0,
+      "wall_s_per_step": 0.07959078599800705
+    },
+    {
+      "wall_s": 25.173770499008242,
+      "cuda_elapsed_s": 25.126875,
+      "torch_peak_allocated_bytes": 1829815808,
+      "torch_peak_reserved_bytes": 2216689664,
+      "nvidia_smi_peak_mib": 2348,
+      "host_peak_rss_kib": 3085040,
+      "output_bytes": 389899,
+      "stage": "shadow-30000",
+      "job_id": "0-8203611759766000373_2026-12-04T12-44-00-233999626Z_1040361_i2710-gsir-prod-shadow-30000.job",
+      "state": "done",
+      "queue_wall_s": 37.419549227,
+      "receipt_sha256": "488178d713f80fdb5be8fd44cc651489ea68a0b574d750840c6fe3bfc8301ed5",
+      "request_sha256": "761e7d31874f9b33a3719fb2eadd1c95e82ff10658f04a3f6f974765296898fe",
+      "metrics_sha256": "a5c31232279416f32c1cee0c5bb45d582f32a54ca8de67985b2e73ccf74791e0",
+      "output_sha256": "04a870ed431ffb65dbe9d33c1151dff406e027d470490c2798431b7f1f54950a",
+      "log_sha256": "929f033cdc276494c974e985bca3b26deecfc1bb14c10830862f14961a722a89"
+    }
+  ],
+  "gpu_queue_s_prior": 2838.0664822769995,
+  "gpu_queue_s_production_geometry_and_shadow_probe": 2292.9995016380003,
+  "gpu_queue_s_total": 5131.065983914999,
+  "queue_duration_method": "Production timestamp delta from queue timing.started_at_ns and finished_at_ns. Prior trials use the previously recorded log start to terminal transition.",
+  "court_ground_comparison": {
+    "a000-e45-i125": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.0,
+              "p99": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.0,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": 9.907567977905273,
+              "p10": 14.343849182128906,
+              "p50": 21.667892456054688,
+              "p90": 24.031152725219727,
+              "p99": 25.46624183654785,
+              "min": 0.12396122515201569,
+              "max": 26.913578033447266,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              375.8899230957031,
+              660.6053466796875
+            ],
+            "unique_center_texels_sampled": 172760,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.028815967072308817,
+            0.03721876078375444
+          ],
+          "views": {
+            "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c": {
+              "court_pixels": 233594,
+              "supported_court_pixels": 233594,
+              "near_ground_pixels": 346,
+              "height_m": {
+                "p01": 0.16710209846496582,
+                "p10": 0.24782180786132812,
+                "p50": 0.3833479881286621,
+                "p90": 0.7987357378005981,
+                "p99": 1.1988515853881836,
+                "min": 0.10346055030822754,
+                "max": 1.3103216886520386,
+                "count": 233594
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.2650219202041626,
+                "p10": 0.46737000346183777,
+                "p50": 0.8020510673522949,
+                "p90": 2.948024034500122,
+                "p99": 10.71309757232666,
+                "min": 0.1463214010000229,
+                "max": 17.448955535888672,
+                "count": 233594
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 233594
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 346
+              },
+              "covered_court_pixels": 233594
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.0,
+              "p99": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.0,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": 9.858916282653809,
+              "p10": 12.30406379699707,
+              "p50": 21.77993392944336,
+              "p90": 23.837732315063477,
+              "p99": 25.683027267456055,
+              "min": 5.528805255889893,
+              "max": 26.35215950012207,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              375.8899230957031,
+              660.6053466796875
+            ],
+            "unique_center_texels_sampled": 172760,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.028815967072308817,
+            0.03721876078375444
+          ],
+          "views": {
+            "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c": {
+              "court_pixels": 233594,
+              "supported_court_pixels": 233594,
+              "near_ground_pixels": 1419,
+              "height_m": {
+                "p01": 0.1281881332397461,
+                "p10": 0.30310583114624023,
+                "p50": 0.5991790294647217,
+                "p90": 0.8826003074645996,
+                "p99": 1.2308202981948853,
+                "min": -0.0303955078125,
+                "max": 1.3215665817260742,
+                "count": 233594
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.22621247172355652,
+                "p10": 0.5848977565765381,
+                "p50": 1.3098995685577393,
+                "p90": 3.4718263149261475,
+                "p99": 11.126405715942383,
+                "min": 0.003257803851738572,
+                "max": 17.771615982055664,
+                "count": 233594
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 233594
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 1419
+              },
+              "covered_court_pixels": 233594
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.32923561334609985,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.16734068095684052,
+              "p10": 0.034500621259212494,
+              "p50": 10.361017227172852,
+              "p90": 13.013246536254883,
+              "p99": 13.85241985321045,
+              "min": -1.7612745761871338,
+              "max": 14.456339836120605,
+              "count": 110939
+            },
+            "projected_court_span_texels_xy": [
+              375.8899230957031,
+              660.6053466796875
+            ],
+            "unique_center_texels_sampled": 172760,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.028815967072308817,
+            0.03721876078375444
+          ],
+          "views": {
+            "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c": {
+              "court_pixels": 233594,
+              "supported_court_pixels": 233594,
+              "near_ground_pixels": 346,
+              "height_m": {
+                "p01": 0.16710209846496582,
+                "p10": 0.24782180786132812,
+                "p50": 0.3833479881286621,
+                "p90": 0.7987357378005981,
+                "p99": 1.1988515853881836,
+                "min": 0.10346055030822754,
+                "max": 1.3103216886520386,
+                "count": 233594
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.2650219202041626,
+                "p10": 0.46737000346183777,
+                "p50": 0.8020510673522949,
+                "p90": 2.948024034500122,
+                "p99": 10.71309757232666,
+                "min": 0.1463214010000229,
+                "max": 17.448955535888672,
+                "count": 233594
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.6874999403953552,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 233594
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 346
+              },
+              "covered_court_pixels": 233594
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.282047837972641,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.1549045890569687,
+              "p10": 0.02382884919643402,
+              "p50": 9.942377090454102,
+              "p90": 12.99080753326416,
+              "p99": 13.61623764038086,
+              "min": -2.143486976623535,
+              "max": 14.439715385437012,
+              "count": 119643
+            },
+            "projected_court_span_texels_xy": [
+              375.8899230957031,
+              660.6053466796875
+            ],
+            "unique_center_texels_sampled": 172760,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.028815967072308817,
+            0.03721876078375444
+          ],
+          "views": {
+            "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c": {
+              "court_pixels": 233594,
+              "supported_court_pixels": 233594,
+              "near_ground_pixels": 1419,
+              "height_m": {
+                "p01": 0.1281881332397461,
+                "p10": 0.30310583114624023,
+                "p50": 0.5991790294647217,
+                "p90": 0.8826003074645996,
+                "p99": 1.2308202981948853,
+                "min": -0.0303955078125,
+                "max": 1.3215665817260742,
+                "count": 233594
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.22621247172355652,
+                "p10": 0.5848977565765381,
+                "p50": 1.3098995685577393,
+                "p90": 3.4718263149261475,
+                "p99": 11.126405715942383,
+                "min": 0.003257803851738572,
+                "max": 17.771615982055664,
+                "count": 233594
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.375,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 233594
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 1419
+              },
+              "covered_court_pixels": 233594
+            }
+          }
+        }
+      }
+    },
+    "a000-e75-i100": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.21138429641723633,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.3158414959907532,
+              "p10": -0.05056290701031685,
+              "p50": 13.814168930053711,
+              "p90": 17.541440963745117,
+              "p99": 20.47404670715332,
+              "min": -1.5967206954956055,
+              "max": 21.454259872436523,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              368.5501403808594,
+              650.8682250976562
+            ],
+            "unique_center_texels_sampled": 177488,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.037141305156479336,
+            0.03837393746948465
+          ],
+          "views": {
+            "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8": {
+              "court_pixels": 231428,
+              "supported_court_pixels": 231428,
+              "near_ground_pixels": 55410,
+              "height_m": {
+                "p01": -0.04091620445251465,
+                "p10": 0.029893875122070312,
+                "p50": 0.15857934951782227,
+                "p90": 0.5026497840881348,
+                "p99": 0.9859199523925781,
+                "min": -0.16205406188964844,
+                "max": 1.0906383991241455,
+                "count": 231428
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.007482561282813549,
+                "p10": 0.0725545659661293,
+                "p50": 0.4704494774341583,
+                "p90": 1.7383930683135986,
+                "p99": 3.243389844894409,
+                "min": 2.7323643735144287e-05,
+                "max": 6.523956775665283,
+                "count": 231428
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 231428
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 55410
+              },
+              "covered_court_pixels": 231428
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.1576605886220932,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.25554221868515015,
+              "p10": -0.00826771929860115,
+              "p50": 14.469799041748047,
+              "p90": 18.369857788085938,
+              "p99": 21.439191818237305,
+              "min": -0.5307005643844604,
+              "max": 22.605316162109375,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              368.5501403808594,
+              650.8682250976562
+            ],
+            "unique_center_texels_sampled": 177488,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.037141305156479336,
+            0.03837393746948465
+          ],
+          "views": {
+            "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8": {
+              "court_pixels": 231428,
+              "supported_court_pixels": 231428,
+              "near_ground_pixels": 48685,
+              "height_m": {
+                "p01": -0.07234930992126465,
+                "p10": 0.017505645751953125,
+                "p50": 0.18990063667297363,
+                "p90": 0.49077510833740234,
+                "p99": 0.9720327854156494,
+                "min": -0.1590132713317871,
+                "max": 1.0836317539215088,
+                "count": 231428
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.007425720803439617,
+                "p10": 0.07736150175333023,
+                "p50": 0.5952285528182983,
+                "p90": 1.5082969665527344,
+                "p99": 3.123854160308838,
+                "min": 4.643228749046102e-05,
+                "max": 6.433300971984863,
+                "count": 231428
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 231428
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 48685
+              },
+              "covered_court_pixels": 231428
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998211860657,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8713235259056091,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.1005869209766388,
+              "p10": -0.014900709502398968,
+              "p50": 0.029134010896086693,
+              "p90": 7.525051116943359,
+              "p99": 9.648798942565918,
+              "min": -0.5154353976249695,
+              "max": 9.851962089538574,
+              "count": 33702
+            },
+            "projected_court_span_texels_xy": [
+              368.5501403808594,
+              650.8682250976562
+            ],
+            "unique_center_texels_sampled": 177488,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.037141305156479336,
+            0.03837393746948465
+          ],
+          "views": {
+            "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8": {
+              "court_pixels": 231428,
+              "supported_court_pixels": 231428,
+              "near_ground_pixels": 55410,
+              "height_m": {
+                "p01": -0.04091620445251465,
+                "p10": 0.029893875122070312,
+                "p50": 0.15857934951782227,
+                "p90": 0.5026497840881348,
+                "p99": 0.9859199523925781,
+                "min": -0.16205406188964844,
+                "max": 1.0906383991241455,
+                "count": 231428
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.007482561282813549,
+                "p10": 0.0725545659661293,
+                "p50": 0.4704494774341583,
+                "p90": 1.7383930683135986,
+                "p99": 3.243389844894409,
+                "min": 2.7323643735144287e-05,
+                "max": 6.523956775665283,
+                "count": 231428
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998211860657,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 231428
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.4374999701976776,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 55410
+              },
+              "covered_court_pixels": 231428
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998211860657,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8056129813194275,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.13526248931884766,
+              "p10": -0.014776959083974361,
+              "p50": 0.027442436665296555,
+              "p90": 0.13308729231357574,
+              "p99": 9.613631248474121,
+              "min": -0.7949208617210388,
+              "max": 9.8248291015625,
+              "count": 51662
+            },
+            "projected_court_span_texels_xy": [
+              368.5501403808594,
+              650.8682250976562
+            ],
+            "unique_center_texels_sampled": 177488,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.037141305156479336,
+            0.03837393746948465
+          ],
+          "views": {
+            "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8": {
+              "court_pixels": 231428,
+              "supported_court_pixels": 231428,
+              "near_ground_pixels": 48685,
+              "height_m": {
+                "p01": -0.07234930992126465,
+                "p10": 0.017505645751953125,
+                "p50": 0.18990063667297363,
+                "p90": 0.49077510833740234,
+                "p99": 0.9720327854156494,
+                "min": -0.1590132713317871,
+                "max": 1.0836317539215088,
+                "count": 231428
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.007425720803439617,
+                "p10": 0.07736150175333023,
+                "p50": 0.5952285528182983,
+                "p90": 1.5082969665527344,
+                "p99": 3.123854160308838,
+                "min": 4.643228749046102e-05,
+                "max": 6.433300971984863,
+                "count": 231428
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998211860657,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 231428
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.8749998807907104,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 48685
+              },
+              "covered_court_pixels": 231428
+            }
+          }
+        }
+      }
+    },
+    "a090-e45-i075": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.21688920259475708,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.5244190096855164,
+              "p10": -0.08725523948669434,
+              "p50": 27.01654815673828,
+              "p90": 30.72037124633789,
+              "p99": 32.00115203857422,
+              "min": -1.7476856708526611,
+              "max": 33.53181076049805,
+              "count": 140800
+            },
+            "projected_court_span_texels_xy": [
+              646.7001953125,
+              340.0275573730469
+            ],
+            "unique_center_texels_sampled": 192676,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.027073797217623752,
+            0.035518204200693695
+          ],
+          "views": {
+            "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745": {
+              "court_pixels": 39095,
+              "supported_court_pixels": 39095,
+              "near_ground_pixels": 68,
+              "height_m": {
+                "p01": 0.06913185119628906,
+                "p10": 0.13422036170959473,
+                "p50": 0.4038088321685791,
+                "p90": 0.7925219535827637,
+                "p99": 1.110542893409729,
+                "min": 0.005187034606933594,
+                "max": 1.193612813949585,
+                "count": 39095
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.31204497814178467,
+                "p10": 0.7000935673713684,
+                "p50": 1.37582528591156,
+                "p90": 5.203249454498291,
+                "p99": 14.303224563598633,
+                "min": 0.030711710453033447,
+                "max": 19.37051010131836,
+                "count": 39095
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 39095
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 68
+              },
+              "covered_court_pixels": 39095
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.6249999403953552,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.09036221355199814,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.17416280508041382,
+              "p10": 0.020428629592061043,
+              "p50": 27.17123031616211,
+              "p90": 30.91937255859375,
+              "p99": 34.533443450927734,
+              "min": -1.1696072816848755,
+              "max": 36.426048278808594,
+              "count": 140800
+            },
+            "projected_court_span_texels_xy": [
+              646.7001953125,
+              340.0275573730469
+            ],
+            "unique_center_texels_sampled": 192676,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.027073797217623752,
+            0.035518204200693695
+          ],
+          "views": {
+            "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745": {
+              "court_pixels": 39095,
+              "supported_court_pixels": 39095,
+              "near_ground_pixels": 361,
+              "height_m": {
+                "p01": 0.03889775276184082,
+                "p10": 0.10455322265625,
+                "p50": 0.29094505310058594,
+                "p90": 0.5912570953369141,
+                "p99": 0.7446825504302979,
+                "min": -0.015843629837036133,
+                "max": 0.8085520267486572,
+                "count": 39095
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.19472970068454742,
+                "p10": 0.45022112131118774,
+                "p50": 1.1235696077346802,
+                "p90": 4.065364360809326,
+                "p99": 7.787320613861084,
+                "min": 0.00035187843604944646,
+                "max": 11.5464506149292,
+                "count": 39095
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 39095
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 361
+              },
+              "covered_court_pixels": 39095
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8033452033996582,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.2875993251800537,
+              "p10": -0.07290671765804291,
+              "p50": 0.07433371990919113,
+              "p90": 11.983367919921875,
+              "p99": 12.984766006469727,
+              "min": -1.6324639320373535,
+              "max": 13.305512428283691,
+              "count": 38352
+            },
+            "projected_court_span_texels_xy": [
+              646.7001953125,
+              340.0275573730469
+            ],
+            "unique_center_texels_sampled": 192676,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.027073797217623752,
+            0.035518204200693695
+          ],
+          "views": {
+            "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745": {
+              "court_pixels": 39095,
+              "supported_court_pixels": 39095,
+              "near_ground_pixels": 68,
+              "height_m": {
+                "p01": 0.06913185119628906,
+                "p10": 0.13422036170959473,
+                "p50": 0.4038088321685791,
+                "p90": 0.7925219535827637,
+                "p99": 1.110542893409729,
+                "min": 0.005187034606933594,
+                "max": 1.193612813949585,
+                "count": 39095
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.31204497814178467,
+                "p10": 0.7000935673713684,
+                "p50": 1.37582528591156,
+                "p90": 5.203249454498291,
+                "p99": 14.303224563598633,
+                "min": 0.030711710453033447,
+                "max": 19.37051010131836,
+                "count": 39095
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 39095
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 68
+              },
+              "covered_court_pixels": 39095
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.7244673371315002,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.4148080348968506,
+              "p10": -0.07300230860710144,
+              "p50": 0.06010127440094948,
+              "p90": 11.599815368652344,
+              "p99": 12.92747974395752,
+              "min": -3.0346858501434326,
+              "max": 13.559028625488281,
+              "count": 55025
+            },
+            "projected_court_span_texels_xy": [
+              646.7001953125,
+              340.0275573730469
+            ],
+            "unique_center_texels_sampled": 192676,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.027073797217623752,
+            0.035518204200693695
+          ],
+          "views": {
+            "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745": {
+              "court_pixels": 39095,
+              "supported_court_pixels": 39095,
+              "near_ground_pixels": 361,
+              "height_m": {
+                "p01": 0.03889775276184082,
+                "p10": 0.10455322265625,
+                "p50": 0.29094505310058594,
+                "p90": 0.5912570953369141,
+                "p99": 0.7446825504302979,
+                "min": -0.015843629837036133,
+                "max": 0.8085520267486572,
+                "count": 39095
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.19472970068454742,
+                "p10": 0.45022112131118774,
+                "p50": 1.1235696077346802,
+                "p90": 4.065364360809326,
+                "p99": 7.787320613861084,
+                "min": 0.00035187843604944646,
+                "max": 11.5464506149292,
+                "count": 39095
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 39095
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 361
+              },
+              "covered_court_pixels": 39095
+            }
+          }
+        }
+      }
+    },
+    "a090-e75-i075": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.4600234031677246,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.41802075505256653,
+              "p10": -0.14544986188411713,
+              "p50": 0.03545992076396942,
+              "p90": 15.710832595825195,
+              "p99": 17.956615447998047,
+              "min": -1.4364972114562988,
+              "max": 21.255558013916016,
+              "count": 152064
+            },
+            "projected_court_span_texels_xy": [
+              652.6521606445312,
+              360.23699951171875
+            ],
+            "unique_center_texels_sampled": 183645,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.0368391305279354,
+            0.037391094803687505
+          ],
+          "views": {
+            "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6": {
+              "court_pixels": 34038,
+              "supported_court_pixels": 34038,
+              "near_ground_pixels": 37,
+              "height_m": {
+                "p01": 0.06247997283935547,
+                "p10": 0.13301968574523926,
+                "p50": 0.38950037956237793,
+                "p90": 1.0084954500198364,
+                "p99": 1.2309244871139526,
+                "min": 0.01727771759033203,
+                "max": 1.2658156156539917,
+                "count": 34038
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.3173368275165558,
+                "p10": 0.7119392156600952,
+                "p50": 1.5779163837432861,
+                "p90": 7.891173839569092,
+                "p99": 18.43122100830078,
+                "min": 0.11688327044248581,
+                "max": 22.026453018188477,
+                "count": 34038
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 34038
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 37
+              },
+              "covered_court_pixels": 34038
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.3683514893054962,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.30514582991600037,
+              "p10": -0.0664476677775383,
+              "p50": 0.07014147937297821,
+              "p90": 14.826211929321289,
+              "p99": 17.43748664855957,
+              "min": -0.7983347177505493,
+              "max": 21.500080108642578,
+              "count": 152064
+            },
+            "projected_court_span_texels_xy": [
+              652.6521606445312,
+              360.23699951171875
+            ],
+            "unique_center_texels_sampled": 183645,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.0368391305279354,
+            0.037391094803687505
+          ],
+          "views": {
+            "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6": {
+              "court_pixels": 34038,
+              "supported_court_pixels": 34038,
+              "near_ground_pixels": 93,
+              "height_m": {
+                "p01": 0.06055259704589844,
+                "p10": 0.12661242485046387,
+                "p50": 0.36923933029174805,
+                "p90": 0.9877281188964844,
+                "p99": 1.2079739570617676,
+                "min": -0.001432180404663086,
+                "max": 1.272544264793396,
+                "count": 34038
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.31387853622436523,
+                "p10": 0.6726846098899841,
+                "p50": 1.6008161306381226,
+                "p90": 7.543117046356201,
+                "p99": 17.532854080200195,
+                "min": 0.0073396130464971066,
+                "max": 20.785783767700195,
+                "count": 34038
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 34038
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 93
+              },
+              "covered_court_pixels": 34038
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.6874998807907104,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8946759104728699,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.08683362603187561,
+              "p10": -0.021034592762589455,
+              "p50": 0.025406058877706528,
+              "p90": 0.09341045469045639,
+              "p99": 0.2023625671863556,
+              "min": -0.32084622979164124,
+              "max": 6.30983304977417,
+              "count": 29137
+            },
+            "projected_court_span_texels_xy": [
+              652.6521606445312,
+              360.23699951171875
+            ],
+            "unique_center_texels_sampled": 183645,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.0368391305279354,
+            0.037391094803687505
+          ],
+          "views": {
+            "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6": {
+              "court_pixels": 34038,
+              "supported_court_pixels": 34038,
+              "near_ground_pixels": 37,
+              "height_m": {
+                "p01": 0.06247997283935547,
+                "p10": 0.13301968574523926,
+                "p50": 0.38950037956237793,
+                "p90": 1.0084954500198364,
+                "p99": 1.2309244871139526,
+                "min": 0.01727771759033203,
+                "max": 1.2658156156539917,
+                "count": 34038
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.3173368275165558,
+                "p10": 0.7119392156600952,
+                "p50": 1.5779163837432861,
+                "p90": 7.891173839569092,
+                "p99": 18.43122100830078,
+                "min": 0.11688327044248581,
+                "max": 22.026453018188477,
+                "count": 34038
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 34038
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 37
+              },
+              "covered_court_pixels": 34038
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8340172171592712,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.13402020931243896,
+              "p10": -0.021394751965999603,
+              "p50": 0.025336075574159622,
+              "p90": 0.07852425426244736,
+              "p99": 0.13676537573337555,
+              "min": -0.9479597210884094,
+              "max": 5.831719875335693,
+              "count": 45798
+            },
+            "projected_court_span_texels_xy": [
+              652.6521606445312,
+              360.23699951171875
+            ],
+            "unique_center_texels_sampled": 183645,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.0368391305279354,
+            0.037391094803687505
+          ],
+          "views": {
+            "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6": {
+              "court_pixels": 34038,
+              "supported_court_pixels": 34038,
+              "near_ground_pixels": 93,
+              "height_m": {
+                "p01": 0.06055259704589844,
+                "p10": 0.12661242485046387,
+                "p50": 0.36923933029174805,
+                "p90": 0.9877281188964844,
+                "p99": 1.2079739570617676,
+                "min": -0.001432180404663086,
+                "max": 1.272544264793396,
+                "count": 34038
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.31387853622436523,
+                "p10": 0.6726846098899841,
+                "p50": 1.6008161306381226,
+                "p90": 7.543117046356201,
+                "p99": 17.532854080200195,
+                "min": 0.0073396130464971066,
+                "max": 20.785783767700195,
+                "count": 34038
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 34038
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 93
+              },
+              "covered_court_pixels": 34038
+            }
+          }
+        }
+      }
+    },
+    "a180-e45-i125": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.11164087802171707,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.31035539507865906,
+              "p10": -0.004423008766025305,
+              "p50": 17.592309951782227,
+              "p90": 26.47079849243164,
+              "p99": 32.927032470703125,
+              "min": -0.804124653339386,
+              "max": 38.71709060668945,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              335.33837890625,
+              681.38427734375
+            ],
+            "unique_center_texels_sampled": 202388,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.025921654346761202,
+            0.03530846424360114
+          ],
+          "views": {
+            "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a": {
+              "court_pixels": 144997,
+              "supported_court_pixels": 144997,
+              "near_ground_pixels": 1440,
+              "height_m": {
+                "p01": 0.0880889892578125,
+                "p10": 0.2122708112001419,
+                "p50": 0.5245833396911621,
+                "p90": 0.8349937200546265,
+                "p99": 0.9962396621704102,
+                "min": 0.008669376373291016,
+                "max": 1.0911680459976196,
+                "count": 144997
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.1885313093662262,
+                "p10": 0.548551082611084,
+                "p50": 1.7163822650909424,
+                "p90": 4.673819541931152,
+                "p99": 7.151192665100098,
+                "min": 0.017768340185284615,
+                "max": 9.261494636535645,
+                "count": 144997
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 144997
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 1440
+              },
+              "covered_court_pixels": 144997
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9374998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.1005667895078659,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.20273639261722565,
+              "p10": 0.0060562146827578545,
+              "p50": 18.23944091796875,
+              "p90": 30.010517120361328,
+              "p99": 38.07387924194336,
+              "min": -0.9263618588447571,
+              "max": 41.61225128173828,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              335.33837890625,
+              681.38427734375
+            ],
+            "unique_center_texels_sampled": 202388,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.025921654346761202,
+            0.03530846424360114
+          ],
+          "views": {
+            "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a": {
+              "court_pixels": 144997,
+              "supported_court_pixels": 144997,
+              "near_ground_pixels": 1415,
+              "height_m": {
+                "p01": 0.07743978500366211,
+                "p10": 0.1740894317626953,
+                "p50": 0.31827855110168457,
+                "p90": 0.8380531072616577,
+                "p99": 0.9862372875213623,
+                "min": -0.029737472534179688,
+                "max": 1.0252933502197266,
+                "count": 144997
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.1902354508638382,
+                "p10": 0.4818315804004669,
+                "p50": 1.2065324783325195,
+                "p90": 3.697685956954956,
+                "p99": 6.581714153289795,
+                "min": 0.0014860639348626137,
+                "max": 8.648780822753906,
+                "count": 144997
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 144997
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 1415
+              },
+              "covered_court_pixels": 144997
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8590047955513,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.4484531581401825,
+              "p10": -0.08855592459440231,
+              "p50": 0.037905965000391006,
+              "p90": 0.14078480005264282,
+              "p99": 0.47545894980430603,
+              "min": -1.6322864294052124,
+              "max": 13.674787521362305,
+              "count": 35165
+            },
+            "projected_court_span_texels_xy": [
+              335.33837890625,
+              681.38427734375
+            ],
+            "unique_center_texels_sampled": 202388,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.025921654346761202,
+            0.03530846424360114
+          ],
+          "views": {
+            "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a": {
+              "court_pixels": 144997,
+              "supported_court_pixels": 144997,
+              "near_ground_pixels": 1440,
+              "height_m": {
+                "p01": 0.0880889892578125,
+                "p10": 0.2122708112001419,
+                "p50": 0.5245833396911621,
+                "p90": 0.8349937200546265,
+                "p99": 0.9962396621704102,
+                "min": 0.008669376373291016,
+                "max": 1.0911680459976196,
+                "count": 144997
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.1885313093662262,
+                "p10": 0.548551082611084,
+                "p50": 1.7163822650909424,
+                "p90": 4.673819541931152,
+                "p99": 7.151192665100098,
+                "min": 0.017768340185284615,
+                "max": 9.261494636535645,
+                "count": 144997
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 144997
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 1440
+              },
+              "covered_court_pixels": 144997
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.7898539900779724,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -4.005383491516113,
+              "p10": -0.09581894427537918,
+              "p50": 0.035077568143606186,
+              "p90": 0.11566892266273499,
+              "p99": 0.20220895111560822,
+              "min": -8.416690826416016,
+              "max": 0.3950212001800537,
+              "count": 52438
+            },
+            "projected_court_span_texels_xy": [
+              335.33837890625,
+              681.38427734375
+            ],
+            "unique_center_texels_sampled": 202388,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.025921654346761202,
+            0.03530846424360114
+          ],
+          "views": {
+            "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a": {
+              "court_pixels": 144997,
+              "supported_court_pixels": 144997,
+              "near_ground_pixels": 1415,
+              "height_m": {
+                "p01": 0.07743978500366211,
+                "p10": 0.1740894317626953,
+                "p50": 0.31827855110168457,
+                "p90": 0.8380531072616577,
+                "p99": 0.9862372875213623,
+                "min": -0.029737472534179688,
+                "max": 1.0252933502197266,
+                "count": 144997
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.1902354508638382,
+                "p10": 0.4818315804004669,
+                "p50": 1.2065324783325195,
+                "p90": 3.697685956954956,
+                "p99": 6.581714153289795,
+                "min": 0.0014860639348626137,
+                "max": 8.648780822753906,
+                "count": 144997
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 144997
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.8124998807907104,
+                "max": 0.9999998807907104,
+                "count": 1415
+              },
+              "covered_court_pixels": 144997
+            }
+          }
+        }
+      }
+    },
+    "a180-e75-i125": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.3508348762989044,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.38735535740852356,
+              "p10": -0.11420778185129166,
+              "p50": 9.557109832763672,
+              "p90": 14.068333625793457,
+              "p99": 16.198564529418945,
+              "min": -1.9549317359924316,
+              "max": 17.82940673828125,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              357.733154296875,
+              660.1851806640625
+            ],
+            "unique_center_texels_sampled": 186922,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03614934437676674,
+            0.037436021934628805
+          ],
+          "views": {
+            "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c": {
+              "court_pixels": 92585,
+              "supported_court_pixels": 92585,
+              "near_ground_pixels": 9247,
+              "height_m": {
+                "p01": -0.008421182632446289,
+                "p10": 0.08676838874816895,
+                "p50": 0.19782781600952148,
+                "p90": 0.3844057321548462,
+                "p99": 0.5533435344696045,
+                "min": -0.0697779655456543,
+                "max": 0.8116062879562378,
+                "count": 92585
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.023006876930594444,
+                "p10": 0.18793229758739471,
+                "p50": 0.6460992693901062,
+                "p90": 1.8624968528747559,
+                "p99": 5.324025630950928,
+                "min": 0.00017708787345327437,
+                "max": 11.135310173034668,
+                "count": 92585
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 92585
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 9247
+              },
+              "covered_court_pixels": 92585
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.3215954303741455,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.2782786190509796,
+              "p10": -0.051501721143722534,
+              "p50": 10.768318176269531,
+              "p90": 14.559700012207031,
+              "p99": 17.98619270324707,
+              "min": -0.8773044943809509,
+              "max": 18.328262329101562,
+              "count": 156672
+            },
+            "projected_court_span_texels_xy": [
+              357.733154296875,
+              660.1851806640625
+            ],
+            "unique_center_texels_sampled": 186922,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03614934437676674,
+            0.037436021934628805
+          ],
+          "views": {
+            "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c": {
+              "court_pixels": 92585,
+              "supported_court_pixels": 92585,
+              "near_ground_pixels": 19282,
+              "height_m": {
+                "p01": -0.03724505379796028,
+                "p10": 0.044634103775024414,
+                "p50": 0.15262675285339355,
+                "p90": 0.2849583625793457,
+                "p99": 0.49576663970947266,
+                "min": -0.22359585762023926,
+                "max": 0.6842536926269531,
+                "count": 92585
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.011754462495446205,
+                "p10": 0.10359343141317368,
+                "p50": 0.506697416305542,
+                "p90": 1.497699499130249,
+                "p99": 5.096368789672852,
+                "min": 2.6067340513691306e-05,
+                "max": 11.13753890991211,
+                "count": 92585
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 92585
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 19282
+              },
+              "covered_court_pixels": 92585
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.4999999701976776,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8910526633262634,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.09795944392681122,
+              "p10": -0.01754390448331833,
+              "p50": 0.025202933698892593,
+              "p90": 0.07881186902523041,
+              "p99": 0.2241089642047882,
+              "min": -0.49272459745407104,
+              "max": 9.90262222290039,
+              "count": 30980
+            },
+            "projected_court_span_texels_xy": [
+              357.733154296875,
+              660.1851806640625
+            ],
+            "unique_center_texels_sampled": 186922,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03614934437676674,
+            0.037436021934628805
+          ],
+          "views": {
+            "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c": {
+              "court_pixels": 92585,
+              "supported_court_pixels": 92585,
+              "near_ground_pixels": 9247,
+              "height_m": {
+                "p01": -0.008421182632446289,
+                "p10": 0.08676838874816895,
+                "p50": 0.19782781600952148,
+                "p90": 0.3844057321548462,
+                "p99": 0.5533435344696045,
+                "min": -0.0697779655456543,
+                "max": 0.8116062879562378,
+                "count": 92585
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.023006876930594444,
+                "p10": 0.18793229758739471,
+                "p50": 0.6460992693901062,
+                "p90": 1.8624968528747559,
+                "p99": 5.324025630950928,
+                "min": 0.00017708787345327437,
+                "max": 11.135310173034668,
+                "count": 92585
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 92585
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 9247
+              },
+              "covered_court_pixels": 92585
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 156672
+            },
+            "fraction_interior_visibility_ge_0_9": 0.834335446357727,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.17097651958465576,
+              "p10": -0.01825057715177536,
+              "p50": 0.024851305410265923,
+              "p90": 0.06587305665016174,
+              "p99": 0.10859453678131104,
+              "min": -1.8511687517166138,
+              "max": 0.19335335493087769,
+              "count": 47250
+            },
+            "projected_court_span_texels_xy": [
+              357.733154296875,
+              660.1851806640625
+            ],
+            "unique_center_texels_sampled": 186922,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03614934437676674,
+            0.037436021934628805
+          ],
+          "views": {
+            "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c": {
+              "court_pixels": 92585,
+              "supported_court_pixels": 92585,
+              "near_ground_pixels": 19282,
+              "height_m": {
+                "p01": -0.03724505379796028,
+                "p10": 0.044634103775024414,
+                "p50": 0.15262675285339355,
+                "p90": 0.2849583625793457,
+                "p99": 0.49576663970947266,
+                "min": -0.22359585762023926,
+                "max": 0.6842536926269531,
+                "count": 92585
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.011754462495446205,
+                "p10": 0.10359343141317368,
+                "p50": 0.506697416305542,
+                "p90": 1.497699499130249,
+                "p99": 5.096368789672852,
+                "min": 2.6067340513691306e-05,
+                "max": 11.13753890991211,
+                "count": 92585
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 92585
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 19282
+              },
+              "covered_court_pixels": 92585
+            }
+          }
+        }
+      }
+    },
+    "a270-e45-i100": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.0,
+              "p99": 0.0,
+              "min": 0.0,
+              "max": 0.3125,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.0,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": 16.028491973876953,
+              "p10": 18.140668869018555,
+              "p50": 21.715612411499023,
+              "p90": 26.911216735839844,
+              "p99": 30.128623962402344,
+              "min": 0.03023327887058258,
+              "max": 32.89629364013672,
+              "count": 140800
+            },
+            "projected_court_span_texels_xy": [
+              631.8997802734375,
+              349.69561767578125
+            ],
+            "unique_center_texels_sampled": 180000,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.02831254050057679,
+            0.03635960775027054
+          ],
+          "views": {
+            "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd": {
+              "court_pixels": 101773,
+              "supported_court_pixels": 101773,
+              "near_ground_pixels": 822,
+              "height_m": {
+                "p01": 0.10173630714416504,
+                "p10": 0.19918298721313477,
+                "p50": 0.3464329242706299,
+                "p90": 0.6103522777557373,
+                "p99": 0.8063188791275024,
+                "min": 0.05648660659790039,
+                "max": 1.011001467704773,
+                "count": 101773
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.20625297725200653,
+                "p10": 0.48472607135772705,
+                "p50": 1.2628412246704102,
+                "p90": 2.7957613468170166,
+                "p99": 8.583656311035156,
+                "min": 0.10770053416490555,
+                "max": 12.857213973999023,
+                "count": 101773
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 101773
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 822
+              },
+              "covered_court_pixels": 101773
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.0,
+              "p99": 0.0,
+              "min": 0.0,
+              "max": 0.4374999701976776,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.0,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": 15.688313484191895,
+              "p10": 18.72016143798828,
+              "p50": 23.61388397216797,
+              "p90": 29.46084213256836,
+              "p99": 30.88840103149414,
+              "min": 0.03209042549133301,
+              "max": 34.759925842285156,
+              "count": 140800
+            },
+            "projected_court_span_texels_xy": [
+              631.8997802734375,
+              349.69561767578125
+            ],
+            "unique_center_texels_sampled": 180000,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.02831254050057679,
+            0.03635960775027054
+          ],
+          "views": {
+            "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd": {
+              "court_pixels": 101773,
+              "supported_court_pixels": 101773,
+              "near_ground_pixels": 0,
+              "height_m": {
+                "p01": 0.14697003364562988,
+                "p10": 0.24602198600769043,
+                "p50": 0.5578341484069824,
+                "p90": 1.0774705410003662,
+                "p99": 1.3093963861465454,
+                "min": 0.07963204383850098,
+                "max": 1.3557584285736084,
+                "count": 101773
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.3817521333694458,
+                "p10": 0.6900631189346313,
+                "p50": 1.8216520547866821,
+                "p90": 5.387386322021484,
+                "p99": 14.530433654785156,
+                "min": 0.19537296891212463,
+                "max": 19.134807586669922,
+                "count": 101773
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 101773
+              },
+              "visibility_near_ground": null,
+              "covered_court_pixels": 101773
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998211860657,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8279261589050293,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.2886568009853363,
+              "p10": -0.10009823739528656,
+              "p50": 0.04140518605709076,
+              "p90": 0.21923527121543884,
+              "p99": 10.66425609588623,
+              "min": -1.4203495979309082,
+              "max": 13.095129013061523,
+              "count": 37344
+            },
+            "projected_court_span_texels_xy": [
+              631.8997802734375,
+              349.69561767578125
+            ],
+            "unique_center_texels_sampled": 180000,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.02831254050057679,
+            0.03635960775027054
+          ],
+          "views": {
+            "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd": {
+              "court_pixels": 101773,
+              "supported_court_pixels": 101773,
+              "near_ground_pixels": 822,
+              "height_m": {
+                "p01": 0.10173630714416504,
+                "p10": 0.19918298721313477,
+                "p50": 0.3464329242706299,
+                "p90": 0.6103522777557373,
+                "p99": 0.8063188791275024,
+                "min": 0.05648660659790039,
+                "max": 1.011001467704773,
+                "count": 101773
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.20625297725200653,
+                "p10": 0.48472607135772705,
+                "p50": 1.2628412246704102,
+                "p90": 2.7957613468170166,
+                "p99": 8.583656311035156,
+                "min": 0.10770053416490555,
+                "max": 12.857213973999023,
+                "count": 101773
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.8749998807907104,
+                "p10": 0.9999998211860657,
+                "p50": 0.9999998211860657,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 101773
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998211860657,
+                "p10": 0.9999998211860657,
+                "p50": 0.9999998211860657,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.9999998211860657,
+                "max": 0.9999998211860657,
+                "count": 822
+              },
+              "covered_court_pixels": 101773
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998211860657,
+              "p90": 0.9999998211860657,
+              "p99": 0.9999998211860657,
+              "min": 0.0,
+              "max": 0.9999998211860657,
+              "count": 140800
+            },
+            "fraction_interior_visibility_ge_0_9": 0.7765483260154724,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.3880278766155243,
+              "p10": -0.09214647114276886,
+              "p50": 0.04044588655233383,
+              "p90": 0.18250149488449097,
+              "p99": 10.277427673339844,
+              "min": -2.3866708278656006,
+              "max": 11.32734203338623,
+              "count": 48076
+            },
+            "projected_court_span_texels_xy": [
+              631.8997802734375,
+              349.69561767578125
+            ],
+            "unique_center_texels_sampled": 180000,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.02831254050057679,
+            0.03635960775027054
+          ],
+          "views": {
+            "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd": {
+              "court_pixels": 101773,
+              "supported_court_pixels": 101773,
+              "near_ground_pixels": 0,
+              "height_m": {
+                "p01": 0.14697003364562988,
+                "p10": 0.24602198600769043,
+                "p50": 0.5578341484069824,
+                "p90": 1.0774705410003662,
+                "p99": 1.3093963861465454,
+                "min": 0.07963204383850098,
+                "max": 1.3557584285736084,
+                "count": 101773
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.3817521333694458,
+                "p10": 0.6900631189346313,
+                "p50": 1.8216520547866821,
+                "p90": 5.387386322021484,
+                "p99": 14.530433654785156,
+                "min": 0.19537296891212463,
+                "max": 19.134807586669922,
+                "count": 101773
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.25,
+                "p50": 0.9999998211860657,
+                "p90": 0.9999998211860657,
+                "p99": 0.9999998211860657,
+                "min": 0.0,
+                "max": 0.9999998211860657,
+                "count": 101773
+              },
+              "visibility_near_ground": null,
+              "covered_court_pixels": 101773
+            }
+          }
+        }
+      }
+    },
+    "a270-e75-i125": {
+      "unbounded": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.22154487669467926,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.362509161233902,
+              "p10": -0.07838872075080872,
+              "p50": 13.277243614196777,
+              "p90": 16.636791229248047,
+              "p99": 18.689455032348633,
+              "min": -1.981990098953247,
+              "max": 19.911457061767578,
+              "count": 152064
+            },
+            "projected_court_span_texels_xy": [
+              648.4581909179688,
+              364.65460205078125
+            ],
+            "unique_center_texels_sampled": 179583,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03726217434112441,
+            0.037803913660613746
+          ],
+          "views": {
+            "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48": {
+              "court_pixels": 262854,
+              "supported_court_pixels": 262854,
+              "near_ground_pixels": 5430,
+              "height_m": {
+                "p01": 0.07099676132202148,
+                "p10": 0.22943854331970215,
+                "p50": 0.3870110511779785,
+                "p90": 0.7070102691650391,
+                "p99": 0.9445486068725586,
+                "min": -0.00442194938659668,
+                "max": 1.0229650735855103,
+                "count": 262854
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.11729838699102402,
+                "p10": 0.40278488397598267,
+                "p50": 0.7939966917037964,
+                "p90": 2.2594480514526367,
+                "p99": 6.689185619354248,
+                "min": 0.0004199714749120176,
+                "max": 8.925490379333496,
+                "count": 262854
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 262854
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 5430
+              },
+              "covered_court_pixels": 262854
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.0,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.18584279716014862,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.20731781423091888,
+              "p10": -0.0330749973654747,
+              "p50": 13.799853324890137,
+              "p90": 17.359657287597656,
+              "p99": 18.30378532409668,
+              "min": -0.882500410079956,
+              "max": 18.521236419677734,
+              "count": 152064
+            },
+            "projected_court_span_texels_xy": [
+              648.4581909179688,
+              364.65460205078125
+            ],
+            "unique_center_texels_sampled": 179583,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03726217434112441,
+            0.037803913660613746
+          ],
+          "views": {
+            "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48": {
+              "court_pixels": 262854,
+              "supported_court_pixels": 262854,
+              "near_ground_pixels": 138,
+              "height_m": {
+                "p01": 0.1585911363363266,
+                "p10": 0.33475804328918457,
+                "p50": 0.6020736694335938,
+                "p90": 0.9087624549865723,
+                "p99": 1.0705338716506958,
+                "min": 0.08387446403503418,
+                "max": 1.207755208015442,
+                "count": 262854
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.30151185393333435,
+                "p10": 0.5865322351455688,
+                "p50": 1.1452586650848389,
+                "p90": 3.366600751876831,
+                "p99": 8.784262657165527,
+                "min": 0.1534218043088913,
+                "max": 12.385246276855469,
+                "count": 262854
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 262854
+              },
+              "visibility_near_ground": {
+                "p01": 0.0,
+                "p10": 0.0,
+                "p50": 0.0,
+                "p90": 0.0,
+                "p99": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "count": 138
+              },
+              "covered_court_pixels": 262854
+            }
+          }
+        }
+      },
+      "weather_box": {
+        "7000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.5624999403953552,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8918810486793518,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.08653628081083298,
+              "p10": -0.023135831579566002,
+              "p50": 0.024487726390361786,
+              "p90": 0.09341045469045639,
+              "p99": 0.18251924216747284,
+              "min": -0.4095694422721863,
+              "max": 2.4395945072174072,
+              "count": 30446
+            },
+            "projected_court_span_texels_xy": [
+              648.4581909179688,
+              364.65460205078125
+            ],
+            "unique_center_texels_sampled": 179583,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03726217434112441,
+            0.037803913660613746
+          ],
+          "views": {
+            "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48": {
+              "court_pixels": 262854,
+              "supported_court_pixels": 262854,
+              "near_ground_pixels": 5430,
+              "height_m": {
+                "p01": 0.07099676132202148,
+                "p10": 0.22943854331970215,
+                "p50": 0.3870110511779785,
+                "p90": 0.7070102691650391,
+                "p99": 0.9445486068725586,
+                "min": -0.00442194938659668,
+                "max": 1.0229650735855103,
+                "count": 262854
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.11729838699102402,
+                "p10": 0.40278488397598267,
+                "p50": 0.7939966917037964,
+                "p90": 2.2594480514526367,
+                "p99": 6.689185619354248,
+                "min": 0.0004199714749120176,
+                "max": 8.925490379333496,
+                "count": 262854
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.0,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 262854
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 5430
+              },
+              "covered_court_pixels": 262854
+            }
+          }
+        },
+        "30000": {
+          "ground": {
+            "visibility_interior": {
+              "p01": 0.0,
+              "p10": 0.0,
+              "p50": 0.9999998807907104,
+              "p90": 0.9999998807907104,
+              "p99": 0.9999998807907104,
+              "min": 0.0,
+              "max": 0.9999998807907104,
+              "count": 152064
+            },
+            "fraction_interior_visibility_ge_0_9": 0.8367792367935181,
+            "coverage_interior": 1.0,
+            "center_blocker_distance_above_ground_m": {
+              "p01": -0.12159599363803864,
+              "p10": -0.022362587973475456,
+              "p50": 0.02424875646829605,
+              "p90": 0.07855051755905151,
+              "p99": 0.13543866574764252,
+              "min": -0.8605287075042725,
+              "max": 0.22410042583942413,
+              "count": 45987
+            },
+            "projected_court_span_texels_xy": [
+              648.4581909179688,
+              364.65460205078125
+            ],
+            "unique_center_texels_sampled": 179583,
+            "reference_ground_sample_count": 213520
+          },
+          "map_metres_per_texel_xy": [
+            0.03726217434112441,
+            0.037803913660613746
+          ],
+          "views": {
+            "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48": {
+              "court_pixels": 262854,
+              "supported_court_pixels": 262854,
+              "near_ground_pixels": 138,
+              "height_m": {
+                "p01": 0.1585911363363266,
+                "p10": 0.33475804328918457,
+                "p50": 0.6020736694335938,
+                "p90": 0.9087624549865723,
+                "p99": 1.0705338716506958,
+                "min": 0.08387446403503418,
+                "max": 1.207755208015442,
+                "count": 262854
+              },
+              "error_from_ground_receiver_m": {
+                "p01": 0.30151185393333435,
+                "p10": 0.5865322351455688,
+                "p50": 1.1452586650848389,
+                "p90": 3.366600751876831,
+                "p99": 8.784262657165527,
+                "min": 0.1534218043088913,
+                "max": 12.385246276855469,
+                "count": 262854
+              },
+              "visibility_all_supported_court": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.0,
+                "max": 0.9999998807907104,
+                "count": 262854
+              },
+              "visibility_near_ground": {
+                "p01": 0.9999998807907104,
+                "p10": 0.9999998807907104,
+                "p50": 0.9999998807907104,
+                "p90": 0.9999998807907104,
+                "p99": 0.9999998807907104,
+                "min": 0.9999998807907104,
+                "max": 0.9999998807907104,
+                "count": 138
+              },
+              "covered_court_pixels": 262854
+            }
+          }
+        }
+      }
+    }
+  },
+  "quality": {
+    "status": "failed",
+    "court_median_threshold": 0.9,
+    "failed_lights_with_weather_box": [
+      "a000-e45-i125"
+    ],
+    "negative_x_post_profiles_weather_box": {
+      "a090-e45-i075": {
+        "net_x_m": -6.399,
+        "expected_length_m": 1.0700000524520874,
+        "shadow_unit_xy": [
+          -6.123234262925839e-17,
+          -1.0
+        ],
+        "shadow_intervals_m": [
+          [
+            -0.5716250225901603,
+            -0.4581250175833702
+          ],
+          [
+            -0.4155625157058239,
+            -0.34462501257658007
+          ],
+          [
+            -0.3162500113248825,
+            -0.3162500113248825
+          ],
+          [
+            -0.1743750050663948,
+            1.187625055015087
+          ],
+          [
+            1.5139375694096087,
+            1.5423125706613066
+          ]
+        ],
+        "interval_containing_post_m": [
+          -0.1743750050663948,
+          1.187625055015087
+        ],
+        "absolute_terminal_error_m": 0.11762500256299968
+      },
+      "a090-e75-i075": {
+        "net_x_m": -6.399,
+        "expected_length_m": 0.2867056429386139,
+        "shadow_unit_xy": [
+          -6.123234262925839e-17,
+          -1.0
+        ],
+        "shadow_intervals_m": [
+          [
+            -0.5721242927014828,
+            -0.5070809200406075
+          ],
+          [
+            -0.1911559671163559,
+            0.3756505660712719
+          ]
+        ],
+        "interval_containing_post_m": [
+          -0.1911559671163559,
+          0.3756505660712719
+        ],
+        "absolute_terminal_error_m": 0.088944923132658
+      },
+      "a270-e45-i100": {
+        "net_x_m": -6.399,
+        "expected_length_m": 1.0700000524520874,
+        "shadow_unit_xy": [
+          1.8369701465288538e-16,
+          1.0
+        ],
+        "shadow_intervals_m": [
+          [
+            -0.06087500005960467,
+            1.1592500537633896
+          ],
+          [
+            1.3295000612735748,
+            1.4855625681579112
+          ],
+          [
+            1.5848750725388525,
+            1.6700000762939453
+          ]
+        ],
+        "interval_containing_post_m": [
+          -0.06087500005960467,
+          1.1592500537633896
+        ],
+        "absolute_terminal_error_m": 0.08925000131130223
+      },
+      "a270-e75-i125": {
+        "net_x_m": -6.399,
+        "expected_length_m": 0.2867056429386139,
+        "shadow_unit_xy": [
+          1.8369701465288538e-16,
+          1.0
+        ],
+        "shadow_intervals_m": [
+          [
+            -0.1075287736952305,
+            0.3477748349308968
+          ],
+          [
+            0.5057373113930226,
+            0.617240235954523
+          ],
+          [
+            0.6358240567147733,
+            0.6636997878551483
+          ]
+        ],
+        "interval_containing_post_m": [
+          -0.1075287736952305,
+          0.3477748349308968
+        ],
+        "absolute_terminal_error_m": 0.06106919199228289
+      }
+    },
+    "alignment_error_q95_m": 0.18768019781587078
+  },
+  "zero_median_weather_box_blockers": {
+    "light_id": "a000-e45-i125",
+    "7000": {
+      "shadow_probes": 101094,
+      "unmatched": 0,
+      "ambiguous": 30460,
+      "matched": 70634,
+      "distinct_gaussians": 3104,
+      "position_x_m": {
+        "p01": -4.323991775512695,
+        "p10": -0.4841112792491913,
+        "p50": 8.994494438171387,
+        "p90": 10.010153770446777,
+        "p99": 10.138049125671387,
+        "min": -4.539102554321289,
+        "max": 10.139998435974121,
+        "count": 70634
+      },
+      "position_y_m": {
+        "p01": -8.425615310668945,
+        "p10": -4.5699143409729,
+        "p50": 3.178243637084961,
+        "p90": 8.649276733398438,
+        "p99": 10.748649597167969,
+        "min": -11.106025695800781,
+        "max": 12.25297737121582,
+        "count": 70634
+      },
+      "height_m": {
+        "p01": 0.005838632583618164,
+        "p10": 0.09239673614501953,
+        "p50": 8.085996627807617,
+        "p90": 9.293733596801758,
+        "p99": 9.47945499420166,
+        "min": 0.00022864341735839844,
+        "max": 9.49850082397461,
+        "count": 70634
+      },
+      "sigma_max_m": {
+        "p01": 0.054701242595911026,
+        "p10": 0.12615196406841278,
+        "p50": 0.572490930557251,
+        "p90": 1.2450776100158691,
+        "p99": 1.3905616998672485,
+        "min": 0.01914493925869465,
+        "max": 1.8460513353347778,
+        "count": 70634
+      },
+      "opacity": {
+        "p01": 0.04209434241056442,
+        "p10": 0.23295386135578156,
+        "p50": 0.8268542289733887,
+        "p90": 0.9958547949790955,
+        "p99": 0.9992297887802124,
+        "min": 0.006322073750197887,
+        "max": 0.9998302459716797,
+        "count": 70634
+      },
+      "matched_outside_weather_box": 0
+    },
+    "30000": {
+      "shadow_probes": 107455,
+      "unmatched": 0,
+      "ambiguous": 51563,
+      "matched": 55892,
+      "distinct_gaussians": 3022,
+      "position_x_m": {
+        "p01": -4.326260566711426,
+        "p10": -1.9962577819824219,
+        "p50": 9.565947532653809,
+        "p90": 9.997048377990723,
+        "p99": 10.090819358825684,
+        "min": -4.489177227020264,
+        "max": 10.13924503326416,
+        "count": 55892
+      },
+      "position_y_m": {
+        "p01": -9.144351959228516,
+        "p10": -5.036358833312988,
+        "p50": 4.798777103424072,
+        "p90": 9.143352508544922,
+        "p99": 10.75593376159668,
+        "min": -11.197223663330078,
+        "max": 13.875301361083984,
+        "count": 55892
+      },
+      "height_m": {
+        "p01": 0.005027055740356445,
+        "p10": 0.039373159408569336,
+        "p50": 8.09981632232666,
+        "p90": 9.29895305633545,
+        "p99": 9.481284141540527,
+        "min": 4.2438507080078125e-05,
+        "max": 9.497503280639648,
+        "count": 55892
+      },
+      "sigma_max_m": {
+        "p01": 0.04476732388138771,
+        "p10": 0.10220098495483398,
+        "p50": 0.585303783416748,
+        "p90": 1.869233250617981,
+        "p99": 1.869233250617981,
+        "min": 0.0052970172837376595,
+        "max": 7.915165901184082,
+        "count": 55892
+      },
+      "opacity": {
+        "p01": 0.061170175671577454,
+        "p10": 0.3960988223552704,
+        "p50": 0.9981497526168823,
+        "p90": 0.9999821186065674,
+        "p99": 0.9999909400939941,
+        "min": 0.006961715407669544,
+        "max": 0.9999997615814209,
+        "count": 55892
+      },
+      "matched_outside_weather_box": 0
+    },
+    "cpu_diagnostic": {
+      "schema": "tennis_s1_blocker_camera_evidence_v1",
+      "method": "CPU Gaussian alpha approximation at nearest centre pixel, without CUDA tile clipping",
+      "geometry_step": 30000,
+      "geometry_sha256": "3baff19821ae6501d2bcb414f4dd6ea836c23150ab1b2ac5a3f42ed25a318a6a",
+      "shadow_probe_sha256": "04a870ed431ffb65dbe9d33c1151dff406e027d470490c2798431b7f1f54950a",
+      "receiver_sha256": "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea",
+      "light_sha256": "528b8c86b57e5b4b6db018ac50cbe8fed324217ebf435171d9cd359a2d13ed1b",
+      "light_id": "a000-e45-i125",
+      "court_probe_count": 336,
+      "court_probes_crossing_half_opacity": 221,
+      "distinct_blocker_centres": 181,
+      "ao_cells_native": 38035,
+      "positions_m_p10_p50_p90": [
+        [
+          -3.064868156554904,
+          -5.2810997614755815,
+          0.0363909099073374
+        ],
+        [
+          8.959286343538107,
+          2.2882610762686086,
+          7.570076227360552
+        ],
+        [
+          9.99704540390005,
+          9.069827360003893,
+          9.223121917185797
+        ]
+      ],
+      "centre_projection_by_calibration_camera": {
+        "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c": {
+          "assigned_light": "a180-e75-i125",
+          "centres_in_frustum": 113,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 8,
+          "transmittance_p10_p50_p90": [
+            4.076069406882392e-10,
+            0.007665235278773322,
+            0.35572345288060014
+          ]
+        },
+        "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a": {
+          "assigned_light": "a180-e45-i125",
+          "centres_in_frustum": 42,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 1,
+          "transmittance_p10_p50_p90": [
+            6.063474850496564e-06,
+            0.027552293027449347,
+            0.2250256457167039
+          ]
+        },
+        "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48": {
+          "assigned_light": "a270-e75-i125",
+          "centres_in_frustum": 26,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 0,
+          "transmittance_p10_p50_p90": [
+            0.0006522751381278627,
+            0.026062430548418725,
+            0.1938974522127344
+          ]
+        },
+        "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8": {
+          "assigned_light": "a000-e75-i100",
+          "centres_in_frustum": 40,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 1,
+          "transmittance_p10_p50_p90": [
+            1.55022799146844e-06,
+            0.06109226139776268,
+            0.37496999937863473
+          ]
+        },
+        "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c": {
+          "assigned_light": "a000-e45-i125",
+          "centres_in_frustum": 93,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 1,
+          "transmittance_p10_p50_p90": [
+            4.709840081469161e-08,
+            0.004103929320860407,
+            0.14577054645161075
+          ]
+        },
+        "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745": {
+          "assigned_light": "a090-e45-i075",
+          "centres_in_frustum": 160,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 8,
+          "transmittance_p10_p50_p90": [
+            1.7350237609268092e-07,
+            0.01867926258753539,
+            0.29980385778954494
+          ]
+        },
+        "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd": {
+          "assigned_light": "a270-e45-i100",
+          "centres_in_frustum": 45,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 1,
+          "transmittance_p10_p50_p90": [
+            4.0891350759062526e-07,
+            0.004215083579953061,
+            0.12419931993287768
+          ]
+        },
+        "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6": {
+          "assigned_light": "a090-e75-i075",
+          "centres_in_frustum": 167,
+          "distinct_centres": 181,
+          "centres_with_half_transmittance": 6,
+          "transmittance_p10_p50_p90": [
+            2.721556508825592e-07,
+            0.014389391288378297,
+            0.30788170180505303
+          ]
+        }
+      },
+      "sha256": "ea47f3b127acb929ca2625f322ecaa4755b7c547a15d2065383f56ab2f5dd546"
+    }
+  },
+  "unstarted_stages": [
+    "native_ao_bake",
+    "material",
+    "calibration_qa",
+    "training_edits"
+  ],
+  "conditional_remaining_gpu_hours_p10_p50_p90": {
+    "native_ao_bake": [
+      0.07534670847510924,
+      0.10479803094028992,
+      0.24379547627371115
+    ],
+    "material": [
+      0.4633791183490151,
+      0.5604361708214533,
+      0.8237825724912303
+    ],
+    "qa_edited_maps": [
+      0.06831358005343968,
+      0.07469029671674636,
+      0.1578244492399697
+    ],
+    "total": [
+      0.607039406877564,
+      0.7399244984784895,
+      1.2254024980049112
+    ],
+    "limits": "AO uses CPU occupancy at step 30000 and measured rates at step 2000. Material, QA and rendering rates are from the step-2000 benchmark. Geometry corrections, production density costs and queue setup are not estimated."
+  }
+}
