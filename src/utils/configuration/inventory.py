@@ -29,23 +29,11 @@ EXTERNAL_RUNTIME_MODULES: Mapping[str, str] = {
     "src.tennis_scene.visualization.blender.shots.player_view": (
         "Standalone Blender Python; saved shot inputs are validated before rendering."
     ),
-    "src.tennis_scene.visualization.blender.shots.ball_rays": (
-        "Blender bundled Python; displays saved ball rays without repo imports."
-    ),
-    "src.tennis_scene.visualization.blender.shots.validate_rays": (
-        "Blender bundled Python; validates evaluated rays without repo imports."
-    ),
     "src.tennis_scene.visualization.blender.shots.reveal": (
         "Blender bundled Python; consumes a plain-file bundle without repo imports."
     ),
     "src.tennis_scene.visualization.blender.shots.validate_reveal": (
         "Blender bundled Python; validates a saved scene without repo imports."
-    ),
-    "src.tennis_scene.visualization.blender.shots.player_placement": (
-        "Blender bundled Python; builds the placement shot from a plain-file bundle."
-    ),
-    "src.tennis_scene.visualization.blender.shots.validate_placement": (
-        "Blender bundled Python; validates a saved placement scene without repo imports."
     ),
 }
 
@@ -219,8 +207,6 @@ _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
     "src.tasks.slcs.scripts.train": "slcs.train",
     "src.tennis_scene.scripts.clip_studio": "tennis_scene.clip_studio",
     "src.tennis_scene.scripts.export_blender": "tennis_scene.blender_export",
-    "src.tennis_scene.scripts.export_blender_placement": "tennis_scene.blender_placement",
-    "src.tennis_scene.scripts.export_blender_rays": "tennis_scene.export_blender_rays",
     "src.tennis_scene.scripts.generate_dataset": "tennis_scene.generate_dataset",
     "src.tennis_scene.scripts.run_video_batch": "tennis_scene.run_video_batch",
     "src.tennis_scene.scripts.run_pipeline": "tennis_scene.pipeline",
@@ -281,8 +267,6 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.slcs.scripts.train": "src.tasks.slcs.configuration.validate_training_boundary",
     "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.clip_studio.validate_clip_studio_boundary",
     "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.blender.validate_blender_export_boundary",
-    "src.tennis_scene.scripts.export_blender_placement": "src.tennis_scene.configuration.blender.validate_blender_placement_boundary",
-    "src.tennis_scene.scripts.export_blender_rays": "src.tennis_scene.visualization.blender.export.rays_configuration.validate_rays_boundary",
     "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.dataset.validate_generate_dataset_boundary",
     "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.pipeline.validate_video_batch_boundary",
     "src.tennis_scene.scripts.run_pipeline": "src.tennis_scene.configuration.pipeline.validate_pipeline_boundary",
@@ -1183,8 +1167,6 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _runtime_boundary("slcs", "src.tasks.slcs.scripts.train"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.clip_studio"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.export_blender"),
-    _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.export_blender_placement"),
-    _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.export_blender_rays"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.generate_dataset"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.run_video_batch"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.run_pipeline"),
