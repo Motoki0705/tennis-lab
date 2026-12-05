@@ -44,6 +44,16 @@ Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on r
 
 Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes together to score them in one registered batch.
 
+### Experimental bounds for missing soft-tennis ball positions
+
+`build_graph(flight_error_m=...)` enables bounds for detailed contacts. Two measured anchors support a gravitational secant. At time `t` from the first anchor, with anchor separation `T` and measurement error `ε`, the radius is `ε (|1 - t/T| + |t/T|) + A |t(t - T)| / 2`. Between the anchors this is `ε + A t(T - t) / 2`. One-sided extrapolation uses the two closest measurements on the available side and widens both terms with distance. The check encloses the continuous flight between frames.
+
+The experiment fixes `A = 800 m/s²` before fitting. At an assumed maximum relative airspeed of 70 m/s, air density of 1.3 kg/m³, mass of 30 g and frontal area `π (0.037 m)²`, drag with `Cd ≤ 1.0` and Magnus force with `|Cl| ≤ 0.6` give about 457 and 274 m/s² respectively. We add their magnitudes and round up. The ball's diameter and the wind-tunnel measurements inform these assumptions. The tunnel tested up to 30 m/s and reported lift in both directions. The assumed caps extend beyond that measured range. [Kenko official ball catalog](https://nagase-kenko.com/products/PDF/2024_GeneralCatalog.pdf#page=10) · [Miyagawa et al., FLUCOME 2019](https://flucome2019.unina.it/web/papers/ID93.pdf)
+
+Certification requires annotation coverage and avoids contact windows, including their one-frame guard, and trajectories that might reach the ground or net. Landing line calls still require a measured contact window. The flight bounds can support the links to a measured landing, own-half landing, net stop, serve-volley crossing, or second bounce without a return. The net contact itself, opening service contact, and continuity between service attempts require measurements.
+
+Run `python -m src.tennis_scene.analytics.point_outcome.sequence.flight_gap_diagnostics <meiji-root>` to calibrate on train. It predicts each measured target from six neighboring measurements in the same flight using a quadratic fit. It resamples entire clips 2,000 times and rounds the upper 95th percentile of the bootstrapped 99th-percentile residual up to the next centimeter. Pass the resulting `--measurement-error-m` to the same command to measure B5 containment in train. The reference for containment is the pre-deletion reconstruction. The error bound is an empirical estimate for this release.
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

@@ -189,8 +189,11 @@ def _point_options(
     stop: int,
     shots: tuple[GeometryEvent, ...],
     repairs: int,
+    flight_error_m: float | None,
 ) -> Iterator[PointOption]:
-    local = infer_local_point(clip, observed, segment, opening)
+    local = infer_local_point(
+        clip, observed, segment, opening, flight_error_m=flight_error_m
+    )
     found = {serve.attempt.source_event_id: serve for serve in local.serves}
     serve_events = tuple(shot for shot in shots if shot.subtype in SERVE_SUBTYPES)
     if not serve_events:
@@ -302,6 +305,8 @@ def clip_options(
     observed: MatchInput,
     opening: CourtRoster | None,
     evidence: PlayerEvidence,
+    *,
+    flight_error_m: float | None = None,
 ) -> tuple[tuple[PointOption, ...], ...]:
     """Join or split observed contacts and allow a score in a supported gap."""
     shots = tuple(
@@ -364,6 +369,7 @@ def clip_options(
                 stop=index[stop],
                 shots=tuple(shot for shot in shots if start <= shot.frame < stop),
                 repairs=repairs,
+                flight_error_m=flight_error_m,
             ):
                 options.append(option)
                 # Take the original edge for zero extra points, or route it

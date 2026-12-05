@@ -299,6 +299,7 @@ def build_graph(
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
     retain_roster_history: bool = False,
+    flight_error_m: float | None = None,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
     if terminal_mode not in TERMINAL_MODES:
@@ -331,7 +332,8 @@ def build_graph(
         )
     opening = opening_roster(observed)
     windows = tuple(
-        clip_options(clip, observed, opening, evidence) for clip in observed.clips
+        clip_options(clip, observed, opening, evidence, flight_error_m=flight_error_m)
+        for clip in observed.clips
     )
     ranges = []
     choice_ranges = []

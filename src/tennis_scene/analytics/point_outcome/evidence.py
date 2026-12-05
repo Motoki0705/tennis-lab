@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
 from math import ceil, floor
 
 import numpy as np
 
 from src.tennis_scene.analytics.geometry import (
+    SERVE_SUBTYPES,
     BallTrajectory,
     GeometryEvent,
     ShotGeometry,
     analysis_xyz,
     diagonal_service_box,
     landing_line_call,
+)
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    CONTACT_TIME_GUARD_FRAMES,
+    GAP_BOUNDARY_UNCERTAIN,
+    GAP_CONTACT_POSSIBLE,
+    GAP_MISSING_ANCHORS,
+    FlightGaps,
+    measured_frames,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import (
@@ -23,7 +33,6 @@ from src.tennis_scene.ball_events.rules import (
 )
 
 LINE_GUARD_M = 0.15
-CONTACT_TIME_GUARD_FRAMES = 1
 OUT_CALLS = frozenset(("out_long", "out_wide", "out_both"))
 OUT_DIRECTION_UNCERTAIN = "out_direction_uncertain"
 
@@ -36,14 +45,17 @@ class FlightEvidence:
         profile: CourtNetProfile,
         *,
         corroborate: bool,
+        flight_error_m: float | None = None,
     ) -> None:
         self.track = track
         self.profile = profile
-        self.measured = track.valid.copy()
-        if track.event_coverage is not None:
-            self.measured &= track.event_coverage
-        if track.estimated is not None:
-            self.measured &= ~track.estimated
+        self.events = events
+        self.measured = measured_frames(track)
+        self.gaps = (
+            FlightGaps(track, self.measured, events, profile, flight_error_m)
+            if flight_error_m is not None
+            else None
+        )
         self.observed: list[BallEvent] = []
         self.matches: dict[str, BallEvent] = {}
         if corroborate:
@@ -74,14 +86,46 @@ class FlightEvidence:
             self.measured[first : last + 1].all()
         )
 
+    def contact_gap_reason(self) -> str:
+        return GAP_CONTACT_POSSIBLE if self.gaps is not None else "tracking_gap"
+
+    def gap_error(self, first: int, last: int) -> float | None:
+        if self.gaps is not None and not self.covers(first, last):
+            return self.gaps.error_m
+        return None
+
+    def tracking_hold(
+        self, first: int, last: int, *, y_limit: tuple[int, float] | None = None
+    ) -> str | None:
+        if self.covers(first, last):
+            return None
+        if self.gaps is None:
+            return "tracking_gap"
+        if not 0 <= first <= last < len(self.measured):
+            return GAP_MISSING_ANCHORS
+        for low, high in self.gaps.runs(first, last):
+            _, reason = self.gaps.certify(low, high, y_limit=y_limit)
+            if reason is not None:
+                return reason
+        return None
+
     def link_hold(self, start: GeometryEvent, end: GeometryEvent) -> str | None:
         if not (self.contact_is_supported(start) and self.contact_is_supported(end)):
             return "uncertain_contact"
         if start.upper >= end.lower:
             return "ambiguous_event_order"
-        if not self.covers(start.frame, end.frame):
-            return "tracking_gap"
-        return None
+        return self.tracking_hold(start.frame, end.frame)
+
+    def crosses_in_gap(self, shot: GeometryEvent, reply: GeometryEvent) -> bool:
+        if self.gaps is None:
+            return False
+        for first, last in self.gaps.runs(shot.frame, reply.frame):
+            envelope, _ = self.gaps.certify(first, last)
+            if envelope is not None and self.gaps.crosses_above_net(
+                envelope, shot.court_side
+            ):
+                return True
+        return False
 
     def window(self, event: GeometryEvent) -> tuple[int, int]:
         start, end = ceil(event.lower), floor(event.upper)
@@ -99,22 +143,75 @@ class FlightEvidence:
         left: float,
         right: float,
         far: float,
+        error_m: float = 0.0,
     ) -> tuple[set[str], str | None]:
         first, last = self.window(bounce)
         if not self.covers(first, last):
-            return set(), "tracking_gap"
+            return set(), self.contact_gap_reason()
         calls = set()
         for frame in range(first, last + 1):
             xyz = analysis_xyz(self.track.xyz(frame), shot.court_side)
             if xyz is None or xyz[1] <= 0:
                 return set(), "uncertain_landing"
+            if xyz[1] <= error_m:
+                return set(), GAP_BOUNDARY_UNCERTAIN
             margin, label = landing_line_call(
                 xyz[0], xyz[1], left, right, far, self.profile.ball_radius_m
             )
             if abs(margin) <= LINE_GUARD_M:
                 return set(), "near_line"
+            if abs(margin) <= LINE_GUARD_M + error_m:
+                return set(), GAP_BOUNDARY_UNCERTAIN
             calls.add(label)
+            if error_m and label in OUT_CALLS:
+                # Direction can vary within an otherwise unambiguous out call.
+                for x in (xyz[0] - error_m, xyz[0] + error_m):
+                    for y in (xyz[1] - error_m, xyz[1] + error_m):
+                        _, direction = landing_line_call(
+                            x, y, left, right, far, self.profile.ball_radius_m
+                        )
+                        calls.add(direction)
         return calls, None
+
+    def _recovered_landing_bounds(
+        self,
+        geometry: ShotGeometry,
+        bounce: GeometryEvent,
+        error_m: float,
+    ) -> tuple[tuple[float, float, float] | None, str | None]:
+        shot = geometry.shot_event
+        if not self.covers(*self.window(bounce)) or not self.measured[bounce.frame]:
+            return None, self.contact_gap_reason()
+        contacts = [
+            event for event in self.events if shot.frame <= event.frame <= bounce.frame
+        ]
+        if any(a.upper >= b.lower for a, b in pairwise(contacts)):
+            return None, "ambiguous_event_order"
+        xyz = analysis_xyz(self.track.xyz(bounce.frame), shot.court_side)
+        if xyz is None or abs(xyz[1]) <= error_m:
+            return None, GAP_BOUNDARY_UNCERTAIN
+        if xyz[1] < 0:
+            return None, "self_court_bounce"
+        if shot.subtype not in SERVE_SUBTYPES:
+            width = (
+                self.profile.singles_width_m
+                if geometry.quality["match_format"] == "singles"
+                else self.profile.doubles_width_m
+            )
+            return (-width / 2, width / 2, self.profile.half_length), None
+        first, last = ceil(shot.lower), floor(shot.upper)
+        if not self.covers(first, last):
+            return None, self.contact_gap_reason()
+        x = -shot.court_side * self.track.positions[first : last + 1, 0]
+        guard = self.profile.ball_radius_m + error_m
+        if (x > guard).all():
+            side = 1
+        elif (x < -guard).all():
+            side = -1
+        else:
+            return None, "service_box_side_unknown"
+        left, right = diagonal_service_box(self.profile, side)
+        return (left, right, self.profile.service_line_m), None
 
     def landing(
         self, geometry: ShotGeometry, bounce: GeometryEvent
@@ -123,19 +220,29 @@ class FlightEvidence:
         if reason := self.link_hold(shot, bounce):
             return set(), reason
         landing = geometry.landing
+        error_m = self.gap_error(shot.frame, bounce.frame) or 0.0
         if landing.bounce_event != bounce or landing.position is None:
-            return set(), landing.missing_reason or "landing_unavailable"
-        bounds = geometry.quality.get("line_call_bounds_m")
-        if bounds is not None:
+            if self.gaps is None or landing.missing_reason != "tracking_gap":
+                return set(), landing.missing_reason or "landing_unavailable"
+            box, reason = self._recovered_landing_bounds(geometry, bounce, error_m)
+        elif bounds := geometry.quality.get("line_call_bounds_m"):
+            box = bounds["left"], bounds["right"], bounds["far"]
+            reason = None
+        else:
+            box = None
+            reason = (
+                geometry.quality.get("landing_context_reason") or "uncertain_landing"
+            )
+        if box is not None:
             return self.line_calls(
                 shot,
                 bounce,
-                left=bounds["left"],
-                right=bounds["right"],
-                far=bounds["far"],
+                left=box[0],
+                right=box[1],
+                far=box[2],
+                error_m=error_m,
             )
 
-        reason = geometry.quality.get("landing_context_reason") or "uncertain_landing"
         if reason == "service_box_side_unknown":
             # A ball outside the union misses either diagonal service box.
             half_width = self.profile.singles_width_m / 2
@@ -145,6 +252,7 @@ class FlightEvidence:
                 left=-half_width,
                 right=half_width,
                 far=self.profile.service_line_m,
+                error_m=error_m,
             )
             if calls and calls <= OUT_CALLS:
                 return calls, None
@@ -152,13 +260,20 @@ class FlightEvidence:
                 return set(), hold
         return set(), reason
 
-    def own_half_bounce(self, shot: GeometryEvent, bounce: GeometryEvent) -> bool:
+    def own_half_bounce_hold(
+        self, shot: GeometryEvent, bounce: GeometryEvent
+    ) -> str | None:
         """Find a landing before the ball even reaches the net neighborhood."""
         start, end = self.window(shot)[0], self.window(bounce)[1]
-        if self.link_hold(shot, bounce) or not self.covers(start, end):
-            return False
-        approach = -shot.court_side * self.track.positions[start : end + 1, 1]
-        return bool((approach < -DEFAULT_THRESHOLDS.net_plane_tolerance_m).all())
+        sign, limit = -shot.court_side, -DEFAULT_THRESHOLDS.net_plane_tolerance_m
+        reason = self.link_hold(shot, bounce) or self.tracking_hold(
+            start, end, y_limit=(sign, limit)
+        )
+        if reason:
+            return reason if self.gaps is not None else "self_court_bounce"
+        covered = self.measured[start : end + 1]
+        approach = sign * self.track.positions[start : end + 1, 1][covered]
+        return None if (approach < limit).all() else "self_court_bounce"
 
     def _touches_tape(self, shot: GeometryEvent, contact: GeometryEvent) -> bool:
         first, last = self.window(contact)
@@ -212,7 +327,14 @@ class FlightEvidence:
         if (
             landing is None
             or landing.kind != "bounce"
-            or not self.covers(shot.frame, landing.frame + CONTACT_TIME_GUARD_FRAMES)
+            or (
+                self.gaps is not None
+                and not self.covers(
+                    landing.frame - CONTACT_TIME_GUARD_FRAMES,
+                    landing.frame + CONTACT_TIME_GUARD_FRAMES,
+                )
+            )
+            or self.tracking_hold(shot.frame, landing.frame + CONTACT_TIME_GUARD_FRAMES)
         ):
             return None
         start, end = self.window(shot)
@@ -241,15 +363,15 @@ class FlightEvidence:
         )
         return landing.frame if calls == {"in"} else None
 
-    def stopped_at_net(
+    def net_stop_hold(
         self, shot: GeometryEvent, net: GeometryEvent, bounce: GeometryEvent
-    ) -> bool:
+    ) -> str | None:
         """Use the net contact and a covered subsequent landing to confirm a stop."""
-        if self.link_hold(net, bounce) is not None:
-            return False
+        if reason := self.link_hold(net, bounce):
+            return reason
         first, last = self.window(net)
         if not self.covers(first, last):
-            return False
+            return self.contact_gap_reason()
         contact_supported = False
         for frame in range(first, last + 1):
             x, y, z = self.track.xyz(frame)
@@ -261,9 +383,11 @@ class FlightEvidence:
                 contact_supported = True
                 break
         if not contact_supported:
-            return False
+            return "net_stop_unobserved"
         end = floor(bounce.upper)
-        if not self.covers(first, end):
-            return False
-        departure = -shot.court_side * self.track.positions[net.frame : end + 1, 1]
-        return bool((departure <= DEFAULT_THRESHOLDS.net_plane_tolerance_m).all())
+        sign, limit = -shot.court_side, DEFAULT_THRESHOLDS.net_plane_tolerance_m
+        if reason := self.tracking_hold(first, end, y_limit=(sign, limit)):
+            return reason
+        covered = self.measured[net.frame : end + 1]
+        departure = sign * self.track.positions[net.frame : end + 1, 1][covered]
+        return None if (departure <= limit).all() else "net_stop_unobserved"

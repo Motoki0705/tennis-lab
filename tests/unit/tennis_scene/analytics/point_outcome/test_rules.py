@@ -9,7 +9,12 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    GAP_BOUNDARY_UNCERTAIN,
+    GAP_CONTACT_POSSIBLE,
+)
 from src.tennis_scene.analytics.point_outcome.rules import (
+    DETAILED_ANNOTATIONS,
     InputMode,
     PointOutcome,
     predict_point,
@@ -109,6 +114,128 @@ def test_out_comes_from_the_first_bounce_geometry(position: XYZ, cause: str) -> 
     assert result.terminal_time_s == pytest.approx(2.4)
     assert result.deciding_contact_event_id == "e42"
     assert "e72" in result.evidence_event_ids
+
+
+@pytest.mark.parametrize(
+    ("gap_at", "landing", "expected_hold"),
+    [
+        (59, (0.0, 13.0, 0.04), None),
+        (72, (0.0, 13.0, 0.04), GAP_CONTACT_POSSIBLE),
+        (59, (0.0, 12.10, 0.04), GAP_BOUNDARY_UNCERTAIN),
+    ],
+)
+def test_flight_bounds_recover_a_measured_landing_with_line_margin(
+    gap_at: int,
+    landing: XYZ,
+    expected_hold: str | None,
+) -> None:
+    ball = track(
+        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: landing},
+        gap=slice(gap_at, gap_at + 1),
+    )
+    events = [*_START, event(72, "bounce", "bounce")]
+    original = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    )
+    bounded = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.08,
+    )
+    assert original.hold_reason == "tracking_gap"
+    assert bounded.hold_reason == expected_hold
+    if expected_hold is None:
+        assert (
+            bounded.terminal_cause,
+            bounded.winner_side,
+            bounded.terminal_frame,
+        ) == (
+            "out_long",
+            1,
+            72,
+        )
+    else:
+        assert bounded.winner_side is None
+
+
+def test_flight_bounds_link_two_measured_bounces_without_a_return() -> None:
+    ball = track(
+        {**_START_POS, 72: (0.0, 6.0, 0.04), 85: (0.0, 7.0, 1.5), 98: (0.0, 8.0, 0.04)},
+        gap=slice(85, 86),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(72, "bounce", "bounce"), event(98, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.08,
+    )
+    assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
+        "unreturned",
+        -1,
+        98,
+    )
+
+
+@pytest.mark.parametrize(
+    ("near_net", "expected"), [(False, None), (True, GAP_BOUNDARY_UNCERTAIN)]
+)
+def test_bounded_own_half_flight_stays_away_from_the_net(
+    near_net: bool,
+    expected: str | None,
+) -> None:
+    y = -0.65 if near_net else -2.0
+    ball = track(
+        {**_START_POS, 56: (0.0, y, 2.0), 64: (0.0, y, 2.0), 72: (0.0, -2.0, 0.04)},
+        gap=slice(60, 61),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(72, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.04,
+    )
+    assert result.hold_reason == expected
+    if expected is None:
+        assert result.cause_detail == "failed_to_clear_no_net"
+        assert result.winner_side == 1
+    else:
+        assert result.winner_side is None
+
+
+def test_net_stop_can_bridge_a_gap_after_measured_contact() -> None:
+    ball = track(
+        {
+            **_START_POS,
+            55: (0.0, 0.0, 0.8),
+            63: (0.0, -2.0, 1.10),
+            76: (0.0, -3.0, 0.04),
+        },
+        gap=slice(63, 64),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(55, "net"), event(76, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.04,
+    )
+    assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
+        "net_error",
+        1,
+        55,
+    )
 
 
 @pytest.mark.parametrize("mode", get_args(InputMode))

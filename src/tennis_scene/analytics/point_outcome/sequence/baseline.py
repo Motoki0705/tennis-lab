@@ -63,6 +63,8 @@ def infer_local_point(
     observed: MatchInput,
     segment: PointSegment,
     opening: CourtRoster | None,
+    *,
+    flight_error_m: float | None = None,
 ) -> LocalPoint:
     events = tuple(
         event for event in clip.events if segment.start <= event.frame < segment.end
@@ -82,6 +84,7 @@ def infer_local_point(
         mode=DETAILED_ANNOTATIONS,
         profile=observed.profile,
         match_format=observed.setup.discipline,
+        flight_error_m=flight_error_m,
     )
     by_id = {event.source_event_id: event for event in events}
     serves = []
