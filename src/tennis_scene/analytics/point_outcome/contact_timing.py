@@ -21,9 +21,9 @@ from src.tennis_scene.ball_events.rules import (
 # Upper 95% clip-bootstrap bound on the p95 absolute timing residual on V6 train.
 CALIBRATED_CONTACT_RADIUS = 3
 CONTACT_TIME_ORDER_UNRESOLVED = "contact_time_order_unresolved"
-# Free-flight bound for a short unmeasured tail, allowing twice gravity for
-# downward acceleration. Crossing another contact window voids the bound.
-MAX_VERTICAL_DECELERATION_MPS2 = 2 * 9.81
+# V6 train post-bounce flights, with seven-frame quadratic fits. Use the
+# rounded-up 95% clip-bootstrap upper limit of the 99.9th percentile.
+MAX_VERTICAL_DECELERATION_MPS2 = 54.0
 MeasurementMethod = Literal[
     "measured_window", "measured_bounce_before_gap", "distinct_measured_contacts"
 ]

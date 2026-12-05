@@ -110,7 +110,9 @@ def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
     track = _bounce_track()
     valid = track.valid.copy()
     valid[32:] = False
-    track = replace(track, valid=valid)
+    positions = track.positions.copy()
+    positions[31, 2] = 0.24  # 6.0 m/s upward over the first 30 FPS frame.
+    track = replace(track, positions=positions, valid=valid)
     bounce = ContactProposal(GeometryEvent("bounce", 30, "bounce"))
     [isolated] = contact_timings(track, (bounce,), 3)
     assert isolated.measured_frame == 30
@@ -121,7 +123,9 @@ def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
     assert interrupted.hold_reason == "contact_time_window_unmeasured"
 
     slow_positions = track.positions.copy()
-    slow_positions[31, 2] = 0.08
+    # At 3.6 m/s the rebound clears the old 2g bound over three frames,
+    # but the fitted bound allows enough deceleration to end the ascent.
+    slow_positions[31, 2] = 0.16
     [slow_rebound] = contact_timings(
         replace(track, positions=slow_positions), (bounce,), 3
     )
