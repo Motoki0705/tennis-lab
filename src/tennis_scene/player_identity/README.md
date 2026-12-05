@@ -37,4 +37,4 @@
 追跡記述子 SHA-256、固定済み GT の SHA-256 を公開 manifest と照合します。
 P 軸の対応と特徴集約の実装は [CPU の記述子アダプター](frozen_release.py) にあります。
 
-明治T2の追跡、目視判定、ID付与と照合の生成手順は、実行時のコード版を固定した [#3114の再現記録](../../../knowledge/runs/run-i3114-meiji-t2-identity-review/README.md) にあります。
+明治T2の追跡、目視判定、ID付与と照合の生成手順は、削除前のコードと同じ版の再現記録にあります。 [#3114の再現記録](https://github.com/Motoki0705/tennis-lab/blob/ab65b57e2addff02e0adb11b799bfb176f476426/knowledge/runs/run-i3114-meiji-t2-identity-review/README.md)
