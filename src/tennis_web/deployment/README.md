@@ -27,7 +27,7 @@ bash src/tennis_web/deployment/build-v6.sh
 set -a
 source src/tennis_web/deployment/.env.local
 set +a
-.venv/bin/python -m src.tennis_web.backend.admin db upgrade
+.venv/bin/python -m scripts.tennis_web.admin db upgrade
 docker compose -f src/tennis_web/deployment/compose.yaml exec -T postgres \
   psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev \
   < src/tennis_web/deployment/init-auth.sql
@@ -39,7 +39,7 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 `\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールの DB 権限は申請 INSERT とアカウント照会用の列に限られます。
 
-Web の版は `tennis_web.alembic_version` に記録します。`python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+Web の版は `tennis_web.alembic_version` に記録します。`python -m scripts.tennis_web.admin db downgrade base` は Web のアカウント・申請・権限・同意を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
 ### C16 観測ファイルの登録
 
@@ -63,7 +63,7 @@ API は起動時にファイル内容をファイル名の SHA-256 と照合し�
 5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。停止後は、次の API リクエストから閲覧を拒否します。
 
 ```bash
-admin=(.venv/bin/python -m src.tennis_web.backend.admin)
+admin=(.venv/bin/python -m scripts.tennis_web.admin)
 "${admin[@]}" requests --status pending
 "${admin[@]}" players "$MATCH_ID"
 "${admin[@]}" link-player "$ACCOUNT_ID" "$TEAM_ID" "$IDENTITY_SCOPE" "$PLAYER_ID"
