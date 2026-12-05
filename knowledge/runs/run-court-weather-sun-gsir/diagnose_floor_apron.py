@@ -43,13 +43,12 @@ def crossing(
     return bool(across_x.any() or across_y.any()), bool(np.any(stripe & ~valid))
 
 
-def boundary_context(
+def stripe_window(
     a0_luma: np.ndarray,
     point: dict[str, Any],
     settings: Any,
-    edited: np.ndarray,
-    visibility: np.ndarray,
-) -> dict[str, Any]:
+) -> tuple[tuple[slice, slice], list[np.ndarray]]:
+    """Return the frozen QA search crop and the two fitted stripe cores."""
     from geometry_qa import SEARCH_PX, prepare_intersection
     from qa_anchors import LocalLine, fit_intersection
 
@@ -67,15 +66,28 @@ def boundary_context(
     radius = SEARCH_PX
     low = np.array([x0 - radius, y0 - radius])
     box = np.s_[y0 - radius : y1 + radius, x0 - radius : x1 + radius]
+    cores = []
+    for stripe in stripes:
+        polygon = np.rint(16 * (stripe.polygon(origin) - low)).astype(np.int32)
+        mask = np.zeros(a0_luma[box].shape, dtype=np.uint8)
+        cv2.fillConvexPoly(mask, polygon, 1, shift=4)
+        cores.append(mask.astype(bool))
+    return box, cores
+
+
+def boundary_context(
+    a0_luma: np.ndarray,
+    point: dict[str, Any],
+    settings: Any,
+    edited: np.ndarray,
+    visibility: np.ndarray,
+) -> dict[str, Any]:
+    box, cores = stripe_window(a0_luma, point, settings)
     lit = visibility[box] >= 0.5
     valid = np.isfinite(visibility[box])
     selected = edited[box]
     mask_crossings, shadow_crossings, incomplete = [], [], []
-    for stripe in stripes:
-        polygon = np.rint(16 * (stripe.polygon(origin) - low)).astype(np.int32)
-        mask = np.zeros(lit.shape, dtype=np.uint8)
-        cv2.fillConvexPoly(mask, polygon, 1, shift=4)
-        core = mask.astype(bool)
+    for core in cores:
         mask_crossings.append(crossing(selected, core, np.ones_like(valid))[0])
         shadow, unknown = crossing(lit, core, valid)
         shadow_crossings.append(shadow)
