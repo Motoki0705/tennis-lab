@@ -598,7 +598,7 @@ A2は凍結したA0のカメラと床面平面で、各画素中心の光線と�
 | 2線の移動推定の不一致 | 0 | 4 |
 | 探索範囲外 | 0 | 1 |
 
-A1で欠けた4交点を同じ位置で比較すると、A2では視点14と28の交点が対応し、15と27では欠損が続いた。A1で対応していた25点がA2で新たに欠けた。A2の床面適用率は視点別で18.44〜46.42%。A1で適用0画素だった視点26では28.29%に広がり、3アンカーのうち2点が欠けた。 [A0・A1・A2の同じ4交点の拡大図](figures/floor-irradiance-a1-intersections.png)
+A1で欠けた4交点を同じ位置で比較すると、A2では視点14と28の交点が対応し、15と27では欠損が続いた。A1で対応していた25点がA2で新たに欠けた。A2の床面適用率は視点別で18.44〜46.42%。A1で適用0画素だった視点26では28.29%に広がり、3アンカーのうち2点が欠けた。 [A0・A1・A2の同じ4交点の拡大図](https://github.com/Motoki0705/tennis-lab/blob/c2a299deb8f260830461a28619bd8577349318fd/knowledge/runs/run-court-weather-sun-gsir/figures/floor-irradiance-a1-intersections.png)
 
 #### A2の実行証拠と生成準備
 
@@ -695,7 +695,7 @@ CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
 
 両方式で同じ画素がプレー面に属し、A1で手前の許容外と判定された4,786,318画素を追うと、NHTでは200,092画素（4.18%）が手前の許容外、1,648,011画素（34.43%）が許容内、2,938,215画素（61.39%）が奥の許容外だった。GS-IRは累積alphaが0.5に達した深度、NHTは期待camera zを使う。再構成形状と深度の統計が異なるため、この集計だけで個々の浮遊成分や実物の遮蔽物、床面合わせの寄与を特定することには限界がある。
 
-図はA1の適用が0画素の視点26、残りで最小の視点20、全体の中央値に近い視点29、最大の視点14。白線はプレー面の境界、淡い黄線は2 mエプロンの外縁、緑は輝度比を適用した画素。橙は手前の深度差、紫は奥の深度差、黄はその他の対象外を示す。視点20のA1は35画素（0.013%）で、図の表示では0.0%に丸めている。 [代表4視点のマスク](figures/floor-coverage-publication.png)
+図はA1の適用が0画素の視点26、残りで最小の視点20、全体の中央値に近い視点29、最大の視点14。白線はプレー面の境界、淡い黄線は2 mエプロンの外縁、緑は輝度比を適用した画素。橙は手前の深度差、紫は奥の深度差、黄はその他の対象外を示す。視点20のA1は35画素（0.013%）で、図の表示では0.0%に丸めている。 [代表4視点のマスク](https://github.com/Motoki0705/tennis-lab/blob/c2a299deb8f260830461a28619bd8577349318fd/knowledge/runs/run-court-weather-sun-gsir/figures/floor-coverage-publication.png)
 
 比較はlocal job `20261205T011159Z_d2f0538952d3_i2710-gsir-floor-coverage-32`、実行HEAD `79807caec6f52f5cc4a99506dd6a4aa74fee2b14`、19.697秒、終了値0。元の集計JSONのSHA-256は `a75570ef544d0508c262ba44bc3ed7b7056b61244cb4f752e7d4439c8e6a6bd7`。公開用の図は原図と同じ918×742 pxを保ち、表示用の色を256色に収めた。公開用PNGのSHA-256は `c8e6f31e276f347efcf4ee4c5d02a421e9e8c82381a5bb7c54fdb5a6dcf8383e`。追加GPU占有は0秒で、本番1,024枚の生成は未投入。
 
@@ -715,3 +715,54 @@ ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
 境界診断は共通幾何QAと同じA0の2本の白線と探索窓を使う。白線として当てはめた多角形の内部で、上下左右に隣接する画素の間で編集判定が変わるか、直射可視率が0.5をまたぐかを数える。A1には保存したGS-IR描画点での可視率を使う。A2・A3には同じ床受光点での可視率を使い、A2の深度判定で除外された画素も探索窓の範囲で見る。片方または両方の境界が横切る件数と、影の有効な観測が一部欠ける件数を記録する。 [境界診断と共通QA](diagnose_floor_apron.py)
 
 `production_floor_apron.py prepare` にA2計画・そのSHA-256・A2照度receiptのSHA-256を渡す。`command --name qa` が出力する32視点の追加照度計算を共有GPUキューに入れる。照度receiptの照合後、`diagnose_floor_apron.py` にA3計画と照度receiptのSHA-256を渡し、CPUで32視点を合成・採点する。生成4件の定義は `generation-jobs.json` に保存し、各256視点の描画前に同じ計画の32視点合格receiptを確認する。 [計画と起動条件](production_floor_apron.py)
+
+#### A3の照度計算
+
+GPU job `0-8203565891195841370_2026-12-05T01-28-28-804158629Z_842342_i2710-gsir-floor-apron-qa-32.job` は実行HEAD `2f024cd8b5197c3ed000313546fe2a8a18920d6a` で終了値0。校正32視点と光源割当、受光点・照度ファイル・request・metricsのSHA-256を照合した。32視点の受光点と交点診断を合わせて7,583,224点のうち2,365,618点は保存済みA2から再利用し、5,217,606点を追加計算した。負の照度を補正した点は撮影側・再照明側ともに0点だった。
+
+| 段階 | 操作時間と平均 | キュー占有 | GPU総使用ピーク | host RSSピーク | 主出力 |
+|---|---:|---:|---:|---:|---:|
+| A3照度32視点 | 29.34秒、0.917秒/視点 | 67.75秒 | 2,061 MiB | 2,954,407,936 B | 照度156,569,844 B・受光点186,731,688 B |
+
+照度計算のCUDA計時は29.29秒、Torchピークallocated 1,407,582,720 B／reserved 1,639,972,864 B、Gaussianは1,288,835個。キュー占有は開始から終端stateの更新までを数え、S1累計は7,997.78秒（2.222時間）。
+
+A3計画のSHA-256は `b2a0ca00ba5be9a2dd0c23e6da7561c0368db33e30f1334c3d588860b503d94f`。照度receiptは `aa27e82e00dbab394e273158ac6a9ddb5422b40a6e7efb728e7e49ab4b7eb1c8`。1,024枚の生成定義は `1d2ec0a46d55aa4eb8a3e2b57378661793c3a59e18f6665ab639d66699ae309e`。
+
+```bash
+RUN=knowledge/runs/run-court-weather-sun-gsir
+CAMP=outputs/court_detection/campaign/weather-sun-ablation-v1/gsir
+export PYTHONPATH="$PWD"
+CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
+    .venv/bin/python -B "$RUN/diagnose_floor_apron.py" \
+    --plan "$CAMP/appearance-floor-apron-v1/plan.json" \
+    --plan-sha256 b2a0ca00ba5be9a2dd0c23e6da7561c0368db33e30f1334c3d588860b503d94f \
+    --receipt-sha256 aa27e82e00dbab394e273158ac6a9ddb5422b40a6e7efb728e7e49ab4b7eb1c8
+```
+
+#### A1・A2・A3の共通32視点の結果
+
+**A3は共通幾何QAに不合格。** 32枚すべて揃い、対応点の変位p95は0.183 px。欠損16点が上限4点を超えた。内訳は白線の相関不足13点、探索範囲外2点、2線の移動推定の不一致1点。A2で欠けた27点のうち14点が復帰し、13点の欠損が続いた。A2で対応していた3点がA3で新たに欠けた。 [32視点の判定と交点別の境界診断](floor-apron-qa-evidence.json)
+
+| 方式 | 幾何QA | 欠損 / 88点 | 変位p95（長辺512、px） | プレー面の編集割合 | 2 mエプロンの編集割合 | 輝度比 p5 / p50 / p95 | 欠損点の境界（編集のみ / 影のみ / 両方 / どちらも観測せず） |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | 合格 | 4 | 0.033 | 23.86% | 30.08% | 0.238 / 0.588 / 1.482 | 1 / 0 / 3 / 0 |
+| A2 | 不合格 | 27 | 0.401 | 34.33% | 20.91% | 0.306 / 0.923 / 1.828 | 4 / 11 / 11 / 1 |
+| A3 | 不合格 | 16 | 0.183 | 89.66% | 95.14% | 0.303 / 0.773 / 1.821 | 0 / 12 / 4 / 0 |
+
+A3はプレー面6,303,622画素のうち5,651,885画素、エプロン1,969,384画素のうち1,873,712画素を編集した。プレー面とエプロンの対象外は公称ネット742,189画素と支柱5,220画素だった。影map・AO圏外、分母下限で外れた画素は0。図の緑は適用範囲、橙はA3で除外したネット・支柱の投影。各視点の図中割合はA3と同じ画素中心で投影したプレー面に対する値。視点26の合成では、床に斑状の明暗境界が見える。 [代表4視点のA0・マスク・A3合成](figures/floor-apron-comparison-1120.png)
+
+A2の欠損点で白線との交差が最も多かったのは影境界で22/27点。編集境界は15/27点で、両方が交差した11点を含む。影可視率に一部欠測があった2点でも、観測できた白線部分では両方の交差を確認した。A2の保存済み可視率を用いて、実際に編集した画素以外の可視率をNaNにして同じ境界検出を行うと、欠損27点では20点、対応した61点では15点で影境界が交差した。A3で欠けた16点すべてに影境界の交差があり、うち12点は編集境界の交差がなかった。これらの数は影境界と欠損の重なりを示す。各境界の因果効果は計測していない。
+
+合成と採点のlocal job `20261205T013413Z_9bbcdc4a6688_i2710-gsir-floor-apron-score-32` は実行HEAD `7439f7f1159b24abb9eda821af6d1243baf9acf9`、終了値0、26.741秒。共通QAレポートのSHA-256は `44dd732ef31ab3c1b3d5c19ddf8c5e60d07c365117b70b239c9de50a3b1e92d0`。全32枚のJPEGを凍結ID・光源割当・A0のハッシュと照合した。A3の合格receiptは発行されず、256視点ずつ4件の生成は未投入。
+
+1,024枚の参考キュー占有は0.26〜1.11時間。下側は32視点の照度計算wall、上側は同じキュー占有を受光点の再利用がない場合に受光点数の比で引き延ばし、32視点のCPU採点時間も加えた外挿。生成では光源ごとの影map再利用と対象面積が変わるため、本番費用は未実測。
+
+公開用の比較図は保存上限に合わせて1,120×616 px、128色のPNGに変換した。SHA-256は `4c454f2d94b757c3ac9a58a66640b735dfd8c385c9927c455da0a13ba1ae11d9`。採点の出力JSONは変換前の比較図のハッシュを保持する。
+
+```bash
+QA="$CAMP/appearance-floor-apron-v1/qa"
+ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
+    -i "$QA/floor-apron-comparison.jpg" \
+    -filter_complex 'scale=1120:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
+    -frames:v 1 -compression_level 9 "$QA/floor-apron-comparison-1120.png"
+```
