@@ -1,0 +1,166 @@
+{
+  "schema": "court_weather_sun_a0_production_result_v1",
+  "condition": "A0",
+  "series": "weather-sun-ablation-v1",
+  "inputs": {
+    "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+    "foundation_sha256": "3cdf7b274b9fbbe68f391c8e41ea994504d617b419b0beb5dc51dbc374881b8d",
+    "real_registry_sha256": "b642a2dd84e4b9d0d68cdd61747dade1ef449cf86174daa163f6fc28ec7ede93",
+    "a0_train_subset_sha256": "1a87b296bb5cd812bd3d9fb3269ae44ccebb3467ebdb499d551c6173a1f95382"
+  },
+  "training": {
+    "seed": 42,
+    "updates": 1200,
+    "warmup_updates": 120,
+    "samples": 2048,
+    "draws": 9600,
+    "ordered_train_draws_sha256": "a252b40aaf044aea47de79b4005a268c690e1471fbe300013280d2f04dc1d056",
+    "initial_weight_sha256": {
+      "backbone": "1a1778820ed285d809ffafc1eb2ccdc73fdfb395c8e1935cbf7f9f86ca06061d",
+      "downstream": "9a9b05f37875555a63e9565930a29264caf1376ac34db06359f398b29e4d29b4"
+    },
+    "train_workers": 4,
+    "fit_validation_workers": 0,
+    "checkpoint_writer": "atomic_local_file",
+    "optimizer_states_verified_at_final_step": 246,
+    "validation": {
+      "synthetic": 16,
+      "real": 4468,
+      "seconds": 924.7561295999985,
+      "ordered_real_ids_sha256": "31b0b45b5cd5d27f9ecd3242511cc26ba5e52d763e0b2037ffb8c0e904eb196d"
+    },
+    "seconds": {
+      "fit": 2575.283155085999,
+      "startup": 307.9964558149986,
+      "train_until_validation": 1341.020313770001
+    }
+  },
+  "checkpoint": {
+    "path": "runs/A0-s42-r6/logs/version_0/checkpoints/update-00001200.ckpt",
+    "seconds": 9.727656684000976,
+    "bytes": 1317291829,
+    "step": 1200,
+    "sha256": "a54f59ab82442aafa355992d3dbe55be42ccf12364d0eea182c4730ee0fd7aea"
+  },
+  "prior_checkpoint_comparison": {
+    "checkpoint_bytes_match": false,
+    "current_checkpoint_sha256": "a54f59ab82442aafa355992d3dbe55be42ccf12364d0eea182c4730ee0fd7aea",
+    "current_weight_sha256": {
+      "backbone": "1a1778820ed285d809ffafc1eb2ccdc73fdfb395c8e1935cbf7f9f86ca06061d",
+      "downstream": "bca501b05faf7bb9760fb6aa5c01d9b2148647b212485cbc81b10877681d4228"
+    },
+    "earlier_checkpoint_sha256": "7b98a5ce21a12fc337efbb953f6062ef50bf4d684b64b67767f79c9ba24e41df",
+    "earlier_weight_sha256": {
+      "backbone": "1a1778820ed285d809ffafc1eb2ccdc73fdfb395c8e1935cbf7f9f86ca06061d",
+      "downstream": "c8c333e0cf09faa9bb4f3836647b43b41debd5e390a0c46030e6c84ecbb7fcc3"
+    },
+    "weight_hashes_match": {
+      "backbone": true,
+      "downstream": false
+    }
+  },
+  "evaluation": {
+    "source": "tennis_court_detector",
+    "split": "val",
+    "count": 4468,
+    "batch_size": 8,
+    "ordered_val_ids_sha256": "31b0b45b5cd5d27f9ecd3242511cc26ba5e52d763e0b2037ffb8c0e904eb196d",
+    "seconds": 593.9130824330023,
+    "metrics": {
+      "kp_mean_distance_px": 104.38447570800781,
+      "kp_median_distance_px": 65.30926513671875,
+      "line_dice": 0.36995425820350647,
+      "seg_miou": 0.24474366009235382,
+      "semantic_line_miou": 0.17410516738891602
+    }
+  },
+  "queue": {
+    "fit": {
+      "job": "0-8203571550707391329_2026-12-04T23-54-09-292608670Z_217981_i2710-court-weather-sun-a0-fit-r6.job",
+      "state": "done",
+      "exit_code": 0,
+      "commit": "83e0991e1825d00fbee672e4ced51b2fa4ee5924",
+      "started_at_ns": 1796428450242041553,
+      "finished_at_ns": 1796431054518733990,
+      "queue_seconds": 2604.276692437,
+      "log": ".training_queue/logs/0-8203571550707391329_2026-12-04T23-54-09-292608670Z_217981_i2710-court-weather-sun-a0-fit-r6.log",
+      "log_sha256": "e2b8ef36df865813aaf76ac075de03dff1294f4da1a11f854137bf8c8a073cc6",
+      "resource_receipt": "telemetry/A0-s42-r6-fit.json",
+      "resource_receipt_sha256": "93ff856ef2e10d9da9251b8917f1f060b94fe57c05c9847cb652e4c2117b2944",
+      "resource_limits_bytes": {
+        "host": 8589934592,
+        "gpu": 13958643712
+      },
+      "resource_peaks_bytes": {
+        "gpu_used_sampled": 12514742272,
+        "scope_anon_plus_mapped_sampled": 7784919040,
+        "process_high_water_rss_sampled": 8129499136,
+        "scope_including_cache": 10737418240,
+        "torch_cuda_allocated": 11314366464,
+        "torch_cuda_reserved": 11993612288
+      },
+      "resource_sample_count": 521
+    },
+    "val": {
+      "job": "0-8203571550400219917_2026-12-04T23-54-09-599780082Z_218220_i2710-court-weather-sun-a0-val-r6.job",
+      "state": "done",
+      "exit_code": 0,
+      "commit": "30ffaecdcccb1c32563bd1540f6d16b0fa585625",
+      "started_at_ns": 1796431055037308876,
+      "finished_at_ns": 1796431669567725496,
+      "queue_seconds": 614.53041662,
+      "log": ".training_queue/logs/0-8203571550400219917_2026-12-04T23-54-09-599780082Z_218220_i2710-court-weather-sun-a0-val-r6.log",
+      "log_sha256": "3491f7489d70fefb48bac76389b08f2441177706c4198b38e0763a1b475819de",
+      "resource_receipt": "telemetry/A0-s42-r6-val.json",
+      "resource_receipt_sha256": "6e238389e5eed6045677bbcf0a3dcd3e010aa1ef4be2a30e73d9b10ba766aef7",
+      "resource_limits_bytes": {
+        "host": 8589934592,
+        "gpu": 13958643712
+      },
+      "resource_peaks_bytes": {
+        "gpu_used_sampled": 3205484544,
+        "scope_anon_plus_mapped_sampled": 7272042496,
+        "process_high_water_rss_sampled": 6213664768,
+        "scope_including_cache": 10114904064,
+        "torch_cuda_allocated": 2276801536,
+        "torch_cuda_reserved": 2728394752
+      },
+      "resource_sample_count": 123
+    }
+  },
+  "total_queue_seconds": 3218.8071090569997,
+  "campaign_receipts": {
+    "runs/A0-s42-r6/config.yaml": {
+      "sha256": "ff64d90f30baf7977af732ccd60afb8db3aafb9cfa6f94b1ba7725e8f8b5e5e1",
+      "bytes": 6412
+    },
+    "runs/A0-s42-r6/data-condition.json": {
+      "sha256": "17ded88306803edf60b02e6664eaf89fdfb2fd9728bcf00dbbfd9e0793bad64d",
+      "bytes": 32062
+    },
+    "runs/A0-s42-r6/fit-start.json": {
+      "sha256": "1dc338388c4a4771a26744ae23753d6ad847388ce0d421fc1a1ee0e231774a50",
+      "bytes": 1518
+    },
+    "runs/A0-s42-r6/fit-checkpoint.json": {
+      "sha256": "904251c48b1924b950d198d011f0846a2300209b256a3af9bc16043267b044f4",
+      "bytes": 1938
+    },
+    "runs/A0-s42-r6/fit-receipt.json": {
+      "sha256": "8470c27070917e865b9f623653c6a5793e75892b0fcb751e319e8a26de54288f",
+      "bytes": 2525
+    },
+    "runs/A0-s42-r6/train-draws.json": {
+      "sha256": "a252b40aaf044aea47de79b4005a268c690e1471fbe300013280d2f04dc1d056",
+      "bytes": 681601
+    },
+    "evaluation/A0-s42-r6/val/evaluation.json": {
+      "sha256": "d64756ef55874d9f52b01686e7bf8aea04fc54fc81438278351e2d531208dfa3",
+      "bytes": 170600
+    },
+    "evaluation/A0-s42-r6/val/val-receipt.json": {
+      "sha256": "302d7267b3eb02a666dce54c7dd6b474718cdc3f84e630f73ad6bff235625a22",
+      "bytes": 1782
+    }
+  }
+}
