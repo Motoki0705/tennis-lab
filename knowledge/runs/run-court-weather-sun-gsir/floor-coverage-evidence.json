@@ -1,0 +1,1404 @@
+{
+  "schema": "tennis_s1_floor_coverage_diagnosis_v1",
+  "inputs": {
+    "a1_qa_sha256": "4c5af862c4eeb3a5fa474a3b55e8d1b346268f19d1846c8445548096ef564023",
+    "a2_qa_sha256": "31b6dc40dde68daa99aa9aab950155ffc78acf6989127adc8a507cf74390b0a1",
+    "a1_source_sha256": "662dc9d37501ad63328ebde5692b0e91baa36c88e522518afbb9d7b5582fb86c",
+    "a2_source_sha256": "6aff3d6f99d7de3b66f3977fc414d8231b3e0c8febcbd4305a4495dab557d59f",
+    "a2_depth_sha256": "3e8537d9d550ea347ff14a712226dc06c89f8ae22fd8c144b6b66378b791740c",
+    "frozen_view_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+    "floor_sha256": "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea"
+  },
+  "court": "court-000",
+  "playable_half_extent_m": [
+    5.485,
+    11.885
+  ],
+  "apron_m": 2.0,
+  "floor_tolerance_m": 0.18768019781587078,
+  "statistics": {
+    "a1": {
+      "play": {
+        "pixels": 6293261,
+        "edited": 1501806,
+        "excluded": 4791455,
+        "edit_fraction": 0.23863717077680394,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_alpha_supported_depth": 0,
+          "gsir_depth_off_floor": 4791455,
+          "no_shadow_coverage": 0,
+          "pbr_below_luminance_floor": 0,
+          "edited": 1501806
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 4788440,
+            "beyond_tolerance": 4788440,
+            "abs_m_p5_p50_p95": [
+              0.2130068106555941,
+              0.4790544682721681,
+              1.0382093454432637
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 3015,
+            "beyond_tolerance": 3015,
+            "abs_m_p5_p50_p95": [
+              0.18943394192401267,
+              0.2081499636775309,
+              0.2625348746650381
+            ]
+          },
+          "unmeasured": 0
+        }
+      },
+      "apron": {
+        "pixels": 1964251,
+        "edited": 590785,
+        "excluded": 1373466,
+        "edit_fraction": 0.30076858812850293,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_alpha_supported_depth": 0,
+          "gsir_depth_off_floor": 1373466,
+          "no_shadow_coverage": 0,
+          "pbr_below_luminance_floor": 0,
+          "edited": 590785
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 1291210,
+            "beyond_tolerance": 1291210,
+            "abs_m_p5_p50_p95": [
+              0.21459297521168202,
+              0.5183757293357084,
+              1.0295646519456672
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 82256,
+            "beyond_tolerance": 82256,
+            "abs_m_p5_p50_p95": [
+              0.19902865618300197,
+              0.3360228120383676,
+              0.7520991139892809
+            ]
+          },
+          "unmeasured": 0
+        }
+      },
+      "outer": {
+        "pixels": 816500,
+        "edited": 111695,
+        "excluded": 704805,
+        "edit_fraction": 0.13679730557256584,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_alpha_supported_depth": 0,
+          "gsir_depth_off_floor": 704805,
+          "no_shadow_coverage": 0,
+          "pbr_below_luminance_floor": 0,
+          "edited": 111695
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 702743,
+            "beyond_tolerance": 702743,
+            "abs_m_p5_p50_p95": [
+              0.22099929619225026,
+              0.5223691346928603,
+              1.1173561190294676
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 2062,
+            "beyond_tolerance": 2062,
+            "abs_m_p5_p50_p95": [
+              0.19577496075387998,
+              0.23698460981257258,
+              0.33378397083667577
+            ]
+          },
+          "unmeasured": 0
+        }
+      }
+    },
+    "a2": {
+      "play": {
+        "pixels": 6303622,
+        "edited": 2164134,
+        "excluded": 4139488,
+        "edit_fraction": 0.34331595390713465,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_nht_depth": 0,
+          "nht_depth_off_floor": 4139488,
+          "no_shadow_coverage": 0,
+          "capture_below_luminance_floor": 0,
+          "edited": 2164134,
+          "outside_ao_volume": 0
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 214421,
+            "beyond_tolerance": 214421,
+            "abs_m_p5_p50_p95": [
+              0.1981163789776949,
+              0.34471620997529684,
+              0.8994096867671768
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 3925067,
+            "beyond_tolerance": 3925067,
+            "abs_m_p5_p50_p95": [
+              0.2146438144120137,
+              0.6131902869610396,
+              2.3296329321465583
+            ]
+          },
+          "unmeasured": 0
+        }
+      },
+      "apron": {
+        "pixels": 1969384,
+        "edited": 411777,
+        "excluded": 1557607,
+        "edit_fraction": 0.20908923805616375,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_nht_depth": 0,
+          "nht_depth_off_floor": 1557607,
+          "no_shadow_coverage": 0,
+          "capture_below_luminance_floor": 0,
+          "edited": 411777,
+          "outside_ao_volume": 0
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 80329,
+            "beyond_tolerance": 80329,
+            "abs_m_p5_p50_p95": [
+              0.1943518357804621,
+              0.2881565965612495,
+              0.7290920024295555
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 1477278,
+            "beyond_tolerance": 1477278,
+            "abs_m_p5_p50_p95": [
+              0.2362633417696949,
+              0.757413440122437,
+              3.931115230472671
+            ]
+          },
+          "unmeasured": 0
+        }
+      },
+      "outer": {
+        "pixels": 816660,
+        "edited": 285403,
+        "excluded": 531257,
+        "edit_fraction": 0.3494759140890946,
+        "reason_counts": {
+          "outside_projected_floor": 0,
+          "no_nht_depth": 0,
+          "nht_depth_off_floor": 530127,
+          "no_shadow_coverage": 0,
+          "capture_below_luminance_floor": 1130,
+          "edited": 285403,
+          "outside_ao_volume": 0
+        },
+        "excluded_depth": {
+          "near": {
+            "pixels": 315708,
+            "beyond_tolerance": 314692,
+            "abs_m_p5_p50_p95": [
+              0.20219055962308824,
+              0.3211397395945902,
+              0.6398050067409489
+            ]
+          },
+          "at_floor": {
+            "pixels": 0,
+            "beyond_tolerance": 0,
+            "abs_m_p5_p50_p95": null
+          },
+          "far": {
+            "pixels": 215549,
+            "beyond_tolerance": 215435,
+            "abs_m_p5_p50_p95": [
+              0.21086988746979604,
+              0.44160385966570914,
+              1.327725041125735
+            ]
+          },
+          "unmeasured": 0
+        }
+      }
+    }
+  },
+  "views": [
+    {
+      "view_index": 1,
+      "base_sample_id": "9751db77481bb044f0074d44047b640d1e283caa6b9ebe25fcdbc380a8db2adc",
+      "a1": {
+        "play": {
+          "pixels": 230968,
+          "edited": 20415
+        },
+        "apron": {
+          "pixels": 24380,
+          "edited": 217
+        },
+        "outer": {
+          "pixels": 22588,
+          "edited": 1087
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 231512,
+          "edited": 60623
+        },
+        "apron": {
+          "pixels": 24336,
+          "edited": 14769
+        },
+        "outer": {
+          "pixels": 22545,
+          "edited": 14958
+        }
+      }
+    },
+    {
+      "view_index": 2,
+      "base_sample_id": "f77e88ff0b0f9fff1b9ce3a54fbcfeb782209ab3a36af017f6afa598624e41d3",
+      "a1": {
+        "play": {
+          "pixels": 145808,
+          "edited": 5632
+        },
+        "apron": {
+          "pixels": 81639,
+          "edited": 3000
+        },
+        "outer": {
+          "pixels": 43092,
+          "edited": 7863
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 146129,
+          "edited": 44380
+        },
+        "apron": {
+          "pixels": 81881,
+          "edited": 3594
+        },
+        "outer": {
+          "pixels": 43053,
+          "edited": 7977
+        }
+      }
+    },
+    {
+      "view_index": 3,
+      "base_sample_id": "640e012f137575eaa8c20841d5b5c2e1bbaddae0caecb8dc1f1b5e6f011bfc03",
+      "a1": {
+        "play": {
+          "pixels": 294720,
+          "edited": 60986
+        },
+        "apron": {
+          "pixels": 7657,
+          "edited": 281
+        },
+        "outer": {
+          "pixels": 19841,
+          "edited": 2243
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 295210,
+          "edited": 59349
+        },
+        "apron": {
+          "pixels": 7638,
+          "edited": 5641
+        },
+        "outer": {
+          "pixels": 19848,
+          "edited": 5924
+        }
+      }
+    },
+    {
+      "view_index": 4,
+      "base_sample_id": "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+      "a1": {
+        "play": {
+          "pixels": 114958,
+          "edited": 64146
+        },
+        "apron": {
+          "pixels": 128046,
+          "edited": 80282
+        },
+        "outer": {
+          "pixels": 19002,
+          "edited": 4238
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 114979,
+          "edited": 87978
+        },
+        "apron": {
+          "pixels": 128466,
+          "edited": 22867
+        },
+        "outer": {
+          "pixels": 19064,
+          "edited": 8168
+        }
+      }
+    },
+    {
+      "view_index": 5,
+      "base_sample_id": "928df2e9fa22599ef247b77c5541e3529ed48abfca38cdf35d89cb11f5e27d59",
+      "a1": {
+        "play": {
+          "pixels": 267578,
+          "edited": 38524
+        },
+        "apron": {
+          "pixels": 16232,
+          "edited": 4722
+        },
+        "outer": {
+          "pixels": 21351,
+          "edited": 8579
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 268052,
+          "edited": 89327
+        },
+        "apron": {
+          "pixels": 16228,
+          "edited": 9260
+        },
+        "outer": {
+          "pixels": 21346,
+          "edited": 11456
+        }
+      }
+    },
+    {
+      "view_index": 6,
+      "base_sample_id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+      "a1": {
+        "play": {
+          "pixels": 204257,
+          "edited": 157197
+        },
+        "apron": {
+          "pixels": 41323,
+          "edited": 19189
+        },
+        "outer": {
+          "pixels": 20282,
+          "edited": 9758
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 204662,
+          "edited": 78959
+        },
+        "apron": {
+          "pixels": 41442,
+          "edited": 13691
+        },
+        "outer": {
+          "pixels": 20302,
+          "edited": 10414
+        }
+      }
+    },
+    {
+      "view_index": 7,
+      "base_sample_id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+      "a1": {
+        "play": {
+          "pixels": 242320,
+          "edited": 29552
+        },
+        "apron": {
+          "pixels": 41374,
+          "edited": 338
+        },
+        "outer": {
+          "pixels": 13805,
+          "edited": 1464
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 242655,
+          "edited": 56116
+        },
+        "apron": {
+          "pixels": 41505,
+          "edited": 4719
+        },
+        "outer": {
+          "pixels": 13819,
+          "edited": 1329
+        }
+      }
+    },
+    {
+      "view_index": 8,
+      "base_sample_id": "d205dd1496375b3604b1e1cdbf1b4c5b270b0bf6eece067883ef0910840282f5",
+      "a1": {
+        "play": {
+          "pixels": 62403,
+          "edited": 7460
+        },
+        "apron": {
+          "pixels": 124257,
+          "edited": 12338
+        },
+        "outer": {
+          "pixels": 77739,
+          "edited": 838
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 62407,
+          "edited": 50115
+        },
+        "apron": {
+          "pixels": 124477,
+          "edited": 33355
+        },
+        "outer": {
+          "pixels": 78005,
+          "edited": 15929
+        }
+      }
+    },
+    {
+      "view_index": 9,
+      "base_sample_id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+      "a1": {
+        "play": {
+          "pixels": 292928,
+          "edited": 4994
+        },
+        "apron": {
+          "pixels": 13047,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 20705,
+          "edited": 1149
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 293394,
+          "edited": 65824
+        },
+        "apron": {
+          "pixels": 13064,
+          "edited": 8447
+        },
+        "outer": {
+          "pixels": 20692,
+          "edited": 7605
+        }
+      }
+    },
+    {
+      "view_index": 10,
+      "base_sample_id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+      "a1": {
+        "play": {
+          "pixels": 297123,
+          "edited": 136879
+        },
+        "apron": {
+          "pixels": 6649,
+          "edited": 1737
+        },
+        "outer": {
+          "pixels": 15561,
+          "edited": 5193
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 297598,
+          "edited": 71351
+        },
+        "apron": {
+          "pixels": 6639,
+          "edited": 3802
+        },
+        "outer": {
+          "pixels": 15625,
+          "edited": 2281
+        }
+      }
+    },
+    {
+      "view_index": 11,
+      "base_sample_id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+      "a1": {
+        "play": {
+          "pixels": 248782,
+          "edited": 6940
+        },
+        "apron": {
+          "pixels": 16923,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 19586,
+          "edited": 0
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 249232,
+          "edited": 91709
+        },
+        "apron": {
+          "pixels": 16888,
+          "edited": 10618
+        },
+        "outer": {
+          "pixels": 19636,
+          "edited": 10883
+        }
+      }
+    },
+    {
+      "view_index": 12,
+      "base_sample_id": "67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+      "a1": {
+        "play": {
+          "pixels": 160909,
+          "edited": 14548
+        },
+        "apron": {
+          "pixels": 105164,
+          "edited": 73
+        },
+        "outer": {
+          "pixels": 17833,
+          "edited": 259
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 161211,
+          "edited": 47411
+        },
+        "apron": {
+          "pixels": 105432,
+          "edited": 4494
+        },
+        "outer": {
+          "pixels": 17755,
+          "edited": 546
+        }
+      }
+    },
+    {
+      "view_index": 13,
+      "base_sample_id": "fc5724689d6c7a4e2c517b9455e481e6237d5c8827e28e04b3611f61159dfaff",
+      "a1": {
+        "play": {
+          "pixels": 172477,
+          "edited": 29112
+        },
+        "apron": {
+          "pixels": 61780,
+          "edited": 1103
+        },
+        "outer": {
+          "pixels": 32818,
+          "edited": 0
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 172931,
+          "edited": 43805
+        },
+        "apron": {
+          "pixels": 61884,
+          "edited": 13224
+        },
+        "outer": {
+          "pixels": 32720,
+          "edited": 15711
+        }
+      }
+    },
+    {
+      "view_index": 14,
+      "base_sample_id": "73b1e33a8179679c6d4bddebbd7850c18cb611916e987436b12a1b4dc0583475",
+      "a1": {
+        "play": {
+          "pixels": 139850,
+          "edited": 104061
+        },
+        "apron": {
+          "pixels": 106079,
+          "edited": 85922
+        },
+        "outer": {
+          "pixels": 19358,
+          "edited": 5654
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 139820,
+          "edited": 87426
+        },
+        "apron": {
+          "pixels": 106608,
+          "edited": 24367
+        },
+        "outer": {
+          "pixels": 19378,
+          "edited": 7826
+        }
+      }
+    },
+    {
+      "view_index": 15,
+      "base_sample_id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+      "a1": {
+        "play": {
+          "pixels": 93222,
+          "edited": 32696
+        },
+        "apron": {
+          "pixels": 142156,
+          "edited": 44386
+        },
+        "outer": {
+          "pixels": 27346,
+          "edited": 2092
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 93214,
+          "edited": 72242
+        },
+        "apron": {
+          "pixels": 142588,
+          "edited": 26913
+        },
+        "outer": {
+          "pixels": 27414,
+          "edited": 12376
+        }
+      }
+    },
+    {
+      "view_index": 16,
+      "base_sample_id": "9a97cc37cb2c1e0b261a372cbe849fb44b82ff64738d38a3000adec6876e5096",
+      "a1": {
+        "play": {
+          "pixels": 170198,
+          "edited": 65550
+        },
+        "apron": {
+          "pixels": 68834,
+          "edited": 36479
+        },
+        "outer": {
+          "pixels": 27902,
+          "edited": 16438
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 170645,
+          "edited": 71032
+        },
+        "apron": {
+          "pixels": 68941,
+          "edited": 8644
+        },
+        "outer": {
+          "pixels": 27876,
+          "edited": 14887
+        }
+      }
+    },
+    {
+      "view_index": 17,
+      "base_sample_id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+      "a1": {
+        "play": {
+          "pixels": 157468,
+          "edited": 4253
+        },
+        "apron": {
+          "pixels": 100588,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 25966,
+          "edited": 134
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 157773,
+          "edited": 45715
+        },
+        "apron": {
+          "pixels": 100888,
+          "edited": 4153
+        },
+        "outer": {
+          "pixels": 25845,
+          "edited": 4081
+        }
+      }
+    },
+    {
+      "view_index": 18,
+      "base_sample_id": "6b99e1cdb928cbae5498267e2aaf160fc387cfd47ba33bd2a107f816e92dca7b",
+      "a1": {
+        "play": {
+          "pixels": 296476,
+          "edited": 37628
+        },
+        "apron": {
+          "pixels": 8099,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 20423,
+          "edited": 2052
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 296976,
+          "edited": 55089
+        },
+        "apron": {
+          "pixels": 8085,
+          "edited": 5436
+        },
+        "outer": {
+          "pixels": 20420,
+          "edited": 7285
+        }
+      }
+    },
+    {
+      "view_index": 19,
+      "base_sample_id": "e747da001dfb9f06c0b110e29859ceff57959f2c44bb45d2a8802a4cfb6c71af",
+      "a1": {
+        "play": {
+          "pixels": 237111,
+          "edited": 19937
+        },
+        "apron": {
+          "pixels": 18036,
+          "edited": 3
+        },
+        "outer": {
+          "pixels": 18683,
+          "edited": 0
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 237606,
+          "edited": 78095
+        },
+        "apron": {
+          "pixels": 18020,
+          "edited": 11965
+        },
+        "outer": {
+          "pixels": 18674,
+          "edited": 10680
+        }
+      }
+    },
+    {
+      "view_index": 20,
+      "base_sample_id": "aeedab2db6e17af5eb5d5f334b68b38de40f16dfdf015a096d5ffc709a0d77fe",
+      "a1": {
+        "play": {
+          "pixels": 219400,
+          "edited": 35
+        },
+        "apron": {
+          "pixels": 32159,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 20041,
+          "edited": 0
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 219982,
+          "edited": 55320
+        },
+        "apron": {
+          "pixels": 32124,
+          "edited": 16786
+        },
+        "outer": {
+          "pixels": 19953,
+          "edited": 12793
+        }
+      }
+    },
+    {
+      "view_index": 21,
+      "base_sample_id": "78e40ea8ee485ecd2a14b0d99cd4b30042dc698211ab554d6ecb2593e214a72f",
+      "a1": {
+        "play": {
+          "pixels": 260436,
+          "edited": 9552
+        },
+        "apron": {
+          "pixels": 19320,
+          "edited": 1976
+        },
+        "outer": {
+          "pixels": 20382,
+          "edited": 1262
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 260884,
+          "edited": 65433
+        },
+        "apron": {
+          "pixels": 19328,
+          "edited": 8658
+        },
+        "outer": {
+          "pixels": 20388,
+          "edited": 7971
+        }
+      }
+    },
+    {
+      "view_index": 22,
+      "base_sample_id": "746fe4ea3e3bc093a664bd47d36ba51972fd6b48eb3a5d11c644ecce6d9447e2",
+      "a1": {
+        "play": {
+          "pixels": 253896,
+          "edited": 37851
+        },
+        "apron": {
+          "pixels": 16909,
+          "edited": 533
+        },
+        "outer": {
+          "pixels": 19761,
+          "edited": 1952
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 254371,
+          "edited": 108222
+        },
+        "apron": {
+          "pixels": 16915,
+          "edited": 9469
+        },
+        "outer": {
+          "pixels": 19735,
+          "edited": 10085
+        }
+      }
+    },
+    {
+      "view_index": 23,
+      "base_sample_id": "223fe22e9c28fac0de5b237bce8e23436f06dea8e756c2753e647b6b5f1642e9",
+      "a1": {
+        "play": {
+          "pixels": 196480,
+          "edited": 50739
+        },
+        "apron": {
+          "pixels": 85722,
+          "edited": 21120
+        },
+        "outer": {
+          "pixels": 13462,
+          "edited": 1084
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 196796,
+          "edited": 52196
+        },
+        "apron": {
+          "pixels": 85887,
+          "edited": 5326
+        },
+        "outer": {
+          "pixels": 13457,
+          "edited": 373
+        }
+      }
+    },
+    {
+      "view_index": 24,
+      "base_sample_id": "73b20489db96e6daf4d4beed9985e57060ae8da4fc1b3cd9a3cec8df7dd5879f",
+      "a1": {
+        "play": {
+          "pixels": 122219,
+          "edited": 77995
+        },
+        "apron": {
+          "pixels": 120955,
+          "edited": 93155
+        },
+        "outer": {
+          "pixels": 19180,
+          "edited": 4301
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 122298,
+          "edited": 91703
+        },
+        "apron": {
+          "pixels": 121299,
+          "edited": 23240
+        },
+        "outer": {
+          "pixels": 19264,
+          "edited": 6759
+        }
+      }
+    },
+    {
+      "view_index": 25,
+      "base_sample_id": "8378f2ee75d09b1b5cf32188de8a3e64f6f1845e90109b1f83746c3eca0134f3",
+      "a1": {
+        "play": {
+          "pixels": 173104,
+          "edited": 136929
+        },
+        "apron": {
+          "pixels": 72165,
+          "edited": 47703
+        },
+        "outer": {
+          "pixels": 18992,
+          "edited": 7320
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 173118,
+          "edited": 90780
+        },
+        "apron": {
+          "pixels": 72625,
+          "edited": 23227
+        },
+        "outer": {
+          "pixels": 19026,
+          "edited": 8898
+        }
+      }
+    },
+    {
+      "view_index": 26,
+      "base_sample_id": "e4c816e748d11f5c0917834087d2124f719d1dad47040f92b53fc502f1151ea2",
+      "a1": {
+        "play": {
+          "pixels": 125077,
+          "edited": 0
+        },
+        "apron": {
+          "pixels": 79056,
+          "edited": 0
+        },
+        "outer": {
+          "pixels": 63721,
+          "edited": 0
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 125270,
+          "edited": 39296
+        },
+        "apron": {
+          "pixels": 79411,
+          "edited": 18647
+        },
+        "outer": {
+          "pixels": 63647,
+          "edited": 17966
+        }
+      }
+    },
+    {
+      "view_index": 27,
+      "base_sample_id": "2a1a17cb09be22cf454c4b3e5f8310eea8334fc78f3052984dde0c02de9c73a9",
+      "a1": {
+        "play": {
+          "pixels": 106343,
+          "edited": 37127
+        },
+        "apron": {
+          "pixels": 136027,
+          "edited": 52657
+        },
+        "outer": {
+          "pixels": 21664,
+          "edited": 2953
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 106349,
+          "edited": 80367
+        },
+        "apron": {
+          "pixels": 136476,
+          "edited": 24256
+        },
+        "outer": {
+          "pixels": 21710,
+          "edited": 11287
+        }
+      }
+    },
+    {
+      "view_index": 28,
+      "base_sample_id": "bd53532c61572ed07d320cd5f72b35468a85cb0e815cc9a4f04648cf1e75c052",
+      "a1": {
+        "play": {
+          "pixels": 161488,
+          "edited": 37612
+        },
+        "apron": {
+          "pixels": 80194,
+          "edited": 29865
+        },
+        "outer": {
+          "pixels": 30242,
+          "edited": 5682
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 161861,
+          "edited": 55323
+        },
+        "apron": {
+          "pixels": 80411,
+          "edited": 4250
+        },
+        "outer": {
+          "pixels": 30163,
+          "edited": 8542
+        }
+      }
+    },
+    {
+      "view_index": 29,
+      "base_sample_id": "dcfad8082b76f316d50584403f2f181b1afb359e2ce39a54a5a3328f63e609b7",
+      "a1": {
+        "play": {
+          "pixels": 283010,
+          "edited": 45943
+        },
+        "apron": {
+          "pixels": 8494,
+          "edited": 2175
+        },
+        "outer": {
+          "pixels": 14424,
+          "edited": 1135
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 283453,
+          "edited": 61718
+        },
+        "apron": {
+          "pixels": 8542,
+          "edited": 3273
+        },
+        "outer": {
+          "pixels": 14412,
+          "edited": 1519
+        }
+      }
+    },
+    {
+      "view_index": 30,
+      "base_sample_id": "dcef0c8240bc7a0e57cd5d5828be288df060808b85e9828950d29bafeae08b3a",
+      "a1": {
+        "play": {
+          "pixels": 184736,
+          "edited": 110924
+        },
+        "apron": {
+          "pixels": 56327,
+          "edited": 24630
+        },
+        "outer": {
+          "pixels": 24139,
+          "edited": 11922
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 185232,
+          "edited": 77800
+        },
+        "apron": {
+          "pixels": 56369,
+          "edited": 9446
+        },
+        "outer": {
+          "pixels": 24129,
+          "edited": 11531
+        }
+      }
+    },
+    {
+      "view_index": 31,
+      "base_sample_id": "a3426b566c65e78e8e0632853f701348f015c9ba55531e7b1b847523dfc90bc4",
+      "a1": {
+        "play": {
+          "pixels": 300601,
+          "edited": 101589
+        },
+        "apron": {
+          "pixels": 7325,
+          "edited": 1521
+        },
+        "outer": {
+          "pixels": 18579,
+          "edited": 3893
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 301081,
+          "edited": 68554
+        },
+        "apron": {
+          "pixels": 7318,
+          "edited": 5143
+        },
+        "outer": {
+          "pixels": 18572,
+          "edited": 3957
+        }
+      }
+    },
+    {
+      "view_index": 32,
+      "base_sample_id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+      "a1": {
+        "play": {
+          "pixels": 76915,
+          "edited": 15000
+        },
+        "apron": {
+          "pixels": 137335,
+          "edited": 25380
+        },
+        "outer": {
+          "pixels": 48032,
+          "edited": 1150
+        }
+      },
+      "a2": {
+        "play": {
+          "pixels": 76921,
+          "edited": 60876
+        },
+        "apron": {
+          "pixels": 137669,
+          "edited": 30097
+        },
+        "outer": {
+          "pixels": 48187,
+          "edited": 13406
+        }
+      }
+    }
+  ],
+  "representative_views": [
+    [
+      26,
+      "Zero edited in A1"
+    ],
+    [
+      20,
+      "Smallest remaining"
+    ],
+    [
+      29,
+      "Near median"
+    ],
+    [
+      14,
+      "Largest"
+    ]
+  ],
+  "joint_depth_states_a1_rows_a2_columns": {
+    "state_order": [
+      "unmeasured",
+      "near",
+      "within_tolerance",
+      "far"
+    ],
+    "by_area": {
+      "play": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          200092,
+          1648011,
+          2938215
+        ],
+        [
+          0,
+          8761,
+          508756,
+          982255
+        ],
+        [
+          0,
+          0,
+          0,
+          3015
+        ]
+      ],
+      "apron": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          67027,
+          301036,
+          911540
+        ],
+        [
+          0,
+          5926,
+          98845,
+          483044
+        ],
+        [
+          0,
+          0,
+          2555,
+          79637
+        ]
+      ],
+      "outer": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          269029,
+          232347,
+          188449
+        ],
+        [
+          0,
+          33389,
+          51165,
+          24635
+        ],
+        [
+          0,
+          0,
+          21,
+          1847
+        ]
+      ]
+    }
+  },
+  "figure": {
+    "file": "floor-coverage.png",
+    "sha256": "8daabfeaea3758ab3bf8ca941207ed1679659007f686a25b67590800e0ce9177"
+  }
+}

@@ -410,7 +410,7 @@ SHで欠けた13点はPBR・再照明でも欠けた。SHでは対応しPBRで�
 | 再照明 | 35 | 11 | 24 | 12 | 1 |
 | 全段階で対応 | 13 | 1 | 12 | 2 | 0 |
 
-視点27と28ではいずれかの段階で6点が欠け、視点02では5点が欠けた。拡大図は各段階で初めて欠けた代表交点を示す。水色の十字はA0の交点、黄色の円は各画像で対応した交点。視点28のfar service rightと視点02のfar service rightでは、SHの段階で白線のコントラストが弱まっている。 [視点27](https://github.com/Motoki0705/tennis-lab/blob/6ed0f1c6cda88ae6b62275445d2ecf258cbf0100/knowledge/runs/run-court-weather-sun-gsir/figures/qa-missing-view-27.png) · [視点28](https://github.com/Motoki0705/tennis-lab/blob/6ed0f1c6cda88ae6b62275445d2ecf258cbf0100/knowledge/runs/run-court-weather-sun-gsir/figures/qa-missing-view-28.png) · [視点02](figures/qa-missing-view-02.png)
+視点27と28ではいずれかの段階で6点が欠け、視点02では5点が欠けた。拡大図は各段階で初めて欠けた代表交点を示す。水色の十字はA0の交点、黄色の円は各画像で対応した交点。視点28のfar service rightと視点02のfar service rightでは、SHの段階で白線のコントラストが弱まっている。 [視点27](https://github.com/Motoki0705/tennis-lab/blob/6ed0f1c6cda88ae6b62275445d2ecf258cbf0100/knowledge/runs/run-court-weather-sun-gsir/figures/qa-missing-view-27.png) · [視点28](https://github.com/Motoki0705/tennis-lab/blob/6ed0f1c6cda88ae6b62275445d2ecf258cbf0100/knowledge/runs/run-court-weather-sun-gsir/figures/qa-missing-view-28.png) · [視点02](https://github.com/Motoki0705/tennis-lab/blob/6ed0f1c6cda88ae6b62275445d2ecf258cbf0100/knowledge/runs/run-court-weather-sun-gsir/figures/qa-missing-view-02.png)
 
 A0への輝度比は保存済みの再照明とPBR対照の表示線形輝度から試算した。露出1と同じ輝度Reinhardを各画像に適用し、輝度に0.02を足してから比を取る。0.25〜4倍に制限した比を、対数空間で標準偏差3 native pxのGaussianで平滑化してA0の表示線形RGBへ掛けた。描画の支持と影のcoverageが揃う画素の比率は視点別で57.4〜97.2%で、その外側の倍率は1とした。同じQAで欠損5点・p95 0.031 pxとなり、欠損上限を1点超えた。比方式の採用と条件変更は親判断。本番の再照明と公開物には反映していない。
 
@@ -500,7 +500,7 @@ CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
 
 視点14と26で保存済みGS-IR点を凍結したK/R/tで再投影したところ、元画素との差のp95はそれぞれ0.00024 pxと0.00014 pxだった。視点26ではalphaの条件を満たす点の床面からの高さp5が0.477 mで、既存の許容値0.188 mを超えていた。
 
-影は中心画素のGS-IR太陽可視率が0.5未満、遠方は全88点のカメラzの上位四分位（14.727 m以上）、画面端は画像短辺の5%以内で判定した。欠損4点はいずれも影にあり、視点15では中心画素が編集対象外でも周囲は部分的に暗くなった。拡大図では、視点14・15・27・28の白線を斑状の明暗境界が横切っている。低コントラスト判定で欠けた点は0件で、`min_linear_std` が原因となった点に対する相対コントラスト比較は該当0件だった。 [欠損4交点の拡大図](figures/floor-ratio-missing-01.png)
+影は中心画素のGS-IR太陽可視率が0.5未満、遠方は全88点のカメラzの上位四分位（14.727 m以上）、画面端は画像短辺の5%以内で判定した。欠損4点はいずれも影にあり、視点15では中心画素が編集対象外でも周囲は部分的に暗くなった。拡大図では、視点14・15・27・28の白線を斑状の明暗境界が横切っている。低コントラスト判定で欠けた点は0件で、`min_linear_std` が原因となった点に対する相対コントラスト比較は該当0件だった。 [欠損4交点の拡大図](https://github.com/Motoki0705/tennis-lab/blob/70d404e1ed6c8ebf6e651e6bed9444c3b73a32ca/knowledge/runs/run-court-weather-sun-gsir/figures/floor-ratio-missing-01.png)
 
 | 視点 | 交点 | カメラz（m） | 太陽可視率 | 遠方 | 画面端 | 中心画素に適用 | 倍率 |
 |---:|---|---:|---:|---|---|---|---:|
@@ -669,4 +669,39 @@ CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
     --a1-plan "$CAMP/appearance-floor-ratio-v1/plan.json" \
     --a2-plan "$CAMP/appearance-floor-irradiance-v1/plan.json" \
     --output "$CAMP/floor-coverage-v1"
+```
+
+**A1がプレー面内で編集できたのは23.86%（1,501,806 / 6,293,261画素）。** プレー面の対象外4,791,455画素のうち99.94%で、GS-IRの深度が床平面より手前にあり、差の中央値は0.479 mだった。プレー面に絞っても全投影床面の24.29%と同程度だった。 [32視点の集計と入力ハッシュ](floor-coverage-evidence.json)
+
+| 方法 | 領域 | 投影画素数 | 適用画素数 | 適用 | 対象外 |
+|---|---|---:|---:|---:|---:|
+| A1 | プレー面 | 6,293,261 | 1,501,806 | 23.86% | 76.14% |
+| A1 | 2 mエプロン | 1,964,251 | 590,785 | 30.08% | 69.92% |
+| A1 | その外 | 816,500 | 111,695 | 13.68% | 86.32% |
+| A2 | プレー面 | 6,303,622 | 2,164,134 | 34.33% | 65.67% |
+| A2 | 2 mエプロン | 1,969,384 | 411,777 | 20.91% | 79.09% |
+| A2 | その外 | 816,660 | 285,403 | 34.95% | 65.05% |
+
+表の割合は各領域の対象外を分母とし、距離は深度差の絶対値。A2の外側には、撮影照度が下限未満で深度が許容内だった1,130画素（手前1,016、奥114）も含む。両方式とも投影床面で未計測深度は0画素だった。
+
+| 方法・領域 | 手前の画素数（割合） | 手前の距離 p5 / p50 / p95（m） | 奥の画素数（割合） | 奥の距離 p5 / p50 / p95（m） |
+|---|---:|---:|---:|---:|
+| A1 プレー面 | 4,788,440（99.94%） | 0.213 / 0.479 / 1.038 | 3,015（0.06%） | 0.189 / 0.208 / 0.263 |
+| A1 2 mエプロン | 1,291,210（94.01%） | 0.215 / 0.518 / 1.030 | 82,256（5.99%） | 0.199 / 0.336 / 0.752 |
+| A1 その外 | 702,743（99.71%） | 0.221 / 0.522 / 1.117 | 2,062（0.29%） | 0.196 / 0.237 / 0.334 |
+| A2 プレー面 | 214,421（5.18%） | 0.198 / 0.345 / 0.899 | 3,925,067（94.82%） | 0.215 / 0.613 / 2.330 |
+| A2 2 mエプロン | 80,329（5.16%） | 0.194 / 0.288 / 0.729 | 1,477,278（94.84%） | 0.236 / 0.757 / 3.931 |
+| A2 その外 | 315,708（59.43%） | 0.202 / 0.321 / 0.640 | 215,549（40.57%） | 0.211 / 0.442 / 1.328 |
+
+両方式で同じ画素がプレー面に属し、A1で手前の許容外と判定された4,786,318画素を追うと、NHTでは200,092画素（4.18%）が手前の許容外、1,648,011画素（34.43%）が許容内、2,938,215画素（61.39%）が奥の許容外だった。GS-IRは累積alphaが0.5に達した深度、NHTは期待camera zを使う。再構成形状と深度の統計が異なるため、この集計だけで個々の浮遊成分や実物の遮蔽物、床面合わせの寄与を特定することには限界がある。
+
+図はA1の適用が0画素の視点26、残りで最小の視点20、全体の中央値に近い視点29、最大の視点14。白線はプレー面の境界、淡い黄線は2 mエプロンの外縁、緑は輝度比を適用した画素。橙は手前の深度差、紫は奥の深度差、黄はその他の対象外を示す。視点20のA1は35画素（0.013%）で、図の表示では0.0%に丸めている。 [代表4視点のマスク](figures/floor-coverage-publication.png)
+
+比較はlocal job `20261205T011159Z_d2f0538952d3_i2710-gsir-floor-coverage-32`、実行HEAD `79807caec6f52f5cc4a99506dd6a4aa74fee2b14`、19.697秒、終了値0。元の集計JSONのSHA-256は `a75570ef544d0508c262ba44bc3ed7b7056b61244cb4f752e7d4439c8e6a6bd7`。公開用の図は原図と同じ918×742 pxを保ち、表示用の色を256色に収めた。公開用PNGのSHA-256は `c8e6f31e276f347efcf4ee4c5d02a421e9e8c82381a5bb7c54fdb5a6dcf8383e`。追加GPU占有は0秒で、本番1,024枚の生成は未投入。
+
+```bash
+ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
+    -i "$CAMP/floor-coverage-v1/floor-coverage.png" \
+    -filter_complex 'split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
+    -frames:v 1 -compression_level 9 "$CAMP/floor-coverage-v1/floor-coverage-publication.png"
 ```
