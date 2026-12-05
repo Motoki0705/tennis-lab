@@ -2,9 +2,10 @@
 
 import { addAfterEffect, Canvas, type DomEvent, events as pointerEvents, type RootState, useFrame, useThree } from "@react-three/fiber";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type * as THREE from "three";
+import * as THREE from "three";
 
-import { type PanelLayout, panelRect } from "@/lib/viz3d/panels";
+import { courtToWorld, worldToCourt } from "@/lib/viz3d/coords";
+import { type PanelLayout, panelPoint, panelRect, type PanelView } from "@/lib/viz3d/panels";
 import { CAMERA_FOV_DEG, type FrameState, type RenderStats } from "@/lib/viz3d/view";
 
 import { CameraRig } from "./camera-rig";
@@ -16,20 +17,35 @@ export const MAX_DPR = 2;
 type PanelRegistry = Map<number, THREE.Object3D>;
 const PanelContext = createContext<PanelRegistry | null>(null);
 
-/** Content of one panel. Outside a panel layout it simply draws. */
-export function Panel({ index, children }: { index: number; children: ReactNode }) {
+/**
+ * Content of one panel. Outside a panel layout it simply draws. `view` moves
+ * this panel's camera to its own subject (see `PanelView`).
+ */
+export function Panel({ index, view = null, children }: { index: number; view?: PanelView | null; children: ReactNode }) {
   const registry = useContext(PanelContext);
   const ref = useRef<THREE.Group>(null);
   useLayoutEffect(() => {
     const group = ref.current;
     if (!registry || !group) return;
     group.userData.panel = index;
+    group.userData.view = view;
     registry.set(index, group);
     return () => {
       registry.delete(index);
     };
-  }, [registry, index]);
+  }, [registry, index, view]);
   return <group ref={ref}>{children}</group>;
+}
+
+const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+
+function viewOf(registry: PanelRegistry, index: number): PanelView | null {
+  return (registry.get(index)?.userData.view as PanelView | null | undefined) ?? null;
+}
+
+/** A world point of the shared camera as `view` sees it. */
+function viewPoint(view: PanelView, p: THREE.Vector3): THREE.Vector3 {
+  return p.set(...courtToWorld(panelPoint(view, worldToCourt([p.x, p.y, p.z]))));
 }
 
 function panelOf(object: THREE.Object3D | null): number | null {
@@ -38,13 +54,20 @@ function panelOf(object: THREE.Object3D | null): number | null {
 }
 
 /** Draws every panel into its own viewport with the shared camera. */
+const savedPosition = new THREE.Vector3();
+const savedQuaternion = new THREE.Quaternion();
+
 function renderPanels({ gl, scene, camera, size }: RootState, layout: PanelLayout, registry: PanelRegistry) {
   const cam = camera as THREE.PerspectiveCamera;
+  savedPosition.copy(cam.position);
+  savedQuaternion.copy(cam.quaternion);
   gl.setScissorTest(false);
   gl.clear();
   gl.setScissorTest(true);
   const count = layout.cols * layout.rows;
   for (let i = 0; i < count; i++) {
+    // A grid cell without a panel (e.g. the 4th of 3 in 2 × 2) stays empty.
+    if (!registry.has(i)) continue;
     const r = panelRect(layout, size.width, size.height, i);
     const y = size.height - r.y - r.h;
     gl.setViewport(r.x, y, r.w, r.h);
@@ -54,7 +77,18 @@ function renderPanels({ gl, scene, camera, size }: RootState, layout: PanelLayou
     registry.forEach((group, index) => {
       group.visible = index === i;
     });
+    const view = viewOf(registry, i);
+    if (view) {
+      viewPoint(view, cam.position);
+      if (view.turn) cam.quaternion.premultiply(HALF_TURN);
+      cam.updateMatrixWorld();
+    }
     gl.render(scene, cam);
+    if (view) {
+      cam.position.copy(savedPosition);
+      cam.quaternion.copy(savedQuaternion);
+      cam.updateMatrixWorld();
+    }
   }
   gl.setScissorTest(false);
   gl.setViewport(0, 0, size.width, size.height);
@@ -108,7 +142,10 @@ function RaycastThreshold({ coarse }: { coarse: boolean }) {
 /** The panel layout the pointer events read; updated from an effect. */
 class PanelPointer {
   active: number | null = null;
-  constructor(public layout: PanelLayout | null) {}
+  constructor(
+    public layout: PanelLayout | null,
+    readonly registry: PanelRegistry,
+  ) {}
   setLayout(layout: PanelLayout | null) {
     this.layout = layout;
   }
@@ -153,6 +190,12 @@ function panelEvents(pointer: PanelPointer) {
         }
         state.pointer.set((x / w) * 2 - 1, -(y / h) * 2 + 1);
         state.raycaster.setFromCamera(state.pointer, state.camera);
+        // The panel's own camera: the same move as when it is drawn.
+        const view = pointer.active === null ? null : viewOf(pointer.registry, pointer.active);
+        if (view) {
+          viewPoint(view, state.raycaster.ray.origin);
+          if (view.turn) state.raycaster.ray.direction.applyQuaternion(HALF_TURN);
+        }
       },
       filter(items: THREE.Intersection[]) {
         if (!pointer.layout) return items;
@@ -182,9 +225,9 @@ export interface StageProps {
  * y-up world. Rendering is on demand, and stops while the canvas is off screen.
  */
 export function Stage({ frame, layout = null, onPointerMissed, lit = false, children }: StageProps) {
-  const [pointer] = useState(() => new PanelPointer(layout));
-  useEffect(() => pointer.setLayout(layout), [pointer, layout]);
   const [registry] = useState<PanelRegistry>(() => new Map());
+  const [pointer] = useState(() => new PanelPointer(layout, registry));
+  useEffect(() => pointer.setLayout(layout), [pointer, layout]);
   const { onReady, onContextLost } = frame;
   const [factory] = useState(() => panelEvents(pointer));
 

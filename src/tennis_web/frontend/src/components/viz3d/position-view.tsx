@@ -3,11 +3,19 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 
-import type { SideId } from "@/lib/contract/types";
 import type { MissingCount } from "@/lib/viz3d/missing";
 import type { PanelLayout } from "@/lib/viz3d/panels";
 import { DENSITY_RAMP, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
-import { countByQuality, densityGrid, type PositionSample } from "@/lib/viz3d/positions";
+import {
+  countByQuality,
+  DEFAULT_POSITION_LIMIT,
+  densityBySide,
+  POSITION_QUALITY_LABEL,
+  type PositionGroup,
+  type PositionSample,
+  preparePositions,
+} from "@/lib/viz3d/positions";
+import { COURT_SIDES, type CourtSide } from "@/lib/viz3d/side";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
@@ -17,29 +25,30 @@ import { VizFrame } from "./viz-frame";
 
 const PositionScene = dynamic(() => import("./scenes/position-scene"), { ssr: false });
 
-export interface PositionGroup {
-  id: string;
-  label: string;
-}
+export type { PositionGroup } from "@/lib/viz3d/positions";
 
 export interface PositionViewProps {
   title: string;
   samples: readonly PositionSample[];
   /** Groups compared side by side, e.g. points won and lost. Samples in other groups are counted, not drawn. */
   groups: readonly PositionGroup[];
+  /** Positions the backend could not give for the same selection, by reason. */
   missing?: readonly MissingCount[];
-  sideLabels: Record<SideId, string>;
+  sideLabels: Record<CourtSide, string>;
+  /** Drawing budget; positions beyond it are counted, not drawn. */
+  limit?: number;
   onOpenPoint?: (pointId: string) => void;
   initialView?: ViewPreset;
   height?: string;
   showPerf?: boolean;
 }
 
-type Display = "both" | "points" | "density";
+export type PositionDisplay = "both" | "points" | "density";
 
 /**
  * Where the players stood: discs per position and a density surface, with
  * the groups (e.g. won/lost) in synchronised panels sharing one colour scale.
+ * The 2D stand-in follows the same display choice.
  */
 export function PositionView({
   title,
@@ -47,35 +56,35 @@ export function PositionView({
   groups,
   missing = [],
   sideLabels,
+  limit = DEFAULT_POSITION_LIMIT,
   onOpenPoint,
   initialView = "top",
   height,
   showPerf,
 }: PositionViewProps) {
-  const [display, setDisplay] = useState<Display>("both");
-  const [sides, setSides] = useState<"all" | SideId>("all");
+  const [display, setDisplay] = useState<PositionDisplay>("both");
+  const [sides, setSides] = useState<"all" | CourtSide>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const bySide = useMemo(() => samples.filter((s) => sides === "all" || s.side === sides), [samples, sides]);
+  const prepared = useMemo(() => preparePositions(samples, groups, { sides, limit }), [samples, groups, sides, limit]);
   const panels = useMemo(
     () =>
-      groups.map((g) => {
-        const own = bySide.filter((s) => s.group === g.id);
-        const density = (["A", "B"] as const)
-          .filter((side) => sides === "all" || sides === side)
-          .map((side) => ({ side, grid: densityGrid(own.filter((s) => s.side === side)) }));
-        return { key: g.id, label: g.label, samples: own, density };
-      }),
-    [groups, bySide, sides],
+      prepared.panels.map((p) => ({
+        key: p.group.id,
+        label: p.group.label,
+        samples: p.samples,
+        density: densityBySide(p.samples, sides),
+      })),
+    [prepared, sides],
   );
   const scaleMax = Math.max(0, ...panels.flatMap((p) => p.density.map((d) => d.grid.max)));
   const layout: PanelLayout | null = panels.length > 1 ? { cols: panels.length, rows: 1, gapPx: 6 } : null;
-  const shown = panels.flatMap((p) => p.samples);
-  const outsideGroups = bySide.length - shown.length;
+  const shown = useMemo(() => panels.flatMap((p) => p.samples), [panels]);
   const quality = countByQuality(shown);
   const selected = shown.find((s) => s.id === selectedId) ?? null;
   const hovered = hoveredId ? (shown.find((s) => s.id === hoveredId) ?? null) : null;
+  const shownSides = COURT_SIDES.filter((side) => sides === "all" || sides === side);
 
   const overlay = (
     <div
@@ -93,7 +102,7 @@ export function PositionView({
           </span>
         </div>
       ))}
-      {hovered && !selected && <HoverNote title={hovered.label} details={[{ label: "位置", value: hovered.quality === "observed" ? "観測" : "推定" }]} />}
+      {hovered && !selected && <HoverNote title={hovered.label} details={[{ label: "位置", value: POSITION_QUALITY_LABEL[hovered.quality] }]} />}
     </div>
   );
 
@@ -121,15 +130,18 @@ export function PositionView({
           onChange={setSides}
         />
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {(["A", "B"] as const)
-          .filter((side) => sides === "all" || sides === side)
-          .map((side) => (
-            <LegendChip key={side} color={SIDE_COLOR[side]} shape="dot" label={sideLabels[side]} count={shown.filter((s) => s.side === side).length} unit="点" />
-          ))}
-        <LegendChip color="#6b7280" shape="dot" label="観測した位置" count={quality.observed} unit="点" />
-        <LegendChip color="#6b7280" shape="ring" label="推定した位置" count={quality.estimated} unit="点" />
-        {display !== "points" && <DensityKey sides={sides === "all" ? ["A", "B"] : [sides]} />}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="position-legend">
+        {shownSides.map((side) => (
+          <LegendChip key={side} color={SIDE_COLOR[side]} shape="dot" label={sideLabels[side]} count={shown.filter((s) => s.side === side).length} unit="点" />
+        ))}
+        {display !== "density" && (
+          <>
+            <LegendChip color="#6b7280" shape="dot" label="観測した位置" count={quality.observed} unit="点" />
+            <LegendChip color="#6b7280" shape="ring" label="推定した位置" count={quality.estimated} unit="点" />
+            <LegendChip color="#6b7280" shape="ring-core" label="観測か推定か不明" count={quality.unknown} unit="点" />
+          </>
+        )}
+        {display !== "points" && <DensityKey sides={shownSides} />}
       </div>
       <VizFrame
         label={title}
@@ -145,7 +157,16 @@ export function PositionView({
                 <figcaption className="text-xs font-medium">
                   {p.label} {p.samples.length}点
                 </figcaption>
-                <PositionTopView title={`${title}（${p.label}）`} samples={p.samples} selectedId={selectedId} onSelect={setSelectedId} />
+                <PositionTopView
+                  title={`${title}（${p.label}）`}
+                  samples={p.samples}
+                  density={p.density}
+                  scaleMax={scaleMax}
+                  showPoints={display !== "density"}
+                  showDensity={display !== "points"}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                />
               </figure>
             ))}
           </div>
@@ -166,10 +187,12 @@ export function PositionView({
         )}
       </VizFrame>
       <CoverageNote
-        drawn={shown.length}
+        drawn={prepared.counts.drawn}
         unit="点"
         missing={missing}
-        extra={outsideGroups > 0 ? <span className="tabular-nums">・比べる組に入らない {outsideGroups}点（勝敗が未確定など）</span> : null}
+        overLimit={prepared.counts.overLimit}
+        hiddenByFilter={prepared.counts.hiddenBySide}
+        others={[{ label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups }]}
       />
       <p className="text-xs text-muted-foreground">
         密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。
@@ -179,7 +202,7 @@ export function PositionView({
           title={selected.label}
           details={[
             { label: "ペア", value: sideLabels[selected.side] },
-            { label: "位置", value: `${selected.quality === "observed" ? "観測" : "推定"}（x ${selected.x.toFixed(1)} m・y ${selected.y.toFixed(1)} m）` },
+            { label: "位置", value: `${POSITION_QUALITY_LABEL[selected.quality]}（x ${selected.x.toFixed(1)} m・y ${selected.y.toFixed(1)} m）` },
           ]}
           point={selected.point}
           onOpenPoint={onOpenPoint}
@@ -190,9 +213,9 @@ export function PositionView({
   );
 }
 
-function DensityKey({ sides }: { sides: readonly SideId[] }) {
+function DensityKey({ sides }: { sides: readonly CourtSide[] }) {
   return (
-    <span className="inline-flex items-center gap-2 text-xs">
+    <span className="inline-flex items-center gap-2 text-xs" data-testid="density-key">
       <span className="text-muted-foreground">密度</span>
       {sides.map((side) => (
         <span key={side} className="inline-flex items-center gap-1">

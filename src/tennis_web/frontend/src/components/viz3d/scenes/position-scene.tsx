@@ -1,6 +1,6 @@
 "use client";
 
-import type { SideId } from "@/lib/contract/types";
+import type { CourtSide } from "@/lib/viz3d/side";
 import type { PanelLayout } from "@/lib/viz3d/panels";
 import type { DensityGrid, PositionSample } from "@/lib/viz3d/positions";
 import type { FrameState } from "@/lib/viz3d/view";
@@ -11,7 +11,7 @@ import { Panel, Stage } from "../three/stage";
 export interface PositionPanel {
   key: string;
   samples: readonly PositionSample[];
-  density: readonly { side: SideId; grid: DensityGrid }[];
+  density: readonly { side: CourtSide; grid: DensityGrid }[];
 }
 
 export interface PositionSceneProps {

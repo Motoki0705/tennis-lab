@@ -60,3 +60,24 @@ export const DENSITY_RAMP = {
   A: ["#0f4a96", "#1b64be", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7"],
   B: ["#7a2d0b", "#a83e0e", "#c94f14", "#e76624", "#f18a59", "#f8b996"],
 } as const;
+
+function hexToRgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Colour (sRGB bytes) and opacity of a density value scaled to 0..1, shared by
+ * the 3D surface and the 2D stand-in so both read the same.
+ */
+export function densityStyle(ramp: readonly string[], v: number): { rgb: [number, number, number]; alpha: number } {
+  const t = Math.min(1, Math.max(0, v)) ** 0.8 * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(t));
+  const a = hexToRgb(ramp[i]);
+  const b = hexToRgb(ramp[i + 1]);
+  const w = t - i;
+  return {
+    rgb: [Math.round(a[0] + (b[0] - a[0]) * w), Math.round(a[1] + (b[1] - a[1]) * w), Math.round(a[2] + (b[2] - a[2]) * w)],
+    alpha: Math.min(1, 0.15 + 0.85 * Math.min(1, Math.max(0, v)) ** 0.7) * 0.92,
+  };
+}

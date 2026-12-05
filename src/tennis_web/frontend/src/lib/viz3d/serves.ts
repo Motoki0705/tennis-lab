@@ -4,8 +4,15 @@
  * `pointOutcome` of PR #3632 for #3610); the view never derives them from the
  * coordinates or the score.
  */
+import { OUTCOME_CATEGORIES } from "./outcome";
 import type { PointLink } from "./point-link";
-import type { BounceMark, TrajectorySample } from "./trajectories";
+import {
+  type BounceMark,
+  DEFAULT_TRAJECTORY_LIMIT,
+  prepareTrajectories,
+  type TrajectoryItem,
+  type TrajectorySample,
+} from "./trajectories";
 
 export type ServeSide = "deuce" | "ad";
 export type ServeOutcome = "won" | "lost";
@@ -63,4 +70,83 @@ export function groupServes(serves: readonly ServeItem[]): ServeGroups {
     else cells[serveCellKey(serve.serveSide, serve.outcome)].push(serve);
   }
   return { cells, sideUnknown, outcomeUnknown };
+}
+
+/** A serve as a trajectory item: coloured by the point result, unresolved when not confirmed. */
+export function serveToTrajectory(serve: ServeItem): TrajectoryItem {
+  return {
+    id: serve.id,
+    segments: serve.segments,
+    category: serve.outcome ?? "unresolved",
+    bounce: serve.bounce,
+    point: serve.point,
+    label: serve.label,
+    details: [
+      { label: "サイド", value: serve.serveSide ? SERVE_SIDE_LABEL[serve.serveSide] : "不明" },
+      { label: "ポイント", value: serve.outcome ? SERVE_OUTCOME_LABEL[serve.outcome] : "未確定" },
+      ...(serve.details ?? []),
+    ],
+  };
+}
+
+export type ServeDisplay = "grid" | "overlay";
+
+export interface ServeLayoutOptions {
+  display: ServeDisplay;
+  serveNumber: "all" | 1 | 2;
+  /** Court side filter; only the overlay uses it (the grid shows both sides). */
+  serveSide: "all" | ServeSide;
+  limit?: number;
+}
+
+export interface ServeLayout {
+  /** Four cells in `SERVE_GRID` order, or one overlay panel. */
+  panels: { key: string; items: TrajectoryItem[] }[];
+  /** Every input serve is in exactly one of these counts. */
+  counts: {
+    total: number;
+    drawn: number;
+    /** Hidden by the serve number or side filter. */
+    hiddenByFilter: number;
+    /** Grid only: no court side, or no confirmed point result. */
+    sideUnknown: number;
+    outcomeUnknown: number;
+    invalid: number;
+    overLimit: number;
+  };
+}
+
+/**
+ * What the serve view draws, for both displays: filter, then (grid) the 2 × 2
+ * cells, then validation and the drawing limit through `prepareTrajectories`.
+ * Every serve that is not drawn is counted.
+ */
+export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutOptions): ServeLayout {
+  const shown = serves.filter(
+    (s) =>
+      (options.serveNumber === "all" || s.serveNumber === options.serveNumber) &&
+      (options.display === "grid" || options.serveSide === "all" || s.serveSide === options.serveSide),
+  );
+  const grid = options.display === "grid" ? groupServes(shown) : null;
+  const candidates = grid ? shown.filter((s) => s.serveSide !== null && s.outcome !== null) : shown;
+  const prepared = prepareTrajectories(candidates.map(serveToTrajectory), OUTCOME_CATEGORIES, options.limit ?? DEFAULT_TRAJECTORY_LIMIT);
+  const cellOf = new Map(candidates.map((s) => [s.id, s.serveSide && s.outcome ? serveCellKey(s.serveSide, s.outcome) : null]));
+  const panels = grid
+    ? SERVE_GRID.map((c) => {
+        const key = serveCellKey(c.serveSide, c.outcome);
+        return { key, items: prepared.drawn.filter((i) => cellOf.get(i.id) === key) };
+      })
+    : [{ key: "overlay", items: prepared.drawn }];
+  return {
+    panels,
+    counts: {
+      total: serves.length,
+      drawn: prepared.drawn.length,
+      hiddenByFilter: serves.length - shown.length,
+      sideUnknown: grid?.sideUnknown ?? 0,
+      outcomeUnknown: grid?.outcomeUnknown ?? 0,
+      invalid: prepared.invalid.length,
+      overLimit: prepared.overLimit,
+    },
+  };
 }

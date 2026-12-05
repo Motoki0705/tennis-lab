@@ -7,8 +7,10 @@
  * (#3590), which is not merged yet. When it merges, replace the copies with
  * imports from `contract/types.ts` (see the PR's "契約が決まったら合わせる箇所").
  */
-import type { Shot } from "@/lib/contract/types";
+import type { Shot, SideId } from "@/lib/contract/types";
 
+import type { PositionQuality } from "./positions";
+import type { CourtSide } from "./side";
 import type { BounceMark, TrajectorySample } from "./trajectories";
 
 /** `[t, x, y, z]`: seconds since the contact, metres in the court frame. */
@@ -47,4 +49,30 @@ export function trajectorySegments(trajectory: ShotTrajectory): TrajectorySample
 /** The bounce mark from a shot row's `landing` (#3590 uses the same field for the bounce). */
 export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
   return landing ? { x: landing.x, y: landing.y, call: landing.call, source: landing.source } : null;
+}
+
+/** The parts' side for an API pair id (pair A is the end at y < 0 in both). */
+export function courtSide(side: SideId): CourtSide {
+  switch (side) {
+    case "A":
+      return "A";
+    case "B":
+      return "B";
+  }
+}
+
+/** Pair labels keyed by the parts' sides. Throws unless the match has exactly pairs A and B. */
+export function sideLabelsOf(sides: readonly { id: SideId; label: string }[]): Record<CourtSide, string> {
+  const a = sides.filter((s) => s.id === "A");
+  const b = sides.filter((s) => s.id === "B");
+  if (sides.length !== 2 || a.length !== 1 || b.length !== 1) {
+    throw new Error(`Expected pairs A and B, got ${JSON.stringify(sides.map((s) => s.id))}`);
+  }
+  return { [courtSide(a[0].id)]: a[0].label, [courtSide(b[0].id)]: b[0].label } as Record<CourtSide, string>;
+}
+
+/** A position row's `quality.observed` (#3611): `null` means the row does not say, a state of its own. */
+export function positionQuality(observed: boolean | null): PositionQuality {
+  if (observed === null) return "unknown";
+  return observed ? "observed" : "estimated";
 }

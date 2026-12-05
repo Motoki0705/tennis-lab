@@ -21,6 +21,11 @@ export function courtToWorld([x, y, z]: CourtVec3): [number, number, number] {
   return [x, z, -y];
 }
 
+/** The inverse of `courtToWorld`. */
+export function worldToCourt([x, y, z]: readonly [number, number, number]): [number, number, number] {
+  return [x, -z, y];
+}
+
 /** Soft tennis net (analytics profile `soft_tennis_standard`): flat, 1.07 m. */
 export const NET = {
   heightM: 1.07,

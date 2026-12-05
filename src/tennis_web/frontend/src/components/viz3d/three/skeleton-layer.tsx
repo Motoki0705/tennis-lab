@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { CourtVec3 } from "@/lib/viz3d/coords";
 import { BALL_RADIUS_M } from "@/lib/viz3d/coords";
 import { STAGE } from "@/lib/viz3d/palette";
-import { bones, JOINT_INDEX, jointCountOf, limbSide, type PoseSequence, sampleBall, samplePose } from "@/lib/viz3d/skeleton";
+import { ballTrail, headCenter, hipCenter, limbSide, type PoseSequence, sampleBall, samplePose, SKELETONS, type SkeletonDef } from "@/lib/viz3d/skeleton";
 
 const joint = new THREE.SphereGeometry(1, 14, 10);
 const bone = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
@@ -26,13 +26,12 @@ function boneMatrix(a: CourtVec3, b: CourtVec3, radius: number, out: THREE.Matri
 
 /**
  * One skeleton at time `t`: joints as spheres and bones as cylinders, in the
- * sequence's colour (left limbs darker, so the racket arm reads at a glance).
- * Missing joints and their bones are not drawn.
+ * sequence's colour (left limbs darker, so the racket arm reads at a glance),
+ * and the head as one sphere. Missing joints and their bones are not drawn.
  */
 export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: PoseSequence; time: number; ghostTimes?: readonly number[] }) {
   const invalidate = useThree((s) => s.invalidate);
-  const count = jointCountOf(sequence.frames[0]?.joints.length ?? 0);
-  const pairs = useMemo(() => bones(count), [count]);
+  const def = SKELETONS[sequence.skeleton];
   const jointsRef = useRef<THREE.InstancedMesh>(null);
   const bonesRef = useRef<THREE.InstancedMesh>(null);
   const ballRef = useRef<THREE.Mesh>(null);
@@ -57,20 +56,24 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
     let j = 0;
     let b = 0;
     if (pose) {
-      pose.joints.forEach((p, i) => {
-        if (!p) return;
-        const r = i === JOINT_INDEX.head ? 0.1 : 0.032;
+      const headJoints = new Set(def.head);
+      const place = (p: CourtVec3, r: number, color: THREE.Color) => {
         m.compose(new THREE.Vector3(...p), new THREE.Quaternion(), new THREE.Vector3(r, r, r));
         jm.setMatrixAt(j, m);
-        jm.setColorAt(j, i === JOINT_INDEX.head ? colors.center : colors.joint);
+        jm.setColorAt(j, color);
         j += 1;
+      };
+      pose.joints.forEach((p, i) => {
+        if (p && !headJoints.has(i)) place(p, 0.032, colors.joint);
       });
-      for (const [parent, child] of pairs) {
-        const a = pose.joints[parent];
-        const c = pose.joints[child];
-        if (!a || !c || child === JOINT_INDEX.head) continue;
+      const head = headCenter(def, pose.joints);
+      if (head) place(head, 0.1, colors.center);
+      for (const [from, to] of def.bones) {
+        const a = pose.joints[from];
+        const c = pose.joints[to];
+        if (!a || !c) continue;
         bm.setMatrixAt(b, boneMatrix(a, c, 0.026, m));
-        bm.setColorAt(b, colors[limbSide(child)]);
+        bm.setColorAt(b, colors[limbSide(def, to)]);
         b += 1;
       }
     }
@@ -85,15 +88,15 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
       ballRef.current.visible = ball !== null;
       if (ball) ballRef.current.position.set(...ball);
     }
-    const pelvis = pose?.joints[JOINT_INDEX.pelvis];
+    const hips = pose ? hipCenter(def, pose.joints) : null;
     if (shadowRef.current) {
-      shadowRef.current.visible = Boolean(pelvis);
-      if (pelvis) shadowRef.current.position.set(pelvis[0], pelvis[1], 0.006);
+      shadowRef.current.visible = hips !== null;
+      if (hips) shadowRef.current.position.set(hips[0], hips[1], 0.006);
     }
     invalidate();
-  }, [sequence, time, pairs, colors, invalidate]);
+  }, [sequence, time, def, colors, invalidate]);
 
-  const capacity = count;
+  const capacity = def.joints.length + 1;
   return (
     <group name={`skeleton-${sequence.id}`}>
       <mesh ref={shadowRef} renderOrder={1}>
@@ -115,19 +118,19 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
         // At the ghost's own time the figure itself is there; a ghost would only blur it.
         .filter((t) => Math.abs(t - time) > 1 / 60)
         .map((t) => (
-          <GhostFigure key={t} sequence={sequence} time={t} pairs={pairs} />
+          <GhostFigure key={t} sequence={sequence} time={t} def={def} />
         ))}
     </group>
   );
 }
 
-/** The ball's path up to `time`, as a thin line. */
+/** The ball's path up to `time` as thin lines, broken where the track has a gap (`ballTrail`). */
 function BallTrail({ sequence, time }: { sequence: PoseSequence; time: number }) {
   const invalidate = useThree((s) => s.invalidate);
   const line = useMemo(() => {
     const geometry = new THREE.BufferGeometry();
     const material = new THREE.LineBasicMaterial({ color: "#e8f25c", transparent: true, opacity: 0.55 });
-    return new THREE.Line(geometry, material);
+    return new THREE.LineSegments(geometry, material);
   }, []);
   useEffect(
     () => () => {
@@ -137,8 +140,9 @@ function BallTrail({ sequence, time }: { sequence: PoseSequence; time: number })
     [line],
   );
   useLayoutEffect(() => {
-    // Only samples up to the current time: the trail never runs ahead of the ball.
-    const points = (sequence.ball ?? []).filter((b) => b.t <= time).flatMap((b) => [...b.position]);
+    // Only samples up to the current time, and never across a gap: segment pairs within each run.
+    const points: number[] = [];
+    for (const run of ballTrail(sequence, time)) for (let k = 1; k < run.length; k++) points.push(...run[k - 1], ...run[k]);
     line.geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
     line.geometry.computeBoundingSphere();
     invalidate();
@@ -147,12 +151,12 @@ function BallTrail({ sequence, time }: { sequence: PoseSequence; time: number })
 }
 
 /** A faint stick figure at a fixed time (e.g. the contact), for comparing positions in the swing. */
-function GhostFigure({ sequence, time, pairs }: { sequence: PoseSequence; time: number; pairs: [number, number][] }) {
+function GhostFigure({ sequence, time, def }: { sequence: PoseSequence; time: number; def: SkeletonDef }) {
   const geometry = useMemo(() => {
     const pose = samplePose(sequence, time);
     const positions: number[] = [];
     if (pose) {
-      for (const [a, b] of pairs) {
+      for (const [a, b] of def.bones) {
         const pa = pose.joints[a];
         const pb = pose.joints[b];
         if (pa && pb) positions.push(...pa, ...pb);
@@ -161,7 +165,7 @@ function GhostFigure({ sequence, time, pairs }: { sequence: PoseSequence; time: 
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     return g;
-  }, [sequence, time, pairs]);
+  }, [sequence, time, def]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <lineSegments geometry={geometry}>

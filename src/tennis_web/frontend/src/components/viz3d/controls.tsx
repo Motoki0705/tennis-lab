@@ -1,10 +1,10 @@
 "use client";
 
 import { ArrowRight, ChevronLeft, ChevronRight, Play, X } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { type MissingCount, totalMissing } from "@/lib/viz3d/missing";
+import { NEUTRAL } from "@/lib/viz3d/palette";
 import type { PointLink } from "@/lib/viz3d/point-link";
 
 /** A row of mutually exclusive options. */
@@ -55,7 +55,8 @@ export function LegendChip({
   count: number;
   unit: string;
   dashed?: boolean;
-  shape?: "line" | "dot" | "ring";
+  /** `ring-core`: a ring with a grey centre (quality unknown). */
+  shape?: "line" | "dot" | "ring" | "ring-core";
   hidden?: boolean;
   onToggle?: () => void;
 }) {
@@ -66,7 +67,14 @@ export function LegendChip({
       </svg>
     ) : (
       <svg width="12" height="12" aria-hidden className="shrink-0">
-        {shape === "dot" ? <circle cx="6" cy="6" r="5" fill={color} /> : <circle cx="6" cy="6" r="4" fill="none" stroke={color} strokeWidth="2" />}
+        {shape === "dot" ? (
+          <circle cx="6" cy="6" r="5" fill={color} />
+        ) : (
+          <>
+            {shape === "ring-core" && <circle cx="6" cy="6" r="2.6" fill={NEUTRAL} />}
+            <circle cx="6" cy="6" r="4" fill="none" stroke={color} strokeWidth="2" />
+          </>
+        )}
       </svg>
     );
   const body = (
@@ -95,7 +103,10 @@ export function LegendChip({
   );
 }
 
-/** Counts that explain every item left out of the drawing. */
+/**
+ * "表示 N／全 M" and the reasons for every item left out of the drawing. The
+ * total is the sum of the parts, so the counts always add up.
+ */
 export function CoverageNote({
   drawn,
   unit,
@@ -103,52 +114,41 @@ export function CoverageNote({
   invalid = 0,
   overLimit = 0,
   hiddenByFilter = 0,
-  extra,
+  others = [],
 }: {
   drawn: number;
   unit: string;
+  /** Not in the input at all (the backend has no data for them), by reason. */
   missing?: readonly MissingCount[];
+  /** Input the part cannot draw (broken samples). */
   invalid?: number;
+  /** Beyond the drawing limit. */
   overLimit?: number;
+  /** Hidden by the user's filters. */
   hiddenByFilter?: number;
-  extra?: ReactNode;
+  /** View-specific reasons, e.g. outside the compared groups. */
+  others?: readonly { label: string; count: number }[];
 }) {
   const lost = totalMissing(missing);
+  const total = drawn + lost + invalid + overLimit + hiddenByFilter + others.reduce((sum, o) => sum + o.count, 0);
+  const parts: { key: string; text: string }[] = [];
+  if (hiddenByFilter > 0) parts.push({ key: "filter", text: `絞り込みで非表示 ${hiddenByFilter}${unit}` });
+  if (lost > 0) parts.push({ key: "missing", text: `描けない ${lost}${unit}（${missing.map((m) => `${m.reason} ${m.count}`).join("・")}）` });
+  if (invalid > 0) parts.push({ key: "invalid", text: `点列に誤りがあり描かない ${invalid}${unit}` });
+  if (overLimit > 0) parts.push({ key: "limit", text: `表示の上限を超えた ${overLimit}${unit}` });
+  for (const o of others) if (o.count > 0) parts.push({ key: o.label, text: `${o.label} ${o.count}${unit}` });
   return (
     <p className="text-xs leading-relaxed text-muted-foreground" data-testid="coverage-note">
       <span className="font-medium text-foreground tabular-nums">
         表示 {drawn}
+        {unit}／全 {total}
         {unit}
       </span>
-      {hiddenByFilter > 0 && (
-        <span className="tabular-nums">
-          {" "}
-          ・絞り込みで非表示 {hiddenByFilter}
-          {unit}
+      {parts.map((p) => (
+        <span key={p.key} className="tabular-nums">
+          ・{p.text}
         </span>
-      )}
-      {lost > 0 && (
-        <span className="tabular-nums">
-          {" "}
-          ・描けない {lost}
-          {unit}（{missing.map((m) => `${m.reason} ${m.count}`).join("・")}）
-        </span>
-      )}
-      {invalid > 0 && (
-        <span className="tabular-nums">
-          {" "}
-          ・点列に誤りがあり描かない {invalid}
-          {unit}
-        </span>
-      )}
-      {overLimit > 0 && (
-        <span className="tabular-nums">
-          {" "}
-          ・表示の上限を超えた {overLimit}
-          {unit}
-        </span>
-      )}
-      {extra}
+      ))}
     </p>
   );
 }

@@ -57,7 +57,7 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
   }, [rig, benchmarkNonce, invalidate]);
 
   useFrame((_, delta) => {
-    if (rig.update(delta)) invalidate();
+    if (rig.update(delta, performance.now())) invalidate();
   });
 
   return null;

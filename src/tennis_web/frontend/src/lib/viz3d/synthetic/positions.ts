@@ -7,6 +7,7 @@
 import type { MatchDetail, SideId } from "@/lib/contract/types";
 import { createRng } from "@/lib/demo/random";
 
+import { positionQuality } from "../adapters";
 import type { MissingCount } from "../missing";
 import { pointLink } from "../point-link";
 import type { PositionSample } from "../positions";
@@ -24,13 +25,17 @@ const MISSING_REASONS = ["選手が隠れて見えない", "追跡が途切れ�
 
 export interface SyntheticPositions {
   samples: (PositionSample & { phase: PositionPhase })[];
-  missing: MissingCount[];
+  /** Positions that could not be given, per phase: a view shows the count of the phase it draws. */
+  missing: Record<PositionPhase, MissingCount[]>;
 }
 
 export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPositions {
   const rng = createRng(seed);
   const samples: SyntheticPositions["samples"] = [];
-  const missing = new Map<string, number>();
+  const missing = Object.fromEntries(POSITION_PHASES.map((p) => [p.id, new Map<string, number>()])) as Record<
+    PositionPhase,
+    Map<string, number>
+  >;
   for (const point of match.points) {
     for (const phase of POSITION_PHASES) {
       for (const side of ["A", "B"] as const) {
@@ -40,7 +45,7 @@ export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPo
         players.forEach((player, i) => {
           if (rng.chance(0.05)) {
             const reason = rng.pick(MISSING_REASONS);
-            missing.set(reason, (missing.get(reason) ?? 0) + 1);
+            missing[phase.id].set(reason, (missing[phase.id].get(reason) ?? 0) + 1);
             return;
           }
           const front = (player.role ?? (i === 0 ? "front" : "back")) === "front";
@@ -51,7 +56,8 @@ export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPo
             playerId: player.id,
             x: p.x,
             y: p.y,
-            quality: rng.chance(0.86) ? "observed" : "estimated",
+            // A few positions do not say whether they were observed (`quality.observed: null` in the API).
+            quality: positionQuality(rng.chance(0.82) ? true : rng.chance(0.75) ? false : null),
             group: outcome,
             label: `第${point.index}ポイント ${phase.label} ${player.displayName}`,
             point: pointLink(point),
@@ -61,7 +67,11 @@ export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPo
       }
     }
   }
-  return { samples, missing: [...missing].map(([reason, count]) => ({ reason, count })) };
+  const counts = (m: Map<string, number>) => [...m].map(([reason, count]) => ({ reason, count }));
+  return {
+    samples,
+    missing: Object.fromEntries(POSITION_PHASES.map((p) => [p.id, counts(missing[p.id])])) as Record<PositionPhase, MissingCount[]>,
+  };
 }
 
 function place(rng: ReturnType<typeof createRng>, side: SideId, front: boolean, phase: PositionPhase, lost: boolean) {

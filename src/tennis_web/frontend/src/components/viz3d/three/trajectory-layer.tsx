@@ -10,7 +10,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
 import { NEUTRAL, OUT_MARK, STAGE } from "@/lib/viz3d/palette";
-import { smoothSegment, type TrajectoryCategory, type TrajectoryItem } from "@/lib/viz3d/trajectories";
+import { smoothSegment, subdivisionsFor, type TrajectoryCategory, type TrajectoryItem } from "@/lib/viz3d/trajectories";
 
 import { type InstanceSpec, writeInstances } from "./instances";
 
@@ -104,6 +104,7 @@ export function TrajectoryLayer({ items, categories, selectedId, hoveredId, onHo
         : items.length > 50
           ? { subdivisions: 5, width: 1.5, opacity: 0.75 }
           : { subdivisions: 6, width: 2, opacity: 0.92 };
+    look.subdivisions = subdivisionsFor(items, look.subdivisions);
     return [buildBatch(items, solid, colorOf, false, look), buildBatch(items, dashed, colorOf, true, look)].filter(
       (b): b is Batch => b !== null,
     );

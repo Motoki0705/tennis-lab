@@ -1,14 +1,15 @@
 /**
- * Synthetic forehand swings as SMPL joint skeletons, built with simple forward
- * kinematics (segment lengths of an adult, keyframed angles). A "late" swing
+ * Synthetic forehand swings as joint skeletons (COCO17, or SMPL 24), built
+ * with simple forward kinematics (segment lengths of an adult, keyframed
+ * angles). A "late" swing
  * rotates later and bends the knees less, so a miss and a success can be
  * compared. Nothing here comes from a real player.
  */
-import type { SideId } from "@/lib/contract/types";
+import type { CourtSide } from "@/lib/viz3d/side";
 
 import type { CourtVec3 } from "../coords";
 import type { PointLink } from "../point-link";
-import { JOINT_INDEX, type PoseFrame, type PoseSequence } from "../skeleton";
+import { jointIndex, type PoseFrame, type PoseSequence, SKELETONS, type SkeletonKind, SMPL_JOINTS } from "../skeleton";
 import { simulateFlight } from "./flight";
 
 type V = [number, number, number];
@@ -68,7 +69,7 @@ function knee(hip: V, ankle: V, forward: V, thigh = 0.42, shin = 0.42): V {
 export interface SwingSpec {
   id: string;
   label: string;
-  side: SideId;
+  side: CourtSide;
   color: string;
   /** Ground position of the player at the start. */
   at: { x: number; y: number };
@@ -79,6 +80,26 @@ export interface SwingSpec {
   /** The shot ends in the net. */
   miss: boolean;
   point: PointLink | null;
+  skeleton: Exclude<SkeletonKind, "smpl22">;
+  /** The annotated contact span, seconds (shown on the time slider). */
+  contactWindow: { start: number; end: number } | null;
+  qualityNotes?: readonly string[];
+}
+
+const JOINT_INDEX = Object.fromEntries(SMPL_JOINTS.map((name, i) => [name, i])) as Record<(typeof SMPL_JOINTS)[number], number>;
+
+/** COCO17 from the SMPL joints of the same pose; the face joints sit around the head, facing `forward`. */
+function toCoco(j: readonly V[], forward: V, right: V): V[] {
+  const head = j[JOINT_INDEX.head];
+  const face = (f: number, r: number, u: number): V => add(add(add(head, mul(forward, f)), mul(right, r)), [0, 0, u]);
+  const byName: Record<string, V> = {
+    nose: face(0.1, 0, -0.01),
+    left_eye: face(0.08, -0.035, 0.025),
+    right_eye: face(0.08, 0.035, 0.025),
+    left_ear: face(0, -0.075, 0.01),
+    right_ear: face(0, 0.075, 0.01),
+  };
+  return SKELETONS.coco17.joints.map((name) => byName[name] ?? j[JOINT_INDEX[name as (typeof SMPL_JOINTS)[number]]]);
 }
 
 const FPS = 30;
@@ -103,7 +124,8 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
   const root: V = [spec.at.x, spec.at.y, 0];
   const rightFoot = add(add(root, mul(base.r, 0.3)), mul(base.f, -0.05));
 
-  const pose = (t: number): CourtVec3[] => {
+  /** The SMPL joints of the pose at `t`, with the trunk's forward and right. */
+  const body = (t: number): { j: V[]; forward: V; right: V } => {
     const flex = track(kneeFlex, t);
     const ground = add(root, mul(base.f, track(shift, t)));
     const pelvis = add(ground, [0, 0, 0.93 - 0.2 * flex]);
@@ -148,7 +170,12 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
     j[JOINT_INDEX.left_elbow] = add(j[JOINT_INDEX.left_shoulder], mul(leadUpper, 0.28));
     j[JOINT_INDEX.left_wrist] = add(j[JOINT_INDEX.left_elbow], mul(leadFore, 0.25));
     j[JOINT_INDEX.left_hand] = add(j[JOINT_INDEX.left_wrist], mul(leadFore, 0.08));
-    return j.map((v) => [round(v[0]), round(v[1]), round(v[2])] as const);
+    return { j, forward: trunkFrame.f, right: trunkFrame.r };
+  };
+  const pose = (t: number): CourtVec3[] => {
+    const b = body(t);
+    const out = spec.skeleton === "coco17" ? toCoco(b.j, b.forward, b.right) : b.j;
+    return out.map((v) => [round(v[0]), round(v[1]), round(v[2])] as const);
   };
 
   const frames: PoseFrame[] = [];
@@ -158,9 +185,10 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
   }
 
   // The ball meets the racket ~0.55 m beyond the hand at t = 0.
-  const at0 = pose(0);
-  const hand = at0[JOINT_INDEX.right_hand] as V;
-  const wrist = at0[JOINT_INDEX.right_wrist] as V;
+  // From the SMPL hand (COCO17 has none), so both skeletons get the same ball.
+  const at0 = body(0).j;
+  const hand = at0[JOINT_INDEX.right_hand];
+  const wrist = at0[JOINT_INDEX.right_wrist];
   const contact = add(hand, mul(norm(sub(hand, wrist)), 0.55));
   const end = spec.side === "A" ? 1 : -1;
   const incoming = simulateFlight({
@@ -183,19 +211,36 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
     ...outgoing.map((s) => ({ t: s[0], position: [s[1], s[2], s[3]] as const })).filter((b) => b.t <= END),
   ].map((b) => ({ t: Math.round(b.t * 1000) / 1000, position: b.position }));
 
-  return { id: spec.id, label: spec.label, side: spec.side, color: spec.color, frames, ball, point: spec.point };
+  return {
+    id: spec.id,
+    label: spec.label,
+    side: spec.side,
+    color: spec.color,
+    skeleton: spec.skeleton,
+    frames,
+    contactWindow: spec.contactWindow,
+    qualityNotes: spec.qualityNotes ?? [],
+    ball,
+    point: spec.point,
+  };
 }
 
 function round(v: number) {
   return Math.round(v * 1000) / 1000;
 }
 
-/** Drops joints for a span of frames, as an occluded limb would. */
-export function withOccludedJoints(sequence: PoseSequence, joints: number[], from: number, to: number): PoseSequence {
+/** Drops the named joints for a span of frames, as an occluded limb would. */
+export function withOccludedJoints(sequence: PoseSequence, names: readonly string[], from: number, to: number): PoseSequence {
+  const hidden = new Set(names.map((name) => jointIndex(sequence.skeleton, name)));
   return {
     ...sequence,
     frames: sequence.frames.map((f) =>
-      f.t >= from && f.t <= to ? { t: f.t, joints: f.joints.map((j, i) => (joints.includes(i) ? null : j)) } : f,
+      f.t >= from && f.t <= to ? { t: f.t, joints: f.joints.map((j, i) => (hidden.has(i) ? null : j)) } : f,
     ),
   };
+}
+
+/** Drops the ball samples in a span, as a lost track would. */
+export function withBallGap(sequence: PoseSequence, from: number, to: number): PoseSequence {
+  return { ...sequence, ball: sequence.ball?.filter((b) => b.t < from || b.t > to) };
 }

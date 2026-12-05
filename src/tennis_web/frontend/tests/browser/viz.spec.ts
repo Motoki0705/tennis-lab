@@ -29,6 +29,35 @@ async function ready(page: Page, path: string) {
   return frame;
 }
 
+/** Pixels that differ between two screenshots of the same element, per region (CSS pixels relative to the element). */
+async function changedPixels(page: Page, before: Buffer, after: Buffer, regions: { x: number; y: number; w: number; h: number }[], cssWidth: number) {
+  return page.evaluate(
+    async ({ a, b, regions, cssWidth }) => {
+      const decode = async (b64: string) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("no 2D context");
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [ia, ib] = [await decode(a), await decode(b)];
+      const scale = ia.width / cssWidth;
+      return regions.map((r) => {
+        let changed = 0;
+        for (let y = Math.ceil(r.y * scale); y < Math.floor((r.y + r.h) * scale); y++)
+          for (let x = Math.ceil(r.x * scale); x < Math.floor((r.x + r.w) * scale); x++) {
+            const i = (y * ia.width + x) * 4;
+            if (Math.abs(ia.data[i] - ib.data[i]) + Math.abs(ia.data[i + 1] - ib.data[i + 1]) + Math.abs(ia.data[i + 2] - ib.data[i + 2]) > 48) changed++;
+          }
+        return changed;
+      });
+    },
+    { a: before.toString("base64"), b: after.toString("base64"), regions, cssWidth },
+  );
+}
+
 /** Waits until the canvas stops changing (camera moves settle, demand frames flush). */
 async function settledShot(target: Locator) {
   let previous = await target.screenshot();
@@ -45,7 +74,16 @@ for (const screen of PAGES) {
   test(`${screen.name} part draws in 3D without console errors`, async ({ page }, info) => {
     const errors = collectErrors(page);
     const frame = await ready(page, screen.path);
-    await expect(page.getByRole("heading", { name: screen.heading, exact: true })).toBeVisible();
+    const heading = page.getByRole("heading", { name: screen.heading, exact: true });
+    await expect(heading).toBeVisible();
+    // The app header must not cover the page heading.
+    expect(
+      await heading.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
+        return hit !== null && el.contains(hit);
+      }),
+    ).toBe(true);
     await expect(frame).toHaveAttribute("data-draw-calls", /\d+/);
     await expect(page.getByTestId("viz-fallback")).toHaveCount(0);
     await settledShot(page.getByTestId("viz-canvas-host").first());
@@ -132,10 +170,65 @@ test("pose: playback never starts by itself and the slider moves the skeleton", 
   await slider.fill("0.3");
   await expect(page.getByText("+0.30 秒")).toBeVisible();
   expect((await settledShot(host)).equals(before)).toBe(false);
-  // The occluded arm of the late swing is counted, not drawn.
+  // The occluded arm of the late swing (COCO17) is counted, not drawn, and the reason is shown as given.
   await slider.fill("-0.1");
-  await expect(page.getByText("21/24関節", { exact: true })).toBeVisible();
-  await expect(page.getByText("24/24関節", { exact: true })).toBeVisible();
+  await expect(page.getByText("15/17関節", { exact: true })).toBeVisible();
+  await expect(page.getByText("17/17関節", { exact: true })).toBeVisible();
+  await expect(page.getByText("入ったフォア（COCO17）")).toBeVisible();
+  await expect(page.getByTestId("pose-quality-notes")).toContainText("2視点に届かず");
+  await expect(page.getByTestId("contact-windows")).toBeVisible();
+  await expect(page.getByTestId("coverage-note")).toContainText("表示 2本／全 2本");
+});
+
+test("pose: players at different places and ends all stay in view, side by side and overlaid", async ({ page }, info) => {
+  const errors = collectErrors(page);
+  await ready(page, "/dev/viz/pose");
+  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "エンドの違う3本" }).click();
+  await expect(page.getByText("B側で入ったフォア（SMPL 24）")).toBeVisible();
+  await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
+  const host = page.getByTestId("viz-canvas-host");
+  const slider = page.getByRole("slider");
+  const hostBox = await host.boundingBox();
+  if (!hostBox) throw new Error("no canvas host");
+  const cells = await page.getByTestId("pose-panel-labels").locator(":scope > div").all();
+  expect(cells).toHaveLength(3);
+  const regions = [];
+  for (const cell of cells) {
+    const b = await cell.boundingBox();
+    if (!b) throw new Error("no panel box");
+    regions.push({ x: b.x - hostBox.x, y: b.y - hostBox.y, w: b.width, h: b.height });
+  }
+  // Each panel's own player moves between two times, so every panel changes where its figure is drawn.
+  await slider.fill("-0.4");
+  const early = await settledShot(host);
+  await slider.fill("0.2");
+  const late = await settledShot(host);
+  const changed = await changedPixels(page, early, late, regions, hostBox.width);
+  for (const [i, n] of changed.entries()) expect(n, `panel ${i + 1} shows its moving player`).toBeGreaterThan(300);
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-viz-pose-across-ends.png`), fullPage: true });
+
+  await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる（腰と向きをそろえる）" }).click();
+  await expect(page.getByTestId("pose-panel-labels")).toHaveCount(0);
+  const whole = [{ x: 0, y: 0, w: hostBox.width, h: hostBox.height }];
+  const overlaidLate = await settledShot(host);
+  await slider.fill("-0.4");
+  const overlaidEarly = await settledShot(host);
+  expect((await changedPixels(page, overlaidEarly, overlaidLate, whole, hostBox.width))[0]).toBeGreaterThan(300);
+  expect(errors).toEqual([]);
+});
+
+test("serve: both displays draw at most the chosen limit and count the rest", async ({ page }) => {
+  await ready(page, "/dev/viz/serve");
+  await page.getByRole("group", { name: "描く上限" }).getByRole("button", { name: "10本" }).click();
+  for (const display of ["4つに並べる", "重ねる"]) {
+    await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: display, exact: true }).click();
+    await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
+    const coverage = page.getByTestId("coverage-note");
+    await expect(coverage).toContainText("表示 10本／全");
+    await expect(coverage).toContainText("表示の上限を超えた");
+  }
+  await page.getByRole("group", { name: "描く上限" }).getByRole("button", { name: /既定/ }).click();
+  await expect(page.getByTestId("coverage-note")).not.toContainText("表示の上限を超えた");
 });
 
 test("serve: four labelled panels, and an overlay with the unresolved group", async ({ page }) => {
@@ -148,12 +241,42 @@ test("serve: four labelled panels, and an overlay with the unresolved group", as
   await expect(page.getByRole("group", { name: "サイド" })).toBeVisible();
 });
 
-test("positions: points and density share one scale and every missing sample is counted", async ({ page }) => {
+test("positions: the legend follows the display, and the missing count is the shown phase's", async ({ page }) => {
   await ready(page, "/dev/viz/positions");
   await expect(page.getByTestId("position-panel-labels")).toBeVisible();
-  await expect(page.getByTestId("coverage-note")).toContainText("点");
+  const legend = page.getByTestId("position-legend");
+  for (const label of ["観測した位置", "推定した位置", "観測か推定か不明"]) await expect(legend).toContainText(label);
+  await expect(page.getByTestId("density-key")).toBeVisible();
   await page.getByRole("group", { name: "表示" }).getByRole("button", { name: "密度", exact: true }).click();
-  await expect(page.getByText("推定した位置")).toBeVisible();
+  await expect(legend).not.toContainText("推定した位置");
+  await expect(page.getByTestId("density-key")).toBeVisible();
+  await page.getByRole("group", { name: "表示" }).getByRole("button", { name: "点", exact: true }).click();
+  await expect(legend).toContainText("観測か推定か不明");
+  await expect(page.getByTestId("density-key")).toHaveCount(0);
+
+  // Every phase has the same players in the same points, so drawn + not drawn must add up to the same total.
+  const totals = new Set<string>();
+  const missing: number[] = [];
+  for (const phase of ["サーブの打点", "レシーブの打点", "ポイントの終わり"]) {
+    await page.getByRole("group", { name: "局面" }).getByRole("button", { name: phase }).click();
+    const text = (await page.getByTestId("coverage-note").textContent()) ?? "";
+    totals.add(/全 (\d+)点/.exec(text)?.[1] ?? "none");
+    missing.push(Number(/描けない (\d+)点/.exec(text)?.[1] ?? "0"));
+  }
+  expect([...totals]).toHaveLength(1);
+  expect(new Set(missing).size).toBeGreaterThan(1);
+});
+
+test("the benchmark counts only the frames after its start, even after the page sat idle", async ({ page }) => {
+  test.setTimeout(60_000);
+  const frame = await ready(page, "/dev/viz/positions");
+  // Drawing is on demand: nothing is drawn while the page is idle.
+  await page.waitForTimeout(5_000);
+  await page.getByRole("button", { name: "4秒回して計測" }).click();
+  await expect(frame).toHaveAttribute("data-bench", /fps/, { timeout: 30_000 });
+  const bench = JSON.parse((await frame.getAttribute("data-bench")) ?? "null") as { frames: number; fps: number };
+  expect(bench.frames).toBeGreaterThan(1);
+  expect(bench.fps).toBeGreaterThan(0);
 });
 
 test("touch screens scroll the page until the user turns on 3D control", async ({ page }, info) => {

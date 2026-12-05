@@ -8,15 +8,15 @@ import { OUTCOME_CATEGORIES } from "@/lib/viz3d/outcome";
 import { STAGE } from "@/lib/viz3d/palette";
 import { stepId } from "@/lib/viz3d/selection";
 import {
-  SERVE_SIDE_LABEL,
-  groupServes,
+  layoutServes,
   SERVE_GRID,
   SERVE_OUTCOME_LABEL,
-  type ServeSide,
+  SERVE_SIDE_LABEL,
+  type ServeDisplay,
   type ServeItem,
-  serveCellKey,
+  type ServeSide,
 } from "@/lib/viz3d/serves";
-import { prepareTrajectories, type TrajectoryItem } from "@/lib/viz3d/trajectories";
+import { DEFAULT_TRAJECTORY_LIMIT } from "@/lib/viz3d/trajectories";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
@@ -30,25 +30,8 @@ const SERVE_CATEGORIES = OUTCOME_CATEGORIES;
 
 const GRID: PanelLayout = { cols: 2, rows: 2, gapPx: 6 };
 
-type Mode = "grid" | "overlay";
 type NumberFilter = "all" | "1" | "2";
 type SideFilter = "all" | ServeSide;
-
-function toItem(serve: ServeItem): TrajectoryItem {
-  return {
-    id: serve.id,
-    segments: serve.segments,
-    category: serve.outcome ?? "unresolved",
-    bounce: serve.bounce,
-    point: serve.point,
-    label: serve.label,
-    details: [
-      { label: "サイド", value: serve.serveSide ? SERVE_SIDE_LABEL[serve.serveSide] : "不明" },
-      { label: "ポイント", value: serve.outcome ? SERVE_OUTCOME_LABEL[serve.outcome] : "未確定" },
-      ...(serve.details ?? []),
-    ],
-  };
-}
 
 export interface ServeViewProps {
   title: string;
@@ -56,6 +39,8 @@ export interface ServeViewProps {
   serves: readonly ServeItem[];
   /** The end the serves are hit from; sets the default camera behind the server. */
   serverSide: "A" | "B";
+  /** Drawing budget for both displays; serves beyond it are counted, not drawn. */
+  limit?: number;
   onOpenPoint?: (pointId: string) => void;
   height?: string;
   showPerf?: boolean;
@@ -65,35 +50,22 @@ export interface ServeViewProps {
  * Serves by court side (deuce/ad) and point won/lost: four synchronised panels
  * that rotate together, or all serves overlaid on one court.
  */
-export function ServeView({ title, serves, serverSide, onOpenPoint, height, showPerf }: ServeViewProps) {
-  const [mode, setMode] = useState<Mode>("grid");
+export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTORY_LIMIT, onOpenPoint, height, showPerf }: ServeViewProps) {
+  const [mode, setMode] = useState<ServeDisplay>("grid");
   const [number, setNumber] = useState<NumberFilter>("all");
   const [side, setSide] = useState<SideFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const filtered = useMemo(
-    () => serves.filter((s) => number === "all" || String(s.serveNumber) === number),
-    [serves, number],
-  );
-  const groups = useMemo(() => groupServes(filtered), [filtered]);
-  const overlayItems = useMemo(
-    () => filtered.filter((s) => side === "all" || s.serveSide === side).map(toItem),
-    [filtered, side],
-  );
-  // Validation runs on everything shown, so invalid samples are counted in both modes.
-  const prepared = useMemo(() => prepareTrajectories(filtered.map(toItem), SERVE_CATEGORIES), [filtered]);
-  const invalidIds = useMemo(() => new Set(prepared.invalid.map((i) => i.id)), [prepared]);
-
-  const panels = useMemo(
+  const { panels, counts } = useMemo(
     () =>
-      mode === "grid"
-        ? SERVE_GRID.map((c) => {
-            const key = serveCellKey(c.serveSide, c.outcome);
-            return { key, items: groups.cells[key].map(toItem).filter((i) => !invalidIds.has(i.id)) };
-          })
-        : [{ key: "overlay", items: overlayItems.filter((i) => !invalidIds.has(i.id)) }],
-    [mode, groups, overlayItems, invalidIds],
+      layoutServes(serves, {
+        display: mode,
+        serveNumber: number === "all" ? "all" : (Number(number) as 1 | 2),
+        serveSide: side,
+        limit,
+      }),
+    [serves, mode, number, side, limit],
   );
   const shown = panels.flatMap((p) => p.items);
   const ids = shown.map((i) => i.id);
@@ -214,17 +186,15 @@ export function ServeView({ title, serves, serverSide, onOpenPoint, height, show
         )}
       </VizFrame>
       <CoverageNote
-        drawn={shown.length}
+        drawn={counts.drawn}
         unit="本"
-        invalid={prepared.invalid.length}
-        hiddenByFilter={serves.length - filtered.length + (mode === "overlay" ? filtered.length - overlayItems.length : 0)}
-        extra={
-          mode === "grid" && groups.sideUnknown + groups.outcomeUnknown > 0 ? (
-            <span className="tabular-nums">
-              ・4つの枠に入らない {groups.sideUnknown + groups.outcomeUnknown}本（サイド不明 {groups.sideUnknown}・勝敗未確定 {groups.outcomeUnknown}）
-            </span>
-          ) : null
-        }
+        invalid={counts.invalid}
+        overLimit={counts.overLimit}
+        hiddenByFilter={counts.hiddenByFilter}
+        others={[
+          { label: "4つの枠に入らない（サイド不明）", count: counts.sideUnknown },
+          { label: "4つの枠に入らない（勝敗未確定）", count: counts.outcomeUnknown },
+        ]}
       />
       {selected ? (
         <SelectionCard

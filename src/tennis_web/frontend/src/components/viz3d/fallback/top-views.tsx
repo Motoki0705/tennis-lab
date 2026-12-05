@@ -8,9 +8,11 @@ import type { CSSProperties } from "react";
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { cn } from "@/lib/utils";
-import { NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
-import type { PositionSample } from "@/lib/viz3d/positions";
-import { bones, JOINT_INDEX, jointCountOf, limbSide, type PoseSequence, samplePose } from "@/lib/viz3d/skeleton";
+import type { CourtVec3 } from "@/lib/viz3d/coords";
+import { DENSITY_RAMP, densityStyle, NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
+import { type DensityGrid, densityCells, type PositionSample } from "@/lib/viz3d/positions";
+import type { CourtSide } from "@/lib/viz3d/side";
+import { headCenter, limbSide, type PoseSequence, samplePose, SKELETONS } from "@/lib/viz3d/skeleton";
 import type { TrajectoryCategory, TrajectoryItem } from "@/lib/viz3d/trajectories";
 
 /** The dark stage colours, so the 2D view matches the 3D one and keeps the validated contrast. */
@@ -74,12 +76,21 @@ export function TrajectoryTopView({
 
 export function PositionTopView({
   samples,
+  density,
+  scaleMax,
+  showPoints,
+  showDensity,
   selectedId,
   onSelect,
   title,
   className,
 }: {
   samples: readonly PositionSample[];
+  /** Per-pair density of this panel, scaled by `scaleMax` (shared by the compared panels). */
+  density: readonly { side: CourtSide; grid: DensityGrid }[];
+  scaleMax: number;
+  showPoints: boolean;
+  showDensity: boolean;
   selectedId: string | null;
   onSelect?: (id: string | null) => void;
   title: string;
@@ -88,31 +99,56 @@ export function PositionTopView({
   return (
     <div style={STAGE_VARS} className={cn("overflow-hidden rounded-xl", className)} data-testid="position-top-view">
       <CourtSvg title={title}>
-        {samples.map((s) => {
-          const color = SIDE_COLOR[s.side];
-          const focused = s.id === selectedId;
-          const r = focused ? 0.3 : 0.18;
-          return s.quality === "observed" ? (
-            <circle key={s.id} cx={s.x} cy={s.y} r={r} fill={color} opacity={selectedId && !focused ? 0.3 : 0.9} onClick={onSelect ? () => onSelect(s.id) : undefined} />
-          ) : (
-            <circle key={s.id} cx={s.x} cy={s.y} r={r} fill="none" stroke={color} strokeWidth={0.07} opacity={selectedId && !focused ? 0.3 : 1} onClick={onSelect ? () => onSelect(s.id) : undefined} />
-          );
-        })}
+        {showDensity && (
+          <g data-testid="density-cells">
+            {density.map(({ side, grid }) =>
+              densityCells(grid, scaleMax).map((c, i) => {
+                const { rgb, alpha } = densityStyle(DENSITY_RAMP[side], c.v);
+                const half = grid.cellM / 2;
+                return (
+                  <rect
+                    key={`${side}-${i}`}
+                    x={c.x - half}
+                    y={c.y - half}
+                    width={grid.cellM}
+                    height={grid.cellM}
+                    fill={`rgb(${rgb.join(" ")})`}
+                    fillOpacity={alpha}
+                  />
+                );
+              }),
+            )}
+          </g>
+        )}
+        {showPoints && (
+          <g data-testid="position-marks">
+            {samples.map((s) => {
+              const color = SIDE_COLOR[s.side];
+              const focused = s.id === selectedId;
+              const r = focused ? 0.3 : 0.18;
+              const opacity = selectedId && !focused ? 0.3 : 1;
+              const onClick = onSelect ? () => onSelect(s.id) : undefined;
+              if (s.quality === "observed") return <circle key={s.id} cx={s.x} cy={s.y} r={r} fill={color} opacity={opacity * 0.9} onClick={onClick} />;
+              return (
+                <g key={s.id} opacity={opacity} onClick={onClick}>
+                  {s.quality === "unknown" && <circle cx={s.x} cy={s.y} r={r * 0.6} fill={NEUTRAL} />}
+                  <circle cx={s.x} cy={s.y} r={r} fill="none" stroke={color} strokeWidth={0.07} />
+                </g>
+              );
+            })}
+          </g>
+        )}
       </CourtSvg>
     </div>
   );
 }
 
-/**
- * The skeleton at `time`, seen from behind the player's end (pair A: from
- * y < 0, pair B: from y > 0), so left and right match the 3D "behind" view.
- */
-/** Horizontal extent (metres, seen from behind) of the sequences over all their frames. */
-function backSpan(sequences: readonly PoseSequence[]): { min: number; max: number } | null {
+/** Horizontal extent (metres, seen from behind the `behind` end) of the sequences over all their frames. */
+function backSpan(sequences: readonly PoseSequence[], behind: (s: PoseSequence) => CourtSide): { min: number; max: number } | null {
   let min = Infinity;
   let max = -Infinity;
   for (const s of sequences) {
-    const flip = s.side === "A" ? 1 : -1;
+    const flip = behind(s) === "A" ? 1 : -1;
     for (const f of s.frames)
       for (const j of f.joints)
         if (j) {
@@ -123,33 +159,40 @@ function backSpan(sequences: readonly PoseSequence[]): { min: number; max: numbe
   return Number.isFinite(min) ? { min, max } : null;
 }
 
-/** The width every back view of these sequences shares, so side-by-side panels match. */
+/** The width every back view of these sequences shares (each seen from its own end), so side-by-side panels match. */
 export function backViewWidth(sequences: readonly PoseSequence[]): number {
-  return Math.max(0, ...sequences.map((s) => {
-    const span = backSpan([s]);
-    return span ? span.max - span.min + 0.8 : 0;
-  }));
+  return Math.max(
+    0,
+    ...sequences.map((s) => {
+      const span = backSpan([s], (x) => x.side);
+      return span ? span.max - span.min + 0.8 : 0;
+    }),
+  );
 }
 
 /**
- * The skeleton at `time` seen from behind the player's end. The frame covers
- * the whole swing (not only this moment), so the figure keeps its scale while
- * the time changes.
+ * The skeleton at `time` seen from behind the `behind` end (A: from y < 0,
+ * B: from y > 0), so left and right match the 3D "behind" view. The frame
+ * covers the whole swing, so the figure keeps its scale while the time changes.
  */
 export function PoseBackView({
   sequences,
+  behind,
   time,
   title,
   widthM,
 }: {
   sequences: readonly PoseSequence[];
+  /** The end the viewer stands behind (overlaid sequences are already turned to it). */
+  behind: CourtSide;
   time: number;
   title: string;
   /** Minimum frame width in metres (from `backViewWidth`, shared by panels). */
   widthM: number;
 }) {
+  const flip = behind === "A" ? 1 : -1;
   const poses = sequences.map((s) => ({ sequence: s, pose: samplePose(s, time) }));
-  const span = backSpan(sequences);
+  const span = backSpan(sequences, () => behind);
   if (!span || poses.every(({ pose }) => !pose || pose.present === 0)) {
     return <p className="rounded-xl border px-3 py-6 text-center text-sm text-muted-foreground">この時刻の姿勢はありません。</p>;
   }
@@ -169,18 +212,15 @@ export function PoseBackView({
       <line x1={minX} y1={0} x2={maxX} y2={0} stroke={STAGE.line} strokeWidth={0.01} opacity={0.4} />
       {poses.map(({ sequence, pose }) => {
         if (!pose) return null;
-        const count = jointCountOf(pose.joints.length);
-        const flip = sequence.side === "A" ? 1 : -1;
-        const p = (i: number) => {
-          const j = pose.joints[i];
-          return j ? ([flip * j[0], -j[2]] as const) : null;
-        };
+        const def = SKELETONS[sequence.skeleton];
+        const p = (j: CourtVec3 | null) => (j ? ([flip * j[0], -j[2]] as const) : null);
+        const head = p(headCenter(def, pose.joints));
         return (
           <g key={sequence.id}>
-            {bones(count).map(([a, b]) => {
-              const pa = p(a);
-              const pb = p(b);
-              if (!pa || !pb || b === JOINT_INDEX.head) return null;
+            {def.bones.map(([a, b]) => {
+              const pa = p(pose.joints[a]);
+              const pb = p(pose.joints[b]);
+              if (!pa || !pb) return null;
               return (
                 <line
                   key={`${a}-${b}`}
@@ -189,13 +229,13 @@ export function PoseBackView({
                   x2={pb[0]}
                   y2={pb[1]}
                   stroke={sequence.color}
-                  strokeOpacity={limbSide(b) === "left" ? 0.6 : 1}
+                  strokeOpacity={limbSide(def, b) === "left" ? 0.6 : 1}
                   strokeWidth={0.045}
                   strokeLinecap="round"
                 />
               );
             })}
-            {p(JOINT_INDEX.head) && <circle cx={p(JOINT_INDEX.head)![0]} cy={p(JOINT_INDEX.head)![1]} r={0.1} fill={sequence.color} />}
+            {head && <circle cx={head[0]} cy={head[1]} r={0.1} fill={sequence.color} />}
           </g>
         );
       })}

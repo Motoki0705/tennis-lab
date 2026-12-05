@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import type { SideId } from "@/lib/contract/types";
+import type { CourtSide } from "@/lib/viz3d/side";
 import type { MissingCount } from "@/lib/viz3d/missing";
 import { OUTCOME_CATEGORIES } from "@/lib/viz3d/outcome";
 import type { TrajectoryItem } from "@/lib/viz3d/trajectories";
@@ -12,20 +12,20 @@ import { TrajectoryView } from "../trajectory-view";
 import { LabSection } from "./lab-section";
 import { useOpenPoint } from "./open-point";
 
-type Data = Record<SideId | "unknown", { items: TrajectoryItem[]; missing: MissingCount[] }>;
+type Data = Record<CourtSide | "unknown", { items: TrajectoryItem[]; missing: MissingCount[] }>;
 const COUNTS = [
   { id: "30", label: "30本" },
   { id: "100", label: "100本" },
   { id: "all", label: "すべて" },
 ] as const;
 
-export function TrajectoryLab({ data, sideLabels }: { data: Data; sideLabels: Record<SideId, string> }) {
+export function TrajectoryLab({ data, sideLabels }: { data: Data; sideLabels: Record<CourtSide, string> }) {
   const openPoint = useOpenPoint();
   const [side, setSide] = useState<"A" | "B" | "both">("A");
   const [count, setCount] = useState<(typeof COUNTS)[number]["id"]>("100");
   const { items, missing } = useMemo(() => {
     // "両方" also includes shots whose hitter is not resolved.
-    const sides: (SideId | "unknown")[] = side === "both" ? ["A", "B", "unknown"] : [side];
+    const sides: (CourtSide | "unknown")[] = side === "both" ? ["A", "B", "unknown"] : [side];
     const all = sides.flatMap((s) => data[s].items);
     const merged = new Map<string, number>();
     for (const s of sides) for (const m of data[s].missing) merged.set(m.reason, (merged.get(m.reason) ?? 0) + m.count);

@@ -2,10 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { courtToWorld, STAGE_EXTENT } from "@/lib/viz3d/coords";
-import { type FrameSummary, summarizeFrames } from "@/lib/viz3d/perf";
+import { FrameMeter, type FrameSummary } from "@/lib/viz3d/perf";
 import type { CameraPose } from "@/lib/viz3d/view";
 
 const TRANSITION_SEC = 0.7;
+/** Longest step a preset transition takes per frame: after an idle pause the glide still plays. */
+const MAX_STEP_SEC = 1 / 20;
 export const BENCHMARK_SEC = 4;
 
 export interface RigOptions {
@@ -22,7 +24,7 @@ export interface RigOptions {
 export class OrbitRig {
   readonly controls: OrbitControls;
   private transition: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
-  private benchmark: { elapsed: number; intervals: number[]; last: number; done: (s: FrameSummary | null) => void } | null = null;
+  private benchmark: { meter: FrameMeter; done: (s: FrameSummary | null) => void } | null = null;
   private placed = false;
 
   constructor(
@@ -62,15 +64,20 @@ export class OrbitRig {
   }
 
   startBenchmark(done: (summary: FrameSummary | null) => void) {
-    this.benchmark = { elapsed: 0, intervals: [], last: performance.now(), done };
+    this.benchmark = { meter: new FrameMeter(BENCHMARK_SEC * 1000), done };
   }
 
-  /** Advances one frame; true while the camera is still moving (the caller keeps rendering). */
-  update(delta: number): boolean {
+  /**
+   * Advances one frame; true while the camera is still moving (the caller
+   * keeps rendering). `delta` is the renderer clock's step, which spans any
+   * idle time before this frame, so it is capped for the glide and not used
+   * by the benchmark.
+   */
+  update(delta: number, nowMs: number): boolean {
     let moving = false;
     const tr = this.transition;
     if (tr) {
-      tr.t = Math.min(1, tr.t + delta / TRANSITION_SEC);
+      tr.t = Math.min(1, tr.t + Math.min(delta, MAX_STEP_SEC) / TRANSITION_SEC);
       const e = 1 - (1 - tr.t) ** 3;
       this.camera.position.lerpVectors(tr.from, tr.to, e);
       this.controls.target.lerpVectors(tr.fromTarget, tr.toTarget, e);
@@ -79,17 +86,13 @@ export class OrbitRig {
     }
     const bench = this.benchmark;
     if (bench) {
-      const now = performance.now();
-      bench.intervals.push(now - bench.last);
-      bench.last = now;
-      bench.elapsed += delta;
+      const { stepSec, done } = bench.meter.tick(nowMs);
       const offset = this.camera.position.clone().sub(this.controls.target);
-      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), delta * ((2 * Math.PI) / BENCHMARK_SEC));
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), stepSec * ((2 * Math.PI) / BENCHMARK_SEC));
       this.camera.position.copy(this.controls.target).add(offset);
-      if (bench.elapsed >= BENCHMARK_SEC) {
+      if (done) {
         this.benchmark = null;
-        // The first interval includes the wait before the measurement started.
-        bench.done(summarizeFrames(bench.intervals.slice(1)));
+        bench.done(bench.meter.summary());
       }
       moving = true;
     }
@@ -98,7 +101,7 @@ export class OrbitRig {
     target.x = THREE.MathUtils.clamp(target.x, -STAGE_EXTENT.halfWidth, STAGE_EXTENT.halfWidth);
     target.y = THREE.MathUtils.clamp(target.y, 0, 3);
     target.z = THREE.MathUtils.clamp(target.z, -STAGE_EXTENT.halfLength, STAGE_EXTENT.halfLength);
-    return this.controls.update(delta) || moving;
+    return this.controls.update(Math.min(delta, MAX_STEP_SEC)) || moving;
   }
 
   dispose() {

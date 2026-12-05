@@ -63,3 +63,31 @@ test("without WebGL the serve grid keeps its four labelled panels and the pose i
   await page.getByRole("slider").fill("0.3");
   await expect(page.getByText("+0.30 秒")).toBeVisible();
 });
+
+test("without WebGL the position display switches between points and density", async ({ page }) => {
+  await fallback(page, "/dev/viz/positions");
+  const view = page.getByTestId("position-top-view").first();
+  const legend = page.getByTestId("position-legend");
+  const choose = (name: string) => page.getByRole("group", { name: "表示" }).getByRole("button", { name, exact: true }).click();
+  await expect(view.getByTestId("density-cells")).toHaveCount(1);
+  await expect(view.getByTestId("position-marks")).toHaveCount(1);
+  await choose("密度");
+  await expect(view.getByTestId("density-cells")).toHaveCount(1);
+  await expect(view.getByTestId("position-marks")).toHaveCount(0);
+  await expect(legend).not.toContainText("推定した位置");
+  await expect(page.getByTestId("density-key")).toBeVisible();
+  await choose("点");
+  await expect(view.getByTestId("density-cells")).toHaveCount(0);
+  await expect(view.getByTestId("position-marks")).toHaveCount(1);
+  await expect(legend).toContainText("観測か推定か不明");
+  await expect(page.getByTestId("density-key")).toHaveCount(0);
+});
+
+test("without WebGL each compared player keeps a back view of their own", async ({ page }) => {
+  await fallback(page, "/dev/viz/pose");
+  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "エンドの違う3本" }).click();
+  await expect(page.getByTestId("pose-back-view")).toHaveCount(3);
+  await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる（腰と向きをそろえる）" }).click();
+  await expect(page.getByTestId("pose-back-view")).toHaveCount(1);
+  await expect(page.getByTestId("pose-back-view").locator("g")).toHaveCount(3);
+});

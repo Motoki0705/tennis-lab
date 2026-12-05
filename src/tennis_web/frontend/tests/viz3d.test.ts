@@ -3,30 +3,49 @@ import test from "node:test";
 
 import { COURT } from "../src/lib/court/geometry";
 import { devPagesEnabled } from "../src/lib/data/dev-pages";
-import { bounceFromLanding, type ShotTrajectory, trajectorySegments } from "../src/lib/viz3d/adapters";
+import { bounceFromLanding, courtSide, positionQuality, type ShotTrajectory, sideLabelsOf, trajectorySegments } from "../src/lib/viz3d/adapters";
 import { type CourtVec3, courtToWorld, NET } from "../src/lib/viz3d/coords";
 import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
-import { panelRect } from "../src/lib/viz3d/panels";
-import { summarizeFrames } from "../src/lib/viz3d/perf";
-import { densityGrid } from "../src/lib/viz3d/positions";
-import { stepId } from "../src/lib/viz3d/selection";
-import { groupServes, type ServeItem } from "../src/lib/viz3d/serves";
+import { type PanelView, panelPoint, panelRect } from "../src/lib/viz3d/panels";
+import { FrameMeter, summarizeFrames } from "../src/lib/viz3d/perf";
 import {
-  bones,
-  JOINT_INDEX,
-  jointCountOf,
+  countByQuality,
+  DENSITY_FLOOR,
+  densityCells,
+  densityGrid,
+  MAX_POSITION_LIMIT,
+  type PositionSample,
+  preparePositions,
+} from "../src/lib/viz3d/positions";
+import { stepId } from "../src/lib/viz3d/selection";
+import { groupServes, layoutServes, type ServeItem } from "../src/lib/viz3d/serves";
+import {
+  alignTo,
+  anchorOf,
+  ballTrail,
+  COCO17_JOINTS,
+  jointIndex,
+  MAX_POSE_FRAMES,
   type PoseSequence,
+  poseLayout,
   poseProblem,
+  SKELETONS,
+  type SkeletonKind,
   SMPL_JOINTS,
   SMPL_PARENTS,
   sampleBall,
   samplePose,
 } from "../src/lib/viz3d/skeleton";
 import { labMatch, labPositions, labServes, labSwings, labTrajectories } from "../src/lib/viz3d/synthetic/lab";
+import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
+import { syntheticSwing } from "../src/lib/viz3d/synthetic/poses";
 import {
   MAX_TRAJECTORY_LIMIT,
+  MAX_TRAJECTORY_SAMPLES,
   prepareTrajectories,
   smoothSegment,
+  subdivisionsFor,
+  TRAJECTORY_POINT_BUDGET,
   type TrajectoryItem,
   trajectoryProblem,
   type TrajectorySample,
@@ -65,6 +84,23 @@ test("trajectory problems are detected instead of drawn", () => {
   assert.equal(trajectoryProblem(item("d", [[arc[1], arc[0]]])), "time_not_increasing");
   assert.equal(trajectoryProblem(item("e", [arc.slice(0, 3), arc.slice(2)])), "segments_overlap");
   assert.equal(trajectoryProblem(item("f", [arc.slice(0, 2), arc.slice(2)])), null);
+  const long: TrajectorySample[] = Array.from({ length: MAX_TRAJECTORY_SAMPLES + 1 }, (_, i) => [i * 0.01, 0, -10 + i * 0.1, 1]);
+  assert.equal(trajectoryProblem(item("g", [long])), "too_many_samples");
+  assert.equal(trajectoryProblem(item("h", [long.slice(0, MAX_TRAJECTORY_SAMPLES)])), null);
+});
+
+test("smoothing keeps every drawn item within the point budget", () => {
+  const full: TrajectorySample[] = Array.from({ length: MAX_TRAJECTORY_SAMPLES }, (_, i) => [i * 0.01, 0, -10 + i * 0.1, 1]);
+  const items = Array.from({ length: MAX_TRAJECTORY_LIMIT }, (_, i) => item(String(i), [full]));
+  const sub = subdivisionsFor(items, 6);
+  assert.equal(sub, 1, "the most items with the most samples fall back to the polyline through the samples");
+  const intervals = (n: number) => n * (MAX_TRAJECTORY_SAMPLES - 1);
+  assert.ok(intervals(items.length) * sub <= TRAJECTORY_POINT_BUDGET * 2, "at most one point per sample interval beyond the budget");
+  const few = items.slice(0, 100);
+  const s = subdivisionsFor(few, 6);
+  assert.ok(s >= 1 && s <= 6 && intervals(few.length) * s <= TRAJECTORY_POINT_BUDGET, `${s}`);
+  assert.equal(subdivisionsFor([item("a", [arc])], 6), 6, "small inputs keep the preferred smoothing");
+  assert.equal(subdivisionsFor([], 5), 5);
 });
 
 test("prepareTrajectories counts every item it does not draw", () => {
@@ -94,8 +130,8 @@ test("the smooth curve passes through every sample and stays between neighbours"
   assert.deepEqual(smoothSegment(arc.slice(0, 2), 2), [[0, -10, 1], [0, -8.5, 1.5], [0, -7, 2]]);
 });
 
-function serve(id: string, serveSide: ServeItem["serveSide"], outcome: ServeItem["outcome"]): ServeItem {
-  return { id, serveSide, outcome, serveNumber: 1, segments: [arc], bounce: null, point: null, label: id };
+function serve(id: string, serveSide: ServeItem["serveSide"], outcome: ServeItem["outcome"], serveNumber: 1 | 2 = 1): ServeItem {
+  return { id, serveSide, outcome, serveNumber, segments: [arc], bounce: null, point: null, label: id };
 }
 
 test("each serve lands in exactly one cell or one unknown count", () => {
@@ -117,6 +153,88 @@ test("each serve lands in exactly one cell or one unknown count", () => {
   });
   assert.equal(g.sideUnknown, 2);
   assert.equal(g.outcomeUnknown, 1);
+});
+
+test("both serve displays apply the drawing limit and count every serve once", () => {
+  const sides = ["deuce", "ad", null] as const;
+  const outcomes = ["won", "lost", null] as const;
+  const serves: ServeItem[] = Array.from({ length: 60 }, (_, i) =>
+    serve(`s${i}`, sides[i % 3], outcomes[Math.floor(i / 3) % 3], i % 4 === 0 ? 2 : 1),
+  );
+  serves.push({ ...serve("bad", "deuce", "won"), segments: [] });
+  const sum = (c: ReturnType<typeof layoutServes>["counts"]) =>
+    c.drawn + c.hiddenByFilter + c.sideUnknown + c.outcomeUnknown + c.invalid + c.overLimit;
+  for (const display of ["grid", "overlay"] as const) {
+    for (const limit of [5, 300]) {
+      for (const serveNumber of ["all", 1] as const) {
+        const layout = layoutServes(serves, { display, serveNumber, serveSide: "all", limit });
+        const drawnInPanels = layout.panels.flatMap((p) => p.items);
+        assert.equal(drawnInPanels.length, layout.counts.drawn, `${display} ${limit}`);
+        assert.ok(layout.counts.drawn <= limit, `${display}: the limit is applied`);
+        assert.equal(layout.counts.total, serves.length);
+        assert.equal(sum(layout.counts), serves.length, `${display} ${limit} ${serveNumber}: every serve counted once`);
+        assert.equal(layout.counts.invalid, 1);
+        assert.equal(new Set(drawnInPanels.map((i) => i.id)).size, drawnInPanels.length);
+      }
+    }
+    const capped = layoutServes(serves, { display, serveNumber: "all", serveSide: "all", limit: 5 });
+    assert.equal(capped.counts.drawn, 5);
+    assert.ok(capped.counts.overLimit > 0);
+  }
+  const grid = layoutServes(serves, { display: "grid", serveNumber: "all", serveSide: "all" });
+  assert.equal(grid.panels.length, 4);
+  for (const p of grid.panels)
+    for (const i of p.items) {
+      const s = serves.find((x) => x.id === i.id)!;
+      assert.equal(p.key, `${s.serveSide}-${s.outcome}`, "a drawn serve sits in its own cell");
+    }
+  // The side filter is an overlay control; the grid always shows both sides.
+  const ad = layoutServes(serves, { display: "overlay", serveNumber: "all", serveSide: "ad" });
+  assert.ok(ad.panels[0].items.every((i) => serves.find((x) => x.id === i.id)!.serveSide === "ad"));
+  assert.equal(layoutServes(serves, { display: "grid", serveNumber: "all", serveSide: "ad" }).counts.hiddenByFilter, 0);
+  assert.throws(() => layoutServes(serves, { display: "grid", serveNumber: "all", serveSide: "all", limit: 0 }), /limit/);
+});
+
+function position(id: string, side: "A" | "B", group: string, quality: PositionSample["quality"] = "observed"): PositionSample {
+  return { id, side, playerId: `${side}1`, x: 0, y: side === "A" ? -8 : 8, quality, group, label: id, point: null };
+}
+
+test("positions: the limit, the pair filter and the groups count every sample once", () => {
+  const samples = Array.from({ length: 30 }, (_, i) =>
+    position(`p${i}`, i % 2 === 0 ? "A" : "B", ["won", "lost", "unresolved"][i % 3], (["observed", "estimated", "unknown"] as const)[i % 3]),
+  );
+  const groups = [
+    { id: "won", label: "得点" },
+    { id: "lost", label: "失点" },
+  ];
+  for (const sides of ["all", "A"] as const) {
+    for (const limit of [4, 2000]) {
+      const p = preparePositions(samples, groups, { sides, limit });
+      const c = p.counts;
+      assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overLimit, samples.length, `${sides} ${limit}`);
+      assert.equal(p.panels.flatMap((x) => x.samples).length, c.drawn);
+      assert.ok(c.drawn <= limit);
+      for (const panel of p.panels) for (const s of panel.samples) assert.ok(s.group === panel.group.id && (sides === "all" || s.side === sides));
+    }
+  }
+  assert.equal(preparePositions(samples, groups, { sides: "all", limit: 4 }).counts.overLimit, 20 - 4);
+  assert.throws(() => preparePositions([...samples, samples[0]], groups, { sides: "all" }), /Duplicate/);
+  assert.throws(() => preparePositions(samples, [...groups, groups[0]], { sides: "all" }), /unique/);
+  assert.throws(() => preparePositions(samples, groups, { sides: "all", limit: MAX_POSITION_LIMIT + 1 }), /limit/);
+  // A position that does not say whether it was observed is its own state, not dropped.
+  assert.deepEqual(countByQuality(samples), { observed: 10, estimated: 10, unknown: 10 });
+});
+
+test("the 2D density cells use the shared maximum and the 3D floor", () => {
+  const g = densityGrid([{ x: 1, y: -6 }], { cellM: 0.25, bandwidthM: 0.8 });
+  const own = densityCells(g, g.max);
+  assert.ok(own.length > 0);
+  assert.ok(Math.abs(Math.max(...own.map((c) => c.v)) - 1) < 1e-9, "the peak of the panel with the shared maximum is full");
+  assert.ok(own.every((c) => c.v >= DENSITY_FLOOR && c.v <= 1));
+  const shared = densityCells(g, g.max * 4);
+  assert.ok(Math.max(...shared.map((c) => c.v)) <= 0.25 + 1e-9, "a panel scaled by a larger shared maximum stays lighter");
+  assert.ok(shared.length < own.length, "cells below the floor are left out");
+  assert.deepEqual(densityCells(densityGrid([]), 0), []);
 });
 
 test("density integrates to one, peaks at the sample and is empty without samples", () => {
@@ -144,20 +262,34 @@ const PY_SMPLH_SKELETON: [number, number][] = [
   [0, 2], [2, 5], [5, 8], [8, 11], [9, 14], [14, 17], [17, 19], [19, 21],
 ];
 
-test("the SMPL skeleton has one parent per joint and matches the Python body schema", () => {
+test("skeleton definitions: SMPL matches the Python body schema, COCO17 draws the body without face bones", () => {
   assert.equal(SMPL_JOINTS.length, 24);
   assert.equal(SMPL_PARENTS.length, 24);
   SMPL_PARENTS.forEach((p, i) => assert.ok(i === 0 ? p === -1 : p >= 0 && p < i));
-  const key = (pairs: [number, number][]) => pairs.map(([a, b]) => `${a}-${b}`).sort();
-  assert.deepEqual(key(bones(22)), key(PY_SMPLH_SKELETON));
-  assert.equal(bones(24).length, 23);
-  assert.equal(JOINT_INDEX.right_wrist, 21);
-  assert.equal(JOINT_INDEX.left_collar, 13);
-  assert.throws(() => jointCountOf(17), /22 or 24/);
+  const key = (pairs: readonly (readonly [number, number])[]) => pairs.map(([a, b]) => `${a}-${b}`).sort();
+  // The neck-to-head bone is drawn as the head sphere instead.
+  const head = jointIndex("smpl22", "head");
+  assert.deepEqual(key(SKELETONS.smpl22.bones), key(PY_SMPLH_SKELETON.filter(([, b]) => b !== head)));
+  assert.equal(SKELETONS.smpl24.bones.length, 22);
+  assert.equal(jointIndex("smpl24", "right_wrist"), 21);
+  assert.equal(jointIndex("smpl24", "left_collar"), 13);
+
+  const coco = SKELETONS.coco17;
+  assert.equal(coco.joints.length, 17);
+  assert.deepEqual([...coco.joints], [...COCO17_JOINTS]);
+  assert.equal(coco.bones.length, 12);
+  for (const [a, b] of coco.bones) for (const j of [a, b]) assert.ok(!coco.head.includes(j), `face joint ${coco.joints[j]} in a bone`);
+  assert.deepEqual(coco.head, [0, 1, 2, 3, 4]);
+  assert.deepEqual(coco.hips, [jointIndex("coco17", "left_hip"), jointIndex("coco17", "right_hip")]);
+  assert.throws(() => jointIndex("coco17", "pelvis"), /Unknown joint/);
 });
 
-function seq(frames: PoseSequence["frames"], ball?: PoseSequence["ball"]): PoseSequence {
-  return { id: "s", label: "s", side: "A", color: "#000", frames, ball, point: null };
+function seq(
+  frames: PoseSequence["frames"],
+  ball?: PoseSequence["ball"],
+  extra: Partial<Pick<PoseSequence, "skeleton" | "contactWindow" | "side" | "id">> = {},
+): PoseSequence {
+  return { id: "s", label: "s", side: "A", color: "#000", skeleton: "smpl22", frames, contactWindow: null, qualityNotes: [], ball, point: null, ...extra };
 }
 
 test("pose sampling interpolates, keeps missing joints missing and never bridges gaps", () => {
@@ -184,14 +316,118 @@ test("pose sampling interpolates, keeps missing joints missing and never bridges
   assert.equal(sampleBall(withBall, 0.2), null);
 });
 
+test("the ball trail breaks at a tracking gap, with valid samples on both sides", () => {
+  const b = (t: number): { t: number; position: CourtVec3 } => ({ t, position: [0, t * 10, 1] });
+  // 0.00-0.10 tracked, 0.10-0.30 lost (0.2 s gap), 0.30-0.40 tracked.
+  const s = seq([], [b(0), b(0.05), b(0.1), b(0.3), b(0.35), b(0.4)]);
+  const after = ballTrail(s, 0.4);
+  assert.equal(after.length, 2, "two runs, nothing drawn across the gap");
+  assert.deepEqual(after[0], [b(0).position, b(0.05).position, b(0.1).position]);
+  assert.deepEqual(after[1], [b(0.3).position, b(0.35).position, b(0.4).position]);
+  // Inside the gap: the first run only, and no point at the current time (the ball is not known there).
+  const inGap = ballTrail(s, 0.2);
+  assert.equal(inGap.length, 1);
+  assert.deepEqual(inGap[0], after[0]);
+  // Between two tracked samples, the run ends at the interpolated position.
+  const mid = ballTrail(s, 0.325);
+  assert.equal(mid.length, 2);
+  assert.equal(mid[1].length, 2);
+  assert.deepEqual(mid[1][0], b(0.3).position);
+  assert.ok(Math.abs(mid[1][1][1] - 3.25) < 1e-9, `${mid[1][1]}`);
+  // A run with one point has nothing to draw.
+  assert.equal(ballTrail(s, 0.3).length, 1);
+  assert.deepEqual(ballTrail(seq([]), 1), []);
+});
+
 test("pose problems are detected", () => {
   const j = (n: number): CourtVec3[] => Array.from({ length: n }, () => [0, 0, 1] as const);
   assert.equal(poseProblem(seq([])), "no_frames");
   assert.equal(poseProblem(seq([{ t: 0, joints: j(17) }])), "joint_count");
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }, { t: 0.1, joints: j(24) }])), "mixed_joint_count");
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }, { t: 0.1, joints: j(24) }])), "joint_count");
   assert.equal(poseProblem(seq([{ t: 0.1, joints: j(22) }, { t: 0.1, joints: j(22) }])), "time_not_increasing");
   assert.equal(poseProblem(seq([{ t: 0, joints: [[0, NaN, 0], ...j(21)] }])), "non_finite");
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(24) }])), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }])), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(24) }], undefined, { skeleton: "smpl24" })), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(17) }], undefined, { skeleton: "coco17" })), null);
+  const many = Array.from({ length: MAX_POSE_FRAMES + 1 }, (_, i) => ({ t: i / 30, joints: j(22) }));
+  assert.equal(poseProblem(seq(many)), "too_many_frames");
+  assert.equal(poseProblem(seq(many.slice(0, MAX_POSE_FRAMES))), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], undefined, { contactWindow: { start: 0.1, end: 0 } })), "bad_contact_window");
+  const ball = [
+    { t: 0.1, position: [0, 0, 1] as CourtVec3 },
+    { t: 0.1, position: [0, 1, 1] as CourtVec3 },
+  ];
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], ball)), "ball_time_not_increasing");
+  const noHips = j(22).map((p, i) => (i === 1 || i === 2 ? null : p));
+  assert.equal(poseProblem(seq([{ t: 0, joints: noHips }])), "no_hips");
+});
+
+/** A standing COCO17 figure whose hips are at (x, y), facing +y for pair A and -y for pair B. */
+function standing(id: string, side: "A" | "B", x: number, y: number, skeleton: SkeletonKind = "coco17"): PoseSequence {
+  const f = side === "A" ? 1 : -1;
+  const frames = [-0.1, 0, 0.1].map((t) => ({
+    t,
+    joints: SKELETONS[skeleton].joints.map((name): CourtVec3 => {
+      const lr = name.startsWith("left_") ? -f : name.startsWith("right_") ? f : 0;
+      const z = /ankle|foot/.test(name) ? 0.05 : /knee/.test(name) ? 0.5 : /hip|pelvis/.test(name) ? 0.95 : 1.5;
+      return [x + lr * 0.2 + t, y + (name.includes("wrist") ? f * 0.4 : 0), z];
+    }),
+  }));
+  return seq(frames, undefined, { id, side, skeleton });
+}
+
+test("aligning a sequence moves its hips onto the reference and turns it for the other end", () => {
+  const a = standing("a", "A", 2, -10);
+  const b = standing("b", "B", -1, 9);
+  assert.deepEqual(anchorOf(a), [2, -10, 0]);
+  const moved = alignTo(b, a);
+  assert.deepEqual(anchorOf(moved), [2, -10, 0]);
+  // Turned half a circle: B's right hand now points the same way as A's (right of a player facing +y is +x).
+  const rw = jointIndex("coco17", "right_wrist");
+  const frameAt0 = (s: PoseSequence) => s.frames.find((fr) => fr.t === 0)!;
+  const ra = frameAt0(a).joints[rw]!;
+  const rb = frameAt0(moved).joints[rw]!;
+  assert.ok(Math.hypot(ra[0] - rb[0], ra[1] - rb[1], ra[2] - rb[2]) < 1e-9, `${ra} vs ${rb}`);
+  assert.deepEqual(alignTo(standing("c", "A", 0, -5), a).frames[1].joints[rw], ra, "same end: moved only");
+
+  const view: PanelView = { from: [2, -10, 0], to: [-1, 9, 0], turn: true };
+  assert.deepEqual(panelPoint(view, [2, -10, 1.5]), [-1, 9, 1.5]);
+  assert.deepEqual(panelPoint(view, [2, -14, 3]), [-1, 13, 3], "a camera behind A ends up behind B");
+  assert.deepEqual(panelPoint({ ...view, turn: false }, [2, -14, 3]), [-1, 5, 3]);
+});
+
+test("the default pose view keeps every compared player in view, in panels and overlaid", () => {
+  const sets: PoseSequence[][] = [
+    // The review's case: two players at opposite ends.
+    [standing("a", "A", 2, -10), standing("b", "B", 2, 10)],
+    [standing("a", "A", 2.2, -10.6), standing("b", "A", -3, -2), standing("c", "B", -1.8, 10.9, "smpl24")],
+    labSwings("across_ends"),
+  ];
+  for (const sequences of sets) {
+    for (const arrangement of ["panels", "overlay"] as const) {
+      const layout = poseLayout(sequences, arrangement);
+      for (const aspect of [0.35, 0.8, 1.6]) {
+        for (const { id } of VIEW_PRESETS) {
+          const pose = presetPose(id as ViewPreset, aspect, layout.focus);
+          for (const panel of layout.panels) {
+            const camera = panel.view
+              ? { position: panelPoint(panel.view, pose.position), target: panelPoint(panel.view, pose.target) }
+              : pose;
+            for (const s of panel.sequences)
+              for (const f of s.frames)
+                for (const j of f.joints) {
+                  if (!j) continue;
+                  const q = project(camera, j, aspect);
+                  assert.ok(
+                    q.depth > 0 && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1,
+                    `${arrangement} ${id} @${aspect} ${s.id} t=${f.t}: NDC ${q.x.toFixed(2)},${q.y.toFixed(2)}`,
+                  );
+                }
+          }
+        }
+      }
+    }
+  }
 });
 
 /** Projects a court point into normalised device coordinates for a camera pose. */
@@ -252,6 +488,29 @@ test("panels split the canvas with gaps and cover it", () => {
   assert.deepEqual(d, { x: 406, y: 206, w: 400, h: 200 });
 });
 
+test("the benchmark meter ignores the idle time before its first frame", () => {
+  const m = new FrameMeter(4000);
+  // The page was idle for 5 s before the first frame after the start: not counted.
+  assert.deepEqual(m.tick(5000), { stepSec: 0, done: false });
+  let t = 5000;
+  let done = false;
+  let frames = 0;
+  while (!done) {
+    t += 16;
+    const r = m.tick(t);
+    assert.ok(Math.abs(r.stepSec - 0.016) < 1e-12);
+    done = r.done;
+    frames += 1;
+  }
+  assert.equal(frames, Math.ceil(4000 / 16));
+  const summary = m.summary();
+  assert.ok(summary);
+  assert.equal(summary.frames, frames);
+  assert.equal(summary.p50Ms, 16);
+  assert.equal(new FrameMeter(4000).summary(), null);
+  assert.throws(() => new FrameMeter(0), /positive/);
+});
+
 test("helpers: stepping, frame summary, adapters and the dev page gate", () => {
   assert.equal(stepId(["a", "b", "c"], null, 1), "a");
   assert.equal(stepId(["a", "b", "c"], null, -1), "c");
@@ -279,6 +538,14 @@ test("helpers: stepping, frame summary, adapters and the dev page gate", () => {
   assert.throws(() => trajectorySegments({ ...t, coordinateSystem: "other" as "court_pair_a_negative_y" }), /coordinate/);
   assert.equal(bounceFromLanding(null), null);
   assert.deepEqual(bounceFromLanding({ x: 1, y: 2, source: "estimated", call: "out" }), { x: 1, y: 2, call: "out", source: "estimated" });
+
+  assert.equal(courtSide("A"), "A");
+  assert.equal(courtSide("B"), "B");
+  assert.deepEqual(sideLabelsOf([{ id: "B", label: "後" }, { id: "A", label: "前" }]), { A: "前", B: "後" }, "by id, not by order");
+  assert.throws(() => sideLabelsOf([{ id: "A", label: "x" }, { id: "A", label: "y" }]), /pairs A and B/);
+  assert.equal(positionQuality(true), "observed");
+  assert.equal(positionQuality(false), "estimated");
+  assert.equal(positionQuality(null), "unknown");
 
   assert.equal(devPagesEnabled("demo"), true);
   assert.equal(devPagesEnabled("api"), false);
@@ -314,19 +581,45 @@ test("synthetic lab data is deterministic and valid for the parts", () => {
 
   const positions = labPositions();
   assert.ok(positions.samples.some((p) => p.quality === "estimated"));
-  assert.ok(positions.missing.length > 0);
+  assert.ok(positions.samples.some((p) => p.quality === "unknown"));
   for (const p of positions.samples) assert.ok(p.side === "A" ? p.y < 0 : p.y > 0, p.id);
+  // Missing positions are kept per phase, so a view shows the count of the phase it draws.
+  const missingIn = (phase: (typeof POSITION_PHASES)[number]["id"]) => positions.missing[phase].reduce((s, m) => s + m.count, 0);
+  const perPhase = POSITION_PHASES.map((p) => missingIn(p.id));
+  assert.ok(perPhase.every((n) => n > 0));
+  assert.ok(new Set(perPhase).size > 1, `phases differ: ${perPhase}`);
+  const players = labMatch().sides.reduce((s, side) => s + side.players.length, 0);
+  for (const phase of POSITION_PHASES) {
+    const drawn = positions.samples.filter((p) => p.phase === phase.id).length;
+    assert.equal(drawn + missingIn(phase.id), labMatch().points.length * players, phase.id);
+  }
 
-  for (const swing of labSwings()) {
+  for (const swing of [...labSwings("same_spot"), ...labSwings("across_ends")]) {
     assert.equal(poseProblem(swing), null, swing.id);
     // Rigid segments: the thigh keeps its length through the swing.
+    const hip = jointIndex(swing.skeleton, "right_hip");
+    const knee = jointIndex(swing.skeleton, "right_knee");
     const lengths = swing.frames.map((f) => {
-      const a = f.joints[JOINT_INDEX.right_hip]!;
-      const b = f.joints[JOINT_INDEX.right_knee]!;
+      const a = f.joints[hip]!;
+      const b = f.joints[knee]!;
       return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     });
     assert.ok(Math.max(...lengths) - Math.min(...lengths) < 0.01, `${swing.id} thigh ${Math.min(...lengths)}..${Math.max(...lengths)}`);
     for (const f of swing.frames) for (const j of f.joints) if (j) assert.ok(j[2] > -0.01, "no joint below the ground");
   }
-  assert.ok(labSwings()[1].frames.some((f) => f.joints.includes(null)), "the late swing has occluded joints");
+  const [success, late] = labSwings("same_spot");
+  assert.equal(success.skeleton, "coco17");
+  assert.ok(success.contactWindow && success.contactWindow.start <= 0 && success.contactWindow.end >= 0);
+  const lw = jointIndex("coco17", "left_wrist");
+  assert.ok(late.frames.some((f) => f.joints[lw] === null), "the late swing has occluded joints");
+  assert.ok(late.qualityNotes.length > 0, "and says why");
+  assert.equal(ballTrail(late, 0.3).length, 2, "its ball track drops out for a while");
+  const across = labSwings("across_ends");
+  assert.deepEqual(across.map((s) => s.side), ["A", "A", "B"]);
+  assert.equal(across[2].skeleton, "smpl24");
+  // The same swing as COCO17 and as SMPL stands at the same place.
+  const spec = { id: "x", label: "x", side: "A", color: "#000", at: { x: 1, y: -9 }, lateSec: 0, kneeLoad: 0.5, miss: false, point: null, contactWindow: null } as const;
+  const coco = anchorOf(syntheticSwing({ ...spec, skeleton: "coco17" }))!;
+  const smpl = anchorOf(syntheticSwing({ ...spec, skeleton: "smpl24" }))!;
+  assert.ok(Math.hypot(coco[0] - smpl[0], coco[1] - smpl[1]) < 0.05, `${coco} vs ${smpl}`);
 });

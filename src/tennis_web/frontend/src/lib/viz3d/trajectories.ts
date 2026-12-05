@@ -53,7 +53,8 @@ export type TrajectoryProblem =
   | "short_segment"
   | "non_finite"
   | "time_not_increasing"
-  | "segments_overlap";
+  | "segments_overlap"
+  | "too_many_samples";
 
 export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
   no_segments: "点列がない",
@@ -61,7 +62,18 @@ export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
   non_finite: "数値でない値がある",
   time_not_increasing: "時刻が増えていない",
   segments_overlap: "区間の時刻が重なっている",
+  too_many_samples: "点が多すぎる",
 };
+
+/**
+ * Most samples one trajectory may have (8 s at 15 Hz; a flight to the first
+ * bounce is 1-2 s). Longer inputs are counted as invalid, not drawn, so one
+ * item cannot make the geometry unbounded.
+ */
+export const MAX_TRAJECTORY_SAMPLES = 120;
+
+/** Smoothed points the layer builds at most over all drawn items; the curve gets coarser instead. */
+export const TRAJECTORY_POINT_BUDGET = 60_000;
 
 /** Default drawing budget. About 100 trajectories is the expected use; 300 keeps phones smooth. */
 export const DEFAULT_TRAJECTORY_LIMIT = 300;
@@ -70,6 +82,9 @@ export const MAX_TRAJECTORY_LIMIT = 1000;
 
 export function trajectoryProblem(item: TrajectoryItem): TrajectoryProblem | null {
   if (item.segments.length === 0) return "no_segments";
+  let samples = 0;
+  for (const segment of item.segments) samples += segment.length;
+  if (samples > MAX_TRAJECTORY_SAMPLES) return "too_many_samples";
   let lastT = -Infinity;
   for (const segment of item.segments) {
     if (segment.length < 2) return "short_segment";
@@ -124,6 +139,18 @@ export function prepareTrajectories(
     else overLimit += 1;
   }
   return { drawn, invalid, overLimit };
+}
+
+/**
+ * Subdivisions per sample interval that keep the smoothed points of all items
+ * within `TRAJECTORY_POINT_BUDGET` (at most `preferred`, at least 1 = the
+ * straight polyline through the samples).
+ */
+export function subdivisionsFor(items: readonly TrajectoryItem[], preferred: number): number {
+  let intervals = 0;
+  for (const item of items) for (const segment of item.segments) intervals += Math.max(0, segment.length - 1);
+  if (intervals === 0) return preferred;
+  return Math.max(1, Math.min(preferred, Math.floor(TRAJECTORY_POINT_BUDGET / intervals)));
 }
 
 /**

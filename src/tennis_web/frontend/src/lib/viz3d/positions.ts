@@ -3,19 +3,30 @@
  * drawn from them. The density is a display aid that shows where positions
  * gather; it is not a statistic and the views say so with the sample count.
  */
-import type { SideId } from "@/lib/contract/types";
-
 import { STAGE_EXTENT } from "./coords";
 import type { PointLink } from "./point-link";
+import { COURT_SIDES, type CourtSide } from "./side";
+
+/**
+ * How the position was obtained. `unknown` is kept (not guessed or dropped)
+ * when the backend could not tell; each kind has its own mark.
+ */
+export type PositionQuality = "observed" | "estimated" | "unknown";
+
+export const POSITION_QUALITY_LABEL: Record<PositionQuality, string> = {
+  observed: "観測",
+  estimated: "推定",
+  unknown: "観測か推定か不明",
+};
 
 export interface PositionSample {
   id: string;
-  side: SideId;
+  side: CourtSide;
   playerId: string;
   x: number;
   y: number;
-  /** `estimated` positions are drawn hollow so they never rely on colour alone. */
-  quality: "observed" | "estimated";
+  /** Filled = observed, ring = estimated, ring with a grey centre = unknown; never colour alone. */
+  quality: PositionQuality;
   /** Comparison group chosen by the caller, e.g. "won" / "lost". */
   group: string;
   label: string;
@@ -79,13 +90,96 @@ export function densityGrid(points: readonly { x: number; y: number }[], options
   return { cols, rows, x0, y0, cellM, values, max, samples: n };
 }
 
-/** Counts by quality, so the views can show how many positions are estimated. */
-export function countByQuality(points: readonly PositionSample[]) {
-  let observed = 0;
-  let estimated = 0;
-  for (const p of points) {
-    if (p.quality === "observed") observed += 1;
-    else estimated += 1;
+/** Counts by quality, so the views can show how many positions are estimated or unknown. */
+export function countByQuality(points: readonly PositionSample[]): Record<PositionQuality, number> {
+  const counts: Record<PositionQuality, number> = { observed: 0, estimated: 0, unknown: 0 };
+  for (const p of points) counts[p.quality] += 1;
+  return counts;
+}
+
+/** Positions drawn at once by default, and the most a caller may ask for. */
+export const DEFAULT_POSITION_LIMIT = 2000;
+export const MAX_POSITION_LIMIT = 5000;
+
+export interface PositionGroup {
+  id: string;
+  label: string;
+}
+
+export interface PreparedPositions {
+  /** One entry per group, in the caller's order, with the samples drawn there. */
+  panels: { group: PositionGroup; samples: PositionSample[] }[];
+  /** Every input sample is in exactly one of these counts. */
+  counts: {
+    total: number;
+    drawn: number;
+    /** Hidden by the pair filter. */
+    hiddenBySide: number;
+    /** In no compared group (e.g. the point's winner is not confirmed). */
+    outsideGroups: number;
+    /** Beyond the drawing limit (input order). */
+    overLimit: number;
+  };
+}
+
+/**
+ * Chooses what the position view draws: the pair filter, then the compared
+ * groups, then the drawing limit in input order. Nothing is dropped without
+ * being counted. Duplicate ids and an out-of-range limit are caller errors.
+ */
+export function preparePositions(
+  samples: readonly PositionSample[],
+  groups: readonly PositionGroup[],
+  options: { sides: "all" | CourtSide; limit?: number },
+): PreparedPositions {
+  const limit = options.limit ?? DEFAULT_POSITION_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_POSITION_LIMIT) {
+    throw new Error(`limit must be an integer in 1..${MAX_POSITION_LIMIT} (got ${limit})`);
   }
-  return { observed, estimated };
+  const ids = new Set<string>();
+  for (const s of samples) {
+    if (ids.has(s.id)) throw new Error(`Duplicate position id ${JSON.stringify(s.id)}`);
+    ids.add(s.id);
+  }
+  const groupIds = new Set(groups.map((g) => g.id));
+  if (groupIds.size !== groups.length) throw new Error("Position group ids must be unique");
+  const bySide = samples.filter((s) => options.sides === "all" || s.side === options.sides);
+  const inGroups = bySide.filter((s) => groupIds.has(s.group));
+  const drawn = inGroups.slice(0, limit);
+  return {
+    panels: groups.map((group) => ({ group, samples: drawn.filter((s) => s.group === group.id) })),
+    counts: {
+      total: samples.length,
+      drawn: drawn.length,
+      hiddenBySide: samples.length - bySide.length,
+      outsideGroups: bySide.length - inGroups.length,
+      overLimit: inGroups.length - drawn.length,
+    },
+  };
+}
+
+/** Density per pair for one panel's samples (only the pairs being shown). */
+export function densityBySide(samples: readonly PositionSample[], sides: "all" | CourtSide): { side: CourtSide; grid: DensityGrid }[] {
+  return COURT_SIDES.filter((side) => sides === "all" || sides === side).map((side) => ({
+    side,
+    grid: densityGrid(samples.filter((s) => s.side === side)),
+  }));
+}
+
+/** Cells drawn below this share of the shared maximum are left out (transparent). */
+export const DENSITY_FLOOR = 0.02;
+
+/**
+ * The visible cells of a density grid, scaled by the maximum shared by the
+ * compared panels (0..1), for the 2D view. Same floor as the 3D surface.
+ */
+export function densityCells(grid: DensityGrid, scaleMax: number): { x: number; y: number; v: number }[] {
+  if (!(scaleMax > 0)) return [];
+  const cells: { x: number; y: number; v: number }[] = [];
+  for (let i = 0; i < grid.values.length; i++) {
+    const v = grid.values[i] / scaleMax;
+    if (v < DENSITY_FLOOR) continue;
+    cells.push({ x: grid.x0 + (i % grid.cols) * grid.cellM, y: grid.y0 + Math.floor(i / grid.cols) * grid.cellM, v: Math.min(1, v) });
+  }
+  return cells;
 }
