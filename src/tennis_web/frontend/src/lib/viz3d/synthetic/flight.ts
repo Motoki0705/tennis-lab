@@ -73,9 +73,12 @@ function round(v: number, digits = 2) {
   return Math.round(v * f) / f;
 }
 
-/** Splits a flight into pieces by removing a run of samples (a tracking gap). */
+/**
+ * Splits a flight by removing samples `start .. start + length - 1` (a tracking
+ * gap), as #3590 returns it: the piece before the gap is kept even when it is
+ * the contact alone (one sample).
+ */
 export function withGap(samples: TrajectorySample[], start: number, length: number): TrajectorySample[][] {
-  const a = samples.slice(0, start);
-  const b = samples.slice(start + length);
-  return [a, b].filter((piece) => piece.length >= 2);
+  if (start < 1 || start + length >= samples.length) throw new Error("The gap must leave samples on both sides");
+  return [samples.slice(0, start), samples.slice(start + length)];
 }

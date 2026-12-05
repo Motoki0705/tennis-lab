@@ -10,6 +10,7 @@ import {
   countByQuality,
   DEFAULT_POSITION_LIMIT,
   densityBySide,
+  MAX_POSITION_GROUPS,
   POSITION_QUALITY_LABEL,
   type PositionGroup,
   type PositionSample,
@@ -30,7 +31,10 @@ export type { PositionGroup } from "@/lib/viz3d/positions";
 export interface PositionViewProps {
   title: string;
   samples: readonly PositionSample[];
-  /** Groups compared side by side, e.g. points won and lost. Samples in other groups are counted, not drawn. */
+  /**
+   * Groups compared side by side, e.g. points won and lost (the first
+   * `MAX_POSITION_GROUPS` are drawn). Samples in other groups are counted, not drawn.
+   */
   groups: readonly PositionGroup[];
   /** Positions the backend could not give for the same selection, by reason. */
   missing?: readonly MissingCount[];
@@ -192,7 +196,11 @@ export function PositionView({
         missing={missing}
         overLimit={prepared.counts.overLimit}
         hiddenByFilter={prepared.counts.hiddenBySide}
-        others={[{ label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups }]}
+        others={[
+          { label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups },
+          { label: "上限を超えた組の位置", count: prepared.counts.overGroupLimit },
+        ]}
+        notes={hiddenGroupsNote(prepared.hiddenGroups)}
       />
       <p className="text-xs text-muted-foreground">
         密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。
@@ -211,6 +219,13 @@ export function PositionView({
       )}
     </div>
   );
+}
+
+/** Groups beyond the panel limit, named (the first few) so the reader knows what is missing. */
+function hiddenGroupsNote(hidden: readonly PositionGroup[]): string[] {
+  if (hidden.length === 0) return [];
+  const names = hidden.slice(0, 3).map((g) => g.label).join("・");
+  return [`比べる組は${MAX_POSITION_GROUPS}組まで描き、残り${hidden.length}組（${names}${hidden.length > 3 ? "ほか" : ""}）は描かない`];
 }
 
 function DensityKey({ sides }: { sides: readonly CourtSide[] }) {

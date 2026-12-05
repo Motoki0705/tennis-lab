@@ -83,11 +83,33 @@ test("without WebGL the position display switches between points and density", a
   await expect(page.getByTestId("density-key")).toHaveCount(0);
 });
 
+test("without WebGL the landing marks follow the same rule as in 3D", async ({ page }) => {
+  await fallback(page, "/dev/viz/trajectories");
+  const view = page.getByTestId("trajectory-top-view");
+  // Observed in, estimated in, observed out and an observed landing without a call, each with its own mark.
+  for (const mark of ["circle-filled", "circle-ring", "square-filled", "diamond-filled"]) {
+    expect(await view.locator(`[data-mark="${mark}"]`).count(), mark).toBeGreaterThan(0);
+  }
+  await expect(page.getByTestId("landing-legend")).toContainText("判定不明");
+});
+
+test("without WebGL the contact ghosts switch on and off like in 3D", async ({ page }) => {
+  await fallback(page, "/dev/viz/pose");
+  const view = page.getByTestId("pose-back-view");
+  // At the contact itself the figure stands where the ghost would be; move away from it.
+  await page.getByRole("slider").fill("0.3");
+  await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
+  await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "なし" }).click();
+  await expect(view.getByTestId("pose-ghost")).toHaveCount(0);
+  await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "打点の残像あり" }).click();
+  await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
+});
+
 test("without WebGL each compared player keeps a back view of their own", async ({ page }) => {
   await fallback(page, "/dev/viz/pose");
   await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "エンドの違う3本" }).click();
   await expect(page.getByTestId("pose-back-view")).toHaveCount(3);
   await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる（腰と向きをそろえる）" }).click();
   await expect(page.getByTestId("pose-back-view")).toHaveCount(1);
-  await expect(page.getByTestId("pose-back-view").locator("g")).toHaveCount(3);
+  await expect(page.getByTestId("pose-back-view").getByTestId("pose-figure")).toHaveCount(3);
 });

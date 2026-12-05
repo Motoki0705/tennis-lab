@@ -16,12 +16,13 @@ import {
   type ServeItem,
   type ServeSide,
 } from "@/lib/viz3d/serves";
-import { DEFAULT_TRAJECTORY_LIMIT } from "@/lib/viz3d/trajectories";
+import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote } from "@/lib/viz3d/trajectories";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
 import { TrajectoryTopView } from "./fallback/top-views";
 import { HoverNote } from "./hover-note";
+import { LandingLegend } from "./landing-mark";
 import { VizFrame } from "./viz-frame";
 
 const TrajectoryScene = dynamic(() => import("./scenes/trajectory-scene"), { ssr: false });
@@ -57,7 +58,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const { panels, counts } = useMemo(
+  const { panels, counts, problems, isolatedPoints } = useMemo(
     () =>
       layoutServes(serves, {
         display: mode,
@@ -142,6 +143,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
           />
         ))}
       </div>
+      <LandingLegend />
       <VizFrame
         label={title}
         initialView={initialView}
@@ -188,13 +190,14 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       <CoverageNote
         drawn={counts.drawn}
         unit="本"
-        invalid={counts.invalid}
+        invalid={problems}
         overLimit={counts.overLimit}
         hiddenByFilter={counts.hiddenByFilter}
         others={[
           { label: "4つの枠に入らない（サイド不明）", count: counts.sideUnknown },
           { label: "4つの枠に入らない（勝敗未確定）", count: counts.outcomeUnknown },
         ]}
+        notes={isolatedPointsNote(isolatedPoints)}
       />
       {selected ? (
         <SelectionCard

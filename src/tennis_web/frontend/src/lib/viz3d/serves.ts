@@ -4,12 +4,14 @@
  * `pointOutcome` of PR #3632 for #3610); the view never derives them from the
  * coordinates or the score.
  */
+import type { MissingCount } from "./missing";
 import { OUTCOME_CATEGORIES } from "./outcome";
 import type { PointLink } from "./point-link";
 import {
   type BounceMark,
   DEFAULT_TRAJECTORY_LIMIT,
   prepareTrajectories,
+  problemCounts,
   type TrajectoryItem,
   type TrajectorySample,
 } from "./trajectories";
@@ -102,6 +104,10 @@ export interface ServeLayoutOptions {
 export interface ServeLayout {
   /** Four cells in `SERVE_GRID` order, or one overlay panel. */
   panels: { key: string; items: TrajectoryItem[] }[];
+  /** The serves not drawn because of their samples, by problem (their total is `counts.invalid`). */
+  problems: MissingCount[];
+  /** Single-sample pieces of the drawn serves, which have no line. */
+  isolatedPoints: number;
   /** Every input serve is in exactly one of these counts. */
   counts: {
     total: number;
@@ -139,6 +145,8 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
     : [{ key: "overlay", items: prepared.drawn }];
   return {
     panels,
+    problems: problemCounts(prepared.invalid),
+    isolatedPoints: prepared.isolatedPoints,
     counts: {
       total: serves.length,
       drawn: prepared.drawn.length,

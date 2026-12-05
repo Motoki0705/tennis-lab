@@ -35,7 +35,7 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
   }, [rig, invalidate]);
   useEffect(() => () => rig.dispose(), [rig]);
 
-  const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, benchmarkNonce, onBenchmark } = frame;
+  const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, benchmarkNonce, onBenchmark, visible } = frame;
   useEffect(() => {
     rig.configure({ interactive, wheelZoom, coarsePointer, reducedMotion });
   }, [rig, interactive, wheelZoom, coarsePointer, reducedMotion]);
@@ -55,6 +55,26 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
     rig.startBenchmark((summary) => benchmarkDone.current(summary));
     invalidate();
   }, [rig, benchmarkNonce, invalidate]);
+
+  // Drawing stops off screen (`frameloop` never) and in a hidden tab: the benchmark leaves that time out,
+  // and drawing resumes (the orbit goes on) once the canvas is back.
+  useEffect(() => {
+    if (!visible) {
+      rig.pauseBenchmark();
+      return;
+    }
+    const resume = () => {
+      rig.resumeBenchmark();
+      invalidate();
+    };
+    resume();
+    const onVisibility = () => {
+      if (document.hidden) rig.pauseBenchmark();
+      else resume();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [rig, visible, invalidate]);
 
   useFrame((_, delta) => {
     if (rig.update(delta, performance.now())) invalidate();

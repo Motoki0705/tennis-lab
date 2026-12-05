@@ -111,32 +111,37 @@ export function CoverageNote({
   drawn,
   unit,
   missing = [],
-  invalid = 0,
+  invalid = [],
   overLimit = 0,
   hiddenByFilter = 0,
   others = [],
+  notes = [],
 }: {
   drawn: number;
   unit: string;
   /** Not in the input at all (the backend has no data for them), by reason. */
   missing?: readonly MissingCount[];
-  /** Input the part cannot draw (broken samples). */
-  invalid?: number;
+  /** Input the part cannot draw (broken samples), by problem. */
+  invalid?: readonly MissingCount[];
   /** Beyond the drawing limit. */
   overLimit?: number;
   /** Hidden by the user's filters. */
   hiddenByFilter?: number;
   /** View-specific reasons, e.g. outside the compared groups. */
   others?: readonly { label: string; count: number }[];
+  /** Remarks on what is drawn that are not counts of items (e.g. isolated points without a line). */
+  notes?: readonly string[];
 }) {
   const lost = totalMissing(missing);
-  const total = drawn + lost + invalid + overLimit + hiddenByFilter + others.reduce((sum, o) => sum + o.count, 0);
+  const broken = totalMissing(invalid);
+  const total = drawn + lost + broken + overLimit + hiddenByFilter + others.reduce((sum, o) => sum + o.count, 0);
   const parts: { key: string; text: string }[] = [];
   if (hiddenByFilter > 0) parts.push({ key: "filter", text: `絞り込みで非表示 ${hiddenByFilter}${unit}` });
   if (lost > 0) parts.push({ key: "missing", text: `描けない ${lost}${unit}（${missing.map((m) => `${m.reason} ${m.count}`).join("・")}）` });
-  if (invalid > 0) parts.push({ key: "invalid", text: `点列に誤りがあり描かない ${invalid}${unit}` });
+  if (broken > 0) parts.push({ key: "invalid", text: `点列の問題で描かない ${broken}${unit}（${invalid.map((m) => `${m.reason} ${m.count}`).join("・")}）` });
   if (overLimit > 0) parts.push({ key: "limit", text: `表示の上限を超えた ${overLimit}${unit}` });
   for (const o of others) if (o.count > 0) parts.push({ key: o.label, text: `${o.label} ${o.count}${unit}` });
+  for (const n of notes) parts.push({ key: `note-${n}`, text: n });
   return (
     <p className="text-xs leading-relaxed text-muted-foreground" data-testid="coverage-note">
       <span className="font-medium text-foreground tabular-nums">

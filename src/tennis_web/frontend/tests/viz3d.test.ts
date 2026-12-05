@@ -3,9 +3,13 @@ import test from "node:test";
 
 import { COURT } from "../src/lib/court/geometry";
 import { devPagesEnabled } from "../src/lib/data/dev-pages";
-import { bounceFromLanding, courtSide, positionQuality, type ShotTrajectory, sideLabelsOf, trajectorySegments } from "../src/lib/viz3d/adapters";
+import type { ShotTrajectory } from "../src/lib/contract/types";
+import { bounceFromLanding, courtSide, positionQuality, sideLabelsOf, trajectorySegments } from "../src/lib/viz3d/adapters";
+import { backViewBox, backViewFrame, backX } from "../src/lib/viz3d/back-view";
 import { type CourtVec3, courtToWorld, NET } from "../src/lib/viz3d/coords";
+import { LANDING_CALL, landingMark } from "../src/lib/viz3d/landing";
 import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
+import { NEUTRAL, OUT_MARK } from "../src/lib/viz3d/palette";
 import { type PanelView, panelPoint, panelRect } from "../src/lib/viz3d/panels";
 import { FrameMeter, summarizeFrames } from "../src/lib/viz3d/perf";
 import {
@@ -13,6 +17,7 @@ import {
   DENSITY_FLOOR,
   densityCells,
   densityGrid,
+  MAX_POSITION_GROUPS,
   MAX_POSITION_LIMIT,
   type PositionSample,
   preparePositions,
@@ -35,18 +40,24 @@ import {
   SMPL_PARENTS,
   sampleBall,
   samplePose,
+  visibleGhostTimes,
 } from "../src/lib/viz3d/skeleton";
 import { labMatch, labPositions, labServes, labSwings, labTrajectories } from "../src/lib/viz3d/synthetic/lab";
 import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
 import { syntheticSwing } from "../src/lib/viz3d/synthetic/poses";
 import {
+  countLineSegments,
+  isolatedPoints,
   MAX_TRAJECTORY_LIMIT,
   MAX_TRAJECTORY_SAMPLES,
   prepareTrajectories,
+  problemCounts,
+  smoothedRuns,
   smoothSegment,
   subdivisionsFor,
-  TRAJECTORY_POINT_BUDGET,
+  TRAJECTORY_SEGMENT_BUDGET,
   type TrajectoryItem,
+  trajectoryLook,
   trajectoryProblem,
   type TrajectorySample,
 } from "../src/lib/viz3d/trajectories";
@@ -79,7 +90,9 @@ test("court coordinates map to three.js y-up world as a rotation (lengths and ha
 test("trajectory problems are detected instead of drawn", () => {
   assert.equal(trajectoryProblem(item("ok", [arc])), null);
   assert.equal(trajectoryProblem(item("a", [])), "no_segments");
-  assert.equal(trajectoryProblem(item("b", [[arc[0]]])), "short_segment");
+  assert.equal(trajectoryProblem(item("b", [[arc[0]]])), "no_line", "a single sample has no line to draw");
+  assert.equal(trajectoryProblem(item("b2", [[arc[0]], arc.slice(1)])), null, "an isolated contact does not spoil the rest");
+  assert.equal(trajectoryProblem(item("b3", [arc.slice(0, 2), []])), "empty_segment");
   assert.equal(trajectoryProblem(item("c", [[arc[0], [0.1, NaN, 0, 0]]])), "non_finite");
   assert.equal(trajectoryProblem(item("d", [[arc[1], arc[0]]])), "time_not_increasing");
   assert.equal(trajectoryProblem(item("e", [arc.slice(0, 3), arc.slice(2)])), "segments_overlap");
@@ -89,18 +102,89 @@ test("trajectory problems are detected instead of drawn", () => {
   assert.equal(trajectoryProblem(item("h", [long.slice(0, MAX_TRAJECTORY_SAMPLES)])), null);
 });
 
-test("smoothing keeps every drawn item within the point budget", () => {
+test("a trajectory split by lost frames draws each piece and counts the isolated samples (#3590's shape)", () => {
+  // As analytics/geometry.py returns it: the contact alone, frames lost, then two runs with a one-sample run between.
+  const trajectory: ShotTrajectory = {
+    version: "shot_trajectory.v1",
+    coordinateSystem: "court_pair_a_negative_y",
+    input: { sceneSchemaVersion: 1, sceneSha256: "x", geometryVersion: "x", observationSha256: null },
+    sourceKind: "observed",
+    segments: [
+      [[0, 1, -11, 1]],
+      [[0.2, 1, -8, 2], [0.27, 1, -6.5, 2.3], [0.33, 1, -5, 2.5]],
+      [[0.47, 1, -2, 2.4]],
+      [[0.6, 1, 1, 2], [0.67, 1, 2.5, 1.6], [0.73, 1, 4, 1.1]],
+    ],
+  };
+  const split = item("split", trajectorySegments(trajectory));
+  assert.equal(trajectoryProblem(split), null);
+  const prepared = prepareTrajectories([split, item("whole", [arc])], CATS);
+  assert.deepEqual(prepared.drawn.map((i) => i.id), ["split", "whole"], "not dropped as an error");
+  assert.equal(prepared.isolatedPoints, 2);
+  assert.equal(isolatedPoints(split), 2);
+  const runs = smoothedRuns(split, 4);
+  assert.equal(runs.length, 2, "one line per piece of two or more samples");
+  // Each line starts and ends on its own piece: nothing bridges the lost frames.
+  assert.deepEqual(runs[0][0], [1, -8, 2]);
+  assert.deepEqual(runs[0][runs[0].length - 1], [1, -5, 2.5]);
+  assert.deepEqual(runs[1][0], [1, 1, 2]);
+  assert.deepEqual(runs[1][runs[1].length - 1], [1, 4, 1.1]);
+  assert.equal(countLineSegments([split], 4), (2 + 2) * 4);
+  // Only isolated samples: nothing to draw as a line, counted with its reason.
+  const dots = prepareTrajectories([item("dots", [[arc[0]], [arc[2]]])], CATS);
+  assert.deepEqual(dots.invalid, [{ id: "dots", problem: "no_line" }]);
+  assert.deepEqual(problemCounts(dots.invalid), [{ reason: "線にできる区間がない（1点だけの区間のみ）", count: 1 }]);
+});
+
+test("the line segments of a whole display stay within one budget, however the panels split them", () => {
   const full: TrajectorySample[] = Array.from({ length: MAX_TRAJECTORY_SAMPLES }, (_, i) => [i * 0.01, 0, -10 + i * 0.1, 1]);
+  // 300 serves of the most samples, spread evenly over the four cells (the review's case).
+  const sides = ["deuce", "ad"] as const;
+  const outcomes = ["won", "lost"] as const;
+  const serves: ServeItem[] = Array.from({ length: 300 }, (_, i) => ({
+    ...serve(`s${i}`, sides[i % 2], outcomes[Math.floor(i / 2) % 2]),
+    segments: [full],
+  }));
+  for (const display of ["grid", "overlay"] as const) {
+    const layout = layoutServes(serves, { display, serveNumber: "all", serveSide: "all" });
+    const all = layout.panels.flatMap((p) => p.items);
+    const look = trajectoryLook(all);
+    const total = layout.panels.reduce((n, p) => n + countLineSegments(p.items, look.subdivisions), 0);
+    assert.ok(total <= TRAJECTORY_SEGMENT_BUDGET, `${display}: ${total} segments`);
+    if (display === "grid") {
+      // Choosing the smoothing per panel, as before, would build several times the budget.
+      const perPanel = layout.panels.reduce((n, p) => n + countLineSegments(p.items, trajectoryLook(p.items).subdivisions), 0);
+      assert.ok(perPanel > TRAJECTORY_SEGMENT_BUDGET, `per panel: ${perPanel}`);
+    }
+  }
+  // Even at the highest limit the drawn samples fit the budget at one segment per interval; the rest are over the limit.
   const items = Array.from({ length: MAX_TRAJECTORY_LIMIT }, (_, i) => item(String(i), [full]));
-  const sub = subdivisionsFor(items, 6);
-  assert.equal(sub, 1, "the most items with the most samples fall back to the polyline through the samples");
-  const intervals = (n: number) => n * (MAX_TRAJECTORY_SAMPLES - 1);
-  assert.ok(intervals(items.length) * sub <= TRAJECTORY_POINT_BUDGET * 2, "at most one point per sample interval beyond the budget");
-  const few = items.slice(0, 100);
-  const s = subdivisionsFor(few, 6);
-  assert.ok(s >= 1 && s <= 6 && intervals(few.length) * s <= TRAJECTORY_POINT_BUDGET, `${s}`);
-  assert.equal(subdivisionsFor([item("a", [arc])], 6), 6, "small inputs keep the preferred smoothing");
+  const prepared = prepareTrajectories(items, CATS, MAX_TRAJECTORY_LIMIT);
+  const look = trajectoryLook(prepared.drawn);
+  assert.equal(look.subdivisions, 1);
+  assert.ok(countLineSegments(prepared.drawn, look.subdivisions) <= TRAJECTORY_SEGMENT_BUDGET);
+  assert.equal(prepared.drawn.length + prepared.overLimit, items.length);
+  assert.equal(prepared.drawn.length, Math.floor(TRAJECTORY_SEGMENT_BUDGET / (MAX_TRAJECTORY_SAMPLES - 1)));
+  // Small inputs keep the preferred smoothing.
+  assert.equal(subdivisionsFor([item("a", [arc])], 6), 6);
+  assert.equal(trajectoryLook([item("a", [arc])]).subdivisions, 6);
   assert.equal(subdivisionsFor([], 5), 5);
+});
+
+test("landing marks show the source as the fill and the call as the shape and colour", () => {
+  const styles = new Set<string>();
+  for (const source of ["observed", "estimated"] as const)
+    for (const call of ["in", "out", "unknown"] as const) {
+      const m = landingMark({ x: 0, y: 5, source, call });
+      assert.equal(m.filled, source === "observed", `${source} ${call}`);
+      assert.equal(m.shape, LANDING_CALL[call].shape);
+      styles.add(JSON.stringify(m));
+    }
+  assert.equal(styles.size, 6, "every source and call reads differently");
+  // An observed landing without a call (#3590 reports the two separately) is filled, grey and not a circle.
+  assert.deepEqual(landingMark({ x: 0, y: 5, source: "observed", call: "unknown" }), { shape: "diamond", filled: true, color: NEUTRAL });
+  assert.deepEqual(landingMark({ x: 0, y: 5, source: "estimated", call: "out" }), { shape: "square", filled: false, color: OUT_MARK });
+  assert.deepEqual(landingMark({ x: 0, y: 5, source: "estimated", call: "in" }), { shape: "circle", filled: false, color: null });
 });
 
 test("prepareTrajectories counts every item it does not draw", () => {
@@ -174,6 +258,7 @@ test("both serve displays apply the drawing limit and count every serve once", (
         assert.equal(layout.counts.total, serves.length);
         assert.equal(sum(layout.counts), serves.length, `${display} ${limit} ${serveNumber}: every serve counted once`);
         assert.equal(layout.counts.invalid, 1);
+        assert.deepEqual(layout.problems, [{ reason: "点列がない", count: 1 }]);
         assert.equal(new Set(drawnInPanels.map((i) => i.id)).size, drawnInPanels.length);
       }
     }
@@ -211,7 +296,7 @@ test("positions: the limit, the pair filter and the groups count every sample on
     for (const limit of [4, 2000]) {
       const p = preparePositions(samples, groups, { sides, limit });
       const c = p.counts;
-      assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overLimit, samples.length, `${sides} ${limit}`);
+      assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, samples.length, `${sides} ${limit}`);
       assert.equal(p.panels.flatMap((x) => x.samples).length, c.drawn);
       assert.ok(c.drawn <= limit);
       for (const panel of p.panels) for (const s of panel.samples) assert.ok(s.group === panel.group.id && (sides === "all" || s.side === sides));
@@ -223,6 +308,23 @@ test("positions: the limit, the pair filter and the groups count every sample on
   assert.throws(() => preparePositions(samples, groups, { sides: "all", limit: MAX_POSITION_LIMIT + 1 }), /limit/);
   // A position that does not say whether it was observed is its own state, not dropped.
   assert.deepEqual(countByQuality(samples), { observed: 10, estimated: 10, unknown: 10 });
+});
+
+test("positions: the compared groups are capped, so every panel keeps a positive width on a phone", () => {
+  const groups = Array.from({ length: 60 }, (_, i) => ({ id: `g${i}`, label: `組${i}` }));
+  const samples = Array.from({ length: 120 }, (_, i) => position(`p${i}`, i % 2 === 0 ? "A" : "B", `g${i % 60}`));
+  for (const list of [[], samples]) {
+    const p = preparePositions(list, groups, { sides: "all" });
+    assert.equal(p.panels.length, MAX_POSITION_GROUPS);
+    assert.deepEqual(p.panels.map((x) => x.group.id), ["g0", "g1", "g2", "g3"]);
+    assert.equal(p.hiddenGroups.length, 60 - MAX_POSITION_GROUPS);
+    const c = p.counts;
+    assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, list.length);
+    assert.equal(c.overGroupLimit, list.length === 0 ? 0 : (60 - MAX_POSITION_GROUPS) * 2);
+    // The view lays the panels out in one row (the review measured 342 px).
+    const layout = { cols: p.panels.length, rows: 1, gapPx: 6 };
+    for (let i = 0; i < p.panels.length; i++) assert.ok(panelRect(layout, 342, 400, i).w >= 60, `panel ${i}`);
+  }
 });
 
 test("the 2D density cells use the shared maximum and the 3D floor", () => {
@@ -376,6 +478,32 @@ function standing(id: string, side: "A" | "B", x: number, y: number, skeleton: S
   return seq(frames, undefined, { id, side, skeleton });
 }
 
+test("the 2D back view frames every joint of every frame, shared by side-by-side panels", () => {
+  const sets: PoseSequence[][] = [[smash("smash", "A", 2, -10)], [smash("smash", "A", 2, -10), standing("b", "B", -2, 9)], labSwings("across_ends")];
+  for (const sequences of sets) {
+    const frame = backViewFrame(sequences);
+    for (const s of sequences) {
+      const box = backViewBox([s], s.side, frame);
+      assert.ok(box);
+      assert.ok(box.width >= frame.widthM && box.height >= frame.heightM, "panels share at least one frame size");
+      for (const f of s.frames)
+        for (const j of f.joints) {
+          if (!j) continue;
+          const x = backX(s.side, j);
+          const y = -j[2];
+          assert.ok(x >= box.minX && x <= box.minX + box.width, `${s.id} x ${x}`);
+          assert.ok(y >= box.minY && y <= box.minY + box.height, `${s.id} height ${j[2]} in ${-box.minY}`);
+        }
+    }
+  }
+  assert.ok(backViewFrame([smash("smash", "A", 2, -10)]).heightM > 2.6, "taller than the raised wrist");
+  // From behind B's end, B's right hand (−x) is on the right.
+  assert.equal(backX("B", [-1, 9, 1]), 1);
+  // Ghosts: at their own time the figure is there instead.
+  assert.deepEqual(visibleGhostTimes([0, 0.5], 0), [0.5]);
+  assert.deepEqual(visibleGhostTimes([0, 0.5], 0.2), [0, 0.5]);
+});
+
 test("aligning a sequence moves its hips onto the reference and turns it for the other end", () => {
   const a = standing("a", "A", 2, -10);
   const b = standing("b", "B", -1, 9);
@@ -396,8 +524,29 @@ test("aligning a sequence moves its hips onto the reference and turns it for the
   assert.deepEqual(panelPoint({ ...view, turn: false }, [2, -14, 3]), [-1, 5, 3]);
 });
 
+/** A smash: the hips stay put while the hitting arm reaches 2.6 m above the ground. */
+function smash(id: string, side: "A" | "B", x: number, y: number): PoseSequence {
+  const s = standing(id, side, x, y);
+  const rw = jointIndex("coco17", "right_wrist");
+  const re = jointIndex("coco17", "right_elbow");
+  const frames = s.frames.map((f) => ({
+    t: f.t,
+    joints: f.joints.map((j, i): CourtVec3 | null => {
+      const hips = s.frames[1].joints[jointIndex("coco17", "left_hip")]!;
+      const base: CourtVec3 = j ? [j[0] - f.t, j[1], j[2]] : hips;
+      if (i === rw) return [base[0], base[1], f.t === 0 ? 2.6 : 2.2];
+      if (i === re) return [base[0], base[1], 2.05];
+      return base;
+    }),
+  }));
+  return { ...s, frames };
+}
+
 test("the default pose view keeps every compared player in view, in panels and overlaid", () => {
   const sets: PoseSequence[][] = [
+    // A raised arm with still hips must stay in view (the frame follows every joint, not the hips).
+    [smash("smash", "A", 2, -10)],
+    [smash("smash", "A", 2, -10), standing("b", "B", -2, 9)],
     // The review's case: two players at opposite ends.
     [standing("a", "A", 2, -10), standing("b", "B", 2, 10)],
     [standing("a", "A", 2.2, -10.6), standing("b", "A", -3, -2), standing("c", "B", -1.8, 10.9, "smpl24")],
@@ -469,15 +618,19 @@ test("every preset keeps the whole court in view at phone and desktop aspects", 
   assert.ok(project(top, [0, -COURT.halfLength, 0], 1.6).y < project(top, [0, COURT.halfLength, 0], 1.6).y, "top view: pair A at the bottom");
 });
 
-test("a focused preset keeps the player in view", () => {
-  const focus = { target: [2, -10, 1] as const, radius: 1.25 };
-  for (const aspect of [0.5, 1.8]) {
-    const pose = presetPose("side", aspect, focus);
-    for (const c of [[2, -10, 0], [2, -10, 2.2], [3.2, -8.8, 0]] as CourtVec3[]) {
-      const q = project(pose, c, aspect);
-      assert.ok(Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1);
+test("a focused preset keeps the focus box in view", () => {
+  const focus = { min: [0.8, -11.2, 0] as CourtVec3, max: [3.2, -8.8, 2.8] as CourtVec3 };
+  for (const aspect of [0.5, 1.8])
+    for (const { id } of VIEW_PRESETS) {
+      const pose = presetPose(id as ViewPreset, aspect, focus);
+      for (const x of [focus.min[0], focus.max[0]])
+        for (const y of [focus.min[1], focus.max[1]])
+          for (const z of [focus.min[2], focus.max[2]]) {
+            const q = project(pose, [x, y, z], aspect);
+            assert.ok(q.depth > 0 && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1, `${id} @${aspect}`);
+          }
     }
-  }
+  assert.throws(() => presetPose("side", 1, { min: [1, 0, 0], max: [0, 1, 1] }), /min <= max/);
 });
 
 test("panels split the canvas with gaps and cover it", () => {
@@ -507,8 +660,46 @@ test("the benchmark meter ignores the idle time before its first frame", () => {
   assert.ok(summary);
   assert.equal(summary.frames, frames);
   assert.equal(summary.p50Ms, 16);
+  assert.equal(summary.pauses, 0);
   assert.equal(new FrameMeter(4000).summary(), null);
   assert.throws(() => new FrameMeter(0), /positive/);
+});
+
+test("the benchmark meter leaves out a stop in the middle (off screen) and says it happened", () => {
+  const m = new FrameMeter(4000);
+  m.tick(0);
+  let t = 0;
+  for (let i = 0; i < 10; i++) m.tick((t += 16));
+  // Drawing stops for 5 s (the canvas left the screen), then resumes. A frame already on its way
+  // when drawing stopped is drawn just after the stop: it must not become the start of an interval.
+  m.pause();
+  assert.deepEqual(m.tick((t += 4)), { stepSec: 0, done: false });
+  t += 5000;
+  assert.deepEqual(m.tick(t), { stepSec: 0, done: false }, "nothing counts before resume");
+  m.resume();
+  t += 30;
+  assert.deepEqual(m.tick(t), { stepSec: 0, done: false }, "the stop neither advances the orbit nor ends the run");
+  let frames = 10;
+  let done = false;
+  while (!done) {
+    done = m.tick((t += 16)).done;
+    frames += 1;
+  }
+  const summary = m.summary();
+  assert.ok(summary);
+  assert.equal(summary.frames, frames);
+  assert.equal(frames, Math.ceil(4000 / 16));
+  assert.ok(Math.abs(summary.fps - 62.5) < 1e-6, `fps ${summary.fps}`);
+  assert.equal(summary.maxMs, 16);
+  assert.equal(summary.pauses, 1);
+  // A stop before the first frame is the ordinary idle wait, not a pause.
+  const idle = new FrameMeter(1000);
+  idle.pause();
+  idle.resume();
+  idle.tick(100);
+  idle.tick(116);
+  assert.equal(idle.summary()?.pauses, 0);
+  assert.equal(idle.summary()?.frames, 1);
 });
 
 test("helpers: stepping, frame summary, adapters and the dev page gate", () => {
@@ -567,6 +758,9 @@ test("synthetic lab data is deterministic and valid for the parts", () => {
     assert.ok(point && i.id.startsWith(`${point.id}-`), i.id);
     assert.equal(i.point.hasVideo, point.media.videoAvailable);
   }
+  // The lab shows the landings #3590 can return: an observed position without a call, and isolated samples.
+  assert.ok(all.some((i) => i.bounce?.source === "observed" && i.bounce.call === "unknown"));
+  assert.ok(trajectories.A.items.slice(0, 100).some((i) => isolatedPoints(i) > 0));
   // Pair A hits from its own end towards pair B.
   for (const i of trajectories.A.items) assert.ok(i.segments[0][0][2] < 1.5, i.id);
 

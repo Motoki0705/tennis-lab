@@ -347,10 +347,42 @@ export function alignTo(sequence: PoseSequence, reference: PoseSequence): PoseSe
 export type PoseArrangement = "panels" | "overlay";
 
 export interface PoseLayout {
-  /** The camera's point of interest: the first sequence's player. */
+  /** What the camera keeps in view: every valid joint of every frame, as each panel sees it. */
   focus: ViewFocus;
   /** Panels in order; side-by-side panels after the first say where their camera stands. */
   panels: { key: string; sequences: PoseSequence[]; view: PanelView | null }[];
+}
+
+/** Room kept around the joints in the default view (metres): sideways, and above the highest joint. */
+const FOCUS_MARGIN_M = 0.5;
+const FOCUS_HEADROOM_M = 0.25;
+
+/**
+ * The box holding every joint of every frame of the sequences, as the shared
+ * camera sees them: each one moved onto the first one's hips and end
+ * (`alignTo`; side-by-side panels move their camera the same way). From the
+ * ground up, with a margin, so a raised arm or a step stays in view.
+ */
+export function poseFocus(sequences: readonly PoseSequence[]): ViewFocus {
+  if (sequences.length === 0) throw new Error("poseFocus needs at least one sequence");
+  const min: [number, number, number] = [Infinity, Infinity, 0];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const [i, s] of sequences.entries()) {
+    const aligned = i === 0 ? s : alignTo(s, sequences[0]);
+    for (const f of aligned.frames)
+      for (const j of f.joints) {
+        if (!j) continue;
+        for (let k = 0; k < 3; k++) {
+          min[k] = Math.min(min[k], j[k]);
+          max[k] = Math.max(max[k], j[k]);
+        }
+      }
+  }
+  if (!Number.isFinite(max[2])) throw new Error("No joint to frame (check poseProblem first)");
+  return {
+    min: [min[0] - FOCUS_MARGIN_M, min[1] - FOCUS_MARGIN_M, 0],
+    max: [max[0] + FOCUS_MARGIN_M, max[1] + FOCUS_MARGIN_M, max[2] + FOCUS_HEADROOM_M],
+  };
 }
 
 /**
@@ -358,24 +390,15 @@ export interface PoseLayout {
  * overlaid, the others are aligned to the first (`alignTo`, as the pose
  * research proposes: hip midpoint and court end); side by side, each panel's
  * camera is moved (and turned for the other end) to its own player. The focus
- * covers the hip movement of every sequence.
+ * covers every valid joint (`poseFocus`).
  */
 export function poseLayout(sequences: readonly PoseSequence[], arrangement: PoseArrangement): PoseLayout {
   if (sequences.length === 0) throw new Error("poseLayout needs at least one sequence");
   const reference = sequences[0];
   const refAnchor = anchorOf(reference);
   if (!refAnchor) throw new Error("The first sequence has no anchor (check poseProblem first)");
-  let reach = 0;
-  for (const s of sequences) {
-    const def = SKELETONS[s.skeleton];
-    const a = anchorOf(s);
-    if (!a) throw new Error(`Sequence ${s.id} has no anchor (check poseProblem first)`);
-    for (const f of s.frames) {
-      const c = hipCenter(def, f.joints);
-      if (c) reach = Math.max(reach, Math.hypot(c[0] - a[0], c[1] - a[1]));
-    }
-  }
-  const focus: ViewFocus = { target: [refAnchor[0], refAnchor[1], 1.0], radius: 1.25 + reach };
+  for (const s of sequences) if (!anchorOf(s)) throw new Error(`Sequence ${s.id} has no anchor (check poseProblem first)`);
+  const focus = poseFocus(sequences);
   if (arrangement === "overlay") {
     return {
       focus,
@@ -389,6 +412,11 @@ export function poseLayout(sequences: readonly PoseSequence[], arrangement: Pose
       return { key: s.id, sequences: [s], view: i === 0 ? null : { from: refAnchor, to: anchor, turn: s.side !== reference.side } };
     }),
   };
+}
+
+/** Ghost times drawn at `time`: at its own time the figure itself is there, and a ghost would only blur it. */
+export function visibleGhostTimes(ghostTimes: readonly number[], time: number): number[] {
+  return ghostTimes.filter((t) => Math.abs(t - time) > 1 / 60);
 }
 
 /** The time range covered by all sequences together. */

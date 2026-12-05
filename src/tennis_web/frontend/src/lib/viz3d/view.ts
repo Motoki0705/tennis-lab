@@ -3,7 +3,7 @@
  * here, so the shells (and their tests) stay out of the 3D bundle.
  */
 import type { CourtVec3 } from "./coords";
-import type { FrameSummary } from "./perf";
+import type { BenchmarkSummary } from "./perf";
 
 export type ViewPreset = "behind_a" | "behind_b" | "top" | "side";
 
@@ -34,11 +34,10 @@ export interface CameraPose {
   target: CourtVec3;
 }
 
-/** A point of interest the presets look at instead of the whole court (e.g. a player), with the half size to keep in view. */
+/** What the presets keep in view instead of the whole court (e.g. the players' bodies): a box in court metres. */
 export interface ViewFocus {
-  target: CourtVec3;
-  /** Half extent (metres) around the target that must stay in view. */
-  radius: number;
+  min: CourtVec3;
+  max: CourtVec3;
 }
 
 /**
@@ -81,17 +80,17 @@ export function fitDistance(
  */
 export function presetPose(preset: ViewPreset, aspect: number, focus?: ViewFocus | null): CameraPose {
   const dir = PRESET_DIR[preset];
-  const base: CourtVec3 = focus ? focus.target : [0, 0, 0.6];
-  const box = focus
-    ? {
-        min: [focus.target[0] - focus.radius, focus.target[1] - focus.radius, 0],
-        max: [focus.target[0] + focus.radius, focus.target[1] + focus.radius, focus.target[2] + focus.radius],
-      }
-    : COURT_BOX;
+  if (focus && !(focus.min.every((v, i) => Number.isFinite(v) && v <= focus.max[i]) && focus.max.every(Number.isFinite))) {
+    throw new Error("The focus box needs finite min <= max");
+  }
+  const base: CourtVec3 = focus
+    ? [(focus.min[0] + focus.max[0]) / 2, (focus.min[1] + focus.max[1]) / 2, (focus.min[2] + focus.max[2]) / 2]
+    : [0, 0, 0.6];
+  const box = focus ?? COURT_BOX;
   const a = Math.max(aspect, 0.2);
   const ground = Math.hypot(dir[0], dir[1]);
   const slide: CourtVec3 = ground > 0.2 ? [dir[0] / ground, dir[1] / ground, 0] : [0, 0, 0];
-  const reach = focus ? focus.radius : 6;
+  const reach = focus ? Math.max(focus.max[0] - focus.min[0], focus.max[1] - focus.min[1]) / 2 : 6;
   let best = { distance: Infinity, target: base };
   for (let k = -10; k <= 10; k++) {
     const s = (k / 10) * reach;
@@ -152,5 +151,5 @@ export interface FrameState {
   onReady: () => void;
   onContextLost: () => void;
   onStats: (stats: RenderStats) => void;
-  onBenchmark: (summary: FrameSummary | null) => void;
+  onBenchmark: (summary: BenchmarkSummary | null) => void;
 }

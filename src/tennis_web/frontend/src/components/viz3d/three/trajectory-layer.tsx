@@ -9,8 +9,9 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 
-import { NEUTRAL, OUT_MARK, STAGE } from "@/lib/viz3d/palette";
-import { smoothSegment, subdivisionsFor, type TrajectoryCategory, type TrajectoryItem } from "@/lib/viz3d/trajectories";
+import { type LandingShape, landingMark } from "@/lib/viz3d/landing";
+import { NEUTRAL, STAGE } from "@/lib/viz3d/palette";
+import { smoothedRuns, type TrajectoryCategory, type TrajectoryItem, type TrajectoryLook } from "@/lib/viz3d/trajectories";
 
 import { type InstanceSpec, writeInstances } from "./instances";
 
@@ -32,7 +33,7 @@ function buildBatch(
   indices: number[],
   colorOf: (item: TrajectoryItem) => THREE.Color,
   dashed: boolean,
-  look: { subdivisions: number; width: number; opacity: number },
+  look: TrajectoryLook,
 ): Batch | null {
   const { subdivisions, width, opacity } = look;
   const positions: number[] = [];
@@ -41,8 +42,7 @@ function buildBatch(
   for (const index of indices) {
     const item = items[index];
     const c = colorOf(item);
-    for (const segment of item.segments) {
-      const points = smoothSegment(segment, subdivisions);
+    for (const points of smoothedRuns(item, subdivisions)) {
       for (let k = 0; k < points.length - 1; k++) {
         positions.push(...points[k], ...points[k + 1]);
         colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
@@ -73,6 +73,8 @@ export interface TrajectoryLayerProps {
   /** Items to draw; run `prepareTrajectories` first so nothing is dropped silently. */
   items: readonly TrajectoryItem[];
   categories: readonly TrajectoryCategory[];
+  /** Line look shared by every panel of the display (`trajectoryLook` over all of them), so the segment budget holds. */
+  look: TrajectoryLook;
   selectedId: string | null;
   hoveredId: string | null;
   onHover?: (id: string | null) => void;
@@ -82,10 +84,10 @@ export interface TrajectoryLayerProps {
 /**
  * Many trajectories in two draw calls (solid and dashed groups), with the
  * selected or hovered one drawn on top with a halo, its ground shadow and drop
- * lines. Bounce marks follow the 2D map: filled = observed, ring = estimated,
- * cross = out.
+ * lines. Bounce marks follow `landing.ts`, like the 2D map: fill = observed
+ * or estimated, shape and colour = the in/out call.
  */
-export function TrajectoryLayer({ items, categories, selectedId, hoveredId, onHover, onSelect }: TrajectoryLayerProps) {
+export function TrajectoryLayer({ items, categories, look, selectedId, hoveredId, onHover, onSelect }: TrajectoryLayerProps) {
   const invalidate = useThree((s) => s.invalidate);
   const colorOf = useMemo(() => {
     const byId = new Map(categories.map((c) => [c.id, new THREE.Color(c.color)]));
@@ -97,18 +99,10 @@ export function TrajectoryLayer({ items, categories, selectedId, hoveredId, onHo
     const solid: number[] = [];
     const dashed: number[] = [];
     items.forEach((item, i) => (dashedIds.has(item.category) ? dashed : solid).push(i));
-    // Dense sets get thinner, lighter lines so the crossing pattern stays readable.
-    const look =
-      items.length > 150
-        ? { subdivisions: 3, width: 1.2, opacity: 0.6 }
-        : items.length > 50
-          ? { subdivisions: 5, width: 1.5, opacity: 0.75 }
-          : { subdivisions: 6, width: 2, opacity: 0.92 };
-    look.subdivisions = subdivisionsFor(items, look.subdivisions);
     return [buildBatch(items, solid, colorOf, false, look), buildBatch(items, dashed, colorOf, true, look)].filter(
       (b): b is Batch => b !== null,
     );
-  }, [items, colorOf, dashedIds]);
+  }, [items, colorOf, dashedIds, look]);
   useEffect(() => () => batches.forEach((b) => (b.geometry.dispose(), b.material.dispose())), [batches]);
 
   const focusId = selectedId ?? hoveredId;
@@ -177,8 +171,7 @@ function Highlight({ item, color }: { item: TrajectoryItem; color: THREE.Color }
   const group = useMemo(() => {
     const g = new THREE.Group();
     g.name = "highlight";
-    for (const segment of item.segments) {
-      const points = smoothSegment(segment, 8);
+    for (const points of smoothedRuns(item, 8)) {
       const shadow = fatLine(points.map((p) => [p[0], p[1], 0.006] as const), "#000000", 3, 0.42);
       const halo = fatLine(points, STAGE.backgroundBottom, 8, 0.6);
       const line = fatLine(points, color, 4, 1);
@@ -211,25 +204,20 @@ function Highlight({ item, color }: { item: TrajectoryItem; color: THREE.Color }
   return <primitive object={group} />;
 }
 
-const disc = new THREE.CircleGeometry(0.13, 24);
-const ring = new THREE.RingGeometry(0.085, 0.14, 28);
-const backing = new THREE.CircleGeometry(0.2, 24);
-const cross = (() => {
-  const a = new THREE.PlaneGeometry(0.36, 0.075);
-  a.rotateZ(Math.PI / 4);
-  const b = new THREE.PlaneGeometry(0.36, 0.075);
-  b.rotateZ(-Math.PI / 4);
-  const merged = new THREE.BufferGeometry();
-  const pos = [...a.getAttribute("position").array, ...b.getAttribute("position").array];
-  const idx = [...(a.index?.array ?? []), ...(b.index?.array ?? []).map((i) => i + 4)];
-  merged.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  merged.setIndex(idx);
-  return merged;
-})();
+/** Landing mark geometries in the ground plane, filled and as an outline, per shape (`landing.ts`). */
+const LANDING_GEOMETRY: Record<LandingShape, { filled: THREE.BufferGeometry; ring: THREE.BufferGeometry }> = {
+  circle: { filled: new THREE.CircleGeometry(0.13, 24), ring: new THREE.RingGeometry(0.085, 0.14, 28) },
+  // Four segments make a square (turned 45°) and a diamond; the outline is about as thick as the circle's.
+  square: { filled: new THREE.CircleGeometry(0.165, 4, Math.PI / 4), ring: new THREE.RingGeometry(0.105, 0.18, 4, 1, Math.PI / 4) },
+  diamond: { filled: new THREE.CircleGeometry(0.18, 4), ring: new THREE.RingGeometry(0.11, 0.185, 4) },
+};
+const LANDING_KINDS = (["circle", "square", "diamond"] as const).flatMap((shape) =>
+  (["filled", "ring"] as const).map((fill) => ({ key: `${shape}-${fill}` as const, shape, fill })),
+);
+type LandingKind = (typeof LANDING_KINDS)[number]["key"];
 const contactDot = new THREE.SphereGeometry(0.055, 12, 8);
 
-type MarkKind = "filled" | "ring" | "out" | "contact";
-type Mark = { item: number; position: readonly [number, number, number] };
+type Mark = { item: number; position: readonly [number, number, number]; color: string | null };
 
 /** Bounce marks and contact dots as instanced meshes (one draw call per kind). */
 function EndMarks({
@@ -247,48 +235,37 @@ function EndMarks({
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const marks = useMemo(() => {
-    const out: Record<MarkKind, Mark[]> = { filled: [], ring: [], out: [], contact: [] };
+    const landing = Object.fromEntries(LANDING_KINDS.map((k) => [k.key, [] as Mark[]])) as Record<LandingKind, Mark[]>;
+    const contact: Mark[] = [];
     items.forEach((item, i) => {
       const s = item.segments[0][0];
-      out.contact.push({ item: i, position: [s[1], s[2], s[3]] });
+      contact.push({ item: i, position: [s[1], s[2], s[3]], color: null });
       const b = item.bounce;
       if (!b) return;
-      const kind: MarkKind = b.call === "out" ? "out" : b.source === "observed" && b.call === "in" ? "filled" : "ring";
-      out[kind].push({ item: i, position: [b.x, b.y, 0.012] });
+      const style = landingMark(b);
+      landing[`${style.shape}-${style.filled ? "filled" : "ring"}`].push({ item: i, position: [b.x, b.y, 0.012], color: style.color });
     });
-    return out;
+    return { landing, contact };
   }, [items]);
 
   const specs = useMemo(() => {
     const court = new THREE.Color(STAGE.court);
-    const unknown = new THREE.Color(NEUTRAL);
-    const out = new THREE.Color(OUT_MARK);
-    const white = new THREE.Color("#ffffff");
-    const build = (list: Mark[], colorFor: (item: TrajectoryItem) => THREE.Color, lift = 0): InstanceSpec[] =>
+    const build = (list: Mark[]): InstanceSpec[] =>
       list.map((mark) => {
-        const color = colorFor(items[mark.item]).clone();
+        const color = mark.color ? new THREE.Color(mark.color) : colorOf(items[mark.item]).clone();
         if (focusIndex >= 0 && mark.item !== focusIndex) color.lerp(court, DIM);
-        return { position: [mark.position[0], mark.position[1], mark.position[2] + lift], color };
+        return { position: [mark.position[0], mark.position[1], mark.position[2]], color };
       });
     return {
-      filled: build(marks.filled, colorOf),
-      ring: build(marks.ring, (item) => (item.bounce?.call === "unknown" ? unknown : colorOf(item))),
-      out: build(marks.out, () => out),
-      backing: build(marks.out, () => white, -0.002),
-      contact: build(marks.contact, colorOf),
+      landing: Object.fromEntries(LANDING_KINDS.map((k) => [k.key, build(marks.landing[k.key])])) as Record<LandingKind, InstanceSpec[]>,
+      contact: build(marks.contact),
     };
   }, [marks, items, colorOf, focusIndex]);
 
-  const filledRef = useRef<THREE.InstancedMesh>(null);
-  const ringRef = useRef<THREE.InstancedMesh>(null);
-  const outRef = useRef<THREE.InstancedMesh>(null);
-  const backingRef = useRef<THREE.InstancedMesh>(null);
+  const landingRefs = useRef<Partial<Record<LandingKind, THREE.InstancedMesh | null>>>({});
   const contactRef = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
-    writeInstances(filledRef.current, specs.filled);
-    writeInstances(ringRef.current, specs.ring);
-    writeInstances(outRef.current, specs.out);
-    writeInstances(backingRef.current, specs.backing);
+    for (const k of LANDING_KINDS) writeInstances(landingRefs.current[k.key] ?? null, specs.landing[k.key]);
     writeInstances(contactRef.current, specs.contact);
     invalidate();
   }, [specs, invalidate]);
@@ -310,18 +287,19 @@ function EndMarks({
   const capacity = Math.max(1, items.length);
   return (
     <group name="marks">
-      <instancedMesh ref={backingRef} args={[backing, undefined, capacity]} renderOrder={4}>
-        <meshBasicMaterial transparent opacity={0.75} depthWrite={false} />
-      </instancedMesh>
-      <instancedMesh ref={filledRef} args={[disc, undefined, capacity]} renderOrder={5} {...handlers(marks.filled)}>
-        <meshBasicMaterial depthWrite={false} />
-      </instancedMesh>
-      <instancedMesh ref={ringRef} args={[ring, undefined, capacity]} renderOrder={5} {...handlers(marks.ring)}>
-        <meshBasicMaterial depthWrite={false} side={THREE.DoubleSide} />
-      </instancedMesh>
-      <instancedMesh ref={outRef} args={[cross, undefined, capacity]} renderOrder={5} {...handlers(marks.out)}>
-        <meshBasicMaterial depthWrite={false} side={THREE.DoubleSide} />
-      </instancedMesh>
+      {LANDING_KINDS.map((k) => (
+        <instancedMesh
+          key={k.key}
+          ref={(mesh) => {
+            landingRefs.current[k.key] = mesh;
+          }}
+          args={[LANDING_GEOMETRY[k.shape][k.fill], undefined, capacity]}
+          renderOrder={5}
+          {...handlers(marks.landing[k.key])}
+        >
+          <meshBasicMaterial depthWrite={false} side={THREE.DoubleSide} />
+        </instancedMesh>
+      ))}
       <instancedMesh ref={contactRef} args={[contactDot, undefined, capacity]} {...handlers(marks.contact)}>
         <meshBasicMaterial />
       </instancedMesh>

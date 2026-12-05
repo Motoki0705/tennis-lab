@@ -7,7 +7,18 @@ import * as THREE from "three";
 import type { CourtVec3 } from "@/lib/viz3d/coords";
 import { BALL_RADIUS_M } from "@/lib/viz3d/coords";
 import { STAGE } from "@/lib/viz3d/palette";
-import { ballTrail, headCenter, hipCenter, limbSide, type PoseSequence, sampleBall, samplePose, SKELETONS, type SkeletonDef } from "@/lib/viz3d/skeleton";
+import {
+  ballTrail,
+  headCenter,
+  hipCenter,
+  limbSide,
+  type PoseSequence,
+  sampleBall,
+  samplePose,
+  SKELETONS,
+  type SkeletonDef,
+  visibleGhostTimes,
+} from "@/lib/viz3d/skeleton";
 
 const joint = new THREE.SphereGeometry(1, 14, 10);
 const bone = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
@@ -114,12 +125,9 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
         <meshStandardMaterial color="#e8f25c" emissive="#6b7114" roughness={0.4} />
       </mesh>
       <BallTrail sequence={sequence} time={time} />
-      {ghostTimes
-        // At the ghost's own time the figure itself is there; a ghost would only blur it.
-        .filter((t) => Math.abs(t - time) > 1 / 60)
-        .map((t) => (
-          <GhostFigure key={t} sequence={sequence} time={t} def={def} />
-        ))}
+      {visibleGhostTimes(ghostTimes, time).map((t) => (
+        <GhostFigure key={t} sequence={sequence} time={t} def={def} />
+      ))}
     </group>
   );
 }

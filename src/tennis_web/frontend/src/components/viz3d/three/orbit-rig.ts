@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { courtToWorld, STAGE_EXTENT } from "@/lib/viz3d/coords";
-import { FrameMeter, type FrameSummary } from "@/lib/viz3d/perf";
+import { type BenchmarkSummary, FrameMeter } from "@/lib/viz3d/perf";
 import type { CameraPose } from "@/lib/viz3d/view";
 
 const TRANSITION_SEC = 0.7;
@@ -24,7 +24,7 @@ export interface RigOptions {
 export class OrbitRig {
   readonly controls: OrbitControls;
   private transition: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
-  private benchmark: { meter: FrameMeter; done: (s: FrameSummary | null) => void } | null = null;
+  private benchmark: { meter: FrameMeter; done: (s: BenchmarkSummary | null) => void } | null = null;
   private placed = false;
 
   constructor(
@@ -63,8 +63,17 @@ export class OrbitRig {
     this.transition = { from: this.camera.position.clone(), to, fromTarget: this.controls.target.clone(), toTarget, t: 0 };
   }
 
-  startBenchmark(done: (summary: FrameSummary | null) => void) {
+  startBenchmark(done: (summary: BenchmarkSummary | null) => void) {
     this.benchmark = { meter: new FrameMeter(BENCHMARK_SEC * 1000), done };
+  }
+
+  /** Drawing stopped (off screen, hidden tab): the running benchmark leaves the stop out until `resumeBenchmark`. */
+  pauseBenchmark() {
+    this.benchmark?.meter.pause();
+  }
+
+  resumeBenchmark() {
+    this.benchmark?.meter.resume();
   }
 
   /**

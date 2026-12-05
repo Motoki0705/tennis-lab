@@ -101,6 +101,10 @@ test("trajectories: the counts are shown and a selected shot opens its point", a
   await ready(page, "/dev/viz/trajectories");
   const coverage = page.getByTestId("coverage-note");
   await expect(coverage).toContainText("表示 100本");
+  // Pieces of one sample (the contact before lost frames) are counted, and the rest of those shots is drawn.
+  await expect(coverage).toContainText("線にしない孤立点 2点");
+  const legend = page.getByTestId("landing-legend");
+  for (const label of ["観測（塗り）", "推定（輪）", "イン", "アウト", "判定不明"]) await expect(legend).toContainText(label);
   // Every shot that is not drawn is counted with its reason.
   await page.getByRole("group", { name: "本数" }).getByRole("button", { name: "すべて" }).click();
   await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
@@ -265,6 +269,29 @@ test("positions: the legend follows the display, and the missing count is the sh
   }
   expect([...totals]).toHaveLength(1);
   expect(new Set(missing).size).toBeGreaterThan(1);
+});
+
+test("the benchmark leaves out the time the canvas was off screen, and says so", async ({ page }) => {
+  test.setTimeout(60_000);
+  const frame = await ready(page, "/dev/viz/positions");
+  // Room below the page so the canvas can leave the screen.
+  await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "4000px";
+    document.body.append(spacer);
+  });
+  await page.getByRole("button", { name: "4秒回して計測" }).click();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(5_000);
+  await expect(frame).not.toHaveAttribute("data-bench", /fps/);
+  await frame.scrollIntoViewIfNeeded();
+  await expect(frame).toHaveAttribute("data-bench", /fps/, { timeout: 30_000 });
+  const bench = JSON.parse((await frame.getAttribute("data-bench")) ?? "null") as { frames: number; fps: number; maxMs: number; pauses: number };
+  expect(bench.pauses).toBeGreaterThanOrEqual(1);
+  expect(bench.maxMs).toBeLessThan(2_000);
+  expect(bench.fps).toBeGreaterThan(2);
+  await expect(page.getByTestId("viz-perf")).toContainText("描画が止まった");
 });
 
 test("the benchmark counts only the frames after its start, even after the page sat idle", async ({ page }) => {

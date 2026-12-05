@@ -4,6 +4,8 @@ import { Pause, Play } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { backViewFrame } from "@/lib/viz3d/back-view";
+import { countByReason } from "@/lib/viz3d/missing";
 import type { PanelLayout } from "@/lib/viz3d/panels";
 import { STAGE } from "@/lib/viz3d/palette";
 import {
@@ -22,7 +24,7 @@ import {
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented } from "./controls";
-import { backViewWidth, PoseBackView } from "./fallback/top-views";
+import { PoseBackView } from "./fallback/top-views";
 import { useReducedMotion, useWideScreen } from "./use-media";
 import { VizFrame } from "./viz-frame";
 
@@ -100,7 +102,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   const panelCount = layout?.panels.length ?? 0;
   const cols = panelCount <= 2 || wide ? panelCount : 2;
   const panelLayout: PanelLayout | null = panelCount > 1 ? { cols, rows: Math.ceil(panelCount / cols), gapPx: 6 } : null;
-  const backWidth = useMemo(() => backViewWidth(shown), [shown]);
+  const backFrame = useMemo(() => backViewFrame(shown), [shown]);
   const shownGhosts = ghosts ? ghostsShown : [];
 
   if (!range || !layout) {
@@ -182,12 +184,26 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
               {layout.panels.map((p) => (
                 <figure key={p.key} className="flex flex-col gap-1">
                   <figcaption className="text-xs font-medium">{p.sequences[0].label}</figcaption>
-                  <PoseBackView sequences={p.sequences} behind={p.sequences[0].side} time={time} title={`${p.sequences[0].label}（後ろから見た図）`} widthM={backWidth} />
+                  <PoseBackView
+                    sequences={p.sequences}
+                    behind={p.sequences[0].side}
+                    time={time}
+                    ghostTimes={shownGhosts}
+                    title={`${p.sequences[0].label}（後ろから見た図）`}
+                    frame={backFrame}
+                  />
                 </figure>
               ))}
             </div>
           ) : (
-            <PoseBackView sequences={layout.panels[0].sequences} behind={shown[0].side} time={time} title={`${title}（後ろから見た図）`} widthM={backWidth} />
+            <PoseBackView
+              sequences={layout.panels[0].sequences}
+              behind={shown[0].side}
+              time={time}
+              ghostTimes={shownGhosts}
+              title={`${title}（後ろから見た図）`}
+              frame={backFrame}
+            />
           )
         }
       >
@@ -228,7 +244,12 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
           <ContactWindows sequences={shown} range={range} />
         </div>
       </div>
-      <CoverageNote drawn={shown.length} unit="本" invalid={invalid.length} overLimit={valid.length - shown.length} />
+      <CoverageNote
+        drawn={shown.length}
+        unit="本"
+        invalid={countByReason(invalid.map((i) => POSE_PROBLEM_LABEL[i.problem]))}
+        overLimit={valid.length - shown.length}
+      />
       <InvalidNote invalid={invalid} />
       <QualityNotes sequences={shown} />
       <p className="text-xs text-muted-foreground">

@@ -6,14 +6,17 @@
 import type { CSSProperties } from "react";
 
 import { CourtSvg } from "@/components/court/court-svg";
-import { ShotMark } from "@/components/court/shot-mark";
 import { cn } from "@/lib/utils";
+import { type BackViewFrame, backViewBox, backX } from "@/lib/viz3d/back-view";
 import type { CourtVec3 } from "@/lib/viz3d/coords";
+import { landingMark } from "@/lib/viz3d/landing";
 import { DENSITY_RAMP, densityStyle, NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 import { type DensityGrid, densityCells, type PositionSample } from "@/lib/viz3d/positions";
 import type { CourtSide } from "@/lib/viz3d/side";
-import { headCenter, limbSide, type PoseSequence, samplePose, SKELETONS } from "@/lib/viz3d/skeleton";
+import { headCenter, limbSide, type PoseSequence, samplePose, type SkeletonDef, SKELETONS, visibleGhostTimes } from "@/lib/viz3d/skeleton";
 import type { TrajectoryCategory, TrajectoryItem } from "@/lib/viz3d/trajectories";
+
+import { LandingMarkSvg } from "../landing-mark";
 
 /** The dark stage colours, so the 2D view matches the 3D one and keeps the validated contrast. */
 const STAGE_VARS = {
@@ -52,20 +55,21 @@ export function TrajectoryTopView({
           const dimmed = selectedId !== null && !focused;
           return (
             <g key={item.id} opacity={dimmed ? 0.25 : 1} onClick={onSelect ? () => onSelect(item.id) : undefined} className={onSelect ? "cursor-pointer" : undefined}>
-              {item.segments.map((segment, k) => (
-                <polyline
-                  key={k}
-                  points={segment.map((s) => `${s[1]},${s[2]}`).join(" ")}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth={focused ? 0.16 : 0.08}
-                  strokeDasharray={category?.dashed ? "0.35 0.25" : undefined}
-                  strokeLinecap="round"
-                />
-              ))}
-              {item.bounce && (
-                <ShotMark x={item.bounce.x} y={item.bounce.y} color={color} call={item.bounce.call} estimated={item.bounce.source === "estimated"} r={focused ? 0.28 : 0.2} />
+              {item.segments.map((segment, k) =>
+                // A single-sample piece has no line (the view counts it as an isolated point).
+                segment.length < 2 ? null : (
+                  <polyline
+                    key={k}
+                    points={segment.map((s) => `${s[1]},${s[2]}`).join(" ")}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={focused ? 0.16 : 0.08}
+                    strokeDasharray={category?.dashed ? "0.35 0.25" : undefined}
+                    strokeLinecap="round"
+                  />
+                ),
               )}
+              {item.bounce && <LandingMarkSvg x={item.bounce.x} y={item.bounce.y} r={focused ? 0.28 : 0.2} mark={landingMark(item.bounce)} color={color} />}
             </g>
           );
         })}
@@ -143,98 +147,86 @@ export function PositionTopView({
   );
 }
 
-/** Horizontal extent (metres, seen from behind the `behind` end) of the sequences over all their frames. */
-function backSpan(sequences: readonly PoseSequence[], behind: (s: PoseSequence) => CourtSide): { min: number; max: number } | null {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const s of sequences) {
-    const flip = behind(s) === "A" ? 1 : -1;
-    for (const f of s.frames)
-      for (const j of f.joints)
-        if (j) {
-          min = Math.min(min, flip * j[0]);
-          max = Math.max(max, flip * j[0]);
-        }
-  }
-  return Number.isFinite(min) ? { min, max } : null;
-}
-
-/** The width every back view of these sequences shares (each seen from its own end), so side-by-side panels match. */
-export function backViewWidth(sequences: readonly PoseSequence[]): number {
-  return Math.max(
-    0,
-    ...sequences.map((s) => {
-      const span = backSpan([s], (x) => x.side);
-      return span ? span.max - span.min + 0.8 : 0;
-    }),
-  );
-}
-
 /**
- * The skeleton at `time` seen from behind the `behind` end (A: from y < 0,
- * B: from y > 0), so left and right match the 3D "behind" view. The frame
- * covers the whole swing, so the figure keeps its scale while the time changes.
+ * The skeletons at `time` seen from behind the `behind` end (A: from y < 0,
+ * B: from y > 0), so left and right match the 3D "behind" view, with faint
+ * ghosts at `ghostTimes` like the 3D view. The frame (`backViewBox`) covers
+ * every valid joint of the whole swing, so the figure keeps its scale while
+ * the time changes and a raised arm is never cut.
  */
 export function PoseBackView({
   sequences,
   behind,
   time,
+  ghostTimes,
   title,
-  widthM,
+  frame,
 }: {
   sequences: readonly PoseSequence[];
   /** The end the viewer stands behind (overlaid sequences are already turned to it). */
   behind: CourtSide;
   time: number;
+  /** Times drawn as faint stick figures (the same as the 3D view's). */
+  ghostTimes: readonly number[];
   title: string;
-  /** Minimum frame width in metres (from `backViewWidth`, shared by panels). */
-  widthM: number;
+  /** The smallest frame, shared by side-by-side panels (`backViewFrame`). */
+  frame: BackViewFrame;
 }) {
-  const flip = behind === "A" ? 1 : -1;
+  const box = backViewBox(sequences, behind, frame);
   const poses = sequences.map((s) => ({ sequence: s, pose: samplePose(s, time) }));
-  const span = backSpan(sequences, () => behind);
-  if (!span || poses.every(({ pose }) => !pose || pose.present === 0)) {
+  if (!box || poses.every(({ pose }) => !pose || pose.present === 0)) {
     return <p className="rounded-xl border px-3 py-6 text-center text-sm text-muted-foreground">この時刻の姿勢はありません。</p>;
   }
-  const width = Math.max(widthM, span.max - span.min + 0.8);
-  const minX = (span.min + span.max) / 2 - width / 2;
-  const maxX = minX + width;
-  const height = 2.2;
+  const p = (j: CourtVec3 | null) => (j ? ([backX(behind, j), -j[2]] as const) : null);
+  const bonesOf = (def: SkeletonDef, joints: readonly (CourtVec3 | null)[]) =>
+    def.bones.flatMap(([a, b]) => {
+      const pa = p(joints[a]);
+      const pb = p(joints[b]);
+      return pa && pb ? [{ key: `${a}-${b}`, to: b, pa, pb }] : [];
+    });
   return (
     <svg
-      viewBox={`${minX} ${-height} ${maxX - minX} ${height + 0.1}`}
+      viewBox={`${box.minX} ${box.minY} ${box.width} ${box.height}`}
       className="block h-auto max-h-[420px] w-full rounded-xl"
       style={{ background: STAGE.backgroundBottom }}
       role="img"
       aria-label={title}
       data-testid="pose-back-view"
     >
-      <line x1={minX} y1={0} x2={maxX} y2={0} stroke={STAGE.line} strokeWidth={0.01} opacity={0.4} />
+      <line x1={box.minX} y1={0} x2={box.minX + box.width} y2={0} stroke={STAGE.line} strokeWidth={0.01} opacity={0.4} />
+      {sequences.flatMap((sequence) => {
+        const def = SKELETONS[sequence.skeleton];
+        return visibleGhostTimes(ghostTimes, time).map((t) => {
+          const ghost = samplePose(sequence, t);
+          if (!ghost) return null;
+          return (
+            <g key={`ghost-${sequence.id}-${t}`} data-testid="pose-ghost" stroke={STAGE.ink} strokeOpacity={0.3} strokeWidth={0.025}>
+              {bonesOf(def, ghost.joints).map((b) => (
+                <line key={b.key} x1={b.pa[0]} y1={b.pa[1]} x2={b.pb[0]} y2={b.pb[1]} />
+              ))}
+            </g>
+          );
+        });
+      })}
       {poses.map(({ sequence, pose }) => {
         if (!pose) return null;
         const def = SKELETONS[sequence.skeleton];
-        const p = (j: CourtVec3 | null) => (j ? ([flip * j[0], -j[2]] as const) : null);
         const head = p(headCenter(def, pose.joints));
         return (
-          <g key={sequence.id}>
-            {def.bones.map(([a, b]) => {
-              const pa = p(pose.joints[a]);
-              const pb = p(pose.joints[b]);
-              if (!pa || !pb) return null;
-              return (
-                <line
-                  key={`${a}-${b}`}
-                  x1={pa[0]}
-                  y1={pa[1]}
-                  x2={pb[0]}
-                  y2={pb[1]}
-                  stroke={sequence.color}
-                  strokeOpacity={limbSide(def, b) === "left" ? 0.6 : 1}
-                  strokeWidth={0.045}
-                  strokeLinecap="round"
-                />
-              );
-            })}
+          <g key={sequence.id} data-testid="pose-figure">
+            {bonesOf(def, pose.joints).map((b) => (
+              <line
+                key={b.key}
+                x1={b.pa[0]}
+                y1={b.pa[1]}
+                x2={b.pb[0]}
+                y2={b.pb[1]}
+                stroke={sequence.color}
+                strokeOpacity={limbSide(def, b.to) === "left" ? 0.6 : 1}
+                strokeWidth={0.045}
+                strokeLinecap="round"
+              />
+            ))}
             {head && <circle cx={head[0]} cy={head[1]} r={0.1} fill={sequence.color} />}
           </g>
         );

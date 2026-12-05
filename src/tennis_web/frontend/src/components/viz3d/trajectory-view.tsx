@@ -8,7 +8,10 @@ import { stepId } from "@/lib/viz3d/selection";
 import {
   countByCategory,
   DEFAULT_TRAJECTORY_LIMIT,
+  isolatedPoints,
+  isolatedPointsNote,
   prepareTrajectories,
+  problemCounts,
   type TrajectoryCategory,
   type TrajectoryItem,
 } from "@/lib/viz3d/trajectories";
@@ -17,6 +20,7 @@ import type { ViewPreset } from "@/lib/viz3d/view";
 import { CoverageNote, LegendChip, SelectionCard } from "./controls";
 import { TrajectoryTopView } from "./fallback/top-views";
 import { HoverNote } from "./hover-note";
+import { LandingLegend } from "./landing-mark";
 import { VizFrame } from "./viz-frame";
 
 const TrajectoryScene = dynamic(() => import("./scenes/trajectory-scene"), { ssr: false });
@@ -88,6 +92,7 @@ export function TrajectoryView({
           />
         ))}
       </div>
+      <LandingLegend />
       <VizFrame
         label={title}
         initialView={initialView}
@@ -113,9 +118,10 @@ export function TrajectoryView({
         drawn={visible.length}
         unit="本"
         missing={missing}
-        invalid={prepared.invalid.length}
+        invalid={problemCounts(prepared.invalid)}
         overLimit={prepared.overLimit}
         hiddenByFilter={prepared.drawn.length - visible.length}
+        notes={isolatedPointsNote(visible.reduce((n, item) => n + isolatedPoints(item), 0))}
       />
       {selected ? (
         <SelectionCard

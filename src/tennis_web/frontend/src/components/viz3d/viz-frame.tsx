@@ -4,7 +4,7 @@ import { Hand, Move3d, RotateCcw } from "lucide-react";
 import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import type { FrameSummary } from "@/lib/viz3d/perf";
+import type { BenchmarkSummary } from "@/lib/viz3d/perf";
 import { STAGE } from "@/lib/viz3d/palette";
 import {
   fallbackMessage,
@@ -104,7 +104,7 @@ export function VizFrame({
   const [stats, setStats] = useState<RenderStats | null>(null);
   const [firstFrameMs, setFirstFrameMs] = useState<number | null>(null);
   const [benchmarkNonce, setBenchmarkNonce] = useState(0);
-  const [bench, setBench] = useState<FrameSummary | null | "running">(null);
+  const [bench, setBench] = useState<BenchmarkSummary | null | "running">(null);
 
   useEffect(() => {
     mountedAt.current = performance.now();
@@ -135,7 +135,7 @@ export function VizFrame({
   }, []);
   const onContextLost = useCallback(() => setPhase("context_lost"), []);
   const onError = useCallback((reason: FallbackReason) => setPhase(reason), []);
-  const onBenchmark = useCallback((summary: FrameSummary | null) => setBench(summary), []);
+  const onBenchmark = useCallback((summary: BenchmarkSummary | null) => setBench(summary), []);
 
   const interactive = !coarsePointer || touchOrbit;
   const frame: FrameState = useMemo(
@@ -274,7 +274,7 @@ function PerfReadout({
 }: {
   firstFrameMs: number | null;
   stats: RenderStats | null;
-  bench: FrameSummary | null | "running";
+  bench: BenchmarkSummary | null | "running";
   disabled: boolean;
   onMeasure: () => void;
 }) {
@@ -284,7 +284,12 @@ function PerfReadout({
       <span>描画呼び出し {stats ? stats.calls : "—"}</span>
       <span>三角形 {stats ? stats.triangles.toLocaleString() : "—"}</span>
       <span>
-        回転中 {bench === "running" ? "計測中…" : bench ? `${bench.fps.toFixed(0)} fps（中央 ${bench.p50Ms.toFixed(1)} ms・95% ${bench.p95Ms.toFixed(1)} ms）` : "—"}
+        回転中{" "}
+        {bench === "running"
+          ? "計測中…"
+          : bench
+            ? `${bench.fps.toFixed(0)} fps（中央 ${bench.p50Ms.toFixed(1)} ms・95% ${bench.p95Ms.toFixed(1)} ms${bench.pauses > 0 ? `・描画が止まった${bench.pauses}回の間を除く` : ""}）`
+            : "—"}
       </span>
       <button type="button" className="rounded-md border px-2 py-1 font-medium text-foreground hover:bg-accent disabled:opacity-50" disabled={disabled} onClick={onMeasure}>
         4秒回して計測

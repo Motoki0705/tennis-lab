@@ -24,15 +24,25 @@ export function summarizeFrames(intervalsMs: readonly number[]): FrameSummary | 
   };
 }
 
+/** A benchmark's frames, and how often drawing stopped during it (that time is not in the frames). */
+export interface BenchmarkSummary extends FrameSummary {
+  pauses: number;
+}
+
 /**
- * Measures the frames of a fixed span of animation. Drawing is on demand, so
- * before the first frame after `start` the page may have been idle for any
- * time: that wait is never counted. Time is the sum of the intervals between
- * frames that follow the first one.
+ * Measures the frames of a fixed span of animation. Drawing is on demand and
+ * stops while the canvas is off screen or the tab is hidden, so a frame may
+ * follow any idle time: the wait before the first frame is never counted, and
+ * between `pause()` (drawing stopped) and `resume()` no frame is counted (a
+ * frame already on its way when drawing stopped included); counting starts
+ * again from the first frame after `resume()`. Time is the sum of the
+ * intervals between frames drawn one after another.
  */
 export class FrameMeter {
   private last: number | null = null;
+  private paused = false;
   private elapsedMs = 0;
+  private pauses = 0;
   private readonly intervals: number[] = [];
 
   constructor(readonly durationMs: number) {
@@ -44,6 +54,7 @@ export class FrameMeter {
    * animation advances in this frame, and whether the span is complete.
    */
   tick(nowMs: number): { stepSec: number; done: boolean } {
+    if (this.paused) return { stepSec: 0, done: false };
     if (this.last === null) {
       this.last = nowMs;
       return { stepSec: 0, done: false };
@@ -55,7 +66,25 @@ export class FrameMeter {
     return { stepSec: interval / 1000, done: this.elapsedMs >= this.durationMs };
   }
 
-  summary(): FrameSummary | null {
-    return summarizeFrames(this.intervals);
+  /**
+   * Drawing stopped (the canvas left the screen, the tab was hidden): frames
+   * are ignored until `resume()`. Counted when the measurement had started.
+   */
+  pause() {
+    if (this.paused) return;
+    if (this.last !== null || this.intervals.length > 0) this.pauses += 1;
+    this.paused = true;
+    this.last = null;
+  }
+
+  /** Drawing goes on: the next frame starts a new run instead of closing an interval over the stop. */
+  resume() {
+    this.paused = false;
+    this.last = null;
+  }
+
+  summary(): BenchmarkSummary | null {
+    const frames = summarizeFrames(this.intervals);
+    return frames ? { ...frames, pauses: this.pauses } : null;
   }
 }

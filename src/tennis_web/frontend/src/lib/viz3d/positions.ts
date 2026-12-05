@@ -100,6 +100,11 @@ export function countByQuality(points: readonly PositionSample[]): Record<Positi
 /** Positions drawn at once by default, and the most a caller may ask for. */
 export const DEFAULT_POSITION_LIMIT = 2000;
 export const MAX_POSITION_LIMIT = 5000;
+/**
+ * Most groups compared side by side (one panel each). More panels would leave
+ * no width for the court on a phone; groups beyond it are counted, not drawn.
+ */
+export const MAX_POSITION_GROUPS = 4;
 
 export interface PositionGroup {
   id: string;
@@ -107,8 +112,10 @@ export interface PositionGroup {
 }
 
 export interface PreparedPositions {
-  /** One entry per group, in the caller's order, with the samples drawn there. */
+  /** One entry per drawn group (the first `MAX_POSITION_GROUPS`, in the caller's order), with the samples drawn there. */
   panels: { group: PositionGroup; samples: PositionSample[] }[];
+  /** Groups beyond `MAX_POSITION_GROUPS`, not drawn. */
+  hiddenGroups: PositionGroup[];
   /** Every input sample is in exactly one of these counts. */
   counts: {
     total: number;
@@ -117,6 +124,8 @@ export interface PreparedPositions {
     hiddenBySide: number;
     /** In no compared group (e.g. the point's winner is not confirmed). */
     outsideGroups: number;
+    /** In a group beyond `MAX_POSITION_GROUPS`. */
+    overGroupLimit: number;
     /** Beyond the drawing limit (input order). */
     overLimit: number;
   };
@@ -124,8 +133,9 @@ export interface PreparedPositions {
 
 /**
  * Chooses what the position view draws: the pair filter, then the compared
- * groups, then the drawing limit in input order. Nothing is dropped without
- * being counted. Duplicate ids and an out-of-range limit are caller errors.
+ * groups (at most `MAX_POSITION_GROUPS` panels), then the drawing limit in
+ * input order. Nothing is dropped without being counted. Duplicate ids and an
+ * out-of-range limit are caller errors.
  */
 export function preparePositions(
   samples: readonly PositionSample[],
@@ -143,17 +153,22 @@ export function preparePositions(
   }
   const groupIds = new Set(groups.map((g) => g.id));
   if (groupIds.size !== groups.length) throw new Error("Position group ids must be unique");
+  const shownGroups = groups.slice(0, MAX_POSITION_GROUPS);
+  const shownIds = new Set(shownGroups.map((g) => g.id));
   const bySide = samples.filter((s) => options.sides === "all" || s.side === options.sides);
   const inGroups = bySide.filter((s) => groupIds.has(s.group));
-  const drawn = inGroups.slice(0, limit);
+  const inShown = inGroups.filter((s) => shownIds.has(s.group));
+  const drawn = inShown.slice(0, limit);
   return {
-    panels: groups.map((group) => ({ group, samples: drawn.filter((s) => s.group === group.id) })),
+    panels: shownGroups.map((group) => ({ group, samples: drawn.filter((s) => s.group === group.id) })),
+    hiddenGroups: groups.slice(MAX_POSITION_GROUPS),
     counts: {
       total: samples.length,
       drawn: drawn.length,
       hiddenBySide: samples.length - bySide.length,
       outsideGroups: bySide.length - inGroups.length,
-      overLimit: inGroups.length - drawn.length,
+      overGroupLimit: inGroups.length - inShown.length,
+      overLimit: inShown.length - drawn.length,
     },
   };
 }

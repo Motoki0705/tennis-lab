@@ -4,11 +4,12 @@
  * from the demo shots' contact and landing, so point ids open the demo video
  * page. Nothing here comes from a real match.
  */
-import type { MatchDetail, Point, Shot, SideId } from "@/lib/contract/types";
+import { COURT } from "@/lib/court/geometry";
+import type { MatchDetail, Point, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
 import { createRng } from "@/lib/demo/random";
 import { STROKE_LABEL } from "@/lib/format";
 
-import { bounceFromLanding, type ShotTrajectory, TRAJECTORY_SOURCE_LABEL, trajectorySegments } from "../adapters";
+import { bounceFromLanding, TRAJECTORY_SOURCE_LABEL, trajectorySegments } from "../adapters";
 import type { MissingCount } from "../missing";
 import type { OutcomeCategoryId } from "../outcome";
 import { pointLink } from "../point-link";
@@ -33,7 +34,8 @@ export function syntheticShotRows(match: MatchDetail, seed = 3613): SyntheticSho
   const rng = createRng(seed);
   const rows: SyntheticShotRow[] = [];
   for (const point of match.points) {
-    for (const shot of point.shots) {
+    for (const demoShot of point.shots) {
+      const shot = withLineCall(demoShot);
       const row = { shot, point, trajectory: null, trajectoryMissingReason: null } as SyntheticShotRow;
       rows.push(row);
       if (!shot.contact) {
@@ -73,7 +75,7 @@ export function syntheticShotRows(match: MatchDetail, seed = 3613): SyntheticSho
         samples = full.slice(0, Math.max(3, Math.floor(full.length * 0.6)));
       }
       const segments =
-        samples.length >= 8 && rng.chance(0.12) ? withGap(samples, rng.int(2, samples.length - 5), rng.int(1, 2)) : [samples];
+        samples.length >= 8 && rng.chance(0.12) ? withGap(samples, rng.int(1, samples.length - 5), rng.int(1, 2)) : [samples];
       row.trajectory = {
         version: "shot_trajectory.v1",
         coordinateSystem: "court_pair_a_negative_y",
@@ -84,6 +86,22 @@ export function syntheticShotRows(match: MatchDetail, seed = 3613): SyntheticSho
     }
   }
   return rows;
+}
+
+/** Within this distance of a line (metres) the synthetic call is left open: the landing is observed, the call is not. */
+const LINE_CALL_MARGIN_M = 0.15;
+
+/**
+ * #3590 reports the landing's source and its call separately, so an observed
+ * landing can have no call. The demo match never does; the lab makes the
+ * observed landings on a sideline or a baseline such cases.
+ */
+function withLineCall(shot: Shot): Shot {
+  const l = shot.landing;
+  if (!l || l.source !== "observed" || l.call === "unknown") return shot;
+  const lines = [Math.abs(Math.abs(l.x) - COURT.singlesHalfWidth), Math.abs(Math.abs(l.x) - COURT.doublesHalfWidth), Math.abs(Math.abs(l.y) - COURT.halfLength)];
+  const onLine = Math.min(...lines) < LINE_CALL_MARGIN_M;
+  return onLine ? { ...shot, landing: { ...l, call: "unknown" } } : shot;
 }
 
 function outcomeFor(point: Point, side: SideId | null): OutcomeCategoryId {

@@ -49,7 +49,7 @@ export const NEUTRAL = "#8a9a97";
 
 export const SIDE_COLOR = { A: SLOT.blue, B: SLOT.orange } as const;
 
-/** Reserved status colour for an out call; always paired with a cross shape. */
+/** Reserved status colour for an out call; always paired with a square mark (`landing.ts`). 3.0:1 on the court. */
 export const OUT_MARK = "#dc3c3d";
 
 /**

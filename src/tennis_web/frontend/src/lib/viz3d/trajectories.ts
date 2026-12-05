@@ -3,6 +3,7 @@
  * drawing. Coordinates are the court frame described in `coords.ts`.
  */
 import type { CourtVec3 } from "./coords";
+import { countByReason, type MissingCount } from "./missing";
 import type { PointLink } from "./point-link";
 
 /**
@@ -35,7 +36,9 @@ export interface TrajectoryItem {
   id: string;
   /**
    * Continuous pieces in time order. A gap between pieces is a gap in the
-   * observation and is never bridged.
+   * observation and is never bridged. A piece of one sample (e.g. the contact
+   * followed by lost frames, as #3590 returns it) has no line: it is counted
+   * as an isolated point and the other pieces are still drawn.
    */
   segments: readonly (readonly TrajectorySample[])[];
   category: string;
@@ -50,7 +53,8 @@ export interface TrajectoryItem {
 
 export type TrajectoryProblem =
   | "no_segments"
-  | "short_segment"
+  | "empty_segment"
+  | "no_line"
   | "non_finite"
   | "time_not_increasing"
   | "segments_overlap"
@@ -58,7 +62,8 @@ export type TrajectoryProblem =
 
 export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
   no_segments: "点列がない",
-  short_segment: "2点未満の区間がある",
+  empty_segment: "点のない区間がある",
+  no_line: "線にできる区間がない（1点だけの区間のみ）",
   non_finite: "数値でない値がある",
   time_not_increasing: "時刻が増えていない",
   segments_overlap: "区間の時刻が重なっている",
@@ -72,8 +77,12 @@ export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
  */
 export const MAX_TRAJECTORY_SAMPLES = 120;
 
-/** Smoothed points the layer builds at most over all drawn items; the curve gets coarser instead. */
-export const TRAJECTORY_POINT_BUDGET = 60_000;
+/**
+ * Line segments one display builds at most, over all its panels together.
+ * `prepareTrajectories` keeps the samples within it (items beyond are over the
+ * limit), and the curve gets coarser instead of exceeding it (`trajectoryLook`).
+ */
+export const TRAJECTORY_SEGMENT_BUDGET = 60_000;
 
 /** Default drawing budget. About 100 trajectories is the expected use; 300 keeps phones smooth. */
 export const DEFAULT_TRAJECTORY_LIMIT = 300;
@@ -87,7 +96,7 @@ export function trajectoryProblem(item: TrajectoryItem): TrajectoryProblem | nul
   if (samples > MAX_TRAJECTORY_SAMPLES) return "too_many_samples";
   let lastT = -Infinity;
   for (const segment of item.segments) {
-    if (segment.length < 2) return "short_segment";
+    if (segment.length === 0) return "empty_segment";
     if (segment[0][0] <= lastT) return "segments_overlap";
     for (let i = 0; i < segment.length; i++) {
       const s = segment[i];
@@ -96,7 +105,30 @@ export function trajectoryProblem(item: TrajectoryItem): TrajectoryProblem | nul
     }
     lastT = segment[segment.length - 1][0];
   }
+  if (!item.segments.some((segment) => segment.length >= 2)) return "no_line";
   return null;
+}
+
+/** The not-drawn items of `prepareTrajectories`, counted by problem label. */
+export function problemCounts(invalid: readonly { problem: TrajectoryProblem }[]): MissingCount[] {
+  return countByReason(invalid.map((i) => TRAJECTORY_PROBLEM_LABEL[i.problem]));
+}
+
+/** The remark for single-sample pieces, which are counted rather than drawn as lines. */
+export function isolatedPointsNote(count: number): string[] {
+  return count > 0 ? [`線にしない孤立点 ${count}点（欠測の間に1点だけ残った区間）`] : [];
+}
+
+/** Sample intervals of the pieces that are drawn as lines (one line segment each before smoothing). */
+export function lineIntervals(item: TrajectoryItem): number {
+  let n = 0;
+  for (const segment of item.segments) n += Math.max(0, segment.length - 1);
+  return n;
+}
+
+/** Pieces of a single sample: no line is drawn for them. */
+export function isolatedPoints(item: TrajectoryItem): number {
+  return item.segments.filter((segment) => segment.length === 1).length;
 }
 
 export interface PreparedTrajectories {
@@ -104,14 +136,19 @@ export interface PreparedTrajectories {
   drawn: TrajectoryItem[];
   /** Items with samples the parts cannot draw, with the reason. */
   invalid: { id: string; problem: TrajectoryProblem }[];
-  /** Valid items beyond the drawing budget. */
+  /** Valid items beyond the drawing limit or the segment budget (input order). */
   overLimit: number;
+  /** Single-sample pieces of the drawn items, which have no line. */
+  isolatedPoints: number;
 }
 
 /**
- * Splits the items into drawn, invalid and over-budget. Nothing is dropped
- * without being counted: the views show `invalid` and `overLimit`.
- * Throws on a caller error (duplicate id, unknown category, bad limit).
+ * Splits the items into drawn, invalid and over-budget. Items are drawn in
+ * input order until `limit` items or `TRAJECTORY_SEGMENT_BUDGET` sample
+ * intervals are reached; the rest are over the limit. Nothing is dropped
+ * without being counted: the views show `invalid`, `overLimit` and
+ * `isolatedPoints`. Throws on a caller error (duplicate id, unknown
+ * category, bad limit).
  */
 export function prepareTrajectories(
   items: readonly TrajectoryItem[],
@@ -127,6 +164,8 @@ export function prepareTrajectories(
   const drawn: TrajectoryItem[] = [];
   const invalid: PreparedTrajectories["invalid"] = [];
   let overLimit = 0;
+  let intervals = 0;
+  let full = false;
   for (const item of items) {
     if (seen.has(item.id)) throw new Error(`Duplicate trajectory id ${JSON.stringify(item.id)}`);
     seen.add(item.id);
@@ -134,23 +173,64 @@ export function prepareTrajectories(
       throw new Error(`Trajectory ${JSON.stringify(item.id)} uses unknown category ${JSON.stringify(item.category)}`);
     }
     const problem = trajectoryProblem(item);
-    if (problem) invalid.push({ id: item.id, problem });
-    else if (drawn.length < limit) drawn.push(item);
-    else overLimit += 1;
+    if (problem) {
+      invalid.push({ id: item.id, problem });
+      continue;
+    }
+    full ||= drawn.length >= limit || intervals + lineIntervals(item) > TRAJECTORY_SEGMENT_BUDGET;
+    if (full) {
+      overLimit += 1;
+      continue;
+    }
+    drawn.push(item);
+    intervals += lineIntervals(item);
   }
-  return { drawn, invalid, overLimit };
+  return { drawn, invalid, overLimit, isolatedPoints: drawn.reduce((n, item) => n + isolatedPoints(item), 0) };
 }
 
 /**
- * Subdivisions per sample interval that keep the smoothed points of all items
- * within `TRAJECTORY_POINT_BUDGET` (at most `preferred`, at least 1 = the
+ * Subdivisions per sample interval that keep the line segments of all items
+ * within `TRAJECTORY_SEGMENT_BUDGET` (at most `preferred`, at least 1 = the
  * straight polyline through the samples).
  */
 export function subdivisionsFor(items: readonly TrajectoryItem[], preferred: number): number {
-  let intervals = 0;
-  for (const item of items) for (const segment of item.segments) intervals += Math.max(0, segment.length - 1);
+  const intervals = items.reduce((n, item) => n + lineIntervals(item), 0);
   if (intervals === 0) return preferred;
-  return Math.max(1, Math.min(preferred, Math.floor(TRAJECTORY_POINT_BUDGET / intervals)));
+  return Math.max(1, Math.min(preferred, Math.floor(TRAJECTORY_SEGMENT_BUDGET / intervals)));
+}
+
+export interface TrajectoryLook {
+  subdivisions: number;
+  /** Line width (pixels) and opacity. */
+  width: number;
+  opacity: number;
+}
+
+/**
+ * How one display draws its lines, from all the items it shows in all its
+ * panels together: dense sets get thinner, lighter lines so the crossing
+ * pattern stays readable, and the smoothing shares one segment budget.
+ */
+export function trajectoryLook(items: readonly TrajectoryItem[]): TrajectoryLook {
+  const base =
+    items.length > 150
+      ? { subdivisions: 3, width: 1.2, opacity: 0.6 }
+      : items.length > 50
+        ? { subdivisions: 5, width: 1.5, opacity: 0.75 }
+        : { subdivisions: 6, width: 2, opacity: 0.92 };
+  return { ...base, subdivisions: subdivisionsFor(items, base.subdivisions) };
+}
+
+/** The smoothed lines of an item: one per piece of two or more samples. Gaps and isolated points have none. */
+export function smoothedRuns(item: TrajectoryItem, subdivisions: number): CourtVec3[][] {
+  return item.segments.filter((segment) => segment.length >= 2).map((segment) => smoothSegment(segment, subdivisions));
+}
+
+/** Line segments the layers build for these items (the quantity `TRAJECTORY_SEGMENT_BUDGET` bounds). */
+export function countLineSegments(items: readonly TrajectoryItem[], subdivisions: number): number {
+  let n = 0;
+  for (const item of items) for (const run of smoothedRuns(item, subdivisions)) n += run.length - 1;
+  return n;
 }
 
 /**
