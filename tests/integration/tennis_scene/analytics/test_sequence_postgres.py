@@ -286,7 +286,7 @@ def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
         )
     [run] = records["match_sequence_runs"]
     [point] = records["match_sequence_points"]
-    assert run["result_version"] == "match_sequence.v3"
+    assert run["result_version"] == "match_sequence.v4"
     assert run["settings"]["sequence_rules"] == "bounded_single_point"
     assert run["settings"]["sequence_rule_settings"]["clip_policy"] == "one_point_per_clip"
     assert point["point_id"] is None
@@ -335,6 +335,23 @@ def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
         observed.match, PlayerEvidence({}, {}, {}),
         terminal_mode="unconstrained", sequence_rules="bounded_single_point",
     )
+    candidate = next(
+        row for row in projection.options
+        if row["start_frame"] == 41 and row["evidence"]["serves"]
+    )
+    missing_serve = {
+        **candidate,
+        "evidence": {**candidate["evidence"], "source_event_ids": ["second-net"]},
+    }
+    invalid = replace(
+        projection,
+        options=tuple(missing_serve if row is candidate else row for row in projection.options),
+    )
+    with pytest.raises(ValueError, match="source_event_ids"):
+        persist_annotated_sequence(
+            postgres_db, owner, observed, invalid,
+            identity_condition="match_default", source_head="f" * 40,
+        )
     receipt = persist_annotated_sequence(
         postgres_db, owner, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -358,6 +375,14 @@ def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
     assert (point["start_frame"], point["end_frame"]) == (20, 50)
     assert (sequence["facts"]["point_start"]["confirmed"], sequence["facts"]["point_end"]["confirmed"]) == (21, 49)
     assert sequence["attempts"]["second"]["frame"] == 40
+    stored_candidate = next(
+        row for row in tables["match_sequence_options"]
+        if row["option_index"] == candidate["option_index"]
+    )
+    assert stored_candidate["evidence"]["observation_window"] == [41, 60]
+    assert stored_candidate["evidence"]["source_event_ids"] == ["second", "second-net"]
+    source_frames = {event.source_event_id: event.frame for event in events}
+    assert [source_frames[key] for key in stored_candidate["evidence"]["source_event_ids"]] == [40, 50]
     assert {event.point_end_frame for event in events} == {50}
     extract_geometry(
         view.track, events, profile=SOFT_TENNIS_STANDARD, match_format="doubles"

@@ -1056,11 +1056,19 @@ class _Evidence:
         clip = self.rows["clips"][row["clip_id"]]
         frame = row["anchor_frame"]
         choices = set(row["evidence"]["option_indices"])
+        anchor = self.rows["ball_events"].get(row["anchor_event_id"])
+
+        def covers_anchor(option: Row) -> bool:
+            evidence = option["evidence"]
+            if anchor is not None and "observation_window" in evidence:
+                return anchor["source_event_id"] in evidence["source_event_ids"]
+            return bool(option["start_frame"] <= frame < option["stop_frame"])
+
         options = [
             option for option in self.tables["match_sequence_options"]
             if option["clip_id"] == clip["id"] and (
                 option["option_index"] in choices or (
-                    option["status"] != "supported" and option["start_frame"] <= frame < option["stop_frame"]
+                    option["status"] != "supported" and covers_anchor(option)
                 )
             )
         ]

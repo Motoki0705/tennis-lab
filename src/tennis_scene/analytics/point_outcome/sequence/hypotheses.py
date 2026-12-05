@@ -53,6 +53,8 @@ class PointOption:
     start_frame: int = 0
     stop_frame: int = 0
     rejected_contacts: frozenset[str] = frozenset()
+    observation_window: tuple[int, int] | None = None
+    source_event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,14 +445,31 @@ def clip_options(
                 reason=reason,
             )
         )
-    return tuple(
-        tuple(
-            replace(
-                option,
-                start_frame=max(0, bounds(start)[0]),
-                stop_frame=min(frames, bounds(cuts[option.stop])[1]),
+    def finalize(option: PointOption, start: int) -> PointOption:
+        stop = cuts[option.stop]
+        observation_window = None
+        event_ids: tuple[str, ...] = ()
+        if bounded_contacts:
+            # A point can route through a gap after its local evidence was scored.
+            observed_start, observed_stop = (
+                (option.point.start, option.point.end)
+                if option.point is not None
+                else (start, stop)
             )
-            for option in options
+            observation_window = (observed_start, observed_stop)
+            event_ids = tuple(
+                event.source_event_id
+                for event in clip.events_in_window(observed_start, observed_stop)
+            )
+        return replace(
+            option,
+            start_frame=max(0, bounds(start)[0]),
+            stop_frame=min(frames, bounds(stop)[1]),
+            observation_window=observation_window,
+            source_event_ids=event_ids,
         )
+
+    return tuple(
+        tuple(finalize(option, start) for option in options)
         for start, options in zip(cuts[:-1], rows, strict=True)
     )

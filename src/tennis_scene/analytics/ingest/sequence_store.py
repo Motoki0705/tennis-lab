@@ -22,6 +22,9 @@ from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENC
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    resolve_clip_timing,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.opening import OpeningEnd
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     BOUNDED_RESULT_VERSION,
@@ -441,23 +444,42 @@ def persist_annotated_sequence(
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
+    views = {clip.clip_id: clip for clip in observed.match.clips}
     for clip_id, clip_options in options.items():
         contacts = {
             event.source_event_id: event.frame
             for event in clips[clip_id].events
             if event.adopted_in_v4
         }
+        timed_clip = resolve_clip_timing(views[clip_id]) if bounded else None
         for row in clip_options:
-            expected = {
-                key for key, frame in contacts.items()
-                if row["start_frame"] <= frame < row["stop_frame"]
-            }
+            if timed_clip is None:
+                expected = {
+                    key for key, frame in contacts.items()
+                    if row["start_frame"] <= frame < row["stop_frame"]
+                }
+            else:
+                window = row["evidence"].get("observation_window")
+                if (
+                    not isinstance(window, list)
+                    or len(window) != 2
+                    or any(type(frame) is not int for frame in window)
+                    or not 0 <= window[0] < window[1] <= len(timed_clip.track.valid)
+                ):
+                    raise ValueError(
+                        f"{clip_id}: option {row['option_index']} needs a valid observation window"
+                    )
+                expected = {
+                    event.source_event_id
+                    for event in timed_clip.events_in_window(*window)
+                }
             sources = row["evidence"].get("source_event_ids")
             if (
                 not isinstance(sources, list)
                 or not all(isinstance(key, str) for key in sources)
                 or len(sources) != len(expected)
                 or set(sources) != expected
+                or not expected <= contacts.keys()
             ):
                 raise ValueError(
                     f"{clip_id}: option {row['option_index']} source_event_ids "

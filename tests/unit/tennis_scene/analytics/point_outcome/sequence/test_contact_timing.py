@@ -31,6 +31,12 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     resolve_clip_timing,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
+from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
+    PlayerEvidence,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    project_sequence,
+)
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.ball_events.rules import BallEvent
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -79,6 +85,42 @@ def test_remeasure_uses_the_inclusive_window_and_covered_same_kind_motion() -> N
     [gap] = contact_timings(replace(track, valid=valid), (ContactProposal(bounce),), 3)
     assert gap.admissible == (30, 36)
     assert gap.hold_reason == "contact_time_window_unmeasured"
+
+
+def test_candidate_uses_retimed_contact_ids_at_its_start_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    second = replace(OPENING, source_event_id="second", frame=50)
+    terminal = GeometryEvent("net", 64, "net", "net_fault", status="certain")
+    clip = _clip(
+        0, (OPENING, BOUNCE, second, terminal),
+        {20: ORIGIN, 32: LEGAL, 50: ORIGIN, 64: (0.0, 0.0, 0.9)},
+    )
+    observed = [
+        BallEvent("shot", 20, 1.0, 1.0, {}, ()),
+        BallEvent("bounce", 32, 1.6, 1.0, {}, ()),
+        BallEvent("shot", 51, 2.55, 1.0, {}, ()),
+        BallEvent("net", 64, 3.2, 1.0, {}, ()),
+    ]
+    monkeypatch.setattr(contact_timing, "analyze_ball_events", lambda *_: (observed, {}))
+    result = project_sequence(
+        _match(clip), PlayerEvidence({}, {}, {}),
+        terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    following = [
+        row["evidence"] for row in result.options
+        if row["start_frame"] == 51 and row["evidence"]["serves"]
+    ]
+    previous = [
+        row["evidence"] for row in result.options
+        if row["start_frame"] == 0 and row["stop_frame"] == 51
+    ]
+    assert following and previous
+    for row in following:
+        assert row["source_event_ids"] == ["second", "net"]
+        timing, = [item for item in row["contact_timing"] if item["source_event_id"] == "second"]
+        assert (timing["nominal_frame"], timing["measured_frame"]) == (50, 51)
+    assert all(row["source_event_ids"] == ["serve", "first_bounce"] for row in previous)
 
 
 def test_remeasure_cannot_share_a_discontinuity_between_proposals() -> None:

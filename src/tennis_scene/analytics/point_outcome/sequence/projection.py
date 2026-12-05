@@ -40,7 +40,7 @@ from src.tennis_scene.clip_studio.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount
 
 RESULT_VERSION = "match_sequence.v2"
-BOUNDED_RESULT_VERSION = "match_sequence.v3"
+BOUNDED_RESULT_VERSION = "match_sequence.v4"
 ESTIMATOR = "connected_dp"
 PLAYER_PINS = {
     "match_default": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
@@ -321,6 +321,25 @@ def _option(
 ) -> Record:
     option = graph.choices[index]
     point = option.point
+    contacts: Record
+    if option.observation_window is None:
+        contacts = {
+            "source_event_ids": [
+                event.source_event_id
+                for event in clip.events_in_window(option.start_frame, option.stop_frame)
+            ]
+        }
+    else:
+        source_ids = set(option.source_event_ids)
+        contacts = {
+            "source_event_ids": list(option.source_event_ids),
+            "observation_window": list(option.observation_window),
+            "contact_timing": [
+                asdict(timing)
+                for timing in contact_timing
+                if timing.source_event_id in source_ids
+            ],
+        }
     return {
         "clip_id": clip.clip_id,
         "option_index": index,
@@ -333,23 +352,7 @@ def _option(
             "double_fault": option.double_fault,
             "reason": option.reason,
             "rejected_contacts": sorted(option.rejected_contacts),
-            "source_event_ids": [
-                event.source_event_id
-                for event in clip.events
-                if option.start_frame <= event.frame < option.stop_frame
-            ],
-            **(
-                {
-                    "contact_timing": [
-                        asdict(timing)
-                        for timing in contact_timing
-                        if timing.first_frame < option.stop_frame
-                        and timing.last_frame >= option.start_frame
-                    ]
-                }
-                if contact_timing
-                else {}
-            ),
+            **contacts,
             "local_outcome": asdict(point.outcome) if point is not None else None,
             "serves": [asdict(serve) for serve in point.serves]
             if point is not None

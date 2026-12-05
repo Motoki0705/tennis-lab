@@ -70,9 +70,7 @@ def infer_local_point(
     *,
     bounded_contacts: bool = False,
 ) -> LocalPoint:
-    events = tuple(
-        event for event in clip.events if segment.start <= event.frame < segment.end
-    )
+    events = clip.events_in_window(segment.start, segment.end)
     track = clip.track
     if segment.end < len(track.valid):
         coverage = (

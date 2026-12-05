@@ -102,6 +102,9 @@ class ClipObservation:
             (span for span in self.rosters if span.start <= frame < span.end), None
         )
 
+    def events_in_window(self, start: int, stop: int) -> tuple[GeometryEvent, ...]:
+        return tuple(event for event in self.events if start <= event.frame < stop)
+
     def contact_roster(self, event: GeometryEvent) -> CourtRoster | None:
         timing = self.timing.get(event.source_event_id)
         first, last = (
