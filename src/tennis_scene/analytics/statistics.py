@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
+from math import fsum, isfinite
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
@@ -28,6 +29,15 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONE_VERSION,
+    SHOT_ANALYSIS_METRICS,
+    SHOT_MEASUREMENT_UNITS,
+    SHOT_MISS_RESULTS,
+    shot_analysis_exclusion,
+    shot_conditions,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
@@ -121,6 +131,9 @@ class Sample:
     geometry_line_call: GeometryLineCall | None = None
     legal_serve_gt_label_ids: tuple[int, ...] = ()
     sequence_points: tuple[int, ...] = ()
+    geometry_ids: tuple[int, ...] = ()
+    measurement: float | None = None
+    estimated_measurement: bool = False
 
 
 _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
@@ -352,8 +365,14 @@ def _cell(
             ),
             (
                 "shot_geometry_ids",
-                {row_id for sample in rows if sample.geometry_line_call is not None
-                 for row_id in sample.geometry_line_call.shot_geometry_ids},
+                {
+                    row_id
+                    for sample in rows
+                    for row_id in (
+                        *sample.geometry_ids,
+                        *(sample.geometry_line_call.shot_geometry_ids if sample.geometry_line_call else ()),
+                    )
+                },
             ),
         ):
             if ids:
@@ -470,7 +489,18 @@ def _cell(
         low, high = rate_bounds(n, d, len(dependent))
         kind = "bounds"
     elif d:
-        value = n / d if definition.value_kind == "rate" else float(n)
+        if definition.value_kind == "mean":
+            measurements = [
+                sample.measurement for sample in resolved if sample.measurement is not None
+            ]
+            if len(measurements) != d:
+                raise ValueError(f"Missing measurement in resolved {definition.metric_id} samples")
+            total = fsum(measurements)
+            confirmation["measurement_sum"] = total
+            value = total / d
+            reference = reference or any(sample.estimated_measurement for sample in resolved)
+        else:
+            value = n / d if definition.value_kind == "rate" else float(n)
         reference = reference or (
             reference_below_high
             and any(ref.confidence != "high" for sample in resolved for ref in sample.outcome_gt)
@@ -483,7 +513,8 @@ def _cell(
             subject.kind,
             subject.id,
             {**filters, "confirmation_evidence": confirmation},
-            BIN_VERSION if definition.bin_axes else None,
+            CONTACT_ZONE_VERSION if definition.metric_id in SHOT_ANALYSIS_METRICS
+            else BIN_VERSION if definition.bin_axes else None,
             n,
             d,
             value,
@@ -1006,6 +1037,9 @@ def _shot_bins(shot: Contact) -> dict[str, str]:
 
 
 def _missing_bin(shot: Contact, axis: str) -> str:
+    if axis == "zone":
+        assert shot.zone.missing_reason is not None
+        return shot.zone.missing_reason
     if axis in ("shot_role", "shot_subtype"):
         return f"{axis}_unknown"
     reasons: dict[str, str] = shot.bin_reasons
@@ -1025,10 +1059,8 @@ def _missing_bin(shot: Contact, axis: str) -> str:
 
 
 def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | None]:
-    team = only_known(
-        view.attribution.team for view in shot.views if view.excluded is None
-    )
     if subject.kind == "team":
+        team = shot.team
         return team, team
     field = "pair" if subject.kind == "pair" else "player"
     actor = only_known(
@@ -1051,8 +1083,10 @@ def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | Non
 def _shot_population(
     shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any]
 ) -> Sample | None:
-    if shot.exclusion is not None:
-        return _excluded(shot.id, shot.exclusion)
+    analysis = metric_id in SHOT_ANALYSIS_METRICS
+    exclusion = shot_analysis_exclusion(shot) if analysis else shot.exclusion
+    if exclusion is not None:
+        return _excluded(shot.id, exclusion)
     role = shot.role
     required_role = filters.get("shot_role")
     if metric_id == "shot.terminal_error_rate":
@@ -1082,6 +1116,14 @@ def _shot_population(
             return _excluded(shot.id, "estimated_landing")
     actual = _shot_bins(shot)
     bins = filters.get("bins", {})
+    if analysis:
+        if "stroke" in bins and shot.stroke not in ANALYSIS_STROKES:
+            reason = "volley_center" if shot.stroke == "volley_center" else "shot_subtype_unknown"
+            return _excluded(shot.id, reason)
+        if shot.stroke is not None:
+            actual["stroke"] = shot.stroke
+        if shot.zone.zone is not None:
+            actual["zone"] = shot.zone.zone
     if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
         return _excluded(shot.id, "other_bin")
     if actor is not None and actor != subject.id:
@@ -1089,7 +1131,12 @@ def _shot_population(
     detected_contact = shot.predicted and metric_id in ("shot.count", "shot.type_share")
     if not detected_contact and (reason := shot.eligibility_reason) is not None:
         return _unknown(shot.id, reason)
-    if role is None and metric_id not in _ROLE_OPTIONAL_METRICS and not detected_contact:
+    if (
+        role is None
+        and metric_id not in _ROLE_OPTIONAL_METRICS
+        and not detected_contact
+        and not (analysis and shot.stroke is not None)
+    ):
         return _unknown(shot.id, "shot_role_unknown")
     for axis in bins:
         if axis not in actual:
@@ -1128,6 +1175,12 @@ def _shot_sample(
             if shot.subtype is None
             else _result(shot.id, shot.subtype == filters["shot_subtype"])
         )
+    elif metric_id in SHOT_MEASUREMENT_UNITS:
+        sample = _shot_measurement(shot, metric_id)
+    elif metric_id in SHOT_MISS_RESULTS:
+        sample = _with_outcome_gt(
+            _shot_miss_sample(shot, metric_id), shot.outcome_gt
+        )
     else:
         attempts = tuple(row["id"] for row in shot.attempts)
         policy = CONFIRMATION_POLICIES[metric_id]
@@ -1139,9 +1192,61 @@ def _shot_sample(
         sample = _with_outcome_gt(
             _shot_result(metric_id, shot, filters, attempts, policy), refs
         )
+    if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and sample.numerator_ids is not None:
+        sample = replace(sample, geometry_ids=shot.geometry_ids)
     if refs := _shot_population_gt(shot, metric_id, filters):
         return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
     return sample
+
+
+def _shot_measurement(shot: Contact, metric_id: str) -> Sample:
+    row = shot.geometry
+    if row is None:
+        return _unknown(shot.id, "shot_geometry_missing")
+    quality = row["quality_json"]
+    speed = metric_id == "shot.mean_speed"
+    column = "outgoing_speed_mps" if speed else "contact_height_m"
+    value = row.get(column)
+    if value is None or not isfinite(value):
+        reason = "outgoing_speed_missing" if speed else "contact_height_missing"
+        return _unknown(shot.id, reason)
+    source = (
+        quality.get("speed_source_kind", {}).get("outgoing") if speed else
+        quality.get("contact", {}).get("position_source_kind")
+    )
+    return _result(
+        shot.id, True, measurement=value * 3.6 if speed else value,
+        estimated_measurement=source != "observed", geometry_ids=(row["id"],),
+    )
+
+
+def _shot_miss_sample(shot: Contact, metric_id: str) -> Sample:
+    outcomes = {
+        view.immediate for view in shot.views
+        if view.immediate is not None and view.excluded is None and view.context_hold is None
+    }
+    if len(outcomes) > 1:
+        return _unknown(shot.id, "overlapping_shot_outcome_conflict")
+    immediate = next(iter(outcomes), None)
+    policy = CONFIRMATION_POLICIES[metric_id]
+    route = policy.choose(shot.immediate_routes)
+    geometry = shot.shot_analysis_line_call
+    hold = shot.shot_analysis_line_hold
+    result = immediate
+    geometry_used = None
+    if geometry is not None and hold is None and route not in policy.independent:
+        candidate = "legal" if geometry.result == "in" else geometry.result
+        if immediate is not None and candidate != immediate:
+            return _unknown(shot.id, "geometry_conflicts_with_shot_outcome")
+        result, route, geometry_used = candidate, ConfirmationRoute.GEOMETRY_LINE_CALL, geometry
+    if result not in ("legal", *SHOT_ERRORS):
+        return _geometry_unresolved(shot.id, hold or "immediate_result_unknown")
+    requested = SHOT_MISS_RESULTS[metric_id]
+    return _result(
+        shot.id,
+        result in SHOT_ERRORS if requested is None else result == requested,
+        route=route, shots=shot.evidence_ids, geometry_line_call=geometry_used,
+    )
 
 
 def _geometry_call_sample(shot: Contact, filters: dict[str, Any]) -> Sample:
@@ -1356,7 +1461,9 @@ def _filters(
     definition: MetricDefinition, contacts: tuple[Contact, ...]
 ) -> Iterable[dict[str, Any]]:
     metric_id = definition.metric_id
-    if metric_id == "point.terminal_cause_count":
+    if metric_id in SHOT_ANALYSIS_METRICS:
+        yield from ({"bins": bins} for bins in shot_conditions())
+    elif metric_id == "point.terminal_cause_count":
         yield from ({"terminal_cause": cause} for cause in CAUSES)
     elif metric_id == "shot.type_share":
         yield from ({"shot_subtype": subtype} for subtype in SHOT_SUBTYPES)

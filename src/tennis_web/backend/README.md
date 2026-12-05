@@ -8,6 +8,7 @@
 | `/v0/account` | Google の `sub` に対応するアカウントの状態と役割。申請前は `404` |
 | `/v0/matches` | 未アーカイブの集計がある閲覧範囲内のソフトテニスの試合概要。それぞれに `metricsStatus` を含む |
 | `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。再集計が必要なら `409` と `{"detail":"metrics_stale"}` |
+| `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/points/{point_id}/media` | 指定したポイントの映像情報。閲覧範囲と映像公開への同意が必要 |
 
@@ -71,6 +72,14 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 | `shot_geometry_missing`、`contact_coordinates_missing`、`landing_coordinates_missing`、S4 の着地欠測理由 | エンドは解決したが位置が保存されていない |
 
 打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。映像の利用可否は `false`、`insights` は空配列です。
+
+### ショット別・エリア別
+
+`GET /v0/matches/{id}/shots` はサーブ以外の分析用ショットを ID 順で返します。`stroke=forehand&zone=baseline&side=A` のように、指定した条件をすべて満たすショットを選べます。`offset` の既定値は 0、`limit` の既定値と上限は 100 です。`total` は条件に該当した件数、`coverage` は絞り込み前の試合全体の件数と欠測理由です。`generation` で試合詳細と同じ指標世代かを確認できます。対応する点が見つかった行は `pointId` からポイント API を参照できます。
+
+試合 API の `metrics` に、得点側ごとの `shot.miss_rate`、`shot.net_error_rate`、`shot.out_long_rate`、`shot.out_wide_rate`、`shot.out_both_rate`、`shot.mean_speed`、`shot.mean_contact_height` が含まれます。条件キーは `stroke=forehand`、`zone=baseline`、`stroke=forehand&zone=baseline` の形式です。値と判定の根拠を保存済みのセルから返します。条件は `evidence.filters.bins`、エリアの版は `evidence.binVersion` にあります。 [区分と集計の定義](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)
+
+`ShotTrajectory` の `segments` は `[t, x, y, z]` の連続区間の配列です。時刻は打点からの秒、位置は m で、打点・着地点と同じくネットが Y=0、ペア A が負の Y 側です。`input` にシーンの版・SHA-256 とジオメトリの版を返します。`sourceKind` で推定点を含む軌道が分かります。軌道を返せない場合の理由は `trajectoryMissingReason`、エリアを返せない理由は `zoneMissingReason` にあります。
 
 ## 契約と検証
 

@@ -26,16 +26,13 @@ from src.tennis_web.backend.schemas import (
     MatchSide,
     PlayerRef,
     Shot,
+    ShotAnalysisRow,
     ShotHitter,
     ShotRole,
-    StrokeType,
+    ShotTrajectory,
+    ShotTrajectoryInput,
 )
 from src.utils.tennis_scoring import Side, require_side
-
-_STROKE_LABELS = {
-    "groundstroke_forehand": "forehand",
-    "groundstroke_backhand": "backhand",
-}
 
 
 def sequence_fact(sequence: Row | None, name: str) -> Any:
@@ -200,7 +197,9 @@ class ShotProjection:
             status="estimated" if side is not None or player is not None else "unknown",
         )
 
-    def shot(self, shot: Contact, index: int) -> Shot:
+    def _shot_end(
+        self, shot: Contact
+    ) -> tuple[int | None, CourtEndSource | None, str | None]:
         event = shot.views[0].event
         geometry = shot.geometry
         if geometry is not None:
@@ -209,11 +208,61 @@ class ShotProjection:
                 for view in shot.views
                 if view.id == geometry["ball_event_id"]
             )
-            end, end_source, reason = self._end(
-                geometry_event, geometry["contact_frame"]
-            )
-        else:
-            end, end_source, reason = self._end(event, event["frame"])
+            return self._end(geometry_event, geometry["contact_frame"])
+        return self._end(event, event["frame"])
+
+    def shot(self, shot: Contact, index: int) -> Shot:
+        return self._shot(shot, index, *self._shot_end(shot))
+
+    def analysis_shot(self, shot: Contact, index: int, point_id: str | None) -> ShotAnalysisRow:
+        end, source, reason = self._shot_end(shot)
+        row = self._shot(shot, index, end, source, reason)
+        trajectory, trajectory_reason = self._trajectory(shot, end, reason)
+        return ShotAnalysisRow(
+            **row.model_dump(),
+            point_id=point_id,
+            zone=shot.zone.zone,
+            zone_missing_reason=shot.zone.missing_reason,
+            trajectory=trajectory,
+            trajectory_missing_reason=trajectory_reason,
+        )
+
+    def _trajectory(
+        self, shot: Contact, end: int | None, reason: str | None
+    ) -> tuple[ShotTrajectory | None, str | None]:
+        geometry = shot.geometry
+        if geometry is None:
+            return None, "shot_geometry_missing"
+        quality = geometry["quality_json"]
+        trajectory = quality.get("trajectory")
+        if trajectory is None:
+            return None, quality.get("trajectory_missing_reason") or "trajectory_not_generated"
+        if end is None:
+            return None, reason
+        clip = self.clips[geometry["clip_id"]]
+        sign = -end
+        return ShotTrajectory(
+            version=trajectory["version"],
+            coordinate_system="court_pair_a_negative_y",
+            input=ShotTrajectoryInput(
+                scene_schema_version=quality["scene_schema_version"],
+                scene_sha256=clip["scene_npz_sha256"],
+                geometry_version=geometry["definition_version"],
+                observation_sha256=quality.get("ball_observation_sha256"),
+            ),
+            source_kind=trajectory["source_kind"],
+            segments=[
+                [(t, sign * x, sign * y, z) for t, x, y, z in segment]
+                for segment in trajectory["segments"]
+            ],
+        ), None
+
+    def _shot(
+        self, shot: Contact, index: int, end: int | None,
+        end_source: CourtEndSource | None, reason: str | None,
+    ) -> Shot:
+        event = shot.views[0].event
+        geometry = shot.geometry
         contact, landing = None, None
         contact_reason = landing_reason = reason
         speed, clearance = None, None
@@ -229,9 +278,6 @@ class ShotProjection:
             sign = -end
             contact, contact_reason = _contact_position(geometry, sign)
             landing, landing_reason = _landing_position(shot, sign)
-        subtype = shot.subtype
-        if subtype is not None:
-            subtype = _STROKE_LABELS.get(subtype, subtype)
         role = shot.role
         return Shot(
             id=f"s-{shot.id}",
@@ -239,7 +285,7 @@ class ShotProjection:
             time_sec=event["time_s"],
             clip_id=self.clips[event["clip_id"]]["clip_id"],
             hitter=self._hitter(shot),
-            stroke=subtype if subtype in get_args(StrokeType) else None,
+            stroke=shot.stroke,
             role=role if role in get_args(ShotRole) else None,
             court_end_source=end_source,
             contact=contact,

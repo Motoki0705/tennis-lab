@@ -10,6 +10,13 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONE_VERSION,
+    CONTACT_ZONES,
+    SHOT_ANALYSIS_METRICS,
+    SHOT_MISS_RESULTS,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     SCORE_CANDIDATE_OUTCOMES,
@@ -24,7 +31,7 @@ EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 ScoreRateOutcome = Literal["lost", "outside", "won"]
 SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
-CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
+CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit", "mean"]
 TerminalCause = Literal[
     "net_error",
     "out_long",
@@ -183,6 +190,18 @@ _RULES: dict[str, dict[str, Any]] = {
             "error_outcomes": _NON_SERVE_ERRORS,
         },
     },
+    "shot_analysis_condition": {
+        "bin_version": CONTACT_ZONE_VERSION,
+        "stroke": ANALYSIS_STROKES,
+        "zone": CONTACT_ZONES,
+        "eligibility": "Use canonical non-serve contacts attributed to the scoring side. Stroke conditions exclude unclassified strokes and center volleys. Zone conditions hold unassigned zones and admit both of those strokes when the non-serve role is known.",
+    },
+    "shot_analysis_outcome": {
+        "eligibility": "Classify immediate legal, net or long/wide/both out results. Use the same adjudicated population for the total and each error rate. A decisive observed S4 landing can supply a reference when the input policy authorizes geometry. Conflicts stay visible and outcome-dependent confirmations require bounds.",
+    },
+    "shot_analysis_measurement": {
+        "eligibility": "Average one finite feature per eligible contact. Numerator and denominator both count measured contacts. The confirmation evidence records their sum and the cell cites their geometry rows.",
+    },
     "rally_contact": {
         "starts_at": "last_legal_serve",
         "includes_terminal_error_contact": True,
@@ -252,7 +271,9 @@ class MetricDefinition:
     definition_version: str = DEFINITION_VERSION
 
     @property
-    def value_kind(self) -> Literal["count", "rate"]:
+    def value_kind(self) -> Literal["count", "rate", "mean"]:
+        if self.count_relation == "mean":
+            return "mean"
         return "rate" if self.count_relation == "ratio" else "count"
 
     @property
@@ -537,6 +558,42 @@ _DEFINITIONS = (
         count_relation="subset_count",
         rules=("point", "error_assessment"),
     ),
+    *(
+        MetricDefinition(
+            metric_id,
+            label,
+            "Non-serve shots with adjudicated immediate outcomes in the selected condition.",
+            "shot_attempt",
+            ("team",),
+            rules=("shot_analysis_condition", "shot_analysis_outcome"),
+            bin_axes=("stroke", "zone"),
+        )
+        for metric_id, label in zip(
+            SHOT_MISS_RESULTS,
+            ("Immediate shot misses", "Net errors", "Long errors", "Wide errors", "Long and wide errors"),
+            strict=True,
+        )
+    ),
+    MetricDefinition(
+        "shot.mean_speed",
+        "Mean outgoing ball speed (km/h)",
+        "Non-serve shots with a measured outgoing speed in the selected condition.",
+        "shot_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("shot_analysis_condition", "shot_analysis_measurement"),
+        bin_axes=("stroke", "zone"),
+    ),
+    MetricDefinition(
+        "shot.mean_contact_height",
+        "Mean contact height (m)",
+        "Non-serve shots with a measured contact height in the selected condition.",
+        "shot_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("shot_analysis_condition", "shot_analysis_measurement"),
+        bin_axes=("stroke", "zone"),
+    ),
     MetricDefinition(
         "conditional.shot_error_rate",
         "Immediate terminal net/out errors in non-serve bins, or faults in serve-attempt bins.",
@@ -700,6 +757,12 @@ class MetricRecord:
             raise ValueError("Unsupported metric bin")
         if definition.bin_axes and (not bins or not self.bin_version):
             raise ValueError("Binned metrics require condition bins and bin_version")
+        if self.metric_id in SHOT_ANALYSIS_METRICS and (
+            self.bin_version != CONTACT_ZONE_VERSION
+            or ("stroke" in bins and bins["stroke"] not in ANALYSIS_STROKES)
+            or ("zone" in bins and bins["zone"] not in CONTACT_ZONES)
+        ):
+            raise ValueError("Invalid shot analysis conditions or bin_version")
 
         if not isinstance(self.excluded_by_reason, dict):
             raise ValueError("excluded_by_reason must be an object")
@@ -730,11 +793,8 @@ class MetricRecord:
                 raise ValueError(
                     "An empty denominator requires a null value and zero numerator"
                 )
-        elif (
-            definition.count_relation == "exact_count"
-            and self.numerator != self.denominator
-        ):
-            raise ValueError("Exact count requires numerator equal to denominator")
+        elif definition.count_relation in ("exact_count", "mean") and self.numerator != self.denominator:
+            raise ValueError("Exact counts and means require numerator equal to denominator")
         elif (
             definition.count_relation != "multi_per_unit"
             and self.numerator > self.denominator
@@ -814,11 +874,16 @@ class MetricRecord:
             raise ValueError("Candidate bound evidence requires a feasible outcome on its confirmation route")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
-        expected = (
-            self.numerator / self.denominator
-            if definition.count_relation == "ratio"
-            else self.numerator
-        )
+        if definition.count_relation == "mean":
+            confirmation = self.filters.get("confirmation_evidence")
+            total = confirmation.get("measurement_sum") if isinstance(confirmation, dict) else None
+            if not isinstance(total, (int, float)) or isinstance(total, bool) or not isfinite(total):
+                raise ValueError("A mean requires a finite measurement sum")
+            expected = total / self.denominator
+        elif definition.count_relation == "ratio":
+            expected = self.numerator / self.denominator
+        else:
+            expected = self.numerator
         if (
             self.value is None
             or isinstance(self.value, bool)

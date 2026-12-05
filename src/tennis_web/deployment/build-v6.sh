@@ -56,7 +56,7 @@ SQL
   exit 1
 fi
 "${psql[@]}" -q -f - <src/tennis_web/deployment/init-reader.sql
-run upgrade db upgrade 0010
+run upgrade db upgrade
 run schema db check
 OWNER=$("${psql[@]}" -Atq <<'SQL'
 INSERT INTO organizations (slug, name) VALUES ('tennis-web-dev', 'Tennis Web Development')
