@@ -25,10 +25,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 HEAD = "feed" * 10
 REFERENCE_PIN = "a" * 64
 REGISTRATION = {
-    "schema_version": 1,
+    "schema_version": 2,
     "candidate": "candidate-1",
     "commit": HEAD,
     "adoption_rule": ADOPTION_RULE,
+    "sequence_rules": "bounded_single_point",
 }
 
 
@@ -102,7 +103,7 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
         "players": tmp_path / "players.json",
         "terminal_reference": (tmp_path / "terminal.json", REFERENCE_PIN),
         "terminal_modes": ("unconstrained", "match_complete"),
-        "sequence_rules": "legacy",
+        "sequence_rules": "bounded_single_point",
         "requested_splits": ("test",),
         "candidate": "candidate-1",
     }
@@ -116,6 +117,13 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
         "absent",
         b"",
         b"invalid",
+        json.dumps({
+            "schema_version": 1,
+            "candidate": "candidate-1",
+            "commit": HEAD,
+            "adoption_rule": ADOPTION_RULE,
+        }).encode(),
+        {"sequence_rules": "legacy"},
         {"candidate": "another-candidate"},
         {"commit": HEAD[:12]},
         {"commit": "dead" * 10},

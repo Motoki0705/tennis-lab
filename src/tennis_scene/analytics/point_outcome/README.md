@@ -45,7 +45,7 @@ M4 records unchanged winner-team confirmations for each C23 condition and seed, 
 
 Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on reports with the same pins and splits and both modes. It reports changes per split, including any lost correct points for M1–M3, and tests M4 across the three seeds at each degradation level. The complete-match mode requires at least one improved main metric and noninferiority on the remaining metrics. The unconstrained mode requires noninferiority on every main metric. The secondary checks report excess wrong confirmations, missing reference scores, disconnected reference transitions and resource overruns. In both modes, each condition must have a single path through all requested reference transitions. That path can traverse the unrequested clips freely.
 
-Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes together to score them in one registered batch.
+Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`2`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA), `adoption_rule` (`match-sequence-confirmation.v1`), and `sequence_rules` (the exact `--sequence-rules` value). Request both modes together to score them in one registered batch.
 
 ## Inputs and rule evidence
 

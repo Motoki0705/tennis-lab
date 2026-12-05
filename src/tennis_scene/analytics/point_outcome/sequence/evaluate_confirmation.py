@@ -203,7 +203,9 @@ def _run_isolated(
     return perf_counter() - started
 
 
-def _registration(path: Path | None, candidate: str, head: str) -> str:
+def _registration(
+    path: Path | None, candidate: str, head: str, sequence_rules: SequenceRules
+) -> str:
     if not isinstance(path, Path) or not path.is_file():
         raise ValueError("test scoring requires an explicit --preregistration file")
     raw = path.read_bytes()
@@ -212,14 +214,16 @@ def _registration(path: Path | None, candidate: str, head: str) -> str:
     except ValueError as error:
         raise ValueError("Invalid preregistration JSON") from error
     expected = {
-        "schema_version": 1,
+        "schema_version": 2,
         "candidate": candidate,
         "commit": head,
         "adoption_rule": ADOPTION_RULE,
+        "sequence_rules": sequence_rules,
     }
     if registration != expected or type(registration["schema_version"]) is not int:
         raise ValueError(
-            "Preregistration must match the candidate, full HEAD and adoption rule"
+            "Preregistration must use schema version 2 and match the candidate, "
+            "full HEAD, adoption rule and sequence rules"
         )
     return sha256(raw).hexdigest()
 
@@ -266,7 +270,9 @@ def run_evaluation(
     rule_settings = sequence_rule_settings(sequence_rules)
     head = source_commit()
     registration = (
-        _registration(preregistration, candidate, head) if "test" in splits else None
+        _registration(preregistration, candidate, head, sequence_rules)
+        if "test" in splits
+        else None
     )
 
     started = perf_counter()
