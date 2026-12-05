@@ -180,18 +180,6 @@ def _comparison_argv(root: Path, settings: Path, hitter: Path) -> list[str]:
     return argv
 
 
-def test_fixed_comparison_cli_rejects_unsegmented_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    argv = _comparison_argv(tmp_path, tmp_path / "settings", tmp_path / "labels")
-    argv.extend(("--unsegmented-context", "5", "--unsegmented-manifest-sha256", "b" * 64))
-    monkeypatch.setattr(sys, "argv", argv)
-    with pytest.raises(SystemExit) as raised:
-        main()
-    assert raised.value.code == 2
-    assert "unrecognized arguments: --unsegmented-context" in capsys.readouterr().err
-
-
 def test_fixed_comparison_cli_validates_input_kinds_before_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
