@@ -4,16 +4,27 @@ import json
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from sqlalchemy import Engine, update
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db import outcome_gt, sequence_outcomes
 from src.tennis_scene.analytics.db.models import Clip
-from src.tennis_scene.analytics.db.statistics import generate_statistics
+from src.tennis_scene.analytics.db.positioning import store_positioning
+from src.tennis_scene.analytics.db.statistics import (
+    generate_statistics,
+    statistics_evidence,
+)
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.hitter_v4 import FileRef
+from src.tennis_scene.analytics.identity.benchmark import (
+    IdentityBenchmark,
+    IdentityClip,
+)
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
@@ -56,6 +67,21 @@ from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
+def _scene_archive(path: Path, frames: int, fps: float) -> FileRef:
+    roots = np.broadcast_to(
+        np.array([[1, 2, 1], [2, 8, 1], [3, -13, 1], [-4, -3, 1]], dtype=np.float32)[:, None],
+        (4, frames, 3),
+    )
+    np.savez(
+        path, num_frames=frames, fps=fps, player_position=roots,
+        player_track_ids=np.array([1, 2, 3, 4], dtype=np.int32),
+        player_observed=np.ones((4, frames), dtype=np.bool_),
+        player_valid=np.ones((4, frames), dtype=np.bool_),
+        player_rejection_code=np.zeros((4, frames), dtype=np.uint8),
+    )
+    return FileRef(path, digest(path))
+
+
 @pytest.mark.parametrize("ambiguous", [False, True], ids=["linked_point", "two_openings_one_hold"])
 def test_reviewed_sequence_serves_the_same_point_as_analytics(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambiguous: bool,
@@ -81,7 +107,19 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     write_json(fixture.projects, ledger)
     [camera] = clip.clip.cameras
     clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": str(source)},)), events=clip_events)
-    release = replace(observed.release, clips=(clip,))
+    [release_clip] = observed.release.clips
+    if not ambiguous:
+        archive = _scene_archive(tmp_path / "scene.npz", clip.clip.num_frames, clip.clip.fps)
+        clip = replace(clip, provenance={**clip.provenance, "scene_npz": {"sha256": archive.sha256}})
+        position_source = IdentityClip(
+            clip.clip_id, clip.split, clip.clip.num_frames, clip.clip.fps,
+            clip.global_start_sec, clip.global_end_sec, archive, archive, archive,
+            FileRef(archive.path, "b" * 64), "a" * 64,
+        )
+        monkeypatch.setattr(IdentityBenchmark, "load", lambda *_: SimpleNamespace(
+            manifest_sha256=observed.release.manifest_sha256, clips={release_clip.clip_id: position_source},
+        ))
+    release = replace(observed.release, clips=(clip,), scene_schema_version=4 if ambiguous else 5)
     match, opening = first_server_as_a(
         replace(observed.match, clips=(replace(view, events=annotation_events(clip_events)),)),
         sequence_rules="bounded_single_point",
@@ -120,25 +158,28 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             lineage = {
                 "source": "auto_link", "links_sha256": "e" * 64,
                 "benchmark_manifest_sha256": benchmark_pin, "identity_scope": "fixture/video_000",
+                "scene_npz_sha256": raw["clips"][0]["scene_npz_sha256"],
             }
-            members = [
-                _insert(connection, "player_identity_maps",
-                    owner_team_id=owner, clip_id=clip_id, local_player_id=i,
-                    global_player_id=f"a{i}", mapping_version=MAPPING_VERSION,
-                    start_frame=0, end_frame=60, resolution_status="resolved",
-                    evidence_json={**lineage, "local_player_index": i})
-                for i in (1, 2)
-            ]
-            scene = {"scene_npz_sha256": "c" * 64, "event_component_sha256": "b" * 64}
-            _insert(connection, "team_pair_assignments", owner_team_id=owner, clip_id=clip_id,
-                pair_key=pair_key(("a1", "a2")), court_side=1,
-                first_identity_map_id=members[0], second_identity_map_id=members[1],
-                start_frame=0, end_frame=60, assignment_version=ASSIGNMENT_VERSION,
-                resolution_status="unresolved", evidence_json={**lineage,
-                    "compatible_hitter_sources": [scene], "scoring_team_missing_reason": "no_confirmed_scoring_anchor"})
+            scene = {"scene_npz_sha256": raw["clips"][0]["scene_npz_sha256"], "event_component_sha256": "b" * 64}
+            for name, physical_end, tracks in (("a", 1, (1, 2)), ("b", -1, (3, 4))):
+                players = tuple(f"{name}{track}" for track in tracks)
+                members = [
+                    _insert(connection, "player_identity_maps",
+                        owner_team_id=owner, clip_id=clip_id, local_player_id=track,
+                        global_player_id=player, mapping_version=MAPPING_VERSION,
+                        start_frame=0, end_frame=60, resolution_status="resolved",
+                        evidence_json={**lineage, "local_player_index": track - 1})
+                    for track, player in zip(tracks, players, strict=True)
+                ]
+                _insert(connection, "team_pair_assignments", owner_team_id=owner, clip_id=clip_id,
+                    pair_key=pair_key(players), court_side=physical_end,
+                    first_identity_map_id=members[0], second_identity_map_id=members[1],
+                    start_frame=0, end_frame=60, assignment_version=ASSIGNMENT_VERSION,
+                    resolution_status="unresolved", evidence_json={**lineage,
+                        "compatible_hitter_sources": [scene], "scoring_team_missing_reason": "no_confirmed_scoring_anchor"})
             _insert(connection, "shot_hitter_estimates", owner_team_id=owner, ball_event_id=event_row["id"],
                 rule_version=DEFAULT_THRESHOLDS.rule_version, resolution_status="resolved", local_player_id=1,
-                local_player_index=1, evidence_json={"source": "rule", **scene})
+                local_player_index=0, evidence_json={"source": "rule", **scene})
     assert all(row["winner_team"] is None for row in raw["points"])
     source_args = dict(
         match_context_id=match_id, owner_team_id=owner,
@@ -167,15 +208,42 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         )
     assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
     assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
-    report = generate_statistics(
-        postgres_db, mode=REVIEWED_SEQUENCE,
-        outcome_gt=OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high"),
-        **source_args,
-    )
+    policy = OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high")
+    report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
     [reviewed] = report["point_outcomes"]
     match_url = f"/v0/matches/m-{match_id}"
     with web_client(postgres_db) as (client, schema):
+        positions_url = f"{match_url}/positions"
+        assert client.get(positions_url).status_code == 401
         account_id = approve_for_matches(client, postgres_db, schema, [match_id])
+        page = client.get(positions_url).raise_for_status().json()
+        assert page["positions"] == [] and page["unavailableReason"] == "positioning_requires_extraction"
+        if not ambiguous:
+            args = dict(owner_team_id=owner, match_context_id=match_id, manifest_sha256=benchmark_pin, outcome_gt=policy)
+            extracted = store_positioning(postgres_db, tmp_path, **args)
+            assert store_positioning(postgres_db, tmp_path, **args) == extracted
+            assert client.get(positions_url).status_code == 409
+            report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
+            page = client.get(positions_url).raise_for_status().json()
+            assert page["coordinateSystem"] == "court_pair_a_negative_y"
+            assert page["total"] == 8
+            assert page["coverage"]["withPosition"] == 4
+            assert page["coverage"]["missingByReason"] == {"point_end_unresolved": 4}
+            assert client.get(positions_url, params={"phase": "bad"}).status_code == 422
+            lost = client.get(positions_url, params={
+                "phase": "serve_contact", "outcome": "lost", "side": "A", "limit": 1,
+            }).raise_for_status().json()
+            [a1] = lost["positions"]
+            assert lost["total"] == 2 and a1["outcome"] == "lost"
+            assert a1["playerId"] == "a1" and a1["position"] == {"x": -1, "y": -2}
+            assert a1["evidence"]["winnerSource"] == "projects_json"
+            assert a1["evidence"]["identity"]["version"] == MAPPING_VERSION
+            assert a1["evidence"]["pair"]["version"] == ASSIGNMENT_VERSION
+            assert a1["quality"]["observed"] is True
+            [b4] = client.get(positions_url, params={
+                "pointId": a1["pointId"], "playerId": "b4", "outcome": "won",
+            }).raise_for_status().json()["positions"]
+            assert b4["position"] == {"x": 4, "y": 3} and b4["side"] == "B"
         [hidden] = client.get(match_url).raise_for_status().json()["points"]
         point_url = f"{match_url}/points/{hidden['id']}"
         assert hidden["media"]["clipId"] is None
@@ -204,6 +272,17 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
     assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
     assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]
+    condition = "phase=serve_contact&outcome=lost&zone=net_to_service_line"
+    [zone] = [
+        cell for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        and cell["condition"] == condition and cell["side"] == "A"
+    ]
+    assert zone["value"] == {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 0}
+    assert zone["evidence"]["binVersion"] == "player_position_zone.v1"
+    with postgres_db.connect() as connection:
+        trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=int(zone["evidence"]["snapshotId"]))
+    assert {row["table"] for row in trace["evidence"]} == {"player_position_samples"}
     win_rate = next(cell for cell in detail["metrics"] if cell["metricId"] == "point.win_rate" and cell["side"] == "B")
     assert win_rate["value"] == {"kind": "confirmed", "value": 1.0, "numerator": 1, "denominator": 1}
     assert win_rate["evidence"]["winnerSource"] == "projects_json"

@@ -42,6 +42,12 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     SCORE_EVIDENCE,
     available_score,
 )
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+    POSITION_VERSION,
+    ZONE_VERSION,
+)
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
@@ -87,13 +93,15 @@ _SOURCE_TABLES = {
     "outcome_gt_label_ids": "point_outcome_gt_labels",
     "shot_geometry_ids": "shot_geometry_features",
     "match_sequence_point_ids": "match_sequence_points",
+    "player_position_ids": POSITION_TABLE,
 }
 
 
-def _input_tables(tables: Tables) -> tuple[str, ...]:
+def _input_tables(tables: Tables, *, include_positioning: bool = True) -> tuple[str, ...]:
     return (
         *INPUT_TABLES,
         *(name for name in (*OUTCOME_GT_TABLES, *MATCH_SEQUENCE_TABLES) if name in tables),
+        *((POSITION_TABLE,) if include_positioning and tables.get(POSITION_TABLE) else ()),
     )
 
 
@@ -192,7 +200,10 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
             )
 
 
-def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTICS_VERSION) -> str:
+def _fingerprint(
+    tables: Tables, policy: InputPolicy, *, version: str = STATISTICS_VERSION,
+    positioning_input: bool = False,
+) -> str:
     payload = {
         table: [
             {
@@ -202,7 +213,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
             }
             for row in tables[table]
         ]
-        for table in _input_tables(tables)
+        for table in _input_tables(tables, include_positioning=not positioning_input)
     }
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
@@ -210,14 +221,20 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
         {
             "version": version,
             "input_policy": policy.to_record(),
-            "definitions": {
+            "definitions": {} if positioning_input else {
                 key: definition.definition_version
                 for key, definition in METRIC_DEFINITIONS.items()
+                if key != POSITION_METRIC or POSITION_TABLE in payload
             },
             "inputs": payload,
         },
     )
     return fingerprint
+
+
+def positioning_input_sha256(tables: Tables, policy: InputPolicy) -> str:
+    version = f"{POSITION_VERSION}/{ZONE_VERSION}"
+    return _fingerprint(tables, policy, version=version, positioning_input=True)
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
@@ -669,7 +686,12 @@ def read_statistics_tables(
             clip_ids=[row["id"] for row in tables["clips"]] if policy.mode == REVIEWED_SEQUENCE else None,
         ))
     if policy.mode == REVIEWED_SEQUENCE:
+        from src.tennis_scene.analytics.db.positioning import read_position_rows
+
         _validate_reviewed_outcomes(tables)
+        tables[POSITION_TABLE] = read_position_rows(
+            connection, tables["match_contexts"][0], positioning_input_sha256(tables, policy)
+        )
     return tables, policy
 
 
@@ -1182,6 +1204,14 @@ class _Evidence:
         }
 
     def item(self, table: str, row_id: int) -> Row:
+        if table == POSITION_TABLE:
+            row = self.rows[table][row_id]
+            clip = self.rows["clips"][row["clip_id"]]
+            return {
+                "position": row,
+                "source": _source_location(clip, self.match, row["frame"]),
+                "clip": self.clip(clip["id"]),
+            }
         if table == "points":
             return self.point(row_id)
         if table == "point_outcome_gt_labels":

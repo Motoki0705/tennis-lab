@@ -549,6 +549,9 @@ def test_invitation_and_scoped_point_and_media_access(
             and denied.json() == client.get(missing_route).json()
         )
         assert client.get(f"{foreign_route}/points/p-1/media").status_code == 404
+        positions_denied = client.get(f"{foreign_route}/positions")
+        assert positions_denied.status_code == 404
+        assert positions_denied.json() == client.get(f"{missing_route}/positions").json()
 
         with postgres_db.begin() as connection:
             connection.execute(

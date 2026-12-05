@@ -125,6 +125,25 @@
         "title": "ContactPosition",
         "type": "object"
       },
+      "CourtPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "CourtPoint",
+        "type": "object"
+      },
       "Game": {
         "additionalProperties": false,
         "properties": {
@@ -1262,6 +1281,235 @@
         "title": "MetricEvidence",
         "type": "object"
       },
+      "PlayerPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/PositionEvidence"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/PositionInput"
+          },
+          "inputSha256": {
+            "title": "Inputsha256",
+            "type": "string"
+          },
+          "localTrackId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Localtrackid"
+          },
+          "missingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missingreason"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "outcomeMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomemissingreason"
+          },
+          "phase": {
+            "enum": [
+              "serve_contact",
+              "shot_contact",
+              "point_end"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "pointId": {
+            "title": "Pointid",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CourtPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "$ref": "#/components/schemas/PositionQuality"
+          },
+          "shotId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotid"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "slot": {
+            "description": "Zero-based player index on the SceneResult P axis.",
+            "title": "Slot",
+            "type": "integer"
+          },
+          "timeSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timesec"
+          },
+          "winnerSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnerside"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_to_service_line",
+                  "service_line_to_baseline",
+                  "behind_baseline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          },
+          "zoneMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zonemissingreason"
+          }
+        },
+        "required": [
+          "id",
+          "phase",
+          "pointId",
+          "shotId",
+          "clipId",
+          "frame",
+          "timeSec",
+          "slot",
+          "localTrackId",
+          "playerId",
+          "side",
+          "winnerSide",
+          "outcome",
+          "outcomeMissingReason",
+          "position",
+          "missingReason",
+          "zone",
+          "zoneMissingReason",
+          "quality",
+          "input",
+          "inputSha256",
+          "evidence"
+        ],
+        "title": "PlayerPosition",
+        "type": "object"
+      },
       "PlayerRef": {
         "additionalProperties": false,
         "properties": {
@@ -1635,6 +1883,423 @@
           "source"
         ],
         "title": "PointWinner",
+        "type": "object"
+      },
+      "PositionCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "missingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Missingbyreason",
+            "type": "object"
+          },
+          "outcomeMissingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Outcomemissingbyreason",
+            "type": "object"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "withOutcome": {
+            "title": "Withoutcome",
+            "type": "integer"
+          },
+          "withPosition": {
+            "title": "Withposition",
+            "type": "integer"
+          },
+          "zoneMissingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Zonemissingbyreason",
+            "type": "object"
+          }
+        },
+        "required": [
+          "rows",
+          "withPosition",
+          "withOutcome",
+          "missingByReason",
+          "outcomeMissingByReason",
+          "zoneMissingByReason"
+        ],
+        "title": "PositionCoverage",
+        "type": "object"
+      },
+      "PositionEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "eventStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eventstatus"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcomeLabelId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomelabelid"
+          },
+          "pair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PositionSupport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pairkey"
+          },
+          "projectsSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projectssha256"
+          },
+          "sequencePointId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequencepointid"
+          },
+          "sourceCourtEndOfA": {
+            "anyOf": [
+              {
+                "enum": [
+                  -1,
+                  1
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcecourtendofa"
+          },
+          "sourceEventId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceeventid"
+          },
+          "teamAssignmentIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Teamassignmentids",
+            "type": "array"
+          },
+          "winnerSource": {
+            "anyOf": [
+              {
+                "const": "projects_json",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnersource"
+          }
+        },
+        "required": [
+          "sourceEventId",
+          "eventStatus",
+          "identity",
+          "pair",
+          "pairKey",
+          "teamAssignmentIds",
+          "sourceCourtEndOfA",
+          "winnerSource",
+          "projectsSha256",
+          "outcomeLabelId",
+          "sequencePointId"
+        ],
+        "title": "PositionEvidence",
+        "type": "object"
+      },
+      "PositionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "manifestSha256": {
+            "title": "Manifestsha256",
+            "type": "string"
+          },
+          "positionVersion": {
+            "const": "player_position.v1",
+            "title": "Positionversion",
+            "type": "string"
+          },
+          "sceneIndexSha256": {
+            "title": "Sceneindexsha256",
+            "type": "string"
+          },
+          "sceneSchemaVersion": {
+            "title": "Sceneschemaversion",
+            "type": "integer"
+          },
+          "sceneSha256": {
+            "title": "Scenesha256",
+            "type": "string"
+          },
+          "zoneVersion": {
+            "const": "player_position_zone.v1",
+            "title": "Zoneversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifestSha256",
+          "sceneSchemaVersion",
+          "sceneSha256",
+          "sceneIndexSha256",
+          "positionVersion",
+          "zoneVersion"
+        ],
+        "title": "PositionInput",
+        "type": "object"
+      },
+      "PositionPage": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinateSystem": {
+            "const": "court_pair_a_negative_y",
+            "default": "court_pair_a_negative_y",
+            "title": "Coordinatesystem",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/PositionCoverage"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerPosition"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unavailableReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewed_sequence_required",
+                  "positioning_requires_extraction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailablereason"
+          }
+        },
+        "required": [
+          "coordinateSystem",
+          "unavailableReason",
+          "positions",
+          "coverage",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "title": "PositionPage",
+        "type": "object"
+      },
+      "PositionQuality": {
+        "additionalProperties": false,
+        "properties": {
+          "frameUncertainty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frameuncertainty"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "positionValid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positionvalid"
+          },
+          "rejectionCode": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejectioncode"
+          },
+          "timingSpreadM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest horizontal displacement from the selected frame within the annotated time window in metres.",
+            "title": "Timingspreadm"
+          },
+          "timingSpreadMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timingspreadmissingreason"
+          }
+        },
+        "required": [
+          "observed",
+          "positionValid",
+          "rejectionCode",
+          "frameUncertainty",
+          "timingSpreadM",
+          "timingSpreadMissingReason"
+        ],
+        "title": "PositionQuality",
+        "type": "object"
+      },
+      "PositionSupport": {
+        "additionalProperties": false,
+        "properties": {
+          "endFrame": {
+            "description": "Exclusive end of the evidence interval in clip frames.",
+            "title": "Endframe",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "linksSha256": {
+            "title": "Linkssha256",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "startFrame": {
+            "title": "Startframe",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "linksSha256",
+          "startFrame",
+          "endFrame",
+          "reason"
+        ],
+        "title": "PositionSupport",
         "type": "object"
       },
       "ReferenceValue": {
@@ -2620,6 +3285,227 @@
           }
         ],
         "summary": "Get Media"
+      }
+    },
+    "/v0/matches/{id}/positions": {
+      "get": {
+        "description": "Read the phase and outcome-conditioned player positions of an authorized match.",
+        "operationId": "get_positions_v0_matches__id__positions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "serve_contact",
+                    "shot_contact",
+                    "point_end"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Phase"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "won",
+                    "lost"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "A",
+                    "B"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Side"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pointId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pointid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "playerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Playerid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Positions"
       }
     },
     "/v0/session": {

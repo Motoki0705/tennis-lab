@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, get_args
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
@@ -29,7 +29,20 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+    ZONE_VERSION,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
+from src.tennis_scene.analytics.statistics_attribution import (
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     GEOMETRY_LANDING_MISSING,
@@ -124,6 +137,7 @@ class Sample:
 
 
 _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
+    POSITION_METRIC,
     "point.win_rate", "serve.point_win_rate", "return.point_win_rate",
     "serve.first_point_win_rate", "serve.second_point_win_rate",
     "conditional.point_win_rate", "conditional.landing_point_win_rate",
@@ -299,6 +313,7 @@ def _cell(
     reference: bool = False,
     reference_below_high: bool = False,
     predicted_contact_coverage: dict[str, Any] | None = None,
+    bin_version: str | None = None,
 ) -> Cell:
     policy = (
         PREDICTED_CONTACT_POLICIES[definition.metric_id]
@@ -483,7 +498,7 @@ def _cell(
             subject.kind,
             subject.id,
             {**filters, "confirmation_evidence": confirmation},
-            BIN_VERSION if definition.bin_axes else None,
+            bin_version or (BIN_VERSION if definition.bin_axes else None),
             n,
             d,
             value,
@@ -1422,6 +1437,39 @@ def aggregate_statistics(
     )
 
 
+def _position_samples(rows: list[Row], side: Side, outcome: PositionOutcome, zone: PositionZone) -> Iterable[Sample]:
+    for row in rows:
+        if row["side"] not in (side, None):
+            continue
+        winner = row["winner_side"]
+        if winner is not None and (winner == side) != (outcome == "won"):
+            continue
+        if row["outcome"] is None:
+            yield _unknown(row["id"], row["missing_reason"] or row["outcome_missing_reason"])
+        elif row["zone"] is None:
+            yield _unknown(row["id"], row["zone_missing_reason"])
+        else:
+            yield _result(row["id"], row["zone"] == zone)
+
+
+def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
+    definition = METRIC_DEFINITIONS[POSITION_METRIC]
+    by_phase = group_rows(rows, "phase")
+    for phase in get_args(PositionPhase):
+        samples = by_phase.get(phase, [])
+        for side in ("A", "B"):
+            for outcome in get_args(PositionOutcome):
+                for zone in get_args(PositionZone):
+                    yield _cell(
+                        definition,
+                        Subject("team", side),
+                        _position_samples(samples, side, outcome, zone),
+                        {**scope, "phase": phase, "outcome": outcome, "zone": zone},
+                        reference=True,
+                        bin_version=ZONE_VERSION,
+                    )
+
+
 def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
@@ -1495,9 +1543,17 @@ def aggregate_cells(
         *(Subject("player", player) for player in data.players),
     )
     predicted_coverage = _predicted_coverage(tables, clip_subset)
-    cells = []
+    cells: list[Cell] = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
+        if metric_id == POSITION_METRIC:
+            rows = [
+                row for row in tables.get(POSITION_TABLE, ())
+                if clip_subset is None or row["clip_id"] in clip_subset
+            ]
+            if rows and scope.get("mode") == REVIEWED_SEQUENCE:
+                cells.extend(_position_cells(rows, scope))
+            continue
         if metric_id.startswith("rally."):
             for point_id, point in points.items():
                 cells.append(

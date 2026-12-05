@@ -31,6 +31,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
+from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     Game,
     LostCounts,
@@ -47,6 +48,8 @@ from src.tennis_web.backend.schemas import (
     PointScore,
     PointServer,
     PointWinner,
+    PositionPage,
+    PositionQuery,
     SideCounts,
     TerminalCause,
     TerminalCauseEvidence,
@@ -176,6 +179,17 @@ def get_point(
                 include_media=include_media, gt_version=inputs.gt_version,
             ).point
     return None
+
+
+def get_positions(
+    connection: Connection, account_id: UUID, match_id: int, query: PositionQuery,
+) -> PositionPage | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = _read_match_inputs(connection, match)
+    inputs.metrics_current(match_id, required=True)
+    return position_page(inputs.tables, inputs.actual_policy.mode, query)
 
 
 @dataclass(frozen=True)

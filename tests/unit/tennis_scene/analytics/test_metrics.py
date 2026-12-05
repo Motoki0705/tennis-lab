@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 
 EXPECTED_IDS = {
+    "position.zone_share",
     "point.played_count",
     "point.win_rate",
     "serve.point_win_rate",

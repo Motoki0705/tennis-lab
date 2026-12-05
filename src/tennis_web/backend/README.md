@@ -9,6 +9,7 @@
 | `/v0/matches` | 未アーカイブの集計がある閲覧範囲内のソフトテニスの試合概要。それぞれに `metricsStatus` を含む |
 | `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。再集計が必要なら `409` と `{"detail":"metrics_stale"}` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
+| `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
 | `/v0/matches/{id}/points/{point_id}/media` | 指定したポイントの映像情報。閲覧範囲と映像公開への同意が必要 |
 
 | 操作 | 応答 |
@@ -71,6 +72,26 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 | `shot_geometry_missing`、`contact_coordinates_missing`、`landing_coordinates_missing`、S4 の着地欠測理由 | エンドは解決したが位置が保存されていない |
 
 打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。映像の利用可否は `false`、`insights` は空配列です。
+
+## 選手の位置
+
+`GET /v0/matches/{id}/positions?phase=serve_contact&outcome=won&side=A`
+は、ペアAが得点したポイントのサーブ打点時におけるペアAの選手位置を返します。
+`phase` は `serve_contact`、`shot_contact`（サーブ以外）、`point_end` です。
+`outcome` は選手側から見た `won` / `lost` です。`side`、`pointId`、`playerId` も指定でき、
+複数の条件は AND になります。`offset` は既定0、`limit` は既定100・最大500です。
+`total` はページング前の該当行数で、`coverage` は試合全体の位置・勝敗・ゾーンの欠測内訳です。
+閲覧権限と集計入力の鮮度を試合詳細と同じ規則で照合します。
+
+行は `pointId` と、打点の場合の `shotId` で試合詳細に対応します。`position` の X・Y は m 単位で、
+ネットが Y=0、ペアA側が負の Y です。`position`、`outcome`、`zone` が欠測の場合は対応する
+`*MissingReason` を返します。位置の観測・有効性と時間の不確かさは `quality`、同一性・ペア・確定勝敗の根拠は
+`evidence`、SceneResult の版と SHA-256 は `input` に入ります。`reviewed_sequence` の範囲外、
+または該当入力の位置を抽出していない試合では、空の応答に `unavailableReason` を付けます。
+
+試合詳細の `metrics[]` に A/B 別の `position.zone_share` を返します。`condition` は
+`phase=serve_contact&outcome=won&zone=net_to_service_line` の形式です。定義は
+[analytics の位置抽出手順](../../tennis_scene/analytics/README.md#sample-player-positions-in-a-reviewed-sequence)を参照してください。
 
 ## 契約と検証
 

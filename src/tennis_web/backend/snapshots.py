@@ -14,6 +14,7 @@ from sqlalchemy import Connection, select
 from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
@@ -49,6 +50,7 @@ _GROUPS: dict[str, Literal["scoring", "serve", "return", "rally"]] = {
     "rally": "rally",
     "shot": "rally",
     "conditional": "rally",
+    "position": "rally",
 }
 
 
@@ -172,6 +174,8 @@ def _metric_id(metric_id: str, scope: MetricScope) -> str:
 
 
 def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
+    if record.metric_id == POSITION_METRIC:
+        return "&".join(f"{key}={filters[key]}" for key in ("phase", "outcome", "zone"))
     condition: dict[str, object] = {}
     if filters:
         condition["filters"] = filters

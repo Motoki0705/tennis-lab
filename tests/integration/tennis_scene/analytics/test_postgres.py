@@ -435,6 +435,12 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         result_basis="selected_visual_observation",
         result_evidence_json={"ball_event_ids": []},
     )
+    position = _insert(
+        connection, "player_position_samples", owner_team_id=team, match_context_id=match,
+        clip_id=clip, point_id=point, input_sha256="a" * 64, phase="point_end", slot=0,
+        missing_reason="point_end_unresolved", zone_missing_reason="point_end_unresolved",
+        outcome_missing_reason="point_end_unresolved", quality_json={}, evidence_json={},
+    )
     return {
         "court_net_profiles": profile,
         "ingest_runs": run,
@@ -453,6 +459,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         "team_pair_assignments": pair,
         "serve_attempts": attempt,
         "metric_snapshots": metric,
+        "player_position_samples": position,
         "point_outcome_gt_releases": gt_release,
         "point_outcome_gt_labels": gt_label,
         "point_outcome_gt_serve_attempts": gt_attempt,

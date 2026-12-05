@@ -13,9 +13,9 @@ export OUT="$PWD/outputs/tennis-web-v6"
 bash src/tennis_web/deployment/build-v6.sh
 ```
 
-[Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。旧版の DB がある場合は `TENNIS_WEB_DB_PROJECT=tennis-web-dev-reviewed` と空いている `TENNIS_WEB_DB_PORT`（例 `55439`）を同じコマンドの実行前に指定すると、専用の空ボリュームで構築できます。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
+[Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。担当別に構築するときは `TENNIS_WEB_DB_PROJECT`（例 `tennis-web-3611`）と空いている `TENNIS_WEB_DB_PORT`（例 `55611`）を実行前に指定します。そのプロジェクトの専用ボリュームに構築します。API 用の全接続 URL も同じポートを指定してください。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
 
-構築では analytics の Alembic `0010` を適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
+構築では analytics の Alembic を head まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` で集計します。終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
 `OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。固定の条件で同じ DB を再利用できます。停止時は構築時と同じプロジェクトを `docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml down` で指定します。ボリュームは次回の起動に使えます。
 
@@ -28,10 +28,10 @@ set -a
 source src/tennis_web/deployment/.env.local
 set +a
 .venv/bin/python -m src.tennis_web.backend.admin db upgrade
-docker compose -f src/tennis_web/deployment/compose.yaml exec -T postgres \
+docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml exec -T postgres \
   psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev \
   < src/tennis_web/deployment/init-auth.sql
-docker compose -f src/tennis_web/deployment/compose.yaml exec postgres \
+docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml exec postgres \
   psql -X -U tennis_web_builder -d tennis_web_dev -c '\password tennis_web_requester'
 env -u TENNIS_WEB_ADMIN_DATABASE_URL \
   .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
@@ -95,7 +95,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 )" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
 ```
 
-固定入力の照合では 1,646 セル、勝者69点、終了原因26点が一致しました。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した43点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。
+固定入力の照合では、勝者69点と終了原因26点が一致します。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した43点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
 
 ## Vercel
 

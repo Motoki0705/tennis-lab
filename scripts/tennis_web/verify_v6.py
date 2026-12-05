@@ -23,6 +23,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_observations,
     read_meiji_references,
 )
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
@@ -88,10 +89,15 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if not team:
         expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
     condition = cell["condition"]
-    if cell["side"] != (raw["subject_id"] if team else None) or (
-        (json.loads(condition) if condition is not None else None)
-        != (expected_condition or None)
-    ):
+    if raw["metric_id"] == POSITION_METRIC:
+        condition_matches = condition == "&".join(
+            f"{key}={filters[key]}" for key in ("phase", "outcome", "zone")
+        )
+    else:
+        condition_matches = (
+            json.loads(condition) if condition is not None else None
+        ) == (expected_condition or None)
+    if cell["side"] != (raw["subject_id"] if team else None) or not condition_matches:
         raise ValueError(f"Snapshot {key} disagrees on scoring side or condition")
     kind = _KINDS[raw["status"], raw["estimate_kind"]]
     unresolved = raw["unknown_count"] + sum(

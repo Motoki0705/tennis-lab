@@ -56,7 +56,7 @@ SQL
   exit 1
 fi
 "${psql[@]}" -q -f - <src/tennis_web/deployment/init-reader.sql
-run upgrade db upgrade 0010
+run upgrade db upgrade
 run schema db check
 OWNER=$("${psql[@]}" -Atq <<'SQL'
 INSERT INTO organizations (slug, name) VALUES ('tennis-web-dev', 'Tennis Web Development')
@@ -84,11 +84,13 @@ run outcome-gt outcome-gt store "${scope[@]}" \
   --terminal-gt "$gt" --terminal-gt-sha256 "$terminal_gt" \
   --serve-observations "$serves" --serve-observations-sha256 "$visual_serves" \
   --projects "$meiji/projects.json" --projects-sha256 "$projects" --data-root "$DATA_ROOT"
-run statistics metrics generate --mode reviewed_sequence --owner-team "$OWNER" \
-  --match-context "$(jq -er .match_context_id "$OUT/ingest.json")" \
-  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest" \
-  --terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected \
-  --terminal-gt-min-confidence high
+match=(--owner-team "$OWNER" --match-context "$(jq -er .match_context_id "$OUT/ingest.json")"
+  --manifest-sha256 "$manifest")
+reviewed_gt=(--terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected
+  --terminal-gt-min-confidence high)
+run positioning positioning --benchmark "$release" "${match[@]}" "${reviewed_gt[@]}"
+run statistics metrics generate --mode reviewed_sequence "${match[@]}" \
+  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}"
 jq -e '.mode == "reviewed_sequence" and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
   and (.point_outcomes | length) == 69
   and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69

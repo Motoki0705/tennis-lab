@@ -160,6 +160,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_geometry_arguments(geometry, _positive_int)
 
+    positioning = commands.add_parser(
+        "positioning", help="store positions from a pinned reviewed doubles sequence"
+    )
+    positioning.add_argument("--benchmark", required=True, type=Path)
+    positioning.add_argument("--manifest-sha256", required=True)
+    positioning.add_argument("--match-context", required=True, type=_positive_int)
+    positioning.add_argument("--owner-team", required=True, type=_positive_int)
+    _gt_policy_args(positioning, required=True)
+
     db = commands.add_parser("db", help="manage the Alembic schema")
     db_commands = db.add_subparsers(dest="db_command", required=True)
     for name, default in (("upgrade", "head"), ("downgrade", "base")):
@@ -382,6 +391,17 @@ def _run(args: argparse.Namespace) -> None:
 
     engine = analytics_engine()
     try:
+        if args.command == "positioning":
+            from src.tennis_scene.analytics.db.positioning import store_positioning
+
+            policy = _outcome_gt_policy(args)
+            assert policy is not None
+            write_json(sys.stdout, store_positioning(
+                engine, args.benchmark, owner_team_id=args.owner_team,
+                match_context_id=args.match_context, manifest_sha256=args.manifest_sha256,
+                outcome_gt=policy,
+            ))
+            return
         if args.command == "identity":
             from src.tennis_scene.analytics.db.identity import store_identity
             from src.tennis_scene.analytics.ingest.auto import read_auto_identities

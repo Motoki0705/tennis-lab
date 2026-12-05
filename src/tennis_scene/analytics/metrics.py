@@ -10,6 +10,10 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    ZONE_VERSION,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     SCORE_CANDIDATE_OUTCOMES,
@@ -23,7 +27,7 @@ MetricStatus = Literal["complete", "partial", "unavailable"]
 EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 ScoreRateOutcome = Literal["lost", "outside", "won"]
 SubjectType = Literal["team", "pair", "player", "point"]
-MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
+MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt", "player_position"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
 TerminalCause = Literal[
     "net_error",
@@ -112,6 +116,7 @@ _UNIT_ID_GROUPS: dict[MetricUnit, str] = {
     "game": "game_ids",
     "serve_attempt": "serve_attempt_ids",
     "shot_attempt": "ball_event_ids",
+    "player_position": "player_position_ids",
 }
 _MATCH_POINT_FIELDS = ["match_context_id", "match_point_key"]
 
@@ -235,6 +240,13 @@ _RULES: dict[str, dict[str, Any]] = {
         "zero_when_entirely_unassessed": False,
         "eligibility": "Require manual forced/unforced assessment. Keep terminal cause independent of assessment.",
     },
+    "position_zone": {
+        "version": ZONE_VERSION,
+        "unit": "one player at one annotated instant",
+        "condition": ["phase", "outcome", "zone"],
+        "winner_source": "projects_json",
+        "eligibility": "Count resolved depth zones within the selected phase, scoring side and reviewed point outcome. Missing zones and unknown cohort membership remain unknown.",
+    },
 }
 
 
@@ -279,6 +291,15 @@ class MetricDefinition:
 
 
 _DEFINITIONS = (
+    MetricDefinition(
+        POSITION_METRIC,
+        "Player positions in the selected depth zone.",
+        "Zone-resolved player positions for the phase, side and confirmed point result.",
+        "player_position",
+        ("team",),
+        rules=("position_zone",),
+        required_filters=("phase", "outcome", "zone"),
+    ),
     MetricDefinition(
         "point.played_count",
         "Valid points played by the team.",

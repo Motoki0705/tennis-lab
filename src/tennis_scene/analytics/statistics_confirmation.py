@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+
 
 class ConfirmationRoute(StrEnum):
     SCORE = "confirmed_score"
@@ -20,6 +22,7 @@ class ConfirmationRoute(StrEnum):
     PREDICTED_SUBTYPE = "predicted_subtype"
     WIN_WITH_CONTACT = "confirmed_score_and_contact_condition"
     WIN_WITH_LANDING = "confirmed_score_and_observed_landing_condition"
+    POSITION_ZONE = "confirmed_score_and_resolved_position_zone"
     REVIEWED_ASSESSMENT = "reviewed_error_assessment"
     RESOLVED_SEQUENCE = "resolved_contact_sequence"
     CONFIRMED_COUNT = "confirmed_observations_for_count"
@@ -347,6 +350,11 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_points_with_a_landing_observed_in_the_selected_bin",
             "The observed landing is the conditioning event and the score independently records either winner. An actual net stop cannot land in the zone. An unobserved possible landing leaves membership unknown.",
             R.WIN_WITH_LANDING,
+        ),
+        POSITION_METRIC: _fixed(
+            "reviewed_point_phase_positions_with_a_resolved_zone",
+            R.POSITION_ZONE,
+            "The score ledger establishes who won. The reconstructed position is a reference measurement.",
         ),
     }
 )
