@@ -26,12 +26,12 @@ export class OrbitRig {
   private transition: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
   private benchmark: { meter: FrameMeter; done: (s: BenchmarkSummary | null) => void } | null = null;
   private placed = false;
+  private options: RigOptions | null = null;
+  private element: HTMLElement | null = null;
 
-  constructor(
-    private readonly camera: THREE.Camera,
-    private readonly element: HTMLElement,
-  ) {
-    this.controls = new OrbitControls(camera, element);
+  /** Builds the controls without touching the DOM: listeners come and go with `attach`/`detach`. */
+  constructor(private readonly camera: THREE.Camera) {
+    this.controls = new OrbitControls(camera);
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 2.5;
     this.controls.maxDistance = 70;
@@ -39,13 +39,33 @@ export class OrbitRig {
     this.controls.screenSpacePanning = true;
   }
 
+  /** Adds the DOM listeners (pointer, wheel, the document's key capture) to the canvas. */
+  attach(element: HTMLElement) {
+    if (this.element) throw new Error("OrbitRig is already attached");
+    this.controls.connect(element);
+    this.element = element;
+    this.applyTouchAction();
+  }
+
+  /** Removes every listener `attach` added and gives the canvas its touch scrolling back. */
+  detach() {
+    if (!this.element) throw new Error("OrbitRig is not attached");
+    this.controls.disconnect();
+    this.element = null;
+  }
+
   configure(o: RigOptions) {
+    this.options = o;
     this.controls.enabled = o.interactive;
     this.controls.enableZoom = o.wheelZoom || o.coarsePointer;
     this.controls.enableDamping = !o.reducedMotion;
     this.controls.zoomToCursor = !o.coarsePointer;
-    // OrbitControls sets touch-action: none; keep page scrolling until the user turns orbiting on.
-    this.element.style.touchAction = o.interactive ? "none" : "pan-y";
+    this.applyTouchAction();
+  }
+
+  /** OrbitControls sets touch-action: none on connect; keep page scrolling until the user turns orbiting on. */
+  private applyTouchAction() {
+    if (this.element && this.options) this.element.style.touchAction = this.options.interactive ? "none" : "pan-y";
   }
 
   /** Moves to a pose; the first placement and "reduce motion" jump, others glide. */
@@ -111,9 +131,5 @@ export class OrbitRig {
     target.y = THREE.MathUtils.clamp(target.y, 0, 3);
     target.z = THREE.MathUtils.clamp(target.z, -STAGE_EXTENT.halfLength, STAGE_EXTENT.halfLength);
     return this.controls.update(Math.min(delta, MAX_STEP_SEC)) || moving;
-  }
-
-  dispose() {
-    this.controls.dispose();
   }
 }

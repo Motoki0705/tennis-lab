@@ -13,7 +13,16 @@ import { landingMark } from "@/lib/viz3d/landing";
 import { DENSITY_RAMP, densityStyle, NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 import { type DensityGrid, densityCells, type PositionSample } from "@/lib/viz3d/positions";
 import type { CourtSide } from "@/lib/viz3d/side";
-import { headCenter, limbSide, type PoseSequence, samplePose, type SkeletonDef, SKELETONS, visibleGhostTimes } from "@/lib/viz3d/skeleton";
+import {
+  headCenter,
+  limbSide,
+  type PoseSequence,
+  type SampledPose,
+  samplePose,
+  type SkeletonDef,
+  SKELETONS,
+  visibleGhostTimes,
+} from "@/lib/viz3d/skeleton";
 import type { TrajectoryCategory, TrajectoryItem } from "@/lib/viz3d/trajectories";
 
 import { LandingMarkSvg } from "../landing-mark";
@@ -150,9 +159,11 @@ export function PositionTopView({
 /**
  * The skeletons at `time` seen from behind the `behind` end (A: from y < 0,
  * B: from y > 0), so left and right match the 3D "behind" view, with faint
- * ghosts at `ghostTimes` like the 3D view. The frame (`backViewBox`) covers
- * every valid joint of the whole swing, so the figure keeps its scale while
- * the time changes and a raised arm is never cut.
+ * ghosts at `ghostTimes` like the 3D view. Every present joint is drawn (a
+ * joint whose neighbours are missing is a dot without bones), and the ghosts
+ * stay when the figure itself is missing at `time`. The frame (`backViewBox`)
+ * covers every valid joint of the whole swing, so the figure keeps its scale
+ * while the time changes and a raised arm is never cut.
  */
 export function PoseBackView({
   sequences,
@@ -173,8 +184,13 @@ export function PoseBackView({
   frame: BackViewFrame;
 }) {
   const box = backViewBox(sequences, behind, frame);
-  const poses = sequences.map((s) => ({ sequence: s, pose: samplePose(s, time) }));
-  if (!box || poses.every(({ pose }) => !pose || pose.present === 0)) {
+  const present = (pose: SampledPose | null): pose is SampledPose => pose !== null && pose.present > 0;
+  const figures = sequences.map((sequence) => ({ sequence, pose: samplePose(sequence, time) }));
+  const ghosts = sequences.flatMap((sequence) =>
+    visibleGhostTimes(ghostTimes, time).map((t) => ({ sequence, t, pose: samplePose(sequence, t) })),
+  );
+  const missingNow = figures.filter(({ pose }) => !present(pose)).map(({ sequence }) => sequence.label);
+  if (!box || (missingNow.length === sequences.length && !ghosts.some(({ pose }) => present(pose)))) {
     return <p className="rounded-xl border px-3 py-6 text-center text-sm text-muted-foreground">この時刻の姿勢はありません。</p>;
   }
   const p = (j: CourtVec3 | null) => (j ? ([backX(behind, j), -j[2]] as const) : null);
@@ -184,53 +200,71 @@ export function PoseBackView({
       const pb = p(joints[b]);
       return pa && pb ? [{ key: `${a}-${b}`, to: b, pa, pb }] : [];
     });
+  /** Present joints as dots; `skip` leaves out joints drawn otherwise (the head). */
+  const jointsOf = (joints: readonly (CourtVec3 | null)[], skip: ReadonlySet<number>) =>
+    joints.flatMap((j, i) => {
+      const q = skip.has(i) ? null : p(j);
+      return q ? [{ key: i, q }] : [];
+    });
+  const none = new Set<number>();
   return (
-    <svg
-      viewBox={`${box.minX} ${box.minY} ${box.width} ${box.height}`}
-      className="block h-auto max-h-[420px] w-full rounded-xl"
-      style={{ background: STAGE.backgroundBottom }}
-      role="img"
-      aria-label={title}
-      data-testid="pose-back-view"
-    >
-      <line x1={box.minX} y1={0} x2={box.minX + box.width} y2={0} stroke={STAGE.line} strokeWidth={0.01} opacity={0.4} />
-      {sequences.flatMap((sequence) => {
-        const def = SKELETONS[sequence.skeleton];
-        return visibleGhostTimes(ghostTimes, time).map((t) => {
-          const ghost = samplePose(sequence, t);
-          if (!ghost) return null;
+    <div className="flex flex-col gap-1">
+      <svg
+        viewBox={`${box.minX} ${box.minY} ${box.width} ${box.height}`}
+        className="block h-auto max-h-[420px] w-full rounded-xl"
+        style={{ background: STAGE.backgroundBottom }}
+        role="img"
+        aria-label={title}
+        data-testid="pose-back-view"
+      >
+        <line x1={box.minX} y1={0} x2={box.minX + box.width} y2={0} stroke={STAGE.line} strokeWidth={0.01} opacity={0.4} />
+        {ghosts.map(({ sequence, t, pose }) => {
+          if (!present(pose)) return null;
+          const def = SKELETONS[sequence.skeleton];
           return (
-            <g key={`ghost-${sequence.id}-${t}`} data-testid="pose-ghost" stroke={STAGE.ink} strokeOpacity={0.3} strokeWidth={0.025}>
-              {bonesOf(def, ghost.joints).map((b) => (
-                <line key={b.key} x1={b.pa[0]} y1={b.pa[1]} x2={b.pb[0]} y2={b.pb[1]} />
+            <g key={`ghost-${sequence.id}-${t}`} data-testid="pose-ghost" opacity={0.35}>
+              {bonesOf(def, pose.joints).map((b) => (
+                <line key={b.key} x1={b.pa[0]} y1={b.pa[1]} x2={b.pb[0]} y2={b.pb[1]} stroke={STAGE.ink} strokeWidth={0.025} />
+              ))}
+              {jointsOf(pose.joints, none).map((j) => (
+                <circle key={j.key} data-joint cx={j.q[0]} cy={j.q[1]} r={0.025} fill={STAGE.ink} />
               ))}
             </g>
           );
-        });
-      })}
-      {poses.map(({ sequence, pose }) => {
-        if (!pose) return null;
-        const def = SKELETONS[sequence.skeleton];
-        const head = p(headCenter(def, pose.joints));
-        return (
-          <g key={sequence.id} data-testid="pose-figure">
-            {bonesOf(def, pose.joints).map((b) => (
-              <line
-                key={b.key}
-                x1={b.pa[0]}
-                y1={b.pa[1]}
-                x2={b.pb[0]}
-                y2={b.pb[1]}
-                stroke={sequence.color}
-                strokeOpacity={limbSide(def, b.to) === "left" ? 0.6 : 1}
-                strokeWidth={0.045}
-                strokeLinecap="round"
-              />
-            ))}
-            {head && <circle cx={head[0]} cy={head[1]} r={0.1} fill={sequence.color} />}
-          </g>
-        );
-      })}
-    </svg>
+        })}
+        {figures.map(({ sequence, pose }) => {
+          if (!present(pose)) return null;
+          const def = SKELETONS[sequence.skeleton];
+          const head = p(headCenter(def, pose.joints));
+          return (
+            <g key={sequence.id} data-testid="pose-figure">
+              {bonesOf(def, pose.joints).map((b) => (
+                <line
+                  key={b.key}
+                  x1={b.pa[0]}
+                  y1={b.pa[1]}
+                  x2={b.pb[0]}
+                  y2={b.pb[1]}
+                  stroke={sequence.color}
+                  strokeOpacity={limbSide(def, b.to) === "left" ? 0.6 : 1}
+                  strokeWidth={0.045}
+                  strokeLinecap="round"
+                />
+              ))}
+              {jointsOf(pose.joints, new Set(def.head)).map((j) => (
+                <circle key={j.key} data-joint cx={j.q[0]} cy={j.q[1]} r={0.035} fill={STAGE.ink} stroke={sequence.color} strokeWidth={0.015} />
+              ))}
+              {head && <circle cx={head[0]} cy={head[1]} r={0.1} fill={sequence.color} />}
+            </g>
+          );
+        })}
+      </svg>
+      {missingNow.length > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid="pose-missing-now">
+          この時刻の姿勢なし: {missingNow.join("、")}
+          {ghosts.some(({ pose }) => present(pose)) && "（薄い線は固定時刻の姿勢）"}
+        </p>
+      )}
+    </div>
   );
 }

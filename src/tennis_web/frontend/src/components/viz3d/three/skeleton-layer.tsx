@@ -132,52 +132,86 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
   );
 }
 
-/** The ball's path up to `time` as thin lines, broken where the track has a gap (`ballTrail`). */
+/**
+ * The ball's path up to `time` as thin lines, broken at every frame without a
+ * ball (`ballTrail`); a ball seen in a single frame is a dot.
+ */
 function BallTrail({ sequence, time }: { sequence: PoseSequence; time: number }) {
   const invalidate = useThree((s) => s.invalidate);
-  const line = useMemo(() => {
-    const geometry = new THREE.BufferGeometry();
-    const material = new THREE.LineBasicMaterial({ color: "#e8f25c", transparent: true, opacity: 0.55 });
-    return new THREE.LineSegments(geometry, material);
-  }, []);
+  const [line, dots] = useMemo(
+    () => [
+      new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: "#e8f25c", transparent: true, opacity: 0.55 })),
+      new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: "#e8f25c", size: 5, sizeAttenuation: false, transparent: true, opacity: 0.75 })),
+    ],
+    [],
+  );
   useEffect(
     () => () => {
-      line.geometry.dispose();
-      (line.material as THREE.Material).dispose();
+      for (const object of [line, dots]) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
     },
-    [line],
+    [line, dots],
   );
   useLayoutEffect(() => {
-    // Only samples up to the current time, and never across a gap: segment pairs within each run.
-    const points: number[] = [];
-    for (const run of ballTrail(sequence, time)) for (let k = 1; k < run.length; k++) points.push(...run[k - 1], ...run[k]);
-    line.geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+    // Segment pairs within each run, never across a missing frame; single-frame runs as dots.
+    const segments: number[] = [];
+    const single: number[] = [];
+    for (const run of ballTrail(sequence, time)) {
+      if (run.length === 1) single.push(...run[0]);
+      for (let k = 1; k < run.length; k++) segments.push(...run[k - 1], ...run[k]);
+    }
+    line.geometry.setAttribute("position", new THREE.Float32BufferAttribute(segments, 3));
     line.geometry.computeBoundingSphere();
+    dots.geometry.setAttribute("position", new THREE.Float32BufferAttribute(single, 3));
+    dots.geometry.computeBoundingSphere();
     invalidate();
-  }, [line, sequence, time, invalidate]);
-  return <primitive object={line} />;
+  }, [line, dots, sequence, time, invalidate]);
+  return (
+    <>
+      <primitive object={line} />
+      <primitive object={dots} />
+    </>
+  );
 }
 
-/** A faint stick figure at a fixed time (e.g. the contact), for comparing positions in the swing. */
+/**
+ * A faint stick figure at a fixed time (e.g. the contact), for comparing
+ * positions in the swing: bones between present joints, and every present
+ * joint as a dot (a joint whose neighbours are missing still shows).
+ */
 function GhostFigure({ sequence, time, def }: { sequence: PoseSequence; time: number; def: SkeletonDef }) {
-  const geometry = useMemo(() => {
+  const { bones, joints } = useMemo(() => {
     const pose = samplePose(sequence, time);
-    const positions: number[] = [];
+    const bonePositions: number[] = [];
+    const jointPositions: number[] = [];
     if (pose) {
       for (const [a, b] of def.bones) {
         const pa = pose.joints[a];
         const pb = pose.joints[b];
-        if (pa && pb) positions.push(...pa, ...pb);
+        if (pa && pb) bonePositions.push(...pa, ...pb);
       }
+      for (const p of pose.joints) if (p) jointPositions.push(...p);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    return g;
+    const geometry = (positions: number[]) => new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    return { bones: geometry(bonePositions), joints: geometry(jointPositions) };
   }, [sequence, time, def]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(
+    () => () => {
+      bones.dispose();
+      joints.dispose();
+    },
+    [bones, joints],
+  );
   return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color={STAGE.ink} transparent opacity={0.3} depthWrite={false} />
-    </lineSegments>
+    <>
+      <lineSegments geometry={bones}>
+        <lineBasicMaterial color={STAGE.ink} transparent opacity={0.3} depthWrite={false} />
+      </lineSegments>
+      <points geometry={joints}>
+        <pointsMaterial color={STAGE.ink} size={4} sizeAttenuation={false} transparent opacity={0.4} depthWrite={false} />
+      </points>
+    </>
   );
 }

@@ -20,11 +20,19 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
   const size = useThree((s) => s.size);
   const panel = layout ? panelRect(layout, size.width, size.height, 0) : { w: size.width, h: size.height };
   const aspect = panel.w / Math.max(1, panel.h);
-  const [rig] = useState(() => new OrbitRig(camera, gl.domElement));
+  // The rig holds no DOM listeners: Strict Mode may build a second one and drop it.
+  const [rig] = useState(() => new OrbitRig(camera));
   const aspectRef = useRef(aspect);
   useEffect(() => {
     aspectRef.current = aspect;
   }, [aspect]);
+
+  // Listeners live exactly as long as this effect (declared before `configure`, which sets touch-action).
+  const element = gl.domElement;
+  useEffect(() => {
+    rig.attach(element);
+    return () => rig.detach();
+  }, [rig, element]);
 
   useEffect(() => {
     const onChange = () => invalidate();
@@ -33,7 +41,6 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
       rig.controls.removeEventListener("change", onChange);
     };
   }, [rig, invalidate]);
-  useEffect(() => () => rig.dispose(), [rig]);
 
   const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, benchmarkNonce, onBenchmark, visible } = frame;
   useEffect(() => {

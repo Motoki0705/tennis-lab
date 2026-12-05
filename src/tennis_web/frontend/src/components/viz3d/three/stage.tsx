@@ -4,17 +4,16 @@ import { addAfterEffect, Canvas, type DomEvent, events as pointerEvents, type Ro
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
-import { courtToWorld, worldToCourt } from "@/lib/viz3d/coords";
-import { type PanelLayout, panelPoint, panelRect, type PanelView } from "@/lib/viz3d/panels";
+import { type PanelLayout, panelRect, type PanelView } from "@/lib/viz3d/panels";
 import { CAMERA_FOV_DEG, type FrameState, type RenderStats } from "@/lib/viz3d/view";
 
 import { CameraRig } from "./camera-rig";
 import { CourtModel } from "./court-model";
+import { PanelCameras, type PanelRegistry, renderPanels, viewOf } from "./panel-render";
 
 /** Device pixel ratio cap: sharp lines on phones without paying for 3x. */
 export const MAX_DPR = 2;
 
-type PanelRegistry = Map<number, THREE.Object3D>;
 const PanelContext = createContext<PanelRegistry | null>(null);
 
 /**
@@ -37,66 +36,14 @@ export function Panel({ index, view = null, children }: { index: number; view?: 
   return <group ref={ref}>{children}</group>;
 }
 
-const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-
-function viewOf(registry: PanelRegistry, index: number): PanelView | null {
-  return (registry.get(index)?.userData.view as PanelView | null | undefined) ?? null;
-}
-
-/** A world point of the shared camera as `view` sees it. */
-function viewPoint(view: PanelView, p: THREE.Vector3): THREE.Vector3 {
-  return p.set(...courtToWorld(panelPoint(view, worldToCourt([p.x, p.y, p.z]))));
-}
-
 function panelOf(object: THREE.Object3D | null): number | null {
   for (let o = object; o; o = o.parent) if (typeof o.userData.panel === "number") return o.userData.panel;
   return null;
 }
 
-/** Draws every panel into its own viewport with the shared camera. */
-const savedPosition = new THREE.Vector3();
-const savedQuaternion = new THREE.Quaternion();
-
-function renderPanels({ gl, scene, camera, size }: RootState, layout: PanelLayout, registry: PanelRegistry) {
-  const cam = camera as THREE.PerspectiveCamera;
-  savedPosition.copy(cam.position);
-  savedQuaternion.copy(cam.quaternion);
-  gl.setScissorTest(false);
-  gl.clear();
-  gl.setScissorTest(true);
-  const count = layout.cols * layout.rows;
-  for (let i = 0; i < count; i++) {
-    // A grid cell without a panel (e.g. the 4th of 3 in 2 × 2) stays empty.
-    if (!registry.has(i)) continue;
-    const r = panelRect(layout, size.width, size.height, i);
-    const y = size.height - r.y - r.h;
-    gl.setViewport(r.x, y, r.w, r.h);
-    gl.setScissor(r.x, y, r.w, r.h);
-    cam.aspect = r.w / r.h;
-    cam.updateProjectionMatrix();
-    registry.forEach((group, index) => {
-      group.visible = index === i;
-    });
-    const view = viewOf(registry, i);
-    if (view) {
-      viewPoint(view, cam.position);
-      if (view.turn) cam.quaternion.premultiply(HALF_TURN);
-      cam.updateMatrixWorld();
-    }
-    gl.render(scene, cam);
-    if (view) {
-      cam.position.copy(savedPosition);
-      cam.quaternion.copy(savedQuaternion);
-      cam.updateMatrixWorld();
-    }
-  }
-  gl.setScissorTest(false);
-  gl.setViewport(0, 0, size.width, size.height);
-}
-
-/** Takes over rendering from R3F while panels are shown. */
-function PanelRenderer({ layout, registry }: { layout: PanelLayout; registry: PanelRegistry }) {
-  useFrame((state) => renderPanels(state, layout, registry), 1);
+/** Takes over rendering from R3F while panels are shown (`renderPanels`: the shared camera stays as R3F set it). */
+function PanelRenderer({ layout, registry, cameras }: { layout: PanelLayout; registry: PanelRegistry; cameras: PanelCameras }) {
+  useFrame(({ gl, scene, camera, size }) => renderPanels(gl, scene, camera as THREE.PerspectiveCamera, size, layout, registry, cameras), 1);
   return null;
 }
 
@@ -105,9 +52,10 @@ function PanelRenderer({ layout, registry }: { layout: PanelLayout; registry: Pa
  * change). Counters accumulate over the panels of one frame.
  */
 function watchRenderStats(gl: THREE.WebGLRenderer, report: (stats: RenderStats) => void) {
+  const autoReset = gl.info.autoReset;
   gl.info.autoReset = false;
   let last = "";
-  return addAfterEffect(() => {
+  const remove = addAfterEffect(() => {
     const { calls, triangles } = gl.info.render;
     const key = `${calls}/${triangles}`;
     if (calls > 0 && key !== last) {
@@ -116,11 +64,20 @@ function watchRenderStats(gl: THREE.WebGLRenderer, report: (stats: RenderStats) 
     }
     gl.info.reset();
   });
+  return () => {
+    remove();
+    gl.info.autoReset = autoReset;
+  };
 }
 
-/** Fat lines are thin targets; a finger needs a wider band than a mouse. */
+/** Fat lines are thin targets; a finger needs a wider band than a mouse. Returns the undo. */
 function setLineHitWidth(raycaster: THREE.Raycaster, px: number) {
-  (raycaster.params as unknown as Record<string, unknown>).Line2 = { threshold: px };
+  const params = raycaster.params as unknown as Record<string, unknown>;
+  const before = params.Line2;
+  params.Line2 = { threshold: px };
+  return () => {
+    params.Line2 = before;
+  };
 }
 
 function StatsProbe({ onStats }: { onStats: FrameState["onStats"] }) {
@@ -145,6 +102,7 @@ class PanelPointer {
   constructor(
     public layout: PanelLayout | null,
     readonly registry: PanelRegistry,
+    readonly cameras: PanelCameras,
   ) {}
   setLayout(layout: PanelLayout | null) {
     this.layout = layout;
@@ -167,6 +125,7 @@ function panelEvents(pointer: PanelPointer) {
         let y = event.offsetY;
         let w = width;
         let h = height;
+        let camera = state.camera;
         pointer.active = null;
         if (layout) {
           const count = layout.cols * layout.rows;
@@ -178,6 +137,8 @@ function panelEvents(pointer: PanelPointer) {
               y -= r.y;
               w = r.w;
               h = r.h;
+              // The camera the panel is drawn with, so hits (fat lines use the raycaster's camera) match the picture.
+              camera = pointer.cameras.sync(i, state.camera as THREE.PerspectiveCamera, r, viewOf(pointer.registry, i));
               break;
             }
           }
@@ -189,13 +150,7 @@ function panelEvents(pointer: PanelPointer) {
           }
         }
         state.pointer.set((x / w) * 2 - 1, -(y / h) * 2 + 1);
-        state.raycaster.setFromCamera(state.pointer, state.camera);
-        // The panel's own camera: the same move as when it is drawn.
-        const view = pointer.active === null ? null : viewOf(pointer.registry, pointer.active);
-        if (view) {
-          viewPoint(view, state.raycaster.ray.origin);
-          if (view.turn) state.raycaster.ray.direction.applyQuaternion(HALF_TURN);
-        }
+        state.raycaster.setFromCamera(state.pointer, camera);
       },
       filter(items: THREE.Intersection[]) {
         if (!pointer.layout) return items;
@@ -226,7 +181,8 @@ export interface StageProps {
  */
 export function Stage({ frame, layout = null, onPointerMissed, lit = false, children }: StageProps) {
   const [registry] = useState<PanelRegistry>(() => new Map());
-  const [pointer] = useState(() => new PanelPointer(layout, registry));
+  const [cameras] = useState(() => new PanelCameras());
+  const [pointer] = useState(() => new PanelPointer(layout, registry, cameras));
   useEffect(() => pointer.setLayout(layout), [pointer, layout]);
   const { onReady, onContextLost } = frame;
   const [factory] = useState(() => panelEvents(pointer));
@@ -260,7 +216,7 @@ export function Stage({ frame, layout = null, onPointerMissed, lit = false, chil
           {children}
         </group>
       </PanelContext.Provider>
-      {layout && <PanelRenderer layout={layout} registry={registry} />}
+      {layout && <PanelRenderer layout={layout} registry={registry} cameras={cameras} />}
       <StatsProbe onStats={frame.onStats} />
     </Canvas>
   );

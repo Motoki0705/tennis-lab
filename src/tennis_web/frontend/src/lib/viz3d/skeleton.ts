@@ -135,7 +135,7 @@ export function limbSide(def: SkeletonDef, joint: number): LimbSide {
   return "center";
 }
 
-/** A pose at one time. `null` joints are missing (not observed or withheld) and are not drawn. */
+/** A pose at one frame. `null` joints are missing (not observed or withheld) and are not drawn. */
 export interface PoseFrame {
   t: number;
   joints: readonly (CourtVec3 | null)[];
@@ -148,7 +148,13 @@ export interface PoseSequence {
   /** Colour group chosen by the caller, e.g. a miss and a success. */
   color: string;
   skeleton: SkeletonKind;
-  /** Frames in time order; seconds from the contact. */
+  /** Frame rate of `frames` (per second). */
+  fps: number;
+  /**
+   * One entry per video frame, consecutive frames 1/fps apart; seconds from
+   * the contact. A frame where nothing was observed stays in the list with
+   * `null` joints, so a gap is in the data, never guessed from the times.
+   */
   frames: readonly PoseFrame[];
   /**
    * The span the contact may be in (the annotation's width, seconds), shown
@@ -157,15 +163,19 @@ export interface PoseSequence {
   contactWindow: { start: number; end: number } | null;
   /** Why joints or values are withheld, as the backend reports them. Shown as given. */
   qualityNotes: readonly string[];
-  /** Ball positions over the same times, when known. */
-  ball?: readonly { t: number; position: CourtVec3 }[];
+  /**
+   * The ball at each frame of `frames` (same order and length), `null` in a
+   * frame without a valid ball (#3612: `ball_3d_valid`). `null` when the
+   * backend gives no ball at all.
+   */
+  ball: readonly (CourtVec3 | null)[] | null;
   point: PointLink | null;
 }
 
-/** Frames (or ball samples) further apart than this are a gap: nothing is drawn across it. */
-export const MAX_POSE_GAP_SEC = 0.1;
-/** Most frames, and most ball samples, of one sequence (30 s at 30 fps). */
+/** Most frames of one sequence (30 s at 30 fps). */
 export const MAX_POSE_FRAMES = 900;
+/** How far (in frames) a step between neighbouring frames may be off 1/fps: timestamps are rounded, a skipped frame is a whole frame. */
+const FRAME_STEP_TOLERANCE = 0.25;
 /** Most sequences compared at once, and most fixed-time ghosts per figure. */
 export const MAX_POSE_SEQUENCES = 4;
 export const MAX_GHOST_TIMES = 3;
@@ -174,38 +184,42 @@ export type PoseProblem =
   | "no_frames"
   | "joint_count"
   | "non_finite"
-  | "time_not_increasing"
+  | "bad_fps"
+  | "frame_step"
   | "too_many_frames"
   | "bad_contact_window"
-  | "ball_time_not_increasing"
+  | "ball_frame_count"
   | "no_hips";
 
 export const POSE_PROBLEM_LABEL: Record<PoseProblem, string> = {
   no_frames: "姿勢のフレームがない",
   joint_count: "関節の数が骨格の定義と違う",
   non_finite: "数値でない値がある",
-  time_not_increasing: "時刻が増えていない",
-  too_many_frames: `フレームかボールの点が多すぎる（${MAX_POSE_FRAMES}を超える）`,
+  bad_fps: "フレームレートが正しくない",
+  frame_step: "フレームが1コマずつ並んでいない（欠けたフレームも関節をnullにして並べる）",
+  too_many_frames: `フレームが多すぎる（${MAX_POSE_FRAMES}を超える）`,
   bad_contact_window: "打点の時刻幅が正しくない",
-  ball_time_not_increasing: "ボールの時刻が増えていない",
+  ball_frame_count: "ボールの点の数がフレームの数と違う",
   no_hips: "両腰がそろったフレームがない（位置を決められない）",
 };
 
 export function poseProblem(sequence: PoseSequence): PoseProblem | null {
   const def = SKELETONS[sequence.skeleton];
   if (sequence.frames.length === 0) return "no_frames";
-  const ball = sequence.ball ?? [];
-  if (sequence.frames.length > MAX_POSE_FRAMES || ball.length > MAX_POSE_FRAMES) return "too_many_frames";
+  if (sequence.frames.length > MAX_POSE_FRAMES) return "too_many_frames";
+  const fps = sequence.fps;
+  if (!(Number.isFinite(fps) && fps > 0)) return "bad_fps";
   for (let i = 0; i < sequence.frames.length; i++) {
     const frame = sequence.frames[i];
     if (frame.joints.length !== def.joints.length) return "joint_count";
     if (!Number.isFinite(frame.t)) return "non_finite";
-    if (i > 0 && frame.t <= sequence.frames[i - 1].t) return "time_not_increasing";
+    if (i > 0 && Math.abs((frame.t - sequence.frames[i - 1].t) * fps - 1) > FRAME_STEP_TOLERANCE) return "frame_step";
     for (const joint of frame.joints) if (joint !== null && !isFiniteVec3(joint)) return "non_finite";
   }
-  for (let i = 0; i < ball.length; i++) {
-    if (!Number.isFinite(ball[i].t) || !isFiniteVec3(ball[i].position)) return "non_finite";
-    if (i > 0 && ball[i].t <= ball[i - 1].t) return "ball_time_not_increasing";
+  const ball = sequence.ball;
+  if (ball) {
+    if (ball.length !== sequence.frames.length) return "ball_frame_count";
+    for (const p of ball) if (p !== null && !isFiniteVec3(p)) return "non_finite";
   }
   const w = sequence.contactWindow;
   if (w && !(Number.isFinite(w.start) && Number.isFinite(w.end) && w.start <= w.end)) return "bad_contact_window";
@@ -219,73 +233,73 @@ export interface SampledPose {
   present: number;
 }
 
+/** The two frames around `t` (equal at a frame's own time) and the weight of the later one; `null` outside the frames. */
+function frameSpan(frames: readonly PoseFrame[], t: number): { a: number; b: number; w: number } | null {
+  if (frames.length === 0 || !(t >= frames[0].t && t <= frames[frames.length - 1].t)) return null;
+  const b = frames.findIndex((f) => f.t >= t);
+  if (frames[b].t === t) return { a: b, b, w: 0 };
+  return { a: b - 1, b, w: (t - frames[b - 1].t) / (frames[b].t - frames[b - 1].t) };
+}
+
+/** Linear between two points; `null` when either is missing (nothing is made up across a missing frame). */
+function between(p: CourtVec3 | null, q: CourtVec3 | null, w: number): CourtVec3 | null {
+  if (p === null || q === null) return null;
+  if (w === 0) return p;
+  return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, p[2] + (q[2] - p[2]) * w];
+}
+
 /**
- * The pose at time `t`, linear between the two neighbouring frames. A joint
- * missing in either frame stays missing; outside the sequence or across a gap
- * longer than `MAX_POSE_GAP_SEC` the result is `null`.
+ * The pose at time `t`, linear between the two neighbouring frames (one frame
+ * apart, `poseProblem`). A joint missing in either frame stays missing.
+ * `null` outside the sequence.
  */
 export function samplePose(sequence: PoseSequence, t: number): SampledPose | null {
-  const frames = sequence.frames;
-  if (frames.length === 0 || t < frames[0].t || t > frames[frames.length - 1].t) return null;
-  const hi = frames.findIndex((f) => f.t >= t);
-  if (frames[hi].t === t) return fromFrame(frames[hi]);
-  const a = frames[hi - 1];
-  const b = frames[hi];
-  if (b.t - a.t > MAX_POSE_GAP_SEC) return null;
-  const w = (t - a.t) / (b.t - a.t);
-  const joints = a.joints.map((ja, i) => {
-    const jb = b.joints[i];
-    if (ja === null || jb === null) return null;
-    return [ja[0] + (jb[0] - ja[0]) * w, ja[1] + (jb[1] - ja[1]) * w, ja[2] + (jb[2] - ja[2]) * w] as CourtVec3;
-  });
-  return { joints, present: joints.filter((j) => j !== null).length };
-}
-
-function fromFrame(frame: PoseFrame): SampledPose {
-  const joints = [...frame.joints];
+  const span = frameSpan(sequence.frames, t);
+  if (!span) return null;
+  const a = sequence.frames[span.a].joints;
+  const b = sequence.frames[span.b].joints;
+  const joints = a.map((ja, i) => between(ja, b[i], span.w));
   return { joints, present: joints.filter((j) => j !== null).length };
 }
 
 /**
- * The ball position at `t`, linear between the two neighbouring samples.
- * `null` outside the samples or across a gap longer than `MAX_POSE_GAP_SEC`.
+ * The ball position at `t`, linear between the two neighbouring frames.
+ * `null` outside the frames, and when either neighbouring frame has no ball.
  */
 export function sampleBall(sequence: PoseSequence, t: number): CourtVec3 | null {
   const ball = sequence.ball;
-  if (!ball || ball.length === 0 || t < ball[0].t || t > ball[ball.length - 1].t) return null;
-  const hi = ball.findIndex((b) => b.t >= t);
-  if (ball[hi].t === t) return ball[hi].position;
-  const a = ball[hi - 1];
-  const b = ball[hi];
-  if (b.t - a.t > MAX_POSE_GAP_SEC) return null;
-  const w = (t - a.t) / (b.t - a.t);
-  const [pa, pb] = [a.position, b.position];
-  return [pa[0] + (pb[0] - pa[0]) * w, pa[1] + (pb[1] - pa[1]) * w, pa[2] + (pb[2] - pa[2]) * w];
+  const span = frameSpan(sequence.frames, t);
+  if (!ball || !span) return null;
+  return between(ball[span.a], ball[span.b], span.w);
 }
 
 /**
- * The ball's path up to `t` as continuous runs: a new run starts after a gap
- * longer than `MAX_POSE_GAP_SEC` (the rule of `sampleBall`), and the last run
- * ends at the ball's position at `t` when there is one. Runs with fewer than
- * two points have nothing to draw and are left out.
+ * The ball's path up to `t` as runs of consecutive frames with a ball: a frame
+ * without one (`null`) ends a run, so nothing is drawn across it. Between two
+ * frames the last run ends at the ball's position at `t` (`sampleBall`). A run
+ * of one point (a ball seen in a single frame) is kept: the caller draws it as
+ * a dot.
  */
 export function ballTrail(sequence: PoseSequence, t: number): CourtVec3[][] {
+  const ball = sequence.ball;
+  if (!ball) return [];
   const runs: CourtVec3[][] = [];
   let run: CourtVec3[] = [];
-  let lastT = -Infinity;
-  for (const b of sequence.ball ?? []) {
-    if (b.t > t) break;
-    if (b.t - lastT > MAX_POSE_GAP_SEC && run.length > 0) {
-      runs.push(run);
-      run = [];
+  const frames = sequence.frames;
+  for (let i = 0; i < frames.length && frames[i].t <= t; i++) {
+    const p = ball[i];
+    if (p) {
+      run.push(p);
+      continue;
     }
-    run.push(b.position);
-    lastT = b.t;
+    if (run.length > 0) runs.push(run);
+    run = [];
   }
+  const span = frameSpan(frames, t);
   const now = sampleBall(sequence, t);
-  if (now && lastT < t && t - lastT <= MAX_POSE_GAP_SEC) run.push(now);
-  runs.push(run);
-  return runs.filter((r) => r.length >= 2);
+  if (span && span.w > 0 && now) run.push(now);
+  if (run.length > 0) runs.push(run);
+  return runs;
 }
 
 /** The midpoint of the hips, or `null` when either hip is missing. */
@@ -340,7 +354,7 @@ export function alignTo(sequence: PoseSequence, reference: PoseSequence): PoseSe
   return {
     ...sequence,
     frames: sequence.frames.map((f) => ({ t: f.t, joints: f.joints.map((j) => (j ? move(j) : null)) })),
-    ball: sequence.ball?.map((b) => ({ t: b.t, position: move(b.position) })),
+    ball: sequence.ball && sequence.ball.map((p) => (p ? move(p) : null)),
   };
 }
 

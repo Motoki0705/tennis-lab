@@ -206,10 +206,20 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
     clearNet: !spec.miss,
     hz: FPS,
   });
-  const ball = [
-    ...incoming.map((s) => ({ t: s[0] - offset, position: [s[1], s[2], s[3]] as const })).filter((b) => b.t >= START && b.t < 0),
-    ...outgoing.map((s) => ({ t: s[0], position: [s[1], s[2], s[3]] as const })).filter((b) => b.t <= END),
-  ].map((b) => ({ t: Math.round(b.t * 1000) / 1000, position: b.position }));
+  const flight = [
+    ...incoming.map((s) => ({ t: s[0] - offset, p: [s[1], s[2], s[3]] as V })).filter((b) => b.t < 0),
+    ...outgoing.map((s) => ({ t: s[0], p: [s[1], s[2], s[3]] as V })),
+  ];
+  // One ball per frame, read off the flight at the frame's time; none before the incoming flight starts or after the outgoing one ends.
+  const ball = frames.map(({ t }) => {
+    const hi = flight.findIndex((b) => b.t >= t);
+    if (hi < 0 || (hi === 0 && flight[0].t > t)) return null;
+    const b = flight[hi];
+    const a = hi === 0 ? b : flight[hi - 1];
+    const w = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
+    const v = add(a.p, mul(sub(b.p, a.p), w));
+    return [round(v[0]), round(v[1]), round(v[2])] as const;
+  });
 
   return {
     id: spec.id,
@@ -217,6 +227,7 @@ export function syntheticSwing(spec: SwingSpec): PoseSequence {
     side: spec.side,
     color: spec.color,
     skeleton: spec.skeleton,
+    fps: FPS,
     frames,
     contactWindow: spec.contactWindow,
     qualityNotes: spec.qualityNotes ?? [],
@@ -240,7 +251,9 @@ export function withOccludedJoints(sequence: PoseSequence, names: readonly strin
   };
 }
 
-/** Drops the ball samples in a span, as a lost track would. */
+/** Marks the ball missing in the frames of a span, as a lost track would. */
 export function withBallGap(sequence: PoseSequence, from: number, to: number): PoseSequence {
-  return { ...sequence, ball: sequence.ball?.filter((b) => b.t < from || b.t > to) };
+  const ball = sequence.ball;
+  if (!ball) throw new Error(`Sequence ${sequence.id} has no ball to drop`);
+  return { ...sequence, ball: ball.map((p, i) => (sequence.frames[i].t >= from && sequence.frames[i].t <= to ? null : p)) };
 }

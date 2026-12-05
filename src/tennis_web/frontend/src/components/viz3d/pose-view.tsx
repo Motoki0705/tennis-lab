@@ -69,6 +69,8 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   const shown = useMemo(() => valid.slice(0, MAX_POSE_SEQUENCES), [valid]);
   const ghostsShown = ghostTimes.slice(0, MAX_GHOST_TIMES);
   const range = useMemo(() => timeRange(shown), [shown]);
+  // One frame of the finest sequence per slider step.
+  const frameStep = shown.length > 0 ? 1 / Math.max(...shown.map((s) => s.fps)) : 1;
   const [time, setTime] = useState(() => (range ? Math.min(Math.max(0, range.start), range.end) : 0));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]["id"]>("0.25");
@@ -227,7 +229,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
               type="range"
               min={range.start}
               max={range.end}
-              step={1 / 30}
+              step={frameStep}
               value={time}
               onChange={(e) => {
                 setPlaying(false);

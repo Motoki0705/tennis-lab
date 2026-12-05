@@ -18,6 +18,8 @@ npx playwright install chromium
 npm run test:e2e      # 1440px・390pxの画面・3D部品（WebGLなしを含む）とスクリーンショット（test-results/）
 ```
 
+`test:e2e` はビルド済みのサーバー（既定 3539）と、Strict Modeを確かめる開発サーバー（`next dev`、既定 3540。`.next/dev` に書くのでビルドは変わらない）を起動する。ほかのチェックアウトとポートが重なるときは `PLAYWRIGHT_PORT`・`PLAYWRIGHT_DEV_PORT` で変える。
+
 CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.yml) で同じ順に実行し、スクリーンショットを成果物として残す。
 
 Node.js 24、npm（`package-lock.json` をコミットしている）。

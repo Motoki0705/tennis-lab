@@ -78,11 +78,29 @@ export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
 export const MAX_TRAJECTORY_SAMPLES = 120;
 
 /**
- * Line segments one display builds at most, over all its panels together.
- * `prepareTrajectories` keeps the samples within it (items beyond are over the
- * limit), and the curve gets coarser instead of exceeding it (`trajectoryLook`).
+ * Line segments one display builds at most, over all its panels together,
+ * the focused trajectory's highlight included.
  */
 export const TRAJECTORY_SEGMENT_BUDGET = 60_000;
+
+/** Smoothing of the focused trajectory, and its lines drawn along the curve (ground shadow, halo, line). */
+export const HIGHLIGHT_SUBDIVISIONS = 8;
+const HIGHLIGHT_LINES = 3;
+/** Drop lines are drawn from ends at least this high (metres). */
+const DROP_MIN_HEIGHT_M = 0.05;
+
+/**
+ * The segments the highlight of the longest valid trajectory takes (one item
+ * is focused per display: selected, else hovered), set aside first.
+ */
+export const HIGHLIGHT_SEGMENT_RESERVE = HIGHLIGHT_LINES * (MAX_TRAJECTORY_SAMPLES - 1) * HIGHLIGHT_SUBDIVISIONS + 2;
+
+/**
+ * What the ordinary lines may use: `prepareTrajectories` keeps the samples
+ * within it (items beyond are over the limit), and the curve gets coarser
+ * instead of exceeding it (`trajectoryLook`).
+ */
+export const LINE_SEGMENT_BUDGET = TRAJECTORY_SEGMENT_BUDGET - HIGHLIGHT_SEGMENT_RESERVE;
 
 /** Default drawing budget. About 100 trajectories is the expected use; 300 keeps phones smooth. */
 export const DEFAULT_TRAJECTORY_LIMIT = 300;
@@ -177,7 +195,7 @@ export function prepareTrajectories(
       invalid.push({ id: item.id, problem });
       continue;
     }
-    full ||= drawn.length >= limit || intervals + lineIntervals(item) > TRAJECTORY_SEGMENT_BUDGET;
+    full ||= drawn.length >= limit || intervals + lineIntervals(item) > LINE_SEGMENT_BUDGET;
     if (full) {
       overLimit += 1;
       continue;
@@ -196,7 +214,7 @@ export function prepareTrajectories(
 export function subdivisionsFor(items: readonly TrajectoryItem[], preferred: number): number {
   const intervals = items.reduce((n, item) => n + lineIntervals(item), 0);
   if (intervals === 0) return preferred;
-  return Math.max(1, Math.min(preferred, Math.floor(TRAJECTORY_SEGMENT_BUDGET / intervals)));
+  return Math.max(1, Math.min(preferred, Math.floor(LINE_SEGMENT_BUDGET / intervals)));
 }
 
 export interface TrajectoryLook {
@@ -226,11 +244,32 @@ export function smoothedRuns(item: TrajectoryItem, subdivisions: number): CourtV
   return item.segments.filter((segment) => segment.length >= 2).map((segment) => smoothSegment(segment, subdivisions));
 }
 
-/** Line segments the layers build for these items (the quantity `TRAJECTORY_SEGMENT_BUDGET` bounds). */
+/** Line segments the layers build for these items (the quantity `LINE_SEGMENT_BUDGET` bounds). */
 export function countLineSegments(items: readonly TrajectoryItem[], subdivisions: number): number {
   let n = 0;
   for (const item of items) for (const run of smoothedRuns(item, subdivisions)) n += run.length - 1;
   return n;
+}
+
+/** The item a layer highlights: the selected one, else the hovered one; `null` when neither is among `items`. */
+export function focusedItem(items: readonly TrajectoryItem[], selectedId: string | null, hoveredId: string | null): number | null {
+  const id = selectedId ?? hoveredId;
+  if (id === null) return null;
+  const index = items.findIndex((item) => item.id === id);
+  return index < 0 ? null : index;
+}
+
+/** Vertical drop lines from the first and last sample to the ground, for ends above the ground. */
+export function highlightDrops(item: TrajectoryItem): [CourtVec3, CourtVec3][] {
+  const first = item.segments[0][0];
+  const lastSegment = item.segments[item.segments.length - 1];
+  const last = lastSegment[lastSegment.length - 1];
+  return [first, last].filter((s) => s[3] >= DROP_MIN_HEIGHT_M).map((s) => [[s[1], s[2], 0], [s[1], s[2], s[3]]]);
+}
+
+/** Line segments of the focused item's highlight (at most `HIGHLIGHT_SEGMENT_RESERVE` for a valid item). */
+export function countHighlightSegments(item: TrajectoryItem): number {
+  return HIGHLIGHT_LINES * countLineSegments([item], HIGHLIGHT_SUBDIVISIONS) + highlightDrops(item).length;
 }
 
 /**

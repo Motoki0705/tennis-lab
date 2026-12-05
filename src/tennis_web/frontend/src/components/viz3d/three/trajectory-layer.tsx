@@ -11,7 +11,15 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 
 import { type LandingShape, landingMark } from "@/lib/viz3d/landing";
 import { NEUTRAL, STAGE } from "@/lib/viz3d/palette";
-import { smoothedRuns, type TrajectoryCategory, type TrajectoryItem, type TrajectoryLook } from "@/lib/viz3d/trajectories";
+import {
+  focusedItem,
+  HIGHLIGHT_SUBDIVISIONS,
+  highlightDrops,
+  smoothedRuns,
+  type TrajectoryCategory,
+  type TrajectoryItem,
+  type TrajectoryLook,
+} from "@/lib/viz3d/trajectories";
 
 import { type InstanceSpec, writeInstances } from "./instances";
 
@@ -105,8 +113,7 @@ export function TrajectoryLayer({ items, categories, look, selectedId, hoveredId
   }, [items, colorOf, dashedIds, look]);
   useEffect(() => () => batches.forEach((b) => (b.geometry.dispose(), b.material.dispose())), [batches]);
 
-  const focusId = selectedId ?? hoveredId;
-  const focusIndex = focusId === null ? -1 : items.findIndex((item) => item.id === focusId);
+  const focusIndex = focusedItem(items, selectedId, hoveredId) ?? -1;
 
   // Fade the others while one trajectory is focused.
   useLayoutEffect(() => {
@@ -166,12 +173,15 @@ function fatLine(points: readonly (readonly [number, number, number])[], color: 
   return new Line2(geometry, material);
 }
 
-/** The focused trajectory: halo, line, ground shadow and drop lines at both ends. */
+/**
+ * The focused trajectory: halo, line, ground shadow and drop lines at both
+ * ends. Its segments are reserved in the display's budget (`countHighlightSegments`).
+ */
 function Highlight({ item, color }: { item: TrajectoryItem; color: THREE.Color }) {
   const group = useMemo(() => {
     const g = new THREE.Group();
     g.name = "highlight";
-    for (const points of smoothedRuns(item, 8)) {
+    for (const points of smoothedRuns(item, HIGHLIGHT_SUBDIVISIONS)) {
       const shadow = fatLine(points.map((p) => [p[0], p[1], 0.006] as const), "#000000", 3, 0.42);
       const halo = fatLine(points, STAGE.backgroundBottom, 8, 0.6);
       const line = fatLine(points, color, 4, 1);
@@ -180,12 +190,8 @@ function Highlight({ item, color }: { item: TrajectoryItem; color: THREE.Color }
       line.renderOrder = 3;
       g.add(shadow, halo, line);
     }
-    const first = item.segments[0][0];
-    const lastSegment = item.segments[item.segments.length - 1];
-    const last = lastSegment[lastSegment.length - 1];
-    for (const s of [first, last]) {
-      if (s[3] < 0.05) continue;
-      const drop = fatLine([[s[1], s[2], 0], [s[1], s[2], s[3]]], STAGE.line, 1.2, 0.55);
+    for (const ends of highlightDrops(item)) {
+      const drop = fatLine(ends, STAGE.line, 1.2, 0.55);
       drop.renderOrder = 1;
       g.add(drop);
     }

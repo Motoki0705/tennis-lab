@@ -46,8 +46,12 @@ import { labMatch, labPositions, labServes, labSwings, labTrajectories } from ".
 import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
 import { syntheticSwing } from "../src/lib/viz3d/synthetic/poses";
 import {
+  countHighlightSegments,
   countLineSegments,
+  focusedItem,
+  HIGHLIGHT_SEGMENT_RESERVE,
   isolatedPoints,
+  LINE_SEGMENT_BUDGET,
   MAX_TRAJECTORY_LIMIT,
   MAX_TRAJECTORY_SAMPLES,
   prepareTrajectories,
@@ -136,8 +140,27 @@ test("a trajectory split by lost frames draws each piece and counts the isolated
   assert.deepEqual(problemCounts(dots.invalid), [{ reason: "線にできる区間がない（1点だけの区間のみ）", count: 1 }]);
 });
 
+/**
+ * The line segments a display builds: every panel's lines at the shared
+ * smoothing, plus the highlight of the item each panel's layer focuses (as
+ * `TrajectoryLayer` picks it).
+ */
+function displaySegments(panels: readonly (readonly TrajectoryItem[])[], selectedId: string | null, hoveredId: string | null): number {
+  const look = trajectoryLook(panels.flat());
+  let total = 0;
+  for (const items of panels) {
+    total += countLineSegments(items, look.subdivisions);
+    const focus = focusedItem(items, selectedId, hoveredId);
+    if (focus !== null) total += countHighlightSegments(items[focus]);
+  }
+  return total;
+}
+
 test("the line segments of a whole display stay within one budget, however the panels split them", () => {
+  // Ends above the ground, so the highlight has its drop lines too.
   const full: TrajectorySample[] = Array.from({ length: MAX_TRAJECTORY_SAMPLES }, (_, i) => [i * 0.01, 0, -10 + i * 0.1, 1]);
+  assert.equal(countHighlightSegments(item("h", [full])), HIGHLIGHT_SEGMENT_RESERVE, "the reserve is the longest item's highlight");
+  assert.equal(LINE_SEGMENT_BUDGET + HIGHLIGHT_SEGMENT_RESERVE, TRAJECTORY_SEGMENT_BUDGET);
   // 300 serves of the most samples, spread evenly over the four cells (the review's case).
   const sides = ["deuce", "ad"] as const;
   const outcomes = ["won", "lost"] as const;
@@ -150,7 +173,14 @@ test("the line segments of a whole display stay within one budget, however the p
     const all = layout.panels.flatMap((p) => p.items);
     const look = trajectoryLook(all);
     const total = layout.panels.reduce((n, p) => n + countLineSegments(p.items, look.subdivisions), 0);
-    assert.ok(total <= TRAJECTORY_SEGMENT_BUDGET, `${display}: ${total} segments`);
+    assert.ok(total <= LINE_SEGMENT_BUDGET, `${display}: ${total} segments`);
+    // Selected, hovered, or both (the selection wins): one highlight, within the whole budget.
+    const panels = layout.panels.map((p) => p.items);
+    const [a, b] = [all[0].id, all[all.length - 1].id];
+    for (const [selected, hovered] of [[a, null], [null, b], [a, b]] as const) {
+      const n = displaySegments(panels, selected, hovered);
+      assert.ok(n > total && n <= TRAJECTORY_SEGMENT_BUDGET, `${display} selected ${selected} hovered ${hovered}: ${n} segments`);
+    }
     if (display === "grid") {
       // Choosing the smoothing per panel, as before, would build several times the budget.
       const perPanel = layout.panels.reduce((n, p) => n + countLineSegments(p.items, trajectoryLook(p.items).subdivisions), 0);
@@ -162,9 +192,13 @@ test("the line segments of a whole display stay within one budget, however the p
   const prepared = prepareTrajectories(items, CATS, MAX_TRAJECTORY_LIMIT);
   const look = trajectoryLook(prepared.drawn);
   assert.equal(look.subdivisions, 1);
-  assert.ok(countLineSegments(prepared.drawn, look.subdivisions) <= TRAJECTORY_SEGMENT_BUDGET);
+  assert.ok(countLineSegments(prepared.drawn, look.subdivisions) <= LINE_SEGMENT_BUDGET);
   assert.equal(prepared.drawn.length + prepared.overLimit, items.length);
-  assert.equal(prepared.drawn.length, Math.floor(TRAJECTORY_SEGMENT_BUDGET / (MAX_TRAJECTORY_SAMPLES - 1)));
+  assert.equal(prepared.drawn.length, Math.floor(LINE_SEGMENT_BUDGET / (MAX_TRAJECTORY_SAMPLES - 1)));
+  for (const [selected, hovered] of [["0", null], [null, "1"]] as const) {
+    const n = displaySegments([prepared.drawn], selected, hovered);
+    assert.ok(n <= TRAJECTORY_SEGMENT_BUDGET, `the most lines with a highlight: ${n} segments`);
+  }
   // Small inputs keep the preferred smoothing.
   assert.equal(subdivisionsFor([item("a", [arc])], 6), 6);
   assert.equal(trajectoryLook([item("a", [arc])]).subdivisions, 6);
@@ -388,57 +422,72 @@ test("skeleton definitions: SMPL matches the Python body schema, COCO17 draws th
 
 function seq(
   frames: PoseSequence["frames"],
-  ball?: PoseSequence["ball"],
-  extra: Partial<Pick<PoseSequence, "skeleton" | "contactWindow" | "side" | "id">> = {},
+  ball: PoseSequence["ball"] = null,
+  extra: Partial<Pick<PoseSequence, "skeleton" | "contactWindow" | "side" | "id" | "fps">> = {},
 ): PoseSequence {
-  return { id: "s", label: "s", side: "A", color: "#000", skeleton: "smpl22", frames, contactWindow: null, qualityNotes: [], ball, point: null, ...extra };
+  return { id: "s", label: "s", side: "A", color: "#000", skeleton: "smpl22", fps: 10, frames, contactWindow: null, qualityNotes: [], ball, point: null, ...extra };
 }
 
-test("pose sampling interpolates, keeps missing joints missing and never bridges gaps", () => {
+test("pose sampling interpolates, keeps missing joints missing and never bridges a missing frame", () => {
   const j = (z: number): CourtVec3[] => Array.from({ length: 22 }, () => [0, 0, z] as const);
   const missing = j(1).map((p, i) => (i === 5 ? null : p));
-  const s = seq([
-    { t: 0, joints: j(0) },
-    { t: 0.05, joints: missing },
-    { t: 0.5, joints: j(2) },
-  ]);
+  const lost = j(0).map(() => null);
+  // 20 fps; the third frame observed nothing, and stays in the list as nulls.
+  const s = seq(
+    [
+      { t: 0, joints: j(0) },
+      { t: 0.05, joints: missing },
+      { t: 0.1, joints: lost },
+      { t: 0.15, joints: j(2) },
+    ],
+    [[0, 0, 1], [0, 1, 1], null, [0, 3, 1]],
+    { fps: 20 },
+  );
+  assert.equal(poseProblem(s), null);
   const mid = samplePose(s, 0.025);
   assert.ok(mid);
   assert.equal(mid.joints[0]![2], 0.5);
   assert.equal(mid.joints[5], null);
   assert.equal(mid.present, 21);
-  assert.equal(samplePose(s, 0.3), null, "0.45 s between frames is a gap");
+  for (const t of [0.075, 0.1, 0.125]) assert.equal(samplePose(s, t)?.present, 0, `nothing next to the missing frame at ${t}`);
   assert.equal(samplePose(s, -0.1), null);
-  assert.equal(samplePose(s, 0.5)?.present, 22);
-  const withBall = seq(s.frames, [
-    { t: 0, position: [0, 0, 1] },
-    { t: 0.04, position: [0, 4, 1] },
-  ]);
-  assert.deepEqual(sampleBall(withBall, 0.01), [0, 1, 1]);
-  assert.equal(sampleBall(withBall, 0.2), null);
+  assert.equal(samplePose(s, 0.15)?.present, 22);
+  assert.deepEqual(sampleBall(s, 0.0125), [0, 0.25, 1]);
+  for (const t of [0.075, 0.1, 0.125]) assert.equal(sampleBall(s, t), null, `no ball next to the missing frame at ${t}`);
+  assert.deepEqual(sampleBall(s, 0.15), [0, 3, 1]);
+  assert.equal(sampleBall(seq(s.frames, null, { fps: 20 }), 0), null, "no ball at all");
 });
 
-test("the ball trail breaks at a tracking gap, with valid samples on both sides", () => {
-  const b = (t: number): { t: number; position: CourtVec3 } => ({ t, position: [0, t * 10, 1] });
-  // 0.00-0.10 tracked, 0.10-0.30 lost (0.2 s gap), 0.30-0.40 tracked.
-  const s = seq([], [b(0), b(0.05), b(0.1), b(0.3), b(0.35), b(0.4)]);
-  const after = ballTrail(s, 0.4);
+test("the ball trail breaks at every frame without a ball, however short the gap", () => {
+  // 60 fps: the ball is seen in frames 0-6, lost in 7-17, seen in 18-24.
+  const fps = 60;
+  const t = (i: number) => i / fps;
+  const at = (i: number): CourtVec3 => [0, i, 1];
+  const frames = Array.from({ length: 25 }, (_, i) => ({ t: t(i), joints: Array.from({ length: 22 }, () => [0, 0, 1] as CourtVec3) }));
+  const s = seq(frames, frames.map((_, i) => (i <= 6 || i >= 18 ? at(i) : null)), { fps });
+  assert.equal(poseProblem(s), null);
+  const after = ballTrail(s, t(24));
   assert.equal(after.length, 2, "two runs, nothing drawn across the gap");
-  assert.deepEqual(after[0], [b(0).position, b(0.05).position, b(0.1).position]);
-  assert.deepEqual(after[1], [b(0.3).position, b(0.35).position, b(0.4).position]);
+  assert.deepEqual(after[0], [0, 1, 2, 3, 4, 5, 6].map(at));
+  assert.deepEqual(after[1], [18, 19, 20, 21, 22, 23, 24].map(at));
   // Inside the gap: the first run only, and no point at the current time (the ball is not known there).
-  const inGap = ballTrail(s, 0.2);
-  assert.equal(inGap.length, 1);
-  assert.deepEqual(inGap[0], after[0]);
-  // Between two tracked samples, the run ends at the interpolated position.
-  const mid = ballTrail(s, 0.325);
+  assert.deepEqual(ballTrail(s, t(12)), [after[0]]);
+  assert.deepEqual(ballTrail(s, t(6.5)), [after[0]], "nothing towards the missing frame");
+  // Between two frames with a ball, the run ends at the interpolated position.
+  const mid = ballTrail(s, t(18.5));
   assert.equal(mid.length, 2);
-  assert.equal(mid[1].length, 2);
-  assert.deepEqual(mid[1][0], b(0.3).position);
-  assert.ok(Math.abs(mid[1][1][1] - 3.25) < 1e-9, `${mid[1][1]}`);
-  // A run with one point has nothing to draw.
-  assert.equal(ballTrail(s, 0.3).length, 1);
+  assert.deepEqual(mid[1][0], at(18));
+  assert.ok(Math.abs(mid[1][1][1] - 18.5) < 1e-9, `${mid[1][1]}`);
+  // The first frame after the gap is one point: kept, for the caller to draw as a dot.
+  assert.deepEqual(ballTrail(s, t(18)), [after[0], [at(18)]]);
   assert.deepEqual(ballTrail(seq([]), 1), []);
+
+  // The review's case: one missing frame (1/60 s) between two frames with a ball.
+  const short = seq(frames.slice(0, 3), [at(0), null, at(2)], { fps });
+  assert.equal(poseProblem(short), null);
+  for (const time of [t(0.5), t(1), t(1.5)]) assert.equal(sampleBall(short, time), null, `no ball at ${time * fps} frames`);
+  assert.deepEqual(sampleBall(short, t(2)), at(2));
+  assert.deepEqual(ballTrail(short, t(2)), [[at(0)], [at(2)]], "two dots, no line across the missing frame");
 });
 
 test("pose problems are detected", () => {
@@ -446,20 +495,29 @@ test("pose problems are detected", () => {
   assert.equal(poseProblem(seq([])), "no_frames");
   assert.equal(poseProblem(seq([{ t: 0, joints: j(17) }])), "joint_count");
   assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }, { t: 0.1, joints: j(24) }])), "joint_count");
-  assert.equal(poseProblem(seq([{ t: 0.1, joints: j(22) }, { t: 0.1, joints: j(22) }])), "time_not_increasing");
+  assert.equal(poseProblem(seq([{ t: 0.1, joints: j(22) }, { t: 0.1, joints: j(22) }])), "frame_step");
+  // A skipped frame must be in the list (as nulls), not left out: at 10 fps, 0.2 s is two frames.
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }, { t: 0.2, joints: j(22) }])), "frame_step");
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }, { t: 0.1, joints: j(22) }])), null);
+  // Timestamps rounded to the millisecond still make a step of one frame.
+  assert.equal(poseProblem(seq([0, 0.033, 0.067, 0.1].map((t) => ({ t, joints: j(22) })), null, { fps: 30 })), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], null, { fps: 0 })), "bad_fps");
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], null, { fps: NaN })), "bad_fps");
   assert.equal(poseProblem(seq([{ t: 0, joints: [[0, NaN, 0], ...j(21)] }])), "non_finite");
   assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }])), null);
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(24) }], undefined, { skeleton: "smpl24" })), null);
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(17) }], undefined, { skeleton: "coco17" })), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(24) }], null, { skeleton: "smpl24" })), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(17) }], null, { skeleton: "coco17" })), null);
   const many = Array.from({ length: MAX_POSE_FRAMES + 1 }, (_, i) => ({ t: i / 30, joints: j(22) }));
-  assert.equal(poseProblem(seq(many)), "too_many_frames");
-  assert.equal(poseProblem(seq(many.slice(0, MAX_POSE_FRAMES))), null);
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], undefined, { contactWindow: { start: 0.1, end: 0 } })), "bad_contact_window");
-  const ball = [
-    { t: 0.1, position: [0, 0, 1] as CourtVec3 },
-    { t: 0.1, position: [0, 1, 1] as CourtVec3 },
+  assert.equal(poseProblem(seq(many, null, { fps: 30 })), "too_many_frames");
+  assert.equal(poseProblem(seq(many.slice(0, MAX_POSE_FRAMES), null, { fps: 30 })), null);
+  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], null, { contactWindow: { start: 0.1, end: 0 } })), "bad_contact_window");
+  const two = [
+    { t: 0, joints: j(22) },
+    { t: 0.1, joints: j(22) },
   ];
-  assert.equal(poseProblem(seq([{ t: 0, joints: j(22) }], ball)), "ball_time_not_increasing");
+  assert.equal(poseProblem(seq(two, [[0, 0, 1]])), "ball_frame_count", "one ball per frame");
+  assert.equal(poseProblem(seq(two, [[0, 0, 1], [0, Infinity, 1]])), "non_finite");
+  assert.equal(poseProblem(seq(two, [null, [0, 1, 1]])), null);
   const noHips = j(22).map((p, i) => (i === 1 || i === 2 ? null : p));
   assert.equal(poseProblem(seq([{ t: 0, joints: noHips }])), "no_hips");
 });
@@ -475,7 +533,7 @@ function standing(id: string, side: "A" | "B", x: number, y: number, skeleton: S
       return [x + lr * 0.2 + t, y + (name.includes("wrist") ? f * 0.4 : 0), z];
     }),
   }));
-  return seq(frames, undefined, { id, side, skeleton });
+  return seq(frames, null, { id, side, skeleton });
 }
 
 test("the 2D back view frames every joint of every frame, shared by side-by-side panels", () => {
