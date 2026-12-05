@@ -86,6 +86,22 @@ test("logged out sessions cannot load pages or use already signed API requests",
   expect((await readMatch()).status()).toBe(401);
 });
 
+test("the sidebar lists the approved match, shows the account and logs out", async ({ page }) => {
+  const { id, sid } = await requestAccess(page);
+  const signedApi = authorization({ aud: "tennis-web-api", sub: id, sid });
+  await page.goto("/matches");
+  await expect(page.getByRole("heading", { name: "試合を選んでください" })).toBeVisible();
+  const sidebar = page.getByRole("navigation", { name: "サイドバー" });
+  await sidebar.locator(`a[href="${matchUrl}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`${matchUrl}$`));
+  await expect(sidebar.locator(`a[href="${matchUrl}"]`)).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Browser Fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.context().cookies()).find(({ name }) => name === cookieName)).toBeUndefined();
+  expect((await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers: signedApi })).status()).toBe(401);
+});
+
 test("back and forward with cached route data hide the match after CLI stop", async ({ page }) => {
   const { id } = await requestAccess(page);
   await page.goto("/matches");

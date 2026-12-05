@@ -123,3 +123,10 @@ export function formatDate(iso: string | null): string {
   const d = new Date(`${iso}T00:00:00+09:00`);
   return new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" }).format(d);
 }
+
+/** Day within a month group of the match list, e.g. "11月28日(土)". */
+export function formatMonthDay(iso: string | null): string {
+  if (iso === null) return "日付不明";
+  const d = new Date(`${iso}T00:00:00+09:00`);
+  return new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" }).format(d);
+}
