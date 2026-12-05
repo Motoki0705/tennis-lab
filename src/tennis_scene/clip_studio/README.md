@@ -264,7 +264,6 @@ clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,n
 - `sources.py`：smart-seek・縮小・LRU付きのプレビュー取得。
 - `audio_sync.py`：音声エンベロープのFFT相互相関。
 - [`export.py`](export.py) / `imaging.py`：検証済み出力計画、動画書き出し、letterbox。`plan_clip_export`・`export_clip`・`export_clips` は `src.tennis_scene.clip_studio.export` が定義します。[dataset manifest契約](../generate_dataset/README.md)
-- `app.py` / `render.py`：従来のOpenCVウィンドウ実装。起動スクリプトはブラウザ版を使用する。
 
 ## 検証
 

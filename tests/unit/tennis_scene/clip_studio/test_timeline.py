@@ -3,8 +3,6 @@
 import pytest
 
 from src.tennis_scene.clip_studio.timeline import (
-    TimelineGeometry,
-    format_timecode,
     source_coverage_sec,
     source_frame_index,
     timeline_extent_sec,
@@ -46,45 +44,3 @@ class TestCoverageAndExtent:
     def test_empty_raises(self) -> None:
         with pytest.raises(ValueError, match="at least one"):
             timeline_extent_sec([])
-
-
-class TestFormatTimecode:
-    def test_zero(self) -> None:
-        assert format_timecode(0.0) == "0:00:00.000"
-
-    def test_hours_minutes(self) -> None:
-        assert format_timecode(3661.5) == "1:01:01.500"
-
-    def test_negative(self) -> None:
-        assert format_timecode(-1.25) == "-0:00:01.250"
-
-
-class TestTimelineGeometry:
-    def make(self) -> TimelineGeometry:
-        return TimelineGeometry(
-            x=10, y=100, width=101, height=40, view_start_sec=0.0, view_end_sec=10.0
-        )
-
-    def test_sec_to_x_endpoints(self) -> None:
-        geometry = self.make()
-        assert geometry.sec_to_x(0.0) == 10
-        assert geometry.sec_to_x(10.0) == 110
-        assert geometry.sec_to_x(5.0) == 60
-
-    def test_x_to_sec_inverts(self) -> None:
-        geometry = self.make()
-        for sec in [0.0, 2.5, 9.9]:
-            assert geometry.x_to_sec(geometry.sec_to_x(sec)) == pytest.approx(sec, abs=0.1)
-
-    def test_contains(self) -> None:
-        geometry = self.make()
-        assert geometry.contains(10, 100)
-        assert geometry.contains(110, 139)
-        assert not geometry.contains(9, 100)
-        assert not geometry.contains(10, 140)
-
-    def test_invalid_view_raises(self) -> None:
-        with pytest.raises(ValueError, match="view_end_sec"):
-            TimelineGeometry(
-                x=0, y=0, width=10, height=10, view_start_sec=1.0, view_end_sec=1.0
-            )
