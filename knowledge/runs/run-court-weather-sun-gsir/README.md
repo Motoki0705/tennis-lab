@@ -766,3 +766,23 @@ ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
     -filter_complex 'scale=1120:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
     -frames:v 1 -compression_level 9 "$QA/floor-apron-comparison-1120.png"
 ```
+
+### 白線を横切る影の遮蔽Gaussian
+
+共通幾何QAの探索窓で、当てはめた白線の内部にある上下左右の隣接2画素を調べる。採点時の直射可視率が両画素で有効で、0.5をまたいだ画素対の両端を抽出する。A3の欠損16点と、対応した72点のうち交差があった35点を比較する。A1の欠損4点のうち影境界が交差したのは3点で、視点14の1点は交差0画素として表に残す。A1には保存したGS-IR描画点、A3には採点時と同じ床受光点を使う。 [画素と受光点の抽出](trace_stripe_shadows.py)
+
+太陽の円盤中心と各円盤サンプルについて、同じ共通天候箱・影map・2 texel補正で、累積opacityが0.5に達したGaussianを記録する。可視率0.5未満の画素を、直射QA v2と同じく中心の遮蔽Gaussian、中心が通る場合は中心に最も近い遮蔽サンプルで分類する。5 m以上、ネット・支柱から0.3 m以内、プレー面外縁から0.5 mより外を実在側とし、残りを床の自己遮蔽（高さ0.3 m未満）と浮遊成分に分ける。8光条件のv2の保存物は床の格子点のため、今回の境界画素をGPUで追跡する。両端の可視率を採点時の値と照合し、撮影429視点で計測済みの最大描画寄与を同じGaussian IDで参照する。 [既存のv2実装との接続](trace_stripe_shadows_gpu.py) · [使用したGS-IRコミット](https://github.com/Motoki0705/GS-IR/commit/b1dc36465591fe31dd198057c34c0465100ed90e)
+
+割合の分母は白線と交差した画素対の暗側。同じ比較群で同じ視点・画素が複数の交点に含まれる場合、全体割合では一度だけ数える。影を含む箇所のうち実際に編集された画素の内訳と、撮影画像での最大描画寄与も記録する。実在側と偽側はv2の位置・高さによる分類であり、個々の影を実写で確認したものではない。 [交点別集計と拡大図](summarize_stripe_shadows.py)
+
+```bash
+RUN=knowledge/runs/run-court-weather-sun-gsir
+CAMP=outputs/court_detection/campaign/weather-sun-ablation-v1/gsir
+export PYTHONPATH="$PWD"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -B "$RUN/trace_stripe_shadows.py" prepare \
+    --a3-plan "$CAMP/appearance-floor-apron-v1/plan.json" \
+    --a3-plan-sha256 b2a0ca00ba5be9a2dd0c23e6da7561c0368db33e30f1334c3d588860b503d94f \
+    --output "$CAMP/stripe-shadow-trace-v1"
+```
+
+上の計画を `trace_stripe_shadows.py trace` に完全なSHA-256とともに渡し、共有GPUキューで実行する。計測初回の計画SHA-256は `32cc726c183ced95cb94bd201580c53c866af5f8188834ece7a100e2af277d36`。検証時は同じ入口に `--preflight` を付ける。描画済み32視点の受光点を読み取り、本番画像の生成は対象外。
