@@ -59,7 +59,7 @@ from src.tennis_scene.clip_studio.timeline import source_frame_index
 STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
-_REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v13"
+_REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -715,6 +715,9 @@ def _reviewed_outcome_report(tables: Tables, data: StatisticsInput) -> list[Row]
             "point_id": label["point_id"],
             "winner_team": winner,
             "winner_source": "projects_json" if winner is not None else None,
+            "server_team": point.server if point is not None else None,
+            "server_player": point.server_player if point is not None else None,
+            "server_player_hold": point.server_player_hold if point is not None else None,
             "score_after": point.row["score_after_json"] if point is not None else None,
             "winner_hold": binding["hold_reason"],
             "terminal_cause": cause,

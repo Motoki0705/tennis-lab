@@ -210,10 +210,17 @@ class CanonicalPoint:
     rally_completed_ids: tuple[int, ...] | None = None
     score_hold_reason: str | None = None
     sequence: Row | None = None
+    sequence_candidates: tuple[int, ...] = ()
 
     @property
     def id(self) -> int | None:
         return self.local[0].id if self.local else None
+
+    @property
+    def sequence_point_ids(self) -> tuple[int, ...]:
+        if self.sequence is not None:
+            return (int(self.sequence["id"]),)
+        return self.sequence_candidates
 
     @property
     def inferred(self) -> bool:
@@ -666,12 +673,24 @@ def statistics_input(
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
     sequence_rows = tables.get("match_sequence_points", [])
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
+    sequence_by_clip = group_rows(sequence_rows, "clip_id") if reviewed else {}
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
     linked_ids: set[int] = set()
     for clip in sorted(clips.values(), key=_clip_key):
         in_clip = points.get(clip["id"], [])
+        if reviewed:
+            label = reviewed_by_clip[clip["id"]]
+            point_id = label["point_id"]
+            if point_id is None:
+                hold = label["evidence_json"][SEQUENCE_BINDING]["hold_reason"]
+                placeholders.append(CanonicalPoint(
+                    (), None, clip["id"], hold, score_hold_reason=hold,
+                    sequence_candidates=tuple(row["id"] for row in sequence_by_clip[clip["id"]]),
+                ))
+                continue
+            in_clip = [point for point in in_clip if point["id"] == point_id]
         ordered = sorted(
             events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
         )
@@ -688,7 +707,7 @@ def statistics_input(
                 diagnostic_geometry,
                 terminal_gt.get(point["id"]),
                 confirmed_outcome=point["id"] in confirmed_outcomes,
-                sequence=None if reviewed else sequence_by_point.get(point["id"]),
+                sequence=sequence_by_point.get(point["id"]),
             )
             if reviewed and (hold := point["evidence_json"][SEQUENCE_BINDING]["hold_reason"]) is not None:
                 bound = replace(bound, cause_unknown_reason=hold)
@@ -744,7 +763,7 @@ def statistics_input(
             (), None, row["clip_id"], row["evidence"]["hold_reason"],
             score_hold_reason=row["evidence"]["hold_reason"], sequence=row,
         )
-        for row in sequence_rows if row["point_id"] is None
+        for row in sequence_rows if not reviewed and row["point_id"] is None
     )
     canonical.sort(
         key=lambda point: (

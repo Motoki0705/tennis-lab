@@ -168,14 +168,14 @@ def _project_match(
     point_rows = [
         _project_point(point, index, projected_shots, gt_version=gt_version)
         for index, point in enumerate(
-            (point for point in data.points if point.local), 1
+            (point for point in data.points if point.local or policy.mode == REVIEWED_SEQUENCE), 1
         )
     ]
     points = [row.point for row in point_rows]
     games, result = _games(point_rows, rules)
     shots = [shot for point in points for shot in point.shots]
     ingest = tables["ingest_runs"][0]
-    unresolved = sum(not point.local and point.sequence is not None for point in data.points)
+    unresolved = sum(not point.local and bool(point.sequence_point_ids) for point in data.points)
     summary = MatchSummary(
         id=f"m-{match['id']}",
         title=f"{match['dataset_id']} / {match['video_id']}",
@@ -217,7 +217,7 @@ def _project_match(
     )
     return _MatchProjection(
         summary, generation, games, points,
-        _point_endings(point_rows, unresolved if policy.mode == REVIEWED_SEQUENCE else 0),
+        _point_endings(point_rows),
     )
 
 
@@ -250,6 +250,18 @@ class _PointProjection:
 def _project_point(
     point: CanonicalPoint, index: int, projection: ShotProjection, *, gt_version: int | None = None,
 ) -> _PointProjection:
+    if not point.local:
+        return _PointProjection(
+            Point(
+                id=f"held-clip-{point.clip_id}", index=index, game_index=None,
+                score_before=None, score_after=None, server=None, winner=None,
+                winner_hold_reason=point.score_hold_reason, terminal_cause="unknown",
+                terminal_cause_evidence=None, terminal_cause_hold_reason=point.reason,
+                rally_length=None, duration_sec=None, shots=[],
+                media=PointMedia(video_available=False, clip_id=projection.clips[point.clip_id]["clip_id"]),
+            ),
+            None, None, False, None,
+        )
     root = point.local[0]
     row = root.row
     before, after = _score(point, "before"), _score(point, "after")
@@ -301,7 +313,10 @@ def _project_point(
             else None,
             score_after=PointScore(games=_counts(after.games), points=_counts(after.points))
             if after is not None else None,
-            server=PointServer(side=server, player_id=player)
+            server=PointServer(
+                side=server, player_id=player,
+                player_hold_reason=only_known(view.server_player_hold for view in point.local) if player is None else None,
+            )
             if server is not None
             else None,
             winner=point_winner,
@@ -371,7 +386,7 @@ def _confirmed_loss(
     return cause, other_side(winner.side)
 
 
-def _point_endings(points: list[_PointProjection], unresolved: int = 0) -> PointEndings:
+def _point_endings(points: list[_PointProjection]) -> PointEndings:
     losses = Counter(
         row.confirmed_loss for row in points if row.confirmed_loss is not None
     )
@@ -386,7 +401,7 @@ def _point_endings(points: list[_PointProjection], unresolved: int = 0) -> Point
             )
             for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]
         ],
-        excluded_points=len(points) + unresolved - losses.total(),
+        excluded_points=len(points) - losses.total(),
     )
 
 

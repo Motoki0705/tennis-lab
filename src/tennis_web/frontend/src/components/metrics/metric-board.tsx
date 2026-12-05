@@ -46,13 +46,16 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
               {GROUP_LABEL[group]}
             </h3>
             <ul className="divide-y">
-              {rows.map(({ definition: def, values }) => (
+              {rows.map(({ definition: def, values, usesReviewedWinners }) => (
                 <li
                   key={def.id}
                   className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-5"
                 >
                   <div className="col-span-2 flex items-start gap-1 sm:col-span-1">
-                    <span className="text-sm font-medium">{def.label}</span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="text-sm font-medium">{def.label}</span>
+                      {usesReviewedWinners && <span className="text-[11px] text-muted-foreground">勝敗は人手確定</span>}
+                    </div>
                     <Tooltip>
                       <TooltipTrigger className="mt-0.5 text-muted-foreground hover:text-foreground" aria-label={`${def.label}の説明`}>
                         <CircleHelp className="size-3.5" />

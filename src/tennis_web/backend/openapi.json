@@ -1195,6 +1195,18 @@
           "unknownCount": {
             "title": "Unknowncount",
             "type": "integer"
+          },
+          "winnerSource": {
+            "anyOf": [
+              {
+                "const": "projects_json",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnersource"
           }
         },
         "required": [
@@ -1210,7 +1222,8 @@
           "candidateCount",
           "unknownCount",
           "unknownByReason",
-          "excludedByReason"
+          "excludedByReason",
+          "winnerSource"
         ],
         "title": "MetricEvidence",
         "type": "object"
@@ -1507,6 +1520,17 @@
       "PointServer": {
         "additionalProperties": false,
         "properties": {
+          "playerHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerholdreason"
+          },
           "playerId": {
             "anyOf": [
               {
@@ -1529,7 +1553,8 @@
         },
         "required": [
           "side",
-          "playerId"
+          "playerId",
+          "playerHoldReason"
         ],
         "title": "PointServer",
         "type": "object"

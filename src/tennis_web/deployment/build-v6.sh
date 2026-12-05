@@ -89,6 +89,9 @@ run statistics metrics generate --mode reviewed_sequence --owner-team "$OWNER" \
   --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest" \
   --terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected \
   --terminal-gt-min-confidence high
-jq -e '.clip_count == 69 and .clips_by_split == {train:47,val:11,test:11} and (.point_outcomes | length) == 69' \
+jq -e '.mode == "reviewed_sequence" and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
+  and (.point_outcomes | length) == 69
+  and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69
+  and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26' \
   "$OUT/statistics.json" > /dev/null
 jq '{clip_count, mode, statistics_version, snapshot_count: (.metric_snapshots | length)}' "$OUT/statistics.json"

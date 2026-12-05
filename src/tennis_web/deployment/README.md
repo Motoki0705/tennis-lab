@@ -42,7 +42,7 @@ ln -s "$(realpath "$C16_PLAYER")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
 .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
 ```
 
-固定入力の照合では 1,646 セル、勝者69点、終了原因26点が一致しました。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。保留した43点の理由は照合結果の `terminal_cause_holds` に出ます。
+固定入力の照合では 1,646 セル、勝者69点、終了原因26点が一致しました。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した43点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。
 
 ## Vercel（プロトタイプ）
 

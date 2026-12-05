@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.metrics import (
     counted_error_assessment,
     counted_terminal_cause,
 )
+from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics_attribution import (
     Attribution,
     AttributionReader,
@@ -86,6 +87,9 @@ class PointFacts:
     terminal_attempt_ids: tuple[int, ...] = ()
     terminal_reason: str | None = None
     server_player: str | None = None
+    server_player_hold: str | None = None
+    server_contact_id: int | None = None
+    server_pair_assignment_ids: tuple[int, ...] = ()
     receiver_player: str | None = None
     double_fault: bool | None = None
     double_fault_route: ConfirmationRoute | None = None
@@ -252,6 +256,7 @@ def _sequence_shots(
     events: Sequence[Row],
     by_event: dict[int, Row],
     reader: AttributionReader,
+    reviewed_teams: dict[str, Side] | None = None,
 ) -> tuple[list[ShotFacts], list[tuple[int, int]]]:
     shots: list[ShotFacts] = []
     locations: list[int] = []
@@ -259,7 +264,7 @@ def _sequence_shots(
     for position, event in enumerate(events):
         if event["kind"] != "shot":
             continue
-        shot = _initial_shot(event, reader.shot(event), by_event.get(event["id"]))
+        shot = _initial_shot(event, reader.shot(event, reviewed_teams), by_event.get(event["id"]))
         if shot.excluded is None and shot.role == "serve":
             # The linked S3/manual attempt takes precedence. A certain V4 let
             # can exclude a replay even before attempt reconstruction runs.
@@ -633,9 +638,11 @@ def bind_point(
     sequence: Row | None = None,
 ) -> PointFacts:
     confirmed = confirmed_outcome or point["score_status"] == "confirmed"
+    reviewed = SEQUENCE_BINDING in point.get("evidence_json", {})
+    sequence_facts = sequence["facts"] if sequence is not None and not reviewed else None
     # A state-machine point carries its own winner, cause and attempts.
     # Error assessment still requires a review.
-    adjudicated = confirmed or point["outcome_prediction_id"] is not None or sequence is not None
+    adjudicated = confirmed or point["outcome_prediction_id"] is not None or sequence_facts is not None
     winner: Side | None = point["winner_team"] if adjudicated else None
     server: Side | None = point["server_team"] if adjudicated else None
     cause = (
@@ -650,14 +657,19 @@ def bind_point(
         if confirmed
         else None
     )
+    roles = reader.reviewed_point(point, sequence, events) if reviewed and confirmed and sequence is not None else None
     attempts = tuple(attempts) if adjudicated else ()
     shots, links = _sequence_shots(
-        clip, events, attempts_by_event if adjudicated else {}, reader
+        clip, events, attempts_by_event if adjudicated else {}, reader,
+        roles.teams if roles is not None else None,
     )
-    pair_teams, pair_ids = reader.point_pairs(
-        point, [shot.event["frame"] for shot in shots if shot.excluded is None],
-        include_unlabelled=sequence is not None,
-    )
+    if roles is None:
+        pair_teams, pair_ids = reader.point_pairs(
+            point, [shot.event["frame"] for shot in shots if shot.excluded is None],
+            include_unlabelled=sequence_facts is not None,
+        )
+    else:
+        pair_teams, pair_ids = dict(roles.teams), roles.pair_ids
     usable_attempts = [
         attempt for attempt in attempts if serve_context_hold(attempt) is None
     ]
@@ -697,7 +709,6 @@ def bind_point(
     cause, cause_source, cause_unknown_reason = _gt_cause(
         cause, cause_source, outcome_gt if confirmed else None, diagnostics
     )
-    sequence_facts = sequence["facts"] if sequence is not None else None
     if sequence_facts is not None and cause is None:
         cause_unknown_reason = sequence_facts["terminal_cause"]["hold_reason"]
     if reviewed_df and cause != "double_fault":
@@ -914,10 +925,14 @@ def bind_point(
         terminal_event_ids=tuple(sorted(terminal_events)),
         terminal_attempt_ids=tuple(sorted(terminal_attempt_ids)),
         terminal_reason=terminal_reason,
-        server_player=(
+        server_player=(roles.server.player if roles.server is not None else None)
+        if roles is not None else (
             sequence_facts["server_player"]["confirmed"]
             if sequence_facts is not None else only_known(serving_players)
         ),
+        server_player_hold=roles.server_hold if roles is not None else None,
+        server_contact_id=roles.server_contact_id if roles is not None else None,
+        server_pair_assignment_ids=roles.server.pair_ids if roles is not None and roles.server is not None else (),
         receiver_player=(
             sequence_facts["receiver_player"]["confirmed"] if sequence_facts is not None else designated
         ),

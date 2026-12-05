@@ -421,7 +421,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
         gameIndex,
         scoreBefore,
         scoreAfter: null,
-        server: { side: gameServer, playerId: serverPlayer.id },
+        server: { side: gameServer, playerId: serverPlayer.id, playerHoldReason: null },
         winner: winnerStatus ? { side: plan.winnerSide, status: winnerStatus, source: winnerStatus === "estimated" ? "inferred" : "demo" } : null,
         winnerHoldReason: null,
         terminalCause: winnerStatus ? plan.cause : "unknown",

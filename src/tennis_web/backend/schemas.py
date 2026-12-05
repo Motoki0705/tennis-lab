@@ -203,6 +203,7 @@ class MetricEvidence(ResponseModel):
     unknown_count: int
     unknown_by_reason: dict[str, int]
     excluded_by_reason: dict[str, int]
+    winner_source: Literal["projects_json"] | None = None
 
 
 class MetricCell(ResponseModel):
@@ -263,6 +264,7 @@ class PointScore(ResponseModel):
 class PointServer(ResponseModel):
     side: Side
     player_id: str | None
+    player_hold_reason: str | None = None
 
 
 class PointWinner(ResponseModel):

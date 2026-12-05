@@ -163,6 +163,7 @@ export interface MetricEvidence {
   unknownCount: number;
   unknownByReason: Record<string, number>;
   excludedByReason: Record<string, number>;
+  winnerSource: "projects_json" | null;
 }
 
 export interface MetricCell {
@@ -249,7 +250,7 @@ export interface Point {
   gameIndex: number | null;
   scoreBefore: PointScore | null;
   scoreAfter: PointScore | null;
-  server: { side: SideId; playerId: string | null } | null;
+  server: { side: SideId; playerId: string | null; playerHoldReason: string | null } | null;
   winner: { side: SideId; status: ResolutionStatus; source: WinnerSource } | null;
   winnerHoldReason: string | null;
   terminalCause: TerminalCause;

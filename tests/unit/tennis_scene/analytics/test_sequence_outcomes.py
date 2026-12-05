@@ -87,6 +87,7 @@ def test_reviewed_sequence_policy_admits_human_reviews_only() -> None:
         ("no_anchor", "sequence_opening_contact_mismatch", None),
         ("wrong_winner", "sequence_score_conflict", None),
         ("wrong_cause", None, "sequence_terminal_cause_conflict"),
+        ("wrong_winner_end", None, "outcome_gt_winner_end_conflict"),
         ("pending_review", None, "human_review_conflict"),
     ],
 )
@@ -105,6 +106,11 @@ def test_bind_sequence_to_ledger_and_reviewed_cause(
         projections = [_projection(winner_team="B")]
     if case == "wrong_cause":
         projections = [_projection(terminal_cause="out_long")]
+    if case == "wrong_winner_end":
+        assert next(event.court_side for event in clip.v4.events if event.source_event_id == "e001") == -1
+        # The ledger says the serving side won, so the +Y label conflicts
+        # even though the inference left the winner end unknown.
+        label = replace(label, winner_side=1)
     if case == "no_anchor":
         sources[7] = "e004"
     binding = bind_sequence_outcome(

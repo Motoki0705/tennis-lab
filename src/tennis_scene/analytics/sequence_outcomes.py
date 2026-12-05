@@ -99,7 +99,7 @@ def bind_sequence_outcome(
     facts = projection["facts"]
     conflicts = tuple(
         field
-        for field, value in {**reference, "winner_side": label.winner_side}.items()
+        for field, value in reference.items()
         if (inferred := facts[field]["confirmed"]) is not None and inferred != value
     )
     if conflicts:
@@ -111,10 +111,22 @@ def bind_sequence_outcome(
         )
     cause_hold = None
     inference = facts["terminal_cause"]["confirmed"]
+    opening_end = next(
+        (event.court_side for event in clip.v4.events if event.source_event_id == anchor),
+        None,
+    )
+    ledger_winner_end = (
+        opening_end if score.winner == score.server else -opening_end
+    ) if opening_end in (-1, 1) else None
     if review_conflict:
         cause_hold = REVIEW_CONFLICT
     elif label.winner_consistency == "conflict":
         cause_hold = "outcome_gt_terminal_winner_conflict"
+    elif any(
+        end is not None and end != label.winner_side
+        for end in (ledger_winner_end, facts["winner_side"]["confirmed"])
+    ):
+        cause_hold = "outcome_gt_winner_end_conflict"
     elif (
         label.terminal_cause != "unknown"
         and inference is not None
