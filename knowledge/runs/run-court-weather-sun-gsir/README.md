@@ -654,3 +654,19 @@ GPU総使用とhost RSSは資源ガードの標本ピーク。A2照度計算のC
 | 30 | `dcef0c8240bc` | 4 | 0 | 1 | 55.61% | 37.17% |
 | 31 | `a3426b566c65` | 2 | 0 | 0 | 32.77% | 23.75% |
 | 32 | `32dc990da03e` | 3 | 0 | 0 | 15.83% | 39.72% |
+
+### プレー面と周辺での編集範囲
+
+保存済み32校正視点をCPUで調べる。投影床面を、凍結した対象 `court-000` の外周ライン内側、ライン外側から床面上の最短距離が2 m以内のエプロン、その外の3領域に分ける。判定の分母は各領域と凍結した床面有効範囲の共通部分。A1の整数画素座標とA2のNHT画素中心を使い、元のQAの視点別画素数と照合する。
+
+深度差は `(描画のcamera z − 平面のcamera z) × |光線の床面法線成分|` とする。絶対値は従来の床面に垂直な距離と同じで、負がカメラ側、正が奥側を示す。許容差は0.18768 m。手前・奥それぞれで距離の分位点を集計し、同じ画素が両方式で同じ領域に属する場合は、深度判定の組合せも数える。 [CPU集計スクリプト](diagnose_floor_coverage.py)
+
+```bash
+RUN=knowledge/runs/run-court-weather-sun-gsir
+CAMP=outputs/court_detection/campaign/weather-sun-ablation-v1/gsir
+CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
+    .venv/bin/python -B "$RUN/diagnose_floor_coverage.py" \
+    --a1-plan "$CAMP/appearance-floor-ratio-v1/plan.json" \
+    --a2-plan "$CAMP/appearance-floor-irradiance-v1/plan.json" \
+    --output "$CAMP/floor-coverage-v1"
+```
