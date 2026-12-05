@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [M4のA0 tool call・val全848件](nodes/event_vlm/000032-group-i3506-m4-submit-contact-val848.md)をA1比較用に固定。大分類精度は非思考31.25%、思考40.32%、詳細分類は16.54%、18.01%。思考で棄却が減る一方、ラベル違反は2件から83件に増加 |
+| Event VLM | [M4のA0 tool call](nodes/event_vlm/000032-group-i3506-m4-submit-contact-val848.md)をA1比較用に固定。[val 848件の思考比較](nodes/event_vlm/000038-group-i3478-m5-event-vlm-a0.md)で大分類精度はM4 40.32%、M5 46.94%、詳細分類は18.01%、23.90%。M5は5.58 GPU時間 |
