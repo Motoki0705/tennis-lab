@@ -12,10 +12,12 @@ import { fileURLToPath } from "node:url";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const nextBin = path.join(root, "node_modules", ".bin", "next");
 
-function start(source: string | undefined, port: number): Promise<{ code: number | null; output: string }> {
+function start(source: string | undefined, mode: string | undefined, port: number): Promise<{ code: number | null; output: string }> {
   const env = { ...process.env };
   delete env.TENNIS_WEB_DATA_SOURCE;
+  delete env.TENNIS_WEB_AUTH_MODE;
   if (source !== undefined) env.TENNIS_WEB_DATA_SOURCE = source;
+  if (mode !== undefined) env.TENNIS_WEB_AUTH_MODE = mode;
   return new Promise((resolve, reject) => {
     const child = spawn(nextBin, ["start", "-p", String(port)], { cwd: root, env });
     let output = "";
@@ -34,15 +36,17 @@ function start(source: string | undefined, port: number): Promise<{ code: number
 
 test("a prebuilt server refuses to start with a wrong data source", async (t) => {
   assert.ok(existsSync(path.join(root, ".next", "BUILD_ID")), "run `npm run build:demo` before this test");
-  const cases: [string | undefined, RegExp][] = [
-    [undefined, /got unset/],
-    ["bogus", /got "bogus"/],
-    ["api", /build used "demo"/],
+  const cases: [string | undefined, string | undefined, RegExp][] = [
+    [undefined, "open-demo", /got unset/],
+    ["bogus", "open-demo", /got "bogus"/],
+    ["api", "required", /build used "demo"/],
+    ["demo", undefined, /TENNIS_WEB_AUTH_MODE must be/],
+    ["demo", "required", /build used "open-demo"/],
   ];
   let port = 3640;
-  for (const [source, message] of cases) {
-    await t.test(`TENNIS_WEB_DATA_SOURCE=${source ?? "(unset)"}`, async () => {
-      const { code, output } = await start(source, port++);
+  for (const [source, mode, message] of cases) {
+    await t.test(`source=${source ?? "(unset)"} mode=${mode ?? "(unset)"}`, async () => {
+      const { code, output } = await start(source, mode, port++);
       assert.equal(code, 1, output);
       assert.match(output, message);
     });

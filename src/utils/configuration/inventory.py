@@ -709,6 +709,22 @@ def _non_hydra_boundary(
 
 
 _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
+    RuntimeBoundary(
+        domain="tennis_web",
+        module="src.tennis_web.backend.admin.__main__",
+        callable_name="main",
+        kind=BoundaryKind.ARGPARSE,
+        executable_module=True,
+        validator_key="tennis_web.admin",
+        validator_callable="src.utils.configuration.paths.NonHydraPathBoundary.validate",
+        configuration_authority="src.tennis_web.backend.admin.__main__.main",
+        path_authority="src.tennis_web.backend.admin.__main__.PATH_BOUNDARY",
+        validation_target="operator arguments, Web PostgreSQL URL, and bundled Alembic directory before side effects",
+        required_policy="explicit Web PostgreSQL URL and required arguments for the selected command",
+        optional_policy="only the migration revision, request status filter, and approval role can be omitted",
+        default_authority="the CLI selects head for upgrade, base for downgrade, and player for approval",
+        precedence_authority="an explicit caller URL takes precedence over TENNIS_WEB_ADMIN_DATABASE_URL",
+    ),
     _non_hydra_boundary(
         "src.tasks.plcs.scripts.analysis.analyze_skeleton_validity", "main",
         domain="plcs", executable_module=True,

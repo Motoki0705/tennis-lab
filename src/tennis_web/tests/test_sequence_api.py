@@ -6,7 +6,6 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 
 from src.tennis_scene.analytics.__main__ import main
@@ -39,7 +38,8 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     project_sequence,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_web.backend.app import create_app
+from src.tennis_web.backend.admin.__main__ import main as web_admin
+from src.tennis_web.tests.api_support import approve_for_matches, web_client
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.integration.tennis_scene.analytics.test_postgres import _access_rows, _insert
 from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
@@ -173,14 +173,27 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         **source_args,
     )
     [reviewed] = report["point_outcomes"]
-    with TestClient(create_app(postgres_db.url)) as client:
-        detail = client.get(f"/v0/matches/m-{match_id}").raise_for_status().json()
+    match_url = f"/v0/matches/m-{match_id}"
+    with web_client(postgres_db) as (client, schema):
+        account_id = approve_for_matches(client, postgres_db, schema, [match_id])
+        [hidden] = client.get(match_url).raise_for_status().json()["points"]
+        point_url = f"{match_url}/points/{hidden['id']}"
+        assert hidden["media"]["clipId"] is None
+        assert client.get(point_url).raise_for_status().json() == hidden
+        assert client.get(f"{point_url}/media").status_code == 404
+        assert web_admin(
+            ["media-consent", account_id, str(match_id), "grant", "--by", "test-operator"],
+            url=postgres_db.url, schema=schema,
+        ) == 0
+        detail = client.get(match_url).raise_for_status().json()
+        [point] = detail["points"]
+        assert point["media"]["clipId"] == clip.clip_id
+        assert client.get(point_url).raise_for_status().json() == point
     assert detail["source"]["generation"] == report["generation"]
     [point] = detail["points"]
     if ambiguous:
         assert detail["pointEndings"]["excludedPoints"] == detail["coverage"]["pointsTotal"] == 1
         assert detail["coverage"]["unresolvedPointCandidates"] == 1
-        assert point["media"]["clipId"] == clip.clip_id
         assert reviewed["winner_hold"] == point["winnerHoldReason"] == "sequence_point_ambiguous"
         assert point["terminalCauseHoldReason"] == "sequence_point_ambiguous"
         assert point["winner"] is None
@@ -302,7 +315,13 @@ def test_read_api_selects_c16_by_each_matches_digest(
         )
         wanted.append((f"m-{match_id}", end))
 
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(
+            client,
+            postgres_db,
+            schema,
+            [int(public_id.removeprefix("m-")) for public_id, _ in wanted],
+        )
         summaries = client.get("/v0/matches").raise_for_status().json()
         assert [row["id"] for row in summaries] == [match_id for match_id, _ in wanted]
         assert all(row["metricsStatus"] == "current" for row in summaries)

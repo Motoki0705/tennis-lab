@@ -6,8 +6,10 @@ import { GameFlow } from "@/components/summary/game-flow";
 import { Insights } from "@/components/summary/insights";
 import { PointEndings } from "@/components/summary/point-endings";
 import { loadMatch } from "@/lib/data/load-match";
+import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]">): Promise<Metadata> {
+  if (authRequired()) return { title: "試合まとめ" };
   const match = await loadMatch(params);
   return { title: `${match.title} まとめ` };
 }

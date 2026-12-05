@@ -282,7 +282,7 @@ class TerminalCauseEvidence(ResponseModel):
 
 class PointMedia(ResponseModel):
     video_available: bool
-    clip_id: str
+    clip_id: str | None
 
 
 class Point(ResponseModel):

@@ -1,19 +1,13 @@
 import "server-only";
 
+import { redirect } from "next/navigation";
+import { cache } from "react";
+
+import { requireApprovedAccount } from "@/lib/auth/access";
 import type { MatchDetail, MatchSummary } from "@/lib/contract/types";
 import { demoMatches } from "@/lib/demo/generate";
-import { parseDataSourceKind, type DataSourceKind } from "./source-kind";
-
-export function dataSourceKind(): DataSourceKind {
-  return parseDataSourceKind(process.env.TENNIS_WEB_DATA_SOURCE);
-}
-
-function requireDemo(): void {
-  const kind = dataSourceKind();
-  if (kind === "api") {
-    throw new Error("The API data source is not implemented in the prototype yet.");
-  }
-}
+import { fetchBackend, readBackend } from "./backend";
+import { authRequired, dataSourceKind } from "./settings";
 
 function summarize(match: MatchDetail): MatchSummary {
   return {
@@ -35,18 +29,28 @@ function summarize(match: MatchDetail): MatchSummary {
 }
 
 export async function listMatches(): Promise<MatchSummary[]> {
-  requireDemo();
+  if (dataSourceKind() === "api") {
+    const response = await fetchBackend("/v0/matches", await requireApprovedAccount());
+    if (response.status === 401 || response.status === 403) redirect("/access");
+    return readBackend<MatchSummary[]>(response);
+  }
+  if (authRequired()) await requireApprovedAccount();
   return demoMatches()
     .map(summarize)
     .sort((a, b) => (b.playedOn ?? "").localeCompare(a.playedOn ?? ""));
 }
 
-export async function getMatch(id: string): Promise<MatchDetail | null> {
-  requireDemo();
+export const getMatch = cache(async (id: string): Promise<MatchDetail | null> => {
+  if (dataSourceKind() === "api") {
+    const response = await fetchBackend(`/v0/matches/${encodeURIComponent(id)}`, await requireApprovedAccount());
+    if (response.status === 401 || response.status === 403) redirect("/access");
+    return response.status === 404 ? null : readBackend<MatchDetail>(response);
+  }
+  if (authRequired()) await requireApprovedAccount();
   return demoMatches().find((m) => m.id === id) ?? null;
-}
+});
 
-export async function listMatchIds(): Promise<string[]> {
-  requireDemo();
-  return demoMatches().map((m) => m.id);
+export function buildMatchIds(): string[] {
+  // Cache Components needs a sample parameter to validate the route at build time.
+  return dataSourceKind() === "demo" ? demoMatches().map((m) => m.id) : ["__build_sample__"];
 }

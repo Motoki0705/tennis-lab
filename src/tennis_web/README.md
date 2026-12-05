@@ -4,9 +4,9 @@
 
 | ディレクトリ | 責務 | 状態 |
 |---|---|---|
-| [frontend/](frontend/README.md) | Next.js（App Router）の選手向けUI。Vercelに公開する | プロトタイプ（デモデータ） |
-| [backend/](backend/README.md) | FastAPIで保存済みの analytics データを読む | 開発用の試合一覧・詳細 API |
-| [deployment/](deployment/README.md) | DB・API のローカル起動と Vercel 設定 | V6 の開発用 DB と Vercel のプロトタイプ設定 |
+| [frontend/](frontend/README.md) | Next.js（App Router）の選手向けUI。Vercelに公開する | 合成デモ、Google ログイン、アクセス申請、ローカル API 接続 |
+| [backend/](backend/README.md) | FastAPIで保存済みの analytics データを読む | 招待制の認可付き API と承認用 CLI |
+| [deployment/](deployment/README.md) | DB・API のローカル起動と Vercel 設定 | V6 の開発用 DB、ローカルでの招待と閲覧 |
 | `tests/` | 指標の写像、OpenAPI、PostgreSQL との API 結合 | Python CI で検証 |
 
 ## 接続の構成

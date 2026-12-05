@@ -1,10 +1,10 @@
 import { MatchHeader } from "@/components/match/match-header";
 import { MatchTabs } from "@/components/match/match-tabs";
-import { listMatchIds } from "@/lib/data";
+import { buildMatchIds } from "@/lib/data";
 import { loadMatch } from "@/lib/data/load-match";
 
 export async function generateStaticParams() {
-  return (await listMatchIds()).map((matchId) => ({ matchId }));
+  return buildMatchIds().map((matchId) => ({ matchId }));
 }
 
 export default async function MatchLayout({ children, params }: LayoutProps<"/matches/[matchId]">) {

@@ -131,7 +131,7 @@ function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSid
         <div className="flex flex-col items-center gap-2 px-6">
           <Film className="size-7 opacity-70" aria-hidden />
           <p className="text-sm">
-            {point.media.videoAvailable ? "映像を読み込んでいます" : "デモデータには映像がありません"}
+            {point.media.videoAvailable ? "映像を読み込んでいます" : "このポイントの映像はありません"}
           </p>
           <p className="text-xs text-neutral-400">映像の再生は、実データの接続後にここで使えるようになります。</p>
         </div>
