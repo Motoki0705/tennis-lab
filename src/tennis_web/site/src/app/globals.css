@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), var(--font-noto-sans-jp), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), var(--font-noto-sans-jp), ui-monospace, monospace;
+}
+
+:root {
+  --ink: #05080c;
+  --ball: #e2ff6b;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--ink);
+  color: #fff;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+/* Soft light behind the two halves; the 3D stage draws on a transparent canvas above it. */
+.hero-backdrop {
+  background:
+    radial-gradient(60% 70% at 22% 62%, rgb(29 111 134 / 0.2), transparent 70%),
+    radial-gradient(55% 65% at 74% 46%, rgb(127 211 224 / 0.09), transparent 70%),
+    var(--ink);
+}
+
+/* Shown instead of the 3D stage when WebGL cannot start: the same light, standing still. */
+.hero-still {
+  background:
+    linear-gradient(118deg, transparent 18%, rgb(127 211 224 / 0.07) 30%, transparent 44%),
+    radial-gradient(34% 24% at 70% 52%, rgb(228 246 255 / 0.06), transparent 75%),
+    radial-gradient(30% 40% at 18% 48%, rgb(29 111 134 / 0.22), transparent 75%);
+}
+
+/* Keeps the heading legible over the moving ribbon. */
+.hero-scrim {
+  background: linear-gradient(to top, rgb(5 8 12 / 0.78), rgb(5 8 12 / 0) 38%),
+    linear-gradient(to bottom, rgb(5 8 12 / 0.5), rgb(5 8 12 / 0) 18%);
+}
+
+@media (min-width: 768px) {
+  .hero-scrim {
+    background: linear-gradient(to top, rgb(5 8 12 / 0.6), rgb(5 8 12 / 0) 32%),
+      linear-gradient(to bottom, rgb(5 8 12 / 0.4), rgb(5 8 12 / 0) 16%);
+  }
+}
+
+.intro {
+  animation: intro-rise 1100ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
+}
+.intro-2 {
+  animation-delay: 180ms;
+}
+.intro-3 {
+  animation-delay: 420ms;
+}
+
+@keyframes intro-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro {
+    animation: none;
+  }
+}

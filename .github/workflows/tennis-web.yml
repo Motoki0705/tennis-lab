@@ -3,7 +3,9 @@ on:
   pull_request:
     paths: &tennis_web_paths
       - 'src/tennis_web/frontend/**'
+      - 'src/tennis_web/site/**'
       - '.github/workflows/tennis-web.yml'
+      - '.github/scripts/tennis-web-scope.sh'
   push:
     branches: [main]
     paths: *tennis_web_paths
@@ -14,7 +16,34 @@ concurrency:
   group: tennis-web-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  # Runs only the app a change touches (rules in .github/scripts/tennis-web-scope.sh,
+  # tested by src/tennis_web/tests/test_ci_scope.py). A change to this workflow or
+  # the script, or an event without a diff to compare, checks both apps and says why.
+  scope:
+    name: Choose the apps to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.paths.outputs.frontend }}
+      site: ${{ steps.paths.outputs.site }}
+    steps:
+      - name: Checkout the event and its parent
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Compare the event's Git diff
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: bash .github/scripts/tennis-web-scope.sh
   frontend:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -43,4 +72,45 @@ jobs:
         with:
           name: tennis-web-screens-${{ github.sha }}
           path: src/tennis_web/frontend/test-results/
+          if-no-files-found: warn
+  site:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.site == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/tennis_web/site
+    env:
+      NEXT_PUBLIC_TENNIS_WEB_APP_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/tennis_web/site/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Refuse to build without the app address
+        run: |
+          if env -u NEXT_PUBLIC_TENNIS_WEB_APP_URL npx next build > missing-url.log 2>&1; then
+            echo "The build succeeded without NEXT_PUBLIC_TENNIS_WEB_APP_URL" >&2
+            exit 1
+          fi
+          grep -q "NEXT_PUBLIC_TENNIS_WEB_APP_URL is not set" missing-url.log
+      - run: npm run build
+      - name: Static output has no local paths or server settings
+        run: npm run test:build
+      - run: npx playwright install --with-deps chromium
+      - name: Screens at 1440px and 390px, reduced motion, frame rate and a recording
+        run: npm run test:e2e
+      - name: Upload screenshots and recording
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tennis-web-site-screens-${{ github.sha }}
+          path: src/tennis_web/site/test-results/
           if-no-files-found: warn

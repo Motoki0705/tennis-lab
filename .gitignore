@@ -13,6 +13,7 @@ eggs/
 lib/
 !.agents/ops/lib/
 !/src/tennis_web/frontend/src/lib/
+!/src/tennis_web/site/src/lib/
 lib64/
 parts/
 sdist/
@@ -82,6 +83,10 @@ annotations/
 !/src/tennis_web/frontend/package-lock.json
 !/src/tennis_web/frontend/tsconfig.json
 !/src/tennis_web/frontend/components.json
+!/src/tennis_web/site/package.json
+!/src/tennis_web/site/package-lock.json
+!/src/tennis_web/site/tsconfig.json
+!/src/tennis_web/site/public/scene/rally.json
 *.xml
 
 # Model files and checkpoints
@@ -153,6 +158,7 @@ dmypy.json
 docs/_build/
 docs/build/
 site/
+!/src/tennis_web/site/
 
 # Web frontend artifacts
 web/**/node_modules/
