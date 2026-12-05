@@ -6,7 +6,7 @@ source kind and are never stored as manual or Auto observations.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -16,8 +16,10 @@ from sqlalchemy import Connection, RowMapping, insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.tennis_scene.analytics.db.models import Base
+from src.tennis_scene.analytics.db.sequence_outcomes import read_stored_sequence
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
+from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY, ScoredClip
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     ServeObservation,
     classify_serve_attempts,
@@ -28,15 +30,22 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SCHEMA,
     GT_TERMINAL_CAUSES,
     GT_VERSION,
+    GT_VERSIONS,
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     ClipTimeline,
     GroundTruthFile,
     GroundTruthPoint,
     parse_ground_truth,
+    scored_clip_timeline,
+)
+from src.tennis_scene.analytics.sequence_outcomes import (
+    SEQUENCE_BINDING,
+    SequenceOutcomeBinding,
 )
 
 ADAPTER_VERSION = "point_outcome_gt_store.v2"
+_VERSIONED_ADAPTER = "point_outcome_gt_store.v3"
 _TABLES = Base.metadata.tables
 _LABEL_FIELDS = (
     "point_id",
@@ -85,7 +94,7 @@ class _StoredEvent:
 @dataclass(frozen=True, slots=True)
 class _StoredClip:
     row: RowMapping
-    point: RowMapping
+    point_id: int | None
     events: dict[str, _StoredEvent]
     timeline: ClipTimeline
 
@@ -117,7 +126,9 @@ def _release_lineage(
 
 
 def _stored_clips(
-    connection: Connection, owner_team_id: int, ingest_run_id: int
+    connection: Connection, owner_team_id: int, ingest_run_id: int, *,
+    scored_clips: dict[str, ScoredClip] | None = None,
+    include_excluded: bool = False,
 ) -> dict[str, _StoredClip]:
     matches, clips, points, events = (
         _TABLES[name] for name in ("match_contexts", "clips", "points", "ball_events")
@@ -152,14 +163,18 @@ def _stored_clips(
     )
     by_clip_point = {row["clip_id"]: row for row in point_rows}
     by_clip_events: dict[int, dict[str, _StoredEvent]] = {key: {} for key in ids}
+    excluded: dict[int, list[_StoredEvent]] = defaultdict(list)
+    event_filter = events.c.adopted_in_v4.is_(True)
+    if include_excluded:
+        event_filter |= events.c.kind == "shot"
     for row in connection.execute(
         select(events).where(
             events.c.owner_team_id == owner_team_id,
             events.c.clip_id.in_(ids),
-            events.c.adopted_in_v4.is_(True),
+            event_filter,
         )
     ).mappings():
-        by_clip_events[row["clip_id"]][row["source_event_id"]] = _StoredEvent(
+        event = _StoredEvent(
             row["id"],
             row["source_event_id"],
             row["frame"],
@@ -168,28 +183,44 @@ def _stored_clips(
             row["in_point"],
             row["court_side"],
         )
+        by_clip_events[row["clip_id"]][event.source_event_id] = event
+        if not row["adopted_in_v4"]:
+            excluded[row["clip_id"]].append(event)
     stored = {}
     for clip in clip_rows:
         point = by_clip_point.get(clip["id"])
-        if point is None:
+        if scored_clips is None and point is None:
             raise ValueError(f"{clip['clip_id']}: no ingested point for the GT row")
         cameras = frozenset(
             camera["camera_id"] for camera in clip["metadata_json"]["camera_origins"]
         )
         clip_events = by_clip_events[clip["id"]]
-        stored[clip["clip_id"]] = _StoredClip(
-            clip,
-            point,
-            clip_events,
-            ClipTimeline(
+        if scored_clips is None:
+            assert point is not None
+            excluded_contact_ids = {event.id for event in excluded[clip["id"]]}
+            timeline = ClipTimeline(
                 clip["clip_id"],
                 clip["num_frames"],
                 clip["fps"],
                 cameras,
                 point["match_point_key"],
                 point["winner_team"] if point["score_status"] == "confirmed" else None,
-                tuple(sorted(clip_events.values(), key=lambda event: event.frame)),
-            ),
+                tuple(sorted(
+                    (event for event in clip_events.values() if event.id not in excluded_contact_ids),
+                    key=lambda event: event.frame,
+                )),
+                tuple(excluded[clip["id"]]),
+            )
+        else:
+            timeline = scored_clip_timeline(scored_clips[clip["clip_id"]])
+            for observed in (*timeline.adopted_events, *timeline.excluded_contacts):
+                stored_event = clip_events.get(observed.source_event_id)
+                if stored_event is None or (stored_event.frame, stored_event.kind, stored_event.subtype, stored_event.court_side) != (
+                    observed.frame, observed.kind, observed.subtype, observed.court_side
+                ):
+                    raise ValueError(f"{clip['clip_id']}: stored GT contact differs from the pinned release")
+        stored[clip["clip_id"]] = _StoredClip(
+            clip, point["id"] if point is not None else None, clip_events, timeline,
         )
     return stored
 
@@ -198,9 +229,12 @@ def _event_id(clip: _StoredClip, source_event_id: str | None) -> int | None:
     return clip.events[source_event_id].id if source_event_id is not None else None
 
 
-def _label_values(point: GroundTruthPoint, clip: _StoredClip) -> dict[str, Any]:
+def _label_values(
+    point: GroundTruthPoint, clip: _StoredClip, binding: SequenceOutcomeBinding | None,
+    review_conflict: str | None,
+) -> dict[str, Any]:
     return {
-        "point_id": clip.point["id"],
+        "point_id": binding.point_id if binding is not None else clip.point_id,
         "point_key": point.point_key,
         "match_point_key": point.match_point_key,
         "terminal_cause": GT_TERMINAL_CAUSES[point.terminal_cause],
@@ -221,6 +255,8 @@ def _label_values(point: GroundTruthPoint, clip: _StoredClip) -> dict[str, Any]:
         "evidence_json": {
             "cameras": list(point.evidence_cameras),
             "frames": list(point.evidence_frames),
+            **({SEQUENCE_BINDING: binding.record()} if binding is not None else {}),
+            **({"human_review_conflict": review_conflict} if review_conflict is not None else {}),
         },
     }
 
@@ -229,7 +265,17 @@ def _attempt_values(
     point: GroundTruthPoint,
     clip: _StoredClip,
     observed: dict[str, ServeObservation] | None,
+    *, version: int,
 ) -> list[dict[str, Any]]:
+    if version == 2 and point.provenance == "human_corrected" and point.terminal_cause == "double_fault":
+        faults = {
+            attempt.source_event_id: (attempt.result, attempt.fault_cause)
+            for attempt in point.serve_attempts
+            if attempt.source_event_id is not None and attempt.result == "fault"
+            and attempt.replay_index == 0 and attempt.serve_number in (1, 2)
+        }
+        if len(faults) == 2:
+            observed = {**(observed or {}), **faults}
     return [
         {
             "attempt_index": index,
@@ -320,8 +366,8 @@ def _stored_rows(
             labels.c.owner_team_id == owner_team_id, labels.c.release_id == release_id
         )
     ).mappings():
-        stored[row["point_id"]] = ({key: row[key] for key in _LABEL_FIELDS}, [])
-        label_ids[row["id"]] = row["point_id"]
+        stored[row["clip_id"]] = ({key: row[key] for key in _LABEL_FIELDS}, [])
+        label_ids[row["id"]] = row["clip_id"]
     for row in connection.execute(
         select(attempts)
         .where(
@@ -347,6 +393,9 @@ def store_outcome_gt(
     owner_team_id: int,
     serve_observations: Path | None = None,
     serve_observations_sha256: str | None = None,
+    projects: Path | None = None,
+    projects_sha256: str | None = None,
+    data_root: Path | None = None,
 ) -> dict[str, Any]:
     """Store one row per ingested clip once, or confirm that the stored copy matches."""
     expected_gt = sha256_value(gt_sha256, "terminal-gt-sha256")
@@ -369,16 +418,32 @@ def store_outcome_gt(
         raise ValueError(f"No ingest run {ingest_run_id} in the requested scope")
     if run["v4_manifest_sha256"] != pin:
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
-    clips = _stored_clips(connection, owner_team_id, ingest_run_id)
+    sequence = None
+    if run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE:
+        if projects is None or projects_sha256 is None or data_root is None:
+            raise ValueError("Reviewing a bounded sequence requires --projects, --projects-sha256 and --data-root")
+        sequence = read_stored_sequence(
+            connection, owner=owner_team_id, ingest_run=ingest_run_id, benchmark=benchmark,
+            manifest_sha256=pin, projects=projects, projects_sha256=projects_sha256, data_root=data_root,
+        )
+    elif any(value is not None for value in (projects, projects_sha256, data_root)):
+        raise ValueError("The projects and data root options are for bounded sequence ingests")
+    clips = _stored_clips(
+        connection, owner_team_id, ingest_run_id,
+        scored_clips=sequence.scored_clips if sequence is not None else None,
+        include_excluded=sequence is not None or json_object(raw, gt_path.name).get("version") == 2,
+    )
     reference = parse_ground_truth(
-        raw, gt_path.name, (clip.timeline for clip in clips.values())
+        raw, gt_path.name, (clip.timeline for clip in clips.values()),
+        accepted_versions=GT_VERSIONS, check_score_binding=sequence is None,
     )
     if (reference.dataset_id, reference.video_id) != (
         run["dataset_id"],
         run["video_id"],
     ):
         raise ValueError("Outcome GT dataset or video differs from the ingest run")
-    if reference.projects_sha256 != run["projects_json_sha256"]:
+    score_pin = sequence.ledger.projects_sha256 if sequence is not None else run["projects_json_sha256"]
+    if reference.projects_sha256 != score_pin:
         raise ValueError("Outcome GT projects.json pin differs from the ingest run")
     lineage = _release_lineage(benchmark, pin, reference.annotation_manifest_sha256)
     observations, observations_pin = read_serve_observations(
@@ -389,18 +454,30 @@ def store_outcome_gt(
     )
     if observations is not None and not observations.keys() <= clips.keys():
         raise ValueError("Serve observations contain an unknown GT clip")
+    gt = reference.reference
+    bindings = sequence.bindings(gt) if sequence is not None else {}
     expected = {
-        clips[clip_id].point["id"]: (
-            _label_values(point, clips[clip_id]),
+        clips[clip_id].row["id"]: (
+            _label_values(point, clips[clip_id], bindings.get(clip_id), gt.review_conflicts.get(clip_id)),
             _attempt_values(
                 point,
                 clips[clip_id],
                 observations.get(clip_id, {}) if observations is not None else None,
+                version=gt.version,
             ),
         )
-        for clip_id, point in reference.reference.points.items()
+        for clip_id, point in gt.points.items()
     }
     summary = _summary(reference, lineage)
+    if sequence is not None:
+        summary["sequence_result_sha256"] = sequence.run["result_sha256"]
+        summary["confirmed_score_points"] = sum(binding.score is not None for binding in bindings.values())
+        summary["sequence_binding_holds"] = dict(Counter(
+            binding.hold_reason for binding in bindings.values() if binding.hold_reason is not None
+        ))
+        summary["sequence_terminal_holds"] = dict(Counter(
+            binding.terminal_hold_reason for binding in bindings.values() if binding.terminal_hold_reason is not None
+        ))
     summary["serve_result_bases"] = dict(
         sorted(
             Counter(
@@ -414,7 +491,7 @@ def store_outcome_gt(
         "owner_team_id": owner_team_id,
         "ingest_run_id": ingest_run_id,
         "gt_schema": GT_SCHEMA,
-        "gt_version": GT_VERSION,
+        "gt_version": gt.version,
     }
     content = {
         "dataset_id": run["dataset_id"],
@@ -426,7 +503,7 @@ def store_outcome_gt(
         "serve_observations_sha256": observations_pin,
         "release_manifest_sha256": pin,
         "release_lineage": lineage,
-        "adapter_version": ADAPTER_VERSION,
+        "adapter_version": ADAPTER_VERSION if sequence is None and gt.version == GT_VERSION else _VERSIONED_ADAPTER,
         "summary_json": summary,
     }
     releases = _TABLES["point_outcome_gt_releases"]
@@ -455,9 +532,9 @@ def store_outcome_gt(
     else:
         labels = _TABLES["point_outcome_gt_labels"]
         attempts = _TABLES["point_outcome_gt_serve_attempts"]
-        for clip_id in sorted(reference.reference.points):
+        for clip_id in sorted(gt.points):
             clip = clips[clip_id]
-            label, serve_attempts = expected[clip.point["id"]]
+            label, serve_attempts = expected[clip.row["id"]]
             label_id = connection.execute(
                 insert(labels)
                 .values(
@@ -483,6 +560,7 @@ def store_outcome_gt(
                 )
     return {
         "point_outcome_gt_release_id": int(release_id),
+        **({"gt_version": gt.version} if content["adapter_version"] == _VERSIONED_ADAPTER else {}),
         "created": created,
         "ingest_run_id": ingest_run_id,
         "gt_sha256": digest,

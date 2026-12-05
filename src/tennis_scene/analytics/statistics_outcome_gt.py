@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthSource,
     ServeEvidenceBasis,
 )
+from src.tennis_scene.analytics.sequence_outcomes import REVIEW_CONFLICT
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 
 # A serve attempt whose result comes from the reviewed GT. It is a separate
@@ -112,6 +113,8 @@ class OutcomeGtPolicy:
         return record
 
     def hold(self, label: Row) -> str | None:
+        if label.get("evidence_json", {}).get(REVIEW_CONFLICT) is not None:
+            return REVIEW_CONFLICT
         if label["label_source_kind"] not in self.sources:
             return SOURCE_NOT_SELECTED
         if CONFIDENCE_RANK[label["confidence"]] < CONFIDENCE_RANK[self.min_confidence]:
@@ -185,7 +188,7 @@ def select_outcome_gt(
         attempts[row["label_id"]].append(row)
     selected = {}
     for label in tables["point_outcome_gt_labels"]:
-        if label["release_id"] != release_id:
+        if label["release_id"] != release_id or label["point_id"] is None:
             continue
         selected[label["point_id"]] = PointOutcomeGt(
             label,

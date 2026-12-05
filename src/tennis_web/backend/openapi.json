@@ -807,7 +807,8 @@
               "auto",
               "hybrid",
               "gt",
-              "annotated_sequence"
+              "annotated_sequence",
+              "reviewed_sequence"
             ],
             "title": "Inputpolicy",
             "type": "string"
@@ -1301,6 +1302,16 @@
             ],
             "title": "Rallylength"
           },
+          "scoreAfter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scoreBefore": {
             "anyOf": [
               {
@@ -1343,6 +1354,27 @@
             "title": "Terminalcause",
             "type": "string"
           },
+          "terminalCauseEvidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalCauseEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terminalCauseHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminalcauseholdreason"
+          },
           "winner": {
             "anyOf": [
               {
@@ -1352,6 +1384,17 @@
                 "type": "null"
               }
             ]
+          },
+          "winnerHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnerholdreason"
           }
         },
         "required": [
@@ -1359,9 +1402,13 @@
           "index",
           "gameIndex",
           "scoreBefore",
+          "scoreAfter",
           "server",
           "winner",
+          "winnerHoldReason",
           "terminalCause",
+          "terminalCauseEvidence",
+          "terminalCauseHoldReason",
           "rallyLength",
           "durationSec",
           "media",
@@ -1498,6 +1545,15 @@
             "title": "Side",
             "type": "string"
           },
+          "source": {
+            "enum": [
+              "projects_json",
+              "inferred",
+              "demo"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "confirmed",
@@ -1509,7 +1565,8 @@
         },
         "required": [
           "side",
-          "status"
+          "status",
+          "source"
         ],
         "title": "PointWinner",
         "type": "object"
@@ -1799,6 +1856,66 @@
           "B"
         ],
         "title": "SideCounts",
+        "type": "object"
+      },
+      "TerminalCauseEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "gtVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtversion"
+          },
+          "reviewKind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewkind"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "gtVersion",
+          "reviewKind",
+          "confidence"
+        ],
+        "title": "TerminalCauseEvidence",
         "type": "object"
       },
       "UnavailableValue": {

@@ -248,7 +248,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             for point in detail["points"]
             if point["media"]["clipId"] == "video_000/clip_010"
         )
-        assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed"}
+        assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed", "source": "projects_json"}
         assert duplicate_detail["terminalCause"] == "net_error"
         assert detail["pointEndings"]["excludedPoints"] == 2
         by_cause = {

@@ -4,7 +4,7 @@
 
 リポジトリルートで Docker Compose、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
 
-`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。そこに V6 リリースと `multiview-v6-identity` の `match_default` リンクが必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。入力の準備は [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) にあります。
+`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。V6 リリース、`multiview-v6-identity` の `match_default` リンク、`projects.json`、`point_outcome_gt/terminal_cause_gt.v2.json` と `observations_v1/serves.tsv` が必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。 [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) · [終了原因 GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
 
 ```bash
 export DATA_ROOT="$PWD/data"
@@ -13,11 +13,11 @@ export OUT="$PWD/outputs/tennis-web-v6"
 bash src/tennis_web/deployment/build-v6.sh
 ```
 
-[Compose](compose.yaml) は `tennis-web-dev` プロジェクトのコンテナと `tennis-web-dev_pgdata` ボリュームを使い、`127.0.0.1:55438` にだけ公開します。ポートを変える場合は `TENNIS_WEB_DB_PORT` を指定してください。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
+[Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。旧版の DB がある場合は `TENNIS_WEB_DB_PROJECT=tennis-web-dev-reviewed` と空いている `TENNIS_WEB_DB_PORT`（例 `55439`）を同じコマンドの実行前に指定すると、専用の空ボリュームで構築できます。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
 
-構築スクリプトは DB、読み取りロール、所有チームを用意し、[V6 の再現スクリプト](../../../knowledge/runs/run-i3392-match-sequence-analytics/repro.sh) の `build` を呼びます。取り込みは manifest `24d1c297…`、C16 選手候補、`match_default` リンクを照合し、`--sequence-rules legacy` を明示します。hitter、geometry、identity、`metrics generate` まで実行し、`OUT` に各段階の JSON と所要秒数を保存します。2 回目以降も同じ入力の再現に同じ DB を使えます。`docker compose -f src/tennis_web/deployment/compose.yaml down` で停止するとボリュームは残ります。
+構築では analytics の Alembic `0010` を適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
-ローカル実測は PostgreSQL 17.12、Alembic `0009`、69 クリップ（train 47、val 11、test 11）、32 指標・1,646 スナップショットでした。構築は 299 秒、うち `metrics generate` は 15.64 秒でした。既存 5 コンテナの ID・開始時刻・状態・マウントは実行前後で一致し、接続先は Web 専用 DB だけでした。
+`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。固定の条件で同じ DB を再利用できます。停止時は構築時と同じプロジェクトを `docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml down` で指定します。ボリュームは次回の起動に使えます。
 
 ## ローカル API
 
@@ -36,13 +36,13 @@ ln -s "$(realpath "$C16_PLAYER")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
 
 ## V6 全セルの照合
 
-`TENNIS_WEB_DATABASE_URL`、`TENNIS_WEB_C16_DIR`、構築時の `OUT` を指定して、`metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
+`TENNIS_WEB_DATABASE_URL`、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `DATA_ROOT` を指定します。FastAPI のテストクライアントで全指標セル、点ごとの勝者・得点後スコア・終了原因とその根拠、失点内訳を `metrics generate` 出力と照合します。採用した勝者と終了原因は、固定データを使う sequence 評価側の参照とも照合します。
 
 ```bash
-.venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
+.venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
 ```
 
-ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 315 打球のエンドを解決し、313 打点と 222 着地点を返しました。打点が `null` の 9 打球は、開始サーブのエンド観測が欠測した `clip_035` の 7 打球と、計測座標が欠測した 2 打球です。
+固定入力の照合では 1,646 セル、勝者69点、終了原因26点が一致しました。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。保留した43点の理由は照合結果の `terminal_cause_holds` に出ます。
 
 ## Vercel（プロトタイプ）
 

@@ -15,10 +15,12 @@ from src.tennis_scene.analytics.db.statistics import (
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
+    REVIEWED_SEQUENCE,
     TERMINAL_CAUSES_BY_SOURCE,
 )
 from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
+from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -44,6 +46,7 @@ from src.tennis_web.backend.schemas import (
     PointWinner,
     SideCounts,
     TerminalCause,
+    TerminalCauseEvidence,
 )
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
@@ -159,8 +162,11 @@ def _project_match(
     data = statistics_input(tables, input_policy=actual_policy)
     projected_shots = ShotProjection(tables, c16_documents)
     rules = match_scoring_rules(match)
+    gt_version = only_known(
+        row["gt_version"] for row in tables.get("point_outcome_gt_releases", ())
+    )
     point_rows = [
-        _project_point(point, index, projected_shots)
+        _project_point(point, index, projected_shots, gt_version=gt_version)
         for index, point in enumerate(
             (point for point in data.points if point.local), 1
         )
@@ -169,6 +175,7 @@ def _project_match(
     games, result = _games(point_rows, rules)
     shots = [shot for point in points for shot in point.shots]
     ingest = tables["ingest_runs"][0]
+    unresolved = sum(not point.local and point.sequence is not None for point in data.points)
     summary = MatchSummary(
         id=f"m-{match['id']}",
         title=f"{match['dataset_id']} / {match['video_id']}",
@@ -189,9 +196,7 @@ def _project_match(
                 point.winner is not None and point.winner.status == "confirmed"
                 for point in points
             ),
-            unresolved_point_candidates=sum(
-                not point.local and point.sequence is not None for point in data.points
-            ),
+            unresolved_point_candidates=unresolved,
             shots_total=len(shots),
             shots_with_landing=sum(shot.landing is not None for shot in shots),
         ),
@@ -211,7 +216,8 @@ def _project_match(
         is_demo=False,
     )
     return _MatchProjection(
-        summary, generation, games, points, _point_endings(point_rows)
+        summary, generation, games, points,
+        _point_endings(point_rows, unresolved if policy.mode == REVIEWED_SEQUENCE else 0),
     )
 
 
@@ -242,12 +248,13 @@ class _PointProjection:
 
 
 def _project_point(
-    point: CanonicalPoint, index: int, projection: ShotProjection
+    point: CanonicalPoint, index: int, projection: ShotProjection, *, gt_version: int | None = None,
 ) -> _PointProjection:
     root = point.local[0]
     row = root.row
     before, after = _score(point, "before"), _score(point, "after")
-    if point.sequence is not None:
+    inferred_sequence = point.sequence is not None and SEQUENCE_BINDING not in row["evidence_json"]
+    if inferred_sequence:
         # Analytics uses physical end labels in some sequence populations. The
         # Web scoreboard uses the separately persisted logical scoring teams.
         server = only_known(view.row["server_team"] for view in point.local)
@@ -266,7 +273,7 @@ def _project_point(
             if before is not None and after is not None and game_ended(before, after)
             else None
         )
-    confirmed = point.sequence is None and any(
+    confirmed = not inferred_sequence and any(
         view.confirmed_outcome and view.winner == winner for view in point.local
     )
     player = only_known(view.server_player for view in point.local)
@@ -275,7 +282,10 @@ def _project_point(
     observed_cause = only_known(view.cause for view in point.local)
     cause: TerminalCause = observed_cause if observed_cause is not None else "unknown"
     point_winner = (
-        PointWinner(side=winner, status="confirmed" if confirmed else "estimated")
+        PointWinner(
+            side=winner, status="confirmed" if confirmed else "estimated",
+            source="projects_json" if confirmed else "inferred",
+        )
         if winner is not None
         else None
     )
@@ -289,11 +299,17 @@ def _project_point(
             )
             if before is not None
             else None,
+            score_after=PointScore(games=_counts(after.games), points=_counts(after.points))
+            if after is not None else None,
             server=PointServer(side=server, player_id=player)
             if server is not None
             else None,
             winner=point_winner,
+            winner_hold_reason=point.score_hold_reason if point_winner is None else None,
             terminal_cause=cause,
+            terminal_cause_evidence=_terminal_evidence(point, cause, gt_version),
+            terminal_cause_hold_reason=only_known(view.cause_unknown_reason for view in point.local)
+            if cause == "unknown" else None,
             rally_length=len(point.rally_contact_ids)
             if point.rally_contact_ids is not None
             else None,
@@ -310,6 +326,22 @@ def _project_point(
         closed,
         row["score_status"] == "confirmed",
         _confirmed_loss(point, point_winner, cause),
+    )
+
+
+def _terminal_evidence(
+    point: CanonicalPoint, cause: TerminalCause, gt_version: int | None,
+) -> TerminalCauseEvidence | None:
+    views = [view for view in point.local if view.cause == cause]
+    source = only_known(view.cause_source for view in views)
+    if source is None:
+        return None
+    ref = only_known(view.outcome_gt for view in views) if source == "outcome_gt" else None
+    return TerminalCauseEvidence(
+        source=source,
+        gt_version=gt_version if ref is not None else None,
+        review_kind=ref.source_kind if ref is not None else None,
+        confidence=ref.confidence if ref is not None else None,
     )
 
 
@@ -339,7 +371,7 @@ def _confirmed_loss(
     return cause, other_side(winner.side)
 
 
-def _point_endings(points: list[_PointProjection]) -> PointEndings:
+def _point_endings(points: list[_PointProjection], unresolved: int = 0) -> PointEndings:
     losses = Counter(
         row.confirmed_loss for row in points if row.confirmed_loss is not None
     )
@@ -354,7 +386,7 @@ def _point_endings(points: list[_PointProjection]) -> PointEndings:
             )
             for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]
         ],
-        excluded_points=len(points) - losses.total(),
+        excluded_points=len(points) + unresolved - losses.total(),
     )
 
 

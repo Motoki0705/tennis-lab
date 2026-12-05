@@ -41,6 +41,7 @@ TerminalCauseSource = Literal[
 # Source of facts decided by the automatic point state machine.
 POINT_RULE_SOURCE = "point_rule"
 ANNOTATED_SEQUENCE = "annotated_sequence"
+REVIEWED_SEQUENCE = "reviewed_sequence"
 MATCH_SEQUENCE_SOURCE: Literal["match_sequence"] = "match_sequence"
 ErrorAssessment = Literal["forced", "unforced", "undetermined"]
 SourceId: TypeAlias = int | str

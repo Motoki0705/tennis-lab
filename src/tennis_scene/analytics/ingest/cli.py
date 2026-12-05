@@ -9,7 +9,7 @@ from pathlib import Path
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import write_json
-from src.tennis_scene.analytics.input_policy import MODES
+from src.tennis_scene.analytics.input_policy import INGEST_MODES
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
 from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
@@ -80,7 +80,7 @@ def add_commands(
         parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
         if name == "ingest":
             parser.add_argument("--owner-team", required=True, type=positive_int)
-            parser.add_argument("--mode", choices=MODES, default="gt")
+            parser.add_argument("--mode", choices=INGEST_MODES, default="gt")
             parser.add_argument("--match-settings", type=Path)
             parser.add_argument("--clip-boundaries", choices=("oracle", "observed"))
             parser.add_argument("--auto-identity-dir", type=Path)

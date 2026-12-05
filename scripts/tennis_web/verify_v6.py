@@ -10,11 +10,23 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
+from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    SourceWindow,
+    check_source_windows,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
+    read_meiji_observations,
+    read_meiji_references,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
+from src.tennis_scene.clip_studio.project import count_to_dict
 from src.tennis_web.backend.app import app
+from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.paths import PROJECT_ROOT
+from src.utils.tennis_scoring import other_side
 
 _KINDS = {
     ("complete", "exact"): "confirmed",
@@ -104,9 +116,109 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
         raise ValueError(f"Snapshot {key} disagrees on the mapped {kind} value")
 
 
+def _compare_outcomes(
+    detail: dict[str, Any], report: dict[str, Any], data_root: Path,
+) -> dict[str, Any]:
+    root = data_root / "tennis_multiview/processed/meiji_4cam"
+    observed = read_meiji_observations(root, boundaries="observed", opening="unknown")
+    resolver = PathResolver(RuntimePathRoots(
+        project_root=PROJECT_ROOT, data_root=data_root, checkpoint_root=PROJECT_ROOT,
+        artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    ))
+    gt_policy = report["outcome_gt_policy"]
+    reference = read_meiji_references(
+        root, observed, resolver=resolver, first_server_is_a=True,
+        terminal_reference=(root / "point_outcome_gt/terminal_cause_gt.v2.json", gt_policy["gt_sha256"]),
+    )
+    check_source_windows(observed.match, reference, tuple(
+        SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
+        for index, clip in enumerate(observed.match.clips)
+    ))
+    rows = {row["clip_id"]: row for row in report["point_outcomes"]}
+    points = {row["media"]["clipId"]: row for row in detail["points"]}
+    if len(rows) != len(report["point_outcomes"]) or rows.keys() != {p.clip_id for p in reference.points}:
+        raise ValueError("Analytics and evaluation have different point inventories")
+    if len(points) != len(detail["points"]) or points.keys() != {
+        clip for clip, row in rows.items() if row["point_id"] is not None
+    }:
+        raise ValueError("The API and analytics have different projected points")
+
+    winner_sources: Counter[str] = Counter()
+    cause_sources: Counter[str] = Counter()
+    winner_holds: Counter[str] = Counter()
+    cause_holds: Counter[str] = Counter()
+    causes: Counter[str] = Counter()
+    losses: Counter[tuple[str, str]] = Counter()
+    for ref in reference.points:
+        clip = ref.clip_id
+        row = rows[clip]
+        winner, cause = row["winner_team"], row["terminal_cause"]
+        if winner is not None:
+            if ref.after is None or (winner, row["score_after"]) != (ref.winner, count_to_dict(ref.after)):
+                raise ValueError(f"{clip}: winner or score disagrees with evaluation")
+            winner_sources[row["winner_source"]] += 1
+        else:
+            winner_holds[row["winner_hold"]] += 1
+        if cause is not None:
+            if (cause, row["label_source_kind"], row["confidence"]) != (ref.terminal_cause, ref.provenance, ref.confidence):
+                raise ValueError(f"{clip}: terminal cause or provenance disagrees with evaluation")
+            causes[cause] += 1
+            cause_sources[f"v{row['gt_version']}/{ref.provenance}/{ref.confidence}"] += 1
+            if winner is not None and ref.confidence == "high":
+                losses[cause, other_side(winner)] += 1
+        else:
+            cause_holds[row["terminal_cause_hold"]] += 1
+        if clip not in points:
+            if winner is not None or cause is not None:
+                raise ValueError(f"{clip}: a withheld point has a resolved outcome")
+            continue
+        point = points[clip]
+        expected_winner = None if winner is None else {
+            "side": winner, "status": "confirmed", "source": row["winner_source"],
+        }
+        cause_evidence = None if cause is None else {
+            "source": row["terminal_cause_source"], "gtVersion": row["gt_version"],
+            "reviewKind": row["label_source_kind"], "confidence": row["confidence"],
+        }
+        after = row["score_after"]
+        score_after = {key: dict(zip(("A", "B"), counts, strict=True)) for key, counts in after.items()} if after else None
+        if (
+            point["winner"] != expected_winner or point["winnerHoldReason"] != row["winner_hold"]
+            or point["scoreAfter"] != score_after or point["terminalCause"] != (cause or "unknown")
+            or point["terminalCauseEvidence"] != cause_evidence
+            or point["terminalCauseHoldReason"] != row["terminal_cause_hold"]
+        ):
+            raise ValueError(f"{clip}: API outcome disagrees with the generation receipt")
+    endings = detail["pointEndings"]
+    by_cause = {row["cause"]: row["lost"] for row in endings["causes"]}
+    if (
+        endings["excludedPoints"] != len(rows) - losses.total()
+        or any(cause not in by_cause for cause, _ in losses)
+        or any(lost != {side: losses[cause, side] if losses else None for side in ("A", "B")}
+               for cause, lost in by_cause.items())
+    ):
+        raise ValueError("API loss breakdown differs from the reviewed outcomes")
+    coverage = detail["coverage"]
+    if coverage["pointsWithWinner"] != winner_sources.total() or coverage["pointsWithConfirmedWinner"] != winner_sources.total():
+        raise ValueError("API winner coverage differs from the reviewed outcomes")
+    return {
+        "winners_matching_evaluation": winner_sources.total(),
+        "winner_sources": winner_sources,
+        "winner_holds": winner_holds,
+        "terminal_causes_matching_evaluation": causes.total(),
+        "terminal_causes": causes,
+        "terminal_cause_sources": cause_sources,
+        "terminal_cause_holds": cause_holds,
+        "losses_counted_points": losses.total(),
+        "losses_by_cause": by_cause,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
     args = parser.parse_args()
     report = json.loads(args.statistics.read_text(encoding="utf-8"))
     match_id = f"m-{report['match_context_id']}"
@@ -119,6 +231,7 @@ def main() -> None:
     if (
         detail["source"]["generation"] != report["generation"]
         or detail["source"]["manifestSha256"] != report["manifest_sha256"]
+        or detail["source"]["inputPolicy"] != report["mode"]
         or detail["metricsStatus"] != "current"
     ):
         raise ValueError("API match provenance differs from the statistics receipt")
@@ -157,9 +270,11 @@ def main() -> None:
     ):
         raise ValueError("A V6 comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
+    outcomes = _compare_outcomes(detail, report, args.data_root.resolve()) if report["mode"] == REVIEWED_SEQUENCE else {}
     print(
         json.dumps(
             {
+                **outcomes,
                 "match_id": match_id,
                 "generation": report["generation"],
                 "clips": report["clip_count"],

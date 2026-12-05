@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.identity.attribution import derive_shot_attribut
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import (
+    SEQUENCE_MODES,
     InputPolicy,
     snapshot_policy,
     validate_inputs,
@@ -34,12 +35,14 @@ from src.tennis_scene.analytics.metrics import (
     ANNOTATED_SEQUENCE,
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
+    REVIEWED_SEQUENCE,
     MetricRecord,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     SCORE_EVIDENCE,
     available_score,
 )
+from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -56,6 +59,7 @@ from src.tennis_scene.clip_studio.timeline import source_frame_index
 STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
+_REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v13"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -230,10 +234,13 @@ def statistics_generation_matches(
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
-    versions = (
-        (_ANNOTATED_SEQUENCE_VERSION,) if saved_policy.mode == ANNOTATED_SEQUENCE
-        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
-    )
+    versions: tuple[str, ...]
+    if saved_policy.mode == REVIEWED_SEQUENCE:
+        versions = (_REVIEWED_SEQUENCE_VERSION,)
+    elif saved_policy.mode == ANNOTATED_SEQUENCE:
+        versions = (_ANNOTATED_SEQUENCE_VERSION,)
+    else:
+        versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
         for version in versions
@@ -334,6 +341,7 @@ def _point_result(point: PointFacts) -> Row:
         if sequence or available_score(point.row)
         else None,
         SCORE_EVIDENCE: point.row["evidence_json"].get(SCORE_EVIDENCE),
+        **({SEQUENCE_BINDING: binding} if (binding := point.row["evidence_json"].get(SEQUENCE_BINDING)) is not None else {}),
         "server_team": point.server,
         "winner_team": point.winner,
         "terminal_cause": point.cause,
@@ -644,7 +652,7 @@ def read_statistics_tables(
         sequence_identity=summary.get("identity_condition"),
     )
     validate_inputs(tables, policy)
-    if policy.mode == ANNOTATED_SEQUENCE:
+    if policy.mode in SEQUENCE_MODES:
         _validate_sequence_projection(tables)
     _validate_geometry_lineage(connection, tables)
     if "shot_attributions" not in tables and any(
@@ -658,8 +666,67 @@ def read_statistics_tables(
             ingest_run_id=ingest["id"],
             point_ids=[row["id"] for row in tables["points"]],
             gt_sha256=policy.outcome_gt.gt_sha256,
+            clip_ids=[row["id"] for row in tables["clips"]] if policy.mode == REVIEWED_SEQUENCE else None,
         ))
+    if policy.mode == REVIEWED_SEQUENCE:
+        _validate_reviewed_outcomes(tables)
     return tables, policy
+
+
+def _validate_reviewed_outcomes(tables: Tables) -> None:
+    [sequence] = tables["match_sequence_runs"]
+    [ingest] = tables["ingest_runs"]
+    releases = tables["point_outcome_gt_releases"]
+    if len(releases) != 1 or (
+        releases[0]["summary_json"].get("sequence_result_sha256") != sequence["result_sha256"]
+        or releases[0]["release_manifest_sha256"] != ingest["v4_manifest_sha256"]
+        or sequence["settings"].get("sequence_rules") != "bounded_single_point"
+    ):
+        raise ValueError("Select an outcome GT release bound to this bounded sequence")
+    labels = tables["point_outcome_gt_labels"]
+    if Counter(row["clip_id"] for row in labels) != Counter(row["id"] for row in tables["clips"]):
+        raise ValueError("Reviewed outcomes must cover the pinned clip inventory")
+    projections = {row["id"]: row for row in tables["match_sequence_points"]}
+    for label in labels:
+        binding = label["evidence_json"].get(SEQUENCE_BINDING)
+        if binding is None or binding["point_id"] != label["point_id"]:
+            raise ValueError("Reviewed outcome has no valid sequence binding")
+        projection = projections.get(binding["projection_id"])
+        if binding["projection_id"] is not None and (
+            projection is None or (projection["clip_id"], projection["point_id"]) != (label["clip_id"], label["point_id"])
+        ):
+            raise ValueError("Reviewed outcome is bound to a different point")
+        held = binding["hold_reason"] is not None
+        if held == (binding["score"] is not None) or (not held and (projection is None or label["point_id"] is None)):
+            raise ValueError("An admitted reviewed outcome requires its point and confirmed score")
+
+
+def _reviewed_outcome_report(tables: Tables, data: StatisticsInput) -> list[Row]:
+    [release] = tables["point_outcome_gt_releases"]
+    clips = {row["id"]: row["clip_id"] for row in tables["clips"]}
+    report = []
+    for label in tables["point_outcome_gt_labels"]:
+        binding = label["evidence_json"][SEQUENCE_BINDING]
+        point = data.local_points.get(label["point_id"])
+        winner = point.winner if point is not None else None
+        cause = point.cause if point is not None else None
+        report.append({
+            "clip_id": clips[label["clip_id"]],
+            "point_id": label["point_id"],
+            "winner_team": winner,
+            "winner_source": "projects_json" if winner is not None else None,
+            "score_after": point.row["score_after_json"] if point is not None else None,
+            "winner_hold": binding["hold_reason"],
+            "terminal_cause": cause,
+            "terminal_cause_source": point.cause_source if point is not None else None,
+            "terminal_cause_hold": point.cause_unknown_reason if point is not None else binding["hold_reason"],
+            "gt_version": release["gt_version"],
+            "gt_sha256": release["gt_sha256"],
+            "gt_label_id": label["id"],
+            "label_source_kind": label["label_source_kind"],
+            "confidence": label["confidence"],
+        })
+    return report
 
 
 def _validate_sequence_projection(tables: Tables) -> None:
@@ -781,7 +848,10 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    if policy.mode == ANNOTATED_SEQUENCE:
+    if policy.mode == REVIEWED_SEQUENCE:
+        version = _REVIEWED_SEQUENCE_VERSION
+        generation = _fingerprint(tables, policy, version=version)
+    elif policy.mode == ANNOTATED_SEQUENCE:
         version = _ANNOTATED_SEQUENCE_VERSION
         generation = annotated_sequence_generation(tables, policy)
     else:
@@ -805,6 +875,7 @@ def generate_statistics(
     )} if policy.geometry_line_call_reference else {}
     return {
         **geometry_report,
+        **({"point_outcomes": _reviewed_outcome_report(tables, data)} if policy.mode == REVIEWED_SEQUENCE else {}),
         "statistics_version": version,
         "generation": generation,
         "input_policy": policy.to_record(),

@@ -10,18 +10,21 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db import outcome_gt, sequence_outcomes
 from src.tennis_scene.analytics.db.models import Clip
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
 )
-from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
 )
@@ -29,6 +32,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     project_sequence,
 )
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_web.backend.app import create_app
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.integration.tennis_scene.analytics.test_postgres import _access_rows
@@ -36,8 +40,107 @@ from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
     _observations,
     _scoped_identity,
 )
+from tests.support.tennis_scene.analytics_ingest import (
+    digest,
+    make_ingest_fixture,
+    write_json,
+)
+from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+
+def test_reviewed_sequence_serves_the_same_confirmed_point_as_analytics(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    observed = _observations(tmp_path)
+    [view] = observed.match.clips
+    [clip] = observed.release.clips
+    serve = clip.events[0]
+    fixture = make_ingest_fixture(tmp_path / "ledger")
+    ledger = json.loads(fixture.projects.read_text())
+    project = ledger["projects"]["video_000"]
+    project["match"]["rules"]["match_games"] = 9
+    source = fixture.data_root / "cam0.mp4"
+    source.touch()
+    project["sources"] = [{"camera_id": "cam0", "path": source.name, "offset_sec": 1.0}]
+    entry = project["clips"][0]
+    entry.update(name=clip.clip.clip_name, start_sec=clip.global_start_sec, end_sec=clip.global_end_sec)
+    entry["score"].update(winner="B", before_source="anchor", before={"games": [0, 0], "points": [0, 0]})
+    project["clips"] = [entry]
+    ledger["dataset_id"] = observed.release.dataset_id
+    write_json(fixture.projects, ledger)
+    [camera] = clip.clip.cameras
+    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": str(source)},)), events=(serve,))
+    release = replace(observed.release, clips=(clip,))
+    match, opening = first_server_as_a(
+        replace(observed.match, clips=(replace(view, events=annotation_events((serve,))),)),
+        sequence_rules="bounded_single_point",
+    )
+    observed = replace(observed, release=release, match=match)
+    projection = project_sequence(
+        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
+    monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, observed, projection,
+        identity_condition="match_default", source_head="f" * 40, opening=opening,
+    )
+    match_id = receipt["match_context_id"]
+    benchmark_pin = release.manifest_sha256
+    with postgres_db.begin() as connection:
+        raw = export_records(connection, owner_team_id=owner, match_context_id=match_id)
+        _scoped_identity(connection, owner, raw["clips"][0]["id"])
+    assert raw["points"][0]["winner_team"] is None
+    source_args = dict(
+        match_context_id=match_id, owner_team_id=owner,
+        manifest_sha256=benchmark_pin, identity_manifest_sha256=benchmark_pin,
+    )
+    before = generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)
+    document = outcome_gt_document(read_scores(release, fixture.projects, fixture.resolver()))
+    document["version"] = 2
+    [label] = document["points"]
+    label.update(
+        terminal_cause="other", cause_detail="body_hit", undetermined_reason=None,
+        winner_side=-1, terminal_frame=None, terminal_time_s=None,
+        deciding_contact_event_id=None, deciding_contact_side=None, terminal_event_id=None,
+        confidence="high", serve_attempts=[{
+            "source_event_id": serve.source_event_id, "serve_number": 1, "replay_index": 0,
+            "result": "unknown", "fault_cause": None,
+        }],
+    )
+    gt_path = tmp_path / "gt-v2.json"
+    write_json(gt_path, document)
+    with postgres_db.begin() as connection:
+        stored = outcome_gt.store_outcome_gt(
+            connection, gt_path, gt_sha256=digest(gt_path), benchmark=tmp_path,
+            manifest_sha256=benchmark_pin, ingest_run_id=receipt["ingest_run_id"], owner_team_id=owner,
+            projects=fixture.projects, projects_sha256=digest(fixture.projects), data_root=fixture.data_root,
+        )
+    assert stored["confirmed_score_points"] == 1
+    assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
+    report = generate_statistics(
+        postgres_db, mode=REVIEWED_SEQUENCE,
+        outcome_gt=OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high"),
+        **source_args,
+    )
+    [reviewed] = report["point_outcomes"]
+    assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
+    with TestClient(create_app(postgres_db.url)) as client:
+        detail = client.get(f"/v0/matches/m-{match_id}").raise_for_status().json()
+    assert detail["source"]["generation"] == report["generation"]
+    [point] = detail["points"]
+    assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    assert point["scoreAfter"] == {"games": {"A": 0, "B": 0}, "points": {"A": 0, "B": 1}}
+    assert point["terminalCauseEvidence"] == {
+        "source": "outcome_gt", "gtVersion": 2, "reviewKind": "human_reviewed", "confidence": "high",
+    }
+    assert detail["pointEndings"]["excludedPoints"] == 0
+    assert next(row["lost"] for row in detail["pointEndings"]["causes"] if row["cause"] == "other") == {"A": 1, "B": 0}
 
 
 def test_read_api_selects_c16_by_each_matches_digest(
