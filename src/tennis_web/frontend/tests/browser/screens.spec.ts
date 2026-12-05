@@ -18,16 +18,34 @@ function collectErrors(page: Page) {
 
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "サイドバー" });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "メニュー" });
+/** The dimmed area beside the sheet. It has no role, so it is found by its slot. */
+const sheetOverlay = (page: Page) => page.locator('[data-slot="sheet-overlay"]');
 const matchLink = (page: Page, title: string) => sidebar(page).getByRole("link", { name: new RegExp(`^${title}`) });
 const tab = (page: Page, label: string) =>
   page.getByRole("navigation", { name: "試合の表示切り替え" }).getByRole("link", { name: label, exact: true });
+
+/**
+ * Waits until the sheet and its overlay have finished their opening animation,
+ * as a person sees the sheet before pressing anything. Radix starts listening
+ * for presses outside the sheet in a timer after the sheet appears; on CI a
+ * press sent as soon as the sheet was visible arrived before that and was
+ * ignored, leaving the sheet open (#3648).
+ */
+async function expectSheetOpened(page: Page) {
+  await expect(sheet(page)).toBeVisible();
+  for (const part of [sheet(page), sheetOverlay(page)]) {
+    await part.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+  }
+}
 
 /** On a phone the sidebar is a sheet behind the menu button; at 1440px it is always shown. */
 async function openSidebar(page: Page, isMobile: boolean) {
   if (!isMobile) return;
   await expect(sheet(page)).toHaveCount(0);
   await page.getByRole("button", { name: "メニューを開く" }).click();
-  await expect(sheet(page)).toBeVisible();
+  await expectSheetOpened(page);
 }
 
 async function closeSidebar(page: Page, isMobile: boolean) {
@@ -147,7 +165,8 @@ test("an unknown match keeps the sidebar to choose another", async ({ page, isMo
 const CLOSE_WAYS = {
   "close button": (page: Page) => page.getByRole("button", { name: "メニューを閉じる" }).click(),
   Escape: (page: Page) => page.keyboard.press("Escape"),
-  overlay: (page: Page) => page.mouse.click(370, 400),
+  // Fails if the sheet, not the overlay, is under the point.
+  overlay: (page: Page) => sheetOverlay(page).click({ position: { x: 370, y: 400 } }),
 };
 
 const OPENERS = [
@@ -164,9 +183,10 @@ for (const opener of OPENERS) {
     const button = page.getByRole("button", { name: opener.button });
     for (const [way, close] of Object.entries(CLOSE_WAYS)) {
       await button.click();
-      await expect(sheet(page), way).toBeVisible();
+      await expectSheetOpened(page);
       await close(page);
       await expect(sheet(page), way).toHaveCount(0);
+      await expect(sheetOverlay(page), way).toHaveCount(0);
       await expect(button, way).toBeFocused();
     }
     await expect(page).toHaveURL(new RegExp(`${opener.path}$`));
