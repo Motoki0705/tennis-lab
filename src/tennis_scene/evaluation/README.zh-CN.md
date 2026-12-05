@@ -23,7 +23,8 @@ Meiji 四相机的固定几何与评估流程见[全视角及四个 LOCO 折](ba
 原store保持不变；未选中依赖的数组不是重放所需输入，因此不复制。
 
 加载器验证source文档、依赖链、文件清单、数组checksum/类型、camera/frame轴、
-evidence窗口来源、court side、标定及观测mask。标注import来源及未声明文件会被拒绝。
+evidence窗口来源、court side、标定及观测mask。加载器要求使用 `current` 选择器的 `ball_points` v5。
+标注import来源及未声明文件会被拒绝。
 交换bundle时，通过 `load_bundle(path, expected_sha256=...)` 固定外部记录的digest。
 使用 `verify_videos` 按camera ID明确绑定移动后的视频；历史视频路径仅是来源记录，不用于自动查找。
 

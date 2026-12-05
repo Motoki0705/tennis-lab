@@ -252,30 +252,16 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     assert tracking.index_path.read_bytes() == before
     assert (upstream / "scene.json").read_bytes() == input_index
 
-    legacy_input_only = tmp_path / "candidate-only"
-    candidate_only = track_store(upstream, legacy_input_only, TrackingConfig(1))
+    candidate_only_root = tmp_path / "candidate-only"
+    candidate_only = track_store(upstream, candidate_only_root, TrackingConfig(1))
     assert candidate_only.artifact_id != ref.artifact_id
-    candidate_only_store = ClipStore(legacy_input_only, json_value(source))
+    candidate_only_store = ClipStore(candidate_only_root, json_value(source))
     receipt = candidate_only_store.descriptor(candidate_only)["provenance"][
         "observation_reassignment"
     ]
     assert receipt["reprojection_evidence"] == "unavailable"
     assert receipt["reprojection_identity"] is None
     assert receipt["core_sections"] == reassignment["core_sections"]
-
-    legacy_root = tmp_path / "legacy"
-    legacy = track_store(
-        upstream,
-        legacy_root,
-        TrackingConfig(1),
-        expected_artifact_id=pose_ref.artifact_id,
-        reassign_overlaps=False,
-    )
-    assert legacy.execution_key != candidate_only.execution_key
-    assert legacy.artifact_id != candidate_only.artifact_id
-    np.testing.assert_array_equal(
-        read_tracks(legacy_root).track_ids, read_tracks(legacy_input_only).track_ids
-    )
 
     wrong_observations = tmp_path / "wrong-observations"
     wrong_observations.mkdir()

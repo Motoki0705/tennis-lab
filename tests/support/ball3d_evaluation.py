@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, fields
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -36,9 +36,9 @@ from src.tennis_scene.ground_truth.contracts import (
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
 from src.tennis_scene.pipeline.components.ball.ball_points import (
+    BALL_POINTS_PORT,
     BallPointsInput,
     BallPointsModule,
-    BallPointsV4,
 )
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
@@ -339,9 +339,9 @@ def make_store(
         )
         publish(
             f"ball_points/{camera}",
-            BallPointsV4(**{field.name: getattr(view.points, field.name) for field in fields(BallPointsV4)}),
-            "ball_points",
-            4,
+            view.points,
+            BALL_POINTS_PORT.schema,
+            BALL_POINTS_PORT.version,
             {"detections": detection},
             {"smoothing": asdict(view.smoothing_config)},
         )

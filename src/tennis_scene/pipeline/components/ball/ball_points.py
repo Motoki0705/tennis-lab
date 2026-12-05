@@ -70,8 +70,8 @@ class BallPointsInput:
 
 
 @dataclass(frozen=True)
-class BallPointsV4:
-    """The observed-only projection and the fields stored by historical v4."""
+class BallPointObservations:
+    """Camera-local coordinates and confidence at accepted source measurements."""
 
     camera_id: str
     source_size_wh: tuple[int, int]
@@ -148,7 +148,7 @@ class BallSelectionDiagnostics:
 
 
 @dataclass(frozen=True)
-class BallPointsOutput(BallPointsV4):
+class BallPointsOutput(BallPointObservations):
     """Full frame axis with observed geometry and selection diagnostics."""
 
     selection: BallSelectionDiagnostics

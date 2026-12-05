@@ -1,6 +1,7 @@
 """Sampling values and thread roles with fixed CPU, RAM and GPU readings."""
 
 import ctypes
+import errno
 import os
 import select
 import signal
@@ -19,6 +20,37 @@ import pytest
 from src.utils import inference_resources as resources
 
 CpuTimes = namedtuple("CpuTimes", "user system idle iowait guest")
+
+
+def test_temporary_bytes_keeps_scanning_after_atomic_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "components"
+    staging = {root / ".writing-first", root / ".writing-second"}
+    for directory in staging:
+        directory.mkdir(parents=True)
+        (directory / "array.npy").write_bytes(b"abc")
+
+    scandir = os.scandir
+    published = tmp_path / "published"
+
+    def publish_before_open(directory: str | Path):
+        path = Path(directory)
+        if path in staging and not published.exists():
+            path.rename(published)
+        return scandir(directory)
+
+    monkeypatch.setattr(os, "scandir", publish_before_open)
+    assert resources.temporary_bytes((root,)) == 3
+    assert (published / "array.npy").is_file()
+
+
+def test_temporary_bytes_reports_scan_io_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(os, "scandir", Mock(side_effect=OSError(errno.EIO, "scan failed")))
+    with pytest.raises(OSError, match="scan failed"):
+        resources.temporary_bytes((tmp_path,))
 
 
 def test_resource_samples_report_delta_per_core_and_native_thread(monkeypatch: pytest.MonkeyPatch) -> None:
