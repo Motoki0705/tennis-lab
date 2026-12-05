@@ -6,7 +6,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.tennis_scene.analytics.hitter_eval.evaluation import read_visual_labels
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import sidecar_identity_spans
@@ -14,6 +13,7 @@ from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
+from src.tennis_scene.analytics.visual_labels import read_visual_labels
 from src.utils.tennis_match import (
     MatchSetup,
     MatchState,

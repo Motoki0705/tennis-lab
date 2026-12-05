@@ -58,7 +58,10 @@ def test_point_endings_require_confirmed_winner_and_cause(
         local=(view,), key=MatchPointId(1, "fixture"), clip_id=1, reason=None
     )
     winner = (
-        PointWinner(side="B", status=winner_status)
+        PointWinner(
+            side="B", status=winner_status,
+            source="projects_json" if winner_status == "confirmed" else "inferred",
+        )
         if winner_status is not None
         else None
     )
@@ -81,6 +84,6 @@ def test_point_endings_exclude_low_confidence_outcome_gt() -> None:
         local=(view,), key=MatchPointId(1, "fixture"), clip_id=1, reason=None
     )
     assert (
-        _confirmed_loss(point, PointWinner(side="B", status="confirmed"), "net_error")
+        _confirmed_loss(point, PointWinner(side="B", status="confirmed", source="projects_json"), "net_error")
         is None
     )

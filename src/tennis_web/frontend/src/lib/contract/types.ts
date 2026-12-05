@@ -17,7 +17,7 @@ export const CONTRACT_VERSION = "tennis-web.v0" as const;
 export type SideId = "A" | "B";
 
 /** Where a value came from. */
-export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence";
+export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence" | "reviewed_sequence";
 
 export type PlayerRole = "front" | "back";
 
@@ -47,6 +47,8 @@ export interface MatchPair {
 
 /** How certain a resolved value is. */
 export type ResolutionStatus = "confirmed" | "estimated";
+
+export type WinnerSource = "projects_json" | "inferred" | "demo";
 
 export interface MatchResult {
   games: Record<SideId, number> | null;
@@ -161,6 +163,7 @@ export interface MetricEvidence {
   unknownCount: number;
   unknownByReason: Record<string, number>;
   excludedByReason: Record<string, number>;
+  winnerSource: "projects_json" | null;
 }
 
 export interface MetricCell {
@@ -246,9 +249,18 @@ export interface Point {
   index: number;
   gameIndex: number | null;
   scoreBefore: PointScore | null;
-  server: { side: SideId; playerId: string | null } | null;
-  winner: { side: SideId; status: ResolutionStatus } | null;
+  scoreAfter: PointScore | null;
+  server: { side: SideId; playerId: string | null; playerHoldReason: string | null } | null;
+  winner: { side: SideId; status: ResolutionStatus; source: WinnerSource } | null;
+  winnerHoldReason: string | null;
   terminalCause: TerminalCause;
+  terminalCauseEvidence: {
+    source: string;
+    gtVersion: number | null;
+    reviewKind: "ai_draft" | "human_reviewed" | "human_corrected" | null;
+    confidence: "high" | "medium" | "low" | null;
+  } | null;
+  terminalCauseHoldReason: string | null;
   rallyLength: number | null;
   durationSec: number | null;
   media: { videoAvailable: boolean; clipId: string | null };

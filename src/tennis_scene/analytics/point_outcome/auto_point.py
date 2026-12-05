@@ -57,8 +57,7 @@ from src.tennis_scene.ball_events.rules import (
 
 POINT_INFERENCE_VERSION = "analytics.point_rule.v3"
 CONTACT_REPLAY_SOURCE = "analytics.observed_contact_replay.v2"
-_HISTORICAL_CONTACT_REPLAY = "analytics.observed_contact_replay.v1"
-POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE, _HISTORICAL_CONTACT_REPLAY)
+POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE)
 # A serve candidate opens a new segment after this long without any shot.
 # Rally contacts follow each other within a few seconds; a new service
 # requires the ball to be retrieved and the server to set up.
@@ -245,16 +244,12 @@ def replay_contacts(
     )
 
 
-def rule_contacts(
-    stream: EventStream, fps: float, *, historical: bool = False,
-) -> tuple[BallEvent, ...]:
-    """Rebuild rule inputs, allowing old replay evidence for hash verification."""
+def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
+    """Rebuild rule inputs from detector or contact replay evidence."""
     if stream.source_kind != "rule" or stream.producer not in POINT_RULE_PRODUCERS:
         raise ValueError(
             "Point inference requires the V3 rule stream; other producers have no point model"
         )
-    if stream.producer == _HISTORICAL_CONTACT_REPLAY and not historical:
-        raise ValueError("Rebuild historical contact replay to check support for contact kinds")
     replay = stream.producer != AUTO_SOURCE
     if replay and (
         stream.provenance.get("adapter_version") != stream.producer
@@ -327,7 +322,7 @@ def stored_rule_contact_sha256(
         tuple(events),
         provenance=stream["provenance_json"] if stream["producer"] != AUTO_SOURCE else {},
     )
-    return _contact_sha256(rule_contacts(rebuilt, fps, historical=True))
+    return _contact_sha256(rule_contacts(rebuilt, fps))
 
 
 def segment_points(
