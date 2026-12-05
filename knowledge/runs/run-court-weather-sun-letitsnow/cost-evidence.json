@@ -266,9 +266,24 @@
       "job": "0-8203594787253670046_2026-12-04T17-26-52-746329953Z_2940850_i2710-w2-calibration-rain-weak-mpm.job",
       "state": "done",
       "queue_ns": 101459394790
+    },
+    {
+      "job": "0-8203594786923781821_2026-12-04T17-26-53-076218178Z_2940988_i2710-w2-calibration-rain-medium-mpm.job",
+      "state": "done",
+      "queue_ns": 101814325991
+    },
+    {
+      "job": "0-8203594786620999371_2026-12-04T17-26-53-379000628Z_2941224_i2710-w2-calibration-fog-weak-mpm.job",
+      "state": "done",
+      "queue_ns": 294437515383
+    },
+    {
+      "job": "0-8203594786311995754_2026-12-04T17-26-53-688004245Z_2941296_i2710-w2-calibration-fog-medium-mpm.job",
+      "state": "done",
+      "queue_ns": 316087586209
     }
   ],
-  "queue_occupancy_seconds": 4151.293025739,
+  "queue_occupancy_seconds": 4863.632453322,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -3186,5 +3201,421 @@
       ]
     },
     "local_gpu_hours_completed_at_snapshot": 1.1531369515941667
+  },
+  "turn13_after_restart": {
+    "recorded_at_utc": "2026-12-05T00:12:45+00:00",
+    "workstation_reboot_at_jst_from_parent": "2026-12-05T03:30:00+09:00",
+    "interrupted_local_wait": {
+      "job_id": "20261204T172955Z_985423261292_i2710-w2-lsf-production-sds",
+      "state": "cancelled",
+      "exit_code": 143
+    },
+    "calibration_mpm_jobs": [
+      {
+        "clip_id": "calibration-rain-weak",
+        "job": "0-8203594787253670046_2026-12-04T17-26-52-746329953Z_2940850_i2710-w2-calibration-rain-weak-mpm.job",
+        "observed_state": "done",
+        "seed": 3323919039,
+        "ticks": 500,
+        "track_manifest_sha256": "9d78de13ffa6082d4be8b1cfc64cffa82eb190ac18b868f7309b7bfd0e2cfedd",
+        "track_bytes": 406076862,
+        "peak_active": 45512,
+        "average_seconds_per_tick": 0.17454554744705092,
+        "queue_ns": 101459394790,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 100.15588368696626,
+          "peak_gpu_used_bytes": 4804677632,
+          "peak_rss_bytes": 450437120,
+          "peak_system_swap_bytes": 3979481088,
+          "min_host_available_bytes": 32722624512,
+          "cgroup_memory_peak_bytes": 1087135744,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        }
+      },
+      {
+        "clip_id": "calibration-rain-medium",
+        "job": "0-8203594786923781821_2026-12-04T17-26-53-076218178Z_2940988_i2710-w2-calibration-rain-medium-mpm.job",
+        "observed_state": "done",
+        "seed": 3431513471,
+        "ticks": 500,
+        "track_manifest_sha256": "209315cdf2370e768c4e3716aeed9d40b2155fc6c31efd338f6bd2e65d7c7fee",
+        "track_bytes": 406761756,
+        "peak_active": 45777,
+        "average_seconds_per_tick": 0.17244942108064423,
+        "queue_ns": 101814325991,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 100.56861186900642,
+          "peak_gpu_used_bytes": 4937949184,
+          "peak_rss_bytes": 462757888,
+          "peak_system_swap_bytes": 3976204288,
+          "min_host_available_bytes": 31624265728,
+          "cgroup_memory_peak_bytes": 942444544,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        }
+      },
+      {
+        "clip_id": "calibration-fog-weak",
+        "job": "0-8203594786620999371_2026-12-04T17-26-53-379000628Z_2941224_i2710-w2-calibration-fog-weak-mpm.job",
+        "observed_state": "done",
+        "seed": 3933532923,
+        "ticks": 500,
+        "track_manifest_sha256": "2bd5668b1f5ae653a1042739e18150b0e2848de7bdd02af69fba79a45d14c2e9",
+        "track_bytes": 6304555497,
+        "peak_active": 1162213,
+        "average_seconds_per_tick": 0.43034002483065703,
+        "queue_ns": 294437515383,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 292.7810521639767,
+          "peak_gpu_used_bytes": 4838232064,
+          "peak_rss_bytes": 742748160,
+          "peak_system_swap_bytes": 3981766656,
+          "min_host_available_bytes": 30630232064,
+          "cgroup_memory_peak_bytes": 7069122560,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        }
+      },
+      {
+        "clip_id": "calibration-fog-medium",
+        "job": "0-8203594786311995754_2026-12-04T17-26-53-688004245Z_2941296_i2710-w2-calibration-fog-medium-mpm.job",
+        "observed_state": "done",
+        "seed": 3414266712,
+        "ticks": 500,
+        "track_manifest_sha256": "7c10bdb9d8ad6d9888a0946789caa6d4d4dc059620747d0232ed8b8aba78b262",
+        "track_bytes": 6305696238,
+        "peak_active": 1162301,
+        "average_seconds_per_tick": 0.44238930691743733,
+        "queue_ns": 316087586209,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 314.48465415200917,
+          "peak_gpu_used_bytes": 4838232064,
+          "peak_rss_bytes": 751022080,
+          "peak_system_swap_bytes": 4031299584,
+          "min_host_available_bytes": 31620620288,
+          "cgroup_memory_peak_bytes": 6187802624,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        }
+      }
+    ],
+    "calibration_preflight_job_id": "20261205T000813Z_6ca2580b11d6_i2710-w2-verify-calibration-and-no-edit",
+    "original_production_sds": [
+      {
+        "effect": "rain",
+        "begin": 0,
+        "end": 500,
+        "run_id": "20261204T172433Z-f88d",
+        "state": "failed",
+        "reason": "run_storage_error",
+        "exit_code": 1,
+        "ended_at": "2026-12-04T17:34:30Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172433Z-f88d",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-rain/20261204T172433Z-f88d",
+          "last_saved_at": null
+        },
+        "seconds_exclusive_allocation": 33,
+        "dispatch_at": "2026-12-04T17:34:03Z",
+        "lsf_terminal_at": "2026-12-04T17:34:36Z",
+        "completed_updates": 0,
+        "terminal_diagnostic": "meiji-ia run data error in _fileobj_to_fd: ValueError"
+      },
+      {
+        "effect": "fog",
+        "begin": 0,
+        "end": 333,
+        "run_id": "20261204T172433Z-6814",
+        "state": "completed",
+        "reason": null,
+        "exit_code": 0,
+        "ended_at": "2026-12-04T18:10:34Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172433Z-6814",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-fog/20261204T172433Z-6814",
+          "last_saved_at": "2026-12-04T18:10:38Z"
+        },
+        "seconds_exclusive_allocation": 2165,
+        "dispatch_at": "2026-12-04T17:34:36Z",
+        "lsf_terminal_at": "2026-12-04T18:10:41Z",
+        "completed_updates": 333,
+        "manifest_validated_local_remotehost": true,
+        "hashes": {
+          "fog.pth": "d1f6d2e211d0e81a8b4d80cf39c6b9011b253e7908bfa1a9ffa81f0cfb361b8a",
+          "sds-updates.jsonl": "770fc8698499a945de0a506c63d6f6b6faea9e83e285865d36a3e40eb0161712",
+          "gpu-memory.csv": "b04a942ee20d9c5116e08d65c363173aebf0bbd80cc260bc451c6e0c0f436fe2"
+        },
+        "peak_reserved_bytes": 74346135552,
+        "peak_allocated_bytes": 55271279104,
+        "peak_rss_kib": 8125976,
+        "warm_update_seconds_range": [
+          4.469146176008508,
+          7.548148459056392
+        ],
+        "forward_time_sum_s": 1976.3662354946136,
+        "native_gpu_samples": 4111,
+        "native_gpu_peak_mib": 71441,
+        "checkpoint_bytes": 51467816,
+        "drive_result_manifest_sha256": "e23f4480a403a1f6dd6abb9513a4c2c8ce726793303a4302c81ccb3d48cc3c35",
+        "cpu_checkpoint_verified_step": 333,
+        "local_renderer_cpu_check": {
+          "diagnostic_motion_weights_strict_load_passed": true,
+          "production_rejects_step_333": true,
+          "calibration_fog_weak_peak_active": 1162213,
+          "wall_seconds": 16.568368422
+        }
+      },
+      {
+        "effect": "rain",
+        "begin": 500,
+        "end": 1000,
+        "run_id": "20261204T172617Z-98c9",
+        "state": "failed",
+        "reason": "command_failed",
+        "exit_code": 1,
+        "ended_at": "2026-12-04T18:55:56Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172617Z-98c9",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-rain/20261204T172617Z-98c9",
+          "last_saved_at": null
+        },
+        "seconds_exclusive_allocation": 99,
+        "dispatch_at": "2026-12-04T18:54:22Z",
+        "lsf_terminal_at": "2026-12-04T18:56:01Z",
+        "completed_updates": 0,
+        "terminal_diagnostic": "sha256sum: result.sha256: No such file or directory"
+      },
+      {
+        "effect": "fog",
+        "begin": 333,
+        "end": 666,
+        "run_id": "20261204T172618Z-0845",
+        "state": "failed",
+        "reason": "run_storage_error",
+        "exit_code": 1,
+        "ended_at": "2026-12-04T18:56:27Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172618Z-0845",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-fog/20261204T172618Z-0845",
+          "last_saved_at": null
+        },
+        "seconds_exclusive_allocation": 31,
+        "dispatch_at": "2026-12-04T18:56:01Z",
+        "lsf_terminal_at": "2026-12-04T18:56:32Z",
+        "completed_updates": 0,
+        "terminal_diagnostic": "meiji-ia run data error in _fileobj_to_fd: ValueError"
+      },
+      {
+        "effect": "fog",
+        "begin": 666,
+        "end": 1000,
+        "run_id": "20261204T172753Z-bc5f",
+        "state": "failed",
+        "reason": "command_failed",
+        "exit_code": 1,
+        "ended_at": "2026-12-04T18:57:53Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172753Z-bc5f",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-fog/20261204T172753Z-bc5f",
+          "last_saved_at": null
+        },
+        "seconds_exclusive_allocation": 87,
+        "dispatch_at": "2026-12-04T18:56:32Z",
+        "lsf_terminal_at": "2026-12-04T18:57:59Z",
+        "completed_updates": 0,
+        "terminal_diagnostic": "sha256sum: result.sha256: No such file or directory"
+      }
+    ],
+    "local_gpu_hours_completed": 1.3510090148116667,
+    "a100_production_occupancy_seconds": 2415,
+    "a100_gpu_hours_including_pilots_and_failed_allocations": 0.7838888888888889,
+    "sds_recovery": {
+      "control_python": "3.6.8",
+      "known_fix_commit": "84c6ce9d920a45e0290a4069392cd21e7bdebc1a",
+      "host_supervisor_sha256": "d6520d8e90e267b37c95d189940480b8e9aae1c0ba8f1ca5e043941e5d768b0a",
+      "submit_overlay_sha256": "81771c11b1f199075b44cb0be32db993eeed97eedb5e17d1279e1cd76de2ef67",
+      "execution_bootstrap_commit": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+      "closed_stdout_timeout_regression_passed_on_host": true,
+      "initial_rain_interval": [
+        0,
+        500,
+        1000
+      ],
+      "fog_interval_from_verified_step": [
+        333,
+        666,
+        1000
+      ],
+      "resumption_checkpoint_sha256": "d1f6d2e211d0e81a8b4d80cf39c6b9011b253e7908bfa1a9ffa81f0cfb361b8a",
+      "current_gpu_allocation_gate_lsf_job_id": "3562",
+      "observed_gpu_memory_before_registration_mib": 61441,
+      "submit_after_scheduler_terminal_event_job_id": "20261205T000555Z_da515133dd04_i2710-w2-lsf-production-sds-recovery",
+      "new_lsf_receipts_at_snapshot": [
+        {
+          "run_id": "20261205T000936Z-4255",
+          "lsf_job_id": "3563",
+          "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261205T000936Z-4255",
+          "record_synced_at": "2026-12-05T00:10:54Z",
+          "effect": "rain",
+          "begin": 0,
+          "end": 500,
+          "checkpoint_from": "initial",
+          "after_lsf_job_id": null,
+          "replaces_lsf_job_id": "3556"
+        },
+        {
+          "run_id": "20261205T000936Z-bf81",
+          "lsf_job_id": "3564",
+          "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261205T000936Z-bf81",
+          "record_synced_at": "2026-12-05T00:10:54Z",
+          "effect": "fog",
+          "begin": 333,
+          "end": 666,
+          "checkpoint_from": "20261204T172433Z-6814",
+          "after_lsf_job_id": null,
+          "replaces_lsf_job_id": "3560"
+        }
+      ]
+    },
+    "remaining_cost": {
+      "rain_updates": 1000,
+      "fog_updates": 667,
+      "fog_production_mean_seconds_per_update": 5.935033740224065,
+      "lower_setup_seconds_per_allocation": 181.79843548097415,
+      "upper_setup_seconds_per_allocation": 188.63376450538635,
+      "reference_sds_gpu_hours": [
+        2.612471527405104,
+        2.892832437919084
+      ],
+      "total_gpu_hours": null,
+      "unmeasured": [
+        "W2 production-weight rollout",
+        "weather layer raster",
+        "32 edited views",
+        "1024 training edits"
+      ]
+    },
+    "calibration_cpu_result": {
+      "inventory": {
+        "no_edit_identical_jpegs": 32,
+        "tracks": {
+          "calibration-rain-weak": {
+            "manifest_sha256": "9d78de13ffa6082d4be8b1cfc64cffa82eb190ac18b868f7309b7bfd0e2cfedd",
+            "seed": 3323919039,
+            "files_hashed": 500,
+            "track_bytes": 406076862,
+            "peak_active": 45512,
+            "last_qa_tick": 3
+          },
+          "calibration-rain-medium": {
+            "manifest_sha256": "209315cdf2370e768c4e3716aeed9d40b2155fc6c31efd338f6bd2e65d7c7fee",
+            "seed": 3431513471,
+            "files_hashed": 500,
+            "track_bytes": 406761756,
+            "peak_active": 45777,
+            "last_qa_tick": 7
+          },
+          "calibration-fog-medium": {
+            "manifest_sha256": "7c10bdb9d8ad6d9888a0946789caa6d4d4dc059620747d0232ed8b8aba78b262",
+            "seed": 3414266712,
+            "files_hashed": 500,
+            "track_bytes": 6305696238,
+            "peak_active": 1162301,
+            "last_qa_tick": 15
+          },
+          "calibration-fog-weak": {
+            "manifest_sha256": "2bd5668b1f5ae653a1042739e18150b0e2848de7bdd02af69fba79a45d14c2e9",
+            "seed": 3933532923,
+            "files_hashed": 500,
+            "track_bytes": 6304555497,
+            "peak_active": 1162213,
+            "last_qa_tick": 11
+          }
+        }
+      },
+      "output_sha256": {
+        "settings.json": "2d915cfcbc70a7b2054d450d2ce3b4b3ed19f0922536efbe8b2467bcaaba9505",
+        "inventory.json": "7fbc655d30b4dc584093c771ef3ecaf2d4778c9edca2f5e69936606705bdcd43",
+        "no-edit-qa.json": "bf5b50857f144fd7e49ed3a7370dd1caf4258b5b88779e59fd0b09ac56aa251d"
+      },
+      "prepare_wall_seconds": 95.67,
+      "prepare_peak_rss_kib": 923244,
+      "no_edit_wall_seconds": 19.35,
+      "no_edit_peak_rss_kib": 989212,
+      "no_edit_gate": {
+        "passed": true,
+        "checks": {
+          "complete_finite_inventory": true,
+          "displacement_p95": true,
+          "vendor_missing": true
+        },
+        "geometry": {
+          "a0_anchors": 88,
+          "a0_missing": 360,
+          "paired": 88,
+          "vendor_missing": 0,
+          "vendor_missing_fraction": 0.0,
+          "p50_px512": 0.0,
+          "p95_px512": 0.0,
+          "max_px512": 0.0,
+          "missing_reasons": {
+            "a0_intersection_outside_search": 36,
+            "a0_intersection_nearly_parallel": 47,
+            "a0_behind_camera": 56,
+            "a0_projected_out_of_frame": 96,
+            "a0_insufficient_paired_edges_line_2": 81,
+            "a0_insufficient_paired_edges_line_1": 44
+          }
+        },
+        "anchors_sha256": "b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984",
+        "thresholds": {
+          "max_p95_px512": 2.0,
+          "max_vendor_missing": 4,
+          "default_max_vendor_missing_fraction": 0.05,
+          "black_level_linear": 0.0001
+        }
+      }
+    }
   }
 }

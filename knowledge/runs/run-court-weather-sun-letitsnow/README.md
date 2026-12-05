@@ -671,23 +671,106 @@ every 25 updates and at the end of each interval. Every allocation has a
 60-minute wall limit.
 [A100 continuation script](meiji_sds_segment.sh) · [Checkpoint publication](meiji_sds_progress.py)
 
-The measured warm update rates project 3.330–3.361 A100 GPU hours for
-2,000 updates. Repeating the pilot setup and finalization time per
-production allocation gives 3.576–3.607 A100 GPU hours before additional
-checkpoint upload time. Four local MPM episodes using the frozen
-calibration seeds are queued for the 32-view QA. The pinned renderer
-checks for complete trajectories with the same simulation config, so
-these jobs produce the full 500 ticks while the QA renders only its
-assigned ticks. The completed motion checkpoints feed the geometry and
-memory QA that gates training-edit rendering.
-[Pilot metrics, production job IDs, and cost formula](cost-evidence.json)
+#### Results after the workstation restart
+
+The 03:30 JST workstation restart interrupted the local LSF monitor
+(exit 143). All four local calibration MPM jobs had already completed
+500 ticks. Their frozen seeds, manifest SHA-256s and all 2,000 track-file
+SHA-256s matched. The largest assigned QA tick is 15. The renderer consumes
+only the required prefix of each complete episode.
+
+| Calibration MPM episode | Mean s/tick | Queue seconds | GPU peak GiB | Process RSS GiB | Track bytes | Peak particles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rain weak | 0.175 | 101.459 | 4.475 | 0.420 | 406,076,862 | 45,512 |
+| Rain medium | 0.172 | 101.814 | 4.599 | 0.431 | 406,761,756 | 45,777 |
+| Fog weak | 0.430 | 294.438 | 4.506 | 0.692 | 6,304,555,497 | 1,162,213 |
+| Fog medium | 0.442 | 316.088 | 4.506 | 0.699 | 6,305,696,238 | 1,162,301 |
+
+The A100 jobs reached their terminal states independently of the workstation.
+Only fog updates 1–333 finished and published results. Drive's manifest and
+the server copy matched. The 51,467,816 B fog checkpoint read on CPU with
+weights-only loading and contains step 333, the 1,000-update plan and the
+optimizer, scheduler, scaler and RNG states.
+The local renderer's CPU check loaded the fog motion weights in diagnostic
+mode and confirmed that the production entry rejects a partial checkpoint.
+[Checkpoint SHA-256, Drive path and LSF timings](cost-evidence.json)
+
+| LSF job | Interval | Exit | Allocated seconds | Observed result |
+| --- | --- | ---: | ---: | --- |
+| `3556` | Rain 1–500 | 1 | 33 | Supervisor raised `ValueError` in `_fileobj_to_fd` during preflight |
+| `3557` | Fog 1–333 | 0 | 2,165 | Mean 5.935 s/update; Torch peak 51.475 GiB allocated, 69.240 GiB reserved; device peak 71,441 MiB; RSS 7.750 GiB |
+| `3559` | Rain 501–1,000 | 1 | 99 | Previous result manifest was missing |
+| `3560` | Fog 334–666 | 1 | 31 | Same supervisor exception during preflight |
+| `3561` | Fog 667–1,000 | 1 | 87 | Previous result manifest was missing |
+
+The host's Python 3.6.8 reproduced the closed-stdout exception when a
+subprocess closed its output before exiting. The same CPU check passed with
+the upstream supervisor fix. The recovery registrar uses that pinned
+supervisor in a run-specific directory. For the first interval of each
+chain, the registrar verifies the completed predecessor's saved receipt
+because LSF has already pruned those job IDs from its dependency table.
+New continuations keep their native LSF dependency and verify the exact
+preceding result. Rain starts at zero and fog resumes from verified step 333.
+The supervisor check ran on CPU. Registration reached the GPU admission
+check while another allocation (`3562`) used 61,441 MiB, so the local
+recovery controller waits on its LSF terminal event before registering
+the four intervals.
+[Pinned supervisor fix](https://github.com/Motoki0705/tennis-lab/commit/84c6ce9d920a45e0290a4069392cd21e7bdebc1a) · [Recovery record](cost-evidence.json)
+
+Local GPU occupancy through calibration MPM totals 1.35101 GPU hours.
+A100 occupancy totals 0.78389 GPU hours, including both pilots and failed
+allocations. For the remaining 1,000 rain and 667 fog updates, extrapolation
+from the rain pilot and the fog pilot and production rates gives 2.61–2.89
+A100 GPU hours with four setups and finalizations. Queue waiting and
+later rollout and rendering are outside this estimate. Their rates still
+need measurement with completed production checkpoints.
+[Measured rates and calculation](cost-evidence.json)
+
+#### Calibration outputs
+
+`calibration_inputs.py` checks one pinned MPM manifest per frozen
+effect and strength, verifies every tick file and applies the W2
+composition path to each frozen A0 image with transparent weather.
+Use the resulting `settings.json` for the first edited calibration
+probe. Its opacity multiplier of 1.0 in each group measures the
+unscaled learned opacity before choosing weak and medium multipliers.
+
+Set `W2_PRODUCTION` to the local production directory, `INPUTS` to the
+frozen view directory, `W2_PROXY` to the pinned shared PLY and
+`W2_CALIBRATION` to a fresh output directory. Use the run-local
+Python path below.
+
+```bash
+W2_CODE=knowledge/runs/run-court-weather-sun-letitsnow
+mapfile -t track_pins < <(jq -er '.turn13_after_restart.calibration_mpm_jobs[]
+  | "--track-sha", (.clip_id + "=" + .track_manifest_sha256)' "$W2_CODE/cost-evidence.json")
+.venv/bin/python -B "$W2_CODE/calibration_inputs.py" \
+  --inputs "$INPUTS" --plan "$W2_PRODUCTION/plan.json" \
+  --sds-views "$W2_PRODUCTION/sds-inputs/views.json" --proxy "$W2_PROXY" \
+  --tracks "$W2_PRODUCTION/episodes" --output "$W2_CALIBRATION" "${track_pins[@]}"
+```
+
+The 32 no-edit JPEGs matched A0 byte for byte. The common geometry
+gate found 88 of 88 A0 anchors, zero extra misses and p95 displacement
+0.000 px at long edge 512. Preparation took 95.67 s and the geometry
+check took 19.35 s on CPU. The edited calibration still requires
+both 1,000-update checkpoints. Use `shard_adapter.py` with the
+prepared settings, both checkpoint pins, `--strength-scene-root`,
+and the local 13 GiB GPU and 8 GiB RSS guards. Review the edited
+intersection recovery and optical-strength measures before the
+1,024 training renders.
+[Calibration outputs and hashes](cost-evidence.json)
 
 ### Render placement and weather strength
 
-Prefer the local training queue for rollout and rendering after the
-full-density 32-view QA fits the local 13 GiB GPU and 8 GiB process RSS
-guards. The renderer uses the moving Gaussian checkpoint, the shared PLY,
-local weather tracks and the frozen A0 JPEGs. The small SDS probe produced
+Use the local training queue and its 13 GiB GPU and 8 GiB process RSS
+guards for the 32-view QA and subsequent batches. The renderer allocates
+the motion prior for each episode's peak particle count and rasterizes
+only the particles active at the requested tick. The QA allocation
+measures ticks up to 15. Keep the same guards for the later training
+ticks and report their own peaks. The renderer uses the moving Gaussian
+checkpoint, the shared PLY, local weather tracks and the frozen A0 JPEGs.
+The small SDS probe produced
 two 332,776-byte checkpoints. For comparison, retaining every native-raster
 float32 RGB and transmittance layer for 1,024 edits would take
 8,468,905,984 uncompressed bytes. Transfer the finished SDS checkpoints
