@@ -34,10 +34,15 @@ if TYPE_CHECKING:
         RadiusAudit,
         WindowRadii,
     )
+    from src.tennis_scene.analytics.point_outcome.sequence.observation_conflicts import (
+        ConflictAudit,
+        WindowConflicts,
+    )
 
 Layers = tuple[tuple[Arc, ...], ...]
 ATTEMPT_FIELDS = ("number", "replay_index", "result", "fault_cause", "server_side")
 RADIUS_HOLD = "low_confirmation_radius"
+OBSERVATION_CONFLICT_HOLD = "observation_sources_disagree"
 
 
 def _fact(
@@ -167,6 +172,9 @@ def score_candidates(
     held = set()
     if graph.confirmation_radii is not None:
         held = graph.confirmation_radii.windows[window].guard(facts, frame)
+    conflicts = {}
+    if graph.observation_conflicts is not None:
+        conflicts = graph.observation_conflicts[window].guard(facts, frame)
     return {
         name: {
             "candidates": fact.candidates,
@@ -177,6 +185,8 @@ def score_candidates(
                 if fact.confirmed
                 else RADIUS_HOLD
                 if name in held
+                else OBSERVATION_CONFLICT_HOLD
+                if name in conflicts
                 else "point_correspondence_unresolved"
                 if not same_point
                 else "point_or_value_unobserved"
@@ -256,6 +266,8 @@ def _attempt_projections(
     radii: WindowRadii | None = None,
     audit: dict[str, RadiusAudit] | None = None,
     radius_holds: set[str] | None = None,
+    conflicts: WindowConflicts | None = None,
+    conflict_audit: dict[str, ConflictAudit] | None = None,
 ) -> tuple[list[dict[str, Fact]], int, int]:
     frames: dict[int, str] = {}
     for choice in {arc.choice for arc in arcs}:
@@ -314,6 +326,13 @@ def _attempt_projections(
                     (f"attempt[{index}].{field}", item)
                     for field, item in attempt_audit.items()
                 )
+        if conflicts is not None and conflict_audit is not None:
+            conflict_audit.update(
+                (f"attempt[{index}].{field}", item)
+                for field, item in conflicts.guard(
+                    row, matched_frame, event_id=matched_event
+                ).items()
+            )
         facts.append(row)
     return facts, len(matching), len(ordered)
 
@@ -380,6 +399,10 @@ def _row(
     )
     radius_audit: dict[str, RadiusAudit] | None = {} if include_confirmation_radii else None
     radius_holds = set() if radii is None else radii.guard(facts, frame, audit=radius_audit)
+    conflicts = (
+        None if graph.observation_conflicts is None else graph.observation_conflicts[index]
+    )
+    conflict_audit = {} if conflicts is None else conflicts.guard(facts, frame)
     opening = facts["point_start"]
     for name, expected_frame in (
         ("point_start", ref.start_frame),
@@ -398,7 +421,7 @@ def _row(
             )
     attempt_facts, matched_attempts, emitted_attempts = _attempt_projections(
         graph, arcs, ref, window, source, radii=radii, audit=radius_audit,
-        radius_holds=radius_holds,
+        radius_holds=radius_holds, conflicts=conflicts, conflict_audit=conflict_audit,
     )
 
     starts = {
@@ -418,8 +441,10 @@ def _row(
             if radii is not None and radii.defers(start, "point_start"):
                 continue
             point_openings.add(start)
-            if all(graph.score_edge(arc).game_ended for arc in at_opening) and (
-                radii is None or not radii.defers(start, "game_boundary")
+            if (
+                all(graph.score_edge(arc).game_ended for arc in at_opening)
+                and (radii is None or not radii.defers(start, "game_boundary"))
+                and (conflicts is None or "game_boundary" not in conflicts.at_frame(start))
             ):
                 game_ends.add(start)
     matched_start = next(iter(opening.candidates)) if opening.confirmed else None
@@ -439,6 +464,8 @@ def _row(
     }
     if radius_holds:
         causes.add(RADIUS_HOLD)
+    if conflict_audit:
+        causes.add(OBSERVATION_CONFLICT_HOLD)
     return {
         "clip_id": ref.clip_id,
         "split": ref.split,
@@ -483,6 +510,7 @@ def _row(
         "reference_provenance": ref.provenance,
         "reference_confidence": ref.confidence,
         **({"confirmation_radii": radius_audit} if radius_audit is not None else {}),
+        **({"observation_conflicts": conflict_audit} if conflicts is not None else {}),
     }
 
 
@@ -656,6 +684,8 @@ def evaluate_joint(
 ) -> dict[str, Any]:
     if graph.confirmation_radii is not None and source_windows is not None:
         raise ValueError("Confirmation radii require the original clip correspondence")
+    if graph.observation_conflicts is not None and source_windows is not None:
+        raise ValueError("Observation conflicts require the original clip correspondence")
     if source_windows is not None:
         check_source_windows(observed, references, source_windows)
     elif tuple(ref.clip_id for ref in references.points) != tuple(

@@ -46,6 +46,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Lattice,
     reachability,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.observation_conflicts import (
+    observation_conflicts,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
 )
@@ -194,6 +197,79 @@ def test_radius_defers_fragile_point_and_attempt_facts_and_keeps_score_path() ->
     assert radii["terminal_cause"].alternative.extra_rejections == 2
     assert radii["attempt[0].number"].alternative.extra_rejections == 1
     assert radii["attempt[0].result"].alternative is None
+
+
+@pytest.mark.parametrize(
+    ("outside_a_cost", "expected_hold"),
+    [(1, True), (0, False)],
+    ids=["other-clip-excludes-the-winner", "other-clip-admits-both-winners"],
+)
+def test_independent_source_guard_keeps_candidates_and_does_not_veto_an_ambiguous_source(
+    outside_a_cost: int, expected_hold: bool
+) -> None:
+    setup = _setup()
+    observed = _observed(setup, "point", "following")
+    start = SequenceState(initial_states(setup)[0], 1)
+    a_wins, b_wins = _edge(setup, start, "A"), _edge(setup, start, "B")
+    lattice = Lattice(
+        (0,),
+        (
+            # The combined costs prefer A even if the exterior view prefers B.
+            (Arc(0, 1, 1, 0, EvidenceCost()), Arc(0, 2, 1, 0, EvidenceCost(rejected=2))),
+            (Arc(1, 1, 2, 1, EvidenceCost(rejected=outside_a_cost)), Arc(2, 2, 2, 1, EvidenceCost())),
+            (),
+        ),
+    )
+    point = _point()
+    graph = JointGraph(
+        lattice,
+        (start, a_wins.after, b_wins.after),
+        (point_context(setup, start.match), None, None),
+        (
+            PointOption(1, point, contacts=(None,), start_frame=0, stop_frame=90),
+            PointOption(1, start_frame=0, stop_frame=90),
+        ),
+        ((0, 1), (1, 2)),
+        0,
+        0,
+        window_choices=((0, 1), (1, 2)),
+    )
+    layers = reachability(lattice).connected
+    guarded = replace(graph, observation_conflicts=observation_conflicts(graph, layers))
+    refs = References(
+        (
+            ReferencePoint(
+                "point", "train", start_frame=20, terminal_frame=48,
+                before=start.match.count, after=a_wins.after.match.count,
+                server="A", winner="A", game_ended=False, terminal_cause="unreturned",
+            ),
+            ReferencePoint("following", "val"),
+        ),
+        {},
+    )
+    raw = score_match(graph, layers, observed, refs, splits=frozenset({"train"}))["train"]
+    trial = score_match(guarded, layers, observed, refs, splits=frozenset({"train"}))["train"]
+    assert raw["M1"]["correct"] == raw["M2"]["correct"] == 1
+    retained = 0 if expected_hold else 1
+    assert trial["M1"]["correct"] == trial["M2"]["correct"] == retained
+    assert trial["M3"]["correct"] == 1
+    assert trial["score_after_inclusion"] == raw["score_after_inclusion"] == {
+        "included": 1, "eligible": 1
+    }
+    assert trial["score_path_included"] is raw["score_path_included"] is True
+    verdict = score_candidates(guarded, layers, 0, 20)["winner_team"]
+    assert verdict["candidates"] == {"A"}
+    assert verdict["hold"] == ("observation_sources_disagree" if expected_hold else None)
+    trial_rows = evaluate_joint(
+        guarded, layers, None, observed, refs, splits=frozenset({"train"})
+    )["rows"]
+    conflict = trial_rows[0]["observation_conflicts"]
+    if expected_hold:
+        assert conflict["winner_team"].conflict.supporters == ("ball_and_contacts",)
+        assert conflict["winner_team"].conflict.counterexamples == {"other_clips": "B"}
+        assert conflict["winner_team"].correct is True
+    else:
+        assert conflict == {}
 
 
 def test_estimator_runs_before_reference_read_and_can_be_swapped() -> None:

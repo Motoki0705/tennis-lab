@@ -49,6 +49,9 @@ if TYPE_CHECKING:
     from src.tennis_scene.analytics.point_outcome.sequence.confirmation_radius import (
         ConfirmationRadii,
     )
+    from src.tennis_scene.analytics.point_outcome.sequence.observation_conflicts import (
+        WindowConflicts,
+    )
 
 RosterVotes = tuple[tuple[RosterSpan, float], ...]
 
@@ -75,6 +78,7 @@ class JointGraph:
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
     confirmation_radii: ConfirmationRadii | None = None
+    observation_conflicts: tuple[WindowConflicts, ...] | None = None
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
