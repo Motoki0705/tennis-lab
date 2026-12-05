@@ -25,8 +25,7 @@ from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.schema import SceneResult
 from src.utils.geometry.triangulation import PinholeCamera
 
-ANNOTATION_SCHEMA_FILENAME = "meiji_event_labels.v1.schema.json"
-ANNOTATION_SCHEMA_FILENAME_V1 = ANNOTATION_SCHEMA_FILENAME
+ANNOTATION_SCHEMA_FILENAME_V1 = "meiji_event_labels.v1.schema.json"
 ANNOTATION_SCHEMA_FILENAME_V2 = "meiji_event_labels.v2.schema.json"
 ANNOTATION_CLIP_ID = re.compile(r"video_[0-9]{3}/clip_[0-9]{3}")
 MEIJI_V2_MANIFEST_SHA256 = "0d11010fa2a10d73ba4b03ba01f107c90641868fbb8dd86978503cc761d4ac44"

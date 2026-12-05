@@ -113,13 +113,6 @@ from src.utils.configuration.sequences import parse_hw
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.paths import PROJECT_ROOT
 
-
-def _check_court_side_mode_fields(side: Mapping[str, object]) -> None:
-    if ("mode" in side) != ("video_shared" in side):
-        missing = "video_shared" if "mode" in side else "mode"
-        raise MissingConfigurationKeyError(f"Missing court_side.{missing}: mode and video_shared must be supplied together")
-
-
 _POSTPROCESS_SCHEMA = StrictConfigSchema(
     name="tennis_scene.court_kp.postprocess",
     fields={
@@ -249,11 +242,11 @@ _PLAYER_COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side.pla
     for field in fields(PlayerCourtSideConfig)
 })
 
-_COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side", semantic_checks=(_check_court_side_mode_fields,), fields={
-    "mode": ConfigField.of(str, required=False),
+_COURT_SIDE_SCHEMA = StrictConfigSchema(name="tennis_scene.court_side", fields={
+    "mode": ConfigField.of(str),
     "evidence": ConfigField.of(str, required=False),
     "player": ConfigField.mapping(_PLAYER_COURT_SIDE_SCHEMA, required=False),
-    "video_shared": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.court_side.video_shared", fields=_SHARED_FIELDS), required=False),
+    "video_shared": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.court_side.video_shared", fields=_SHARED_FIELDS)),
     "reprojection_px": ConfigField.of(float, int), "min_motion_px": ConfigField.of(float, int), "min_frames": ConfigField.of(int),
     "max_cost": ConfigField.of(float, int),
     "min_support": ConfigField.of(float, int), "min_margin": ConfigField.of(float, int),
@@ -355,9 +348,6 @@ def pipeline_asset_configuration(
 def _court_side_acquisition(
     side: Mapping[str, object], court: VideoArtifactConfig | None, resolver: PathResolver, cache_source: str,
 ) -> tuple[VideoArtifactConfig | None, str]:
-    if "mode" not in side:
-        # The schema has recognized the saved clip format containing only the six thresholds.
-        return None, "warn"
     options = _mapping(side["video_shared"], name="court_side.video_shared")
     policy = validate_unobservable_policy(cast(str, options["unobservable_policy"]))
     if side["mode"] == "clip":

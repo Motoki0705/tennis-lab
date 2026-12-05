@@ -131,7 +131,7 @@ fitの原点はCOCO hip中心ですが、SceneResultの`player_position`はSMPL 
 読み取り専用のsnapshotを渡します。区間外の保持は配置の診断に記録します。
 
 SceneResultのvalidity・archive契約は[tennis_scene README](../README.md)を参照してください。
-旧v1 archiveの`gvhmr_aligned_*`とその閲覧機能は読込互換のため保持しますが、旧推定器はありません。
+旧v1 archiveの`gvhmr_aligned_*`は読込互換のため保持します。
 床接地・非貫通・関節IKはこの配置の目的関数には含めません。
 
 ## 保存済みデータでの確認

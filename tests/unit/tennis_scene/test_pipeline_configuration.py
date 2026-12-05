@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from hydra import compose, initialize_config_dir
 from hydra.errors import ConfigCompositionException
-from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
@@ -40,6 +39,9 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     assert runtime.component_sources["player_association"] == "execute"
     assert runtime.component_sources["court_side"] == "execute"
     assert runtime.court_side_evidence == "ball"
+    side_settings = runtime.processing_settings["court_side"]
+    assert isinstance(side_settings, dict)
+    assert {"mode", "video_shared"}.isdisjoint(side_settings)
     # The method's file supplies the parameters, the pipeline the game format and the weight location.
     association = runtime.player_association
     assert association.players_per_side == 1 and association.appearance is not None
@@ -110,26 +112,11 @@ def test_person_precision_rejects_invalid_configuration(overrides: list[str], er
         _runtime(overrides)
 
 
-def test_saved_six_threshold_court_side_config_restores_clip_mode(tmp_path: Path) -> None:
-    directory = Path(__file__).parents[3] / "src/tennis_scene/configs"
-    with initialize_config_dir(version_base="1.3", config_dir=str(directory)):
-        cfg = compose(config_name="pipeline", overrides=["event_detection.method=rule", "court_side.min_margin=0.31"])
-    current = PipelineRuntimeConfig.from_config(cfg)
-    thresholds = {"reprojection_px": 20.0, "min_motion_px": 5.0, "min_frames": 8,
-                  "max_cost": 0.8, "min_support": 0.2, "min_margin": 0.31}
-    cfg.court_side = thresholds
-    saved = tmp_path / "composed.yaml"
-    OmegaConf.save(cfg, saved, resolve=True)
-    restored = PipelineRuntimeConfig.from_config(OmegaConf.load(saved))
-    assert restored.video_court_side is None and restored.court_side_evidence == "ball"
-    assert restored.court_side == current.court_side and restored.court_side.min_margin == 0.31
-    assert restored.processing_settings["court_side"] == current.processing_settings["court_side"] == thresholds
-
-
 @pytest.mark.parametrize("overrides,missing", [
     (["~court_side.mode"], "mode"),
     (["~court_side.video_shared"], "video_shared"),
-    (["~court_side.mode", "~court_side.video_shared", "~court_side.min_margin"], "min_margin"),
+    (["~court_side.mode", "~court_side.video_shared"], "mode"),
+    (["~court_side.min_margin"], "min_margin"),
 ])
 def test_partial_court_side_formats_are_rejected(overrides: list[str], missing: str) -> None:
     with pytest.raises(ValueError, match=rf"court_side\.{missing}\b"):

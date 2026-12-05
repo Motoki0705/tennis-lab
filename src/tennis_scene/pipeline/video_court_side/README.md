@@ -6,8 +6,7 @@ With fixed cameras, `court_side.mode=video_shared` estimates one set of half-tur
 It requires `court_kp.mode=video_shared` and inherits that court's dataset and video IDs. The default is `court_side.mode=clip`.
 Set `court_side.evidence=player` to use [player footpoints](../../../tasks/court_side/README.md#プレーヤーから判定する).
 Use the same evidence setting when building and loading a video decision. Existing video decisions use the default ball evidence.
-Saved configurations containing just the six court-side thresholds retain their clip semantics. In the current format,
-`mode` and `video_shared` are a required pair.
+Pipeline configuration requires both `court_side.mode` and `court_side.video_shared`.
 
 Each clip uses the ordinary sampled frame grid and scores hypotheses with the selected evidence.
 Source frames are identified by clip ID and local frame index. For each assignment the builder weights cost and support by the
