@@ -13,20 +13,17 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthConfidence,
     GroundTruthSource,
 )
+from src.tennis_scene.analytics.shot_analysis import (
+    AnalysisStroke,
+    ContactZone,
+    StrokeType,
+    TrajectoryPoint,
+)
+from src.tennis_scene.analytics.shot_outcomes import ShotOutcomeKind, ShotOutcomeResult
 from src.utils.tennis_scoring import Side
 
 CONTRACT_VERSION = "tennis-web.v0"
 ResolutionStatus = Literal["confirmed", "estimated"]
-StrokeType = Literal[
-    "serve_overhead",
-    "serve_underhand",
-    "forehand",
-    "backhand",
-    "volley_forehand",
-    "volley_backhand",
-    "volley_center",
-    "smash",
-]
 ShotRole = Literal["serve", "return", "rally"]
 CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
 MetricScope = Literal["side", "match"]
@@ -215,7 +212,7 @@ class MetricCell(ResponseModel):
         description="Scoring side, or null for a match-scoped definition."
     )
     condition: str | None = Field(
-        description="Stable condition key, or null for an unconditioned cell."
+        description="Stable key, or null for an unconditioned cell. Stroke and zone cells use stroke=forehand, zone=baseline or stroke=forehand&zone=baseline."
     )
     value: MetricValue
     evidence: MetricEvidence | None
@@ -257,6 +254,72 @@ class Shot(ResponseModel):
     net_fault: bool | None
     speed_kmh: float | None
     net_clearance_m: float | None
+
+
+class ShotTrajectoryInput(ResponseModel):
+    scene_schema_version: int
+    scene_sha256: str
+    geometry_version: str
+    observation_sha256: str | None
+
+
+class ShotTrajectory(ResponseModel):
+    version: Literal["shot_trajectory.v1"]
+    coordinate_system: Literal["court_pair_a_negative_y"]
+    input: ShotTrajectoryInput
+    source_kind: Literal["observed", "estimated"]
+    segments: list[list[TrajectoryPoint]] = Field(
+        description="Continuous sample runs. Each point is [seconds since contact, x, y, z], with position in metres. Draw each run independently."
+    )
+
+
+class ShotAnalysisOutcome(ResponseModel):
+    result: ShotOutcomeResult | None = Field(
+        description="Immediate outcome evaluated by the shot miss metrics."
+    )
+    kind: ShotOutcomeKind
+    source: str | None = Field(description="Confirmation route from analytics.")
+    hold_reason: str | None = Field(
+        description="Reason the result is unknown or its confirmation is outcome-dependent."
+    )
+
+
+class ShotAnalysisRow(Shot):
+    point_id: str | None
+    zone: ContactZone | None
+    zone_missing_reason: str | None
+    outcome: ShotAnalysisOutcome
+    trajectory: ShotTrajectory | None
+    trajectory_missing_reason: str | None
+
+
+class ShotAnalysisCoverage(ResponseModel):
+    analyzed_shots: int
+    by_stroke: dict[AnalysisStroke, int]
+    by_zone: dict[ContactZone, int]
+    zone_missing_by_reason: dict[str, int]
+    unknown_stroke: int
+    unknown_stroke_by_reason: dict[str, int]
+    volley_center: int
+    excluded_by_reason: dict[str, int]
+
+
+class ShotQuery(ResponseModel):
+    stroke: AnalysisStroke | None = None
+    zone: ContactZone | None = None
+    side: Side | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class ShotPage(ResponseModel):
+    generation: str
+    zone_version: Literal["contact_zone.v1"]
+    shots: list[ShotAnalysisRow]
+    total: int
+    offset: int
+    limit: int
+    coverage: ShotAnalysisCoverage
 
 
 class PointScore(ResponseModel):

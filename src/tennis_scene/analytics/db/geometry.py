@@ -33,6 +33,7 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
+    READABLE_DEFINITION_VERSIONS,
     BallTrajectory,
     FlightArc,
     GeometryEvent,
@@ -47,7 +48,7 @@ from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.ingest.v4_reader import validate_annotation_coverage
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 
-_S4_DEFINITIONS = ("s4_geometry.v1", DEFINITION_VERSION)
+_S4_DEFINITIONS = ("s4_geometry.v1", *READABLE_DEFINITION_VERSIONS)
 
 
 def _write_once(

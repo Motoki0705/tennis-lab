@@ -34,6 +34,13 @@ EXPECTED_IDS = {
     "shot.count",
     "shot.type_share",
     "shot.terminal_error_rate",
+    "shot.miss_rate",
+    "shot.net_error_rate",
+    "shot.out_long_rate",
+    "shot.out_wide_rate",
+    "shot.out_both_rate",
+    "shot.mean_speed",
+    "shot.mean_contact_height",
     "shot.unreturned_point_count",
     "rally.contact_count",
     "rally.completed_shot_count",
@@ -104,6 +111,7 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
             "subset_count",
             "ratio",
             "multi_per_unit",
+            "mean",
         }
         assert set(definition["evidence_keys"]) == {"numerator", "denominator"}
         assert definition["rules"]["availability"]["empty_denominator"] == {
