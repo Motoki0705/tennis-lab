@@ -1,5 +1,5 @@
 /**
- * Tennis Web data contract, version 0 (prototype).
+ * Tennis Web data contract, version 0. See backend/openapi.json.
  *
  * These types describe what the backend API returns to the frontend. The
  * backend derives every value from the analytics store; the frontend never
@@ -17,13 +17,14 @@ export const CONTRACT_VERSION = "tennis-web.v0" as const;
 export type SideId = "A" | "B";
 
 /** Where a value came from. */
-export type InputPolicy = "auto" | "hybrid" | "gt";
+export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence";
 
 export type PlayerRole = "front" | "back";
 
 export interface PlayerRef {
   id: string;
   displayName: string;
+  nameIsPlaceholder: boolean;
   /** Usual doubles position. `null` when unknown. */
   role: PlayerRole | null;
 }
@@ -31,7 +32,17 @@ export interface PlayerRef {
 export interface MatchSide {
   id: SideId;
   label: string;
+  labelIsPlaceholder: boolean;
   players: PlayerRef[];
+}
+
+/** A known roster may exist before it can be assigned to scoring side A or B. */
+export interface MatchPair {
+  id: string;
+  label: string;
+  labelIsPlaceholder: boolean;
+  side: SideId | null;
+  playerIds: string[];
 }
 
 /** How certain a resolved value is. */
@@ -49,6 +60,7 @@ export interface MatchCoverage {
   pointsWithWinner: number;
   /** Points whose winner is confirmed. */
   pointsWithConfirmedWinner: number;
+  unresolvedPointCandidates: number;
   shotsTotal: number;
   shotsWithLanding: number;
 }
@@ -56,21 +68,28 @@ export interface MatchCoverage {
 export interface MatchSource {
   inputPolicy: InputPolicy;
   release: string;
-  definitionVersion: string;
+  manifestSha256: string | null;
+  generation: string | null;
+  /** Shared definition version if the stored definitions use one version. */
+  definitionVersion: string | null;
   generatedAt: string;
 }
 
 export interface MatchSummary {
   id: string;
   title: string;
-  playedOn: string;
-  venue: string;
+  playedOn: string | null;
+  venue: string | null;
   sport: "soft_tennis";
-  format: { kind: "doubles"; gamesToPlay: number };
+  format: { kind: "doubles"; gamesToPlay: number | null };
   sides: [MatchSide, MatchSide];
+  players: PlayerRef[];
+  pairs: MatchPair[];
   result: MatchResult;
   coverage: MatchCoverage;
   source: MatchSource;
+  /** `stale` means saved metrics need to be regenerated before requesting details. */
+  metricsStatus: "current" | "stale";
   /** True for synthetic demo data that contains no real player. */
   isDemo: boolean;
 }
@@ -78,11 +97,11 @@ export interface MatchSummary {
 /**
  * A statistic as the analytics store reports it.
  *
- * - `confirmed`: every case in the population is resolved.
- * - `reference`: computed from resolved cases only, while some cases remain
- *   unresolved. Show it as a guide, not as a fact.
- * - `interval`: the value lies between `low` and `high` once the unresolved
- *   cases are allowed to take any consistent outcome.
+ * - `confirmed`: the store provides an exact value with complete coverage.
+ * - `reference`: the store provides a value with partial coverage or an
+ *   estimate derived from reference inputs.
+ * - `interval`: the store provides bounds. `unresolved` includes unknown
+ *   observations and cases excluded because confirmation depends on the outcome.
  * - `unavailable`: the store cannot compute it; `reason` says why.
  */
 export type MetricValue =
@@ -115,6 +134,7 @@ export type MetricGroup = "scoring" | "serve" | "return" | "rally";
 
 export interface MetricDefinition {
   id: string;
+  scope: "side" | "match";
   label: string;
   /** One plain-language sentence for players. */
   description: string;
@@ -122,12 +142,35 @@ export interface MetricDefinition {
   unit: MetricUnit;
   /** Whether a larger value is better for the subject. `null` if neutral. */
   higherIsBetter: boolean | null;
+  definitionVersion: string;
+}
+
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+export interface MetricEvidence {
+  snapshotId: string;
+  subjectType: "team" | "pair" | "player" | "point";
+  subjectId: string;
+  filters: Record<string, JsonValue>;
+  binVersion: string | null;
+  status: "complete" | "partial" | "unavailable";
+  estimateKind: "exact" | "reference" | "bounds" | "unavailable";
+  numerator: number;
+  denominator: number;
+  candidateCount: number;
+  unknownCount: number;
+  unknownByReason: Record<string, number>;
+  excludedByReason: Record<string, number>;
 }
 
 export interface MetricCell {
   metricId: string;
-  side: SideId;
+  /** Required for side scope and null for match scope. */
+  side: SideId | null;
+  /** Stable condition key. Null for unconditioned cells. */
+  condition: string | null;
   value: MetricValue;
+  evidence: MetricEvidence | null;
 }
 
 export type StrokeType =
@@ -137,9 +180,12 @@ export type StrokeType =
   | "backhand"
   | "volley_forehand"
   | "volley_backhand"
+  | "volley_center"
   | "smash";
 
 export type ShotRole = "serve" | "return" | "rally";
+
+export type CourtEndSource = "match_sequence" | "pair_assignment" | "c16_player_observations";
 
 export type LandingCall = "in" | "out" | "unknown";
 
@@ -151,24 +197,30 @@ export interface CourtPoint {
 export interface Shot {
   id: string;
   index: number;
+  /** Time in the source clip identified by `clipId`. */
   timeSec: number;
+  clipId: string;
   hitter: {
     side: SideId | null;
     playerId: string | null;
     status: ResolutionStatus | "unknown";
   };
   stroke: StrokeType | null;
-  role: ShotRole;
+  role: ShotRole | null;
+  /** Evidence that fixes the orientation, when available. */
+  courtEndSource: CourtEndSource | null;
   /** Ground projection of the contact point. */
   contact: (CourtPoint & { heightM: number | null }) | null;
+  contactMissingReason: string | null;
   landing:
     | (CourtPoint & {
         source: "observed" | "estimated";
         call: LandingCall;
       })
     | null;
+  landingMissingReason: string | null;
   /** The shot ended in the net. */
-  netFault: boolean;
+  netFault: boolean | null;
   speedKmh: number | null;
   netClearanceM: number | null;
 }
@@ -179,7 +231,9 @@ export type TerminalCause =
   | "net_error"
   | "out_long"
   | "out_wide"
+  | "out_both"
   | "double_fault"
+  | "other"
   | "unknown";
 
 export interface PointScore {
@@ -190,13 +244,13 @@ export interface PointScore {
 export interface Point {
   id: string;
   index: number;
-  gameIndex: number;
+  gameIndex: number | null;
   scoreBefore: PointScore | null;
   server: { side: SideId; playerId: string | null } | null;
   winner: { side: SideId; status: ResolutionStatus } | null;
   terminalCause: TerminalCause;
   rallyLength: number | null;
-  durationSec: number;
+  durationSec: number | null;
   media: { videoAvailable: boolean; clipId: string };
   shots: Shot[];
 }
@@ -212,10 +266,10 @@ export interface Game {
   isFinalGame: boolean;
 }
 
-/** Points each side lost, by cause. Counted by the backend, not the frontend. */
+/** Points each side lost, over stored points with a confirmed winner and cause. */
 export interface PointEndings {
-  causes: { cause: TerminalCause; lost: Record<SideId, number> }[];
-  /** Points left out because the winner is not confirmed or the cause is unknown. */
+  causes: { cause: TerminalCause; lost: Record<SideId, number | null> }[];
+  /** Materialised points without both a confirmed winner and a confirmed cause. */
   excludedPoints: number;
 }
 
@@ -238,6 +292,7 @@ export interface Insight {
 
 export interface MatchDetail extends MatchSummary {
   metricDefinitions: MetricDefinition[];
+  /** Unique by (metricId, side, condition). Side comparisons use condition: null. */
   metrics: MetricCell[];
   insights: Insight[];
   games: Game[];

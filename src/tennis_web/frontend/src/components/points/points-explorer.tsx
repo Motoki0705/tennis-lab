@@ -107,7 +107,7 @@ function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSid
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-muted-foreground">
-            第{point.gameIndex + 1}ゲーム
+            {point.gameIndex === null ? "ゲーム不明" : `第${point.gameIndex + 1}ゲーム`}
             {point.scoreBefore && ` ・ 開始時 ${pointCall(point.scoreBefore, point.server?.side ?? null)}`}
           </p>
           <h3 className="text-lg font-semibold">ポイント {point.index}</h3>
@@ -159,7 +159,7 @@ function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSid
                     {s.hitter.status === "estimated" && <span className="ml-1 text-[10px] text-muted-foreground">（推定）</span>}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {ROLE_LABEL[s.role]} ・ {s.stroke ? STROKE_LABEL[s.stroke] : "打ち方不明"}
+                    {s.role ? ROLE_LABEL[s.role] : "役割不明"} ・ {s.stroke ? STROKE_LABEL[s.stroke] : "打ち方不明"}
                   </span>
                 </span>
                 <span className="text-right text-xs">
@@ -277,7 +277,7 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
                       <WinnerTag point={p} />
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
-                      第{p.gameIndex + 1}G{p.scoreBefore && ` ${pointCall(p.scoreBefore, p.server?.side ?? null)}`} ・{" "}
+                      {p.gameIndex === null ? "ゲーム不明" : `第${p.gameIndex + 1}G`}{p.scoreBefore && ` ${pointCall(p.scoreBefore, p.server?.side ?? null)}`} ・{" "}
                       <span className={cn(isError && "text-foreground")}>{CAUSE_LABEL[p.terminalCause]}</span> ・ {p.rallyLength ?? "?"}球
                     </span>
                   </span>

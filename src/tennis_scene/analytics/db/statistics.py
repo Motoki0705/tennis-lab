@@ -223,6 +223,23 @@ def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
     return _fingerprint(tables, policy, version=_ANNOTATED_SEQUENCE_VERSION)
 
 
+def statistics_generation_matches(
+    tables: Tables, current_policy: InputPolicy, saved_policy: InputPolicy,
+    generation: str | None,
+) -> bool:
+    """Check whether the saved generation still describes these validated inputs."""
+    if current_policy != saved_policy:
+        return False
+    versions = (
+        (_ANNOTATED_SEQUENCE_VERSION,) if saved_policy.mode == ANNOTATED_SEQUENCE
+        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
+    )
+    return any(
+        generation == _fingerprint(tables, saved_policy, version=version)
+        for version in versions
+    )
+
+
 def _cell_key(record: MetricRecord) -> tuple[str, str, str, str | None, str]:
     return (
         record.metric_id,
@@ -1142,13 +1159,8 @@ def statistics_evidence(
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=snapshot["filters"].get("comparison_estimator"),
     )
-    generation = snapshot["filters"].get("generation")
-    versions = (
-        (_ANNOTATED_SEQUENCE_VERSION,) if policy.mode == ANNOTATED_SEQUENCE
-        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
-    )
-    if policy != current_policy or not any(
-        generation == _fingerprint(tables, policy, version=version) for version in versions
+    if not statistics_generation_matches(
+        tables, current_policy, policy, snapshot["filters"].get("generation")
     ):
         raise ValueError(
             "Metric evidence does not match the current input rows. Generate statistics for the current inputs."

@@ -1,0 +1,334 @@
+"""Tennis Web v0 response models and their JSON field names."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
+from pydantic.alias_generators import to_camel
+
+from src.tennis_scene.analytics.metrics import EstimateKind, MetricStatus, SubjectType
+from src.utils.tennis_scoring import Side
+
+CONTRACT_VERSION = "tennis-web.v0"
+ResolutionStatus = Literal["confirmed", "estimated"]
+StrokeType = Literal[
+    "serve_overhead",
+    "serve_underhand",
+    "forehand",
+    "backhand",
+    "volley_forehand",
+    "volley_backhand",
+    "volley_center",
+    "smash",
+]
+ShotRole = Literal["serve", "return", "rally"]
+CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
+MetricScope = Literal["side", "match"]
+TerminalCause = Literal[
+    "winner",
+    "unreturned",
+    "net_error",
+    "out_long",
+    "out_wide",
+    "out_both",
+    "double_fault",
+    "other",
+    "unknown",
+]
+
+
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        validate_by_name=True,
+        extra="forbid",
+        allow_inf_nan=False,
+        json_schema_serialization_defaults_required=True,
+    )
+
+
+class ApiError(ResponseModel):
+    detail: str
+
+
+class Health(ResponseModel):
+    status: Literal["ok"]
+
+
+class SideCounts(ResponseModel):
+    A: int = Field(alias="A")
+    B: int = Field(alias="B")
+
+
+class LostCounts(ResponseModel):
+    A: int | None = Field(alias="A")
+    B: int | None = Field(alias="B")
+
+
+class PlayerRef(ResponseModel):
+    id: str
+    display_name: str
+    name_is_placeholder: bool
+    role: Literal["front", "back"] | None
+
+
+class MatchPair(ResponseModel):
+    id: str
+    label: str
+    label_is_placeholder: bool
+    side: Side | None
+    player_ids: list[str]
+
+
+class MatchSide(ResponseModel):
+    id: Side
+    label: str
+    label_is_placeholder: bool
+    players: list[PlayerRef]
+
+
+class MatchFormat(ResponseModel):
+    kind: Literal["doubles"]
+    games_to_play: int | None
+
+
+class MatchResult(ResponseModel):
+    games: SideCounts | None
+    winner: Side | None
+    status: ResolutionStatus | Literal["unknown"]
+
+
+class MatchCoverage(ResponseModel):
+    points_total: int
+    points_with_winner: int
+    points_with_confirmed_winner: int
+    unresolved_point_candidates: int
+    shots_total: int
+    shots_with_landing: int
+
+
+class MatchSource(ResponseModel):
+    input_policy: Literal["auto", "hybrid", "gt", "annotated_sequence"]
+    release: str
+    manifest_sha256: str | None
+    generation: str | None
+    definition_version: str | None
+    generated_at: AwareDatetime
+
+
+class MatchSummary(ResponseModel):
+    id: str
+    title: str
+    played_on: date | None
+    venue: str | None
+    sport: Literal["soft_tennis"]
+    format: MatchFormat
+    sides: tuple[MatchSide, MatchSide]
+    players: list[PlayerRef]
+    pairs: list[MatchPair]
+    result: MatchResult
+    coverage: MatchCoverage
+    source: MatchSource
+    metrics_status: Literal["current", "stale"] = Field(
+        description="Whether the saved metrics describe the current analytics inputs."
+    )
+    is_demo: bool
+
+
+class ConfirmedValue(ResponseModel):
+    kind: Literal["confirmed"] = "confirmed"
+    value: float
+    numerator: int | None
+    denominator: int | None
+
+
+class ReferenceValue(ResponseModel):
+    kind: Literal["reference"] = "reference"
+    value: float
+    numerator: int | None
+    denominator: int
+    unresolved: int
+
+
+class IntervalValue(ResponseModel):
+    kind: Literal["interval"] = "interval"
+    low: float
+    high: float
+    reference: float | None
+    denominator: int
+    unresolved: int
+
+
+class UnavailableValue(ResponseModel):
+    kind: Literal["unavailable"] = "unavailable"
+    reason: str
+
+
+MetricValue = Annotated[
+    ConfirmedValue | ReferenceValue | IntervalValue | UnavailableValue,
+    Field(discriminator="kind"),
+]
+
+
+class MetricDefinition(ResponseModel):
+    id: str
+    scope: MetricScope = Field(
+        description="Side scope uses scoring sides A and B. Match scope covers subjects without a scoring-side key."
+    )
+    label: str
+    description: str
+    group: Literal["scoring", "serve", "return", "rally"]
+    unit: Literal["ratio", "count", "shots", "kmh", "m"]
+    higher_is_better: bool | None
+    definition_version: str
+
+
+class MetricEvidence(ResponseModel):
+    snapshot_id: str
+    subject_type: SubjectType
+    subject_id: str
+    filters: dict[str, JsonValue]
+    bin_version: str | None
+    status: MetricStatus
+    estimate_kind: EstimateKind
+    numerator: int
+    denominator: int
+    candidate_count: int
+    unknown_count: int
+    unknown_by_reason: dict[str, int]
+    excluded_by_reason: dict[str, int]
+
+
+class MetricCell(ResponseModel):
+    metric_id: str
+    side: Side | None = Field(
+        description="Scoring side, or null for a match-scoped definition."
+    )
+    condition: str | None = Field(
+        description="Stable condition key, or null for an unconditioned cell."
+    )
+    value: MetricValue
+    evidence: MetricEvidence | None
+
+
+class CourtPoint(ResponseModel):
+    x: float
+    y: float
+
+
+class ContactPosition(CourtPoint):
+    height_m: float | None
+
+
+class LandingPosition(CourtPoint):
+    source: Literal["observed", "estimated"]
+    call: Literal["in", "out", "unknown"]
+
+
+class ShotHitter(ResponseModel):
+    side: Side | None
+    player_id: str | None
+    status: ResolutionStatus | Literal["unknown"]
+
+
+class Shot(ResponseModel):
+    id: str
+    index: int
+    time_sec: float
+    clip_id: str
+    hitter: ShotHitter
+    stroke: StrokeType | None
+    role: ShotRole | None
+    court_end_source: CourtEndSource | None
+    contact: ContactPosition | None
+    contact_missing_reason: str | None
+    landing: LandingPosition | None
+    landing_missing_reason: str | None
+    net_fault: bool | None
+    speed_kmh: float | None
+    net_clearance_m: float | None
+
+
+class PointScore(ResponseModel):
+    games: SideCounts
+    points: SideCounts
+
+
+class PointServer(ResponseModel):
+    side: Side
+    player_id: str | None
+
+
+class PointWinner(ResponseModel):
+    side: Side
+    status: ResolutionStatus
+
+
+class PointMedia(ResponseModel):
+    video_available: bool
+    clip_id: str
+
+
+class Point(ResponseModel):
+    id: str
+    index: int
+    game_index: int | None
+    score_before: PointScore | None
+    server: PointServer | None
+    winner: PointWinner | None
+    terminal_cause: TerminalCause
+    rally_length: int | None
+    duration_sec: float | None
+    media: PointMedia
+    shots: list[Shot]
+
+
+class Game(ResponseModel):
+    index: int
+    server: Side | None
+    winner: Side | None
+    games_after: SideCounts | None
+    is_final_game: bool
+
+
+class PointEnding(ResponseModel):
+    cause: TerminalCause
+    lost: LostCounts
+
+
+class PointEndings(ResponseModel):
+    causes: list[PointEnding]
+    excluded_points: int
+
+
+class InsightLink(ResponseModel):
+    view: Literal["court", "points"]
+    query: dict[str, str]
+
+
+class InsightEvidence(ResponseModel):
+    metric_ids: list[str]
+    link: InsightLink | None
+
+
+class Insight(ResponseModel):
+    id: str
+    side: Side
+    tone: Literal["strength", "issue", "practice"]
+    title: str
+    body: str
+    support: Literal["strong", "moderate", "weak"]
+    evidence: InsightEvidence
+
+
+class MatchDetail(MatchSummary):
+    metric_definitions: list[MetricDefinition]
+    metrics: list[MetricCell] = Field(
+        description="Unique by (metricId, side, condition). The side comparison uses unconditioned cells."
+    )
+    insights: list[Insight]
+    games: list[Game]
+    point_endings: PointEndings
+    points: list[Point]

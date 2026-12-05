@@ -391,10 +391,11 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     )
     assert postgres_test["env"]["CI_REQUIRE_POSTGRES"] == "1"
     assert "job.services.postgres.ports[5432]" in postgres_test["env"]["DATABASE_URL"]
-    assert shlex.split(postgres_test["run"])[-3:] == [
+    assert shlex.split(postgres_test["run"])[-4:] == [
         "-m",
         "postgres",
         "tests/integration/tennis_scene/analytics",
+        "src/tennis_web/tests",
     ]
     runtime = workflow["jobs"]["system-deps"]
     assert runtime["needs"] == ["plan"]
@@ -611,6 +612,7 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
         "tests/unit/test_unit.py": "def test_unit(): pass\n",
         "tests/integration/test_integration.py": "def test_integration(): pass\n",
         "tests/e2e/test_e2e.py": "def test_e2e(): pass\n",
+        "src/tennis_web/tests/test_web.py": "def test_web(): pass\n",
         "tests/newly_added_test.py": f"def test_new(): assert {not failing_test}\n",
         "tests/test_runtime.py": (
             "import pytest\n"
@@ -747,7 +749,7 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
         inventory.extend(json.loads((measured / "inventory.json").read_text()))
         results.extend(json.loads((measured / "results.json").read_text()))
         summaries.append(summary)
-    assert len(inventory) == len(set(inventory)) == (14 if failing_test else 13)
+    assert len(inventory) == len(set(inventory)) == (15 if failing_test else 14)
     assert any(
         "test_court_dataset.py::test_court_contract" in node for node in inventory
     )
@@ -794,6 +796,7 @@ def test_actions_test_command_discovers_tests_preserves_exclusions_and_exit_code
         "tests/unit/test_unit.py",
         "tests/integration/test_integration.py",
         "tests/e2e/test_e2e.py",
+        "src/tennis_web/tests/test_web.py",
         "tests/newly_added_test.py",
         "tests/test_setup_outcomes.py",
         "tests/test_runtime.py",
