@@ -1,0 +1,1592 @@
+{
+  "evaluation_commit": {
+    "baseline": "8f0a000cd6501c2bf23d1c41e8c3b03bb2a35676",
+    "candidate": "d181425fe286e4f97dfaca7537799ee08d66fa56"
+  },
+  "job": {
+    "duration_seconds": 1045.506,
+    "exit_code": 0,
+    "job_id": "20261205T041456Z_efb89a1c6865_e012-final-test-once"
+  },
+  "modes": {
+    "match_complete": {
+      "connected_by_condition": {
+        "B-control": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s42": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s42": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E-control": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-1-s42": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-1-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-1-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-2-s42": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-2-s43": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-2-s44": {
+          "baseline": false,
+          "candidate": true
+        }
+      },
+      "connected_conditions": {
+        "baseline": 10,
+        "candidate": 14
+      },
+      "control_metrics": {
+        "M1": {
+          "baseline_correct": 6,
+          "candidate_correct": 7,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": [
+            "video_000/clip_043"
+          ]
+        },
+        "M2": {
+          "baseline_correct": 8,
+          "candidate_correct": 8,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": []
+        },
+        "M3": {
+          "baseline_correct": 6,
+          "candidate_correct": 6,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": []
+        }
+      },
+      "criteria": {
+        "1_improvement": true,
+        "2_noninferiority": true,
+        "3_no_increase_in_wrong_confirmations": true,
+        "4_safety": true
+      },
+      "fully_included_conditions": {
+        "baseline": 10,
+        "candidate": 14
+      },
+      "inclusion_by_condition": {
+        "B-control": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E-control": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 7
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        }
+      },
+      "increased_wrong_fields": {},
+      "max_resources": {
+        "baseline": {
+          "peak_rss_kib": 1039812,
+          "wall_seconds": 19.04796830299165
+        },
+        "candidate": {
+          "peak_rss_kib": 978552,
+          "wall_seconds": 19.155351213994436
+        }
+      },
+      "noninferiority_exception": {
+        "applied": false,
+        "lost_correct_control_facts": [],
+        "wrong_reduction_control_and_M4": 4
+      },
+      "resources_by_condition": {
+        "B-control": {
+          "baseline": {
+            "peak_rss_kib": 1003716,
+            "wall_seconds": 17.34037759599596
+          },
+          "candidate": {
+            "peak_rss_kib": 952788,
+            "wall_seconds": 16.320583658009127
+          }
+        },
+        "B5-0.001-s42": {
+          "baseline": {
+            "peak_rss_kib": 1020668,
+            "wall_seconds": 18.021394719995442
+          },
+          "candidate": {
+            "peak_rss_kib": 966080,
+            "wall_seconds": 17.856794161001744
+          }
+        },
+        "B5-0.001-s43": {
+          "baseline": {
+            "peak_rss_kib": 1022948,
+            "wall_seconds": 18.35239751100744
+          },
+          "candidate": {
+            "peak_rss_kib": 966416,
+            "wall_seconds": 17.498217141997884
+          }
+        },
+        "B5-0.001-s44": {
+          "baseline": {
+            "peak_rss_kib": 1018580,
+            "wall_seconds": 18.199799680995056
+          },
+          "candidate": {
+            "peak_rss_kib": 965412,
+            "wall_seconds": 17.72119448900048
+          }
+        },
+        "B5-0.0025-s42": {
+          "baseline": {
+            "peak_rss_kib": 1033880,
+            "wall_seconds": 18.701292931000353
+          },
+          "candidate": {
+            "peak_rss_kib": 974988,
+            "wall_seconds": 17.874936839005386
+          }
+        },
+        "B5-0.0025-s43": {
+          "baseline": {
+            "peak_rss_kib": 1039812,
+            "wall_seconds": 19.04796830299165
+          },
+          "candidate": {
+            "peak_rss_kib": 978552,
+            "wall_seconds": 18.07810447999509
+          }
+        },
+        "B5-0.0025-s44": {
+          "baseline": {
+            "peak_rss_kib": 1032764,
+            "wall_seconds": 19.00559336000879
+          },
+          "candidate": {
+            "peak_rss_kib": 975196,
+            "wall_seconds": 17.878154566002195
+          }
+        },
+        "E-control": {
+          "baseline": {
+            "peak_rss_kib": 996856,
+            "wall_seconds": 18.76989520600182
+          },
+          "candidate": {
+            "peak_rss_kib": 951120,
+            "wall_seconds": 19.09494949800137
+          }
+        },
+        "E4-1-s42": {
+          "baseline": {
+            "peak_rss_kib": 975648,
+            "wall_seconds": 18.03985725899838
+          },
+          "candidate": {
+            "peak_rss_kib": 952544,
+            "wall_seconds": 18.302269343999797
+          }
+        },
+        "E4-1-s43": {
+          "baseline": {
+            "peak_rss_kib": 980120,
+            "wall_seconds": 18.91397361800773
+          },
+          "candidate": {
+            "peak_rss_kib": 952552,
+            "wall_seconds": 18.404897729997174
+          }
+        },
+        "E4-1-s44": {
+          "baseline": {
+            "peak_rss_kib": 990360,
+            "wall_seconds": 18.96557494800072
+          },
+          "candidate": {
+            "peak_rss_kib": 952300,
+            "wall_seconds": 18.484171345000505
+          }
+        },
+        "E4-2-s42": {
+          "baseline": {
+            "peak_rss_kib": 962344,
+            "wall_seconds": 17.26598608600034
+          },
+          "candidate": {
+            "peak_rss_kib": 949096,
+            "wall_seconds": 19.155351213994436
+          }
+        },
+        "E4-2-s43": {
+          "baseline": {
+            "peak_rss_kib": 944284,
+            "wall_seconds": 16.785872386004485
+          },
+          "candidate": {
+            "peak_rss_kib": 950572,
+            "wall_seconds": 18.84472667799855
+          }
+        },
+        "E4-2-s44": {
+          "baseline": {
+            "peak_rss_kib": 946404,
+            "wall_seconds": 17.20842413799255
+          },
+          "candidate": {
+            "peak_rss_kib": 950964,
+            "wall_seconds": 18.826107844004582
+          }
+        }
+      },
+      "retention": {
+        "B5-0.001": {
+          "baseline": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.5,
+              "retained": 4,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.5,
+                "retained": 4
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.625,
+              "retained": 5,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.625,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.875,
+              "retained": 7,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.875,
+                "retained": 7
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 25.0,
+            "43": 12.5,
+            "44": 12.5
+          },
+          "improved": true,
+          "mean_change_percentage_points": 16.666666666666668,
+          "noninferior": true
+        },
+        "B5-0.0025": {
+          "baseline": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.125,
+              "retained": 1,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.125,
+                "retained": 1
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.25,
+              "retained": 2,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.25,
+                "retained": 2
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.25,
+              "retained": 2,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.25,
+                "retained": 2
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.625,
+              "retained": 5,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.625,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.875,
+              "retained": 7,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.875,
+                "retained": 7
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 62.5,
+            "43": 37.5,
+            "44": 62.5
+          },
+          "improved": true,
+          "mean_change_percentage_points": 54.166666666666664,
+          "noninferior": true
+        },
+        "E4-1": {
+          "baseline": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 100.0,
+            "43": 100.0,
+            "44": 100.0
+          },
+          "improved": true,
+          "mean_change_percentage_points": 100.0,
+          "noninferior": true
+        },
+        "E4-2": {
+          "baseline": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 100.0,
+            "43": 100.0,
+            "44": 100.0
+          },
+          "improved": true,
+          "mean_change_percentage_points": 100.0,
+          "noninferior": true
+        }
+      },
+      "wrong_by_condition": {
+        "B-control": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E-control": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-2-s42": {
+          "baseline": 1,
+          "candidate": 0
+        },
+        "E4-2-s43": {
+          "baseline": 1,
+          "candidate": 0
+        },
+        "E4-2-s44": {
+          "baseline": 2,
+          "candidate": 0
+        }
+      }
+    },
+    "unconstrained": {
+      "connected_by_condition": {
+        "B-control": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s42": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.001-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s42": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "B5-0.0025-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E-control": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-1-s42": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-1-s43": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-1-s44": {
+          "baseline": true,
+          "candidate": true
+        },
+        "E4-2-s42": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-2-s43": {
+          "baseline": false,
+          "candidate": true
+        },
+        "E4-2-s44": {
+          "baseline": false,
+          "candidate": true
+        }
+      },
+      "connected_conditions": {
+        "baseline": 10,
+        "candidate": 14
+      },
+      "control_metrics": {
+        "M1": {
+          "baseline_correct": 6,
+          "candidate_correct": 7,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": [
+            "video_000/clip_043"
+          ]
+        },
+        "M2": {
+          "baseline_correct": 8,
+          "candidate_correct": 8,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": []
+        },
+        "M3": {
+          "baseline_correct": 6,
+          "candidate_correct": 6,
+          "eligible": 11,
+          "lost_correct_points": [],
+          "new_correct_points": []
+        }
+      },
+      "criteria": {
+        "1_improvement": null,
+        "2_noninferiority": true,
+        "3_no_increase_in_wrong_confirmations": true,
+        "4_safety": true
+      },
+      "fully_included_conditions": {
+        "baseline": 10,
+        "candidate": 14
+      },
+      "inclusion_by_condition": {
+        "B-control": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.001-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "B5-0.0025-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E-control": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-1-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 11
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s42": {
+          "baseline": {
+            "eligible": 11,
+            "included": 7
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s43": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        },
+        "E4-2-s44": {
+          "baseline": {
+            "eligible": 11,
+            "included": 10
+          },
+          "candidate": {
+            "eligible": 11,
+            "included": 11
+          }
+        }
+      },
+      "increased_wrong_fields": {},
+      "max_resources": {
+        "baseline": {
+          "peak_rss_kib": 1039620,
+          "wall_seconds": 19.715738300998055
+        },
+        "candidate": {
+          "peak_rss_kib": 978516,
+          "wall_seconds": 18.892725300000166
+        }
+      },
+      "noninferiority_exception": {
+        "applied": false,
+        "lost_correct_control_facts": [],
+        "wrong_reduction_control_and_M4": 4
+      },
+      "resources_by_condition": {
+        "B-control": {
+          "baseline": {
+            "peak_rss_kib": 1003956,
+            "wall_seconds": 18.007842631996027
+          },
+          "candidate": {
+            "peak_rss_kib": 952496,
+            "wall_seconds": 17.00947290300246
+          }
+        },
+        "B5-0.001-s42": {
+          "baseline": {
+            "peak_rss_kib": 1021256,
+            "wall_seconds": 18.225955454006908
+          },
+          "candidate": {
+            "peak_rss_kib": 966364,
+            "wall_seconds": 17.808837548996962
+          }
+        },
+        "B5-0.001-s43": {
+          "baseline": {
+            "peak_rss_kib": 1023012,
+            "wall_seconds": 18.06021066399262
+          },
+          "candidate": {
+            "peak_rss_kib": 966332,
+            "wall_seconds": 17.733827875003044
+          }
+        },
+        "B5-0.001-s44": {
+          "baseline": {
+            "peak_rss_kib": 1018588,
+            "wall_seconds": 18.271396026997536
+          },
+          "candidate": {
+            "peak_rss_kib": 965160,
+            "wall_seconds": 17.732876993999525
+          }
+        },
+        "B5-0.0025-s42": {
+          "baseline": {
+            "peak_rss_kib": 1033432,
+            "wall_seconds": 18.553211152000586
+          },
+          "candidate": {
+            "peak_rss_kib": 974840,
+            "wall_seconds": 18.16349869899568
+          }
+        },
+        "B5-0.0025-s43": {
+          "baseline": {
+            "peak_rss_kib": 1039620,
+            "wall_seconds": 18.809710334993724
+          },
+          "candidate": {
+            "peak_rss_kib": 978516,
+            "wall_seconds": 18.073510513000656
+          }
+        },
+        "B5-0.0025-s44": {
+          "baseline": {
+            "peak_rss_kib": 1032708,
+            "wall_seconds": 19.316760772002453
+          },
+          "candidate": {
+            "peak_rss_kib": 974856,
+            "wall_seconds": 17.72168291900016
+          }
+        },
+        "E-control": {
+          "baseline": {
+            "peak_rss_kib": 997220,
+            "wall_seconds": 19.715738300998055
+          },
+          "candidate": {
+            "peak_rss_kib": 950756,
+            "wall_seconds": 18.892725300000166
+          }
+        },
+        "E4-1-s42": {
+          "baseline": {
+            "peak_rss_kib": 975588,
+            "wall_seconds": 18.242504097004712
+          },
+          "candidate": {
+            "peak_rss_kib": 952248,
+            "wall_seconds": 18.660085432988126
+          }
+        },
+        "E4-1-s43": {
+          "baseline": {
+            "peak_rss_kib": 980444,
+            "wall_seconds": 18.252370301001065
+          },
+          "candidate": {
+            "peak_rss_kib": 952484,
+            "wall_seconds": 18.46789636300673
+          }
+        },
+        "E4-1-s44": {
+          "baseline": {
+            "peak_rss_kib": 990228,
+            "wall_seconds": 18.686602738998772
+          },
+          "candidate": {
+            "peak_rss_kib": 952812,
+            "wall_seconds": 18.670950567000546
+          }
+        },
+        "E4-2-s42": {
+          "baseline": {
+            "peak_rss_kib": 962392,
+            "wall_seconds": 16.814346926003054
+          },
+          "candidate": {
+            "peak_rss_kib": 948576,
+            "wall_seconds": 18.406078413994692
+          }
+        },
+        "E4-2-s43": {
+          "baseline": {
+            "peak_rss_kib": 944156,
+            "wall_seconds": 17.13540610799828
+          },
+          "candidate": {
+            "peak_rss_kib": 950748,
+            "wall_seconds": 18.519935081996664
+          }
+        },
+        "E4-2-s44": {
+          "baseline": {
+            "peak_rss_kib": 946292,
+            "wall_seconds": 16.74269596499653
+          },
+          "candidate": {
+            "peak_rss_kib": 950408,
+            "wall_seconds": 18.782120905001648
+          }
+        }
+      },
+      "retention": {
+        "B5-0.001": {
+          "baseline": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.5,
+              "retained": 4,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.5,
+                "retained": 4
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.625,
+              "retained": 5,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.625,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.875,
+              "retained": 7,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.875,
+                "retained": 7
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 25.0,
+            "43": 12.5,
+            "44": 12.5
+          },
+          "improved": true,
+          "mean_change_percentage_points": 16.666666666666668,
+          "noninferior": true
+        },
+        "B5-0.0025": {
+          "baseline": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.125,
+              "retained": 1,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.125,
+                "retained": 1
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.25,
+              "retained": 2,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.25,
+                "retained": 2
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.25,
+              "retained": 2,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.25,
+                "retained": 2
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.75,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.75,
+                "retained": 6
+              }
+            },
+            "43": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.625,
+              "retained": 5,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.625,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "B-control",
+              "control_confirmed": 8,
+              "rate": 0.875,
+              "retained": 7,
+              "winner_end": {
+                "control_confirmed": 8,
+                "rate": 0.875,
+                "retained": 7
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 62.5,
+            "43": 37.5,
+            "44": 62.5
+          },
+          "improved": true,
+          "mean_change_percentage_points": 54.166666666666664,
+          "noninferior": true
+        },
+        "E4-1": {
+          "baseline": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 100.0,
+            "43": 100.0,
+            "44": 100.0
+          },
+          "improved": true,
+          "mean_change_percentage_points": 100.0,
+          "noninferior": true
+        },
+        "E4-2": {
+          "baseline": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 0.0,
+              "retained": 0,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.0,
+                "retained": 0
+              }
+            }
+          },
+          "candidate": {
+            "42": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "43": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            },
+            "44": {
+              "control": "E-control",
+              "control_confirmed": 6,
+              "rate": 1.0,
+              "retained": 6,
+              "winner_end": {
+                "control_confirmed": 6,
+                "rate": 0.8333333333333334,
+                "retained": 5
+              }
+            }
+          },
+          "changes_percentage_points": {
+            "42": 100.0,
+            "43": 100.0,
+            "44": 100.0
+          },
+          "improved": true,
+          "mean_change_percentage_points": 100.0,
+          "noninferior": true
+        }
+      },
+      "wrong_by_condition": {
+        "B-control": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.001-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "B5-0.0025-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E-control": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s42": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s43": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-1-s44": {
+          "baseline": 0,
+          "candidate": 0
+        },
+        "E4-2-s42": {
+          "baseline": 1,
+          "candidate": 0
+        },
+        "E4-2-s43": {
+          "baseline": 1,
+          "candidate": 0
+        },
+        "E4-2-s44": {
+          "baseline": 2,
+          "candidate": 0
+        }
+      }
+    }
+  },
+  "official_adopt": true,
+  "preregistration_commit": "94b898e1e8639493185268269215916f5322f2b1",
+  "registered_adopt": true,
+  "source_file_sha256": {
+    "baseline-preregistration.json": "a189093ff82dfe8b5c9d1cd3294933af3918cfdf0c9cc2e5b865a6d19532e4fc",
+    "baseline.json": "ca4af7f9221f2aabdb59fdb9f6639f2bf993d9b447ca520ddbd070cc5cf4241b",
+    "candidate-preregistration.json": "b4f74310a0158216bcc0a75dbc0c0e18692af1c32e5d0443f186fbab69c05e76",
+    "candidate.json": "57a0a0e77c6dfca7c5e1a3952041476d67519feba2339702057f6f0edf986f7d",
+    "compare.json": "718532ddfd51cec5264899022f6b8fb51a2a762a11611b50ec559dd368d4f270"
+  },
+  "test_points": 11,
+  "v2_scoring_evidence": {
+    "baseline": {
+      "journal_sha256": "63da1751a17cde52d8912b60a2d456943ce49bd2a21dfccf4291274dbdc6483b",
+      "mode_conditions_scored_once": 28
+    },
+    "candidate": {
+      "journal_sha256": "cd5ec98ab56f5c326ac19f6a43ee3a88cba1ece7e65622f97f29657a438f4296",
+      "mode_conditions_scored_once": 28
+    }
+  }
+}
