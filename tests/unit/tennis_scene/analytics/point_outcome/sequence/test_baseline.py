@@ -12,6 +12,7 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -84,6 +85,8 @@ from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount, match_over
+from tests.support import process_rss
+from tests.support.module_process import assert_module_succeeds
 
 XYZ = tuple[float, float, float]
 RULES = ScoringRules.soft_tennis(9)
@@ -748,7 +751,14 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
     )
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Condition RSS uses Linux procfs")
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
+    tmp_path: Path,
+) -> None:
+    assert_module_succeeds(__file__, str(tmp_path), cwd=PROJECT_ROOT)
+
+
+def _check_joint_reference_changes_only_scoring(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -760,6 +770,16 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert spec is not None and spec.loader is not None
     comparison = module_from_spec(spec)
     spec.loader.exec_module(comparison)
+    # Use the resettable counter in both ConditionBudget.check and receipt.
+    # An exec can preserve ru_maxrss.
+    monkeypatch.setattr(
+        comparison,
+        "resource",
+        SimpleNamespace(
+            RUSAGE_SELF=comparison.resource.RUSAGE_SELF,
+            getrusage=lambda _: SimpleNamespace(ru_maxrss=process_rss.rss_kib("VmHWM")),
+        ),
+    )
     stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
         "stable_report"
     ]
@@ -906,8 +926,10 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         with monkeypatch.context() as guarded:
             guarded.setattr(io, "open", guard)
             guarded.setattr(builtins, "open", guard)
+            process_rss.reset_rss_peak()
             budget = comparison.ConditionBudget()
             result: dict[str, Any] = comparison.run(options, budget)
+            budget.check(budget.arcs, budget.states)
             result["execution"] = budget.receipt()
         assert opened == guarded_paths
         return result
@@ -924,6 +946,32 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
     assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
+    _check_condition_budget_limit(comparison, monkeypatch)
+
+
+def _check_condition_budget_limit(
+    comparison: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Exercise the original limit without allocating 2 GiB in CI.
+    peak_kib = 2 * 1024**2
+
+    def read_peak(field: str) -> int:
+        assert field == "VmHWM"
+        return peak_kib
+
+    with monkeypatch.context() as measurement:
+        measurement.setattr(process_rss, "rss_kib", read_peak)
+        budget = comparison.ConditionBudget()
+        budget.check(6, 6)
+        assert budget.receipt()["peak_rss_kib"] == peak_kib
+
+        peak_kib += 1
+        with pytest.raises(
+            RuntimeError,
+            match=rf"^Condition budget exceeded: .*'peak_rss_kib': {peak_kib},",
+        ):
+            budget.check(6, 6)
 
 
 @pytest.mark.parametrize(
@@ -1000,3 +1048,8 @@ def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
     )
     with pytest.raises(ValueError, match="diagnostic scoring"):
         score_candidates(graph, support.connected, 2, 20)
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as child_patches:
+        _check_joint_reference_changes_only_scoring(Path(sys.argv[1]), child_patches)
