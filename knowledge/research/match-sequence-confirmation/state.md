@@ -1,12 +1,13 @@
 # 研究の現在地
 
 - **研究 issue**：[#3491](https://github.com/Motoki0705/tennis-lab/issues/3491)。合意は版4（[#3492](https://github.com/Motoki0705/tennis-lab/issues/3492) の合意コメント）。研究ループの子は [#3495](https://github.com/Motoki0705/tennis-lab/issues/3495)。
-- **評価の準備**：[#3494](https://github.com/Motoki0705/tennis-lab/issues/3494) の PR [#3502](https://github.com/Motoki0705/tennis-lab/pull/3502) は正式レビューの前で、未マージ。
+- **評価の準備**：[#3494](https://github.com/Motoki0705/tennis-lab/issues/3494) の PR [#3502](https://github.com/Motoki0705/tennis-lab/pull/3502) は正式レビューの修正を受け入れ、マージの条件の照合中（CI 待ち）。
   - 記録 branch と実験 branch は、#3502 の HEAD `12d0555a8` の上に積んでいる。
   - レビューで評価のコードが変わったら、実験を取り込み直して測り直す。
   - 2026-12-05：正式レビュー（run `parent-3491-41bf811440794b0ab11c1a7da2a191f5`）が major 5件を出した。親は全件を採用し、#3494 に修正を指示した。
     - 修正の対象：split の和集合で1本の経路を求めること、採否規則を合意の文言どおりにすること（改善した指標には非劣性を求めない）、test の登録検証を評価本体で行うこと、A/B の規約を `joint.py` から評価の入口の初期状態へ移すこと、条件ごとの壁時計を親プロセスで計ること。
-    - 修正後は、各実験に新しい #3502 の HEAD を取り込み、評価を測り直す。DP の出力は変わらない見込みで、#3494 に変更前の SHA-256 との一致を確かめさせている。
+    - 修正後の HEAD は `dd821c2f6`。#3494 が、実行版の欄をそろえると DP の出力がレビュー前とバイト一致することを確かめた。
+    - 親が `dd821c2f6` を E006（`e002`）と E009（`e003`）の branch にマージした。E007・E008 は、次の再開の前に取り込む。
 - **記録 branch**：`codex/research-3491-records`（#3495 の `primary` に予約済み）。draft PR は [#3521](https://github.com/Motoki0705/tennis-lab/pull/3521)。
 - **現在の best**：[baseline.md](baseline.md)。
   - 新版の train：M1 30/47、M2 34/47、M3 25/46。
