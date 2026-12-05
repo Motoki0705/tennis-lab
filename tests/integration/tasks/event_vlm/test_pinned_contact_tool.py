@@ -14,6 +14,8 @@ import torch
 from numpy.typing import NDArray
 
 from src.tasks.event_vlm.contact_tool import (
+    CONTACT_TOOL,
+    TOOL_CHOICE,
     contact_template_options,
     parse_contact_tool,
     render_contact_chat,
@@ -21,6 +23,7 @@ from src.tasks.event_vlm.contact_tool import (
 from src.tasks.event_vlm.evaluation.tool_generation import (
     OneVisionContactTool,
     VllmContactTool,
+    _thinking_tool_tag,
     structured_output_config,
 )
 from src.tasks.event_vlm.inputs import InputPlan
@@ -117,6 +120,102 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
     }
     if model == "M4":
         assert prompt.endswith("<think>\n\n</think>\n\n")
+
+
+@pytest.mark.parametrize(
+    "enable_thinking", (False, True), ids=("m5-non-thinking", "m5-xhigh")
+)
+def test_m5_contact_tokens_match_training_with_the_reference_encoder(
+    enable_thinking: bool,
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("tiktoken")
+    adapter = adapter_for("M5")
+    plan = cast(
+        InputPlan,
+        SimpleNamespace(views=("cam0",), window=SimpleNamespace(candidate_id="sample")),
+    )
+    label = ContactLabel(status="no_event")
+    question = f"{QUESTION} The literal text <|endoftext|> is part of the question."
+    prompt = adapter.encode_payloads(
+        Chat(plan, question, None),
+        video,
+        contact_tool=True,
+        enable_thinking=enable_thinking,
+    )
+    rationale = "The ball has not touched a player or the court."
+    sft = adapter.encode_payloads(
+        Chat(plan, question, label.model_dump_json()),
+        video,
+        contact_tool=True,
+        enable_thinking=enable_thinking,
+        reasoning=rationale if enable_thinking else None,
+    )
+    assert prompt.tokens.video == sft.tokens.video > 0
+    prompt_ids = prompt.batch["input_ids"][0]
+    assert torch.equal(sft.batch["input_ids"][0, : prompt.length], prompt_ids)
+    labels = sft.batch["labels"][0]
+    assert torch.all(labels[: prompt.length] == -100)
+    tokenizer = adapter.inputs.tokenizer
+    decoded = tokenizer.decode(prompt_ids.tolist())
+    assert question in decoded and "<tools>" in decoded
+    assert adapter.inputs.document_eos_id not in prompt_ids.tolist()
+    target = labels[labels != -100].tolist()
+    assert target[-1] == adapter.inputs.turn_end_token_id() == 248046
+    text = tokenizer.decode(target[:-1])
+    if enable_thinking:
+        assert (
+            decoded.endswith("<think>")
+            and "Reasoning effort is set to xhigh" in decoded
+        )
+        reasoning, text = text.split("</think>", maxsplit=1)
+        assert reasoning == rationale
+        answer_ids = target[target.index(248069) + 1 :]
+        assert answer_ids[0] == 248058
+
+        # The native vLLM qwen4 tool parser builds this forced qwen_3_coder tag.
+        # Compile the evaluator's adaptation using the same HF vocabulary path.
+        xgr: Any = pytest.importorskip("xgrammar")
+        tag = xgr.get_model_structural_tag(
+            "qwen_3_coder",
+            tools=[CONTACT_TOOL],
+            tool_choice=TOOL_CHOICE,
+            reasoning=False,
+        ).model_dump_json()
+        compiled = xgr.GrammarCompiler(
+            xgr.TokenizerInfo.from_huggingface(
+                tokenizer, vocab_size=tokenizer.vocab_size
+            ),
+            max_threads=1,
+        ).compile_structural_tag(_thinking_tool_tag(tag, tokenizer, "M5"))
+        teacher = xgr.GrammarMatcher(compiled, override_stop_tokens=[answer_ids[-1]])
+        for invalid_opening in ("\n", "\n\n", "<tool_call>"):
+            invalid_id = tokenizer.encode(invalid_opening, allow_special_tokens=False)[
+                0
+            ]
+            assert not teacher.accept_token(invalid_id), invalid_opening
+        for token_id in answer_ids:
+            assert teacher.accept_token(token_id), token_id
+        assert teacher.is_terminated()
+
+        apply_template = tokenizer.apply_chat_template
+
+        def template_with_separator(*args: Any, **kwargs: Any) -> list[int]:
+            ids: list[int] = apply_template(*args, **kwargs)
+            if not kwargs["add_generation_prompt"]:
+                ids.insert(ids.index(248069) + 1, tokenizer.encode("\n")[0])
+            return ids
+
+        monkeypatch.setattr(tokenizer, "apply_chat_template", template_with_separator)
+        with pytest.raises(
+            ValueError, match="must place <tool_call> immediately after"
+        ):
+            _thinking_tool_tag(tag, tokenizer, "M5")
+    else:
+        assert decoded.endswith("<think></think>")
+    assert json.loads(parse_contact_tool(text)) == label.model_dump()
 
 
 @pytest.mark.parametrize("model", ("M2", "M3", "M4"))

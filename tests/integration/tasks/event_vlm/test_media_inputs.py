@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
-from src.tasks.base.annotation.media import encode_video, probe_video
+from src.tasks.base.annotation.media import Timeline, encode_video, probe_video
 from src.tasks.event_vlm.inputs import (
     InputSettings,
     derive_input,
@@ -34,6 +34,7 @@ from src.tasks.event_vlm.schema import (
     Split,
     TargetView,
     Window,
+    WindowView,
     require_training_split,
 )
 from src.tasks.event_vlm.sft.adapters import video_payloads
@@ -72,27 +73,48 @@ def test_overlapping_vfr_windows_remux_once_and_keep_native_model_timestamps(
     )
     assert source_frames == list(range(2, 9))
     assert len(media) == 2
-    for start, stop in media:
-        path = tmp_path / media[start, stop].video.path
+
+    def decode_window(
+        root: Path, window: WindowView
+    ) -> tuple[Timeline, NDArray[np.uint8]]:
+        path = root / window.video.path
+        assert sha256_file(path) == window.video.sha256
         timeline = probe_video(path)
+        with av.open(str(path)) as reader:
+            frames = list(reader.decode(video=0))
+        assert len(frames) == len(timeline.pts) and frames[0].key_frame
+        return timeline, np.stack([np.asarray(frame.to_image()) for frame in frames])
+
+    decoded = {}
+    for (start, stop), window_view in media.items():
+        timeline, pixels = decode_window(tmp_path, window_view)
         assert len(timeline.pts) == stop - start and timeline.pts[0] == 0
         if start == 2:
             assert [
                 duration * timeline.time_base for duration in timeline.durations
             ] == [Fraction(n, 1000) for n in (80, 23, 97, 31, 94)]
-        with av.open(str(path)) as reader:
-            frames = list(reader.decode(video=0))
-        assert frames[0].key_frame
-        for index, frame in enumerate(frames, start=start):
-            assert np.asarray(frame.to_image()).mean() == pytest.approx(
-                25 + index * 12, abs=3
-            )
+        for index, frame in enumerate(pixels, start=start):
+            assert frame.mean() == pytest.approx(25 + index * 12, abs=3)
+        decoded[start, stop] = timeline, pixels
+
     rebuild = tmp_path / "rebuild"
     rebuild.mkdir()
-    assert (
-        materialize_presentation_frames(rebuild, "web/clip", view, (20, 1), spans, read)
-        == media
+    source_frames.clear()
+    rebuilt = materialize_presentation_frames(
+        rebuild, "web/clip", view, (20, 1), spans, read
     )
+    assert source_frames == list(range(2, 9))
+    assert rebuilt.keys() == media.keys()
+    for span, window_view in rebuilt.items():
+        # The muxer's bitrate box can vary independently of the decoded video.
+        exclude = {"video": {"sha256"}}
+        assert window_view.model_dump(exclude=exclude) == media[span].model_dump(
+            exclude=exclude
+        )
+        timeline, pixels = decode_window(rebuild, window_view)
+        first_timeline, first_pixels = decoded[span]
+        assert timeline == first_timeline
+        np.testing.assert_array_equal(pixels, first_pixels)
     candidate = Candidate(
         candidate_id="web/clip/web_annotation/e001",
         clip_id="web/clip",

@@ -1,0 +1,33 @@
+{
+  "dataset_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+  "candidate_order_sha256": "b2d2940791235d64e4c0a34e17cd78837c0a8d78514ce4fed5e3b6c9fc6874aa",
+  "m5": {
+    "evaluation_commit": "fde2d8f327e1274875912fa8004b0b5ea0f213f0",
+    "lsf_job_id": "3569",
+    "run_id": "20261205T003655Z-2868",
+    "drive_record": "operations/meiji-ia/event-vlm-3478-val848/20261205T003655Z-2868",
+    "drive_output": "outputs/event_vlm/evaluate/a0-qwen4-val848/20261205T003655Z-2868/M5-tool_call-xhigh-b3-t4096-mtp1-val848",
+    "answer_prefix": "<tool_call>",
+    "context_sha256": "934c5f4f45d49b4f0d188c8f8794a88e21e18b8d22c45cd5bb8c0435ee894f89",
+    "sha256": {
+      "raw.jsonl": "b6654055122437fb312e19094953393b491470d7c81d9775cfcec36f8584f8fb",
+      "metrics.json": "66b1bb01a219e928dbe684ef6f431f08f6ca0f86103ff64b6c52546bf855d27f",
+      "run.json": "f013204f7bc30f853594fa0ddbdf8842c4461bc2bd1c5a1bcacbc020af343944",
+      "run_request.json": "90d2ae6bfd40f270de20d67dfb68612e018cf62acd82a13549545912da8d75ce"
+    }
+  },
+  "m4": {
+    "evaluation_commit": "eef420eb313c09f2b74333edd58f40a506b0ae0a",
+    "lsf_job_id": "3546",
+    "run_id": "20261204T123158Z-1c20",
+    "drive_record": "operations/meiji-ia/event-vlm-3506/20261204T123158Z-1c20",
+    "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-val/thinking/20261204T123158Z-1c20/M4-tool_call",
+    "answer_prefix": "\n\n<tool_call>",
+    "sha256": {
+      "raw.jsonl": "dd813dd2001cc19bc08887a1d4abd93fecb0374cde4766b6a9eb388b9c02bac5",
+      "metrics.json": "608d46b89996a4ec6efb690355b4b8352647bceab461e784f8b604dc1aa4f7af",
+      "run.json": "21e0d183daf8b16fe03f206d0de5df5eccd6fe9b2315b276d0e6c90491d82aea",
+      "run_request.json": "9f0e2b22f3476c1e2da7a8950e1b91dc19ac5ad2d8e2d48c900ab211bbde4458"
+    }
+  }
+}
