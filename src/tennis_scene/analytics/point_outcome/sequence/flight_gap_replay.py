@@ -133,13 +133,12 @@ def replay() -> int:
         if not isfinite(error_m) or error_m < 0:
             parser.error("Expected a finite, non-negative calibrated measurement error")
     cases = _STRESS if args.stress else _B5 if args.b5_only else None
-    run_isolated = evaluation._run_isolated
+    run_isolated: Callable[..., float] = evaluation._run_isolated
 
-    def _run_case(target: Callable[..., None], label: str, *values: Any) -> None:
+    def _run_case(target: Callable[..., None], label: str, *values: Any) -> float:
         if target is evaluation._infer_condition:
-            run_isolated(_infer_with_bounds, label, error_m, cases, *values)
-        else:
-            run_isolated(target, label, *values)
+            return run_isolated(_infer_with_bounds, label, error_m, cases, *values)
+        return run_isolated(target, label, *values)
 
     with ExitStack() as stack:
         stack.enter_context(
