@@ -23,6 +23,8 @@ unchanged encoder. [Production preparation](#production-preparation-on-the-share
 | Recurrent physics losses and Video-SDS reach moving parameters for both effects | Invalid gradient, silent GradScaler skip, or missing optimizer schedule and RNG on resume | Small GPU clips, then both effects at 9 frames, 720×480 and representative late ticks. Check actual parameter change and the next update after resuming. |
 | Encoder memory changes preserve the sampled latent and the SDS RGB gradient | Numeric changes from a different convolution kernel or accumulation order, or treating an unmatched RNG draw as an encoder effect | CPU tests for convolution overlap, gradient, layout and the comparison rule. Independent 5-frame 352×240 GPU processes share a frozen RGB clip, check the actual timestep and noise, and compare candidate differences with the spread across three baseline runs. |
 | Weather RGB uses the same display-linear, depth-gated composition as W1 | Hidden rain behind a surface contributes or alpha gradients omit transmittance | Use the common `test_composite.py` nodes. GPU fixture has particles in front of and behind a planar proxy and compares opacity gradients to finite differences. |
+| Rain's dynamic scaler preserves Adam state on overflow while advancing the schedule | A nonfinite intermediate stops training before AMP can skip, or a skip is recorded as a parameter update | CPU GradScaler with a known Inf gradient, the existing checkpoint-resume test, and a segment-log fixture that checks the attempted step and scaler transition. |
+| All 512 fog edits retain their frozen assignments and JPEG hashes | A later shard silently drops an ID or reuses a JPEG from a different invocation | CPU shard inventory and tampered-JPEG tests, the existing strength statistics tests, and the full fog inventory check after rendering. |
 
 CPU fixtures are small and target at most a few seconds per case. GPU tests use
 exclusive queue reservations with a 15-minute timeout per smoke job.
@@ -754,15 +756,47 @@ exited with code 1 at step 3.
 [Pinned diagnostics fork](https://github.com/Motoki0705/let-it-snow/commit/7aa2d93dd3a463d6c10f44c27c8c858198904b31) ·
 [Diagnostic launcher](meiji_rain_diagnose.sh) · [Outcome extraction](summarize_rain_sds.py)
 
-The proposed next test is to restore step 2 and use loss scale 64 for the
-same attempted third update. Compare the sampled input and finite,
-unscaled RGB and parameter gradients before deciding on a longer run.
-If further precision changes are needed, a separate option is to measure
-the first VAE convolution with FP32 backward, including gradient agreement
-and VRAM. These choices require approval. The pilot rates project
-1.31–1.32 A100 GPU hours for the remaining 998 rain updates if they regain
-comparable throughput. Checkpoint transfer and retry costs and the full
-render runtime are unmeasured.
+#### Rain continuation with the upstream AMP behavior
+
+The pinned public implementation constructs `GradScaler()`, scales
+the backward pass, then calls the scaler's optimizer step and update.
+It advances the cosine scheduler on each attempt. CogVideoX guidance
+computes and returns the SDS loss and leaves loss scaling to the
+caller. PyTorch checks the unscaled optimizer gradients, skips Adam
+when they contain Inf or NaN and decreases the scale using its backoff
+factor. The early RGB-gradient check that aborted step 3 was added by
+the W2 fork.
+[Upstream scaler construction](https://github.com/galfiebelman/let-it-snow/blob/dd02634adf2f6d6a847c1861729f6f221876ec34/optimize.py#L380-L382) ·
+[Upstream backward and update](https://github.com/galfiebelman/let-it-snow/blob/dd02634adf2f6d6a847c1861729f6f221876ec34/optimize.py#L452-L478) ·
+[Upstream Video-SDS](https://github.com/galfiebelman/let-it-snow/blob/dd02634adf2f6d6a847c1861729f6f221876ec34/guidance/cogvideox_guidance.py#L640-L689) ·
+[PyTorch 2.9.1 GradScaler](https://github.com/pytorch/pytorch/blob/v2.9.1/torch/amp/grad_scaler.py#L80-L105) ·
+[Fork RGB check](https://github.com/Motoki0705/let-it-snow/blob/7aa2d93dd3a463d6c10f44c27c8c858198904b31/guidance/fixed_weather.py#L226-L237)
+
+The continuation reloads the verified step-2 checkpoint and its scale of
+128. The fork passes the scaled RGB derivative through the renderer so
+GradScaler can check the optimizer gradients. It logs each attempted
+step and its scale transition, and records the total skips and their
+step indices for each segment. The 1,000-attempt schedule, seed 42,
+9 frames, 720×480, batch CFG and input hashes follow the original run.
+The segment wrapper saves an atomic local checkpoint after every
+attempt and publishes it to Drive every five attempts, at a skip and
+at the end of a segment. CPU tests checked that an Inf gradient
+preserves the Adam weight and moment, reduces the scale from 128 to 64,
+advances the scheduler and permits the next finite optimizer step.
+[Pinned continuation fork](https://github.com/Motoki0705/let-it-snow/commit/27c9c974443c3484e38216ca3005349580f34f95) ·
+[LSF launcher](meiji_sds_segment.sh) · [Checkpoint publication](meiji_sds_progress.py)
+
+LSF `3570 → 3571 → 3572 → 3573` ends its four segments at attempts
+50, 375, 700 and 1,000. Each continuation verifies the preceding
+run's status, checkpoint and SHA receipt. The first segment queues
+behind the existing A100 allocation `3569`. The pilot projects
+1.31–1.32 A100 GPU hours of update computation for the 998 attempts
+at the pilot rate. Repeated loads, Drive sync and late training
+throughput add uncertainty. The measured skip count, rain calibration
+and the 512 assigned rain edits are pending.
+[Segment receipts and costs](cost-evidence.json)
+
+#### Completed fog SDS
 
 Fog completed all 1,000 updates. The checksums for steps 666 and 1,000
 matched their Drive receipts. The final 51,467,816 B checkpoint was
@@ -878,10 +912,62 @@ The CPU comparison preserves each frozen edit assignment and the rendered
 JPEG hash. Strength calibration uses the held-out QA views. The 1,024-view
 summary describes the training edits after the settings are fixed.
 
+#### Training fog images
+
+The passed no-edit gate and final fog checkpoint feed two local MPM
+episodes and two dependent render jobs. Weak fog uses the frozen seed
+1,981,849,313 and ticks 64–95. Medium uses seed 3,986,959,347 and ticks
+96–127. There are 256 assigned views per level at the calibrated
+opacity multiplier of 1.0. Each renderer reads the completed MPM job's
+manifest SHA and verifies all 500 tick files. It rolls out from tick 0
+and uses batches of 64 views for independently verifiable JPEG and
+strength receipts. The final fog report checks all 512 file hashes and
+uses the same W1 court distance bands and attenuation thresholds. [Render
+entry point](render_fog_training.sh) · [Frozen inventory and measurements](fog_training.py)
+
+Both MPM and render jobs finished. The 512 verified JPEGs occupy
+16,144,328 B and share their frozen IDs and assignments. The results
+and `fog-strength.json` are under
+`w2-production/fog-train-20261205T001103Z-6e86/` in the campaign outputs.
+The strength report SHA-256 is
+`7aaabc30571ef8677adc59c2b0a2159382817ab5d09d52cf9ebe67e96edadf38`.
+The W2 publisher still requires all 1,024 edited IDs.
+
+| Stage | Queue wall time | Peak device use | Peak process-tree RSS | Peak active Gaussians |
+| --- | ---: | ---: | ---: | ---: |
+| Weak MPM, 500 ticks | 263 s | 4.514 GiB | 0.689 GiB | 1,162,357 |
+| Medium MPM, 500 ticks | 264 s | 4.514 GiB | 0.691 GiB | 1,162,411 |
+| Weak rollout and 256 images | 220 s | 6.124 GiB | 2.319 GiB | 238,911 |
+| Medium rollout and 256 images | 214 s | 10.437 GiB | 2.398 GiB | 316,918 |
+
+The rendering processes peaked at 0.425/5.703 GiB allocated/reserved
+for weak and 0.541/10.016 GiB for medium. Drawing took 49.276 s and
+48.019 s (0.192 and 0.188 s per picture). Rollout took 15.737 s and
+22.061 s across the four batches of each episode. Completed registrations
+now total about 1.63602 GPU hours locally and 2.04167 GPU hours on A100
+before the rain continuation.
+
+| Court distance | Weak fog median attenuation (views) | Medium fog median attenuation (views) |
+| --- | ---: | ---: |
+| 0–5 m | 0.916278 (237) | 0.916748 (241) |
+| 5–10 m | 0.985133 (256) | 0.983683 (256) |
+| 10–20 m | 0.999600 (256) | 0.999540 (256) |
+| 20 m and farther | 0.999893 (145) | 0.999893 (141) |
+
+At the frozen training ticks the median 0–5 m attenuation is above
+0.916 in both nominal groups. The held-out calibration medians were
+0.186 and 0.373. The measured training distributions overlap and the
+long-distance bands approach full attenuation. This is evidence for
+the severity present in the generated JPEGs. Approval is needed to
+change the calibration or rendering assignments before using these
+images as distinct levels in the comparison.
+[Track files, SHA receipts, costs and all distance-band quantiles](cost-evidence.json)
+
 ## Run-local CPU tests
 
-Set `I2710_LETITSNOW_SOURCE`, `I2710_LETITSNOW_DIAGNOSTIC_SOURCE` and
-`I2710_2DGS_SOURCE` to the pinned checkouts and run from the repository root.
+Set `I2710_LETITSNOW_SOURCE`, `I2710_LETITSNOW_DIAGNOSTIC_SOURCE`,
+`I2710_LETITSNOW_AMP_SOURCE` and `I2710_2DGS_SOURCE` to the pinned
+checkouts and run from the repository root.
 
 ```bash
 export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-weatheredit:knowledge/runs/run-court-weather-sun-generation:.

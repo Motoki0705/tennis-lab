@@ -15,6 +15,12 @@
         "weather_diagnostics.py",
         "weather_optimize.py"
       ],
+      "rain_sds_amp_commit": "27c9c974443c3484e38216ca3005349580f34f95",
+      "rain_sds_amp_changed_paths": [
+        "guidance/fixed_weather.py",
+        "weather_optimize.py",
+        "weather_state.py"
+      ],
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",
