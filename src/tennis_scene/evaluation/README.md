@@ -27,7 +27,8 @@ Unselected dependency arrays are unnecessary for replay and are not copied.
 
 The loader validates the source document, descriptor lineage, file inventory,
 array checksums/types, camera/frame axes, evidence window provenance, court side,
-calibration and observation masks. Annotation/import origins and undeclared files
+calibration and observation masks. It requires `ball_points` v5 with the `current`
+selector. Annotation/import origins and undeclared files
 are rejected. Pin the externally recorded manifest digest through
 `load_bundle(path, expected_sha256=...)` when exchanging a bundle. Bind relocated
 videos explicitly by camera ID with `verify_videos`; historical video paths are

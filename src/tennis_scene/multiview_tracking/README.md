@@ -11,7 +11,7 @@
 
 入出力はどちらも1クリップのstoreです。 `--players-per-side` はシングルスで1、ダブルスで2を明示します。 `--candidate-artifact` は省略すると入力storeの現在の参照を使います。実際に読み込んだ成果物ID・記述子SHA-256、設定、実装digest、選別領域を出力記述子に保存します。同じ入力と設定で実行すると同じ内容アドレスを採用します。
 
-`--observations-store` を指定すると、候補の来歴に固定された検出v2、pose v2、ローカル校正、カメラごとの半回転を照合します。候補だけの入力も受け付けます。その場合、区間の再割当を行い、2Dで確認できない重複仮説を `reprojection_unavailable`、来歴を `reprojection_evidence=unavailable` と記録します。旧来の断片統合は `--legacy-fragment-linking` で実行できます。
+`--observations-store` を指定すると、候補の来歴に固定された検出v2、pose v2、ローカル校正、カメラごとの半回転を照合します。候補だけの入力も受け付けます。その場合、区間の再割当を行い、2Dで確認できない重複仮説を `reprojection_unavailable`、来歴を `reprojection_evidence=unavailable` と記録します。
 
 ## 時間窓内の割当
 

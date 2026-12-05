@@ -416,9 +416,6 @@ def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
     stage = prepare_tracking(inputs, fps=10, config=TrackingConfig(1))
     assert stage.graphs[0].cores == (0,)
     views = _projected_source_rows(inputs)
-    baseline, _ = track_with_diagnostics(
-        inputs, fps=10, config=stage.config, reassign_overlaps=False
-    )
     plan = prepare_reassignment(stage, views)
     (hypothesis,) = plan.hypotheses
     assert (hypothesis.status, hypothesis.frame) == ("duplicate", 10)
@@ -441,7 +438,6 @@ def test_reassigned_tail_keeps_raw_rows_and_frozen_core(
         inputs, fps=10, config=stage.config, views=views
     )
     assert diagnostics is not None and diagnostics.reassignment is not None
-    assert baseline.selection.decisions[0].observed_frames == 11
     assert result.selection.selected_track_ids == (0,)
     selected = result.track_ids == 0
     assert result.candidate_indices[selected & result.observed].tolist() == [
