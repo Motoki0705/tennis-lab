@@ -81,6 +81,12 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 `ShotTrajectory` の `segments` は `[t, x, y, z]` の連続区間の配列です。時刻は打点からの秒、位置は m で、打点・着地点と同じくネットが Y=0、ペア A が負の Y 側です。`input` にシーンの版・SHA-256 とジオメトリの版を返します。`sourceKind` で推定点を含む軌道が分かります。軌道を返せない場合の理由は `trajectoryMissingReason`、エリアを返せない理由は `zoneMissingReason` にあります。
 
+## サーブ分析
+
+`GET /v0/matches/{id}/serves` は、認可された試合のサーブ行と指標を返します。`serveSide` は `deuce` または `ad`、`pointOutcome` はサーバーから見た `won` または `lost` です。打点とスコアが食い違った場合は `serveSide` が `null` になり、`evidence` にスコアと打点の判定をそれぞれ残します。サーブ番号、種類、イン／フォルト／レット、コース、球速、軌道の欠測理由は該当する `*MissingReason` で確認できます。
+
+`trajectory` はショット分析と共通の `ShotTrajectory` です。`landing` は同じ座標系なので、着地の印に使えます。`metrics` は通常の試合 API と同じ世代の保存済みセルです。条件は `serve_side=deuce&point_outcome=won` の形式で、内訳では `&serve_type=serve_overhead` または `&serve_course=t` が続きます。`metrics` の `side` はサーバーのペア A/B を表します。 [集計と保留条件](../../tennis_scene/analytics/README.md#serve-analysis-by-court-side-and-point-result)
+
 ## 契約と検証
 
 レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend` で [OpenAPI](openapi.json) を生成します。

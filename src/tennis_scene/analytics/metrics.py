@@ -10,6 +10,14 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.serve_conditions import (
+    SERVE_ANALYSIS_VERSION,
+    SERVE_BIN_VALUES,
+    SERVE_COURSE_SHARE,
+    SERVE_MEAN_SPEED,
+    SERVE_METRIC_AXES,
+    SERVE_TYPE_SHARE,
+)
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONE_VERSION,
@@ -157,6 +165,14 @@ _RULES: dict[str, dict[str, Any]] = {
         "double_fault_in_return_win_denominator": True,
         "double_fault_in_return_in_play_denominator": False,
         "eligibility": "Identify attempts from confirmed context. A let replays the same serve number and its first bounce is outside the rally. A first observed shot can have an unknown serve number.",
+    },
+    "serve_analysis_condition": {
+        "version": SERVE_ANALYSIS_VERSION,
+        "eligibility": "Compare observed serve attempts by the server's score side and the human-confirmed point result. The server's half based on the pre-point score must agree with the ball's reconstructed X at contact. Each attempt in a point keeps its own observation and shares the point result. Service lets are excluded.",
+        "point_winner_source": "projects_json",
+        "serve_course": "Classify the observed first opponent-side bounce by the lateral thirds of the diagonal service box, from centre line to outside. The boundary belongs to the outer third and a wide fault on the same half can be wide.",
+        "speed_unit": "km/h",
+        "estimate": "reference",
     },
     "ace": {
         "requires": [
@@ -390,6 +406,34 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("point", "ace"),
         definition_version="4",
+    ),
+    MetricDefinition(
+        SERVE_TYPE_SHARE,
+        "Serve attempts of the selected type.",
+        "Observed serve attempts with a known type in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_TYPE_SHARE],
+    ),
+    MetricDefinition(
+        SERVE_COURSE_SHARE,
+        "Serve attempts with a first landing in the selected course.",
+        "Observed serve attempts with a known course in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_COURSE_SHARE],
+    ),
+    MetricDefinition(
+        SERVE_MEAN_SPEED,
+        "Mean outgoing serve speed (km/h).",
+        "Observed serve attempts with a measured outgoing speed in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_MEAN_SPEED],
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -763,6 +807,12 @@ class MetricRecord:
             or ("zone" in bins and bins["zone"] not in CONTACT_ZONES)
         ):
             raise ValueError("Invalid shot analysis conditions or bin_version")
+        if self.metric_id in SERVE_METRIC_AXES and (
+            self.bin_version != SERVE_ANALYSIS_VERSION
+            or set(bins) != set(SERVE_METRIC_AXES[self.metric_id])
+            or any(value not in SERVE_BIN_VALUES[axis] for axis, value in bins.items())
+        ):
+            raise ValueError("Invalid serve analysis conditions or bin_version")
 
         if not isinstance(self.excluded_by_reason, dict):
             raise ValueError("excluded_by_reason must be an object")

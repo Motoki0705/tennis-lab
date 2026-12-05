@@ -1,0 +1,88 @@
+"""Map analytics serve observations onto the match API contract."""
+
+from __future__ import annotations
+
+from src.tennis_scene.analytics.serve_analysis import Serve
+from src.tennis_web.backend.schemas import (
+    PointScore,
+    ServeAnalysisRow,
+    ServeEvidence,
+    SideCounts,
+)
+from src.tennis_web.backend.shots import ShotProjection
+
+
+def serve_row(
+    serve: Serve, point_id: str | None, index: int, projection: ShotProjection,
+) -> ServeAnalysisRow:
+    point, shot, attempt, score = serve.point, serve.shot, serve.attempt, serve.score
+    geometry = shot.geometry if shot is not None else None
+    positions = projection.analysis_shot(shot, index, point_id) if shot is not None else None
+    id_suffix = str(attempt["id"]) if attempt else f"shot-{shot.id}" if shot else None
+    if id_suffix is None:
+        raise ValueError("A serve row requires a persisted attempt or a contact")
+    attempt_evidence = attempt["evidence_json"] if attempt is not None else {}
+    gt = attempt_evidence.get("outcome_gt", {})
+    gt_reference = gt or attempt_evidence.get("outcome_gt_conflict", {})
+    before = score.before
+    return ServeAnalysisRow(
+        id=f"sv-{id_suffix}",
+        point_id=point_id,
+        shot_id=positions.id if positions else None,
+        server_team=score.server,
+        point_winner_team=score.winner,
+        point_outcome=serve.point_outcome.value,
+        point_outcome_missing_reason=serve.point_outcome.missing_reason,
+        serve_side=serve.side.value,
+        serve_side_missing_reason=serve.side.missing_reason,
+        serve_number=serve.number.value,
+        serve_number_missing_reason=serve.number.missing_reason,
+        serve_type=serve.serve_type.value,
+        serve_type_missing_reason=serve.serve_type.missing_reason,
+        result=serve.result.value,
+        result_missing_reason=serve.result.missing_reason,
+        fault_cause=(
+            attempt["fault_cause"]
+            if attempt and serve.result.value == "fault" and "fault_cause" not in serve.attempt_conflicts
+            else None
+        ),
+        course=serve.course.value,
+        course_missing_reason=serve.course.missing_reason,
+        speed_kmh=serve.speed_kmh.value,
+        speed_missing_reason=serve.speed_kmh.missing_reason,
+        landing=positions.landing if positions else None,
+        landing_missing_reason=positions.landing_missing_reason if positions else "serve_contact_missing",
+        trajectory=positions.trajectory if positions else None,
+        trajectory_missing_reason=positions.trajectory_missing_reason if positions else "serve_contact_missing",
+        evidence=ServeEvidence(
+            serve_attempt_ids=[row["id"] for row in serve.attempts],
+            ball_event_ids=list(serve.event_ids),
+            result_event_ids=sorted(set(attempt_evidence.get("evidence_ball_event_ids", ()))),
+            point_ids=[view.id for view in point.local] if point is not None else [],
+            sequence_point_ids=list(point.sequence_point_ids) if point is not None else [],
+            geometry_id=geometry["id"] if geometry else None,
+            geometry_version=geometry["definition_version"] if geometry else None,
+            court_profile_id=geometry["profile_id"] if geometry else None,
+            score_source="projects_json" if score.hold is None else None,
+            score_before=PointScore(
+                games=SideCounts(A=before.games[0], B=before.games[1]),
+                points=SideCounts(A=before.points[0], B=before.points[1]),
+            ) if before is not None else None,
+            projects_sha256=score.source_sha256,
+            score_label_ids=list(score.label_ids),
+            attempt_source=attempt["source_kind"] if attempt else None,
+            number_basis=serve.number_basis,
+            number_restriction=serve.number_restriction,
+            result_basis=gt.get("result_basis") or attempt_evidence.get("result_reason") or (
+                attempt["source_kind"] if attempt is not None and serve.result.value is not None else None
+            ),
+            outcome_gt_label_id=gt_reference.get("label_id"),
+            outcome_gt_serve_attempt_id=gt_reference.get("serve_attempt_id"),
+            conflicting_attempt_fields=list(serve.attempt_conflicts),
+            attempt_hold_reasons=attempt_evidence.get("sequence_hold_reasons", []),
+            score_side=serve.score_side,
+            contact_side=serve.contact_side,
+            contact_x_m=geometry["contact_x_m"] if geometry else None,
+            server_end=serve.server_end,
+        ),
+    )

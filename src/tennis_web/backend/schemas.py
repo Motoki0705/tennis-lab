@@ -13,13 +13,20 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthConfidence,
     GroundTruthSource,
 )
+from src.tennis_scene.analytics.serve_analysis import ServeNumber, ServeResult
+from src.tennis_scene.analytics.serve_conditions import (
+    ServeCourse,
+    ServePointOutcome,
+    ServeSide,
+    ServeType,
+)
 from src.tennis_scene.analytics.shot_analysis import (
     AnalysisStroke,
     ContactZone,
     StrokeType,
     TrajectoryPoint,
 )
-from src.utils.tennis_scoring import Side
+from src.utils.tennis_scoring import CourtEnd, Side
 
 CONTRACT_VERSION = "tennis-web.v0"
 ResolutionStatus = Literal["confirmed", "estimated"]
@@ -309,6 +316,68 @@ class ShotPage(ResponseModel):
 class PointScore(ResponseModel):
     games: SideCounts
     points: SideCounts
+
+
+class ServeEvidence(ResponseModel):
+    serve_attempt_ids: list[int]
+    ball_event_ids: list[int]
+    result_event_ids: list[int]
+    point_ids: list[int]
+    sequence_point_ids: list[int]
+    geometry_id: int | None
+    geometry_version: str | None
+    court_profile_id: int | None
+    score_source: Literal["projects_json"] | None
+    score_before: PointScore | None
+    projects_sha256: str | None
+    score_label_ids: list[int]
+    attempt_source: str | None
+    number_basis: str | None
+    number_restriction: str | None
+    result_basis: str | None
+    outcome_gt_label_id: int | None
+    outcome_gt_serve_attempt_id: int | None
+    conflicting_attempt_fields: list[str]
+    attempt_hold_reasons: list[str]
+    score_side: ServeSide | None
+    contact_side: ServeSide | None
+    contact_x_m: float | None
+    server_end: CourtEnd | None
+
+
+class ServeAnalysisRow(ResponseModel):
+    id: str
+    point_id: str | None
+    shot_id: str | None
+    server_team: Side | None
+    point_winner_team: Side | None
+    point_outcome: ServePointOutcome | None
+    point_outcome_missing_reason: str | None
+    serve_side: ServeSide | None
+    serve_side_missing_reason: str | None
+    serve_number: ServeNumber | None
+    serve_number_missing_reason: str | None
+    serve_type: ServeType | None
+    serve_type_missing_reason: str | None
+    result: ServeResult | None
+    result_missing_reason: str | None
+    fault_cause: str | None
+    course: ServeCourse | None
+    course_missing_reason: str | None
+    speed_kmh: float | None
+    speed_missing_reason: str | None
+    landing: LandingPosition | None
+    landing_missing_reason: str | None
+    trajectory: ShotTrajectory | None
+    trajectory_missing_reason: str | None
+    evidence: ServeEvidence
+
+
+class ServeAnalysis(ResponseModel):
+    match_id: str
+    generation: str
+    serves: list[ServeAnalysisRow]
+    metrics: list[MetricCell]
 
 
 class PointServer(ResponseModel):

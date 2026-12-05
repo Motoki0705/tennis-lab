@@ -1680,6 +1680,644 @@
         "title": "ReferenceValue",
         "type": "object"
       },
+      "ServeAnalysis": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "matchId": {
+            "title": "Matchid",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCell"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "serves": {
+            "items": {
+              "$ref": "#/components/schemas/ServeAnalysisRow"
+            },
+            "title": "Serves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "matchId",
+          "generation",
+          "serves",
+          "metrics"
+        ],
+        "title": "ServeAnalysis",
+        "type": "object"
+      },
+      "ServeAnalysisRow": {
+        "additionalProperties": false,
+        "properties": {
+          "course": {
+            "anyOf": [
+              {
+                "enum": [
+                  "t",
+                  "body",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course"
+          },
+          "courseMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coursemissingreason"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/ServeEvidence"
+          },
+          "faultCause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faultcause"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "landing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandingPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "landingMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landingmissingreason"
+          },
+          "pointId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointid"
+          },
+          "pointOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointoutcome"
+          },
+          "pointOutcomeMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointoutcomemissingreason"
+          },
+          "pointWinnerTeam": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointwinnerteam"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in",
+                  "fault",
+                  "let"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "resultMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultmissingreason"
+          },
+          "serveNumber": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servenumber"
+          },
+          "serveNumberMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servenumbermissingreason"
+          },
+          "serveSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deuce",
+                  "ad"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serveside"
+          },
+          "serveSideMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servesidemissingreason"
+          },
+          "serveType": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serve_overhead",
+                  "serve_underhand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servetype"
+          },
+          "serveTypeMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servetypemissingreason"
+          },
+          "serverTeam": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serverteam"
+          },
+          "shotId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotid"
+          },
+          "speedKmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedkmh"
+          },
+          "speedMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedmissingreason"
+          },
+          "trajectory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShotTrajectory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trajectoryMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trajectorymissingreason"
+          }
+        },
+        "required": [
+          "id",
+          "pointId",
+          "shotId",
+          "serverTeam",
+          "pointWinnerTeam",
+          "pointOutcome",
+          "pointOutcomeMissingReason",
+          "serveSide",
+          "serveSideMissingReason",
+          "serveNumber",
+          "serveNumberMissingReason",
+          "serveType",
+          "serveTypeMissingReason",
+          "result",
+          "resultMissingReason",
+          "faultCause",
+          "course",
+          "courseMissingReason",
+          "speedKmh",
+          "speedMissingReason",
+          "landing",
+          "landingMissingReason",
+          "trajectory",
+          "trajectoryMissingReason",
+          "evidence"
+        ],
+        "title": "ServeAnalysisRow",
+        "type": "object"
+      },
+      "ServeEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "attemptHoldReasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Attemptholdreasons",
+            "type": "array"
+          },
+          "attemptSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attemptsource"
+          },
+          "ballEventIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Balleventids",
+            "type": "array"
+          },
+          "conflictingAttemptFields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflictingattemptfields",
+            "type": "array"
+          },
+          "contactSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deuce",
+                  "ad"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactside"
+          },
+          "contactXM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactxm"
+          },
+          "courtProfileId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courtprofileid"
+          },
+          "geometryId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometryid"
+          },
+          "geometryVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometryversion"
+          },
+          "numberBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numberbasis"
+          },
+          "numberRestriction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numberrestriction"
+          },
+          "outcomeGtLabelId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomegtlabelid"
+          },
+          "outcomeGtServeAttemptId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomegtserveattemptid"
+          },
+          "pointIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pointids",
+            "type": "array"
+          },
+          "projectsSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projectssha256"
+          },
+          "resultBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultbasis"
+          },
+          "resultEventIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Resulteventids",
+            "type": "array"
+          },
+          "scoreBefore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scoreLabelIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Scorelabelids",
+            "type": "array"
+          },
+          "scoreSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deuce",
+                  "ad"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scoreside"
+          },
+          "scoreSource": {
+            "anyOf": [
+              {
+                "const": "projects_json",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scoresource"
+          },
+          "sequencePointIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Sequencepointids",
+            "type": "array"
+          },
+          "serveAttemptIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Serveattemptids",
+            "type": "array"
+          },
+          "serverEnd": {
+            "anyOf": [
+              {
+                "enum": [
+                  -1,
+                  1
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serverend"
+          }
+        },
+        "required": [
+          "serveAttemptIds",
+          "ballEventIds",
+          "resultEventIds",
+          "pointIds",
+          "sequencePointIds",
+          "geometryId",
+          "geometryVersion",
+          "courtProfileId",
+          "scoreSource",
+          "scoreBefore",
+          "projectsSha256",
+          "scoreLabelIds",
+          "attemptSource",
+          "numberBasis",
+          "numberRestriction",
+          "resultBasis",
+          "outcomeGtLabelId",
+          "outcomeGtServeAttemptId",
+          "conflictingAttemptFields",
+          "attemptHoldReasons",
+          "scoreSide",
+          "contactSide",
+          "contactXM",
+          "serverEnd"
+        ],
+        "title": "ServeEvidence",
+        "type": "object"
+      },
       "SessionReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -3084,6 +3722,111 @@
           }
         ],
         "summary": "Get Media"
+      }
+    },
+    "/v0/matches/{id}/serves": {
+      "get": {
+        "description": "Read serves and saved side-by-winner metrics in an authorized match.",
+        "operationId": "get_serves_v0_matches__id__serves_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServeAnalysis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Serves"
       }
     },
     "/v0/matches/{id}/shots": {

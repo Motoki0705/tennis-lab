@@ -208,6 +208,7 @@ def test_openapi_matches_live_routes() -> None:
         "/v0/matches": ["get"],
         "/v0/matches/{id}": ["get"],
         "/v0/matches/{id}/shots": ["get"],
+        "/v0/matches/{id}/serves": ["get"],
         "/v0/matches/{id}/points/{point_id}": ["get"],
         "/v0/matches/{id}/points/{point_id}/media": ["get"],
     }

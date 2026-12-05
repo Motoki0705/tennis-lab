@@ -24,6 +24,7 @@ from src.tennis_scene.analytics.db.models import (
     Organization,
     PlayerIdentityMap,
     Point,
+    ServeAttempt,
     ShotGeometryFeature,
     Team,
     TeamPairAssignment,
@@ -152,6 +153,17 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
             session.add(arc)
             session.flush()
             quality = source
+            if source_id == "e004":
+                quality = {
+                    **source,
+                    "contact_window_fully_observed": True,
+                    "landing_window_fully_observed": True,
+                    "trajectory": {
+                        "version": "shot_trajectory.v1",
+                        "source_kind": "observed",
+                        "segments": [[[0.0, 2.0, -7.0, 1.0], [0.1, -3.0, 6.0, 0.03]]],
+                    },
+                }
             if source_id == "e095":
                 quality = {
                     **source,
@@ -182,6 +194,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     contact_x_m=2.0,
                     contact_y_m=contact_y,
                     contact_height_m=1.0,
+                    outgoing_speed_mps=30.0 if source_id == "e004" else None,
                     first_bounce_frame=event.frame + 3,
                     first_bounce_time_s=(event.frame + 3) / clip.fps,
                     first_bounce_x_m=-3.0,
@@ -240,6 +253,13 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         duplicate.terminal_cause = "net_error"
         duplicate.terminal_cause_source = "manual_confirmed"
     shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
+    with Session(postgres_db) as session, session.begin():
+        served = session.get_one(BallEvent, shots["e004"])
+        session.add(ServeAttempt(
+            owner_team_id=owner, clip_id=served.clip_id, point_id=served.point_id,
+            ball_event_id=served.id, attempt_index=0, serve_number=1,
+            replay_index=1, result="in", source_kind="manual_confirmed",
+        ))
     report = generate_statistics(
         postgres_db,
         match_context_id=match_id,
@@ -380,6 +400,47 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert combined["evidence"]["binVersion"] == "contact_zone.v1"
 
         _assert_saved_metrics(detail, report)
+        serve_response = client.get(f"{route}/serves").raise_for_status()
+        assert serve_response.headers["Cache-Control"] == "private, no-store"
+        analysis = serve_response.json()
+        assert analysis["matchId"] == detail["id"]
+        assert analysis["generation"] == report["generation"]
+        serve_ids = {"serve.type_share", "serve.course_share", "serve.mean_speed"}
+        assert analysis["metrics"] == [cell for cell in detail["metrics"] if cell["metricId"] in serve_ids]
+        serve = next(row for row in analysis["serves"] if row["shotId"] == f"s-{shots['e004']}")
+        assert (
+            serve["serveSide"], serve["serveNumber"], serve["serveType"], serve["result"],
+            serve["pointOutcome"], serve["course"], serve["speedKmh"],
+        ) == ("deuce", 1, "serve_overhead", "in", "won", "wide", 108.0)
+        assert serve["evidence"]["numberBasis"] == "manual_confirmed"
+        assert serve["evidence"]["scoreSource"] == "projects_json"
+        assert serve["evidence"]["projectsSha256"] == report["projects_json_sha256"]
+        assert serve["trajectoryMissingReason"] is None
+        assert serve["trajectory"] == {
+            "version": "shot_trajectory.v1",
+            "coordinateSystem": "court_pair_a_negative_y",
+            "input": {
+                "sceneSchemaVersion": 4,
+                "sceneSha256": next(
+                    clip["exports"]["scene/scene"]["sha256"]
+                    for clip in json.loads((fixture.root / "manifest.json").read_text())["clips"]
+                    if clip["clip_id"] == "video_000/clip_009"
+                ),
+                "geometryVersion": DEFINITION_VERSION,
+                "observationSha256": None,
+            },
+            "sourceKind": "observed",
+            "segments": [[[0.0, 2.0, -7.0, 1.0], [0.1, -3.0, 6.0, 0.03]]],
+        }
+        speed = next(
+            cell for cell in analysis["metrics"]
+            if cell["metricId"] == "serve.mean_speed" and cell["side"] == "A"
+            and cell["condition"] == "serve_side=deuce&point_outcome=won"
+        )
+        assert speed["value"]["value"] == 108.0 and speed["value"]["denominator"] == 1
+        assert speed["evidence"]["winnerSource"] == "projects_json"
+        assert client.get(f"{route}/serves", headers={"Authorization": ""}).status_code == 401
+        assert client.get("/v0/matches/m-9999/serves").status_code == 404
         with postgres_db.begin() as writable:
             writable.execute(
                 update(MetricSnapshot).values(
@@ -849,6 +910,7 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
             )
         _assert_stale_generation(postgres_db, client, route, owner, snapshot_id)
         assert client.get(f"{route}/shots").status_code == 409
+        assert client.get(f"{route}/serves").status_code == 409
 
 
 def test_read_api_rejects_stale_auto_generation(
