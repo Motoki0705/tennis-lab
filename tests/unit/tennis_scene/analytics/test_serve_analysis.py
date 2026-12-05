@@ -3,9 +3,16 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
 import pytest
 
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    DEFINITION_VERSION,
+    BallTrajectory,
+    GeometryEvent,
+    extract_geometry,
+)
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
@@ -22,6 +29,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OUTCOME_GT_ATTEMPT_SOURCE
 from src.tennis_scene.analytics.statistics_outcomes import PointFacts, ShotFacts
+from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 
 def _example(
@@ -64,6 +72,7 @@ def _example(
         "landing_source_kind": "observed",
         "quality_json": {
             "contact_window_fully_observed": True, "landing_window_fully_observed": True,
+            "contact_x_side": 0 if abs(contact_x) < 0.033 else (1 if -end * contact_x > 0 else -1),
         },
     }
     shot = Contact(
@@ -125,7 +134,7 @@ def test_serve_side_uses_server_perspective_and_score(
     ("changes", "side_reason", "outcome"),
     [
         ({"contact_x": -1.4}, "score_contact_side_conflict", "lost"),
-        ({"contact_x": 0.01}, "serve_contact_near_center_line", "lost"),
+        ({"contact_x": 0.01}, "serve_contact_window_side_ambiguous", "lost"),
         ({"score_source": "match_sequence"}, "human_score_not_confirmed", None),
         ({"status": "probable"}, "serve_contact_uncertain", "lost"),
     ],
@@ -149,6 +158,79 @@ def test_let_retains_attempt_and_independent_ball_observation() -> None:
     assert serve.event_ids == (11,)
     assert serve.attempt_id == 101
     assert serve.side.value == "deuce"
+
+
+def test_serve_side_holds_when_the_complete_s4_contact_window_spans_the_center() -> None:
+    positions = np.column_stack((
+        np.full(12, 0.5), np.linspace(-10.0, 5.0, 12), np.linspace(2.0, 0.03, 12),
+    ))
+    positions[1, 0] = -0.4
+    track = BallTrajectory(positions, np.ones(12, dtype=np.bool_), fps=30.0)
+    [shot] = extract_geometry(
+        track,
+        (
+            GeometryEvent("serve", 2, "shot", "serve_overhead", 1.0, -1, "certain"),
+            GeometryEvent("bounce", 11, "bounce", status="certain"),
+        ),
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    ).shots
+    assert shot.contact_position is not None and shot.contact_position.xyz[0] == 0.5
+    assert shot.quality["contact_window_fully_observed"]
+    assert shot.quality["contact_x_side"] == 0
+    point, geometry = _example(contact_x=shot.contact_position.xyz[0])
+    geometry["quality_json"] = shot.quality
+    [serve] = observe_serves(*_input((point, geometry)))
+    assert serve.score_side == "deuce"
+    assert serve.side.value is None
+    assert serve.side.missing_reason == "serve_contact_window_side_ambiguous"
+    sample = _serve_analysis_sample(
+        "serve.mean_speed", Subject("team", "A"), serve,
+        {"serve_side": "deuce", "point_outcome": "lost"},
+    )
+    assert sample.numerator_ids is None and sample.reason == serve.side.missing_reason
+
+
+def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
+    point, geometry = _example()
+    geometry["definition_version"] = "s4_geometry.v3"
+    del geometry["quality_json"]["contact_x_side"]
+    [serve] = observe_serves(*_input((point, geometry)))
+    assert serve.side.value is None
+    assert serve.side.missing_reason == "serve_contact_window_side_not_generated"
+    assert serve.speed_kmh.value == 108.0
+
+
+def test_certain_service_let_excludes_an_attempt_with_unknown_stored_result() -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), winner="B", score_source="projects_json",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    first = fixture.event(point, 4, "serve_overhead", -1)
+    let = fixture.event(point, 7, "service_let", kind="net")
+    replay = fixture.event(point, 20, "serve_overhead", -1)
+    stored = fixture.attempt(point, first, 1, "unknown")
+    played = fixture.attempt(point, replay, 1, "in", replay=1)
+    for event, speed in ((first, 20.0), (replay, 30.0)):
+        fixture.geometry(
+            event, profile_id=1, contact_x_m=1.5, outgoing_speed_mps=speed,
+            quality_json={"contact_window_fully_observed": True, "contact_x_side": 1},
+        )
+    data, cells = fixture.aggregate()
+    [let_serve, _] = observe_serves(fixture.tables, data)
+    assert stored["result"] == "unknown" and let_serve.result.value == "let"
+    assert let_serve.annotated_let_event_ids == (let["id"],)
+    assert let_serve.side.value == "deuce" and let_serve.speed_kmh.value == 72.0
+    speed = next(
+        cell.record for cell in cells
+        if cell.record.metric_id == "serve.mean_speed" and cell.record.subject_id == "A"
+        and cell.record.filters["bins"] == {"serve_side": "deuce", "point_outcome": "lost"}
+    )
+    assert speed.excluded_by_reason == {"service_let": 1}
+    assert speed.source_ids["denominator_serve_attempt_ids"] == [played["id"]]
+    assert speed.value == 108.0
 
 
 def test_gt_result_without_a_number_keeps_the_sequence_number_evidence() -> None:

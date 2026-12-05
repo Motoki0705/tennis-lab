@@ -168,7 +168,7 @@ _RULES: dict[str, dict[str, Any]] = {
     },
     "serve_analysis_condition": {
         "version": SERVE_ANALYSIS_VERSION,
-        "eligibility": "Compare observed serve attempts by the server's score side and the human-confirmed point result. The server's half based on the pre-point score must agree with the ball's reconstructed X at contact. Each attempt in a point keeps its own observation and shares the point result. Service lets are excluded.",
+        "eligibility": "Compare observed serve attempts by the server's score side and the human-confirmed point result. The pre-point score half must agree with the S4 verdict over the full ball X contact window. Each attempt in a point keeps its own observation and shares the point result. Exclude service lets established by a stored attempt or certain annotation evidence.",
         "point_winner_source": "projects_json",
         "serve_course": "Classify the observed first opponent-side bounce by the lateral thirds of the diagonal service box, from centre line to outside. The boundary belongs to the outer third and a wide fault on the same half can be wide.",
         "speed_unit": "km/h",
@@ -415,6 +415,7 @@ _DEFINITIONS = (
         ("team",),
         rules=("serve_analysis_condition",),
         bin_axes=SERVE_METRIC_AXES[SERVE_TYPE_SHARE],
+        definition_version="2",
     ),
     MetricDefinition(
         SERVE_COURSE_SHARE,
@@ -424,6 +425,7 @@ _DEFINITIONS = (
         ("team",),
         rules=("serve_analysis_condition",),
         bin_axes=SERVE_METRIC_AXES[SERVE_COURSE_SHARE],
+        definition_version="2",
     ),
     MetricDefinition(
         SERVE_MEAN_SPEED,
@@ -434,6 +436,7 @@ _DEFINITIONS = (
         count_relation="mean",
         rules=("serve_analysis_condition",),
         bin_axes=SERVE_METRIC_AXES[SERVE_MEAN_SPEED],
+        definition_version="2",
     ),
     MetricDefinition(
         "return.point_win_rate",

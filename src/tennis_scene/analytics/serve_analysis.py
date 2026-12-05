@@ -21,7 +21,11 @@ from src.tennis_scene.analytics.serve_conditions import (
     ServeType,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
-from src.tennis_scene.analytics.statistics_confirmation import NUMBER_DEPENDS_ON_RESULT
+from src.tennis_scene.analytics.statistics_confirmation import (
+    CONFIRMATION_POLICIES,
+    NUMBER_DEPENDS_ON_RESULT,
+    OUTCOME_DEPENDENT_CONFIRMATION,
+)
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
@@ -32,6 +36,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import SERVE_GT_CONFLICT
 from src.tennis_scene.analytics.statistics_serves import (
     serve_context_hold,
     serve_number_evidence,
+    serve_outcome_route,
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
@@ -39,6 +44,8 @@ from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side, game_rule
 
 ServeNumber = Literal[1, 2]
 ServeResult = Literal["in", "fault", "let"]
+ServeOutcomeKind = Literal["confirmed", "reference", "unavailable"]
+ANNOTATED_SERVICE_LET = "annotated_service_let"
 T = TypeVar("T")
 
 
@@ -63,6 +70,14 @@ class ServeScore:
 
 
 @dataclass(frozen=True)
+class ServeOutcome:
+    result: ServeResult | None
+    kind: ServeOutcomeKind
+    source: str | None
+    hold_reason: str | None = None
+
+
+@dataclass(frozen=True)
 class Serve:
     point: CanonicalPoint | None
     shot: Contact | None
@@ -78,6 +93,7 @@ class Serve:
     number_restriction: str | None
     serve_type: Fact[ServeType]
     result: Fact[ServeResult]
+    annotated_let_event_ids: tuple[int, ...]
     point_outcome: Fact[ServePointOutcome]
     course: Fact[ServeCourse]
     speed_kmh: Fact[float]
@@ -95,6 +111,25 @@ class Serve:
     @property
     def event_ids(self) -> tuple[int, ...]:
         return tuple(sorted(view.id for view in self.shot.views)) if self.shot else ()
+
+    @property
+    def outcome(self) -> ServeOutcome:
+        result = self.result.value
+        if result is None:
+            return ServeOutcome(None, "unavailable", None, self.result.missing_reason)
+        if self.annotated_let_event_ids:
+            return ServeOutcome("let", "confirmed", ANNOTATED_SERVICE_LET)
+        attempt = self.attempt
+        assert attempt is not None
+        manual = attempt["source_kind"] == "manual_confirmed"
+        if result == "let":
+            return ServeOutcome(result, "confirmed" if manual else "reference", attempt["source_kind"])
+        route = serve_outcome_route(attempt)
+        dependent = route in CONFIRMATION_POLICIES["serve.first_in_rate"].outcome_dependent
+        return ServeOutcome(
+            result, "confirmed" if manual else "reference", route.value,
+            OUTCOME_DEPENDENT_CONFIRMATION if dependent else None,
+        )
 
 
 def _score(point: CanonicalPoint | None, ingest: Row) -> ServeScore:
@@ -138,9 +173,7 @@ def _score_side(score: ServeScore, rules: ScoringRules | None) -> Fact[ServeSide
     return Fact("ad" if sum(score.before.points) % 2 else "deuce")
 
 
-def _contact_side(
-    geometry: Row | None, end: CourtEnd | None, profile: CourtNetProfile | None,
-) -> Fact[ServeSide]:
+def _contact_side(geometry: Row | None, end: CourtEnd | None) -> Fact[ServeSide]:
     if geometry is None:
         return Fact(None, "shot_geometry_missing")
     x = geometry.get("contact_x_m")
@@ -148,13 +181,17 @@ def _contact_side(
         return Fact(None, "contact_x_missing")
     if end is None:
         return Fact(None, "server_end_unresolved")
-    if profile is None:
-        return Fact(None, "court_profile_missing")
-    if not geometry["quality_json"].get("contact_window_fully_observed"):
+    quality = geometry["quality_json"]
+    if not quality.get("contact_window_fully_observed"):
         return Fact(None, "serve_contact_window_incomplete")
-    if abs(x) <= profile.ball_radius_m:
-        return Fact(None, "serve_contact_near_center_line")
-    return Fact("deuce" if -end * x > 0 else "ad")
+    if "contact_x_side" not in quality:
+        return Fact(None, "serve_contact_window_side_not_generated")
+    side = quality["contact_x_side"]
+    if type(side) is not int or side not in (-1, 0, 1):
+        raise ValueError("Invalid S4 contact X side")
+    if side == 0:
+        return Fact(None, "serve_contact_window_side_ambiguous")
+    return Fact("deuce" if side == 1 else "ad")
 
 
 def _reconciled_side(
@@ -173,7 +210,9 @@ def _course(
 ) -> Fact[ServeCourse]:
     if side.value is None:
         return Fact(None, side.missing_reason)
-    assert geometry is not None and end is not None and profile is not None
+    assert geometry is not None and end is not None
+    if profile is None:
+        return Fact(None, "court_profile_missing")
     if geometry["landing_source_kind"] is None:
         return Fact(None, geometry["landing_missing_reason"])
     if geometry["landing_source_kind"] != "observed":
@@ -287,12 +326,22 @@ def _serve(
     profile_id = geometry.get("profile_id") if geometry is not None else None
     profile = profiles.get(profile_id) if profile_id is not None else None
     expected = _score_side(score, rules)
-    measured = _contact_side(geometry, end, profile)
+    measured = _contact_side(geometry, end)
     hold = context_hold or shot_hold
+    let_events = (
+        tuple(sorted({
+            event_id
+            for view in certain if view.excluded == "service_let" and view.immediate == "let"
+            for event_id in view.evidence_event_ids
+        }))
+        if hold is None and shot is not None and shot.immediate == "let" else ()
+    )
+    if let_events:
+        result = Fact("let")
     side = _reconciled_side(expected, measured, hold)
     return Serve(
         point, shot, attempts, conflicts, score, expected.value, measured.value, end, side,
-        number, basis, restriction, serve_type, result, _point_outcome(score, context_hold),
+        number, basis, restriction, serve_type, result, let_events, _point_outcome(score, context_hold),
         _course(geometry, end, side, profile), _speed(geometry),
         hold or (SERVE_GT_CONFLICT if "result" in conflicts else None),
     )

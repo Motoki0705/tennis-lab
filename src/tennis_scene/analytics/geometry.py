@@ -25,8 +25,8 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_V4,
 )
 
-DEFINITION_VERSION = "s4_geometry.v3"
-READABLE_DEFINITION_VERSIONS = ("s4_geometry.v2", DEFINITION_VERSION)
+DEFINITION_VERSION = "s4_geometry.v4"
+READABLE_DEFINITION_VERSIONS = ("s4_geometry.v2", "s4_geometry.v3", DEFINITION_VERSION)
 BIN_VERSION = "s4_bins.v2"
 HEIGHT_BIN_WIDTH_M = 0.5
 DEPTH_BIN_EDGES_M = (0.0, 2.0, 4.0)
@@ -929,6 +929,7 @@ def _shot(
         if contact_window
         else None,
         "contact_window_fully_observed": contact_complete,
+        "contact_x_side": contact_x_side,
         "contact_zone": {"version": CONTACT_ZONE_VERSION, **asdict(zone)},
         "trajectory": trajectory,
         "trajectory_missing_reason": trajectory_missing,

@@ -13,7 +13,11 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthConfidence,
     GroundTruthSource,
 )
-from src.tennis_scene.analytics.serve_analysis import ServeNumber, ServeResult
+from src.tennis_scene.analytics.serve_analysis import (
+    ServeNumber,
+    ServeOutcomeKind,
+    ServeResult,
+)
 from src.tennis_scene.analytics.serve_conditions import (
     ServeCourse,
     ServePointOutcome,
@@ -345,6 +349,13 @@ class ServeEvidence(ResponseModel):
     server_end: CourtEnd | None
 
 
+class ServeAnalysisOutcome(ResponseModel):
+    result: ServeResult | None
+    kind: ServeOutcomeKind
+    source: str | None
+    hold_reason: str | None
+
+
 class ServeAnalysisRow(ResponseModel):
     id: str
     point_id: str | None
@@ -361,6 +372,7 @@ class ServeAnalysisRow(ResponseModel):
     serve_type_missing_reason: str | None
     result: ServeResult | None
     result_missing_reason: str | None
+    outcome: ServeAnalysisOutcome
     fault_cause: str | None
     course: ServeCourse | None
     course_missing_reason: str | None

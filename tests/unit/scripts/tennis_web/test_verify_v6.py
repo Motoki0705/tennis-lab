@@ -1,14 +1,72 @@
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
-from scripts.tennis_web.verify_v6 import _compare_point_outcomes
+from scripts.tennis_web.verify_v6 import (
+    _compare_point_outcomes,
+    _compare_serve_analysis,
+    _require_serve_inventory,
+)
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
 )
 from src.utils.tennis_scoring import ScoreCount
+
+
+@pytest.fixture
+def serve_inventory() -> tuple[list[dict[str, Any]], dict[int, int]]:
+    stored = {event: 1000 + event for event in range(1, 95)}
+    holds = {92: "contact_coordinates_missing", 93: "contact_coordinates_missing",
+             94: "trajectory_no_contiguous_samples"}
+    return [
+        {
+            "id": f"sv-{attempt}",
+            "shotId": f"s-{event}",
+            "evidence": {"ballEventIds": [event], "serveAttemptIds": [attempt]},
+            "trajectory": None if event in holds else {"segments": [[[0, 0, -3, 1]]]},
+            "trajectoryMissingReason": holds.get(event),
+        }
+        for event, attempt in stored.items()
+    ], stored
+
+
+def test_verifier_accepts_the_exact_serve_inventory_and_trajectory_holds(
+    serve_inventory: tuple[list[dict[str, Any]], dict[int, int]],
+) -> None:
+    _require_serve_inventory(*serve_inventory)
+
+
+@pytest.mark.parametrize("change", ["no_rows", "different_shot", "no_trajectories", "different_hold"])
+def test_verifier_rejects_serve_or_trajectory_loss(
+    serve_inventory: tuple[list[dict[str, Any]], dict[int, int]],
+    change: str,
+    tmp_path: Path,
+) -> None:
+    rows, stored = serve_inventory
+    match change:
+        case "no_rows":
+            rows.clear()
+        case "different_shot":
+            rows[0]["shotId"] = "s-100"
+            rows[0]["evidence"]["ballEventIds"] = [100]
+        case "no_trajectories":
+            for row in rows:
+                row.update(trajectory=None, trajectoryMissingReason="contact_coordinates_missing")
+        case "different_hold":
+            rows[-1]["trajectoryMissingReason"] = "contact_coordinates_missing"
+    message = "Serve API inventory" if change in ("no_rows", "different_shot") else "Expected 91"
+    # A matching metric inventory could survive shared row or trajectory loss.
+    cells = [{"metricId": "serve.mean_speed"}] * 48
+    with pytest.raises(ValueError, match=message):
+        _compare_serve_analysis(
+            {"matchId": "m-1", "generation": "fixture", "serves": rows, "metrics": cells},
+            {"generation": "fixture"}, {"id": "m-1", "metrics": cells}, tmp_path, stored,
+        )
 
 
 @pytest.mark.parametrize("missing", ["winner_and_cause", "cause_only"])

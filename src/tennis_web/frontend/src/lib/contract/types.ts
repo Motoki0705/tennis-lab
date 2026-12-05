@@ -319,6 +319,12 @@ export interface ServeAnalysisRow {
   serveTypeMissingReason: string | null;
   result: "in" | "fault" | "let" | null;
   resultMissingReason: string | null;
+  outcome: {
+    result: "in" | "fault" | "let" | null;
+    kind: "confirmed" | "reference" | "unavailable";
+    source: string | null;
+    holdReason: string | null;
+  };
   faultCause: string | null;
   course: ServeCourse | null;
   courseMissingReason: string | null;
