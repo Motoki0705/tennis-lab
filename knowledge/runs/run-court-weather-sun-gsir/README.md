@@ -557,3 +557,20 @@ CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
 | 30 | `dcef0c8240bc` | 4 | 0 | 0.026 px | 71.47% | 44.39% |
 | 31 | `a3426b566c65` | 2 | 0 | 0.005 px | 79.30% | 67.23% |
 | 32 | `32dc990da03e` | 3 | 0 | 0.001 px | 91.97% | 84.17% |
+
+### A2の床面受光点で計算する放射照度比
+
+A2は凍結したA0のカメラと床面平面で、各画素中心の光線と床面の交点を求める。床面を写す画素は、元のA0と同じNHTの期待camera zと平面深度を照合して決める。コート面に垂直な差の許容値はA1と同じ0.18768 m。NHTの期待深度は半透明物体の寄与を含み得るため、床面の判定には近似が残る。 [NHT公開出力の仕様](../../../src/synthetic_data_generation/rendering/nht/README.ja.md) · [受光点と合成](s1_floor_irradiance.py)
+
+床面の点と法線を両照明で共用する。64³の既存AO volumeから床面上の点で方向別可視性の球面調和係数を補間し、同じbakeの方向・立体角を用いて、環境光と床面法線の余弦との積を積分する。撮影照明は学習済みcubemap、再照明は固定天空に太陽円盤の直射を加える。直射は同じ方向・強度・余弦・weather boxと2 texel補正の影mapを使う。鏡面項とPBR対照の学習済み局所間接項は省き、床を拡散面として扱う。球面調和近似で負になった照度は0に収め、その画素数を記録する。
+
+輝度で `E_relit / E_capture` を求め、A0の表示線形RGBに同じ倍率を掛ける。分母下限0.0031308、倍率の平滑化と制限なし、sRGBと品質95 JPEGへの変換はA1と共通。床面外、深度欠損、深度差、AO volume外、影map外、分母下限未満を別々に数える。編集対象外はJPEG化前のRGB8でA0と一致する。
+
+| 依存 | 固定版 | 改変と再利用 |
+|---|---|---|
+| GS-IR | 上流 `e5a030b3957c11bb70d893cbb74835065d87ee72`、fork `tennis-lab-i2710` の `b1dc36465591fe31dd198057c34c0465100ed90e` | `tennis_s1/floor_irradiance.py` とテストを追加し `__main__.py` に入口を接続した。2 texel補正版のgeometry、AO、材質、ビルド済みwheelを再利用した。MITとInriaの非商用研究条件を保持する。 |
+| NHT | `bf05cd79b54475752fee8d8ebd19d743c5fa542f`、gsplat `c8d5acd22314c1c1144a30e635e08d9c738a8b39` | 凍結B00のcheckpoint、runtimeとカメラを公開の `nht-render` で照合する。公開CLIが同時に出力するRGB・alpha・depthのうち、合成対象の判定に期待深度を読む。 |
+
+[A2のGS-IR fork](https://github.com/Motoki0705/GS-IR/commit/b1dc36465591fe31dd198057c34c0465100ed90e) · [A2の依存一覧](a2/vendor.json)
+
+`nht_floor_depth.py prepare` に既存S1の `production-appearance-v2/plan.json` とそのSHA-256を渡し、`appearance-floor-irradiance-v1/depth-plan.json` を作る。同スクリプトの `render` を共有GPUキューで実行する。A2の `prepare` は深度計画とjob ID、A1の計画を固定し、4件の未投入ジョブ定義も書く。A2の `stage --name qa` は深度jobの終了値0とreceiptを照合し、凍結32視点の採点と比較図を保存する。将来の生成4件は、同じA2計画の32視点合格receiptを入口で照合してから描画を始める。 [深度の公開CLI接続](nht_floor_depth.py) · [計画と起動条件](production_floor_irradiance.py)
