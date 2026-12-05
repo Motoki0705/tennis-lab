@@ -24,7 +24,8 @@ Meiji-4camの評価と幾何の固定手順は [全view・4fold LOCO](ball3d/REA
 選択されない依存の配列はreplayに不要なのでコピーしない。
 
 loaderはsource文書、依存鎖、ファイル一覧、配列checksum/型、camera/frame軸、
-evidenceの窓の出自、side・校正・観測maskを検証する。注釈import由来や未宣言ファイルは拒否する。
+evidenceの窓の出自、side・校正・観測maskを検証する。`ball_points` はセレクタ `current` の v5 を要求する。
+注釈import由来や未宣言ファイルは拒否する。
 受け渡し時は外部に記録したdigestを `load_bundle(path, expected_sha256=...)` へ渡す。
 動画の移設は `verify_videos` へcamera ID別のpathを明示する。履歴の動画pathを自動探索しない。
 

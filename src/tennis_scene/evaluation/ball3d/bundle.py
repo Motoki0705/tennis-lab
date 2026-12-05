@@ -23,7 +23,6 @@ from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetecti
 from src.tennis_scene.pipeline.components.ball.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
-    BallPointsV4,
 )
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationOutput,
@@ -259,12 +258,16 @@ def load_bundle(
             BallDetectionOutput,
         )
         points_node = f"ball_points/{camera_id}"
-        if index["artifacts"][points_node]["version"] == 4:
-            points = _load_component(root, index, points_node, BALL_POINTS_PORT.schema, 4, BallPointsV4)
-        else:
-            points = _load_component(root, index, points_node, BALL_POINTS_PORT.schema, BALL_POINTS_PORT.version, BallPointsOutput)
-            if points.selection.method != "current":
-                raise ValueError("Ball3D fixed baseline bundle requires current ball points")
+        points = _load_component(
+            root,
+            index,
+            points_node,
+            BALL_POINTS_PORT.schema,
+            BALL_POINTS_PORT.version,
+            BallPointsOutput,
+        )
+        if points.selection.method != "current":
+            raise ValueError("Ball3D fixed baseline bundle requires current ball points")
         config = descriptors[f"ball_detection/{camera_id}"]["identity"]["settings"][
             "config"
         ]

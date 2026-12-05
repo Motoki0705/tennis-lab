@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import DirectoryPath, TypeAdapter
@@ -33,6 +33,8 @@ from src.tennis_web.backend.schemas import (
     Point,
     PointMedia,
     ResponseModel,
+    ShotPage,
+    ShotQuery,
 )
 from src.tennis_web.backend.tokens import (
     API_AUDIENCE,
@@ -294,6 +296,20 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return point
 
+    def get_shots(
+        id: str,
+        account_id: ApprovedAccount,
+        connection: Database,
+        query: Annotated[ShotQuery, Query()],
+    ) -> ShotPage:
+        """Page through stroke and contact-zone observations for an authorized match."""
+        page = matches.get_shots(
+            connection, account_id, _match_id(id), query, api.state.c16_documents
+        )
+        if page is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return page
+
     def get_media(
         id: str, point_id: str, account_id: ApprovedAccount, connection: Database
     ) -> PointMedia:
@@ -373,6 +389,9 @@ def create_app(
         get_point,
         methods=["GET"],
         responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/shots", get_shots, methods=["GET"], responses=detail_errors
     )
     api.add_api_route(
         "/v0/matches/{id}/points/{point_id}/media",

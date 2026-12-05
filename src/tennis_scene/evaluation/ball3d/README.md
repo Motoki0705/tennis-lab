@@ -7,8 +7,8 @@ from three camera streams, then scores the projection in the fourth camera. The
 
 ## Freeze the court geometry
 
-`loco_geometry` takes the 69-clip multiview-v4/v5 manifest, the #2363 clip
-component stores, and the pinned shared court and line drift artifacts. It verifies
+`loco_geometry` takes the 69-clip multiview-v4/v5 manifest, clip component stores
+with v3 player selections, and the pinned shared court and line drift artifacts. It verifies
 the camera/media identity and active dependency descriptors of `court_calibration`
 and `player_selection/*`. It pools the saved players' footpoints using the
 existing shared-side rule. A failed calibration, failed video decision, or
@@ -26,8 +26,8 @@ passes. The resulting geometry and these decisions are fixed across methods.
   --output "$new_inventory_directory"
 ```
 
-The archive inputs are the #2363 stores and the two court artifacts pinned in its
-[run condition](../../../../knowledge/runs/run-i2363-trt-player-video/condition.json).
+The original evaluation used the #2363 stores and the two court artifacts pinned
+in its [run condition](../../../../knowledge/runs/run-i2363-trt-player-video/condition.json).
 Record the returned inventory digest with the evaluation inputs and pass it to
 `load_geometry_inventory`. The inventory includes the declared split, calibrated
 cameras or failure for every clip, side decision evidence, and court/drift pins.

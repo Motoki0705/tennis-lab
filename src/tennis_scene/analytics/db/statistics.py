@@ -20,7 +20,10 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_records,
     query_records,
 )
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    READABLE_DEFINITION_VERSIONS,
+)
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
@@ -43,12 +46,15 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     available_score,
 )
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
+from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
     StatisticsInput,
+    shot_analysis_coverage,
     statistics_input,
 )
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
@@ -175,7 +181,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
     for row in tables["shot_geometry_features"]:
         clip_id = row["clip_id"]
         if (
-            row["definition_version"] != DEFINITION_VERSION
+            row["definition_version"] not in READABLE_DEFINITION_VERSIONS
             or row["bin_version"] != BIN_VERSION
         ):
             continue
@@ -383,7 +389,9 @@ def _point_result(point: PointFacts) -> Row:
     }
 
 
-def _contact_result(contact: Contact) -> Row:
+def _contact_result(contact: Contact, clips: dict[int, Row]) -> Row:
+    geometry = contact.geometry
+    trajectory, trajectory_hold = shot_trajectory_record(geometry, clips)
     return {
         "ball_event_id": contact.id,
         "point_id": contact.point_id,
@@ -398,6 +406,20 @@ def _contact_result(contact: Contact) -> Row:
         if contact.exclusion is None
         else None,
         "shot_geometry_ids": contact.geometry_ids,
+        "stroke": contact.stroke,
+        "contact_zone": contact.zone.zone,
+        "contact_zone_missing_reason": contact.zone.missing_reason,
+        "shot_analysis_exclusion": contact.analysis_exclusion,
+        "shot_analysis_team": contact.team,
+        "shot_analysis_outcome": shot_analysis_outcome(contact).to_record(),
+        "trajectory_saved": trajectory is not None,
+        "trajectory_missing_reason": trajectory_hold,
+        "trajectory_evidence": {
+            "version": trajectory["version"],
+            "source_kind": trajectory["source_kind"],
+            "input": trajectory["input"],
+            "segment_sample_counts": [len(run) for run in trajectory["segments"]],
+        } if trajectory is not None else None,
         "bins": contact.bins,
         "bin_withheld_reasons": contact.bin_reasons,
         "landing_call": contact.landing_call,
@@ -873,8 +895,9 @@ def generate_statistics(
             for cell in cells
         ]
     snapshots = _store_cells(engine, tables, generation, cells)
+    clips = {row["id"]: row for row in tables["clips"]}
     geometry_report = {"geometry_line_call_comparison": compare_geometry_line_calls(
-        data.contacts, {row["id"]: row for row in tables["clips"]}, policy.sources["line_call"],
+        data.contacts, clips, policy.sources["line_call"],
     )} if policy.geometry_line_call_reference else {}
     return {
         **geometry_report,
@@ -937,7 +960,8 @@ def generate_statistics(
             for point in data.points
         ],
         "point_results": [_point_result(point) for point in data.local_points.values()],
-        "shot_results": [_contact_result(shot) for shot in data.contacts],
+        "shot_analysis": shot_analysis_coverage(data.contacts),
+        "shot_results": [_contact_result(shot, clips) for shot in data.contacts],
         "metric_snapshots": snapshots,
     }
 
@@ -1049,7 +1073,7 @@ class _Evidence:
         attempts = {view.attempt["id"] for view in contact.views if view.attempt}
         return {
             **record,
-            "binding": _contact_result(contact),
+            "binding": _contact_result(contact, self.rows["clips"]),
             "point": self.point(contact.point_id)
             if contact.point_id is not None
             else None,

@@ -12,7 +12,6 @@ from src.tasks.court_side.hypothesis import EvidenceKind
 from src.tennis_scene.pipeline.components.ball.ball_points import (
     BALL_POINTS_PORT,
     BallPointsOutput,
-    BallPointsV4,
 )
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
@@ -66,9 +65,26 @@ class PinnedSideInputs:
     def __post_init__(self) -> None:
         if document_digest(self.source) != self.source_digest:
             raise ValueError("Court side clip/source membership disagrees with its pinned revision")
+        self._validate_references()
+
+    def _validate_references(self) -> None:
         expected = {"court_calibration", *(f"{side_input_stage(self.evidence)}/{c}" for c in self.source.camera_ids)}
         if self.references.keys() != expected:
             raise ValueError("Court side input nodes disagree with the selected evidence")
+        selection = PlayerSelectionModule.io
+        observation_schema = (
+            (BALL_POINTS_PORT.schema, BALL_POINTS_PORT.version)
+            if self.evidence == "ball"
+            else (selection.output_schema, selection.version)
+        )
+        for node, record in self.references.items():
+            ref = ArtifactRef(**record)
+            schema, version = ("local_court_calibration", 1) if node == "court_calibration" else observation_schema
+            if (ref.schema, ref.version) != (schema, version):
+                raise ValueError(
+                    f"Invalid court side input schema: {node} requires {schema} v{version}, "
+                    f"got {ref.schema} v{ref.version}"
+                )
 
     @property
     def digest(self) -> str:
@@ -89,8 +105,9 @@ class PinnedSideInputs:
         source: ClipSource = restore_type(index["source"], ClipSource)
         nodes = ["court_calibration", *(f"{side_input_stage(evidence)}/{c}" for c in source.camera_ids)]
         refs = {node: index["artifacts"][node] for node in nodes}
+        pin = cls(directory, source, index["source_sha256"], refs, evidence)
         assert_current_component_lineage(index, directory, refs)
-        return cls(directory, source, index["source_sha256"], refs, evidence)
+        return pin
 
     def assert_current(self) -> None:
         self.verify_arrays()
@@ -98,6 +115,7 @@ class PinnedSideInputs:
             raise ValueError(f"Court side inputs changed: {self.source.clip_id}")
 
     def verify_arrays(self) -> None:
+        self._validate_references()
         for node, record in self.references.items():
             descriptor = read_component_descriptor(self.directory, record, node=node, source_sha256=self.source_digest)
             directory = (self.directory / record["path"]).parent
@@ -105,32 +123,22 @@ class PinnedSideInputs:
                 verified_array_path(directory, name, descriptor["arrays"])
 
     def assemble(self) -> CourtSideInput | PlayerCourtSideInput:
-        artifacts = {}
+        self._validate_references()
+        artifacts: dict[str, Any] = {}
         player_boxes = {}
         for node, record in self.references.items():
-            ref = ArtifactRef(**record)
             descriptor = read_component_descriptor(self.directory, record, node=node, source_sha256=self.source_digest)
-            directory = (self.directory / ref.path).parent
+            directory = (self.directory / record["path"]).parent
             payload, arrays = descriptor["payload"], descriptor["arrays"]
-            is_calibration = node == "court_calibration"
-            if not is_calibration and self.evidence == "player":
-                selection = PlayerSelectionModule.io
-                # Both selection versions preserve the same observed box fields.
-                # Their tracking feature contracts are independent of this geometry.
-                if ref.schema != selection.output_schema or ref.version not in {2, 3}:
-                    raise ValueError(f"Invalid court side input schema: {node}")
-                tracks = {field.name: payload["tracks"][field.name] for field in fields(PlayerBoxObservations)}
-                player_boxes[node.split("/")[1]] = ArtifactCodec(PlayerBoxObservations).load(tracks, directory, arrays)
+            if node == "court_calibration":
+                artifacts["calibration"] = ArtifactCodec(CourtCalibrationOutput).load(payload, directory, arrays)
                 continue
-            if is_calibration and (ref.schema, ref.version) == ("local_court_calibration", 1):
-                output_type: type[Any] = CourtCalibrationOutput
-            elif not is_calibration and ref.schema == BALL_POINTS_PORT.schema and ref.version in {4, BALL_POINTS_PORT.version}:
-                output_type = BallPointsV4 if ref.version == 4 else BallPointsOutput
+            camera_id = node.split("/")[1]
+            if self.evidence == "player":
+                tracks = {field.name: payload["tracks"][field.name] for field in fields(PlayerBoxObservations)}
+                player_boxes[camera_id] = ArtifactCodec(PlayerBoxObservations).load(tracks, directory, arrays)
             else:
-                raise ValueError(f"Invalid court side input schema: {node}")
-            codec = ArtifactCodec(output_type)
-            key = "calibration" if is_calibration else f"ball_{node.split('/')[1]}"
-            artifacts[key] = codec.load(payload, directory, arrays)
+                artifacts[f"ball_{camera_id}"] = ArtifactCodec(BallPointsOutput).load(payload, directory, arrays)
         if self.evidence == "player":
             return PlayerCourtSideInput(self.source, artifacts["calibration"], player_boxes)
         inputs: CourtSideInput = CourtSideInputAssembler(0.0).assemble(AssemblyContext(self.source), artifacts)
