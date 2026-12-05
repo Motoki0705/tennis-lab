@@ -10,11 +10,11 @@
 
 3 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。
 
-直近の観測（受入の判定とは別）: [結果 12617](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-00e3652f72e94b50891d071f4374e61b) rejected / machine: parent.run-worker: rejected before execution / ValueError / details in private evidence<br>[行動 12618](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-d4a66f40ebd74aa7a8cf4c56b18b9231) 新しいAIの起動 / 起動前拒否
+直近の観測（受入の判定とは別）: [結果 14140](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-00e3652f72e94b50891d071f4374e61b) rejected / machine: parent.run-worker: rejected before execution / ValueError / details in private evidence<br>[行動 14141](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-d4a66f40ebd74aa7a8cf4c56b18b9231) 新しいAIの起動 / 起動前拒否
 
 ## 活動別の結果と判断
 
 | 対象・期間 | 件数と未確認 | 最新の記録 |
 | --- | --- | --- |
-| [parent.run-worker / 担当issue &#35;3226](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md)<br>2026-12-03T16:57:20.356535+00:00 〜 2026-12-03T16:57:21.044749+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 12617](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-00e3652f72e94b50891d071f4374e61b) rejected / machine: parent.run-worker: rejected before execution / ValueError / details in private evidence<br>[行動 12618](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-d4a66f40ebd74aa7a8cf4c56b18b9231) 新しいAIの起動 / 起動前拒否 |
+| [parent.run-worker / 担当issue &#35;3226](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md)<br>2026-12-03T16:57:20.356535+00:00 〜 2026-12-03T16:57:21.044749+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 14140](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-00e3652f72e94b50891d071f4374e61b) rejected / machine: parent.run-worker: rejected before execution / ValueError / details in private evidence<br>[行動 14141](../activity-1829c81598394c9699d89f50ebc2cdd5/README.md#record-d4a66f40ebd74aa7a8cf4c56b18b9231) 新しいAIの起動 / 起動前拒否 |
 

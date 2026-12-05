@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "b8caf1d2063f4075bf5bcef9077c1c2c",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=saved parent verification; content_sha256=94db999a8c647236c95a7be2625f11396c2393e46f67400248e33288ef56c0e2; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=94db999a8c647236c95a7be2625f11396c2393e46f67400248e33288ef56c0e2; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3191]; round 1のmajor 3件をすべて採用し、作成ワーカーが修正した。修正commit `1cc44d59d37a9d48119284845882887b086831de`（main取り込み `65d2f7ba2` の上）、HEAD `1cc44d59d37a9d48119284845882887b086831de`。人間の判断（2026-12-02）により注釈用Codexは起動せず、コード修正とローカルの再計算・再検証だけで対応した。",
+      "verifies": []
+    },
+    "id": "07100909a92f46e59d7a5bb53bec296f",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "110cf103a82a48cd81422c66abac4fba",
+      "delegation": null,
+      "issue": null,
+      "parent": 2750,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:42:20.781281+00:00"
+      },
+      "recorded_at": "2026-12-02T06:42:20.781299+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

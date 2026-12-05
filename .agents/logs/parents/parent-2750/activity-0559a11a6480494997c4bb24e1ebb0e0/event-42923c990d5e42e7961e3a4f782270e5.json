@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "4fc27a370a964bbdb36434a9f6c38211",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=saved parent verification; content_sha256=8ffa77632b5685f952f72f663db3fc22e781c2ebe1bed0ba3d7ca9cd49285060; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=8ffa77632b5685f952f72f663db3fc22e781c2ebe1bed0ba3d7ca9cd49285060; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3153]; round 1 のmajor「CPT文書とSFT回答にモデルの制御tokenが混入する」を採用し、作成ワーカーが修正した。修正HEAD `8d554bcd540707512132354ada65457c828d06d8`（commit 8d554bcd5 \"Reject model control tokens in CPT and SFT text\"）。",
+      "verifies": []
+    },
+    "id": "42923c990d5e42e7961e3a4f782270e5",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0559a11a6480494997c4bb24e1ebb0e0",
+      "delegation": null,
+      "issue": null,
+      "parent": 2750,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T16:23:25.032922+00:00"
+      },
+      "recorded_at": "2026-12-01T16:23:25.032952+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
