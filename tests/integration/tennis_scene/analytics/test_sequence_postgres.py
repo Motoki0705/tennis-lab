@@ -663,14 +663,12 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert set(by_anchor) == {20, 40}
         assert by_anchor[20]["facts"]["score_after"]["bounds"]["points"] == [0, 1, 0, 1]
         assert set(by_anchor[20]["facts"]["winner_team"]["candidates"]) == {"A", "B"}
-        assert by_anchor[20]["facts"]["server_team"]["candidates"] == ["A"]
-        assert by_anchor[20]["facts"]["server_team"]["confirmed"] == "A"
+        assert set(by_anchor[20]["facts"]["server_team"]["candidates"]) == {"A", "B"}
+        assert by_anchor[20]["facts"]["server_team"]["confirmed"] is None
         assert by_anchor[20]["facts"]["winner_team"]["confirmed"] is None
         [sequence] = db["match_sequence_runs"]
         assert sequence["settings"]["terminal_mode"] == "unconstrained"
-        assert sequence["settings"]["opening_observation"] == {
-            "end": 1, "source_event_id": "opening", "hold_reason": None,
-        }
+        assert sequence["settings"]["opening"] == "unknown"
         assert by_anchor[40]["point_id"] is None
         assert by_anchor[40]["facts"]["game_boundary"]["candidates"] == [False]
         assert by_anchor[40]["facts"]["game_boundary"]["confirmed"] is None

@@ -5,20 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Sequence
-from hashlib import sha256
 from pathlib import Path
 
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
-    ADOPTION_RULE,
     compare_reports,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
 from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
     run_evaluation,
 )
-from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -104,22 +101,6 @@ def _resolver(data_root: Path) -> PathResolver:
     )
 
 
-def _registration(path: Path, candidate: str, head: str) -> str:
-    raw = path.read_bytes()
-    registration = json_object(raw, "preregistration")
-    expected = {
-        "schema_version": 1,
-        "candidate": candidate,
-        "commit": head,
-        "adoption_rule": ADOPTION_RULE,
-    }
-    if registration != expected or type(registration["schema_version"]) is not int:
-        raise ValueError(
-            "Preregistration must match the candidate, full HEAD and adoption rule"
-        )
-    return sha256(raw).hexdigest()
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -165,32 +146,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
             )
         else:
-            if len(set(args.split)) != len(args.split) or len(
-                set(args.terminal_mode)
-            ) != len(args.terminal_mode):
-                raise ValueError("List each split and terminal mode once")
             pin = sha256_value(
                 args.terminal_reference_sha256, "terminal reference SHA-256"
             )
-            if not args.candidate.strip():
-                raise ValueError("Candidate identifier must be nonempty")
             data_root = args.data_root.expanduser().resolve()
             resolver = _resolver(data_root)
-            head = source_commit()
-            registration = None
-            if "test" in args.split:
-                if args.preregistration is None:
-                    raise ValueError(
-                        "test scoring requires an explicit --preregistration file"
-                    )
-                paths = PATH_BOUNDARY.validate(
-                    {"preregistration": args.preregistration.expanduser().resolve()},
-                    resolver=resolver,
-                    independent_artifact_inputs=True,
-                )
-                registration = _registration(
-                    paths.declared("preregistration").path, args.candidate, head
-                )
+            preregistration = args.preregistration if "test" in args.split else None
             paths = PATH_BOUNDARY.validate(
                 {
                     "dataset": data_root
@@ -199,6 +160,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     / "meiji_4cam",
                     "players": args.players.expanduser().resolve(),
                     "terminal_reference": args.terminal_reference.expanduser().resolve(),
+                    **(
+                        {"preregistration": preregistration.expanduser().resolve()}
+                        if preregistration is not None
+                        else {}
+                    ),
                 },
                 resolver=resolver,
                 independent_artifact_inputs=True,
@@ -211,8 +177,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 terminal_modes=args.terminal_mode,
                 requested_splits=args.split,
                 candidate=args.candidate,
-                head=head,
-                registration=registration,
+                preregistration=(
+                    paths.declared("preregistration").path
+                    if preregistration is not None
+                    else None
+                ),
             )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

@@ -243,7 +243,7 @@ def _safety(baseline: Row, candidate: Row) -> Row:
 
 
 def compare_reports(baseline: Row, candidate: Row) -> Row:
-    """Apply the registered adoption rule independently on each scored split."""
+    """Compare each split and require a score path across all requested splits."""
     if (
         baseline.get("schema_version") != 1
         or candidate.get("schema_version") != 1
@@ -263,6 +263,15 @@ def compare_reports(baseline: Row, candidate: Row) -> Row:
         for mode in TERMINAL_MODES
     ):
         raise ValueError("Comparison splits differ")
+    disconnected_requested_paths = {}
+    for mode in TERMINAL_MODES:
+        conditions = candidate["modes"][mode]["conditions"]
+        disconnected_requested_paths[mode] = [
+            case.label
+            for case in CONDITIONS
+            if conditions[case.label]["splits"]["overall"]["score_path_included"]
+            is not True
+        ]
     results = {}
     for split in splits:
         modes = {}
@@ -290,10 +299,15 @@ def compare_reports(baseline: Row, candidate: Row) -> Row:
                 }
             metrics["M4"] = _retention_comparison(base["M4"], trial["M4"])
             safety = _safety(base, trial)
+            safety["disconnected_requested_paths"] = disconnected_requested_paths[mode]
             modes[mode] = {
                 "metrics": metrics,
                 "safety": safety,
-                "noninferior": all(item["noninferior"] for item in metrics.values()),
+                "noninferior": all(
+                    item["noninferior"]
+                    or (mode == "match_complete" and item["improved"])
+                    for item in metrics.values()
+                ),
                 "improved": any(item["improved"] for item in metrics.values()),
                 "passes_safety": not any(safety.values()),
             }

@@ -322,9 +322,6 @@ def persist_annotated_sequence(
     estimator = ESTIMATOR if comparison is None else comparison.estimator
     if isinstance(result, JointProjection):
         settings["terminal_mode"] = result.terminal_mode
-        if result.opening is not None:
-            settings["opening"] = "first_serve"
-            settings["opening_observation"] = asdict(result.opening)
     result_version = (
         _BASELINE_RESULT_VERSION if estimator == BASELINE_VERSION else RESULT_VERSION
     )
@@ -352,7 +349,7 @@ def persist_annotated_sequence(
     projection = asdict(result)
     # The inference choices identify the input, and the digest covers the stored rows.
     if isinstance(result, JointProjection):
-        del projection["terminal_mode"], projection["opening"]
+        del projection["terminal_mode"]
     result_sha = digest_json(projection)
     summary = {
         "input_mode": ANNOTATED_SEQUENCE,
