@@ -31,6 +31,8 @@ from src.utils.tennis_service import ServiceState
 RULE_VERSION = f"point-outcome-v3/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
+# The Meiji train calibration estimates local measurement error from 3D flight residuals.
+DETAILED_SERVICE_LINE_ERROR_M = 0.12
 
 InputMode = Literal["oracle_v4", "auto_events"]
 DETAILED_ANNOTATIONS: Literal["detailed_annotations"] = "detailed_annotations"
@@ -151,7 +153,7 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 
 def _serve_result(
-    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight
+    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight, *, mode: EvidenceMode
 ) -> tuple[AttemptResult, FaultCause | None, GeometryEvent | None, str | None]:
     shot = geo.shot_event
     first = flight.contacts[0] if flight.contacts else None
@@ -169,6 +171,21 @@ def _serve_result(
         )
     calls, reason = _landing_call(evidence, geo, flight)
     bounce = flight.bounces[0] if flight.bounces else None
+    if (
+        mode == DETAILED_ANNOTATIONS
+        and evidence.profile.sport_type == "soft_tennis"
+        and reason == "near_line"
+        and bounce is not None
+        and flight.contacts == (bounce,)
+        and bounce.source_event_id in evidence.matches
+        and "line_call_bounds_m" in geo.quality
+        and _returned_after_bounce(evidence, shot, flight)
+    ):
+        calibrated, _ = evidence.landing(
+            geo, bounce, guard_m=DETAILED_SERVICE_LINE_ERROR_M
+        )
+        if calibrated == {"in"}:
+            return "in", None, bounce, None
     if calls and calls <= OUT_CALLS:
         return "fault", _fault_direction(calls), bounce, None
     if (
@@ -387,7 +404,9 @@ def predict_point(
                 ):
                     service = None
 
-            result, fault, outcome, reason = _serve_result(evidence, geo, flight)
+            result, fault, outcome, reason = _serve_result(
+                evidence, geo, flight, mode=mode
+            )
             uncovered_serve = mode == DETAILED_ANNOTATIONS and not evidence.covers(
                 ceil(shot.lower), floor(shot.upper)
             )

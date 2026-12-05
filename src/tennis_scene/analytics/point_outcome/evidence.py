@@ -99,6 +99,7 @@ class FlightEvidence:
         left: float,
         right: float,
         far: float,
+        guard_m: float = LINE_GUARD_M,
     ) -> tuple[set[str], str | None]:
         first, last = self.window(bounce)
         if not self.covers(first, last):
@@ -111,13 +112,17 @@ class FlightEvidence:
             margin, label = landing_line_call(
                 xyz[0], xyz[1], left, right, far, self.profile.ball_radius_m
             )
-            if abs(margin) <= LINE_GUARD_M:
+            if abs(margin) <= guard_m:
                 return set(), "near_line"
             calls.add(label)
         return calls, None
 
     def landing(
-        self, geometry: ShotGeometry, bounce: GeometryEvent
+        self,
+        geometry: ShotGeometry,
+        bounce: GeometryEvent,
+        *,
+        guard_m: float = LINE_GUARD_M,
     ) -> tuple[set[str], str | None]:
         shot = geometry.shot_event
         if reason := self.link_hold(shot, bounce):
@@ -133,6 +138,7 @@ class FlightEvidence:
                 left=bounds["left"],
                 right=bounds["right"],
                 far=bounds["far"],
+                guard_m=guard_m,
             )
 
         reason = geometry.quality.get("landing_context_reason") or "uncertain_landing"
