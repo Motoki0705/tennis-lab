@@ -2,7 +2,7 @@
 
 ## 実行条件
 
-2026-12-05 に #3490 の修正を取り込んだ `906711369f44eda5b7daba2f8cab1c4dfb644f0b` で2回測定した。V6 の全69クリップを推定し、train 47点と val 11点を採点した。両回の出力に test の集計欄やクリップ別採点が含まれないことを、V6 manifest の split に照らして確認した。 [固定条件](https://github.com/Motoki0705/tennis-lab/issues/3491#指標)
+2026-12-05 に #3490 の修正と PR #3502 の正式レビューを反映した `16c73a5be1147fadb89fbd0ad02cc0a50c4f6904` で2回測定した。V6 の全69クリップを推定し、train 47点と val 11点を採点した。両回の出力に test の集計欄やクリップ別採点が含まれないことを、V6 manifest の split に照らして確認した。 [正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3502#issuecomment-7428012442)・[固定条件](https://github.com/Motoki0705/tennis-lab/issues/3491#指標)
 
 | 入力 | SHA-256 |
 | --- | --- |
@@ -14,9 +14,9 @@
 実行時はリポジトリのルートで `c16_candidates` に固定 C16 候補、`analytics_overlay` に `uv.lock` と同版の依存を展開したパスを指定する。Python 3.11.15 を使い、各回で同じコマンドを実行した。 [C16 の再現](../../runs/run-meiji-v6-player-observations/README.md#再現)・[参照 v2 の作成](../../runs/run-i3494-terminal-cause-gt-v2/README.md)
 
 ```bash
-test "$(git rev-parse HEAD)" = 906711369f44eda5b7daba2f8cab1c4dfb644f0b
+test "$(git rev-parse HEAD)" = 16c73a5be1147fadb89fbd0ad02cc0a50c4f6904
 export PYTHONPATH="$PWD:$analytics_overlay"
-export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0
+export CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 PYTHONDONTWRITEBYTECODE=1
 reference="data/tennis_multiview/processed/meiji_4cam/point_outcome_gt/terminal_cause_gt.v2.json"
 for repetition in 1 2; do
   .venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.confirmation evaluate \
@@ -81,18 +81,18 @@ B5 の6条件と整列済みの E4 対照では両モードとも誤確定0、�
 
 ### 計算資源と反復の照合
 
-各回で対照を含めて14条件×2モード。条件ごとに推定と採点をそれぞれ新しい CPU プロセスで行った。条件別 RSS は2プロセスのピークの大きい方。計時は条件の編集、推定、採点と一時出力の受け渡しにかかった壁時計。共通の観測・参照の読み込みとプロセス起動の時間はバッチ全体の経過に含まれる。
+各回で対照を含めて14条件×2モード。条件ごとに推定と採点をそれぞれ新しい CPU プロセスで行った。条件別 RSS は2プロセスのピークの大きい方。条件別壁時計は、親が計った推定・採点プロセスそれぞれの起動から終了までの経過の合計。バッチ共通の読み込みは、観測・C16 候補が1回目1.873秒・2回目1.860秒、参照が1回目2.316秒・2回目2.037秒だった。
 
 | 回 | モード | 最大ピーク RSS KiB | 最大条件壁時計 秒 |
 | ---: | --- | ---: | ---: |
-| 1 | 終端条件なし | 1,039,048（B5 0.25% seed 43） | 12.697（E4 対照） |
-| 1 | 終端条件あり | 1,038,908（B5 0.25% seed 43） | 8.130（B5 0.25% seed 42） |
-| 2 | 終端条件なし | 1,038,396（B5 0.25% seed 43） | 9.034（B5 0.25% seed 43） |
-| 2 | 終端条件あり | 1,038,136（B5 0.25% seed 43） | 9.103（E4 対照） |
+| 1 | 終端条件なし | 1,039,168（B5 0.25% seed 43） | 26.011（B5 0.25% seed 43） |
+| 1 | 終端条件あり | 1,039,336（B5 0.25% seed 43） | 27.697（E4 対照） |
+| 2 | 終端条件なし | 1,039,504（B5 0.25% seed 43） | 33.181（E4 ±1フレーム seed 44） |
+| 2 | 終端条件あり | 1,039,184（B5 0.25% seed 43） | 32.517（B5 0.25% seed 42） |
 
-全条件が 2 GiB・120秒以内。計測ジョブ `20261204T175506Z_4b677fc9a9b3_issue3494-baseline-v2` の経過時間は1,227.163秒、終了値0。生の計測値を各回の JSON に保存し、`resources` を除いた採点結果は2回とも SHA-256 `db4600173dec4ed8d28859928812ffcc5dc0d4ac2bb4ca117ba3fe8d778ba3d1` でバイト一致した。実行出力は `outputs/evaluation-prep/baseline-906711369f44eda5b7daba2f8cab1c4dfb644f0b/` にある。
+全条件が 2 GiB・120秒以内。計測ジョブ `20261205T002830Z_f8a353976a01_issue3494-review-baseline` の経過時間は1,457.505秒、終了値0。`resources` を除いた採点出力は2回とも SHA-256 `c99954ef2defe6f6d85f05a53b6920895d9eefe4c1e094d2009fc87cb09c6577` でバイト一致した。レビュー前との比較用のコピーでは、実行版を示す `commit` を前回の `906711369f44eda5b7daba2f8cab1c4dfb644f0b` にそろえた。SHA-256 `db4600173dec4ed8d28859928812ffcc5dc0d4ac2bb4ca117ba3fe8d778ba3d1` で前回とバイト一致した。実行出力は `outputs/evaluation-prep/major-review/baseline-16c73a5be1147fadb89fbd0ad02cc0a50c4f6904/` にある。
 
-`compare` に1回目を baseline、2回目を候補として渡した。両 split・両モードで全主指標の非劣性が成立し、改善は0件。E4 の誤確定と得点経路の欠落が副指標の違反として出力された。
+`compare` に計時を含む1回目の出力を baseline、2回目の出力を候補として渡した。両 split・両モードで全主指標の非劣性が成立し、改善は0件。E4 の誤確定と、両 split の点を同時に通る得点経路が欠けた5条件が副指標の違反として出力された。
 
 ## 解釈
 

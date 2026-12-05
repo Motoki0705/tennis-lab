@@ -25,7 +25,7 @@ def report() -> Row:
     condition_scores = {
         case.label: {
             "splits": {
-                "val": {
+                split: {
                     **{name: deepcopy(confirmed) for name in ("M1", "M2", "M3")},
                     "confirmed_winners": {
                         "winner_team": {
@@ -39,7 +39,8 @@ def report() -> Row:
                     "serve_attempts": {"result": {"wrong": 0}},
                     "score_after_inclusion": {"included": 20, "eligible": 20},
                     "score_path_included": True,
-                },
+                }
+                for split in ("train", "val", "overall")
             },
             "resources": {"wall_seconds": 10, "peak_rss_kib": 50},
         }
@@ -50,7 +51,10 @@ def report() -> Row:
         "adoption_rule": ADOPTION_RULE,
         "inputs": {"terminal_gt_sha256": "pinned"},
         "modes": {
-            mode: {"splits": summarize(condition_scores, ("val",))}
+            mode: deepcopy({
+                "splits": summarize(condition_scores, ("train", "val")),
+                "conditions": condition_scores,
+            })
             for mode in TERMINAL_MODES
         },
     }
@@ -112,20 +116,61 @@ def test_comparison_rejects_loss_at_the_five_point_margin(report: Row) -> None:
     assert not level["noninferior"]
 
 
-def test_comparison_checks_exact_points_and_safety_in_both_modes(report: Row) -> None:
+@pytest.mark.parametrize("mode", TERMINAL_MODES)
+def test_comparison_requires_a_shared_path_for_the_requested_splits(
+    report: Row, mode: str,
+) -> None:
+    candidate = deepcopy(report)
+    new = candidate["modes"]["match_complete"]["splits"]
+    for summary in new.values():
+        summary["M1"].update(correct=2, correct_points=["0", "1"])
+    comparison = compare_reports(report, candidate)
+    assert all(result["adopt"] for result in comparison["splits"].values())
+    case = "B5-0.001-s42"
+    union = candidate["modes"][mode]["conditions"][case]["splits"]["overall"]
+    union["score_path_included"] = False
+    for result in compare_reports(report, candidate)["splits"].values():
+        assert not result["adopt"]
+        safety = result["modes"][mode]["safety"]
+        assert safety["disconnected_paths"] == []
+        assert safety["disconnected_requested_paths"] == [case]
+
+
+def test_improved_metric_may_lose_correct_points_only_in_match_complete(report: Row) -> None:
     candidate = deepcopy(report)
     new = candidate["modes"]["match_complete"]["splits"]["val"]
     new["M1"].update(correct=2, correct_points=["1", "2"])
+    outcome = compare_reports(report, candidate)["splits"]["val"]
+    assert outcome["adopt"]
+    assert outcome["modes"]["match_complete"]["metrics"]["M1"] == {
+        "change": 1,
+        "lost_points": ["0"],
+        "improved": True,
+        "noninferior": False,
+    }
+    new["M2"].update(correct=1, correct_points=["1"])
+    assert not compare_reports(report, candidate)["splits"]["val"]["adopt"]
+    new["M2"] = deepcopy(report["modes"]["match_complete"]["splits"]["val"]["M2"])
+    candidate["modes"]["unconstrained"]["splits"]["val"]["M1"] = new["M1"]
+    outcome = compare_reports(report, candidate)["splits"]["val"]
+    assert not outcome["adopt"]
+    assert outcome["modes"]["unconstrained"]["metrics"]["M1"]["lost_points"] == ["0"]
+
+
+def test_comparison_checks_safety_in_both_modes(report: Row) -> None:
+    candidate = deepcopy(report)
+    new = candidate["modes"]["match_complete"]["splits"]["val"]
+    new["M1"].update(correct=2, correct_points=["0", "1"])
     old = candidate["modes"]["unconstrained"]["splits"]["val"]
     changed = old["conditions"]["B5-0.001-s42"]
     changed["wrong"]["serve_attempts.result"] = 1
     changed["score_after_inclusion"]["included"] = 19
     changed["score_path_included"] = False
     changed["resources"]["peak_rss_kib"] = 2 * 1024**2 + 1
+    old["conditions"]["E4-1-s42"]["resources"]["wall_seconds"] = 120.1
+    old["conditions"]["E4-1-s43"]["resources"]["wall_seconds"] = 120
     outcome = compare_reports(report, candidate)["splits"]["val"]
     assert not outcome["adopt"]
-    assert outcome["modes"]["match_complete"]["metrics"]["M1"]["lost_points"] == ["0"]
-    assert not outcome["modes"]["match_complete"]["noninferior"]
     assert outcome["modes"]["unconstrained"]["safety"] == {
         "wrong_confirmations": [
             {
@@ -137,5 +182,6 @@ def test_comparison_checks_exact_points_and_safety_in_both_modes(report: Row) ->
         ],
         "omitted_scores": ["B5-0.001-s42"],
         "disconnected_paths": ["B5-0.001-s42"],
-        "resource_overruns": ["B5-0.001-s42"],
+        "disconnected_requested_paths": [],
+        "resource_overruns": ["B5-0.001-s42", "E4-1-s42"],
     }
