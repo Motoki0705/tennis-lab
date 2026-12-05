@@ -1,0 +1,13 @@
+{
+  "model": "M4",
+  "rank": 16,
+  "alpha": 32,
+  "dropout": 0.05,
+  "learning_rate": 0.0001,
+  "warmup_ratio": 0.03,
+  "gradient_accumulation": 16,
+  "epochs": 3,
+  "seed": 0,
+  "max_length": 8192,
+  "checkpoint_every_seconds": 1200
+}

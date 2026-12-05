@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from src.tasks.event_vlm.sft import __main__ as cli
+from src.tasks.event_vlm.sft.training import prepared, runner
+from src.tasks.event_vlm.sft.training.config import TrainingConfig
+from src.tasks.event_vlm.sft.training.text import render_tool_chat
 
 
 def test_verify_resolves_project_relative_inputs_before_dispatch(
@@ -93,4 +97,159 @@ def test_web_windows_rejects_a_file_as_a_preparation_root_before_dispatch(
         "event_vlm.sft.prepared must be an existing directory"
         in capsys.readouterr().err
     )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(("command", "model"), (("train", "M2"), ("train-m4", "M4")))
+def test_train_passes_model_and_validated_paths_to_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, model: str
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    inputs = tmp_path / "train"
+    cache = tmp_path / "hub"
+    prepared = tmp_path / "train-prepared"
+    checkpoint = tmp_path / "previous" / "step-000003"
+    for directory in (inputs, cache, checkpoint, prepared):
+        directory.mkdir(parents=True)
+    source = (
+        Path(__file__).resolve().parents[4]
+        / f"src/tasks/event_vlm/sft/training/{model.lower()}-a1.json"
+    )
+    config = project / "training.json"
+    values = json.loads(source.read_bytes())
+    if command == "train-m4":
+        del values["model"]  # Exercise the original M4 configuration.
+    config.write_text(json.dumps(values), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", project)
+    received: list[dict[str, Any]] = []
+    run_training = runner.train
+
+    def train(**kwargs: object) -> None:
+        received.append(kwargs)
+
+    monkeypatch.setattr(runner, "train", train)
+    args = [
+        command,
+        "--config",
+        "training.json",
+        "--inputs",
+        str(inputs),
+        "--cache",
+        str(cache),
+        "--prepared-inputs",
+        str(prepared),
+        "--prepared-sha256",
+        "c" * 64,
+        "--resume",
+        str(checkpoint),
+        "--output",
+        "runs/attempt-2",
+        "--manifest-sha256",
+        "a" * 64,
+        "--commit",
+        "b" * 40,
+        "--smoke-examples",
+        "16",
+    ]
+    cli.main(args)
+    assert received == [
+        {
+            "cfg": TrainingConfig.model_validate({**values, "model": model}),
+            "data_root": inputs,
+            "prepared_root": prepared,
+            "prepared_sha256": "c" * 64,
+            "answer_format": "tool_call",
+            "cache": cache,
+            "resume": checkpoint,
+            "output": project / "runs/attempt-2",
+            "manifest_sha256": "a" * 64,
+            "commit": "b" * 40,
+            "precision": "bf16",
+            "drive_output": None,
+            "segment_seconds": 36000,
+            "smoke_examples": 16,
+            "checkpoint_at_step": None,
+            "stop_after_step": None,
+            "micro_batch": 1,
+            "checkpointing": "full",
+            "attention": "flash_attention_2",
+            "reference_kernels": False,
+            "data_workers": 2,
+        }
+    ]
+    with pytest.raises(ValueError, match="requires the shared tool-call format"):
+        run_training(**{**received[0], "answer_format": "json", "smoke_examples": None})
+    if model == "M2":
+        config.write_text(json.dumps({**values, "model": "M3"}), encoding="utf-8")
+        with pytest.raises(SystemExit) as rejected:
+            cli.main(args)
+        assert rejected.value.code == 2
+        assert len(received) == 1
+
+
+def test_prepare_train_text_reuses_pinned_vision_for_the_shared_renderer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inputs, cache, output = (tmp_path / name for name in ("train", "hub", "prepared"))
+    for directory in (inputs, cache, output):
+        directory.mkdir()
+    monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
+
+    def prepare_text_inputs(*args: object, **kwargs: object) -> dict[str, int]:
+        assert args == (inputs, "a" * 64, cache, output, "b" * 64)
+        assert kwargs == {
+            "max_length": 8192,
+            "answer_format": "tool_call",
+            "render": render_tool_chat,
+            "model": "M2",
+        }
+        return {"examples": 3349}
+
+    monkeypatch.setattr(prepared, "prepare_text_inputs", prepare_text_inputs)
+    cli.main(
+        [
+            "prepare-train-text",
+            "--model",
+            "M2",
+            "--inputs",
+            "train",
+            "--cache",
+            "hub",
+            "--output",
+            "prepared",
+            "--manifest-sha256",
+            "a" * 64,
+            "--vision-sha256",
+            "b" * 64,
+        ]
+    )
+    assert json.loads(capsys.readouterr().out) == {"examples": 3349}
+
+
+def test_unpack_requires_an_archive_file_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unexpected_unpack(*_args: object) -> None:
+        pytest.fail("No unpack may start before validating the archive path")
+
+    monkeypatch.setattr(cli, "unpack_train", unexpected_unpack)
+    output = tmp_path / "train"
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                "unpack-train",
+                "--archive",
+                str(tmp_path),
+                "--archive-sha256",
+                "a" * 64,
+                "--manifest-sha256",
+                "b" * 64,
+                "--output",
+                str(output),
+            ]
+        )
+    assert error.value.code == 2
+    assert "event_vlm.sft.archive must be an existing file" in capsys.readouterr().err
     assert not output.exists()

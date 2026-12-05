@@ -163,8 +163,8 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
             seed=None,
         )
 
-    with pytest.raises(ValueError, match="only for M4"):
-        thinking("M2")
+    with pytest.raises(ValueError, match="only for M2, M4 and M5"):
+        thinking("M3")
     spec = EVALUATION_MODEL_SPECS[model]
     snapshot = (
         tmp_path
@@ -174,6 +174,9 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
     )
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="no generation_config.json for thinking"):
+        thinking(model)
+    (snapshot / "generation_config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="must declare sampling"):
         thinking(model)
     sampling = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
@@ -186,12 +189,45 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling
+    assert "sampling_source" not in settings.model_dump()
 
 
-def test_m5_thinking_rejects_a_smaller_generation_budget(tmp_path: Path) -> None:
+def test_m2_thinking_uses_all_pinned_model_card_sampling_values(tmp_path: Path) -> None:
+    spec = EVALUATION_MODEL_SPECS["M2"]
+    snapshot = tmp_path / "models--Qwen--Qwen3.5-4B" / "snapshots" / spec.revision
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    settings = generation_settings(
+        "M2",
+        tmp_path,
+        enable_thinking=True,
+        max_new_tokens=None,
+        max_length=None,
+        seed=None,
+    )
+    assert settings.seed == 0
+    assert (settings.max_new_tokens, settings.max_length) == (65536, 73728)
+    assert settings.sampling is not None
+    assert settings.sampling.model_dump() == {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "presence_penalty": 1.5,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+    }
+    assert settings.sampling_source == (
+        f"https://huggingface.co/{spec.repo_id}/blob/{spec.revision}/README.md"
+    )
+
+
+@pytest.mark.parametrize("model", ("M2", "M5"))
+def test_thinking_rejects_a_smaller_generation_budget(
+    model: str, tmp_path: Path
+) -> None:
     with pytest.raises(ValueError, match="requires --max-new-tokens of at least 65536"):
         generation_settings(
-            "M5",
+            model,
             tmp_path,
             enable_thinking=True,
             max_new_tokens=65535,
@@ -303,6 +339,7 @@ def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
         ),
     )
     backend.native_qwen4 = max_length == 69632
+    backend.model_id = "M5" if backend.native_qwen4 else "M2"
     backend.tool_chat_template = "pinned"
     backend.chat_template_kwargs = {}
     backend.tools = None
@@ -550,14 +587,21 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
 
 
 @pytest.mark.parametrize(
-    ("native_qwen4", "cache_tokens"),
-    [(True, 65536), (True, 65535), (False, 65535)],
-    ids=["qwen4-exact", "qwen4-one-short", "qwen3-continuous-batching"],
+    ("model", "cache_tokens"),
+    [("M2", 65536), ("M2", 65535), ("M5", 65536), ("M5", 65535), ("M4", 65535)],
+    ids=[
+        "m2-exact",
+        "m2-one-short",
+        "qwen4-exact",
+        "qwen4-one-short",
+        "qwen3-continuous-batching",
+    ],
 )
 def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
-    monkeypatch: pytest.MonkeyPatch, native_qwen4: bool, cache_tokens: int
+    monkeypatch: pytest.MonkeyPatch, model: str, cache_tokens: int
 ) -> None:
     T = TypeVar("T")
+    check_capacity = model in ("M2", "M5")
 
     class ImmediateExecutor:
         def __init__(self, max_workers: int):
@@ -592,7 +636,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
             )
 
         def add_request(self, request_id: str, prompt: str, params: Params) -> None:
-            assert not native_qwen4 or cache_tokens == 65536
+            assert not check_capacity or cache_tokens == 65536
             assert request_id == prompt
             assert len(self.active) < 2
             self.active[request_id] = params.seed
@@ -607,7 +651,8 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     def execute(order: list[str]) -> list[tuple[str, int | None, str]]:
         backend = VllmBackend.__new__(VllmBackend)
         backend.model = SimpleNamespace(llm_engine=Engine())
-        backend.native_qwen4 = native_qwen4
+        backend.model_id = model
+        backend.native_qwen4 = model == "M5"
         backend.config = Params()
         backend.settings = GenerationSettings(
             max_new_tokens=16384,
@@ -618,7 +663,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
             sampling=SamplingSettings(temperature=1, top_p=0.95, top_k=20),
         )
         backend.concurrency = backend.decode_workers = 2
-        if native_qwen4:
+        if check_capacity:
             assert backend.kv_cache_budget == {
                 "capacity_tokens": cache_tokens,
                 "required_tokens": 65536,
@@ -645,7 +690,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     monkeypatch.setattr(
         "src.tasks.event_vlm.evaluation.inference.ThreadPoolExecutor", ImmediateExecutor
     )
-    if native_qwen4 and cache_tokens == 65535:
+    if check_capacity and cache_tokens == 65535:
         with pytest.raises(ValueError, match="65535 tokens, requires 65536"):
             execute(["slow", "fast", "refill"])
         return

@@ -58,17 +58,21 @@ class ContactToolError(ValueError):
         self.reason = reason
 
 
-def thinking_template_options(*, enable_thinking: bool) -> dict[str, Any]:
+def thinking_template_options(
+    *, enable_thinking: bool, model: str | None = None
+) -> dict[str, Any]:
     options: dict[str, Any] = {"enable_thinking": enable_thinking}
-    if enable_thinking:
+    if enable_thinking and model != "M2":
         options["reasoning_effort"] = "xhigh"
     return options
 
 
-def contact_template_options(*, enable_thinking: bool) -> dict[str, Any]:
+def contact_template_options(
+    *, enable_thinking: bool, model: str | None = None
+) -> dict[str, Any]:
     return {
         "tools": [CONTACT_TOOL],
-        **thinking_template_options(enable_thinking=enable_thinking),
+        **thinking_template_options(enable_thinking=enable_thinking, model=model),
     }
 
 

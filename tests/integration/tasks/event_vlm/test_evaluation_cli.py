@@ -184,7 +184,8 @@ def test_cli_rejects_test_before_opening_the_release(
 
 
 @pytest.mark.parametrize(
-    ("model", "answer_format"), (("M4", "free"), ("M4", "tool_call"), ("M5", "free"))
+    ("model", "answer_format"),
+    (("M2", "tool_call"), ("M4", "free"), ("M4", "tool_call"), ("M5", "free")),
 )
 def test_cli_rejects_transformers_thinking_before_opening_the_release(
     tmp_path: Path,
@@ -216,11 +217,12 @@ def test_cli_rejects_transformers_thinking_before_opening_the_release(
 @pytest.mark.parametrize(
     ("model", "thinking", "context", "concurrency", "batched_tokens", "tool_prefix"),
     [
+        ("M2", True, 73728, 8, 8192, "\n\n"),
         ("M4", False, 8192, 8, 16384, None),
         ("M4", True, 73728, 32, 8192, "\n\n"),
         ("M5", True, 69632, 1, None, ""),
     ],
-    ids=["m4-nonthinking", "m4-thinking", "m5-thinking"],
+    ids=["m2-thinking", "m4-nonthinking", "m4-thinking", "m5-thinking"],
 )
 def test_cli_selects_pinned_tool_run_defaults(
     tmp_path: Path,
@@ -245,10 +247,13 @@ def test_cli_selects_pinned_tool_run_defaults(
     )
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{}", encoding="utf-8")
-    (snapshot / "generation_config.json").write_text(
-        json.dumps({"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}),
-        encoding="utf-8",
-    )
+    if model != "M2":
+        (snapshot / "generation_config.json").write_text(
+            json.dumps(
+                {"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}
+            ),
+            encoding="utf-8",
+        )
 
     class BackendReached(Exception):
         pass
@@ -287,6 +292,11 @@ def test_cli_selects_pinned_tool_run_defaults(
         concurrency,
         batched_tokens,
     )
+    if model == "M2":
+        assert request["generation"]["sampling_source"].endswith(
+            f"/{spec.revision}/README.md"
+        )
+        assert request["generation"]["sampling"]["presence_penalty"] == 1.5
     if thinking:
         assert request.pop("tool_call_answer_prefix") == tool_prefix
         request_path.write_text(json.dumps(request), encoding="utf-8")

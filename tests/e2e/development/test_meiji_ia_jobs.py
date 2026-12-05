@@ -332,6 +332,7 @@ def host(tmp_path: Path) -> Host:
     )
     env_script.with_name("bootstrap.sh").write_bytes((REPO / REMOTE / "bootstrap.sh").read_bytes())
     env_script.with_name("environment_inputs.py").write_bytes((REPO / REMOTE / "environment_inputs.py").read_bytes())
+    env_script.with_name("run_with_outputs.sh").write_bytes((REPO / REMOTE / "run_with_outputs.sh").read_bytes())
     (checkout / DRIVE / "references").mkdir(parents=True)
     (checkout / DRIVE / "references/manifest-pins.json").write_text("{}\n")
     (checkout / DRIVE / "scripts").mkdir()
@@ -370,22 +371,25 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     script.write_text(
         "import os, pathlib, src\n"
         'input_file = pathlib.Path(os.environ["TENNIS_MEIJI_IA_INPUT_DIR"], "data/test/frame.txt")\n'
-        'target = pathlib.Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"], "result.txt")\n'
+        'target = pathlib.Path(os.environ["TENNIS_MEIJI_IA_OUTPUT_DIR"], "M2-tool_call/raw.jsonl")\n'
+        'target.parent.mkdir(parents=True)\n'
         'target.write_text(f"{src.VERSION}:{input_file.read_text()}")\n'
+        'from hashlib import sha256\n'
+        'target.with_name("SHA256SUMS").write_text(f"{sha256(target.read_bytes()).hexdigest()}  raw.jsonl\\n")\n'
         'print(src.VERSION)\n',
     )
     reply, run = host.submit(
-        "--input", "data/test", "--outputs", "outputs/test/eval/sample",
-        command=("bash", "-c",
-                 'cd "$TENNIS_MEIJI_IA_INPUT_DIR"; python "$1" && '
-                 'rclone copy "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"', "run", str(script)),
+        "--input", "data/test", "--outputs", "outputs/test/eval/sample", "--cpus", "1", "--wall-minutes", "720",
+        command=("bash", str(REMOTE / "run_with_outputs.sh"), "bash", "-c",
+                 'cd "$TENNIS_MEIJI_IA_INPUT_DIR" && python "$1"', "run", str(script)),
         TEST_SCENARIO="transient",
     )
     bsub = json.loads((host.root.parent / "bsub.json").read_text())
     assert bsub[:10] == [
-        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "8",
+        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "1",
         "-R", "span[hosts=1] rusage[mem=65536]", "-J", "tl-" + run.name,
     ]
+    assert bsub[-3:-1] == ["-W", "720"]
     worktrees = git(host.root / "checkout", "worktree", "list", "--porcelain")
     worktree_paths = [Path(line.removeprefix("worktree ")) for line in worktrees.splitlines() if line.startswith("worktree ")]
     source, = (path for path in worktree_paths if path.parent == run)
@@ -408,6 +412,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     result = host.call(*host.job_args(), TEST_SCENARIO="transient")
     assert result.returncode == 0, result.stderr
     value = host.status(run)
+    assert value["resources"]["wall_minutes"] == 720
     assert [event["state"] for event in value["history"]] == ["submitted", "preflight", "running", "finalizing", "completed"]
     assert value["git"]["uv_lock_sha256"] == hashlib.sha256(b"uv lock\n").hexdigest()
     receipt, = value["inputs"]
@@ -419,7 +424,9 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     assert value["outputs"]["last_saved_at"]
     assert value["gpu"]["device"] == "Fake A100"
     assert value["gpu"]["peak_memory_mib"] == 2048
-    assert (host.drive / value["outputs"]["drive_path"] / "result.txt").read_text() == "pinned:12345"
+    published = host.drive / value["outputs"]["drive_path"] / "M2-tool_call"
+    assert (published / "raw.jsonl").read_text() == "pinned:12345"
+    assert (published / "SHA256SUMS").read_text() == f"{hashlib.sha256(b'pinned:12345').hexdigest()}  raw.jsonl\n"
     assert json.loads(host.remote_record(run).read_text()) == value
     log = host.remote_record(run).with_name("job.log").read_text()
     assert log.index("input download started: data/test") < log.index(
@@ -570,6 +577,48 @@ def test_completed_requires_declared_outputs_on_drive(host: Host) -> None:
     assert value["outputs"]["last_saved_at"] is None
     assert json.loads(host.remote_record(run).read_text()) == value
     assert "completed" not in (host.root.parent / "drive-statuses").read_text()
+
+
+def test_final_copy_includes_profile_summary_created_after_per_variant_publication(host: Host) -> None:
+    script = host.root.parent / "profile.sh"
+    script.write_text(
+        '''set -euo pipefail
+top="$TENNIS_MEIJI_IA_OUTPUT_DIR"
+destination="$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
+for mode in nonthinking thinking; do
+    path="$top/$mode/M2-tool_call"
+    mkdir -p "$path"
+    printf '%s\\n' "$mode" > "$path/raw.jsonl"
+    (cd "$path" && sha256sum raw.jsonl > SHA256SUMS)
+    rclone copy --checksum --no-traverse "$top/$mode" "$destination/$mode"
+done
+mkdir "$top/M2-tool_call"
+cd "$top"
+sha256sum nonthinking/M2-tool_call/SHA256SUMS thinking/M2-tool_call/SHA256SUMS \\
+    > M2-tool_call/profile-artifacts.sha256
+cd M2-tool_call
+sha256sum profile-artifacts.sha256 > SHA256SUMS
+''',
+    )
+    _, run = host.submit(
+        "--outputs", "outputs/test/eval/profile",
+        command=("bash", str(REMOTE / "run_with_outputs.sh"), "bash", str(script)),
+    )
+    result = host.call(*host.job_args())
+    assert result.returncode == 0, result.stderr
+    status = host.status(run)
+    assert status["state"] == "completed"
+    assert status["outputs"]["last_saved_at"]
+    assert json.loads(host.remote_record(run).read_text()) == status
+    published = host.drive / status["outputs"]["drive_path"]
+    for mode in ("nonthinking", "thinking"):
+        assert (published / mode / "M2-tool_call/raw.jsonl").read_text() == f"{mode}\n"
+    summary = published / "M2-tool_call/profile-artifacts.sha256"
+    assert [line.split()[1] for line in summary.read_text().splitlines()] == [
+        "nonthinking/M2-tool_call/SHA256SUMS", "thinking/M2-tool_call/SHA256SUMS",
+    ]
+    digest = hashlib.sha256(summary.read_bytes()).hexdigest()
+    assert summary.with_name("SHA256SUMS").read_text() == f"{digest}  profile-artifacts.sha256\n"
 
 
 def test_terminal_status_must_reach_drive_before_local_completion(host: Host) -> None:
