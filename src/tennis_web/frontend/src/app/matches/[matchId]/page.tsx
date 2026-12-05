@@ -20,7 +20,7 @@ export default async function MatchSummaryPage({ params }: PageProps<"/matches/[
       <Insights matchId={match.id} sides={match.sides} insights={match.insights} />
       <GameFlow match={match} />
       <MetricBoard match={match} />
-      <PointEndings sides={match.sides} points={match.points} />
+      <PointEndings sides={match.sides} endings={match.pointEndings} />
     </div>
   );
 }

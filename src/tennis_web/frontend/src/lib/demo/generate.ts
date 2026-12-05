@@ -16,6 +16,7 @@ import type {
   MetricDefinition,
   MetricValue,
   Point,
+  PointEndings,
   PointScore,
   Shot,
   ShotRole,
@@ -218,14 +219,16 @@ function playPoint(
   const maybeSpeed = (lo: number, hi: number) => (rng.chance(0.78) ? Math.round(rng.range(lo, hi)) : null);
   const maybeClearance = () => (rng.chance(0.72) ? Number(rng.range(0.15, 1.9).toFixed(2)) : null);
 
+  // Some estimated landings cannot be called in or out: their call stays unknown.
   const landingObserved = (x: number, y: number, call: "in" | "out") => {
     const r = rng.next();
     if (r < 0.1) return null;
+    const estimated = r >= 0.9;
     return {
       x: Number(x.toFixed(2)),
       y: Number(y.toFixed(2)),
-      source: r < 0.9 ? ("observed" as const) : ("estimated" as const),
-      call,
+      source: estimated ? ("estimated" as const) : ("observed" as const),
+      call: estimated && r >= 0.95 ? ("unknown" as const) : call,
     };
   };
 
@@ -456,9 +459,11 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     metrics: [],
     insights: [],
     games: gameRows,
+    pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
   detail.metrics = computeMetrics(detail);
+  detail.pointEndings = computePointEndings(detail.points);
   detail.insights = buildInsights(detail);
   return detail;
 }
@@ -467,6 +472,14 @@ function buildMatch(spec: DemoSpec): MatchDetail {
 
 const ratio = (num: number, den: number) => (den > 0 ? num / den : 0);
 
+/**
+ * Only confirmed outcomes constrain a statistic. Estimated winners and the
+ * causes attached to them count as unresolved, like unknown ones.
+ */
+export function isResolved(p: Point): p is Point & { winner: { side: SideId; status: "confirmed" } } {
+  return p.winner?.status === "confirmed";
+}
+
 function computeMetrics(match: MatchDetail): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const s of ["A", "B"] as const) {
@@ -474,7 +487,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
 
     // Rates over points with an unresolved winner become intervals.
     const pointRate = (pts: Point[]): MetricValue => {
-      const known = pts.filter((p) => p.winner);
+      const known = pts.filter(isResolved);
       const won = known.filter((p) => p.winner?.side === s).length;
       const unresolved = pts.length - known.length;
       if (pts.length === 0) return { kind: "unavailable", reason: "対象のポイントがありません。" };
@@ -504,8 +517,8 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
       numerator: firstIn,
       denominator: firstServes.length,
     });
-    const dfs = servePoints.filter((p) => p.terminalCause === "double_fault" && p.winner).length;
-    const dfUnknown = servePoints.filter((p) => !p.winner).length;
+    const dfs = servePoints.filter((p) => isResolved(p) && p.terminalCause === "double_fault").length;
+    const dfUnknown = servePoints.filter((p) => !isResolved(p)).length;
     push(
       "double_faults",
       dfUnknown === 0
@@ -530,9 +543,10 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
           },
     );
 
-    const receivePoints = match.points.filter((p) => p.server && p.server.side !== s && p.terminalCause !== "double_fault");
-    const returnShots = receivePoints.map((p) => p.shots.find((sh) => sh.role === "return"));
-    const returnKnown = receivePoints.filter((p, i) => returnShots[i] && p.winner);
+    const receivePoints = match.points.filter(
+      (p) => p.server && p.server.side !== s && !(isResolved(p) && p.terminalCause === "double_fault"),
+    );
+    const returnKnown = receivePoints.filter((p) => isResolved(p) && p.shots.some((sh) => sh.role === "return"));
     const returnErrors = returnKnown.filter((p) => {
       const ret = p.shots.find((sh) => sh.role === "return");
       return ret && p.shots.at(-1) === ret && p.winner?.side !== s;
@@ -554,14 +568,14 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
     });
 
     const netErrors = match.points.filter(
-      (p) => p.winner && p.terminalCause === "net_error" && p.winner.side !== s,
+      (p) => isResolved(p) && p.terminalCause === "net_error" && p.winner.side !== s,
     ).length;
     push("net_errors", {
       kind: "reference",
       value: netErrors,
       numerator: netErrors,
-      denominator: match.points.filter((p) => p.winner).length,
-      unresolved: match.points.filter((p) => !p.winner).length,
+      denominator: match.points.filter(isResolved).length,
+      unresolved: match.points.filter((p) => !isResolved(p)).length,
     });
 
     const rallyShots = match.points
@@ -582,6 +596,23 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
     });
   }
   return cells;
+}
+
+const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault", "unreturned", "winner"];
+
+/** Points lost per side and cause, over points whose winner is confirmed and cause known. */
+export function computePointEndings(points: Point[]): PointEndings {
+  const counted = points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
+  return {
+    causes: LOSS_CAUSES.map((cause) => ({
+      cause,
+      lost: {
+        A: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "B").length,
+        B: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "A").length,
+      },
+    })),
+    excludedPoints: points.length - counted.length,
+  };
 }
 
 // --- Insights ---------------------------------------------------------------
@@ -631,7 +662,7 @@ function buildInsights(match: MatchDetail): Insight[] {
         side: s,
         tone: "issue",
         title: "ネットミスでの失点が目立ちます",
-        body: `勝敗がわかるポイントのうち${net.value}ポイントをネットミスで失いました。勝敗がまだわからないポイントが${net.unresolved}あるため、実際はもう少し多い可能性があります。`,
+        body: `勝敗が確定したポイントのうち${net.value}ポイントをネットミスで失いました。勝敗が確定していないポイントが${net.unresolved}あるため、実際はもう少し多い可能性があります。`,
         support: "moderate",
         evidence: { metricIds: ["net_errors", "avg_net_clearance"], link: { view: "points", query: { cause: "net_error", loser: s } } },
       });

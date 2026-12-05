@@ -3,6 +3,7 @@ import type {
   MatchSide,
   MetricUnit,
   PointScore,
+  Shot,
   ShotRole,
   SideId,
   StrokeType,
@@ -44,6 +45,20 @@ export const CAUSE_LABEL: Record<TerminalCause, string> = {
   double_fault: "ダブルフォルト",
   unknown: "不明",
 };
+
+/** Result of a shot in words. An unknown call is never shown as "in". */
+export function shotResultLabel(shot: Pick<Shot, "netFault" | "landing">): { text: string; error: boolean } {
+  if (shot.netFault) return { text: "ネット", error: true };
+  if (!shot.landing) return { text: "着地不明", error: false };
+  switch (shot.landing.call) {
+    case "in":
+      return { text: "イン", error: false };
+    case "out":
+      return { text: "アウト", error: true };
+    case "unknown":
+      return { text: "判定不明", error: false };
+  }
+}
 
 /** Causes in which the loser made the error. */
 export const ERROR_CAUSES: readonly TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault"];

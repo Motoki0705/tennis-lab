@@ -212,6 +212,13 @@ export interface Game {
   isFinalGame: boolean;
 }
 
+/** Points each side lost, by cause. Counted by the backend, not the frontend. */
+export interface PointEndings {
+  causes: { cause: TerminalCause; lost: Record<SideId, number> }[];
+  /** Points left out because the winner is not confirmed or the cause is unknown. */
+  excludedPoints: number;
+}
+
 export type InsightTone = "strength" | "issue" | "practice";
 
 export interface Insight {
@@ -234,5 +241,6 @@ export interface MatchDetail extends MatchSummary {
   metrics: MetricCell[];
   insights: Insight[];
   games: Game[];
+  pointEndings: PointEndings;
   points: Point[];
 }

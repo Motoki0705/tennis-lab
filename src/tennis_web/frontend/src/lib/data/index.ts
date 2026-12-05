@@ -2,20 +2,10 @@ import "server-only";
 
 import type { MatchDetail, MatchSummary } from "@/lib/contract/types";
 import { demoMatches } from "@/lib/demo/generate";
-
-/**
- * Where the frontend reads match data from. The choice is explicit: an unset
- * or unknown `TENNIS_WEB_DATA_SOURCE` stops the server instead of silently
- * showing demo data in place of real data, or the reverse.
- */
-export type DataSourceKind = "demo" | "api";
+import { parseDataSourceKind, type DataSourceKind } from "./source-kind";
 
 export function dataSourceKind(): DataSourceKind {
-  const value = process.env.TENNIS_WEB_DATA_SOURCE;
-  if (value === "demo" || value === "api") return value;
-  throw new Error(
-    `TENNIS_WEB_DATA_SOURCE must be "demo" or "api" (got ${value === undefined ? "unset" : JSON.stringify(value)}).`,
-  );
+  return parseDataSourceKind(process.env.TENNIS_WEB_DATA_SOURCE);
 }
 
 function requireDemo(): void {

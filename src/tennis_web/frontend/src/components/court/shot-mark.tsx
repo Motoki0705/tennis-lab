@@ -33,6 +33,20 @@ export function ShotMark({
       </g>
     );
   }
+  if (call === "unknown") {
+    return (
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        fill="rgb(255 255 255 / 0.55)"
+        stroke="rgb(40 40 40 / 0.7)"
+        strokeWidth={r * 0.35}
+        strokeDasharray={`${r * 0.5} ${r * 0.35}`}
+        opacity={opacity}
+      />
+    );
+  }
   if (call === "contact") {
     return (
       <rect

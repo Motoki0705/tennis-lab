@@ -278,6 +278,10 @@ export function CourtExplorer({
             <svg viewBox="-1 -1 2 2" className="size-3.5"><ShotMark x={0} y={0} r={0.5} color={color} call="out" estimated={false} /></svg>
             アウト
           </span>
+          <span className="flex items-center gap-1.5">
+            <svg viewBox="-1 -1 2 2" className="size-3.5"><ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} /></svg>
+            イン・アウト不明
+          </span>
           {layer === "contact" && (
             <span className="flex items-center gap-1.5">
               <svg viewBox="-1 -1 2 2" className="size-3.5"><ShotMark x={0} y={0} r={0.5} color={color} call="contact" estimated={false} /></svg>

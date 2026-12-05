@@ -9,7 +9,7 @@ import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { SideChip } from "@/components/match/side-chip";
 import type { MatchSide, Point, SideId, TerminalCause } from "@/lib/contract/types";
-import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
+import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type WinnerFilter = "all" | SideId | "unknown";
@@ -128,7 +128,7 @@ function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSid
           <p className="text-sm">
             {point.media.videoAvailable ? "映像を読み込んでいます" : "デモデータには映像がありません"}
           </p>
-          <p className="text-xs text-neutral-400">実データでは、このポイントの映像をここで再生し、下の打球を押すとその場面へ移動します。</p>
+          <p className="text-xs text-neutral-400">映像の再生は、実データの接続後にここで使えるようになります。</p>
         </div>
       </div>
 
@@ -164,13 +164,8 @@ function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSid
                 </span>
                 <span className="text-right text-xs">
                   <span className="font-numeric block">{s.speedKmh !== null ? `${s.speedKmh} km/h` : "—"}</span>
-                  <span
-                    className={cn(
-                      "block",
-                      s.netFault || s.landing?.call === "out" ? "font-medium text-status-critical" : "text-muted-foreground",
-                    )}
-                  >
-                    {s.netFault ? "ネット" : s.landing?.call === "out" ? "アウト" : s.landing ? "イン" : "着地不明"}
+                  <span className={cn("block", shotResultLabel(s).error ? "font-medium text-status-critical" : "text-muted-foreground")}>
+                    {shotResultLabel(s).text}
                   </span>
                 </span>
               </button>

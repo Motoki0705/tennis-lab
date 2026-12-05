@@ -2,24 +2,22 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import type { MatchSide, Point, TerminalCause } from "@/lib/contract/types";
+import type { MatchSide, PointEndings as PointEndingsData, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL } from "@/lib/format";
 
-const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault", "unreturned", "winner"];
 const LOSS_LABEL: Partial<Record<TerminalCause, string>> = {
   unreturned: "相手のボールを返せず",
   winner: "相手の決定打",
 };
 
-/** How each side lost its points, counted over points with a known winner. */
-export function PointEndings({ sides, points }: { sides: [MatchSide, MatchSide]; points: Point[] }) {
-  const known = points.filter((p) => p.winner && p.terminalCause !== "unknown");
-  const unknown = points.length - known.length;
-  const data = LOSS_CAUSES.map((cause) => ({
-    cause: LOSS_LABEL[cause] ?? CAUSE_LABEL[cause],
-    A: known.filter((p) => p.terminalCause === cause && p.winner?.side === "B").length,
-    B: known.filter((p) => p.terminalCause === cause && p.winner?.side === "A").length,
+/** How each side lost its points, as counted by the backend. */
+export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]; endings: PointEndingsData }) {
+  const data = endings.causes.map((c) => ({
+    cause: LOSS_LABEL[c.cause] ?? CAUSE_LABEL[c.cause],
+    A: c.lost.A,
+    B: c.lost.B,
   }));
+  const unknown = endings.excludedPoints;
   return (
     <section className="flex flex-col gap-4" aria-labelledby="endings-heading">
       <div>
@@ -27,7 +25,7 @@ export function PointEndings({ sides, points }: { sides: [MatchSide, MatchSide];
           どうやって失点したか
         </h2>
         <p className="text-sm text-muted-foreground">
-          失点の原因をペアごとに数えました。終わり方がわからない{unknown}ポイントは含みません。
+          失点の原因をペアごとに数えました。勝敗か終わり方が確定していない{unknown}ポイントは含みません。
         </p>
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
