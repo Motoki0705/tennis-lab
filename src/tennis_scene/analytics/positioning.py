@@ -417,10 +417,15 @@ def clip_positions(
 
 def position_coverage(rows: Iterable[Row]) -> Row:
     rows = tuple(rows)
+    unassigned = Counter(
+        row["outcome_missing_reason"] if row["winner_side"] is not None else row["missing_reason"]
+        for row in rows if row["side"] is None
+    )
     return {
         "rows": len(rows),
         "with_position": sum(row["x"] is not None for row in rows),
         "with_outcome": sum(row["outcome"] is not None for row in rows),
+        "unassigned_by_reason": dict(sorted(unassigned.items())),
         **{
             name: dict(
                 sorted(

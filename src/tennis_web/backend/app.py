@@ -35,6 +35,9 @@ from src.tennis_web.backend.schemas import (
     PositionPage,
     PositionQuery,
     ResponseModel,
+    ServeAnalysis,
+    ShotPage,
+    ShotQuery,
 )
 from src.tennis_web.backend.tokens import (
     API_AUDIENCE,
@@ -296,6 +299,31 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return point
 
+    def get_serves(
+        id: str, account_id: ApprovedAccount, connection: Database,
+    ) -> ServeAnalysis:
+        """Read serves and saved side-by-winner metrics in an authorized match."""
+        analysis = matches.get_serves(
+            connection, account_id, _match_id(id), api.state.c16_documents,
+        )
+        if analysis is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return analysis
+
+    def get_shots(
+        id: str,
+        account_id: ApprovedAccount,
+        connection: Database,
+        query: Annotated[ShotQuery, Query()],
+    ) -> ShotPage:
+        """Page through stroke and contact-zone observations for an authorized match."""
+        page = matches.get_shots(
+            connection, account_id, _match_id(id), query, api.state.c16_documents
+        )
+        if page is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return page
+
     def get_positions(
         id: str, query: Annotated[PositionQuery, Query()], account_id: ApprovedAccount,
         connection: Database,
@@ -385,6 +413,12 @@ def create_app(
         get_point,
         methods=["GET"],
         responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/shots", get_shots, methods=["GET"], responses=detail_errors
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/serves", get_serves, methods=["GET"], responses=detail_errors
     )
     api.add_api_route(
         "/v0/matches/{id}/points/{point_id}/media",

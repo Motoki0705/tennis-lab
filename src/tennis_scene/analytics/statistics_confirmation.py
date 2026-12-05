@@ -8,6 +8,11 @@ from enum import StrEnum
 from types import MappingProxyType
 
 from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
+from src.tennis_scene.analytics.shot_analysis import (
+    SHOT_MEASUREMENT_UNITS,
+    SHOT_MISS_RESULTS,
+)
 
 
 class ConfirmationRoute(StrEnum):
@@ -50,6 +55,7 @@ class ConfirmationRoute(StrEnum):
     GT_SERVE_VISUAL = "outcome_gt_visual_serve_result"
     GEOMETRY_LINE_CALL = "geometry_line_call_candidate"
     GEOMETRY_LANDING_MISSING = "geometry_landing_missing"
+    GEOMETRY_MEASUREMENT = "shot_geometry_measurement"
     RULE_SEGMENT = "point_rule_segment"
     RULE_WINNER = "point_rule_winner"
     RULE_TERMINAL = "point_rule_terminal_cause"
@@ -190,6 +196,22 @@ _ONE_SIDED_SHOTS = {
 }
 _GT_POINT_REVIEW = "The outcome GT reviews every point and can assign any terminal cause, so the point-level status does not select the result."
 
+_SHOT_ANALYSIS_OUTCOME = ConfirmationPolicy(
+    "nonserve_contacts_in_the_selected_stroke_or_zone_with_adjudicated_outcomes",
+    {**_REVIEWED_TERMINATION, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
+    {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
+)
+_SHOT_MEASUREMENT = _fixed(
+    "nonserve_contacts_in_the_selected_stroke_or_zone_with_the_selected_measurement",
+    R.GEOMETRY_MEASUREMENT,
+    "The same measurement rule is used for every selected contact regardless of its immediate result.",
+)
+_SERVE_ANALYSIS = _fixed(
+    "observed_serve_attempts_in_the_selected_side_and_reviewed_point_outcome",
+    R.WIN_WITH_CONTACT,
+    "The score ledger supplies either outcome. The same contact-side and observation rules apply to all attempts.",
+)
+
 # Each metric's population, available routes and symmetry judgment are defined here.
 CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
     {
@@ -260,6 +282,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
                 R.DF_RULES_OUT_ACE: "Confirmation restricted to double faults only establishes non-aces.",
             },
         ),
+        **dict.fromkeys(SERVE_METRIC_AXES, _SERVE_ANALYSIS),
         "return.point_win_rate": _scored(
             "subject_receive_points",
             "The pre-point receiving role is independent of which side the ledger records as winner.",
@@ -289,6 +312,8 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             {**_REVIEWED_TERMINATION, R.GEOMETRY_LINE_CALL: _GEOMETRY_SHOT_RESULT},
             {**_ONE_SIDED_SHOTS, **_RULE_TERMINAL_SHOT, **_MISSING_S4_LANDING},
         ),
+        **dict.fromkeys(SHOT_MISS_RESULTS, _SHOT_ANALYSIS_OUTCOME),
+        **dict.fromkeys(SHOT_MEASUREMENT_UNITS, _SHOT_MEASUREMENT),
         "shot.unreturned_point_count": _fixed(
             "points_with_confirmed_unreturned_shot_evidence",
             R.CONFIRMED_COUNT,

@@ -240,6 +240,28 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 - Landing uses the first annotated bounce before another hit. A self-court or dead-ball bounce can retain its event evidence in quality metadata with NULL landing measurements. A tracking or annotation gap before the first bounce also leaves landing missing. Line margin uses a projected ball disk and distance to the region boundary, including the net plane at Y=0. The service box is diagonal to the contact side inferred from ball X. Timing windows that allow multiple line calls produce `uncertain`. A geometric line call supplies no point outcome.
 - Version `s4_bins.v2` uses 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. An incomplete or boundary-spanning timing window withholds the affected bin. Landing retains the measured position and nominal depth, and quality metadata records the candidate bins and reasons for withholding. The report includes unassigned counts and the height bins seen in train/val.
 
+### Stroke and contact-zone analysis
+
+The five stroke conditions cover `forehand`, `backhand`, `volley_forehand`, `volley_backhand` and `smash`. A stroke condition excludes a missing subtype and `volley_center` from its denominator. Zone conditions include those contacts when their role establishes a non-serve shot. The generation receipt's `shot_analysis` records unknown subtypes by reason across the input, including V4-excluded annotations. It also records center volleys and withheld zones among the shots available for analysis.
+
+`contact_zone.v1` uses distance from the net, `abs(y)` in metres, in the same court frame as S4. The standard service line lies at 6.40 m and the baseline at 11.885 m. The one-metre band on either side of each line defines the following intervals.
+
+| Zone | Distance from the net |
+|---|---|
+| `net_front` | [0, 5.40) |
+| `service_line` | [5.40, 7.40) |
+| `midcourt` | [7.40, 10.885) |
+| `baseline` | [10.885, 12.885) |
+| `behind_baseline` | [12.885, ∞) |
+
+An unresolved contact position or an incomplete contact uncertainty window leaves the zone unknown. A window that spans a boundary or overlapping clip copies that disagree on the zone also leave it unknown with a reason. These rules work on either physical end. The zone is independent of the existing `s4_bins.v2` contact-height and landing bins. Both versions retain their own geometry evidence.
+
+`metrics generate` saves scoring-side cells for every stroke, every zone and their combinations in `filters.bins` with `bin_version=contact_zone.v1`. The five miss rates use the same immediate-outcome population. The four subtypes are net error, long, wide, and long and wide. An authorized decisive S4 observed landing can provide a reference when it agrees with other known shot evidence. Reviewed terminal decisions take precedence. Outcome-dependent adjudication contributes bounds, including when a net stop is the only confirmation route. Speed and height use finite measurements in km/h and metres. For means, both counts represent measured contacts and `confirmation_evidence.measurement_sum` records the sum.
+
+Geometry `s4_geometry.v3` stores `shot_trajectory.v1` in `shot_geometry_features.quality_json` with the pins of the geometry input. Each tuple is `[t, x, y, z]` in source court coordinates, with seconds since contact and position in metres. The first bounce or an earlier shot boundary ends the path. The decimation stride is `ceil(fps / 15)` frames. Each continuous run keeps its first and last samples. Draw each run separately to preserve tracking gaps. An annotation coverage gap ends the shot's supported path. Missing samples and geometry have explicit reasons. The selected geometry row supplies both the positions and their trajectory when a contact has several clip copies.
+
+Run `db upgrade` to allow the new bounds cells in revision `0011`. A downgrade past that revision requires a database without these snapshots. Geometry `s4_geometry.v2` remains readable, with explicit missing reasons for the new evidence. Rerun geometry for pinned annotation runs, or reingest Auto observations with the new geometry writer, then run `metrics generate` to refresh the saved generation. [Web representation](../../tennis_web/backend/README.md#ショットと欠測)
+
 ## Event streams and input policies
 
 Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The V4 annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.
@@ -412,6 +434,14 @@ Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying o
 
 Cell evidence contains the numerator and denominator source rows and their support, plus outcome-dependent exclusions with their reason and confirmation route. Terminal cause cells include the bound shot, related events and relevant serve attempts. Pair point cells include the assignments used for scoring and their source-frame intervals. Evidence includes pinned scene assets, the camera source frames and annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
 
+### Serve analysis by court side and point result
+
+Serve analysis joins the persisted attempt and the canonical point to the pre-point score and winner in the human-confirmed `projects.json` ledger. Even point totals mean deuce and odd totals mean ad. The score side of a no-ad deciding point stays unresolved because the score count does not record the court choice. Compare the score side with the reconstructed ball X at contact in the server's direction of play. An incomplete contact window, centre-line ambiguity or disagreement leaves the serve side unresolved. Numbering and the in, fault or let result keep separate evidence. A conflicting GT field is held while the API can show the agreed fields. Numbering that depends on the attempt result can be shown with its restriction.
+
+`metrics generate` stores `serve.type_share`, `serve.course_share` and `serve.mean_speed` by serving team, serve side and the human-confirmed point result from the server's perspective. Both attempts of a point share that result. Known lets are excluded. Each metric keeps its own resolved denominator and hold reasons. The course describes the observed first bounce across the lateral thirds of the diagonal service box, from the centre line (`t`) to `body` and `wide`. Each boundary belongs to the outer bin. A bounce past the wide sideline can still be `wide` if it is in the diagonal half. The mean uses the observed or estimated S4 outgoing speed converted to km/h. These descriptive cells report reference values when measured observations are available. [Versioned definitions](metrics.py)
+
+Analytics revision `0012` registers the two serve share metrics with the snapshot schema. Generate the statistics again to publish the new cells. The API uses the stored S4 ball trajectory format from [stroke and contact-zone analysis](#stroke-and-contact-zone-analysis).
+
 ## Point outcome GT for development and evaluation
 
 The frozen point outcome GT (`tennis_point_outcome_gt` v1) labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
@@ -496,13 +526,16 @@ unresolved depth zone if the window crosses a boundary. In
 through distances below 11.885 m, and `behind_baseline` from 11.885 m onward.
 
 After extracting, run `metrics generate --mode reviewed_sequence` with the same
-inputs. `position.zone_share` gives the ratio of position samples in one
-zone to all zone-resolved position samples for that side, phase and confirmed
-point result. Each moment counts once per player and points with more contacts
-contribute more contact samples. The estimates are reference values when their
-denominator is positive and unavailable otherwise. Missing positions, missing
-zones and unknown cohort membership remain visible in the coverage and
-evidence. Use `metrics evidence` to see the source rows of a saved value or
+inputs. Version 2 of `position.zone_share` counts two candidate slots per side
+at each moment matching the selected phase and confirmed point result. Its
+denominator counts slots with a supported side and resolved zone. A slot
+without a supported side contributes `player_side_unresolved` to that side's
+missing count. The extraction coverage counts each side-unassigned source row
+once under `unassigned_by_reason`. Points with a held winner remain in the
+extraction coverage. Points with more contacts contribute more contact
+samples. The estimates are reference values when their denominator is
+positive and unavailable otherwise. Use `metrics evidence` to see the source
+rows of a saved value or
 `query player_position_samples --owner-team ...` to inspect the stored samples.
 
 ### Use S4 line calls in GT rates

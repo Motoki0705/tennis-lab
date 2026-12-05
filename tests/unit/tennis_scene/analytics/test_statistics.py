@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
 )
+from src.tennis_scene.analytics.shot_analysis import shot_analysis_coverage
 from src.tennis_scene.analytics.statistics import Cell, aggregate_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -603,6 +604,7 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
     _, cells = fixture.aggregate()
     cases: tuple[tuple[str, dict[str, Any]], ...] = (
         ("shot.terminal_error_rate", {}),
+        ("shot.miss_rate", {"bins": {"stroke": "forehand"}}),
         (
             "conditional.shot_error_rate",
             {"bins": {"contact_height": "1.0-1.5m"}, "shot_role": "return"},
@@ -614,6 +616,77 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
         assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
         assert rate.source_ids["excluded_ball_event_ids"] == [legal["id"], net["id"]]
         assert stop["id"] in rate.source_ids["excluded_support_ball_event_ids"]
+
+
+def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> None:
+    fixture = MatchFixture()
+    contacts = []
+    for subtype, contact_zone, speed_mps, height_m, cause in (
+        ("groundstroke_forehand", "baseline", 12.5, 0.8, "out_wide"),
+        ("groundstroke_forehand", "baseline", 20.0, 1.4, "unreturned"),
+        ("groundstroke_forehand", "midcourt", 10.0, 1.1, "out_long"),
+        ("volley_center", "baseline", 10.0, 2.0, "out_long"),
+        (None, "baseline", 30.0, None, "out_long"),
+        ("groundstroke_forehand", None, None, 1.2, "out_long"),
+    ):
+        point = fixture.point(
+            fixture.clip(), server="B",
+            winner="A" if cause == "unreturned" else "B", cause=cause,
+        )
+        returned, _ = _return_contact(fixture, point)
+        returned["subtype"] = subtype
+        fixture.event(point, 45, "bounce", kind="bounce")
+        fixture.geometry(
+            returned,
+            outgoing_speed_mps=speed_mps,
+            contact_height_m=height_m,
+            landing_source_kind="observed",
+            landing_missing_reason=None,
+            landing_result="in" if cause == "unreturned" else cause,
+            quality_json={
+                "landing_region": "opponent_half",
+                "speed_source_kind": {"outgoing": "estimated" if speed_mps == 20.0 else "observed"},
+                "contact": {"position_source_kind": "observed"},
+                "contact_zone": {
+                    "version": "contact_zone.v1", "zone": contact_zone,
+                    "missing_reason": "contact_zone_boundary_spanned" if contact_zone is None else None,
+                },
+            },
+        )
+        contacts.append(returned["id"])
+
+    data, cells = fixture.aggregate()
+    combined = {"stroke": "forehand", "zone": "baseline"}
+    speed = _metric(cells, "shot.mean_speed", "A", bins=combined)
+    assert (speed.numerator, speed.denominator, speed.estimate_kind, speed.bin_version) == (
+        2, 2, "reference", "contact_zone.v1",
+    )
+    assert speed.value == pytest.approx(58.5)
+    assert speed.source_ids["denominator_ball_event_ids"] == contacts[:2]
+    with pytest.raises(ValueError, match="disagrees"):
+        replace(speed, value=117.0)
+    height = _metric(cells, "shot.mean_contact_height", "A", bins=combined)
+    assert height.value == pytest.approx(1.1)
+    assert height.unknown_count == 1
+    outcomes = {
+        "shot.miss_rate": 0.5,
+        "shot.net_error_rate": 0.0,
+        "shot.out_long_rate": 0.0,
+        "shot.out_wide_rate": 0.5,
+        "shot.out_both_rate": 0.0,
+    }
+    for metric_id, expected in outcomes.items():
+        rate = _metric(cells, metric_id, "A", bins=combined)
+        assert (rate.value, rate.denominator) == (expected, 2)
+        assert rate.source_ids["denominator_ball_event_ids"] == contacts[:2]
+        assert rate.excluded_by_reason["shot_subtype_unknown"] == 1
+        assert rate.excluded_by_reason["volley_center"] == 1
+    zone = _metric(cells, "shot.mean_speed", "A", bins={"zone": "baseline"})
+    assert zone.value == pytest.approx(65.25)
+    assert zone.source_ids["denominator_ball_event_ids"] == [contacts[index] for index in (0, 1, 3, 4)]
+    coverage = shot_analysis_coverage(data.contacts)
+    assert (coverage["unknown_stroke"], coverage["volley_center"]) == (1, 1)
+    assert coverage["zone_missing_by_reason"] == {"contact_zone_boundary_spanned": 1}
 
 
 def test_terminal_cause_counts_exclude_annotation_only_net() -> None:

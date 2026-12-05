@@ -14,6 +14,21 @@ from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
     ZONE_VERSION,
 )
+from src.tennis_scene.analytics.serve_conditions import (
+    SERVE_ANALYSIS_VERSION,
+    SERVE_BIN_VALUES,
+    SERVE_COURSE_SHARE,
+    SERVE_MEAN_SPEED,
+    SERVE_METRIC_AXES,
+    SERVE_TYPE_SHARE,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONE_VERSION,
+    CONTACT_ZONES,
+    SHOT_ANALYSIS_METRICS,
+    SHOT_MISS_RESULTS,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     SCORE_CANDIDATE_OUTCOMES,
@@ -28,7 +43,7 @@ EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 ScoreRateOutcome = Literal["lost", "outside", "won"]
 SubjectType = Literal["team", "pair", "player", "point"]
 MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt", "player_position"]
-CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit"]
+CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit", "mean"]
 TerminalCause = Literal[
     "net_error",
     "out_long",
@@ -156,6 +171,14 @@ _RULES: dict[str, dict[str, Any]] = {
         "double_fault_in_return_in_play_denominator": False,
         "eligibility": "Identify attempts from confirmed context. A let replays the same serve number and its first bounce is outside the rally. A first observed shot can have an unknown serve number.",
     },
+    "serve_analysis_condition": {
+        "version": SERVE_ANALYSIS_VERSION,
+        "eligibility": "Compare observed serve attempts by the server's score side and the human-confirmed point result. The server's half based on the pre-point score must agree with the ball's reconstructed X at contact. Each attempt in a point keeps its own observation and shares the point result. Service lets are excluded.",
+        "point_winner_source": "projects_json",
+        "serve_course": "Classify the observed first opponent-side bounce by the lateral thirds of the diagonal service box, from centre line to outside. The boundary belongs to the outer third and a wide fault on the same half can be wide.",
+        "speed_unit": "km/h",
+        "estimate": "reference",
+    },
     "ace": {
         "requires": [
             "legal_serve",
@@ -187,6 +210,18 @@ _RULES: dict[str, dict[str, Any]] = {
             "resolved_outcomes": ("legal", *_NON_SERVE_ERRORS),
             "error_outcomes": _NON_SERVE_ERRORS,
         },
+    },
+    "shot_analysis_condition": {
+        "bin_version": CONTACT_ZONE_VERSION,
+        "stroke": ANALYSIS_STROKES,
+        "zone": CONTACT_ZONES,
+        "eligibility": "Use canonical non-serve contacts attributed to the scoring side. Stroke conditions exclude unclassified strokes and center volleys. Zone conditions hold unassigned zones and admit both of those strokes when the non-serve role is known.",
+    },
+    "shot_analysis_outcome": {
+        "eligibility": "Classify immediate legal, net or long/wide/both out results. Use the same adjudicated population for the total and each error rate. A decisive observed S4 landing can supply a reference when the input policy authorizes geometry. Conflicts stay visible and outcome-dependent confirmations require bounds.",
+    },
+    "shot_analysis_measurement": {
+        "eligibility": "Average one finite feature per eligible contact. Numerator and denominator both count measured contacts. The confirmation evidence records their sum and the cell cites their geometry rows.",
     },
     "rally_contact": {
         "starts_at": "last_legal_serve",
@@ -245,7 +280,7 @@ _RULES: dict[str, dict[str, Any]] = {
         "unit": "one player at one annotated instant",
         "condition": ["phase", "outcome", "zone"],
         "winner_source": "projects_json",
-        "eligibility": "Count resolved depth zones within the selected phase, scoring side and reviewed point outcome. Missing zones and unknown cohort membership remain unknown.",
+        "eligibility": "Admit two player slots per side at each moment with the selected confirmed outcome. Resolve a slot only with a supported side and depth zone. Report unattributed rows separately in positioning coverage.",
     },
 }
 
@@ -264,7 +299,9 @@ class MetricDefinition:
     definition_version: str = DEFINITION_VERSION
 
     @property
-    def value_kind(self) -> Literal["count", "rate"]:
+    def value_kind(self) -> Literal["count", "rate", "mean"]:
+        if self.count_relation == "mean":
+            return "mean"
         return "rate" if self.count_relation == "ratio" else "count"
 
     @property
@@ -294,11 +331,12 @@ _DEFINITIONS = (
     MetricDefinition(
         POSITION_METRIC,
         "Player positions in the selected depth zone.",
-        "Zone-resolved player positions for the phase, side and confirmed point result.",
+        "Zone-resolved player slots for the phase, side and confirmed point result.",
         "player_position",
         ("team",),
         rules=("position_zone",),
         required_filters=("phase", "outcome", "zone"),
+        definition_version="2",
     ),
     MetricDefinition(
         "point.played_count",
@@ -390,6 +428,34 @@ _DEFINITIONS = (
         _PLAYER_TEAM,
         rules=("point", "ace"),
         definition_version="4",
+    ),
+    MetricDefinition(
+        SERVE_TYPE_SHARE,
+        "Serve attempts of the selected type.",
+        "Observed serve attempts with a known type in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_TYPE_SHARE],
+    ),
+    MetricDefinition(
+        SERVE_COURSE_SHARE,
+        "Serve attempts with a first landing in the selected course.",
+        "Observed serve attempts with a known course in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_COURSE_SHARE],
+    ),
+    MetricDefinition(
+        SERVE_MEAN_SPEED,
+        "Mean outgoing serve speed (km/h).",
+        "Observed serve attempts with a measured outgoing speed in the selected side and point-outcome group.",
+        "serve_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("serve_analysis_condition",),
+        bin_axes=SERVE_METRIC_AXES[SERVE_MEAN_SPEED],
     ),
     MetricDefinition(
         "return.point_win_rate",
@@ -558,6 +624,42 @@ _DEFINITIONS = (
         count_relation="subset_count",
         rules=("point", "error_assessment"),
     ),
+    *(
+        MetricDefinition(
+            metric_id,
+            label,
+            "Non-serve shots with adjudicated immediate outcomes in the selected condition.",
+            "shot_attempt",
+            ("team",),
+            rules=("shot_analysis_condition", "shot_analysis_outcome"),
+            bin_axes=("stroke", "zone"),
+        )
+        for metric_id, label in zip(
+            SHOT_MISS_RESULTS,
+            ("Immediate shot misses", "Net errors", "Long errors", "Wide errors", "Long and wide errors"),
+            strict=True,
+        )
+    ),
+    MetricDefinition(
+        "shot.mean_speed",
+        "Mean outgoing ball speed (km/h)",
+        "Non-serve shots with a measured outgoing speed in the selected condition.",
+        "shot_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("shot_analysis_condition", "shot_analysis_measurement"),
+        bin_axes=("stroke", "zone"),
+    ),
+    MetricDefinition(
+        "shot.mean_contact_height",
+        "Mean contact height (m)",
+        "Non-serve shots with a measured contact height in the selected condition.",
+        "shot_attempt",
+        ("team",),
+        count_relation="mean",
+        rules=("shot_analysis_condition", "shot_analysis_measurement"),
+        bin_axes=("stroke", "zone"),
+    ),
     MetricDefinition(
         "conditional.shot_error_rate",
         "Immediate terminal net/out errors in non-serve bins, or faults in serve-attempt bins.",
@@ -721,6 +823,18 @@ class MetricRecord:
             raise ValueError("Unsupported metric bin")
         if definition.bin_axes and (not bins or not self.bin_version):
             raise ValueError("Binned metrics require condition bins and bin_version")
+        if self.metric_id in SHOT_ANALYSIS_METRICS and (
+            self.bin_version != CONTACT_ZONE_VERSION
+            or ("stroke" in bins and bins["stroke"] not in ANALYSIS_STROKES)
+            or ("zone" in bins and bins["zone"] not in CONTACT_ZONES)
+        ):
+            raise ValueError("Invalid shot analysis conditions or bin_version")
+        if self.metric_id in SERVE_METRIC_AXES and (
+            self.bin_version != SERVE_ANALYSIS_VERSION
+            or set(bins) != set(SERVE_METRIC_AXES[self.metric_id])
+            or any(value not in SERVE_BIN_VALUES[axis] for axis, value in bins.items())
+        ):
+            raise ValueError("Invalid serve analysis conditions or bin_version")
 
         if not isinstance(self.excluded_by_reason, dict):
             raise ValueError("excluded_by_reason must be an object")
@@ -751,11 +865,8 @@ class MetricRecord:
                 raise ValueError(
                     "An empty denominator requires a null value and zero numerator"
                 )
-        elif (
-            definition.count_relation == "exact_count"
-            and self.numerator != self.denominator
-        ):
-            raise ValueError("Exact count requires numerator equal to denominator")
+        elif definition.count_relation in ("exact_count", "mean") and self.numerator != self.denominator:
+            raise ValueError("Exact counts and means require numerator equal to denominator")
         elif (
             definition.count_relation != "multi_per_unit"
             and self.numerator > self.denominator
@@ -765,6 +876,8 @@ class MetricRecord:
         self._validate_estimate(definition)
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
+        if self.metric_id == POSITION_METRIC and self.estimate_kind not in ("reference", "unavailable"):
+            raise ValueError("Position zone shares use reference values or are unavailable")
         low, high = self.lower_bound, self.upper_bound
         if self.estimate_kind == "bounds":
             if (
@@ -835,11 +948,16 @@ class MetricRecord:
             raise ValueError("Candidate bound evidence requires a feasible outcome on its confirmation route")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
-        expected = (
-            self.numerator / self.denominator
-            if definition.count_relation == "ratio"
-            else self.numerator
-        )
+        if definition.count_relation == "mean":
+            confirmation = self.filters.get("confirmation_evidence")
+            total = confirmation.get("measurement_sum") if isinstance(confirmation, dict) else None
+            if not isinstance(total, (int, float)) or isinstance(total, bool) or not isfinite(total):
+                raise ValueError("A mean requires a finite measurement sum")
+            expected = total / self.denominator
+        elif definition.count_relation == "ratio":
+            expected = self.numerator / self.denominator
+        else:
+            expected = self.numerator
         if (
             self.value is None
             or isinstance(self.value, bool)

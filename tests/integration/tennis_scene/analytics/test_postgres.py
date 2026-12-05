@@ -491,6 +491,25 @@ def test_alembic_upgrade_downgrade_upgrade_and_metadata_match(
     assert set(inspect(postgres_db).get_table_names()) == {"alembic_version"}
 
 
+def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
+    postgres_db: Engine,
+) -> None:
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "0012")
+    assert "player_position_samples" not in inspect(postgres_db).get_table_names()
+    with postgres_db.begin() as connection:
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0012"
+        graph = _graph(connection, _access_rows(connection)["teams"])
+        before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
+
+    command.upgrade(config, "head")
+    assert main(["db", "check"]) == 0
+    assert "player_position_samples" in inspect(postgres_db).get_table_names()
+    with postgres_db.connect() as connection:
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0013_positioning"
+        assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
+
+
 def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> None:
     access_updates: dict[str, dict[str, Any]] = {
         "organizations": {"name": "Club revised"},

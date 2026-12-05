@@ -59,6 +59,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import AUTO_SCORE_SOURCE
 from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
     POSITION_TABLE,
     PositionOutcome,
     PositionPhase,
@@ -1277,7 +1278,7 @@ class MetricSnapshot(_OwnedRecord, Base):
             + ", ".join(
                 repr(metric.metric_id)
                 for metric in METRIC_DEFINITIONS.values()
-                if metric.value_kind == "rate"
+                if metric.value_kind == "rate" and metric.metric_id != POSITION_METRIC
             )
             + ")",
             name="bounds_rate",

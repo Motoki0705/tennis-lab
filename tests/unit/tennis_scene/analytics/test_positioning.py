@@ -8,12 +8,16 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning import (
     PositionScene,
     clip_positions,
+    position_coverage,
     position_zone,
 )
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
+from src.tennis_scene.analytics.statistics import _position_cells
+from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
@@ -132,3 +136,55 @@ def test_missing_end_keeps_four_rows_without_sampling_the_clip_tail() -> None:
     assert [row["slot"] for row in end] == [0, 1, 2, 3]
     assert all(row["frame"] is row["winner_side"] is None for row in end)
     assert {row["missing_reason"] for row in end} == {"point_end_unresolved"}
+
+
+def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows() -> None:
+    first: list[Row] = [
+        {
+            "id": n, "clip_id": 1, "point_id": 11, "event_id": None, "phase": "point_end",
+            "side": None, "winner_side": "A", "outcome": None, "x": None,
+            "zone": None, "zone_missing_reason": "point_end_unresolved",
+            "missing_reason": "point_end_unresolved", "outcome_missing_reason": "point_end_unresolved",
+        }
+        for n in range(1, 5)
+    ]
+    second = [
+        {
+            **row, "id": n, "clip_id": 2, "point_id": 12, "event_id": 101,
+            "side": side, "zone": zone, "x": 1 if zone else None,
+            "outcome": None if side is None else "won" if side == "A" else "lost",
+            "missing_reason": "pair_assignment_unresolved" if side is None else None,
+            "zone_missing_reason": "pair_assignment_unresolved" if side is None else None,
+            "outcome_missing_reason": "pair_assignment_unresolved" if side is None else None,
+        }
+        for row, n, side, zone in zip(
+            first, range(5, 9), ("A", "B", "B", None),
+            ("net_to_service_line", "behind_baseline", "net_to_service_line", None),
+            strict=True,
+        )
+    ]
+    held_winner = [
+        {
+            **row, "id": n, "clip_id": 3, "point_id": 13, "event_id": 102,
+            "winner_side": None, "outcome": None, "outcome_missing_reason": "confirmed_winner_unavailable",
+        }
+        for row, n in zip(second, range(9, 13), strict=True)
+    ]
+    rows = [*first, *second, *held_winner]
+    cells = {
+        (cell.record.subject_id, cell.record.filters["outcome"]): cell
+        for cell in _position_cells(rows, {"mode": REVIEWED_SEQUENCE})
+        if cell.record.filters["phase"] == "point_end"
+        and cell.record.filters["zone"] == "net_to_service_line"
+    }
+    won, lost = cells["A", "won"], cells["B", "lost"]
+    assert (won.record.candidate_count, won.record.denominator, won.record.numerator) == (4, 1, 1)
+    assert (lost.record.candidate_count, lost.record.denominator, lost.record.numerator) == (4, 2, 1)
+    assert won.record.source_ids["denominator_player_position_ids"] == [5]
+    assert lost.record.source_ids["denominator_player_position_ids"] == [6, 7]
+    assert won.unknown_by_reason == {"player_side_unresolved": 3}
+    assert lost.unknown_by_reason == {"player_side_unresolved": 2}
+    assert cells["A", "lost"].record.candidate_count == cells["B", "won"].record.candidate_count == 0
+    assert position_coverage(rows)["unassigned_by_reason"] == {
+        "pair_assignment_unresolved": 2, "point_end_unresolved": 4,
+    }

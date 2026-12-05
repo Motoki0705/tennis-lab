@@ -487,6 +487,56 @@ def test_a_new_point_cannot_supply_a_prior_shots_bounce_or_crossing() -> None:
     assert result.arcs[1].shot_end_frame == 4
 
 
+@pytest.mark.parametrize(
+    ("distance", "zone"),
+    [
+        (0.0, "net_front"), (5.399, "net_front"), (5.4, "service_line"),
+        (7.399, "service_line"), (7.4, "midcourt"), (10.884, "midcourt"),
+        (10.885, "baseline"), (12.884, "baseline"), (12.885, "behind_baseline"),
+    ],
+)
+def test_contact_zone_uses_the_same_line_boundaries_on_both_ends(distance: float, zone: str) -> None:
+    for sign in (-1, 1):
+        (shot,) = _axis([sign * distance] * 5, [_shot(2)]).shots
+        assert shot.quality["contact_zone"] == {
+            "version": "contact_zone.v1", "zone": zone, "missing_reason": None,
+        }
+
+
+@pytest.mark.parametrize(
+    ("ys", "invalid", "reason"),
+    [
+        ([-6.39, -7.44, -7.39, -7.35, -6.0], (), "contact_zone_boundary_spanned"),
+        ([-6.39, -6.4, -6.5, -6.35, -6.0], (1,), "contact_zone_window_incomplete"),
+        ([-6.39, -6.4, -6.5, -6.35, -6.0], (0, 1, 2, 3, 4), "contact_coordinates_missing"),
+    ],
+)
+def test_contact_zone_holds_ambiguous_and_missing_windows(
+    ys: list[float], invalid: tuple[int, ...], reason: str
+) -> None:
+    (shot,) = _axis(ys, [_shot(2, frame_uncertainty=1)], invalid=invalid).shots
+    assert shot.quality["contact_zone"] == {
+        "version": "contact_zone.v1", "zone": None, "missing_reason": reason,
+    }
+
+
+def test_shot_trajectory_keeps_run_endpoints_and_stops_at_first_bounce() -> None:
+    ys = [-11, -10, -9, -8, -7, -6, -4, 0, 3, 5, 6, 7, 8]
+    events = [_shot(1), _net(7, "net_in"), _bounce(10)]
+    (shot,) = _axis(ys, events, x=1.75, invalid=(5,), estimated=(8,)).shots
+    assert shot.quality["trajectory"] == {
+        "version": "shot_trajectory.v1",
+        "source_kind": "estimated",
+        "segments": [
+            [[0.0, 1.75, -10.0, 0.9], [0.05, 1.75, -9.0, 0.9], [0.15, 1.75, -7.0, 0.9]],
+            [[0.25, 1.75, -4.0, 0.9], [0.35, 1.75, 3.0, 0.9], [0.45, 1.75, 6.0, 0.9]],
+        ],
+    }
+    (held,) = _axis(ys, events, unlabelable=(4,)).shots
+    points = held.quality["trajectory"]["segments"][0]
+    assert [point[0] for point in points] == [0.0, 0.05, 0.1]
+
+
 def test_itf_clearance_matches_existing_blcs_simulator_and_its_ball_radius() -> None:
     track = np.tile(np.array([3.1995, -1.0, 1.2]), (8, 1))
     track[4:, 1] = 1.0

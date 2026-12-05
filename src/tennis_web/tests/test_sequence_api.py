@@ -229,6 +229,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             assert page["total"] == 8
             assert page["coverage"]["withPosition"] == 4
             assert page["coverage"]["missingByReason"] == {"point_end_unresolved": 4}
+            assert page["coverage"]["unassignedByReason"] == {"point_end_unresolved": 4}
             assert client.get(positions_url, params={"phase": "bad"}).status_code == 422
             lost = client.get(positions_url, params={
                 "phase": "serve_contact", "outcome": "lost", "side": "A", "limit": 1,
@@ -254,12 +255,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             url=postgres_db.url, schema=schema,
         ) == 0
         detail = client.get(match_url).raise_for_status().json()
+        serves = client.get(f"{match_url}/serves").raise_for_status().json()["serves"]
         [point] = detail["points"]
         assert point["media"]["clipId"] == clip.clip_id
         assert client.get(point_url).raise_for_status().json() == point
     assert detail["source"]["generation"] == report["generation"]
     [point] = detail["points"]
     if ambiguous:
+        assert serves and all(serve["pointOutcome"] is None for serve in serves)
         assert detail["pointEndings"]["excludedPoints"] == detail["coverage"]["pointsTotal"] == 1
         assert detail["coverage"]["unresolvedPointCandidates"] == 1
         assert reviewed["winner_hold"] == point["winnerHoldReason"] == "sequence_point_ambiguous"
@@ -272,6 +275,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
     assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
     assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    [serve_analysis] = serves
+    assert (
+        serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
+    ) == (point["id"], "lost", "B")
+    assert serve_analysis["evidence"]["scoreLabelIds"]
+    assert serve_analysis["evidence"]["projectsSha256"] == digest(fixture.projects)
+    assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]
     condition = "phase=serve_contact&outcome=lost&zone=net_to_service_line"
     [zone] = [
@@ -280,6 +290,17 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     ]
     assert zone["value"] == {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 0}
     assert zone["evidence"]["binVersion"] == "player_position_zone.v1"
+    end_zones = {
+        (cell["side"], cell["evidence"]["filters"]["outcome"]): cell["evidence"]
+        for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        and cell["evidence"]["filters"]["phase"] == "point_end"
+        and cell["evidence"]["filters"]["zone"] == "net_to_service_line"
+    }
+    for side, result in (("A", "lost"), ("B", "won")):
+        evidence = end_zones[side, result]
+        assert (evidence["candidateCount"], evidence["denominator"], evidence["unknownCount"]) == (2, 0, 2)
+        assert evidence["unknownByReason"] == {"player_side_unresolved": 2}
+    assert end_zones["A", "won"]["candidateCount"] == end_zones["B", "lost"]["candidateCount"] == 0
     with postgres_db.connect() as connection:
         trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=int(zone["evidence"]["snapshotId"]))
     assert {row["table"] for row in trace["evidence"]} == {"player_position_samples"}

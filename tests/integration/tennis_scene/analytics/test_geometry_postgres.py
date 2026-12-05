@@ -30,7 +30,11 @@ from src.tennis_scene.analytics.db.models import (
     ShotGeometryFeature,
     Team,
 )
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.geometry import (
+    DEFINITION_VERSION,
+    BallTrajectory,
+    GeometryEvent,
+)
 from src.tennis_scene.analytics.geometry_v4 import (
     MEIJI_V4_MANIFEST_SHA256,
     GeometryClip,
@@ -287,6 +291,11 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
         == 1
     )
     landed, stopped = evidence["shot_geometry_features"]
+    assert landed["quality_json"]["scene_npz_sha256"] == clip.scene_npz_sha256
+    trajectory = landed["quality_json"]["trajectory"]
+    assert trajectory["version"] == "shot_trajectory.v1"
+    assert trajectory["segments"][0][0][0] == 0.0
+    assert trajectory["segments"][0][-1][0] == pytest.approx(8.0 / clip.trajectory.fps)
     assert landed["speed_window_frames"] == {"incoming": [], "outgoing": [2, 3]}
     assert landed["contact_height_m"] == 1.4
     assert landed["landing_depth_m"] == pytest.approx(6.0)
@@ -464,9 +473,11 @@ def test_measured_override_replaces_default_rows_atomically(
     assert hard["net_profile_kind"] == "itf_linear"
 
 
+@pytest.mark.parametrize("prior_version", ("s4_geometry.v1", "s4_geometry.v2"))
 def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     postgres_db: Engine,
     capsys: pytest.CaptureFixture[str],
+    prior_version: str,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner, run, _, clip = _insert_v4_evidence(postgres_db)
@@ -488,7 +499,7 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
                 update(arc_table)
                 .values(
                     quality_json=arc_table.c.quality_json.op("||")(
-                        {"definition_version": "s4_geometry.v1"}
+                        {"definition_version": prior_version}
                     )
                 )
                 .returning(arc_table.c.id)
@@ -498,8 +509,8 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
         )
         connection.execute(
             update(ShotGeometryFeature.__table__).values(
-                definition_version="s4_geometry.v1",
-                bin_version="s4_bins.v1",
+                definition_version=prior_version,
+                bin_version="s4_bins.v1" if prior_version.endswith("1") else "s4_bins.v2",
             )
         )
         reextract()
@@ -514,4 +525,4 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     }
     assert {
         row["definition_version"] for row in refreshed["shot_geometry_features"]
-    } == {"s4_geometry.v2"}
+    } == {DEFINITION_VERSION}

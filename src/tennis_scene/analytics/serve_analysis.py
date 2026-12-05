@@ -1,0 +1,350 @@
+"""Project serve attempts from canonical contacts, geometry and the reviewed ledger."""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, replace
+from math import isfinite
+from typing import Generic, Literal, TypeVar, cast
+
+from src.tennis_scene.analytics.events import statistically_eligible
+from src.tennis_scene.analytics.input_policy import match_scoring_rules
+from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
+from src.tennis_scene.analytics.serve_conditions import (
+    SERVE_COURSE_VALUES,
+    SERVE_TYPE_VALUES,
+    ServeCourse,
+    ServePointOutcome,
+    ServeSide,
+    ServeType,
+)
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_confirmation import NUMBER_DEPENDS_ON_RESULT
+from src.tennis_scene.analytics.statistics_inputs import (
+    CanonicalPoint,
+    Contact,
+    StatisticsInput,
+    shot_geometry_by_event,
+)
+from src.tennis_scene.analytics.statistics_outcome_gt import SERVE_GT_CONFLICT
+from src.tennis_scene.analytics.statistics_serves import (
+    serve_context_hold,
+    serve_number_evidence,
+)
+from src.tennis_scene.clip_studio.project import count_from_dict
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side, game_rule
+
+ServeNumber = Literal[1, 2]
+ServeResult = Literal["in", "fault", "let"]
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Fact(Generic[T]):
+    value: T | None
+    missing_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.value is None) == (self.missing_reason is None):
+            raise ValueError("A serve fact needs either a value or a missing reason")
+
+
+@dataclass(frozen=True)
+class ServeScore:
+    server: Side | None = None
+    winner: Side | None = None
+    before: ScoreCount | None = None
+    source_sha256: str | None = None
+    label_ids: tuple[int, ...] = ()
+    hold: str | None = None
+
+
+@dataclass(frozen=True)
+class Serve:
+    point: CanonicalPoint | None
+    shot: Contact | None
+    attempts: tuple[Row, ...]
+    attempt_conflicts: tuple[str, ...]
+    score: ServeScore
+    score_side: ServeSide | None
+    contact_side: ServeSide | None
+    server_end: CourtEnd | None
+    side: Fact[ServeSide]
+    number: Fact[ServeNumber]
+    number_basis: str | None
+    number_restriction: str | None
+    serve_type: Fact[ServeType]
+    result: Fact[ServeResult]
+    point_outcome: Fact[ServePointOutcome]
+    course: Fact[ServeCourse]
+    speed_kmh: Fact[float]
+    hold: str | None
+
+    @property
+    def attempt(self) -> Row | None:
+        return self.attempts[0] if len(self.attempts) == 1 else None
+
+    @property
+    def attempt_id(self) -> int | None:
+        attempt = self.attempt
+        return int(attempt["id"]) if attempt is not None else None
+
+    @property
+    def event_ids(self) -> tuple[int, ...]:
+        return tuple(sorted(view.id for view in self.shot.views)) if self.shot else ()
+
+
+def _score(point: CanonicalPoint | None, ingest: Row) -> ServeScore:
+    if point is None:
+        return ServeScore(hold="point_assignment_unknown")
+    if point.reason is not None:
+        return ServeScore(hold=point.reason)
+    confirmed = [
+        view.row for view in point.local
+        if view.confirmed_outcome and view.row.get("score_source") == "projects_json"
+    ]
+    if not confirmed:
+        return ServeScore(hold=point.score_hold_reason or "human_score_not_confirmed")
+    server: Side | None = only_known(row["server_team"] for row in confirmed)
+    winner: Side | None = only_known(row["winner_team"] for row in confirmed)
+    before = only_known(
+        count_from_dict(row["score_before_json"])
+        for row in confirmed if row["score_before_json"] is not None
+    )
+    bindings = [row.get("evidence_json", {}).get(SEQUENCE_BINDING, {}) for row in confirmed]
+    sha = only_known(binding.get("projects_sha256") for binding in bindings)
+    if not any(bindings):
+        sha = ingest.get("projects_json_sha256")
+    return ServeScore(
+        server, winner, before, sha,
+        tuple(sorted({binding["label_id"] for binding in bindings if "label_id" in binding})),
+    )
+
+
+def _score_side(score: ServeScore, rules: ScoringRules | None) -> Fact[ServeSide]:
+    if score.hold is not None:
+        return Fact(None, score.hold)
+    if score.server is None:
+        return Fact(None, "server_team_unconfirmed")
+    if score.before is None:
+        return Fact(None, "score_before_unconfirmed")
+    if rules is None:
+        return Fact(None, "scoring_rules_unavailable")
+    if game_rule(rules, score.before).margin == 1 and score.before.points == (3, 3):
+        return Fact(None, "no_ad_service_court_choice_unrecorded")
+    return Fact("ad" if sum(score.before.points) % 2 else "deuce")
+
+
+def _contact_side(
+    geometry: Row | None, end: CourtEnd | None, profile: CourtNetProfile | None,
+) -> Fact[ServeSide]:
+    if geometry is None:
+        return Fact(None, "shot_geometry_missing")
+    x = geometry.get("contact_x_m")
+    if x is None:
+        return Fact(None, "contact_x_missing")
+    if end is None:
+        return Fact(None, "server_end_unresolved")
+    if profile is None:
+        return Fact(None, "court_profile_missing")
+    if not geometry["quality_json"].get("contact_window_fully_observed"):
+        return Fact(None, "serve_contact_window_incomplete")
+    if abs(x) <= profile.ball_radius_m:
+        return Fact(None, "serve_contact_near_center_line")
+    return Fact("deuce" if -end * x > 0 else "ad")
+
+
+def _reconciled_side(
+    expected: Fact[ServeSide], measured: Fact[ServeSide], hold: str | None,
+) -> Fact[ServeSide]:
+    if reason := hold or expected.missing_reason or measured.missing_reason:
+        return Fact(None, reason)
+    if expected.value != measured.value:
+        return Fact(None, "score_contact_side_conflict")
+    return expected
+
+
+def _course(
+    geometry: Row | None, end: CourtEnd | None, side: Fact[ServeSide],
+    profile: CourtNetProfile | None,
+) -> Fact[ServeCourse]:
+    if side.value is None:
+        return Fact(None, side.missing_reason)
+    assert geometry is not None and end is not None and profile is not None
+    if geometry["landing_source_kind"] is None:
+        return Fact(None, geometry["landing_missing_reason"])
+    if geometry["landing_source_kind"] != "observed":
+        return Fact(None, "serve_landing_estimated")
+    x, y = geometry.get("first_bounce_x_m"), geometry.get("first_bounce_y_m")
+    if x is None or y is None:
+        return Fact(None, "serve_landing_coordinates_missing")
+    if not geometry["quality_json"].get("landing_window_fully_observed"):
+        return Fact(None, "serve_landing_window_incomplete")
+    across_box = end * x if side.value == "deuce" else -end * x
+    if end * y >= 0 or across_box < -profile.ball_radius_m:
+        return Fact(None, "serve_landing_outside_diagonal_half")
+    third = profile.singles_width_m / 6
+    return Fact(SERVE_COURSE_VALUES[bisect_right((third, 2 * third), across_box)])
+
+
+def _speed(geometry: Row | None) -> Fact[float]:
+    if geometry is None:
+        return Fact(None, "shot_geometry_missing")
+    speed = geometry.get("outgoing_speed_mps")
+    if speed is None:
+        return Fact(None, "outgoing_speed_unavailable")
+    if not isfinite(speed) or speed < 0:
+        raise ValueError("Invalid persisted outgoing serve speed")
+    return Fact(float(speed) * 3.6)
+
+
+def _point_outcome(score: ServeScore, hold: str | None) -> Fact[ServePointOutcome]:
+    if reason := hold or score.hold:
+        return Fact(None, reason)
+    if score.server is None:
+        return Fact(None, "server_team_unconfirmed")
+    if score.winner is None:
+        return Fact(None, "human_winner_not_confirmed")
+    return Fact("won" if score.server == score.winner else "lost")
+
+
+def _attempt_facts(
+    attempt: Row | None, hold: str | None, conflicts: tuple[str, ...],
+) -> tuple[Fact[ServeNumber], str | None, str | None, Fact[ServeResult]]:
+    if attempt is None:
+        reason = hold or "serve_attempt_missing"
+        return Fact(None, reason), None, None, Fact(None, reason)
+    evidence = attempt["evidence_json"]
+    gt = evidence.get("outcome_gt")
+    numbered_attempt = (
+        {**attempt, **evidence["s3_observation"]}
+        if gt is not None and not gt["numbered"] else attempt
+    )
+    basis, restriction = serve_number_evidence(numbered_attempt)
+    number_hold = hold or (SERVE_GT_CONFLICT if "serve_number" in conflicts else restriction)
+    # Result-dependent numbering is descriptive here. It never selects the
+    # denominator of a first-/second-serve result rate.
+    if number_hold == NUMBER_DEPENDS_ON_RESULT:
+        number_hold = None
+    number: Fact[ServeNumber] = (
+        Fact(None, number_hold)
+        if number_hold else Fact(cast(ServeNumber, attempt["serve_number"]))
+    )
+    if result_hold := hold or (SERVE_GT_CONFLICT if "result" in conflicts else None):
+        result: Fact[ServeResult] = Fact(None, result_hold)
+    elif attempt["result"] == "unknown":
+        result = Fact(None, evidence.get("result_reason") or "serve_result_unresolved")
+    else:
+        result = Fact(cast(ServeResult, attempt["result"]))
+    return number, basis, restriction, result
+
+
+def _serve(
+    point: CanonicalPoint | None, shot: Contact | None, attempts: tuple[Row, ...],
+    score: ServeScore, rules: ScoringRules | None, profiles: dict[int, CourtNetProfile],
+) -> Serve:
+    attempt = attempts[0] if len(attempts) == 1 else None
+    conflicts: tuple[str, ...] = ()
+    if attempt is not None:
+        evidence = attempt["evidence_json"].copy()
+        if conflict := evidence.pop("outcome_gt_conflict", None):
+            conflicts = tuple(conflict["fields"])
+            # The descriptive analysis can use agreed attempt fields even
+            # when a rate holds the entire attempt after a GT conflict.
+            attempt = {**attempt, "evidence_json": evidence}
+    context_hold = (
+        "overlapping_serve_attempts_conflict" if len(attempts) > 1
+        else serve_context_hold(attempt) if attempt is not None else None
+    )
+    views = tuple(
+        view for view in shot.views
+        if statistically_eligible(view.event)
+        and (view.excluded is None or view.excluded == "service_let")
+    ) if shot else ()
+    certain = tuple(view for view in views if view.event["status"] == "certain")
+    subtype = only_known(view.event["subtype"] for view in certain)
+    shot_hold = (
+        "overlapping_contact_conflict" if shot and shot.identity_conflict
+        else (shot.exclusion or "serve_contact_uncertain") if shot and not certain else None
+    )
+    serve_type: Fact[ServeType] = (
+        Fact(cast(ServeType, subtype))
+        if subtype in SERVE_TYPE_VALUES and not shot_hold
+        else Fact(None, shot_hold or "serve_type_unavailable")
+    )
+    number, basis, restriction, result = _attempt_facts(attempt, context_hold or shot_hold, conflicts)
+    geometry = shot.geometry if shot is not None else None
+    end: CourtEnd | None = None
+    if geometry is not None:
+        end_value = only_known(
+            view.event["court_side"] for view in certain if view.id == geometry["ball_event_id"]
+        )
+        if end_value in (-1, 1):
+            end = cast(CourtEnd, end_value)
+    profile_id = geometry.get("profile_id") if geometry is not None else None
+    profile = profiles.get(profile_id) if profile_id is not None else None
+    expected = _score_side(score, rules)
+    measured = _contact_side(geometry, end, profile)
+    hold = context_hold or shot_hold
+    side = _reconciled_side(expected, measured, hold)
+    return Serve(
+        point, shot, attempts, conflicts, score, expected.value, measured.value, end, side,
+        number, basis, restriction, serve_type, result, _point_outcome(score, context_hold),
+        _course(geometry, end, side, profile), _speed(geometry),
+        hold or (SERVE_GT_CONFLICT if "result" in conflicts else None),
+    )
+
+
+def _point_serves(
+    point: CanonicalPoint, geometry_by_event: dict[int, Row],
+) -> Iterator[tuple[Contact | None, tuple[Row, ...]]]:
+    attempts = {attempt["id"]: attempt for attempt in point.attempts}
+    by_event = {attempt["ball_event_id"]: key for key, attempt in attempts.items()}
+    matched = set()
+    for shot in point.shots:
+        linked = sorted({attempt["id"] for attempt in shot.attempts} | {
+            by_event[view.id] for view in shot.views if view.id in by_event
+        })
+        if not linked and not _observed_serve(shot):
+            continue
+        if (
+            shot.geometry is None and shot.exclusion == "service_let"
+            and (let_geometry := next((
+                geometry_by_event[view.id] for view in shot.views if view.id in geometry_by_event
+            ), None)) is not None
+        ):
+            shot = replace(shot, geometry=let_geometry, geometry_ids=(let_geometry["id"],))
+        yield shot, tuple(attempts[key] for key in linked)
+        matched.update(linked)
+    for key in sorted(attempts.keys() - matched):
+        yield None, (attempts[key],)
+
+
+def _observed_serve(shot: Contact) -> bool:
+    return any(
+        view.event["subtype"] in SERVE_TYPE_VALUES and statistically_eligible(view.event)
+        for view in shot.views
+    )
+
+
+def observe_serves(tables: Tables, data: StatisticsInput) -> Iterable[Serve]:
+    """Share observational rows between saved metrics and the match API."""
+    rules = match_scoring_rules(tables["match_contexts"][0])
+    ingests = tables.get("ingest_runs", ())
+    ingest = ingests[0] if ingests else {}
+    profiles = {
+        row["id"]: CourtNetProfile.from_record(row) for row in tables.get("court_net_profiles", ())
+    }
+    geometry_by_event = shot_geometry_by_event(tables)
+    for point in data.points:
+        score = _score(point, ingest)
+        for shot, attempts in _point_serves(point, geometry_by_event):
+            yield _serve(point, shot, attempts, score, rules, profiles)
+    for group in data.orphan_shot_groups:
+        score = _score(None, ingest)
+        for shot in group.shots:
+            if _observed_serve(shot):
+                yield _serve(None, shot, (), score, rules, profiles)

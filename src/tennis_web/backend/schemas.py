@@ -19,20 +19,23 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionPhase,
     PositionZone,
 )
-from src.utils.tennis_scoring import Side
+from src.tennis_scene.analytics.serve_analysis import ServeNumber, ServeResult
+from src.tennis_scene.analytics.serve_conditions import (
+    ServeCourse,
+    ServePointOutcome,
+    ServeSide,
+    ServeType,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    AnalysisStroke,
+    ContactZone,
+    StrokeType,
+    TrajectoryPoint,
+)
+from src.utils.tennis_scoring import CourtEnd, Side
 
 CONTRACT_VERSION = "tennis-web.v0"
 ResolutionStatus = Literal["confirmed", "estimated"]
-StrokeType = Literal[
-    "serve_overhead",
-    "serve_underhand",
-    "forehand",
-    "backhand",
-    "volley_forehand",
-    "volley_backhand",
-    "volley_center",
-    "smash",
-]
 ShotRole = Literal["serve", "return", "rally"]
 CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
 MetricScope = Literal["side", "match"]
@@ -218,7 +221,7 @@ class MetricCell(ResponseModel):
         description="Scoring side, or null for a match-scoped definition."
     )
     condition: str | None = Field(
-        description="Stable condition key, or null for an unconditioned cell."
+        description="Stable key, or null for an unconditioned cell. Stroke and zone cells use stroke=forehand, zone=baseline or stroke=forehand&zone=baseline."
     )
     value: MetricValue
     evidence: MetricEvidence | None
@@ -311,6 +314,7 @@ class PositionCoverage(ResponseModel):
     rows: int
     with_position: int
     with_outcome: int
+    unassigned_by_reason: dict[str, int]
     missing_by_reason: dict[str, int]
     outcome_missing_by_reason: dict[str, int]
     zone_missing_by_reason: dict[str, int]
@@ -359,9 +363,125 @@ class Shot(ResponseModel):
     net_clearance_m: float | None
 
 
+class ShotTrajectoryInput(ResponseModel):
+    scene_schema_version: int
+    scene_sha256: str
+    geometry_version: str
+    observation_sha256: str | None
+
+
+class ShotTrajectory(ResponseModel):
+    version: Literal["shot_trajectory.v1"]
+    coordinate_system: Literal["court_pair_a_negative_y"]
+    input: ShotTrajectoryInput
+    source_kind: Literal["observed", "estimated"]
+    segments: list[list[TrajectoryPoint]] = Field(
+        description="Continuous sample runs. Each point is [seconds since contact, x, y, z], with position in metres. Draw each run independently."
+    )
+
+
+class ShotAnalysisRow(Shot):
+    point_id: str | None
+    zone: ContactZone | None
+    zone_missing_reason: str | None
+    trajectory: ShotTrajectory | None
+    trajectory_missing_reason: str | None
+
+
+class ShotAnalysisCoverage(ResponseModel):
+    analyzed_shots: int
+    by_stroke: dict[AnalysisStroke, int]
+    by_zone: dict[ContactZone, int]
+    zone_missing_by_reason: dict[str, int]
+    unknown_stroke: int
+    unknown_stroke_by_reason: dict[str, int]
+    volley_center: int
+    excluded_by_reason: dict[str, int]
+
+
+class ShotQuery(ResponseModel):
+    stroke: AnalysisStroke | None = None
+    zone: ContactZone | None = None
+    side: Side | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class ShotPage(ResponseModel):
+    generation: str
+    zone_version: Literal["contact_zone.v1"]
+    shots: list[ShotAnalysisRow]
+    total: int
+    offset: int
+    limit: int
+    coverage: ShotAnalysisCoverage
+
+
 class PointScore(ResponseModel):
     games: SideCounts
     points: SideCounts
+
+
+class ServeEvidence(ResponseModel):
+    serve_attempt_ids: list[int]
+    ball_event_ids: list[int]
+    result_event_ids: list[int]
+    point_ids: list[int]
+    sequence_point_ids: list[int]
+    geometry_id: int | None
+    geometry_version: str | None
+    court_profile_id: int | None
+    score_source: Literal["projects_json"] | None
+    score_before: PointScore | None
+    projects_sha256: str | None
+    score_label_ids: list[int]
+    attempt_source: str | None
+    number_basis: str | None
+    number_restriction: str | None
+    result_basis: str | None
+    outcome_gt_label_id: int | None
+    outcome_gt_serve_attempt_id: int | None
+    conflicting_attempt_fields: list[str]
+    attempt_hold_reasons: list[str]
+    score_side: ServeSide | None
+    contact_side: ServeSide | None
+    contact_x_m: float | None
+    server_end: CourtEnd | None
+
+
+class ServeAnalysisRow(ResponseModel):
+    id: str
+    point_id: str | None
+    shot_id: str | None
+    server_team: Side | None
+    point_winner_team: Side | None
+    point_outcome: ServePointOutcome | None
+    point_outcome_missing_reason: str | None
+    serve_side: ServeSide | None
+    serve_side_missing_reason: str | None
+    serve_number: ServeNumber | None
+    serve_number_missing_reason: str | None
+    serve_type: ServeType | None
+    serve_type_missing_reason: str | None
+    result: ServeResult | None
+    result_missing_reason: str | None
+    fault_cause: str | None
+    course: ServeCourse | None
+    course_missing_reason: str | None
+    speed_kmh: float | None
+    speed_missing_reason: str | None
+    landing: LandingPosition | None
+    landing_missing_reason: str | None
+    trajectory: ShotTrajectory | None
+    trajectory_missing_reason: str | None
+    evidence: ServeEvidence
+
+
+class ServeAnalysis(ResponseModel):
+    match_id: str
+    generation: str
+    serves: list[ServeAnalysisRow]
+    metrics: list[MetricCell]
 
 
 class PointServer(ResponseModel):
