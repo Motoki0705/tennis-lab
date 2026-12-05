@@ -5,12 +5,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.comparison.contact_alignment import AlignedContact
 from src.tennis_scene.analytics.comparison.contact_edits import EditedContacts
 from src.tennis_scene.analytics.events import StreamEvent
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     CONTACT_TIME_ORDER_UNRESOLVED,
     ContactProposal,
@@ -27,6 +29,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation imp
     _research_opening,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.ball_events.rules import BallEvent
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline import (
     BOUNCE,
@@ -81,6 +84,48 @@ def test_remeasure_cannot_share_a_discontinuity_between_proposals() -> None:
     assert {timing.hold_reason for timing in timings} == {
         "contact_time_shared_discontinuity"
     }
+
+
+def test_distinct_neighbor_already_has_an_independent_contact_assignment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def observed(*_args: object) -> tuple[list[BallEvent], np.ndarray]:
+        return [
+            BallEvent("bounce", 30, 1.0, 1.0, {}, ()),
+            BallEvent("shot", 34, 34 / 30, 1.0, {}, ()),
+        ], np.ones(60, dtype=np.bool_)
+
+    monkeypatch.setattr(contact_timing, "analyze_ball_events", observed)
+    bounce = ContactProposal(GeometryEvent("bounce", 30, "bounce"))
+    shot = ContactProposal(GeometryEvent("shot", 33, "shot"))
+    [unassigned] = contact_timings(_bounce_track(), (shot,), 3)
+    assert unassigned.hold_reason == "contact_time_multiple_discontinuities"
+    measured_bounce, measured_shot = contact_timings(_bounce_track(), (bounce, shot), 3)
+    assert measured_bounce.measured_frame == 30
+    assert measured_shot.measured_frame == 34
+    assert measured_shot.measurement_method == "distinct_measured_contacts"
+
+
+def test_measured_rebound_before_gap_requires_an_uninterrupted_ascent() -> None:
+    track = _bounce_track()
+    valid = track.valid.copy()
+    valid[32:] = False
+    track = replace(track, valid=valid)
+    bounce = ContactProposal(GeometryEvent("bounce", 30, "bounce"))
+    [isolated] = contact_timings(track, (bounce,), 3)
+    assert isolated.measured_frame == 30
+    assert isolated.measurement_method == "measured_bounce_before_gap"
+
+    disrupter = ContactProposal(GeometryEvent("next-shot", 32, "shot"))
+    [interrupted, _] = contact_timings(track, (bounce, disrupter), 3)
+    assert interrupted.hold_reason == "contact_time_window_unmeasured"
+
+    slow_positions = track.positions.copy()
+    slow_positions[31, 2] = 0.08
+    [slow_rebound] = contact_timings(
+        replace(track, positions=slow_positions), (bounce,), 3
+    )
+    assert slow_rebound.hold_reason == "contact_time_window_unmeasured"
 
 
 def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(
@@ -186,6 +231,47 @@ def test_an_interior_frame_changes_the_service_call_even_when_endpoints_agree() 
     )
     assert perturbed.serve_attempts[0].result == "unknown"
     assert perturbed.serve_attempts[0].hold_reason == "uncertain_landing"
+
+
+def test_probable_tape_contact_needs_one_measured_interaction_in_window() -> None:
+    positions = np.zeros((40, 3))
+    positions[:, 2] = 1.7
+    positions[18:24, 1] = [0.60, 0.30, 0.04, -0.04, -0.12, -0.20]
+    tape_z = SOFT_TENNIS_STANDARD.net_height_at_x(0.0)
+    positions[20, 2] = tape_z
+    contact = GeometryEvent("tape", 20, "net", "service_let", 2, status="probable")
+    serve = replace(OPENING, frame=8)
+    valid: NDArray[np.bool_] = np.ones(len(positions), dtype=np.bool_)
+    trajectory = BallTrajectory(positions, valid, 30)
+    evidence = FlightEvidence(
+        trajectory,
+        (serve, contact),
+        SOFT_TENNIS_STANDARD,
+        corroborate=False,
+        interval_timing=True,
+    )
+    assert evidence._touches_tape(serve, contact)
+    positions[21, 2] = tape_z
+    assert not evidence._touches_tape(serve, contact)
+
+
+def test_service_line_call_holds_without_a_measured_serve_or_bounce() -> None:
+    frames = np.arange(60)
+    trajectory = BallTrajectory(
+        np.column_stack((12 - 0.46 * frames, 28 - frames, np.full(60, 0.25))),
+        np.ones(60, dtype=np.bool_),
+        30,
+    )
+    prediction = predict_point(
+        trajectory,
+        (OPENING, BOUNCE),
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        interval_timing=True,
+    )
+    assert prediction.serve_attempts[0].result == "unknown"
+    assert prediction.serve_attempts[0].hold_reason == "service_contacts_uncorroborated"
 
 
 def test_research_opening_holds_when_contact_intervals_can_change_the_order() -> None:

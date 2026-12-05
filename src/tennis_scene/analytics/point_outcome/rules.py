@@ -168,6 +168,14 @@ def _serve_result(
         )
     calls, reason = _landing_call(evidence, geo, flight)
     bounce = flight.bounces[0] if flight.bounces else None
+    if (
+        calls
+        and bounce is not None
+        and evidence.interval_timing
+        and shot.source_event_id not in evidence.matches
+        and bounce.source_event_id not in evidence.matches
+    ):
+        return "unknown", None, bounce, "service_contacts_uncorroborated"
     if calls and calls <= OUT_CALLS:
         return "fault", _fault_direction(calls), bounce, None
     if (

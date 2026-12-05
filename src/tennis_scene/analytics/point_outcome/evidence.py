@@ -181,6 +181,8 @@ class FlightEvidence:
     def _touches_tape(self, shot: GeometryEvent, contact: GeometryEvent) -> bool:
         first, last = self.window(contact)
         width = max(1, round(self.track.fps * DEFAULT_THRESHOLDS.velocity_window_s))
+        if self.interval_timing and not self.covers(first - width, last + width):
+            return False
         stretch = self.track.positions
         hits = 0
         for frame in range(first, last + 1):
@@ -204,7 +206,8 @@ class FlightEvidence:
             ):
                 hits += 1
         if self.interval_timing:
-            return hits > 0 and hits == last - first + 1
+            # Samples away from the tape cannot be the time of a tape contact.
+            return hits == 1
         return hits > 0
 
     def service_let_bounce(
