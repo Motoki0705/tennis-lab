@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Literal
 
-from src.tennis_scene.analytics.hitter_eval.evaluation import VisualLabel
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.statistics import aggregate_cells
@@ -16,6 +15,7 @@ from src.tennis_scene.analytics.statistics_attribution import (
     Tables,
 )
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+from src.tennis_scene.analytics.visual_labels import VisualLabel
 
 from .report import compare_cells, index_cells
 

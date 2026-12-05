@@ -16,7 +16,10 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     SCORE_EVIDENCE,
+    reconstruct_auto_ledger,
+    score_columns,
     score_configuration,
+    score_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
 from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
@@ -142,15 +145,26 @@ def unreturned_rule_rows() -> dict[str, list[dict[str, Any]]]:
         }
         for index, event in enumerate(contacts, 1)
     ]
-    return {
+    rules = {"type": "soft_tennis", "match_games": 9}
+    summary: dict[str, Any] = {
+        "input_mode": "auto",
+        "point_inference": {"boundaries": "oracle_clip"},
+        "initial_score": {"games": [0, 0], "points": [0, 0]},
+        "team_a_court_side": 1,
+        SCORE_EVIDENCE: score_configuration(rules, "A"),
+    }
+    tables: dict[str, list[dict[str, Any]]] = {
+        "match_contexts": [{"sport_type": "soft_tennis", "rules_json": rules, "first_server": "A"}],
         "ingest_runs": [{
-            "summary_json": {"input_mode": "auto"}, "derived_inputs_sha256": "b" * 64,
+            "summary_json": summary, "derived_inputs_sha256": digest_json(summary),
             "projects_json_sha256": None, "manual_supplement_sha256": None,
         }],
         "clips": [{
-            "id": clip_id, "fps": 30, "num_frames": 120, "annotation_sha256": None,
+            "id": clip_id, "clip_id": "video_000/clip_000",
+            "global_start_sec": 0.0, "global_end_sec": 4.0,
+            "fps": 30, "num_frames": 120, "annotation_sha256": None,
             "metadata_json": {"input_mode": "auto", "point_inference": {
-                "source": "point_rule", "boundaries": "oracle_clip",
+                "source": "point_rule", "boundaries": "oracle_clip", "points": 1,
             }},
         }],
         "event_streams": [{
@@ -205,6 +219,14 @@ def unreturned_rule_rows() -> dict[str, list[dict[str, Any]]]:
         "shot_hitter_estimates": [],
         "player_identity_maps": [],
     }
+    ledger = reconstruct_auto_ledger(
+        summary, tables["clips"], tables["points"], tables["team_pair_assignments"],
+    )
+    [point] = tables["points"]
+    state = ledger.points[point_id]
+    point.update(score_columns(state))
+    point["evidence_json"][SCORE_EVIDENCE] = score_evidence(state)
+    return tables
 
 
 @pytest.mark.parametrize(
@@ -251,14 +273,27 @@ def test_policy_rejects_incompatible_rules_in_saved_auto_summary(
     extra: dict[str, Any],
     message: str,
 ) -> None:
-    rules = {"type": "soft_tennis", "match_games": 9}
-    unreturned_rule_rows["match_contexts"] = [
-        {"sport_type": "soft_tennis", "rules_json": rules, "first_server": "A"}
-    ]
     [run] = unreturned_rule_rows["ingest_runs"]
     summary = run["summary_json"]
-    summary[SCORE_EVIDENCE] = score_configuration(rules, "A")
+    rules = summary[SCORE_EVIDENCE]["rules"]
     summary[SCORE_EVIDENCE]["rules"] = {**rules, **extra}
     run["derived_inputs_sha256"] = digest_json(summary)
     with pytest.raises(ValueError, match=message):
         validate_inputs(unreturned_rule_rows, InputPolicy.for_mode("auto", event_source="rule"))
+
+
+def test_policy_rejects_auto_without_a_score_ledger(
+    unreturned_rule_rows: dict[str, list[dict[str, Any]]],
+) -> None:
+    policy = InputPolicy.for_mode("auto", event_source="rule")
+    validate_inputs(unreturned_rule_rows, policy)
+    [run] = unreturned_rule_rows["ingest_runs"]
+    del run["summary_json"][SCORE_EVIDENCE]
+    run["derived_inputs_sha256"] = digest_json(run["summary_json"])
+    [point] = unreturned_rule_rows["points"]
+    del point["evidence_json"][SCORE_EVIDENCE]
+    point.update(
+        score_status="unknown", score_source=None, score_before_json=None, score_after_json=None,
+    )
+    with pytest.raises(ValueError, match="Automatic scores require a versioned reconstruction"):
+        validate_inputs(unreturned_rule_rows, policy)

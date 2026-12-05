@@ -15,7 +15,6 @@ from src.tennis_scene.analytics.db.statistics import (
 )
 from src.tennis_scene.analytics.export import write_json
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
-from src.tennis_scene.analytics.hitter_eval.evaluation import read_visual_labels
 from src.tennis_scene.analytics.ingest.auto import read_settings
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -29,6 +28,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.tennis_scene.analytics.visual_labels import read_visual_labels
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,

@@ -30,7 +30,6 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_ANCHOR_POLICY,
     AUTO_SCORE_SOURCE,
     AUTO_SCORE_VERSION,
-    LEGACY_SCORE_VERSION,
     SCORE_EVIDENCE,
     reconstruct_auto_ledger,
     score_columns,
@@ -447,25 +446,23 @@ def _validate_auto_scores(
     summary = run["summary_json"]
     config = summary.get(SCORE_EVIDENCE)
     if config is None:
-        if any(
+        if policy.mode == "auto" or any(
             point["score_source"] == AUTO_SCORE_SOURCE or SCORE_EVIDENCE in point["evidence_json"]
             for point in tables["points"]
         ) or any(SCORE_EVIDENCE in clip["metadata_json"] for clip in tables["clips"]):
-            raise ValueError("Automatic scores require a versioned reconstruction")
-        # Earlier Auto ingests retain their point outcomes without a score.
+            raise ValueError(
+                "Automatic scores require a versioned reconstruction. Reingest the pinned observations."
+            )
         return
     policy.require("score", AUTO_SCORE_SOURCE)
     [match] = tables["match_contexts"]
     estimator = config.get("estimator_version")
-    if estimator not in (LEGACY_SCORE_VERSION, AUTO_SCORE_VERSION):
+    if estimator != AUTO_SCORE_VERSION:
         raise ValueError(f"Unsupported Auto score estimator {estimator!r}. Reingest the pinned observations.")
     score_rules_from_dict(config.get("rules"))
     if (
         policy.mode != "auto"
-        or config != score_configuration(
-            match["rules_json"], match["first_server"],
-            legacy=estimator == LEGACY_SCORE_VERSION,
-        )
+        or config != score_configuration(match["rules_json"], match["first_server"])
         or policy.score_anchor_policy != config["anchor_policy"]
         or run["derived_inputs_sha256"] != digest_json(summary)
     ):
