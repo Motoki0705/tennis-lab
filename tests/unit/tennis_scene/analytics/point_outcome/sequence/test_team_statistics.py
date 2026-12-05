@@ -32,6 +32,8 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.team_statistics import (
+    add_rejection_slack,
+    evaluate_path_intervals,
     evaluate_team_statistics,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
@@ -308,3 +310,55 @@ def test_mixed_split_game_prefixes_survive_a_score_state_merge() -> None:
     assert game["path"]["lower"] == game["path"]["upper"] == "1"
     assert game["path"]["zero_denominator_possible"] is True
     assert game["confirmed_only"]["value"] is None
+
+
+def test_reference_overlap_keeps_the_train_attempt_evidence() -> None:
+    graph, match, refs = _match()
+    altered = list(refs.points)
+    for index in (0, HELD_OUT):
+        ref = altered[index]
+        [attempt] = ref.attempts
+        altered[index] = replace(ref, attempts=(replace(attempt, result=None),))
+    refs = replace(refs, points=tuple(altered))
+    support = reachability(graph.lattice)
+    report = evaluate_team_statistics(graph, support.connected, match, refs)
+    rate = next(
+        row
+        for row in report["cells"]
+        if row["metric"] == "serve.first_in_rate" and row["team"] == "A"
+    )
+    assert rate["path"]["lower"] == "8/9"
+    assert rate["reference"]["range"]["lower"] == "7/9"
+    assert rate["reference"]["range"]["upper"] == "8/9"
+    assert rate["path"]["contains_reference_range"] is False
+    assert rate["path"]["overlaps_reference_range"] is True
+    assert rate["reference"]["unresolved_points"] == [
+        {
+            "clip_id": "0",
+            "reason": "serve_number_or_result_unresolved",
+            "attempts": [
+                {
+                    "ordinal": 1,
+                    "frame": 5,
+                    "serve_number": 1,
+                    "replay_index": 0,
+                    "result": None,
+                    "basis": "synthetic",
+                }
+            ],
+        }
+    ]
+    assert all(
+        point["clip_id"] != str(HELD_OUT)
+        for row in report["cells"]
+        for point in row["reference"]["unresolved_points"]
+    )
+
+    selected = tuple(point.split == "train" for point in refs.points)
+    intervals = evaluate_path_intervals(
+        graph, support.connected, match.setup.rules, selected
+    )
+    add_rejection_slack(report, 0, intervals)
+    assert all(
+        row["path"] == row["path_by_rejection_slack"]["0"] for row in report["cells"]
+    )

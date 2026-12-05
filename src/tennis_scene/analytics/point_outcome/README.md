@@ -61,6 +61,19 @@ how many units remain unresolved. These metrics use the score, service point,
 and terminal cause facts. C21's shot and landing measures use separate
 observation populations.
 
+Add `--rejection-slack 2` to also report intervals for one and two additional
+rejections per complete path. The `path` interval and the confirmation scores
+still use minimum-rejection paths. `path_by_rejection_slack` holds the extra
+intervals, which preserve the rejection budget through score-state merges.
+The expanded support is built once per condition, and each extra interval
+budget is scored in a fresh process with its own timing and RSS measurement.
+
+`overlaps_reference_range` checks whether the path interval intersects the range
+allowed by the reference evidence. `contains_reference_range` checks whether it
+covers the entire reference range. Unresolved reference points and attempts are
+listed for each cell. `uncertain_train_windows` counts clips whose contribution
+to the numerator or denominator varies across the minimum-rejection paths.
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

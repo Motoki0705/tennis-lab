@@ -140,6 +140,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--team-statistics", action="store_true",
         help="evaluate path intervals for train team statistics (requires --split train)",
     )
+    evaluate.add_argument(
+        "--rejection-slack", type=int, choices=(0, 1, 2),
+        help="also evaluate team-statistic intervals up to this many extra rejections per path",
+    )
     compare = commands.add_parser(
         "compare", help="compare already scored baseline and candidate reports"
     )
@@ -178,6 +182,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if args.team_statistics and args.split != ["train"]:
                 raise ValueError("Team statistics require exactly --split train")
+            if args.rejection_slack is not None and not args.team_statistics:
+                raise ValueError("Rejection slack requires --team-statistics")
             if not args.candidate.strip():
                 raise ValueError("Candidate identifier must be nonempty")
             data_root = args.data_root.expanduser().resolve()
@@ -220,6 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 head=head,
                 registration=registration,
                 team_statistics=args.team_statistics,
+                rejection_slack=0 if args.rejection_slack is None else args.rejection_slack,
             )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

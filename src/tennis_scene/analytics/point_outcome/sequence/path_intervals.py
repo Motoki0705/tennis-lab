@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 
 Counts = tuple[int, int]
 Outcomes = frozenset[Counts]
@@ -33,7 +34,11 @@ class StatisticPaths:
     window_starts: frozenset[int]
 
     def objective(
-        self, weights: Sequence[Objective], *, independent: bool
+        self,
+        weights: Sequence[Objective],
+        *,
+        independent: bool,
+        window_scores: list[int] | None = None,
     ) -> Objective:
         """Maximize a linear objective on the DAG or its per-window relaxation."""
         values: list[dict[int, Objective]] = [{} for _ in self.layers]
@@ -47,6 +52,8 @@ class StatisticPaths:
                 if independent and start in self.window_starts
                 else None
             )
+            if entry is not None and window_scores is not None:
+                window_scores.append(entry[0])
             for arc in row:
                 previous = entry if entry is not None else current.get(arc.before)
                 if previous is None:
@@ -62,7 +69,10 @@ class StatisticPaths:
             raise ValueError(
                 "Statistic contributions require a complete supported path"
             )
-        return max(values[-1].values())
+        best = max(values[-1].values())
+        if window_scores is not None:
+            window_scores.append(best[0])
+        return best
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +125,30 @@ def path_interval(
         return paths.objective(weights, independent=independent)
 
     return _interval(optimize, rate=rate)
+
+
+def uncertain_windows(paths: StatisticPaths, outcomes: Sequence[Outcomes]) -> int:
+    """Count windows where the numerator or denominator contribution varies."""
+    uncertain = set[int]()
+    for numerator, denominator in ((1, 0), (0, 1)):
+        maxima: list[int] = []
+        negative_minima: list[int] = []
+        for sign, scores in ((1, maxima), (-1, negative_minima)):
+            weights = tuple(
+                _weight(choices, sign * numerator, sign * denominator)
+                for choices in outcomes
+            )
+            paths.objective(weights, independent=True, window_scores=scores)
+        # Independent windows add their objective extrema. A change in the
+        # accumulated width is exactly the width in this window's contribution.
+        widths = (
+            maximum + negative_minimum
+            for maximum, negative_minimum in zip(maxima, negative_minima, strict=True)
+        )
+        uncertain.update(
+            i for i, (before, after) in enumerate(pairwise(widths)) if before != after
+        )
+    return len(uncertain)
 
 
 def independent_interval(units: Sequence[Outcomes], *, rate: bool) -> Interval:

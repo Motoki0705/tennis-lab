@@ -49,11 +49,17 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     project_player_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
+from src.tennis_scene.analytics.point_outcome.sequence.rejection_budget import (
+    budgeted_lattice,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.team_statistics import (
+    add_rejection_slack,
+    evaluate_path_intervals,
     evaluate_team_statistics,
 )
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.tennis_rules import ScoringRules
 
 Row = dict[str, Any]
 
@@ -89,6 +95,7 @@ def _infer_condition(
     case: Condition,
     mode: TerminalMode,
     destination: Path,
+    rejection_slack: int,
 ) -> None:
     started = perf_counter()
     edited = prepare_condition(root, original, case)
@@ -111,19 +118,36 @@ def _infer_condition(
     compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
         pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
-        pickle.dump(
-            {
-                "opening": asdict(graph.opening) if graph.opening is not None else None,
-                "observation_sha256": digest_json(edited.edits),
-                "player_evidence_sha256": digest_json(document),
-                "resources": {
-                    "wall_seconds": perf_counter() - started,
+        receipt: Row = {
+            "opening": asdict(graph.opening) if graph.opening is not None else None,
+            "observation_sha256": digest_json(edited.edits),
+            "player_evidence_sha256": digest_json(document),
+            "resources": {
+                "wall_seconds": perf_counter() - started,
+                "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            },
+        }
+        if rejection_slack:
+            budget_started = perf_counter()
+            budget = budgeted_lattice(graph.lattice, max_slack=rejection_slack)
+            if budget.minimum_rejections != support.rejected:
+                raise ValueError("Budgeted support must reproduce the minimum rejection count")
+            extended = replace(
+                graph,
+                lattice=budget.lattice,
+                states=tuple(graph.states[state] for state, _ in budget.states),
+                contexts=tuple(graph.contexts[state] for state, _ in budget.states),
+            )
+            with destination.with_suffix(".budget").open("wb") as budget_stream:
+                pickle.dump((extended, budget), budget_stream, protocol=pickle.HIGHEST_PROTOCOL)
+            receipt["rejection_slack"] = {
+                "minimum_rejections": budget.minimum_rejections,
+                "support_resources": {
+                    "wall_seconds": perf_counter() - budget_started,
                     "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 },
-            },
-            stream,
-            protocol=pickle.HIGHEST_PROTOCOL,
-        )
+            }
+        pickle.dump(receipt, stream, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def _score_condition(
@@ -158,6 +182,22 @@ def _score_condition(
     )
     with path.open("wb") as stream:
         pickle.dump(receipt, stream, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _score_rejection_slack(
+    path: Path, rules: ScoringRules, selected: tuple[bool, ...], slack: int,
+) -> None:
+    started = perf_counter()
+    with path.with_suffix(".budget").open("rb") as stream:
+        graph, budget = pickle.load(stream)
+    graph = replace(graph, lattice=budget.within(slack))
+    intervals = evaluate_path_intervals(graph, graph.lattice.layers, rules, selected)
+    resources = {
+        "wall_seconds": perf_counter() - started,
+        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    }
+    with path.with_suffix(".intervals").open("wb") as stream:
+        pickle.dump((intervals, resources), stream, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def _run_isolated(
@@ -203,7 +243,10 @@ def run_evaluation(
     head: str,
     registration: str | None,
     team_statistics: bool = False,
+    rejection_slack: int = 0,
 ) -> Row:
+    if rejection_slack not in (0, 1, 2) or (rejection_slack and not team_statistics):
+        raise ValueError("Rejection slack of 1 or 2 requires team statistics")
     if team_statistics and tuple(requested_splits) != ("train",):
         raise ValueError("Team statistics require exactly --split train")
     if "test" in requested_splits and registration is None:
@@ -220,7 +263,7 @@ def run_evaluation(
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
                 _run_isolated(
                     _infer_condition, f"Inference for {mode}/{case.label}",
-                    root, original, fixed, case, mode, path,
+                    root, original, fixed, case, mode, path, rejection_slack,
                 )
         # The pinned references are opened after all inference in the registered batch.
         references = read_meiji_references(
@@ -235,6 +278,7 @@ def run_evaluation(
             reference_v1 = read_meiji_references(
                 root, original, resolver=resolver, first_server_is_a=True,
             )
+        train = tuple(point.split == "train" for point in references.points)
         for mode in terminal_modes:
             conditions = {}
             for case in CONDITIONS:
@@ -247,6 +291,18 @@ def run_evaluation(
                 )
                 with path.open("rb") as stream:
                     receipt = pickle.load(stream)
+                if rejection_slack:
+                    scoring_resources = {}
+                    for slack in range(1, rejection_slack + 1):
+                        _run_isolated(
+                            _score_rejection_slack, f"Intervals for {mode}/{case.label}/k={slack}",
+                            path, original.match.setup.rules, train, slack,
+                        )
+                        with path.with_suffix(".intervals").open("rb") as stream:
+                            intervals, resources = pickle.load(stream)
+                        add_rejection_slack(receipt["team_statistics"], slack, intervals)
+                        scoring_resources[str(slack)] = resources
+                    receipt["rejection_slack"]["scoring_resources"] = scoring_resources
                 conditions[case.label] = receipt
                 pins = {
                     name: receipt[name]

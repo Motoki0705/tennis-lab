@@ -81,10 +81,20 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
 def test_team_statistics_reject_other_scoring_splits(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = [*ARGS, "--terminal-mode", "unconstrained", "--split", "train", "--team-statistics"]
+    args = [
+        *ARGS, "--terminal-mode", "unconstrained", "--split", "train",
+        "--team-statistics", "--rejection-slack", "2",
+    ]
     with pytest.raises(SystemExit, match="2"):
         cli.main(args)
     assert "Team statistics require exactly --split train" in capsys.readouterr().err
+
+
+def test_rejection_slack_requires_team_statistics(capsys: pytest.CaptureFixture[str]) -> None:
+    args = [*ARGS, "--terminal-mode", "unconstrained", "--rejection-slack", "2"]
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(args)
+    assert "Rejection slack requires --team-statistics" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("registration", [None, {"commit": "dead" * 10}])

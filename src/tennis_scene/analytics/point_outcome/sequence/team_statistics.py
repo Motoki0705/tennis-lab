@@ -16,7 +16,10 @@ from src.tennis_scene.analytics.metrics import (
     TerminalCause,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
-from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferencePoint,
+    References,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.joint import JointGraph
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     Layers,
@@ -33,6 +36,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.path_intervals import (
     StatisticPaths,
     independent_interval,
     path_interval,
+    uncertain_windows,
 )
 from src.tennis_scene.analytics.statistics_score_candidates import opportunity_outcome
 from src.tennis_scene.analytics.statistics_scoring import (
@@ -176,6 +180,8 @@ def _prediction(
     layers: Layers,
     rules: ScoringRules,
     selected: tuple[bool, ...],
+    *,
+    include_confirmed: bool = True,
 ) -> tuple[StatisticPaths, list[PointFacts | None], list[set[int]]]:
     if graph.relaxed_constraint is not None:
         raise ValueError("Team statistics require connected legal score transitions")
@@ -261,7 +267,7 @@ def _prediction(
                         StatisticArc(source, successor, arc.stop, key)
                     )
                     reachable[arc.stop].add(successor)
-                    if in_scope:
+                    if in_scope and include_confirmed:
                         options[arc.choice].add(key)
                         if arc.choice not in openings:
                             openings[arc.choice] = observed_opening(graph, arc)
@@ -334,7 +340,7 @@ def _reference(
     return result
 
 
-def _scalar(units: Sequence[Outcomes], *, rate: bool) -> tuple[Fraction | None, Row]:
+def _scalar(units: Sequence[Outcomes], *, rate: bool) -> Row:
     numerator = denominator = 0
     for choices in units:
         if len(choices) == 1:
@@ -346,7 +352,7 @@ def _scalar(units: Sequence[Outcomes], *, rate: bool) -> tuple[Fraction | None, 
         if denominator
         else None
     )
-    return value, {
+    return {
         "value": str(value) if value is not None else None,
         "numerator": numerator,
         "denominator": denominator,
@@ -378,6 +384,85 @@ def _contains(
     )
 
 
+def _compare_interval(interval: Interval, reference: Row) -> Row:
+    value = reference["value"]
+    reference_value = Fraction(value) if value is not None else None
+    low = reference["range"]["lower"]
+    high = reference["range"]["upper"]
+    low = Fraction(low) if low is not None else None
+    high = Fraction(high) if high is not None else None
+    overlaps = None
+    if low is not None and high is not None:
+        overlaps = (
+            interval.lower is not None
+            and interval.upper is not None
+            and interval.lower <= high
+            and low <= interval.upper
+        )
+    return {
+        **_interval_record(interval),
+        "contains_reference_value": _contains(
+            interval, reference_value, reference_value
+        ),
+        "contains_reference_range": _contains(interval, low, high),
+        "overlaps_reference_range": overlaps,
+    }
+
+
+def _reference_uncertainty(
+    stat: Statistic, point: ReferencePoint, exclusions: dict[str, str]
+) -> Row:
+    if stat.metric.startswith(("serve.first_", "serve.second_")):
+        reason = (
+            "serve_number_or_result_unresolved"
+            if point.attempts
+            else "no_reference_serve_attempts"
+        )
+    else:
+        reason = exclusions.get(point.clip_id, "terminal_cause_unresolved")
+    return {
+        "clip_id": point.clip_id,
+        "reason": reason,
+        "attempts": [
+            {
+                "ordinal": ordinal,
+                "frame": attempt.frame,
+                "serve_number": attempt.number,
+                "replay_index": attempt.replay,
+                "result": attempt.result,
+                "basis": attempt.basis,
+            }
+            for ordinal, attempt in enumerate(point.attempts, start=1)
+        ],
+    }
+
+
+def evaluate_path_intervals(
+    graph: JointGraph, layers: Layers, rules: ScoringRules, selected: tuple[bool, ...]
+) -> tuple[Interval, ...]:
+    """Compute intervals only. A relaxed budget does not change any confirmations."""
+    paths, facts, _ = _prediction(
+        graph, layers, rules, selected, include_confirmed=False
+    )
+
+    @cache
+    def bounds(outcomes: tuple[Outcomes, ...], rate: bool) -> Interval:
+        return path_interval(paths, outcomes, rate=rate)
+
+    return tuple(
+        bounds(tuple(_outcomes(stat, point) for point in facts), stat.rate)
+        for stat in _statistics()
+    )
+
+
+def add_rejection_slack(stats: Row, slack: int, intervals: Sequence[Interval]) -> None:
+    for row, interval in zip(stats["cells"], intervals, strict=True):
+        row.setdefault("path_by_rejection_slack", {})[str(slack)] = _compare_interval(
+            interval,
+            row["reference"],
+        )
+
+
 def evaluate_team_statistics(
     graph: JointGraph, layers: Layers, observed: MatchInput, references: References
 ) -> Row:
@@ -391,6 +476,8 @@ def evaluate_team_statistics(
         raise ValueError("Team statistics require a nonempty train population")
     paths, facts, confirmed = _prediction(graph, layers, observed.setup.rules, selected)
     reference = _reference(references, observed.setup.rules, selected)
+    train_points = [point for point in references.points if point.split == "train"]
+    exclusions = references.audit.get("terminal_cause_exclusions", {})
 
     @cache
     def bounds(
@@ -398,10 +485,14 @@ def evaluate_team_statistics(
     ) -> Interval:
         return path_interval(paths, outcomes, rate=rate, independent=independent)
 
+    @cache
+    def count_uncertain(outcomes: tuple[Outcomes, ...]) -> int:
+        return uncertain_windows(paths, outcomes)
+
     rows = []
     for stat in _statistics():
         outcomes = tuple(_outcomes(stat, point) for point in facts)
-        _, scalar = _scalar(
+        scalar = _scalar(
             [
                 frozenset().union(*(outcomes[index] for index in unit))
                 for unit in confirmed
@@ -409,30 +500,33 @@ def evaluate_team_statistics(
             rate=stat.rate,
         )
         reference_units = [_outcomes(stat, point) for point in reference]
-        value, ref_scalar = _scalar(reference_units, rate=stat.rate)
+        ref_scalar = _scalar(reference_units, rate=stat.rate)
         ref_range = independent_interval(reference_units, rate=stat.rate)
-        intervals = {}
-        for independent, name in ((True, "pointwise"), (False, "path")):
-            interval = bounds(outcomes, stat.rate, independent)
-            intervals[name] = {
-                **_interval_record(interval),
-                "contains_reference_value": _contains(interval, value, value),
-                "contains_reference_range": _contains(
-                    interval, ref_range.lower, ref_range.upper
-                ),
-            }
+        unresolved = [
+            _reference_uncertainty(stat, point, exclusions)
+            for point, unit in zip(train_points, reference_units, strict=True)
+            if len(unit) > 1
+        ]
+        ref_record = {
+            **ref_scalar,
+            "unresolved_units": len(unresolved),
+            "unresolved_points": unresolved,
+            "range": _interval_record(ref_range),
+        }
         rows.append(
             {
                 "metric": stat.metric,
                 "team": stat.team,
                 "terminal_cause": stat.cause,
                 "confirmed_only": scalar,
-                "reference": {
-                    **ref_scalar,
-                    "unresolved_units": sum(len(unit) > 1 for unit in reference_units),
-                    "range": _interval_record(ref_range),
-                },
-                **intervals,
+                "uncertain_train_windows": count_uncertain(outcomes),
+                "reference": ref_record,
+                "pointwise": _compare_interval(
+                    bounds(outcomes, stat.rate, True), ref_record
+                ),
+                "path": _compare_interval(
+                    bounds(outcomes, stat.rate, False), ref_record
+                ),
             }
         )
     return {

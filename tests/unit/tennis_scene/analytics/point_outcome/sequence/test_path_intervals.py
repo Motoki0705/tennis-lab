@@ -10,6 +10,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.path_intervals import (
     StatisticArc,
     StatisticPaths,
     path_interval,
+    uncertain_windows,
 )
 
 
@@ -38,6 +39,7 @@ def test_fractional_bounds_preserve_connections_and_skip_layers() -> None:
     assert path_interval(paths, (LOST, WON), rate=False) == Interval(
         Fraction(1), Fraction(2)
     )
+    assert uncertain_windows(paths, (LOST, WON)) == 2
 
 
 def test_empty_sample_does_not_supply_a_percentage() -> None:
