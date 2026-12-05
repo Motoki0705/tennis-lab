@@ -299,3 +299,64 @@ export interface MatchDetail extends MatchSummary {
   pointEndings: PointEndings;
   points: Point[];
 }
+
+// --- Shot analysis (#3590) ---------------------------------------------------
+//
+// Stroke and contact-zone analysis of non-serve shots. Conditioned metric
+// cells (`shot.*`) live in `MatchDetail.metrics`; the shot rows come from
+// `GET /v0/matches/{id}/shots`.
+
+/** The five stroke types compared on the stroke screen. */
+export type AnalysisStroke = "forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash";
+
+/** Contact zone by distance from the net, version `contact_zone.v1`. */
+export type ContactZone = "net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline";
+
+/** `[seconds since contact, x, y, z]` in metres, z up. */
+export type TrajectoryPoint = [number, number, number, number];
+
+export interface ShotTrajectory {
+  version: "shot_trajectory.v1";
+  /** Net at y = 0, side A on negative y: the same frame as `Shot.contact`. */
+  coordinateSystem: "court_pair_a_negative_y";
+  input: {
+    sceneSchemaVersion: number;
+    sceneSha256: string;
+    geometryVersion: string;
+    observationSha256: string | null;
+  };
+  sourceKind: "observed" | "estimated";
+  /** Continuous runs from contact to the first bounce; never joined across gaps. */
+  segments: TrajectoryPoint[][];
+}
+
+export interface ShotAnalysisRow extends Shot {
+  /** Point the shot belongs to, or null when it is not linked to a stored point. */
+  pointId: string | null;
+  zone: ContactZone | null;
+  zoneMissingReason: string | null;
+  trajectory: ShotTrajectory | null;
+  trajectoryMissingReason: string | null;
+}
+
+/** Match-wide counts of the analysed population, both sides together. */
+export interface ShotAnalysisCoverage {
+  analyzedShots: number;
+  byStroke: Record<AnalysisStroke, number>;
+  byZone: Record<ContactZone, number>;
+  zoneMissingByReason: Record<string, number>;
+  unknownStroke: number;
+  unknownStrokeByReason: Record<string, number>;
+  volleyCenter: number;
+  excludedByReason: Record<string, number>;
+}
+
+export interface ShotPage {
+  generation: string;
+  zoneVersion: "contact_zone.v1";
+  shots: ShotAnalysisRow[];
+  total: number;
+  offset: number;
+  limit: number;
+  coverage: ShotAnalysisCoverage;
+}

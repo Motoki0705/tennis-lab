@@ -92,8 +92,19 @@ function RallyDiagram({ point, activeShot, onShot }: { point: Point; activeShot:
   );
 }
 
-function PointDetail({ point, sides, onClose }: { point: Point; sides: [MatchSide, MatchSide]; onClose: () => void }) {
-  const [activeShot, setActiveShot] = useState<string | null>(null);
+function PointDetail({
+  point,
+  sides,
+  initialShot,
+  onClose,
+}: {
+  point: Point;
+  sides: [MatchSide, MatchSide];
+  /** Shot to highlight on arrival, e.g. from the stroke or zone screen. */
+  initialShot: string | null;
+  onClose: () => void;
+}) {
+  const [activeShot, setActiveShot] = useState<string | null>(initialShot);
   const playerNames = useMemo(() => names(sides), [sides]);
   return (
     <motion.div
@@ -187,6 +198,7 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
   const cause = parse<CauseFilter>(params.get("cause"), ["all", ...CAUSES], "all");
   const loser = parse<"all" | SideId>(params.get("loser"), ["all", "A", "B"], "all");
   const selectedId = params.get("point");
+  const linkedShot = params.get("shot");
 
   const setParam = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -264,7 +276,7 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
             return (
               <li key={p.id}>
                 <button
-                  onClick={() => setParam({ point: p.id })}
+                  onClick={() => setParam({ point: p.id, shot: null })}
                   aria-current={selectedId === p.id ? "true" : undefined}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition hover:border-primary/30",
@@ -297,7 +309,13 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
       <div ref={detailRef} className="scroll-mt-20">
         <AnimatePresence mode="wait">
           {selected ? (
-            <PointDetail key={selected.id} point={selected} sides={sides} onClose={() => setParam({ point: null })} />
+            <PointDetail
+              key={selected.id}
+              point={selected}
+              sides={sides}
+              initialShot={selected.shots.some((s) => s.id === linkedShot) ? linkedShot : null}
+              onClose={() => setParam({ point: null, shot: null })}
+            />
           ) : (
             <motion.div
               key="empty"

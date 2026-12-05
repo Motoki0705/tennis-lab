@@ -4,6 +4,8 @@ const SCREENS = [
   { name: "list", path: "/matches", heading: "試合を選んでください" },
   { name: "summary", path: "/matches/demo-001", heading: "この試合から見えたこと" },
   { name: "court", path: "/matches/demo-001/court", heading: "コートで見る配球" },
+  { name: "strokes", path: "/matches/demo-001/strokes", heading: "ショットの種類で比べる" },
+  { name: "zones", path: "/matches/demo-001/zones", heading: "打った場所で比べる" },
   { name: "points", path: "/matches/demo-001/points?point=demo-001-p5", heading: "ポイントを1つずつ見る" },
 ];
 
@@ -43,8 +45,8 @@ async function chooseMatch(page: Page, isMobile: boolean, title: string) {
   await expect(sheet(page)).toHaveCount(0);
 }
 
-async function expectSelected(page: Page, isMobile: boolean, title: string, segment: "" | "court" | "points") {
-  const label = { "": "まとめ", court: "コート分析", points: "ポイントと映像" }[segment];
+async function expectSelected(page: Page, isMobile: boolean, title: string, segment: "" | "court" | "strokes" | "zones" | "points") {
+  const label = { "": "まとめ", court: "コート分析", strokes: "ショット別", zones: "エリア別", points: "ポイントと映像" }[segment];
   await expect(tab(page, label)).toHaveAttribute("aria-current", "page");
   await openSidebar(page, isMobile);
   await expect(matchLink(page, title)).toHaveAttribute("aria-current", segment === "" ? "page" : "true");
@@ -178,4 +180,93 @@ test("an insight links to its evidence on the court map", async ({ page }) => {
   await page.getByRole("link", { name: "コートで確かめる" }).first().click();
   await expect(page).toHaveURL(/\/matches\/demo-001\/court\?side=A/);
   await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
+});
+
+const KIND_LABELS = ["確定", "参考", "範囲", "出せません"];
+
+test("the stroke screen compares the five strokes with value kinds and counts", async ({ page }, info) => {
+  const errors = collectErrors(page);
+  await page.goto("/matches/demo-001/strokes");
+  const cards = page.getByRole("region", { name: "種類ごとの比較" }).getByRole("article");
+  await expect(cards).toHaveCount(5);
+  for (const [i, label] of ["フォア", "バック", "フォアボレー", "バックボレー", "スマッシュ"].entries()) {
+    const card = cards.nth(i);
+    await expect(card.getByRole("heading")).toHaveText(new RegExp(`^${label}\\d+本$`));
+    await expect(card.getByText("ミス率")).toBeVisible();
+    await expect(card.getByText(/本中|出せません|この条件の打球がありません/).first()).toBeVisible();
+  }
+  // Unknown strokes and centre volleys are counted but kept out of the five.
+  await expect(page.getByText(/種類がわからない\d+本とセンターボレー\d+本は、種類ごとの母数に入れていません。/)).toBeVisible();
+  for (const label of KIND_LABELS) {
+    expect(await page.getByText(label, { exact: true }).count()).toBeGreaterThan(1);
+  }
+  // Ground strokes are never hit at the net in the demo: that zone shows a dash, not a zero.
+  await page.getByRole("radiogroup", { name: "種類を切り替える" }).getByRole("radio", { name: "バック", exact: true }).click();
+  await expect(page).toHaveURL(/stroke=backhand/);
+  await expect(page.getByRole("heading", { name: "バックを詳しく見る" })).toBeVisible();
+  const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前0本/ });
+  await expect(netFront.getByText("—")).toBeVisible();
+  await expect(netFront.getByText("出せません")).toBeVisible();
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-strokes-backhand.png`), fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test("a shot in the stroke list opens its point with the shot selected", async ({ page }) => {
+  await page.goto("/matches/demo-001/strokes?stroke=backhand&result=miss");
+  await expect(page.getByRole("radio", { name: /^ミス\s*\d+$/ })).toHaveAttribute("aria-checked", "true");
+  const detail = page.getByRole("region", { name: "バックを詳しく見る" });
+  const first = detail.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").first();
+  await expect(first).toContainText(/ネット|アウト/);
+  await first.getByRole("button").click();
+  await expect(page).toHaveURL(/shot=/);
+  await expect(first.getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  const shotId = new URL(page.url()).searchParams.get("shot");
+  await first.getByRole("link", { name: /映像を見る/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/matches/demo-001/points\\?point=demo-001-p\\d+&shot=${shotId}`));
+  await expect(page.getByRole("heading", { name: "ポイントを1つずつ見る" })).toBeVisible();
+  // The previous screen may stay mounted but hidden, so only visible buttons count.
+  const pressed = page.locator("button[aria-pressed=true]").filter({ visible: true });
+  await expect(pressed).toHaveCount(1);
+  const index = /-s(\d+)$/.exec(shotId ?? "")?.[1];
+  expect(index).toBeTruthy();
+  await expect(pressed.locator("span").first()).toHaveText(index ?? "");
+});
+
+test("the zone screen chooses a contact zone on the court and from the list", async ({ page }, info) => {
+  const errors = collectErrors(page);
+  await page.goto("/matches/demo-001/zones");
+  const court = page.getByRole("radiogroup", { name: "打った場所のエリア" });
+  await expect(court.getByRole("radio")).toHaveCount(5);
+  await expect(court.getByRole("radio", { checked: true })).toHaveAccessibleName(/^ベースライン、\d+本$/);
+  await expect(page.getByRole("heading", { name: /^ベースライン付近から打ったショット\d+本$/ })).toBeVisible();
+
+  // Click the band at its outer edge, away from the shot marks drawn over it.
+  const netFront = court.getByRole("radio", { name: /^ネット前、/ });
+  const box = await netFront.boundingBox();
+  if (!box) throw new Error("the net-front band is not drawn");
+  await netFront.click({ position: { x: 6, y: box.height / 2 } });
+  await expect(page).toHaveURL(/zone=net_front/);
+  await expect(page.getByRole("heading", { name: /^ネット前から打ったショット\d+本$/ })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { checked: true })).toContainText("ネット前");
+
+  // Arrow keys move along the zones of the court.
+  await court.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page).toHaveURL(/zone=service_line/);
+  await expect(court.getByRole("radio", { name: /^サービスライン、/ })).toBeFocused();
+
+  await page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /中間/ }).click();
+  await expect(page).toHaveURL(/zone=midcourt/);
+  await expect(page.getByText(/エリアがわからない\d+本はどのエリアにも入れていません。/)).toBeVisible();
+  // Every zone row states its count and the kind of its miss rate.
+  const legend = page.getByText("数字の見方:").locator("..");
+  for (const label of KIND_LABELS) await expect(legend.getByText(label, { exact: true })).toBeVisible();
+  const zoneRows = page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio");
+  await expect(zoneRows).toHaveCount(5);
+  for (const row of await zoneRows.all()) {
+    await expect(row).toContainText(/\d+本/);
+    await expect(row.getByText(new RegExp(`^(${KIND_LABELS.join("|")})$`))).toHaveCount(1);
+  }
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-zones-midcourt.png`), fullPage: true });
+  expect(errors).toEqual([]);
 });

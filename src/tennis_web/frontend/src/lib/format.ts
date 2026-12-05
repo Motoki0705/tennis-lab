@@ -2,6 +2,7 @@ import type {
   MatchDetail,
   MatchSide,
   MetricUnit,
+  MetricValue,
   PointScore,
   Shot,
   ShotRole,
@@ -63,6 +64,15 @@ export function shotResultLabel(shot: Pick<Shot, "netFault" | "landing">): { tex
   }
 }
 
+export type ShotResultGroup = "miss" | "in" | "unknown";
+
+/** Net and out-balls are misses; an unknown call or a missing landing stays unknown. */
+export function shotResultGroup(shot: Pick<Shot, "netFault" | "landing">): ShotResultGroup {
+  if (shot.netFault || shot.landing?.call === "out") return "miss";
+  if (shot.landing?.call === "in") return "in";
+  return "unknown";
+}
+
 /** Causes in which the loser made the error. */
 export const ERROR_CAUSES: readonly TerminalCause[] = ["net_error", "out_long", "out_wide", "out_both", "double_fault"];
 
@@ -103,6 +113,18 @@ export const UNIT_SUFFIX: Record<MetricUnit, string> = {
   kmh: "km/h",
   m: "m",
 };
+
+/** A metric value in one short string: "18%", "12–25%" or "—" when it cannot be given. */
+export function metricText(value: MetricValue, unit: MetricUnit): string {
+  switch (value.kind) {
+    case "unavailable":
+      return "—";
+    case "interval":
+      return `${formatValue(value.low, unit)}–${formatValue(value.high, unit)}${UNIT_SUFFIX[unit]}`;
+    default:
+      return `${formatValue(value.value, unit)}${UNIT_SUFFIX[unit]}`;
+  }
+}
 
 const POINT_CALL = ["0", "1", "2", "3"];
 

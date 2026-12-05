@@ -58,11 +58,21 @@ npm run test:e2e:auth
 
 分析タブは [analysis-tabs.ts](src/lib/navigation/analysis-tabs.ts) の `ANALYSIS_TABS` に1件登録し、`src/app/matches/[matchId]/<segment>/page.tsx` を置いて足す。単体テストが登録とページの対応を確かめる。
 
+### ショット別・エリア別
+
+サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（`contact_zone.v1` の5区分）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。契約の要点は #3590 のIssueコメントにあり、OpenAPI に入るまでは [types.ts](src/lib/contract/types.ts) の `ShotPage` などがその写しになる。
+
+- `shot.*` の定義が無い世代では「集計がまだ作られていません」と示す。定義があるのに条件のセルが欠ける、`/shots` のページ間で世代・総数がずれる、試合詳細と世代が違う場合は画面を出さずにエラーにする（[shot-analysis.ts](src/lib/contract/shot-analysis.ts)、[shots.ts](src/lib/data/shots.ts)）。
+- 種類がわからない打球とセンターボレーは種類別の母数に入れず、件数を示す。エリア別には入れる。エリアがわからない打球は理由別の件数を示す。
+- 結果がわかった打球が10本未満の率に「少数」を付け、差を言い切らない。打球ごとの「ミス・イン・結果不明」の絞り込みは表示用で、率は変えない。
+- 軌道は `ShotTrajectory` の連続区間を上から見た線で描き、欠測をまたいで結ばない。3D表示は #3613 の部品が入ったら置き換える。
+- 一覧の映像リンクは `/points?point=…&shot=…` で、ポイント画面がその打球を選んだ状態で開く。
+
 ## 構成
 
 | 場所 | 内容 |
 |---|---|
-| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ポイントと映像」 |
+| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「ポイントと映像」 |
 | `src/app/(account)/` | ログインとアクセス状況（サイドバーなし） |
 | `src/lib/navigation/` | サイドバーの機能と分析タブの登録、試合一覧の並び |
 | `src/lib/contract/` | API契約の型 |
@@ -70,6 +80,8 @@ npm run test:e2e:auth
 | `src/components/metrics/` | 確定・参考・範囲・出せませんの表示 |
 | `src/components/court/` | コート図（メートル座標、ペアAが下・ペアBが上） |
 | `src/components/app/` | 画面枠・サイドバー・閲覧確認 |
+| `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧） |
+| `src/components/controls/` | 選択式の切り替えなど、画面をまたぐ操作部品 |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |
 

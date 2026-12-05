@@ -1,0 +1,115 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Film } from "lucide-react";
+
+import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
+import type { ShotAnalysisRow } from "@/lib/contract/types";
+import { shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { matchPath } from "@/lib/navigation/analysis-tabs";
+import { cn } from "@/lib/utils";
+
+const PAGE = 12;
+
+/** Link to the point with this shot selected on the point screen. */
+export function shotPointHref(matchId: string, row: Pick<ShotAnalysisRow, "id" | "pointId">): string | null {
+  if (row.pointId === null) return null;
+  return `${matchPath(matchId, "points")}?${new URLSearchParams({ point: row.pointId, shot: row.id })}`;
+}
+
+/**
+ * The shots behind the numbers above, in match order. Choosing a row shows
+ * its path on the court; the film link opens the point with its video.
+ */
+export function ShotList({
+  matchId,
+  shots,
+  pointIndex,
+  playerNames,
+  selectedId,
+  onSelect,
+  color,
+}: {
+  matchId: string;
+  shots: ShotAnalysisRow[];
+  pointIndex: Record<string, number>;
+  playerNames: Record<string, string>;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  color: string;
+}) {
+  const [shown, setShown] = useState(PAGE);
+  const selectedAt = selectedId === null ? -1 : shots.findIndex((s) => s.id === selectedId);
+  const visible = shots.slice(0, Math.max(shown, selectedAt + 1));
+  if (shots.length === 0) {
+    return <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">この条件の打球はありません。</p>;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <ol aria-label="打球の一覧" className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-sm">
+        {visible.map((row) => {
+          const point = row.pointId === null ? null : pointIndex[row.pointId];
+          if (point === undefined) throw new Error(`Shot ${row.id} refers to an unknown point ${row.pointId}.`);
+          const href = shotPointHref(matchId, row);
+          const result = shotResultLabel(row);
+          const selected = row.id === selectedId;
+          return (
+            <li key={row.id} className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-stretch", selected && "bg-muted")}>
+              <button
+                onClick={() => onSelect(selected ? null : row.id)}
+                aria-pressed={selected}
+                className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left transition hover:bg-muted/60"
+              >
+                <span className="font-numeric text-xs leading-tight text-muted-foreground tabular-nums">
+                  {point === null ? "点なし" : `P${point}`}
+                  <span className="block">{row.index}球目</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {row.stroke ? STROKE_LABEL[row.stroke] : "種類不明"}
+                    <span className="text-muted-foreground"> ・ {row.zone ? ZONE_LABEL[row.zone] : "エリア不明"}</span>
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {(row.hitter.playerId && playerNames[row.hitter.playerId]) ?? "打った人は不明"}
+                    {row.hitter.status === "estimated" && "（推定）"}
+                    {" ・ "}
+                    {row.speedKmh !== null ? `${row.speedKmh} km/h` : "速さ —"}
+                    {" ・ "}
+                    {row.contact && row.contact.heightM !== null ? `打点 ${row.contact.heightM.toFixed(2)} m` : "打点高 —"}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 text-xs">
+                  <span className="size-2 rounded-full" style={{ background: selected ? color : "transparent" }} aria-hidden />
+                  <span className={cn(result.error ? "font-medium text-status-critical" : "text-muted-foreground")}>{result.text}</span>
+                </span>
+              </button>
+              {href ? (
+                <Link
+                  href={href}
+                  className="flex items-center gap-1 border-l px-3 text-xs font-medium text-primary hover:bg-muted/60"
+                  aria-label={`ポイント${point}の映像を見る`}
+                >
+                  <Film className="size-3.5" aria-hidden />
+                  <span className="hidden sm:inline">映像</span>
+                </Link>
+              ) : (
+                <span className="flex items-center border-l px-3 text-[11px] text-muted-foreground" title="保存済みのポイントに結び付いていません">
+                  —
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {visible.length < shots.length && (
+        <button
+          onClick={() => setShown((n) => n + PAGE * 2)}
+          className="self-start rounded-lg px-3 py-1.5 text-sm font-medium text-primary hover:bg-muted"
+        >
+          さらに表示（残り{shots.length - visible.length}本）
+        </button>
+      )}
+    </div>
+  );
+}

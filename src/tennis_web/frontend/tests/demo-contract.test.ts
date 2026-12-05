@@ -40,8 +40,10 @@ test("estimated and unknown winners do not narrow the points-won interval", () =
 
 test("metric cells cover every definition for both sides with valid values", () => {
   for (const m of matches) {
-    assert.equal(comparisonMetrics(m).length, m.metricDefinitions.length);
-    for (const def of m.metricDefinitions) {
+    // Shot analysis cells are all conditioned, so the side comparison leaves them out.
+    const unconditioned = m.metricDefinitions.filter((d) => !d.id.startsWith("shot."));
+    assert.equal(comparisonMetrics(m).length, unconditioned.length);
+    for (const def of unconditioned) {
       for (const side of ["A", "B"] as const) {
         const v = cell(m, def.id, side);
         if (v.kind === "interval") assert.ok(0 <= v.low && v.low <= v.high && v.high <= 1);

@@ -19,12 +19,14 @@ import type {
   PointEndings,
   PointScore,
   Shot,
+  ShotPage,
   ShotRole,
   SideId,
   StrokeType,
   TerminalCause,
 } from "@/lib/contract/types";
 import { createRng, type Rng } from "./random";
+import { buildDemoShotAnalysis } from "./shot-analysis";
 
 const GAMES_TO_WIN = 5;
 const GAMES_TO_PLAY = 9;
@@ -308,7 +310,8 @@ function playPoint(
           ["backhand", 0.28],
         ] as const);
     const d = towards(hitterSide);
-    const contactY = atNet ? -d * rng.range(1.5, 4.0) : -d * rng.range(9.0, 13.0);
+    // Volleys spread up to the service line; ground strokes from the service line to behind the baseline.
+    const contactY = atNet ? -d * rng.range(1.5, 6.2) : -d * rng.range(6.2, 14.0);
     const contact = {
       x: Number(rng.range(-4.8, 4.8).toFixed(2)),
       y: Number(contactY.toFixed(2)),
@@ -440,6 +443,8 @@ function buildMatch(spec: DemoSpec): MatchDetail {
 
   const winner: SideId = games.A > games.B ? "A" : "B";
   const allShots = points.flatMap((p) => p.shots);
+  const shotAnalysis = buildDemoShotAnalysis(spec.seed, `${spec.id}-demo`, points);
+  shotPages.set(spec.id, shotAnalysis.page);
   const detail: MatchDetail = {
     id: spec.id,
     title: spec.title,
@@ -475,14 +480,17 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     },
     metricsStatus: "current",
     isDemo: true,
-    metricDefinitions: METRIC_DEFINITIONS.map((definition) => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
+    metricDefinitions: [
+      ...METRIC_DEFINITIONS.map((definition): MetricDefinition => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
+      ...shotAnalysis.definitions,
+    ],
     metrics: [],
     insights: [],
     games: gameRows,
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = computeMetrics(detail);
+  detail.metrics = [...computeMetrics(detail), ...shotAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points);
   detail.insights = buildInsights(detail);
   return detail;
@@ -721,9 +729,16 @@ function buildInsights(match: MatchDetail): Insight[] {
 }
 
 let cache: MatchDetail[] | null = null;
+const shotPages = new Map<string, ShotPage>();
 
 export function demoMatches(): MatchDetail[] {
   cache ??= DEMO_SPECS.map(buildMatch);
   return cache;
+}
+
+/** The demo match's `/shots` response in one page, or null for an unknown match. */
+export function demoShotPage(matchId: string): ShotPage | null {
+  demoMatches();
+  return shotPages.get(matchId) ?? null;
 }
 
