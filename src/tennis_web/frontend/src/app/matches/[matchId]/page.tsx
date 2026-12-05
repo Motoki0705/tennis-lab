@@ -1,0 +1,26 @@
+import type { Metadata } from "next";
+
+import { MetricBoard } from "@/components/metrics/metric-board";
+import { DemoBanner } from "@/components/match/demo-banner";
+import { GameFlow } from "@/components/summary/game-flow";
+import { Insights } from "@/components/summary/insights";
+import { PointEndings } from "@/components/summary/point-endings";
+import { loadMatch } from "@/lib/data/load-match";
+
+export async function generateMetadata({ params }: PageProps<"/matches/[matchId]">): Promise<Metadata> {
+  const match = await loadMatch(params);
+  return { title: `${match.title} まとめ` };
+}
+
+export default async function MatchSummaryPage({ params }: PageProps<"/matches/[matchId]">) {
+  const match = await loadMatch(params);
+  return (
+    <div className="flex flex-col gap-10">
+      {match.isDemo && <DemoBanner />}
+      <Insights matchId={match.id} sides={match.sides} insights={match.insights} />
+      <GameFlow match={match} />
+      <MetricBoard match={match} />
+      <PointEndings sides={match.sides} endings={match.pointEndings} />
+    </div>
+  );
+}

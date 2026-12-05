@@ -1,0 +1,28 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { PointsExplorer } from "@/components/points/points-explorer";
+import { Skeleton } from "@/components/ui/skeleton";
+import { loadMatch } from "@/lib/data/load-match";
+
+export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/points">): Promise<Metadata> {
+  const match = await loadMatch(params);
+  return { title: `${match.title} ポイントと映像` };
+}
+
+export default async function PointsPage({ params }: PageProps<"/matches/[matchId]/points">) {
+  const match = await loadMatch(params);
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h2 className="text-lg font-semibold">ポイントを1つずつ見る</h2>
+        <p className="text-sm text-muted-foreground">
+          得点したペアや終わり方で絞り込み、ポイントを選ぶと映像と打球の流れを確認できます。
+        </p>
+      </div>
+      <Suspense fallback={<Skeleton className="h-[36rem] w-full rounded-2xl" />}>
+        <PointsExplorer sides={match.sides} points={match.points} />
+      </Suspense>
+    </div>
+  );
+}

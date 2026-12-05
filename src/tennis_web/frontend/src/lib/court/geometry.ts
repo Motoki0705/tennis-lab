@@ -1,0 +1,25 @@
+/** Soft tennis court dimensions in metres (JSTA). */
+export const COURT = {
+  halfLength: 11.885,
+  doublesHalfWidth: 5.485,
+  singlesHalfWidth: 4.115,
+  serviceLineFromNet: 6.4,
+  /** Margin drawn around the court so out-balls stay visible. */
+  apron: { side: 2.2, end: 3.2 },
+} as const;
+
+export type DepthZone = "short" | "middle" | "deep";
+
+/** Distance from the net divided into thirds of a half court. */
+export function depthZone(yAbs: number): DepthZone {
+  const third = COURT.halfLength / 3;
+  if (yAbs < third) return "short";
+  if (yAbs < 2 * third) return "middle";
+  return "deep";
+}
+
+export const DEPTH_LABEL: Record<DepthZone, string> = {
+  short: "ネット寄り",
+  middle: "中間",
+  deep: "ベースライン寄り",
+};

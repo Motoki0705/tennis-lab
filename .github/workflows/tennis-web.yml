@@ -1,0 +1,46 @@
+name: Tennis Web
+on:
+  pull_request:
+    paths: &tennis_web_paths
+      - 'src/tennis_web/frontend/**'
+      - '.github/workflows/tennis-web.yml'
+  push:
+    branches: [main]
+    paths: *tennis_web_paths
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tennis-web-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/tennis_web/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/tennis_web/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:demo
+      - name: Refuse to start with a wrong data source
+        run: npm run test:startup
+      - run: npx playwright install --with-deps chromium
+      - name: Screens at 1440px and 390px
+        run: npm run test:e2e
+      - name: Upload screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tennis-web-screens-${{ github.sha }}
+          path: src/tennis_web/frontend/test-results/
+          if-no-files-found: warn
