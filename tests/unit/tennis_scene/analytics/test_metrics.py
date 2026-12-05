@@ -29,6 +29,9 @@ EXPECTED_IDS = {
     "serve.double_fault_rate",
     "serve.ace_count",
     "serve.ace_rate",
+    "serve.type_share",
+    "serve.course_share",
+    "serve.mean_speed",
     "return.point_win_rate",
     "return.in_play_rate",
     "shot.count",
@@ -74,6 +77,9 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         )
     )
     revised = {
+        "serve.type_share": "3",
+        "serve.course_share": "3",
+        "serve.mean_speed": "3",
         "serve.first_in_rate": "5",
         "serve.first_point_win_rate": "5",
         "serve.second_point_win_rate": "5",

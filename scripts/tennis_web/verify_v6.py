@@ -11,7 +11,9 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 from pydantic.alias_generators import to_camel
+from sqlalchemy import Connection, select
 
+from src.tennis_scene.analytics.db.models import Clip, ServeAttempt
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
@@ -24,6 +26,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_observations,
     read_meiji_references,
 )
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONES,
@@ -37,6 +40,7 @@ from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 from src.tennis_scene.clip_studio.project import count_to_dict
 from src.tennis_web.backend.app import app
 from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import other_side
 
@@ -66,6 +70,12 @@ _EVIDENCE_FIELDS = {
 }
 _HUMAN_CAUSES = ("human_reviewed", "human_corrected")
 _V6_CAUSE_REVIEW_PENDING = "video_000/clip_006"
+_V6_SERVE_COUNT = 94
+_V6_SERVE_TRAJECTORIES = 91
+_V6_SERVE_TRAJECTORY_HOLDS = {
+    "contact_coordinates_missing": 2,
+    "trajectory_no_contiguous_samples": 1,
+}
 
 
 def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
@@ -96,7 +106,13 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if not team:
         expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
     condition = cell["condition"]
-    if raw["metric_id"] in SHOT_ANALYSIS_METRICS:
+    if raw["metric_id"] in SERVE_METRIC_AXES:
+        filters_by_axis = filters["bins"]
+        expected_key = "&".join(
+            f"{axis}={filters_by_axis[axis]}" for axis in SERVE_METRIC_AXES[raw["metric_id"]]
+        )
+        condition_matches = condition == expected_key
+    elif raw["metric_id"] in SHOT_ANALYSIS_METRICS:
         filters_by_axis = filters["bins"]
         expected_key = "&".join(
             f"{axis}={filters_by_axis[axis]}" for axis in ("stroke", "zone")
@@ -401,6 +417,145 @@ def _compare_shot_analysis(
     }
 
 
+def _stored_serve_attempts(
+    connection: Connection, *, owner_team_id: int, match_id: int,
+) -> dict[int, int]:
+    rows = connection.execute(
+        select(ServeAttempt.id, ServeAttempt.ball_event_id)
+        .join(Clip, Clip.id == ServeAttempt.clip_id)
+        .where(
+            ServeAttempt.owner_team_id == owner_team_id,
+            Clip.owner_team_id == owner_team_id,
+            Clip.match_context_id == match_id,
+        )
+    ).tuples().all()
+    attempts = {event_id: attempt_id for attempt_id, event_id in rows if event_id is not None}
+    if len(rows) != _V6_SERVE_COUNT or len(attempts) != _V6_SERVE_COUNT:
+        raise ValueError("Expected 94 stored V6 serve attempts with distinct ball events")
+    return attempts
+
+
+def _require_serve_inventory(rows: list[dict[str, Any]], stored: dict[int, int]) -> None:
+    observed = {}
+    for row in rows:
+        events = row["evidence"]["ballEventIds"]
+        attempts = row["evidence"]["serveAttemptIds"]
+        if len(events) != 1 or len(attempts) != 1 or row["shotId"] != f"s-{events[0]}":
+            raise ValueError(f"{row['id']}: invalid V6 serve contact or attempt evidence")
+        observed[events[0]] = attempts[0]
+    if len(rows) != _V6_SERVE_COUNT or len(stored) != _V6_SERVE_COUNT or observed != stored:
+        raise ValueError("Serve API inventory differs from the 94 stored V6 attempts")
+    holds = Counter(row["trajectoryMissingReason"] for row in rows if row["trajectory"] is None)
+    if (
+        sum(row["trajectory"] is not None for row in rows) != _V6_SERVE_TRAJECTORIES
+        or holds != _V6_SERVE_TRAJECTORY_HOLDS
+    ):
+        raise ValueError(f"Expected 91 V6 serve trajectories and the fixed missing reasons, got {dict(holds)!r}")
+
+
+def _compare_serve_analysis(
+    analysis: dict[str, Any], report: dict[str, Any], detail: dict[str, Any],
+    data_root: Path, stored_attempts: dict[int, int],
+) -> dict[str, Any]:
+    cells = [cell for cell in detail["metrics"] if cell["metricId"] in SERVE_METRIC_AXES]
+    if (
+        analysis["matchId"] != detail["id"] or analysis["generation"] != report["generation"]
+        or analysis["metrics"] != cells or len(cells) != 48
+    ):
+        raise ValueError("Serve analysis metrics differ from the published match generation")
+    rows = analysis["serves"]
+    _require_serve_inventory(rows, stored_attempts)
+    if len({row["id"] for row in rows}) != len(rows):
+        raise ValueError("The serve API repeated a physical serve")
+    points = {point["id"]: point for point in detail["points"]}
+    manifest = data_root / "tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6/manifest.json"
+    scene_by_clip = {
+        clip["clip_id"]: clip["exports"]["scene/scene"]["sha256"]
+        for clip in read_pinned_json(manifest, report["manifest_sha256"])["clips"]
+    }
+    reasons = {
+        "serveSide": "serveSideMissingReason",
+        "serveNumber": "serveNumberMissingReason",
+        "serveType": "serveTypeMissingReason",
+        "result": "resultMissingReason",
+        "pointOutcome": "pointOutcomeMissingReason",
+        "course": "courseMissingReason",
+        "speedKmh": "speedMissingReason",
+        "trajectory": "trajectoryMissingReason",
+    }
+    for row in rows:
+        if any((row[field] is None) != (row[reason] is not None) for field, reason in reasons.items()):
+            raise ValueError(f"{row['id']}: serve facts and their missing reasons disagree")
+        outcome = row["outcome"]
+        if outcome["result"] != row["result"] or (
+            row["result"] is None and outcome["holdReason"] != row["resultMissingReason"]
+        ):
+            raise ValueError(f"{row['id']}: serve outcome and result disagree")
+        point = points.get(row["pointId"])
+        if row["pointOutcome"] is not None:
+            if point is None or point["winner"] is None or point["server"] is None:
+                raise ValueError(f"{row['id']}: serve has no matching scored point")
+            winner, server = point["winner"], point["server"]["side"]
+            if (
+                winner["source"] != "projects_json" or winner["side"] != row["pointWinnerTeam"]
+                or server != row["serverTeam"]
+                or row["pointOutcome"] != ("won" if server == winner["side"] else "lost")
+            ):
+                raise ValueError(f"{row['id']}: serve disagrees with the human score ledger")
+        trajectory = row["trajectory"]
+        if trajectory is not None and (
+            point is None or trajectory["coordinateSystem"] != "court_pair_a_negative_y"
+            or trajectory["version"] != "shot_trajectory.v1"
+            or trajectory["input"]["geometryVersion"] != row["evidence"]["geometryVersion"]
+            or trajectory["input"]["sceneSha256"] != scene_by_clip[point["media"]["clipId"]]
+        ):
+            raise ValueError(f"{row['id']}: serve trajectory disagrees with its pinned input")
+
+    for snapshot in report["metric_snapshots"]:
+        metric = snapshot["metric_id"]
+        if metric not in SERVE_METRIC_AXES:
+            continue
+        bins = snapshot["filters"]["bins"]
+        field, axis = {
+            "serve.type_share": ("serveType", "serve_type"),
+            "serve.course_share": ("course", "serve_course"),
+            "serve.mean_speed": ("speedKmh", None),
+        }[metric]
+        observed = {
+            row["evidence"]["serveAttemptIds"][0]: row[field]
+            for row in rows
+            if len(row["evidence"]["serveAttemptIds"]) == 1 and row["result"] in ("in", "fault")
+            and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
+            and row["pointOutcome"] == bins["point_outcome"] and row[field] is not None
+        }
+        sources = snapshot["source_ids"]
+        if (
+            set(sources["denominator_serve_attempt_ids"]) != observed.keys()
+            or set(sources["numerator_serve_attempt_ids"]) != {
+                attempt for attempt, value in observed.items() if axis is None or value == bins[axis]
+            }
+        ):
+            raise ValueError(f"Serve cell {snapshot['id']} has different attempt evidence")
+    return {
+        "attempts": len(rows),
+        "matching_cells": len(cells),
+        "value_kinds": Counter(cell["value"]["kind"] for cell in cells),
+        "observations": {
+            field: Counter(str(row[field]) if row[field] is not None else "unavailable" for row in rows)
+            for field in ("serveSide", "serveType", "serveNumber", "result", "pointOutcome", "course")
+        },
+        "by_side_and_outcome": Counter(
+            f"{row['serveSide'] or 'unavailable'}/{row['pointOutcome'] or 'unavailable'}"
+            for row in rows
+        ),
+        "missing_by_reason": {
+            field: Counter(row[reason] for row in rows if row[reason] is not None)
+            for field, reason in reasons.items()
+        },
+        "trajectories_served": sum(row["trajectory"] is not None for row in rows),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
@@ -420,6 +575,14 @@ def main() -> None:
         detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
         shot_analysis = _compare_shot_analysis(
             client, f"/v0/matches/{match_id}/shots", report, detail
+        )
+        with app.state.engine.connect() as connection:
+            stored_attempts = _stored_serve_attempts(
+                connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
+            )
+        serve_analysis = _compare_serve_analysis(
+            client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
+            report, detail, args.data_root.resolve(), stored_attempts,
         )
     if [row["id"] for row in listed] != [match_id]:
         raise ValueError("Expected the dedicated V6 match in the API list")
@@ -481,6 +644,7 @@ def main() -> None:
                 ),
                 "losses_excluded_points": detail["pointEndings"]["excludedPoints"],
                 "shot_analysis": shot_analysis,
+                "serve_analysis": serve_analysis,
                 "shots_with_court_end": sum(
                     shot["courtEndSource"] is not None for shot in shots
                 ),

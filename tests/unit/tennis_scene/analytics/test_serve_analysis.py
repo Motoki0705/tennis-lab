@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    DEFINITION_VERSION,
+    BallTrajectory,
+    GeometryEvent,
+    extract_geometry,
+)
+from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
+from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
+    METRIC_DEFINITIONS,
+    MatchPointId,
+)
+from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.serve_analysis import observe_serves
+from src.tennis_scene.analytics.statistics import (
+    Cell,
+    Subject,
+    _cell,
+    _serve_analysis_sample,
+)
+from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
+from src.tennis_scene.analytics.statistics_inputs import (
+    CanonicalPoint,
+    Contact,
+    StatisticsInput,
+)
+from src.tennis_scene.analytics.statistics_outcome_gt import OUTCOME_GT_ATTEMPT_SOURCE
+from src.tennis_scene.analytics.statistics_outcomes import PointFacts, ShotFacts
+from tests.support.tennis_scene.analytics_statistics import MatchFixture
+
+
+def _example(
+    *, id: int = 1, end: int = -1, contact_x: float = 1.4, landing_x: float = -2.2,
+    points: tuple[int, int] = (0, 0), server: str = "A", winner: str = "B",
+    score_source: str = "projects_json", result: str = "in", number: int = 2,
+    speed: float | None = 30.0, status: str = "certain",
+    conflicting_field: str | None = None,
+    gt_result_only: bool = False,
+) -> tuple[CanonicalPoint, Row]:
+    event: Row = {
+        "id": 10 + id, "kind": "shot", "subtype": "serve_overhead", "court_side": end,
+        "status": status, "statistical_eligible": True,
+    }
+    attempt: Row = {
+        "id": 100 + id, "ball_event_id": event["id"], "serve_number": number,
+        "result": result, "source_kind": MATCH_SEQUENCE_SOURCE,
+        "evidence_json": (
+            {"outcome_gt_conflict": {"fields": [conflicting_field]}}
+            if conflicting_field else {}
+        ),
+    }
+    if gt_result_only:
+        attempt.update(
+            source_kind=OUTCOME_GT_ATTEMPT_SOURCE,
+            evidence_json={
+                "outcome_gt": {"numbered": False},
+                "s3_observation": {"source_kind": MATCH_SEQUENCE_SOURCE, "serve_number": number},
+            },
+        )
+    facts = ShotFacts(
+        event, Attribution(), "serve", attempt=attempt,
+        excluded="service_let" if result == "let" else None,
+    )
+    geometry: Row = {
+        "id": 200 + id, "ball_event_id": event["id"], "profile_id": 1,
+        "definition_version": DEFINITION_VERSION, "bin_version": BIN_VERSION,
+        "contact_x_m": contact_x, "outgoing_speed_mps": speed,
+        "first_bounce_x_m": landing_x, "first_bounce_y_m": -end * 5.1,
+        "landing_source_kind": "observed",
+        "quality_json": {
+            "contact_window_fully_observed": True, "landing_window_fully_observed": True,
+            "contact_x_side": 0 if abs(contact_x) < 0.033 else (1 if -end * contact_x > 0 else -1),
+        },
+    }
+    shot = Contact(
+        (facts,), id, None, geometry if result != "let" else None,
+        (geometry["id"],) if result != "let" else (),
+    )
+    row: Row = {
+        "id": id, "score_source": score_source,
+        "server_team": server, "winner_team": winner,
+        "score_before_json": {"games": [0, 0], "points": list(points)},
+    }
+    view = PointFacts(row, {"id": id}, (facts,), (attempt,), {}, {}, confirmed_outcome=True)
+    return CanonicalPoint((view,), MatchPointId(1, f"p{id}"), id, None, (shot,)), geometry
+
+
+def _input(*examples: tuple[CanonicalPoint, Row]) -> tuple[Tables, StatisticsInput]:
+    points = tuple(point for point, _ in examples)
+    tables = {
+        "match_contexts": [{
+            "sport_type": "soft_tennis",
+            "rules_json": {"type": "soft_tennis", "version": "jsta-2021.v1", "match_games": 9},
+        }],
+        "ingest_runs": [{"projects_json_sha256": "b" * 64}],
+        "shot_geometry_features": [geometry for _, geometry in examples],
+        "court_net_profiles": [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}],
+    }
+    return tables, StatisticsInput(
+        points, tuple(shot for point in points for shot in point.shots), {}, (), (), (),
+    )
+
+
+def _overlapping_serve(
+    sides: tuple[int, int], results: tuple[str, str], *, annotate_let: bool = False,
+) -> tuple[MatchFixture, Row]:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    views = []
+    for side, result in zip(sides, results, strict=True):
+        clip = fixture.clip(start=0.0)
+        point = fixture.point(
+            clip, key="shared-point", score_source="projects_json",
+            score_before_json={"games": [0, 0], "points": [0, 0]},
+        )
+        event = fixture.event(point, 4, "serve_overhead", -1)
+        fixture.geometry(
+            event, profile_id=1, contact_x_m=side * 1.5, outgoing_speed_mps=25.0,
+            quality_json={"contact_window_fully_observed": True, "contact_x_side": side},
+        )
+        evidence_ids = [event["id"]]
+        if annotate_let and result == "let":
+            let = fixture.event(point, 7, "service_let", kind="net")
+            evidence_ids.append(let["id"])
+        attempt = fixture.attempt(point, event, 1, result)
+        attempt.update(
+            source_kind="derived_v4_score",
+            evidence_json={
+                "number_reason": "confirmed_start_and_transitions",
+                "evidence_ball_event_ids": evidence_ids,
+            },
+        )
+        views.append(ServeView(
+            attempt, clip["global_start_sec"] + event["time_s"],
+            clip["global_start_sec"], clip["global_end_sec"], clip["fps"],
+        ))
+    [merged], holds = merge_serve_views(views)
+    assert not holds
+    fixture.tables["serve_attempts"] = [merged]
+    return fixture, merged
+
+
+def _mean_speed_cell(cells: list[Cell], outcome: str) -> Cell:
+    return next(
+        cell for cell in cells
+        if cell.record.metric_id == "serve.mean_speed" and cell.record.subject_id == "A"
+        and cell.record.filters["bins"] == {"serve_side": "deuce", "point_outcome": outcome}
+    )
+
+
+@pytest.mark.parametrize(
+    ("end", "x", "bounce_x", "points", "side", "course"),
+    [
+        (-1, 1.4, -2.2, (0, 0), "deuce", "body"),
+        (1, -1.4, 3.4, (3, 3), "deuce", "wide"),
+        (-1, -1.4, 0.9, (4, 3), "ad", "t"),
+        (1, 1.4, -0.9, (0, 1), "ad", "t"),
+    ],
+)
+def test_serve_side_uses_server_perspective_and_score(
+    end: int, x: float, bounce_x: float, points: tuple[int, int], side: str, course: str,
+) -> None:
+    [serve] = observe_serves(*_input(_example(
+        end=end, contact_x=x, landing_x=bounce_x, points=points, server="B", winner="A",
+    )))
+    assert (serve.score_side, serve.contact_side, serve.side.value) == (side, side, side)
+    assert serve.course.value == course
+    assert serve.number.value == 2
+    assert serve.number_basis == MATCH_SEQUENCE_SOURCE
+    assert serve.number_restriction == "serve_number_depends_on_own_result"
+    assert serve.result.value == "in"
+    assert serve.point_outcome.value == "lost"
+    assert serve.score.source_sha256 == "b" * 64
+    assert serve.speed_kmh.value == 108.0
+
+
+@pytest.mark.parametrize(
+    ("changes", "side_reason", "outcome"),
+    [
+        ({"contact_x": -1.4}, "score_contact_side_conflict", "lost"),
+        ({"contact_x": 0.01}, "serve_contact_window_side_ambiguous", "lost"),
+        ({"score_source": "match_sequence"}, "human_score_not_confirmed", None),
+        ({"status": "probable"}, "serve_contact_uncertain", "lost"),
+    ],
+)
+def test_serve_holds_keep_independent_evidence(
+    changes: dict[str, Any], side_reason: str, outcome: str | None,
+) -> None:
+    [serve] = observe_serves(*_input(_example(**changes)))
+    assert serve.side.value is None
+    assert serve.side.missing_reason == side_reason
+    assert serve.course.missing_reason == side_reason
+    assert serve.point_outcome.value == outcome
+    if outcome is None:
+        assert serve.point_outcome.missing_reason == side_reason
+
+
+def test_let_retains_attempt_and_independent_ball_observation() -> None:
+    [serve] = observe_serves(*_input(_example(result="let")))
+    assert serve.result.value == "let"
+    assert serve.number.value == 2
+    assert serve.event_ids == (11,)
+    assert serve.attempt_id == 101
+    assert serve.side.value == "deuce"
+
+
+def test_serve_side_holds_when_the_complete_s4_contact_window_spans_the_center() -> None:
+    positions = np.column_stack((
+        np.full(12, 0.5), np.linspace(-10.0, 5.0, 12), np.linspace(2.0, 0.03, 12),
+    ))
+    positions[1, 0] = -0.4
+    track = BallTrajectory(positions, np.ones(12, dtype=np.bool_), fps=30.0)
+    [shot] = extract_geometry(
+        track,
+        (
+            GeometryEvent("serve", 2, "shot", "serve_overhead", 1.0, -1, "certain"),
+            GeometryEvent("bounce", 11, "bounce", status="certain"),
+        ),
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    ).shots
+    assert shot.contact_position is not None and shot.contact_position.xyz[0] == 0.5
+    assert shot.quality["contact_window_fully_observed"]
+    assert shot.quality["contact_x_side"] == 0
+    point, geometry = _example(contact_x=shot.contact_position.xyz[0])
+    geometry["quality_json"] = shot.quality
+    [serve] = observe_serves(*_input((point, geometry)))
+    assert serve.score_side == "deuce"
+    assert serve.side.value is None
+    assert serve.side.missing_reason == "serve_contact_window_side_ambiguous"
+    sample = _serve_analysis_sample(
+        "serve.mean_speed", Subject("team", "A"), serve,
+        {"serve_side": "deuce", "point_outcome": "lost"},
+    )
+    assert sample.numerator_ids is None and sample.reason == serve.side.missing_reason
+
+
+def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
+    point, geometry = _example()
+    geometry["definition_version"] = "s4_geometry.v3"
+    del geometry["quality_json"]["contact_x_side"]
+    [serve] = observe_serves(*_input((point, geometry)))
+    assert serve.side.value is None
+    assert serve.side.missing_reason == "serve_contact_window_side_not_generated"
+    assert serve.speed_kmh.value == 108.0
+
+
+@pytest.mark.parametrize(
+    ("sides", "expected_side"),
+    [((1, -1), None), ((-1, 1), None), ((1, 1), "deuce")],
+    ids=["deuce-first", "ad-first", "agreement"],
+)
+def test_overlapping_serve_uses_both_contact_windows(
+    sides: tuple[int, int], expected_side: str | None,
+) -> None:
+    fixture, attempt = _overlapping_serve(sides, ("in", "in"))
+    data, cells = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    assert serve.attempt_id == attempt["id"] and serve.event_ids == (1, 2)
+    assert (serve.score_side, serve.contact_side, serve.side.value) == (
+        "deuce", expected_side, expected_side,
+    )
+    assert (serve.point_outcome.value, serve.result.value, serve.speed_kmh.value) == (
+        "won", "in", 90.0,
+    )
+    speed = _mean_speed_cell(cells, "won")
+    if expected_side is None:
+        reason = "overlapping_serve_contact_side_conflict"
+        assert serve.side.missing_reason == serve.course.missing_reason == reason
+        assert (speed.record.value, speed.record.denominator) == (None, 0)
+        assert speed.unknown_by_reason == {reason: 1}
+    else:
+        assert (speed.record.value, speed.record.denominator) == (90.0, 1)
+        assert not speed.unknown_by_reason
+
+
+@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-v4-let"])
+def test_overlapping_fault_and_let_hold_the_attempt_in_statistics(annotate_let: bool) -> None:
+    fixture, attempt = _overlapping_serve((1, 1), ("fault", "let"), annotate_let=annotate_let)
+    assert attempt["result"] == "unknown"
+    assert attempt["evidence_json"]["overlapping_conflicts"] == ["result"]
+    data, cells = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    assert (serve.side.value, serve.point_outcome.value, serve.speed_kmh.value) == (
+        "deuce", "won", 90.0,
+    )
+    reason = "overlapping_serve_evidence_conflict"
+    assert serve.result.value is None
+    assert serve.result.missing_reason == serve.outcome.hold_reason == reason
+    speed = _mean_speed_cell(cells, "won")
+    assert (speed.record.value, speed.record.denominator) == (None, 0)
+    assert speed.unknown_by_reason == {reason: 1}
+    assert not speed.record.excluded_by_reason
+
+
+def test_certain_service_let_excludes_an_attempt_with_unknown_stored_result() -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), winner="B", score_source="projects_json",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    first = fixture.event(point, 4, "serve_overhead", -1)
+    let = fixture.event(point, 7, "service_let", kind="net")
+    replay = fixture.event(point, 20, "serve_overhead", -1)
+    stored = fixture.attempt(point, first, 1, "unknown")
+    played = fixture.attempt(point, replay, 1, "in", replay=1)
+    for event, speed in ((first, 20.0), (replay, 30.0)):
+        fixture.geometry(
+            event, profile_id=1, contact_x_m=1.5, outgoing_speed_mps=speed,
+            quality_json={"contact_window_fully_observed": True, "contact_x_side": 1},
+        )
+    data, cells = fixture.aggregate()
+    [let_serve, _] = observe_serves(fixture.tables, data)
+    assert stored["result"] == "unknown" and let_serve.result.value == "let"
+    assert let_serve.annotated_let_event_ids == (let["id"],)
+    assert let_serve.side.value == "deuce" and let_serve.speed_kmh.value == 72.0
+    speed_record = _mean_speed_cell(cells, "lost").record
+    assert speed_record.excluded_by_reason == {"service_let": 1}
+    assert speed_record.source_ids["denominator_serve_attempt_ids"] == [played["id"]]
+    assert speed_record.value == 108.0
+
+
+def test_gt_result_without_a_number_keeps_the_sequence_number_evidence() -> None:
+    [serve] = observe_serves(*_input(_example(gt_result_only=True)))
+    assert serve.number.value == 2
+    assert serve.number_basis == MATCH_SEQUENCE_SOURCE
+    assert serve.number_restriction == "serve_number_depends_on_own_result"
+    assert serve.result.value == "in"
+
+
+@pytest.mark.parametrize(
+    ("conflict", "number", "result", "metric_hold"),
+    [
+        ("fault_cause", 1, "fault", None),
+        ("serve_number", None, "fault", None),
+        ("result", 1, None, "outcome_gt_serve_conflict"),
+    ],
+)
+def test_serve_gt_conflict_holds_only_the_disputed_facts(
+    conflict: str, number: int | None, result: str | None, metric_hold: str | None,
+) -> None:
+    [serve] = observe_serves(*_input(_example(
+        number=1, result="fault", conflicting_field=conflict,
+    )))
+    assert serve.attempt_conflicts == (conflict,)
+    assert (serve.side.value, serve.point_outcome.value) == ("deuce", "lost")
+    assert (serve.number.value, serve.result.value, serve.result.missing_reason) == (
+        number, result, metric_hold,
+    )
+
+
+def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
+    serves = tuple(observe_serves(*_input(
+        _example(id=1, result="fault", number=1),
+        _example(id=2, speed=40.0),
+        _example(id=3, result="let"),
+        _example(id=4, speed=None),
+        _example(id=5, contact_x=-1.4),
+        _example(id=6, winner="A"),
+        _example(id=7, server="B", winner="A"),
+        _example(id=8, result="unknown"),
+    )))
+    subject = Subject("team", "A")
+    condition = {"serve_side": "deuce", "point_outcome": "lost"}
+    speed = _cell(
+        METRIC_DEFINITIONS["serve.mean_speed"], subject,
+        (_serve_analysis_sample("serve.mean_speed", subject, serve, condition) for serve in serves),
+        {"bins": condition}, reference=True,
+    )
+    assert speed.record.value == 126
+    assert speed.record.estimate_kind == "reference"
+    assert speed.record.filters["confirmation_evidence"]["measurement_sum"] == 252
+    assert speed.record.source_ids["denominator_serve_attempt_ids"] == [101, 102]
+    assert speed.record.source_ids["denominator_support_shot_geometry_ids"] == [201, 202]
+    assert speed.unknown_by_reason == {
+        "outgoing_speed_unavailable": 1, "score_contact_side_conflict": 1,
+        "serve_result_unresolved": 1,
+    }
+    assert speed.record.excluded_by_reason == {
+        "service_let": 1, "outside_serve_condition": 1, "other_service_team": 1,
+    }
+    bins = {**condition, "serve_type": "serve_underhand"}
+    underhand = _cell(
+        METRIC_DEFINITIONS["serve.type_share"], subject,
+        (_serve_analysis_sample("serve.type_share", subject, serve, bins) for serve in serves),
+        {"bins": bins}, reference=True,
+    ).record
+    assert (underhand.value, underhand.numerator, underhand.denominator) == (0, 0, 3)
+    with pytest.raises(ValueError, match="Invalid serve analysis conditions"):
+        replace(underhand, filters={"bins": condition})
