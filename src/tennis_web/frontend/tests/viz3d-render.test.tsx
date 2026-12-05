@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as THREE from "three";
+
+import { PoseBackView } from "../src/components/viz3d/fallback/top-views";
+import { OrbitRig } from "../src/components/viz3d/three/orbit-rig";
+import { PanelCameras, type PanelGl, type PanelRegistry, renderPanels } from "../src/components/viz3d/three/panel-render";
+import { backViewFrame } from "../src/lib/viz3d/back-view";
+import { type CourtVec3, courtToWorld } from "../src/lib/viz3d/coords";
+import {
+  framingAspect,
+  type PanelLayout,
+  panelRect,
+  type PanelView,
+  posePanelLayout,
+  positionPanelLayout,
+  SERVE_PANELS,
+} from "../src/lib/viz3d/panels";
+import { MAX_POSITION_GROUPS, positionFocus, preparePositions } from "../src/lib/viz3d/positions";
+import { layoutServes, serveToTrajectory } from "../src/lib/viz3d/serves";
+import { jointIndex, type PoseSequence, poseLayout, SKELETONS } from "../src/lib/viz3d/skeleton";
+import { labPositions, labServes, labSwings, labTrajectories, type SwingSet } from "../src/lib/viz3d/synthetic/lab";
+import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
+import { trajectoryFocus, trajectoryProblem, type TrajectoryItem } from "../src/lib/viz3d/trajectories";
+import {
+  CAMERA_FAR_M,
+  CAMERA_FOV_DEG,
+  CAMERA_NEAR_M,
+  type CameraPose,
+  ORBIT_DISTANCE_M,
+  poseDistance,
+  presetPose,
+  type ViewFocus,
+  type ViewPreset,
+  VIEW_PRESETS,
+} from "../src/lib/viz3d/view";
+
+/** Where a court point lands on `camera`'s picture (NDC: on screen within ±1, in front with |z| <= 1). */
+function ndc(camera: THREE.Camera, p: CourtVec3) {
+  return new THREE.Vector3(...courtToWorld(p)).project(camera);
+}
+
+function onScreen(camera: THREE.Camera, p: CourtVec3) {
+  const q = ndc(camera, p);
+  return Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1 && Math.abs(q.z) <= 1;
+}
+
+function place(camera: THREE.PerspectiveCamera, pose: CameraPose) {
+  camera.position.set(...courtToWorld(pose.position));
+  camera.lookAt(new THREE.Vector3(...courtToWorld(pose.target)));
+  camera.updateMatrixWorld();
+}
+
+/** A renderer stand-in: what each draw saw (visible panel groups and a snapshot of the camera). */
+function recorder(registry: PanelRegistry) {
+  const draws: { visible: number[]; camera: THREE.PerspectiveCamera }[] = [];
+  const gl: PanelGl & { viewport: number[] } = {
+    viewport: [],
+    setScissorTest() {},
+    clear() {},
+    setViewport(x, y, w, h) {
+      gl.viewport = [x, y, w, h];
+    },
+    setScissor() {},
+    render(_scene, camera) {
+      const visible = [...registry].filter(([, group]) => group.visible).map(([index]) => index);
+      draws.push({ visible, camera: (camera as THREE.PerspectiveCamera).clone() });
+    },
+  };
+  return { gl, draws };
+}
+
+test("panels draw with cameras of their own, and back in one view every joint is on screen", () => {
+  const size = { width: 1100, height: 540 };
+  const three = labSwings("across_ends");
+  const four = [...three, { ...three[0], id: "again" }];
+  const cases: [PoseSequence[], PanelLayout][] = [
+    [three, { cols: 3, rows: 1, gapPx: 6 }],
+    [three, { cols: 2, rows: 2, gapPx: 6 }],
+    [four, { cols: 4, rows: 1, gapPx: 6 }],
+  ];
+  for (const [sequences, layout] of cases) {
+    const panels = poseLayout(sequences, "panels");
+    const overlay = poseLayout(sequences, "overlay");
+    // R3F gives the shared camera the canvas's aspect.
+    const shared = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, size.width / size.height, 0.3, 300);
+    const rect = panelRect(layout, size.width, size.height, 0);
+    place(shared, presetPose("behind_a", rect.w / rect.h, panels.focus));
+    const before = { projection: shared.projectionMatrix.clone(), aspect: shared.aspect, position: shared.position.clone(), quaternion: shared.quaternion.clone() };
+
+    const registry: PanelRegistry = new Map();
+    const scene = new THREE.Scene();
+    panels.panels.forEach((panel, i) => {
+      const group = new THREE.Group();
+      group.userData.view = panel.view;
+      registry.set(i, group);
+      scene.add(group);
+    });
+    const { gl, draws } = recorder(registry);
+    renderPanels(gl, scene, shared, size, layout, registry, new PanelCameras());
+    renderPanels(gl, scene, shared, size, layout, registry, new PanelCameras());
+
+    assert.equal(draws.length, 2 * panels.panels.length, "the empty cell of 2 × 2 is not drawn");
+    draws.forEach(({ visible, camera }, k) => {
+      const i = k % panels.panels.length;
+      assert.deepEqual(visible, [i], "only the panel being drawn is shown");
+      assert.ok(Math.abs(camera.aspect - rect.w / rect.h) < 1e-9);
+      // Each panel's camera sees its own player whole, wherever on the court they stand.
+      for (const s of panels.panels[i].sequences)
+        for (const f of s.frames) for (const j of f.joints) if (j) assert.ok(onScreen(camera, j), `${layout.cols}×${layout.rows} panel ${i} ${s.id} t=${f.t}`);
+    });
+    // Nothing shared is left changed: the camera, the groups, the viewport.
+    assert.equal(shared.aspect, before.aspect);
+    assert.deepEqual(shared.projectionMatrix.elements, before.projection.elements);
+    assert.ok(shared.position.equals(before.position) && shared.quaternion.equals(before.quaternion));
+    for (const group of registry.values()) assert.equal(group.visible, true);
+    assert.deepEqual(gl.viewport, [0, 0, size.width, size.height]);
+
+    // Switch to one overlaid view (the panels are gone; the same camera draws the whole canvas).
+    for (const { id } of VIEW_PRESETS) {
+      place(shared, presetPose(id, shared.aspect, overlay.focus));
+      for (const s of overlay.panels[0].sequences)
+        for (const f of s.frames)
+          for (const j of f.joints) {
+            if (!j) continue;
+            const q = ndc(shared, j);
+            assert.ok(onScreen(shared, j), `overlay ${id} after ${layout.cols}×${layout.rows}: ${s.id} t=${f.t} NDC ${q.x.toFixed(2)},${q.y.toFixed(2)}`);
+          }
+    }
+    if (layout.cols === 4) {
+      // The check can fail: had the panel's aspect stayed on the shared camera (the review's case), joints would be cut off.
+      const stale = shared.clone();
+      stale.aspect = rect.w / rect.h;
+      stale.updateProjectionMatrix();
+      const cut = overlay.panels[0].sequences.some((s) => s.frames.some((f) => f.joints.some((j) => j !== null && !onScreen(stale, j))));
+      assert.ok(cut, "a stale panel aspect cuts joints off");
+    }
+  }
+});
+
+/**
+ * Canvas sizes (CSS px) of a 3D part: a 390 px phone (the page's padding and
+ * `clamp(320px, 60vh, 600px)` of an 844 px screen), a 320 px phone at the
+ * smallest height, a tablet and a desktop.
+ */
+const CANVASES = [
+  { name: "390px", width: 358, height: 506 },
+  { name: "320px", width: 288, height: 320 },
+  { name: "768px", width: 736, height: 600 },
+  { name: "1440px", width: 1100, height: 540 },
+] as const;
+type Canvas = (typeof CANVASES)[number];
+
+/** What one panel draws: its camera's move (`PanelView`) and the points it must keep in view. */
+interface PanelContent {
+  view: PanelView | null;
+  points: CourtVec3[];
+}
+
+/**
+ * Places the camera the way a part does (`CameraRig`: framing, then the
+ * preset, then frames of the orbit controls) and checks every point of every
+ * panel against that panel's camera (`PanelCameras`, as drawn).
+ */
+function placeLikeAPart(canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, preset: ViewPreset) {
+  // The stage's camera, with the canvas's aspect as R3F sets it.
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, canvas.width / canvas.height, CAMERA_NEAR_M, CAMERA_FAR_M);
+  const rig = new OrbitRig(camera);
+  rig.configure({ interactive: true, wheelZoom: true, coarsePointer: false, reducedMotion: false });
+  const aspect = framingAspect(layout, canvas.width, canvas.height);
+  rig.setFraming(aspect, focus);
+  rig.goToPreset(preset, false);
+  for (let frame = 0; frame < 3; frame++) rig.update(1 / 60, frame * 16);
+  return { camera, rig, aspect };
+}
+
+/** Points of each panel off its camera's picture (as drawn: `PanelCameras`). */
+function offScreen(camera: THREE.PerspectiveCamera, canvas: Canvas, layout: PanelLayout | null, panels: PanelContent[]) {
+  const cameras = new PanelCameras();
+  return panels.map(({ view, points }, i) => {
+    const panelCamera = layout ? cameras.sync(i, camera, panelRect(layout, canvas.width, canvas.height, i), view) : camera;
+    return points.filter((p) => !onScreen(panelCamera, p)).map((p) => ({ p, at: ndc(panelCamera, p) }));
+  });
+}
+
+function checkPreset(label: string, canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, panels: PanelContent[], preset: ViewPreset) {
+  const { camera, rig, aspect } = placeLikeAPart(canvas, layout, focus, preset);
+  // The controls kept the preset: neither its distance nor its centre was held back.
+  const pose = presetPose(preset, aspect, focus);
+  const target = new THREE.Vector3(...courtToWorld(pose.target));
+  assert.ok(rig.controls.target.distanceTo(target) < 1e-6, `${label}: the orbit moved the preset's centre`);
+  assert.ok(Math.abs(camera.position.distanceTo(rig.controls.target) - poseDistance(pose)) < 1e-6, `${label}: the orbit changed the preset's distance`);
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(...courtToWorld(pose.position))) < 1e-6, `${label}: the orbit moved the camera off the preset`);
+  offScreen(camera, canvas, layout, panels).forEach((off, i) => {
+    const e = off[0];
+    assert.equal(off.length, 0, `${label} panel ${i}: ${off.length}/${panels[i].points.length} off screen, e.g. ${e?.p} at NDC ${e?.at.toArray().map((v) => v.toFixed(2))}`);
+  });
+  return panels.reduce((n, p) => n + p.points.length, 0);
+}
+
+test("every preset, through the real orbit controls, keeps every drawn position in view (1 to 4 panels, phone to desktop)", () => {
+  const lab = labPositions();
+  // Won/lost as the lab page compares them; one group; and the most groups (won/lost × pair).
+  const splits = [
+    { name: "1 group", group: () => "all", groups: [{ id: "all", label: "全" }] },
+    { name: "won/lost", group: (s: { group: string }) => s.group, groups: [{ id: "won", label: "得点" }, { id: "lost", label: "失点" }] },
+    {
+      name: "4 groups",
+      group: (s: { group: string; side: string }) => `${s.group}-${s.side}`,
+      groups: ["won-A", "lost-A", "won-B", "lost-B"].map((id) => ({ id, label: id })),
+    },
+  ];
+  assert.equal(splits[2].groups.length, MAX_POSITION_GROUPS);
+  let checked = 0;
+  for (const { id: phase } of POSITION_PHASES)
+    for (const split of splits) {
+      const samples = lab.samples.filter((s) => s.phase === phase).map((s) => ({ ...s, group: split.group(s) }));
+      const prepared = preparePositions(samples, split.groups, { sides: "all" });
+      assert.ok(prepared.counts.drawn > 0);
+      const layout = positionPanelLayout(prepared.panels.length);
+      const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
+      const focus = positionFocus(samples);
+      for (const canvas of CANVASES)
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`positions ${phase} ${split.name} ${canvas.name} ${id}`, canvas, layout, focus, panels, id);
+    }
+  assert.ok(checked > 10_000);
+});
+
+test("the review's case: the side view of the won/lost positions on a 390 px phone is farther than the usual orbit limit", () => {
+  const canvas = CANVASES[0];
+  const samples = labPositions().samples.filter((s) => s.phase === "serve_contact");
+  const prepared = preparePositions(samples, [{ id: "won", label: "得点" }, { id: "lost", label: "失点" }], { sides: "all" });
+  const layout = positionPanelLayout(2);
+  const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
+  assert.equal(prepared.counts.drawn, 120);
+  const { camera, rig } = placeLikeAPart(canvas, layout, positionFocus(samples), "side");
+  const distance = camera.position.distanceTo(rig.controls.target);
+  assert.ok(distance > ORBIT_DISTANCE_M.max + 40, `${distance}`);
+  assert.deepEqual(offScreen(camera, canvas, layout, panels).map((off) => off.length), [0, 0]);
+  // The check can fail: held at the usual limit (as before), the controls pull the camera in and about half the positions leave the picture.
+  rig.controls.maxDistance = ORBIT_DISTANCE_M.max;
+  rig.update(1 / 60, 100);
+  assert.ok(Math.abs(camera.position.distanceTo(rig.controls.target) - ORBIT_DISTANCE_M.max) < 1e-6);
+  const cut = offScreen(camera, canvas, layout, panels).reduce((n, off) => n + off.length, 0);
+  assert.ok(cut > 40, `${cut} cut off at the usual limit`);
+});
+
+test("every preset, through the real orbit controls, keeps every drawn serve and shot in view", () => {
+  const sampled = (items: readonly TrajectoryItem[]) =>
+    items.filter((item) => trajectoryProblem(item) === null).flatMap((item) => item.segments.flatMap((segment) => segment.map(([, x, y, z]): CourtVec3 => [x, y, z])));
+  let checked = 0;
+  for (const [server, serves] of Object.entries(labServes()))
+    for (const display of ["grid", "overlay"] as const) {
+      const { panels } = layoutServes(serves, { display, serveNumber: "all", serveSide: "all" });
+      const layout = display === "grid" ? SERVE_PANELS : null;
+      const content = panels.map((p) => ({ view: null, points: sampled(p.items) }));
+      const focus = trajectoryFocus(serves.map(serveToTrajectory));
+      for (const canvas of CANVASES)
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`serves ${server} ${display} ${canvas.name} ${id}`, canvas, layout, focus, content, id);
+    }
+  // The lab's shots, and a high lob landing deep beyond the baseline (outside the court's own box).
+  const lob: TrajectoryItem = {
+    id: "lob",
+    segments: [Array.from({ length: 30 }, (_, i): [number, number, number, number] => [i / 20, 1, -11 + i, 1 + 9 * Math.sin((Math.PI * i) / 29)])],
+    category: "won",
+    bounce: { x: 1, y: 18, call: "out", source: "estimated" },
+    point: null,
+    label: "lob",
+    details: [],
+  };
+  const shots = [...Object.values(labTrajectories()).flatMap((t) => t.items), lob];
+  const points = [...sampled(shots), [1, 18, 0] as CourtVec3];
+  for (const canvas of CANVASES)
+    for (const { id } of VIEW_PRESETS) checked += checkPreset(`shots ${canvas.name} ${id}`, canvas, null, trajectoryFocus(shots), [{ view: null, points }], id);
+  assert.ok(checked > 10_000);
+});
+
+test("every preset, through the real orbit controls, keeps every joint in view, side by side and overlaid", () => {
+  const sets: SwingSet[] = ["same_spot", "across_ends", "lone_frame"];
+  for (const set of sets)
+    for (const arrangement of ["panels", "overlay"] as const) {
+      const pose = poseLayout(labSwings(set), arrangement);
+      const panels = pose.panels.map((p) => ({ view: p.view, points: p.sequences.flatMap((s) => s.frames.flatMap((f) => f.joints.filter((j): j is CourtVec3 => j !== null))) }));
+      // The view picks the columns by the screen's width; either may meet any canvas here.
+      for (const wide of [false, true]) {
+        const layout = posePanelLayout(pose.panels.length, wide);
+        for (const canvas of CANVASES)
+          for (const { id } of VIEW_PRESETS) checkPreset(`pose ${set} ${arrangement} wide=${wide} ${canvas.name} ${id}`, canvas, layout, pose.focus, panels, id);
+      }
+    }
+});
+
+test("panel groups get their own visibility back even when a draw fails", () => {
+  const registry: PanelRegistry = new Map([0, 1].map((i) => [i, new THREE.Group()]));
+  registry.get(1)!.visible = false;
+  const { gl } = recorder(registry);
+  gl.render = () => {
+    throw new Error("context lost");
+  };
+  const shared = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, 2, 0.3, 300);
+  assert.throws(() => renderPanels(gl, new THREE.Scene(), shared, { width: 800, height: 400 }, { cols: 2, rows: 1, gapPx: 6 }, registry, new PanelCameras()), /context lost/);
+  assert.deepEqual([...registry.values()].map((g) => g.visible), [true, false]);
+  assert.deepEqual(gl.viewport, [0, 0, 800, 400]);
+});
+
+/** A COCO17 figure standing at x = 0, y = -10, with every joint present. */
+function figure(): (CourtVec3 | null)[] {
+  return SKELETONS.coco17.joints.map((name): CourtVec3 => {
+    const lr = name.startsWith("left_") ? -0.2 : name.startsWith("right_") ? 0.2 : 0;
+    const z = /ankle/.test(name) ? 0.05 : /knee/.test(name) ? 0.5 : /hip/.test(name) ? 0.95 : 1.5;
+    return [lr, -10, z];
+  });
+}
+
+function sequence(frames: (CourtVec3 | null)[][]): PoseSequence {
+  return {
+    id: "s",
+    label: "テストの打球",
+    side: "A",
+    color: "#cc0000",
+    skeleton: "coco17",
+    fps: 10,
+    frames: frames.map((joints, i) => ({ t: i / 10, joints })),
+    contactWindow: null,
+    qualityNotes: [],
+    ball: null,
+    point: null,
+  };
+}
+
+function backView(s: PoseSequence, time: number, ghostTimes: number[]) {
+  return renderToStaticMarkup(<PoseBackView sequences={[s]} behind="A" time={time} ghostTimes={ghostTimes} title="t" frame={backViewFrame([s])} />);
+}
+
+/** The markup of the first `<g data-testid="…">` group (they do not nest). */
+function group(html: string, testId: string): string | null {
+  return new RegExp(`<g data-testid="${testId}"[^>]*>(.*?)</g>`).exec(html)?.[1] ?? null;
+}
+
+const count = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].length;
+
+test("the 2D back view draws a joint whose neighbours are missing", () => {
+  const wrist = jointIndex("coco17", "right_wrist");
+  const wristOnly = figure().map((p, i) => (i === wrist ? p : null));
+  const html = backView(sequence([figure(), wristOnly]), 0.1, []);
+  const now = group(html, "pose-figure");
+  assert.ok(now, html);
+  assert.equal(count(now, /<line /g), 0, "no bone without both ends");
+  assert.equal(count(now, /data-joint/g), 1, "the wrist is a dot");
+  assert.equal(count(now, /<circle /g), 1, "and no head");
+  // A full frame: every body joint is a dot (the face joints make the head).
+  const full = group(backView(sequence([figure(), wristOnly]), 0, []), "pose-figure")!;
+  assert.equal(count(full, /data-joint/g), 17 - SKELETONS.coco17.head.length);
+  assert.equal(count(full, /<line /g), SKELETONS.coco17.bones.length);
+});
+
+test("the 2D back view keeps the ghosts when the figure is missing at the current time", () => {
+  const lost = figure().map(() => null);
+  const s = sequence([figure(), lost]);
+  const html = backView(s, 0.1, [0]);
+  assert.equal(group(html, "pose-figure"), null, "no figure at a missing frame");
+  const ghost = group(html, "pose-ghost");
+  assert.ok(ghost, html);
+  assert.equal(count(ghost, /<line /g), SKELETONS.coco17.bones.length);
+  assert.equal(count(ghost, /data-joint/g), 17);
+  assert.match(html, /この時刻の姿勢なし: テストの打球/);
+  assert.match(html, /薄い線は固定時刻の姿勢/);
+  assert.doesNotMatch(html, /この時刻の姿勢はありません/);
+  // With no ghost either, the view says there is nothing to draw.
+  assert.match(backView(s, 0.1, []), /この時刻の姿勢はありません/);
+});
