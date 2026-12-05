@@ -36,7 +36,7 @@ The evaluator infers the full 69-clip match for each input and scores the reques
   > "$report"
 ```
 
-M1–M3 count correct confirmations on the original observations. `terminal_cause_reference` gives the reference digest, the whole-match M3 population and the exclusions in the requested splits. A reviewed reference also reports `M3_v1` against the original labels for the same control predictions. [Reviewed reference](../../../../knowledge/research/match-sequence-confirmation/reference-v2/README.md)
+M1–M3 count correct confirmations on the original observations. `terminal_cause_reference` gives the reference digest, the whole-match M3 population and the exclusions in the requested splits. A reviewed reference also reports `M3_v1` against the original labels for the same control predictions. [Reviewed reference](../../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
 
 M4 records unchanged winner-team confirmations for each C23 condition and seed, with winner-end retention as a diagnostic. B5 uses the original observations as its control. E4 uses the unshifted C23 contact alignment. A split with zero control confirmations has an undefined retention rate. Inference and scoring each use a fresh process per condition. Peak RSS is the larger of the two process peaks. Wall time covers condition preparation, inference and scoring. The initial load of observations and references is shared across the batch.
 

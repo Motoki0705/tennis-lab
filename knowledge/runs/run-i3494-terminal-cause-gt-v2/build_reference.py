@@ -1,6 +1,3 @@
-# build_reference.py
-
-````python
 """Freeze the human-reviewed Meiji terminal-cause labels using the C1 rules."""
 
 from __future__ import annotations
@@ -197,5 +194,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-````
