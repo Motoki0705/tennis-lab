@@ -7,7 +7,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-BallPointsMethod = Literal["current", "wasb", "tracklet_dp"]
+BallPointsMethod = Literal["current", "wasb"]
 
 
 class CandidateOrigin(IntEnum):
@@ -27,13 +27,6 @@ class SelectionReason(IntEnum):
     WASB_REACQUIRED = 7
     WASB_GATE_ACCEPTED = 8
     WASB_GATE_REJECTED = 9
-    TRACKLET_NULL = 10
-    TRACKLET_START = 11
-    TRACKLET_REACQUIRED = 12
-    TRACKLET_SUPPORT = 13
-    TRACKLET_CONTINUATION = 14
-    TRACKLET_GAP = 15
-    TRACKLET_TURN = 16
 
 
 def validate_timestamps(timestamps_s: NDArray[np.float64], num_frames: int) -> None:
@@ -89,26 +82,10 @@ class BallCandidateSet:
         return self.origin != CandidateOrigin.MISSING
 
 
-@dataclass
-class TrackletSearchCounts:
-    local_proposals: int = 0
-    local_motion_rejected: int = 0
-    beam_pruned: int = 0
-    tracklets_pruned: int = 0
-    tracklets_retained: int = 0
-    max_tracklets_at_end: int = 0
-    transition_pairs: int = 0
-    transition_motion_rejected: int = 0
-    transitions_pruned: int = 0
-    transitions_retained: int = 0
-    max_transitions_at_tracklet: int = 0
-
-
 @dataclass(frozen=True)
 class CandidateSelection:
     indices: NDArray[np.int64]  # -1 for null
     reason: NDArray[np.uint8]
-    search: TrackletSearchCounts | None = None
     track_start: NDArray[np.bool_] | None = None  # First observation of each selected track.
 
 
