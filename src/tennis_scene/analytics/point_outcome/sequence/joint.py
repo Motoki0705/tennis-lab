@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from itertools import pairwise
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
@@ -45,6 +45,11 @@ from src.utils.tennis_match import (
 from src.utils.tennis_scoring import Side, match_over, other_side
 from src.utils.tennis_service import ServiceState
 
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.point_outcome.sequence.confirmation_radius import (
+        ConfirmationRadii,
+    )
+
 RosterVotes = tuple[tuple[RosterSpan, float], ...]
 
 
@@ -69,6 +74,7 @@ class JointGraph:
     relaxed_constraint: RelaxedConstraint | None = None
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
+    confirmation_radii: ConfirmationRadii | None = None
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -479,5 +485,5 @@ def build_graph(
         perf_counter() - started,
         relaxed_constraint=relaxed_constraint,
         roster_history=tuple(paid_rosters) if retain_roster_history else (),
-        window_choices=tuple(choice_ranges) if retain_roster_history else (),
+        window_choices=tuple(choice_ranges),
     )

@@ -8,6 +8,13 @@ import pytest
 from src.tennis_scene.analytics.geometry import BallTrajectory
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
+from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
+    score_match,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.confirmation_radius import (
+    confirmation_radii,
+    rejection_distances,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     ClipPrediction,
     LocalPoint,
@@ -31,11 +38,13 @@ from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import PointOp
 from src.tennis_scene.analytics.point_outcome.sequence.joint import JointGraph
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     evaluate_joint,
+    score_candidates,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Arc,
     EvidenceCost,
     Lattice,
+    reachability,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -113,6 +122,78 @@ def test_metrics_separate_unique_accuracy_coverage_and_inclusion() -> None:
     assert result["output_coverage"] == 0.6
     assert result["without_reference"] == 1
     assert fact_metrics([])["accuracy"] is None
+
+
+def test_radius_defers_fragile_point_and_attempt_facts_and_keeps_score_path() -> None:
+    setup = _setup()
+    observed = _observed(setup, "a")
+    state = initial_states(setup)[0]
+    a_wins = _edge(setup, SequenceState(state, 1), "A")
+    b_wins = _edge(setup, a_wins.before, "B")
+    point = _point()
+    near = _point(winner=-1)
+    serve = near.serves[0]
+    near = replace(
+        near,
+        outcome=replace(near.outcome, terminal_cause="unknown"),
+        serves=(replace(serve, attempt=replace(serve.attempt, serve_number=2)),),
+    )
+    far = replace(near, outcome=replace(near.outcome, terminal_cause="net_error"))
+    lattice = Lattice(
+        (0,),
+        ((
+            Arc(0, 1, 1, 0, EvidenceCost(rejected=2)),
+            Arc(0, 2, 1, 1, EvidenceCost(rejected=3)),
+            Arc(0, 2, 1, 2, EvidenceCost(rejected=4)),
+        ), ()),
+    )
+    graph = JointGraph(
+        lattice,
+        (a_wins.before, a_wins.after, b_wins.after),
+        (point_context(setup, state), None, None),
+        tuple(PointOption(1, row, start_frame=0, stop_frame=90) for row in (point, near, far)),
+        ((0, 1),),
+        0,
+        0,
+        window_choices=((0, 3),),
+    )
+    layers = reachability(lattice).connected
+    guarded = replace(
+        graph,
+        confirmation_radii=confirmation_radii(graph, layers, rejection_distances(lattice)),
+    )
+    references = References(
+        (ReferencePoint(
+            "a", "train", start_frame=20, terminal_frame=48,
+            winner="A", server="A", before=state.count, after=a_wins.after.match.count,
+            game_ended=False, terminal_cause="unreturned",
+            attempts=(ReferenceAttempt(20, 1, 0, "in", None, 1, "visual"),),
+        ),),
+        {},
+    )
+    raw = score_match(graph, layers, observed, references, splits=frozenset({"train"}))["train"]
+    trial = score_match(guarded, layers, observed, references, splits=frozenset({"train"}))["train"]
+    assert (raw["M1"]["correct"], raw["M2"]["correct"], raw["M3"]["correct"]) == (1, 1, 1)
+    assert (trial["M1"]["correct"], trial["M2"]["correct"], trial["M3"]["correct"]) == (0, 0, 1)
+    assert trial["score_after_inclusion"] == raw["score_after_inclusion"] == {"included": 1, "eligible": 1}
+    assert trial["score_path_included"] is raw["score_path_included"] is True
+    assert raw["serve_attempts"]["number"]["correct"] == 1
+    assert trial["serve_attempts"]["number"]["correct"] == 0
+    assert trial["serve_attempts"]["result"]["correct"] == 1
+    assert score_candidates(guarded, layers, 0, 20)["winner_team"] == {
+        "candidates": frozenset({"A"}),
+        "confirmed": False,
+        "bounds": None,
+        "hold": "low_confirmation_radius",
+    }
+    radii = evaluate_joint(
+        guarded, layers, None, observed, references,
+        splits=frozenset({"train"}), include_confirmation_radii=True,
+    )["rows"][0]["confirmation_radii"]
+    assert radii["winner_team"].alternative.extra_rejections == 1
+    assert radii["terminal_cause"].alternative.extra_rejections == 2
+    assert radii["attempt[0].number"].alternative.extra_rejections == 1
+    assert radii["attempt[0].result"].alternative is None
 
 
 def test_estimator_runs_before_reference_read_and_can_be_swapped() -> None:

@@ -58,8 +58,10 @@ class Reachability:
         return tuple(rows)
 
 
-def reachability(lattice: Lattice, *, rules_only: bool = False) -> Reachability:
-    """Keep minimum-rejection prefixes, then complete minimum-rejection paths."""
+def minimum_prefix_costs(
+    lattice: Lattice, *, rules_only: bool = False
+) -> list[dict[int, int]]:
+    """Find the cheapest prefix at each layer and state."""
     costs: list[dict[int, int]] = [{} for _ in lattice.layers]
     costs[0].update(dict.fromkeys(lattice.initial, 0))
     for layer, best in zip(lattice.layers, costs, strict=True):
@@ -70,6 +72,12 @@ def reachability(lattice: Lattice, *, rules_only: bool = False) -> Reachability:
             following = costs[arc.stop]
             if arc.after not in following or candidate < following[arc.after]:
                 following[arc.after] = candidate
+    return costs
+
+
+def reachability(lattice: Lattice, *, rules_only: bool = False) -> Reachability:
+    """Keep minimum-rejection prefixes, then complete minimum-rejection paths."""
+    costs = minimum_prefix_costs(lattice, rules_only=rules_only)
     if not costs[-1]:
         raise ValueError("The match lattice has no reachable final layer")
     final_costs = costs[-1]

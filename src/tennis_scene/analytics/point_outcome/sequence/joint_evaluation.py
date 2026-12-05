@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Hashable, Iterable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from math import log
 from statistics import median
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
@@ -29,7 +29,15 @@ from src.tennis_scene.analytics.point_outcome.stored import (
 )
 from src.utils.tennis_scoring import ScoreCount
 
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.point_outcome.sequence.confirmation_radius import (
+        RadiusAudit,
+        WindowRadii,
+    )
+
 Layers = tuple[tuple[Arc, ...], ...]
+ATTEMPT_FIELDS = ("number", "replay_index", "result", "fault_cause", "server_side")
+RADIUS_HOLD = "low_confirmation_radius"
 
 
 def _fact(
@@ -156,6 +164,9 @@ def score_candidates(
     fields = ("score_before", "score_after", "winner_team", "game_boundary")
     facts = _point_facts(graph, arcs, dict.fromkeys(fields))
     same_point = _same_point(graph, arcs)
+    held = set()
+    if graph.confirmation_radii is not None:
+        held = graph.confirmation_radii.windows[window].guard(facts, frame)
     return {
         name: {
             "candidates": fact.candidates,
@@ -164,6 +175,8 @@ def score_candidates(
             "hold": (
                 None
                 if fact.confirmed
+                else RADIUS_HOLD
+                if name in held
                 else "point_correspondence_unresolved"
                 if not same_point
                 else "point_or_value_unobserved"
@@ -213,12 +226,36 @@ def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
     return frame
 
 
+def _attempt_values(
+    graph: JointGraph, arc: Arc, event_id: str
+) -> tuple[Hashable | None, ...] | None:
+    point = graph.choices[arc.choice].point
+    if point is None:
+        return None
+    for serve in point.serves:
+        attempt = serve.attempt
+        if attempt.source_event_id == event_id:
+            context = graph.point_context(arc)
+            return (
+                attempt.serve_number,
+                attempt.replay_index,
+                None if attempt.result == "unknown" else attempt.result,
+                attempt.fault_cause,
+                context.court_end if context is not None else None,
+            )
+    return None
+
+
 def _attempt_projections(
     graph: JointGraph,
     arcs: list[Arc],
     ref: ReferencePoint,
     window: int,
     source: SourceWindow | None = None,
+    *,
+    radii: WindowRadii | None = None,
+    audit: dict[str, RadiusAudit] | None = None,
+    radius_holds: set[str] | None = None,
 ) -> tuple[list[dict[str, Fact]], int, int]:
     frames: dict[int, str] = {}
     for choice in {arc.choice for arc in arcs}:
@@ -231,43 +268,19 @@ def _attempt_projections(
                     if source is None or source.contains(serve.frame)
                 }
             )
-    fields = ("number", "replay_index", "result", "fault_cause", "server_side")
     attempts = {}
     for frame, event_id in sorted(frames.items()):
-        values: dict[str, set[Hashable | None]] = {field: set() for field in fields}
-        present = []
+        values: dict[str, set[Hashable | None]] = {
+            field: set() for field in ATTEMPT_FIELDS
+        }
         at_attempt = _covering(graph, arcs, frame)
-        for arc in at_attempt:
-            point = graph.choices[arc.choice].point
-            attempt = (
-                next(
-                    (
-                        serve.attempt
-                        for serve in point.serves
-                        if serve.attempt.source_event_id == event_id
-                    ),
-                    None,
-                )
-                if point is not None
-                else None
-            )
-            present.append(attempt is not None)
-            context = graph.point_context(arc)
-            data = (
-                (
-                    attempt.serve_number,
-                    attempt.replay_index,
-                    None if attempt.result == "unknown" else attempt.result,
-                    attempt.fault_cause,
-                    context.court_end if context is not None else None,
-                )
-                if attempt is not None
-                else (None,) * len(fields)
-            )
-            for field, value in zip(fields, data, strict=True):
-                values[field].add(value)
-        if present and all(present):
-            attempts[frame] = values, _same_point(graph, at_attempt)
+        observations = [_attempt_values(graph, arc, event_id) for arc in at_attempt]
+        if observations and all(item is not None for item in observations):
+            for data in observations:
+                assert data is not None
+                for field, value in zip(ATTEMPT_FIELDS, data, strict=True):
+                    values[field].add(value)
+            attempts[frame] = values, _same_point(graph, at_attempt), event_id
     ordered = tuple(attempts)
     matching = match_serves(
         [attempt.frame for attempt in ref.attempts], ordered, window
@@ -281,15 +294,27 @@ def _attempt_projections(
             attempt.fault,
             attempt.end,
         )
-        candidates, same_point = (
-            attempts[ordered[matching[index]]] if index in matching else ({}, False)
+        matched_frame = ordered[matching[index]] if index in matching else None
+        candidates, same_point, matched_event = (
+            attempts[matched_frame] if matched_frame is not None else ({}, False, None)
         )
-        facts.append(
-            {
-                field: _fact(value, candidates.get(field, ()), same_point=same_point)
-                for field, value in zip(fields, expected, strict=True)
-            }
-        )
+        row = {
+            field: _fact(value, candidates.get(field, ()), same_point=same_point)
+            for field, value in zip(ATTEMPT_FIELDS, expected, strict=True)
+        }
+        if radii is not None and matched_frame is not None:
+            attempt_audit: dict[str, RadiusAudit] | None = {} if audit is not None else None
+            held = radii.guard(
+                row, matched_frame, event_id=matched_event, audit=attempt_audit
+            )
+            if radius_holds is not None:
+                radius_holds.update(f"attempt[{index}].{field}" for field in held)
+            if audit is not None and attempt_audit is not None:
+                audit.update(
+                    (f"attempt[{index}].{field}", item)
+                    for field, item in attempt_audit.items()
+                )
+        facts.append(row)
     return facts, len(matching), len(ordered)
 
 
@@ -340,6 +365,8 @@ def _row(
     ref: ReferencePoint,
     fps: float,
     source: SourceWindow | None = None,
+    *,
+    include_confirmation_radii: bool = False,
 ) -> dict[str, Any]:
     first, stop = graph.window_layers[index]
     arcs = [arc for layer in support[first:stop] for arc in layer]
@@ -348,16 +375,30 @@ def _row(
     expected = _expected(ref)
     window = round(SERVE_MATCH_WINDOW_S * fps)
     facts = _point_facts(graph, matching, expected, source)
+    radii = (
+        None if graph.confirmation_radii is None else graph.confirmation_radii.windows[index]
+    )
+    radius_audit: dict[str, RadiusAudit] | None = {} if include_confirmation_radii else None
+    radius_holds = set() if radii is None else radii.guard(facts, frame, audit=radius_audit)
     opening = facts["point_start"]
     for name, expected_frame in (
         ("point_start", ref.start_frame),
         ("point_end", ref.terminal_frame),
     ):
-        facts[f"{name}_within_window"] = _boundary_fact(
+        field = f"{name}_within_window"
+        facts[field] = _boundary_fact(
             expected_frame, facts.pop(name), window
         )
+        if radius_audit is not None and name in radius_audit:
+            item = radius_audit.pop(name)
+            assert isinstance(item.value, int)
+            radius_audit[field] = replace(
+                item,
+                correct=None if expected_frame is None else abs(item.value - expected_frame) <= window,
+            )
     attempt_facts, matched_attempts, emitted_attempts = _attempt_projections(
-        graph, arcs, ref, window, source
+        graph, arcs, ref, window, source, radii=radii, audit=radius_audit,
+        radius_holds=radius_holds,
     )
 
     starts = {
@@ -374,8 +415,12 @@ def _row(
             _same_point(graph, at_opening)
             and all(_start_frame(graph, arc) == start for arc in at_opening)
         ):
+            if radii is not None and radii.defers(start, "point_start"):
+                continue
             point_openings.add(start)
-            if all(graph.score_edge(arc).game_ended for arc in at_opening):
+            if all(graph.score_edge(arc).game_ended for arc in at_opening) and (
+                radii is None or not radii.defers(start, "game_boundary")
+            ):
                 game_ends.add(start)
     matched_start = next(iter(opening.candidates)) if opening.confirmed else None
     rules_after = set() if rules is None else {
@@ -392,6 +437,8 @@ def _row(
         for arc in arcs
         if (choice := graph.choices[arc.choice]).reason is not None
     }
+    if radius_holds:
+        causes.add(RADIUS_HOLD)
     return {
         "clip_id": ref.clip_id,
         "split": ref.split,
@@ -435,6 +482,7 @@ def _row(
         ),
         "reference_provenance": ref.provenance,
         "reference_confidence": ref.confidence,
+        **({"confirmation_radii": radius_audit} if radius_audit is not None else {}),
     }
 
 
@@ -604,7 +652,10 @@ def evaluate_joint(
     include_fact_status: bool = False,
     include_winner_values: bool = False,
     include_split_paths: bool = False,
+    include_confirmation_radii: bool = False,
 ) -> dict[str, Any]:
+    if graph.confirmation_radii is not None and source_windows is not None:
+        raise ValueError("Confirmation radii require the original clip correspondence")
     if source_windows is not None:
         check_source_windows(observed, references, source_windows)
     elif tuple(ref.clip_id for ref in references.points) != tuple(
@@ -626,6 +677,7 @@ def evaluate_joint(
                 ref if source is None else source.shift_reference(ref),
                 observed.clips[index].track.fps,
                 source,
+                include_confirmation_radii=include_confirmation_radii,
             )
         )
     stops = _progress(graph, layers, observed, source_windows)
