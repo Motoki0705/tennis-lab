@@ -357,6 +357,15 @@ export interface ShotTrajectory {
   segments: TrajectoryPoint[][];
 }
 
+export interface ShotAnalysisOutcome {
+  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | null;
+  kind: "confirmed" | "reference" | "unavailable";
+  /** Analytics confirmation route. */
+  source: string | null;
+  /** Why the result is unknown or its confirmation is outcome-dependent. */
+  holdReason: string | null;
+}
+
 export type ServeSide = "deuce" | "ad";
 export type ServeType = "serve_overhead" | "serve_underhand";
 export type ServeCourse = "t" | "body" | "wide";
@@ -398,6 +407,10 @@ export interface ServeEvidence {
   serverEnd: -1 | 1 | null;
 }
 
+export interface ServeAnalysisOutcome extends Omit<ShotAnalysisOutcome, "result"> {
+  result: "in" | "fault" | "let" | null;
+}
+
 export interface ServeAnalysisRow {
   id: string;
   pointId: string | null;
@@ -415,6 +428,7 @@ export interface ServeAnalysisRow {
   serveTypeMissingReason: string | null;
   result: "in" | "fault" | "let" | null;
   resultMissingReason: string | null;
+  outcome: ServeAnalysisOutcome;
   faultCause: string | null;
   course: ServeCourse | null;
   courseMissingReason: string | null;
@@ -432,15 +446,6 @@ export interface ServeAnalysis {
   generation: string;
   serves: ServeAnalysisRow[];
   metrics: MetricCell[];
-}
-
-export interface ShotAnalysisOutcome {
-  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | null;
-  kind: "confirmed" | "reference" | "unavailable";
-  /** Analytics confirmation route. */
-  source: string | null;
-  /** Why the result is unknown or its confirmation is outcome-dependent. */
-  holdReason: string | null;
 }
 
 export interface ShotAnalysisRow extends Shot {

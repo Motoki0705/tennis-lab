@@ -66,6 +66,7 @@ from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
@@ -615,7 +616,8 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     # Exercise the earlier downgrade guard after checking generation replay.
     with postgres_db.begin() as connection:
         snapshots = Base.metadata.tables["metric_snapshots"]
-        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SHOT_ANALYSIS_METRICS)))
+        newer_metrics = {*SHOT_ANALYSIS_METRICS, *SERVE_METRIC_AXES}
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(newer_metrics)))
     refusal = _call(capsys, "db", "downgrade", "0006", expected=1)
     assert "Cannot downgrade analytics to 0006 without losing data" in refusal
     assert "Auto score ingests: 1" in refusal

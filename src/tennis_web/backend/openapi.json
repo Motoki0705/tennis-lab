@@ -2388,6 +2388,66 @@
         "title": "ServeAnalysis",
         "type": "object"
       },
+      "ServeAnalysisOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "holdReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holdreason"
+          },
+          "kind": {
+            "enum": [
+              "confirmed",
+              "reference",
+              "unavailable"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in",
+                  "fault",
+                  "let"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "result",
+          "kind",
+          "source",
+          "holdReason"
+        ],
+        "title": "ServeAnalysisOutcome",
+        "type": "object"
+      },
       "ServeAnalysisRow": {
         "additionalProperties": false,
         "properties": {
@@ -2456,6 +2516,9 @@
               }
             ],
             "title": "Landingmissingreason"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ServeAnalysisOutcome"
           },
           "pointId": {
             "anyOf": [
@@ -2700,6 +2763,7 @@
           "serveTypeMissingReason",
           "result",
           "resultMissingReason",
+          "outcome",
           "faultCause",
           "course",
           "courseMissingReason",

@@ -11,7 +11,9 @@ from typing import Any, get_args
 
 from fastapi.testclient import TestClient
 from pydantic.alias_generators import to_camel
+from sqlalchemy import Connection, select
 
+from src.tennis_scene.analytics.db.models import Clip, ServeAttempt
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
@@ -72,6 +74,12 @@ _EVIDENCE_FIELDS = {
 }
 _HUMAN_CAUSES = ("human_reviewed", "human_corrected")
 _V6_CAUSE_REVIEW_PENDING = "video_000/clip_006"
+_V6_SERVE_COUNT = 94
+_V6_SERVE_TRAJECTORIES = 91
+_V6_SERVE_TRAJECTORY_HOLDS = {
+    "contact_coordinates_missing": 2,
+    "trajectory_no_contiguous_samples": 1,
+}
 
 
 def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
@@ -417,8 +425,45 @@ def _compare_shot_analysis(
     }
 
 
+def _stored_serve_attempts(
+    connection: Connection, *, owner_team_id: int, match_id: int,
+) -> dict[int, int]:
+    rows = connection.execute(
+        select(ServeAttempt.id, ServeAttempt.ball_event_id)
+        .join(Clip, Clip.id == ServeAttempt.clip_id)
+        .where(
+            ServeAttempt.owner_team_id == owner_team_id,
+            Clip.owner_team_id == owner_team_id,
+            Clip.match_context_id == match_id,
+        )
+    ).tuples().all()
+    attempts = {event_id: attempt_id for attempt_id, event_id in rows if event_id is not None}
+    if len(rows) != _V6_SERVE_COUNT or len(attempts) != _V6_SERVE_COUNT:
+        raise ValueError("Expected 94 stored V6 serve attempts with distinct ball events")
+    return attempts
+
+
+def _require_serve_inventory(rows: list[dict[str, Any]], stored: dict[int, int]) -> None:
+    observed = {}
+    for row in rows:
+        events = row["evidence"]["ballEventIds"]
+        attempts = row["evidence"]["serveAttemptIds"]
+        if len(events) != 1 or len(attempts) != 1 or row["shotId"] != f"s-{events[0]}":
+            raise ValueError(f"{row['id']}: invalid V6 serve contact or attempt evidence")
+        observed[events[0]] = attempts[0]
+    if len(rows) != _V6_SERVE_COUNT or len(stored) != _V6_SERVE_COUNT or observed != stored:
+        raise ValueError("Serve API inventory differs from the 94 stored V6 attempts")
+    holds = Counter(row["trajectoryMissingReason"] for row in rows if row["trajectory"] is None)
+    if (
+        sum(row["trajectory"] is not None for row in rows) != _V6_SERVE_TRAJECTORIES
+        or holds != _V6_SERVE_TRAJECTORY_HOLDS
+    ):
+        raise ValueError(f"Expected 91 V6 serve trajectories and the fixed missing reasons, got {dict(holds)!r}")
+
+
 def _compare_serve_analysis(
-    analysis: dict[str, Any], report: dict[str, Any], detail: dict[str, Any], data_root: Path,
+    analysis: dict[str, Any], report: dict[str, Any], detail: dict[str, Any],
+    data_root: Path, stored_attempts: dict[int, int],
 ) -> dict[str, Any]:
     cells = [cell for cell in detail["metrics"] if cell["metricId"] in SERVE_METRIC_AXES]
     if (
@@ -427,6 +472,7 @@ def _compare_serve_analysis(
     ):
         raise ValueError("Serve analysis metrics differ from the published match generation")
     rows = analysis["serves"]
+    _require_serve_inventory(rows, stored_attempts)
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("The serve API repeated a physical serve")
     points = {point["id"]: point for point in detail["points"]}
@@ -448,6 +494,11 @@ def _compare_serve_analysis(
     for row in rows:
         if any((row[field] is None) != (row[reason] is not None) for field, reason in reasons.items()):
             raise ValueError(f"{row['id']}: serve facts and their missing reasons disagree")
+        outcome = row["outcome"]
+        if outcome["result"] != row["result"] or (
+            row["result"] is None and outcome["holdReason"] != row["resultMissingReason"]
+        ):
+            raise ValueError(f"{row['id']}: serve outcome and result disagree")
         point = points.get(row["pointId"])
         if row["pointOutcome"] is not None:
             if point is None or point["winner"] is None or point["server"] is None:
@@ -571,9 +622,13 @@ def main() -> None:
         shot_analysis = _compare_shot_analysis(
             client, f"/v0/matches/{match_id}/shots", report, detail
         )
+        with app.state.engine.connect() as connection:
+            stored_attempts = _stored_serve_attempts(
+                connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
+            )
         serve_analysis = _compare_serve_analysis(
             client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
-            report, detail, args.data_root.resolve(),
+            report, detail, args.data_root.resolve(), stored_attempts,
         )
     if [row["id"] for row in listed] != [match_id]:
         raise ValueError("Expected the dedicated V6 match in the API list")

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from src.tennis_scene.analytics.serve_analysis import Serve
+from src.tennis_scene.analytics.serve_analysis import ANNOTATED_SERVICE_LET, Serve
 from src.tennis_web.backend.schemas import (
     PointScore,
+    ServeAnalysisOutcome,
     ServeAnalysisRow,
     ServeEvidence,
     SideCounts,
@@ -25,6 +26,7 @@ def serve_row(
     gt = attempt_evidence.get("outcome_gt", {})
     gt_reference = gt or attempt_evidence.get("outcome_gt_conflict", {})
     before = score.before
+    outcome = serve.outcome
     return ServeAnalysisRow(
         id=f"sv-{id_suffix}",
         point_id=point_id,
@@ -41,6 +43,10 @@ def serve_row(
         serve_type_missing_reason=serve.serve_type.missing_reason,
         result=serve.result.value,
         result_missing_reason=serve.result.missing_reason,
+        outcome=ServeAnalysisOutcome(
+            result=outcome.result, kind=outcome.kind, source=outcome.source,
+            hold_reason=outcome.hold_reason,
+        ),
         fault_cause=(
             attempt["fault_cause"]
             if attempt and serve.result.value == "fault" and "fault_cause" not in serve.attempt_conflicts
@@ -57,7 +63,9 @@ def serve_row(
         evidence=ServeEvidence(
             serve_attempt_ids=[row["id"] for row in serve.attempts],
             ball_event_ids=list(serve.event_ids),
-            result_event_ids=sorted(set(attempt_evidence.get("evidence_ball_event_ids", ()))),
+            result_event_ids=sorted(set(
+                serve.annotated_let_event_ids or attempt_evidence.get("evidence_ball_event_ids", ())
+            )),
             point_ids=[view.id for view in point.local] if point is not None else [],
             sequence_point_ids=list(point.sequence_point_ids) if point is not None else [],
             geometry_id=geometry["id"] if geometry else None,
@@ -73,7 +81,8 @@ def serve_row(
             attempt_source=attempt["source_kind"] if attempt else None,
             number_basis=serve.number_basis,
             number_restriction=serve.number_restriction,
-            result_basis=gt.get("result_basis") or attempt_evidence.get("result_reason") or (
+            result_basis=(ANNOTATED_SERVICE_LET if serve.annotated_let_event_ids else None)
+            or gt.get("result_basis") or attempt_evidence.get("result_reason") or (
                 attempt["source_kind"] if attempt is not None and serve.result.value is not None else None
             ),
             outcome_gt_label_id=gt_reference.get("label_id"),
