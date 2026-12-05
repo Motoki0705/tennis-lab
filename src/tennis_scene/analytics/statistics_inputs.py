@@ -2,14 +2,35 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    READABLE_DEFINITION_VERSIONS,
+    SERVE_SUBTYPES,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE, MatchPointId
+from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
+    REVIEWED_SEQUENCE,
+    MatchPointId,
+)
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
+from src.tennis_scene.analytics.sequence_outcomes import (
+    SEQUENCE_BINDING,
+    reviewed_score_row,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONES,
+    ContactZoneEvidence,
+    StrokeType,
+    merged_contact_zone,
+    stroke_type,
+)
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
     Row,
@@ -72,6 +93,9 @@ class Contact:
     reference_line_call: GeometryLineCall | None = None
     reference_line_hold: str | None = None
     reference_second_serves: tuple[Row, ...] = ()
+    zone: ContactZoneEvidence = ContactZoneEvidence(None, "shot_geometry_missing")
+    shot_analysis_line_call: GeometryLineCall | None = None
+    shot_analysis_line_hold: str | None = None
 
     @property
     def id(self) -> int:
@@ -147,6 +171,22 @@ class Contact:
         return subtype
 
     @property
+    def stroke(self) -> StrokeType | None:
+        return stroke_type(self.subtype)
+
+    @property
+    def team(self) -> Side | None:
+        return only_known(
+            view.attribution.team for view in self.views if view.excluded is None
+        )
+
+    @property
+    def analysis_exclusion(self) -> str | None:
+        if self.role == "serve" or self.subtype in SERVE_SUBTYPES:
+            return "serve_attempt"
+        return self.exclusion
+
+    @property
     def evidence_ids(self) -> tuple[int, ...]:
         return tuple(
             sorted(
@@ -186,6 +226,42 @@ class Contact:
         return None
 
 
+def shot_analysis_coverage(contacts: Iterable[Contact]) -> dict[str, object]:
+    strokes: Counter[str] = Counter()
+    zones: Counter[str] = Counter()
+    unknown_stroke: Counter[str] = Counter()
+    missing_zones: Counter[str] = Counter()
+    excluded: Counter[str] = Counter()
+    volley_center = shots = 0
+    for shot in contacts:
+        exclusion = shot.analysis_exclusion
+        stroke = shot.stroke
+        if stroke is None and exclusion != "serve_attempt":
+            unknown_stroke[exclusion or "shot_subtype_unknown"] += 1
+        if exclusion is not None:
+            excluded[exclusion] += 1
+            continue
+        shots += 1
+        if stroke == "volley_center":
+            volley_center += 1
+        elif stroke is not None:
+            strokes[stroke] += 1
+        if shot.zone.zone is not None:
+            zones[shot.zone.zone] += 1
+        elif shot.zone.missing_reason is not None:
+            missing_zones[shot.zone.missing_reason] += 1
+    return {
+        "analyzed_shots": shots,
+        "by_stroke": dict.fromkeys(ANALYSIS_STROKES, 0) | dict(strokes),
+        "by_zone": dict.fromkeys(CONTACT_ZONES, 0) | dict(zones),
+        "zone_missing_by_reason": dict(missing_zones),
+        "unknown_stroke": sum(unknown_stroke.values()),
+        "unknown_stroke_by_reason": dict(unknown_stroke),
+        "volley_center": volley_center,
+        "excluded_by_reason": dict(excluded),
+    }
+
+
 @dataclass(frozen=True)
 class CanonicalPoint:
     local: tuple[PointFacts, ...]
@@ -202,10 +278,17 @@ class CanonicalPoint:
     rally_completed_ids: tuple[int, ...] | None = None
     score_hold_reason: str | None = None
     sequence: Row | None = None
+    sequence_candidates: tuple[int, ...] = ()
 
     @property
     def id(self) -> int | None:
         return self.local[0].id if self.local else None
+
+    @property
+    def sequence_point_ids(self) -> tuple[int, ...]:
+        if self.sequence is not None:
+            return (int(self.sequence["id"]),)
+        return self.sequence_candidates
 
     @property
     def inferred(self) -> bool:
@@ -299,7 +382,7 @@ def _geometry(tables: Tables) -> dict[int, Row]:
     rows = [
         row
         for row in tables["shot_geometry_features"]
-        if row["definition_version"] == DEFINITION_VERSION
+        if row["definition_version"] in READABLE_DEFINITION_VERSIONS
         and row["bin_version"] == BIN_VERSION
     ]
     grouped = group_rows(rows, "ball_event_id")
@@ -432,10 +515,14 @@ def _contact(
     landing_route = policy.choose(
         route for call, route in calls if call == landing_call
     )
+    geometry_allowed = line_sources is None or "geometry" in line_sources
+    nonserve = all(shot.role != "serve" for shot in group)
     line_reference, line_hold = (
-        geometry_line_evidence(group, geometry) if geometry_reference else (None, None)
+        geometry_line_evidence(group, geometry)
+        if geometry_reference or (nonserve and geometry_allowed)
+        else (None, None)
     )
-    if geometry_reference and len(set(confirmed)) > 1:
+    if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
     return Contact(
         tuple(group),
@@ -448,13 +535,18 @@ def _contact(
         reasons,
         landing_call,
         landing_route,
-        line_sources is None or "geometry" in line_sources,
-        reference_line_call=line_reference,
-        reference_line_hold=line_hold,
+        geometry_allowed,
+        reference_line_call=line_reference if geometry_reference else None,
+        reference_line_hold=line_hold if geometry_reference else None,
+        zone=merged_contact_zone(measured),
+        shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
+        shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
     )
 
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
+    if (hold := local[0].row.get("evidence_json", {}).get(SEQUENCE_BINDING, {}).get("hold_reason")) is not None:
+        return str(hold)
     inferred = all(
         point.row["outcome_prediction_id"] is not None
         or point.row.get("score_source") == MATCH_SEQUENCE_SOURCE
@@ -495,6 +587,13 @@ def _agreed_ids(
         if sequence is not None
     )
     return agreed
+
+
+def _score_hold(point: PointFacts) -> str | None:
+    evidence = point.row.get("evidence_json", {})
+    binding = evidence.get(SEQUENCE_BINDING) or evidence.get(SCORE_EVIDENCE, {})
+    hold: str | None = binding.get("hold_reason")
+    return hold
 
 
 def _canonical(
@@ -596,10 +695,7 @@ def _canonical(
         unreturned,
         _agreed_ids((point.rally_contact_ids for point in local), aliases),
         _agreed_ids((point.rally_completed_ids for point in local), aliases),
-        score_hold_reason=only_known(
-            point.row.get("evidence_json", {}).get(SCORE_EVIDENCE, {}).get("hold_reason")
-            for point in local
-        ),
+        score_hold_reason=only_known(_score_hold(point) for point in local),
         sequence=sequence,
     )
 
@@ -634,22 +730,48 @@ def statistics_input(
     gt_points = select_outcome_gt(tables, outcome_gt)
     terminal_gt = _gt_for_fact(gt_points, input_policy.sources["terminal_cause"]) if input_policy else {}
     serve_gt = _gt_for_fact(gt_points, input_policy.sources["serve_attempt"]) if input_policy else {}
+    reviewed = input_policy is not None and input_policy.mode == REVIEWED_SEQUENCE
+    reviewed_by_clip: dict[int, Row] = {}
+    reviewed_release: Row = {}
+    if reviewed:
+        [reviewed_release] = tables["point_outcome_gt_releases"]
+        reviewed_by_clip = {label["clip_id"]: label for label in tables["point_outcome_gt_labels"]}
+        for point_id, picked in gt_points.items():
+            binding = picked.label["evidence_json"][SEQUENCE_BINDING]
+            if binding["hold_reason"] is not None:
+                serve_gt.pop(point_id, None)
+            if (hold := binding["hold_reason"] or binding["terminal_hold_reason"]) is not None:
+                terminal_gt[point_id] = replace(terminal_gt[point_id], hold=hold)
     overlaid, gt_diagnostics = overlay_serve_attempts(
         tables["serve_attempts"], serve_gt
     )
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
     sequence_rows = tables.get("match_sequence_points", [])
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
+    sequence_by_clip = group_rows(sequence_rows, "clip_id") if reviewed else {}
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
     linked_ids: set[int] = set()
     for clip in sorted(clips.values(), key=_clip_key):
         in_clip = points.get(clip["id"], [])
+        if reviewed:
+            label = reviewed_by_clip[clip["id"]]
+            point_id = label["point_id"]
+            if point_id is None:
+                hold = label["evidence_json"][SEQUENCE_BINDING]["hold_reason"]
+                placeholders.append(CanonicalPoint(
+                    (), None, clip["id"], hold, score_hold_reason=hold,
+                    sequence_candidates=tuple(row["id"] for row in sequence_by_clip[clip["id"]]),
+                ))
+                continue
+            in_clip = [point for point in in_clip if point["id"] == point_id]
         ordered = sorted(
             events.get(clip["id"], ()), key=lambda event: (event["frame"], event["id"])
         )
         for point in in_clip:
+            if reviewed:
+                point = reviewed_score_row(point, reviewed_by_clip[point["clip_id"]], reviewed_release)
             bound = bind_point(
                 point,
                 clip,
@@ -662,10 +784,13 @@ def statistics_input(
                 confirmed_outcome=point["id"] in confirmed_outcomes,
                 sequence=sequence_by_point.get(point["id"]),
             )
+            if reviewed and (hold := point["evidence_json"][SEQUENCE_BINDING]["hold_reason"]) is not None:
+                bound = replace(bound, cause_unknown_reason=hold)
             if (
                 outcome_gt is not None
                 and point["id"] not in gt_points
                 and bound.cause is None
+                and (not reviewed or bound.cause_unknown_reason is None)
             ):
                 bound = replace(bound, cause_unknown_reason=GT_LABEL_MISSING)
             bound = replace(
@@ -713,7 +838,7 @@ def statistics_input(
             (), None, row["clip_id"], row["evidence"]["hold_reason"],
             score_hold_reason=row["evidence"]["hold_reason"], sequence=row,
         )
-        for row in sequence_rows if row["point_id"] is None
+        for row in sequence_rows if not reviewed and row["point_id"] is None
     )
     canonical.sort(
         key=lambda point: (

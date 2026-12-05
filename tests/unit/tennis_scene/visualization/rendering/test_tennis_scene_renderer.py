@@ -48,7 +48,6 @@ def _make_renderer(
 
 def test_v2_skeleton_does_not_require_a_recovered_mesh(tiny_scene, smpl_renderer_assets, monkeypatch) -> None:
     import matplotlib.pyplot as plt
-    tiny_scene.metadata["scene_schema_version"] = 2
     tiny_scene.player_position[:] = 0
     tiny_scene.player_valid = np.zeros((1, 5), bool)
     tiny_scene.player_smpl_valid = np.zeros((1, 5), bool)

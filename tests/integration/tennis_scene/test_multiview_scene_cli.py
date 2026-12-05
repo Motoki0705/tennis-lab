@@ -8,7 +8,6 @@ import sys
 from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,9 +33,6 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
-from src.tennis_scene.visualization.pose_comparison import __main__ as compare_cli
-from src.tennis_scene.visualization.pose_comparison.inputs import ClipPlan, _read_scene
-from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import MissingConfigurationKeyError
 from src.utils.io import json_value
@@ -205,15 +201,15 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
             }
         )
     )
-    return dataset, progress, source, old, legacy_ref, output, new_ref
+    return dataset, progress, source, old, output, new_ref
 
 
-def test_report_and_comparison_read_the_saved_legacy_generation_after_publication(
+def test_report_reads_the_saved_legacy_generation_after_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     adopted_clip,
 ) -> None:
-    dataset, progress, source, old, legacy_ref, output, new_ref = adopted_clip
+    dataset, progress, _, old, output, new_ref = adopted_clip
     before = read_pointers(old.root)
     clip = ClipManifest.load(old.root.parents[1])
     journal = old.root / "updates" / "multiview_scene" / f"{new_ref.artifact_id}.json"
@@ -237,42 +233,6 @@ def test_report_and_comparison_read_the_saved_legacy_generation_after_publicatio
         )
         assert scene_cli.main() == 0
 
-    # Keep the real old archive and lineage checks. Supply the candidate and
-    # encoding results because their contracts have dedicated tests.
-    def load(old_store: StoreReader, _new: StoreReader, _plan: ClipPlan, _record: dict):
-        viewed = _read_scene(old_store, source)
-        assert viewed is not None and viewed.player_ids == ()
-        return SimpleNamespace(
-            provenance={"legacy_scene_assembly": old_store.references["scene_assembly"]}
-        )
-
-    def render(_data, _plan, bundle: Path, *_settings):
-        (bundle / "stage1").mkdir(parents=True)
-        return {"stage1": {"video_frames": 1, "video_bytes": 0}}
-
-    monkeypatch.setattr(compare_cli, "load_comparison", load)
-    monkeypatch.setattr(compare_cli, "_render_clip", render)
-    monkeypatch.setattr(compare_cli, "clip_metrics", lambda *_: {})
-    candidates = tmp_path / "candidates"
-    ClipStore(candidates / CLIP_ID, json_value(source))
-    pose = tmp_path / "pose.json"
-    pose.write_text(json.dumps({"clips": {CLIP_ID: {"reconstruction_seconds": 0}}}))
-
-    def compare(directory: Path, *options: str) -> None:
-        invoke(
-            monkeypatch,
-            "pose_comparison",
-            *common,
-            "--candidates",
-            candidates,
-            "--pose-record",
-            pose,
-            "--output",
-            directory,
-            *options,
-        )
-        compare_cli.main()
-
     replace_text = scene_pointers._replace_text
 
     def interrupt_annotation(path: Path, content: str | None) -> None:
@@ -288,13 +248,9 @@ def test_report_and_comparison_read_the_saved_legacy_generation_after_publicatio
             load_slcs_annotation(clip)
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
             indexed_scene_path(old.index_path)
-        pending_page = tmp_path / "pending-page"
-        with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
-            compare(pending_page, *history)
         pending_report = tmp_path / "pending-report"
         with pytest.raises(scene_pointers.ScenePointerUpdateError, match=message):
             report(pending_report, *history)
-        assert not pending_page.exists()
         assert not (pending_report / "legacy-completion.csv").exists()
 
     with monkeypatch.context() as patch:
@@ -330,14 +286,6 @@ def test_report_and_comparison_read_the_saved_legacy_generation_after_publicatio
         "1",
     )
 
-    page = tmp_path / "page"
-    with pytest.raises(ValueError, match="choose --legacy-generation before-multiview"):
-        compare(page)
-    compare(page, *history)
-    manifest = json.loads((page / "manifest.json").read_text())
-    (entry,) = manifest["stages"][0]["clips"]
-    assert manifest["legacy_progress"]["scene_generation"] == "before-multiview"
-    assert entry["provenance"]["legacy_scene_assembly"] == json_value(legacy_ref)
     assert read_pointers(old.root) == published
 
     moved = journal.rename(journal.with_suffix(".recovery-test"))
@@ -366,14 +314,13 @@ def test_report_and_comparison_read_the_saved_legacy_generation_after_publicatio
     )
     assert load_slcs_annotation(clip).player_track_ids.size == 0
     report(reports)
-    compare(tmp_path / "restored-page")
 
 
 def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     monkeypatch: pytest.MonkeyPatch,
     adopted_clip,
 ) -> None:
-    dataset, progress, _, old, _, output, new_ref = adopted_clip
+    dataset, progress, _, old, output, new_ref = adopted_clip
     before = read_pointers(old.root)
     common = (
         "--dataset",
@@ -424,7 +371,7 @@ def test_saved_batch_without_events_reaches_multiview_inputs(
     adopted_clip,
     phase: str,
 ) -> None:
-    dataset, progress, source, _, _, _, _ = adopted_clip
+    dataset, progress, source, _, _, _ = adopted_clip
     record = json.loads(progress.read_text())
     record["pipeline_config_yaml"] = SAVED_BATCH.read_text(encoding="utf-8").replace(
         "TEST_PROJECT_ROOT", str(tmp_path)

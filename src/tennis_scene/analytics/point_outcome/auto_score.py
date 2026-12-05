@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, TypeAlias
+from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.point_outcome.rule_evidence import resolve_rule_teams
@@ -19,8 +19,6 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
 from src.tennis_scene.analytics.point_outcome.scoring import (
     AnchorPolicy,
     ScoreInput,
-    ScoreState,
-    reconstruct_scores,
     side_for_team,
 )
 from src.tennis_scene.clip_studio.project import (
@@ -32,7 +30,6 @@ from src.tennis_scene.clip_studio.project import (
 from src.utils.tennis_scoring import CountPair, CourtEnd, Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
-LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
 AUTO_SCORE_VERSION = "analytics.auto_score.v4"
 AUTO_SCORE_OBSERVATIONS: ObservationPolicy = "service"
 AUTO_ANCHOR_POLICY: AnchorPolicy = "P0"
@@ -104,18 +101,17 @@ def stops_on_point_hold(hold: str | None) -> bool:
         raise ValueError(f"Unknown rule point hold reason {hold!r}") from exc
 
 
-def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
+def score_configuration(rules: Row, first_server: Side) -> dict[str, Any]:
     score_rules_from_dict(rules)
-    settings = {
+    return {
         "source": AUTO_SCORE_SOURCE,
-        "estimator_version": LEGACY_SCORE_VERSION if legacy else AUTO_SCORE_VERSION,
+        "estimator_version": AUTO_SCORE_VERSION,
         "anchor_policy": AUTO_ANCHOR_POLICY,
         "rules": dict(rules),
         "first_server": first_server,
+        "observation_policy": AUTO_SCORE_OBSERVATIONS,
+        "candidate_limit": MAX_SCORE_CANDIDATES,
     }
-    if not legacy:
-        settings.update(observation_policy=AUTO_SCORE_OBSERVATIONS, candidate_limit=MAX_SCORE_CANDIDATES)
-    return settings
 
 
 def auto_score(row: Row) -> bool:
@@ -129,50 +125,6 @@ def available_score(row: Row) -> bool:
 def _team(row: Row, role: str) -> Side | None:
     team = row[f"{role}_team"]
     return require_side(team, f"rule point {role}") if team is not None else None
-
-
-def _point_input(
-    clip: Row, point: Row, initial_a_side: CourtEnd | None, *, opening: bool
-) -> ScoreInput:
-    key = f"{clip['clip_id']}:{point['point_key']}"
-    evidence = point["evidence_json"]
-    if point["match_point_key"] is None:
-        return ScoreInput(
-            key, status="point_missing",
-            hold_reason=evidence["match_point_key_missing_reason"],
-        )
-    server, winner = _team(point, "server"), _team(point, "winner")
-    serve_side, winner_side = evidence["server_side"], evidence["winner_side"]
-    a_side: CourtEnd | None = None
-    if server is not None and serve_side is not None:
-        a_side = serve_side if server == "A" else (1 if serve_side == -1 else -1)
-
-    # The C3 team labels cite the S3 pairs at the first serve and terminal
-    # frames. Agreeing with the rules on service order validates this end map.
-    reason = None
-    if evidence["server_team_missing_reason"] == "court_side_team_conflict":
-        reason = "court_side_team_conflict"
-    elif opening and initial_a_side is None:
-        reason = "initial_court_side_unavailable"
-    elif serve_side is None:
-        reason = "serve_side_unresolved"
-    elif a_side is None:
-        reason = "server_pair_unresolved"
-    elif opening and a_side != initial_a_side:
-        reason = "initial_court_side_conflict"
-    elif winner_side is None:
-        reason = "winner_side_unresolved"
-    elif winner is None:
-        reason = "winner_pair_unresolved"
-    return ScoreInput(
-        key,
-        winner_team=winner,
-        winner_side=winner_side,
-        serving_court_side=serve_side,
-        team_a_court_side=a_side,
-        observed_server_team=server,
-        hold_reason=reason,
-    )
 
 
 def _paired_observation(
@@ -250,13 +202,10 @@ class CandidateScoreState:
     observations: dict[str, Any]
 
 
-AutoScoreState: TypeAlias = ScoreState | CandidateScoreState
-
-
 @dataclass(frozen=True)
 class AutoScoreLedger:
-    points: dict[int, AutoScoreState]
-    empty_clips: dict[int, AutoScoreState]
+    points: dict[int, CandidateScoreState]
+    empty_clips: dict[int, CandidateScoreState]
 
 
 def reconstruct_auto_ledger(
@@ -264,7 +213,6 @@ def reconstruct_auto_ledger(
 ) -> AutoScoreLedger:
     """Reconstruct the versioned score ledger from the saved automatic observations."""
     config = summary[SCORE_EVIDENCE]
-    legacy = config["estimator_version"] == LEGACY_SCORE_VERSION
     inference = summary.get("point_inference")
     boundaries = inference.get("boundaries") if isinstance(inference, Mapping) else None
     if boundaries not in BOUNDARY_KINDS:
@@ -323,27 +271,22 @@ def reconstruct_auto_ledger(
                 ))
                 observations.append({})
                 continue
-            if legacy:
-                item = _point_input(clip, point, initial_a_side, opening=not timeline)
-            else:
-                item, observed = _candidate_input(
-                    clip, point, pairs_by_clip[clip["id"]], config["observation_policy"],
-                    oracle=oracle,
-                )
-                observations.append(observed)
+            item, observed = _candidate_input(
+                clip, point, pairs_by_clip[clip["id"]], config["observation_policy"],
+                oracle=oracle,
+            )
+            observations.append(observed)
             timeline.append(item)
     if by_clip:
         raise ValueError("Auto score points must belong to the selected clips")
     initial_score = count_from_dict(summary["initial_score"])
-    states: Sequence[AutoScoreState]
-    if legacy:
-        states = reconstruct_scores(match, timeline, AUTO_ANCHOR_POLICY, initial_score=initial_score).states
-    else:
-        steps = reconstruct_score_candidates(
-            match, timeline, initial_score=initial_score, team_a_court_side=initial_a_side,
-            observation_policy=config["observation_policy"], limit=config["candidate_limit"],
-        )
-        states = [CandidateScoreState(step, evidence) for step, evidence in zip(steps, observations, strict=True)]
+    steps = reconstruct_score_candidates(
+        match, timeline, initial_score=initial_score, team_a_court_side=initial_a_side,
+        observation_policy=config["observation_policy"], limit=config["candidate_limit"],
+    )
+    states = [
+        CandidateScoreState(step, evidence) for step, evidence in zip(steps, observations, strict=True)
+    ]
     return AutoScoreLedger(
         {
             point_id: state
@@ -358,19 +301,13 @@ def reconstruct_auto_ledger(
     )
 
 
-def score_columns(state: AutoScoreState) -> dict[str, Any]:
-    if isinstance(state, CandidateScoreState):
-        counts = {(edge.before.position.count, edge.after.position.count) for edge in state.step.transitions}
-        before, after = next(iter(counts)) if len(counts) == 1 else (None, None)
-    else:
-        before, after = state.before, state.after
-    restored = after is not None
+def score_columns(state: CandidateScoreState) -> dict[str, Any]:
+    counts = {(edge.before.position.count, edge.after.position.count) for edge in state.step.transitions}
+    before, after = next(iter(counts)) if len(counts) == 1 else (None, None)
     return {
-        "score_status": "auto" if restored else "unknown",
-        "score_source": AUTO_SCORE_SOURCE if restored else None,
-        "score_before_json": count_to_dict(before)
-        if restored and before is not None
-        else None,
+        "score_status": "auto" if after is not None else "unknown",
+        "score_source": AUTO_SCORE_SOURCE if after is not None else None,
+        "score_before_json": count_to_dict(before) if before is not None else None,
         "score_after_json": count_to_dict(after) if after is not None else None,
     }
 
@@ -388,33 +325,22 @@ def _game_count_estimate(counts: set[CountPair]) -> dict[str, Any]:
     }
 
 
-def score_evidence(state: AutoScoreState) -> dict[str, Any]:
-    if isinstance(state, CandidateScoreState):
-        step = state.step
-        return {
-            "source": AUTO_SCORE_SOURCE,
-            "hold_reason": step.hold_reason,
-            "observations": state.observations,
-            "incoming_candidates": step.incoming,
-            "matching_candidates": step.matching,
-            "following_candidates": step.following,
-            "game_counts": {
-                "before": _game_count_estimate(
-                    {edge.before.position.count.games for edge in step.transitions}
-                ),
-                "after": _game_count_estimate(
-                    {edge.after.position.count.games for edge in step.transitions}
-                ),
-            },
-            "transitions": [edge.to_record() for edge in step.transitions],
-        }
+def score_evidence(state: CandidateScoreState) -> dict[str, Any]:
+    step = state.step
     return {
-        "expected_server_team": state.server,
-        "team_a_court_side": state.team_a_court_side,
-        "game_ended": state.game_ended,
-        "match_ended": state.match_ended,
-        "hold_reason": state.hold_reason,
-        "candidate_before": count_to_dict(state.before)
-        if state.hold_reason and state.before is not None
-        else None,
+        "source": AUTO_SCORE_SOURCE,
+        "hold_reason": step.hold_reason,
+        "observations": state.observations,
+        "incoming_candidates": step.incoming,
+        "matching_candidates": step.matching,
+        "following_candidates": step.following,
+        "game_counts": {
+            "before": _game_count_estimate(
+                {edge.before.position.count.games for edge in step.transitions}
+            ),
+            "after": _game_count_estimate(
+                {edge.after.position.count.games for edge in step.transitions}
+            ),
+        },
+        "transitions": [edge.to_record() for edge in step.transitions],
     }

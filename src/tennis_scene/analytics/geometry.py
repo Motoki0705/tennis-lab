@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from itertools import pairwise
+from dataclasses import asdict, dataclass
+from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
 from typing import Any, Literal, TypeAlias
 
@@ -12,6 +12,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.analytics.shot_analysis import (
+    CONTACT_ZONE_VERSION,
+    TRAJECTORY_VERSION,
+    TrajectoryPoint,
+    contact_zone,
+)
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,
@@ -19,7 +25,8 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_V4,
 )
 
-DEFINITION_VERSION = "s4_geometry.v2"
+DEFINITION_VERSION = "s4_geometry.v3"
+READABLE_DEFINITION_VERSIONS = ("s4_geometry.v2", DEFINITION_VERSION)
 BIN_VERSION = "s4_bins.v2"
 HEIGHT_BIN_WIDTH_M = 0.5
 DEPTH_BIN_EDGES_M = (0.0, 2.0, 4.0)
@@ -799,6 +806,56 @@ def _event_quality(
     }
 
 
+def _flight_end(shot: GeometryEvent, arcs: Sequence[FlightArc], start: int) -> float:
+    end = shot.center
+    for arc in islice(arcs, start, None):
+        if arc.shot_event != shot:
+            break
+        event = arc.end_event
+        if arc.shot_boundary_reason in ("point_boundary", "event_coverage_gap") or event is None:
+            return float(arc.shot_end_frame)
+        if not event.in_point or event.kind in ("shot", "unknown"):
+            return float(min(arc.shot_end_frame, ceil(event.lower) - 1))
+        end = event.center
+        if event.kind == "bounce" or event.subtype in STOP_SUBTYPES:
+            break
+    return end
+
+
+def _shot_trajectory(
+    track: BallTrajectory,
+    coverage: BoolArray,
+    shot: GeometryEvent,
+    contact: EventPosition | None,
+    arcs: Sequence[FlightArc],
+    outgoing_index: int,
+) -> tuple[dict[str, Any] | None, str | None]:
+    if contact is None:
+        return None, "contact_coordinates_missing"
+    first = floor(shot.center) + 1
+    last = floor(_flight_end(shot, arcs, outgoing_index))
+    runs = _runs(track.valid & coverage, first, last)
+    stride = ceil(track.fps / 15)
+    segments: list[list[TrajectoryPoint]] = [[(0.0, *contact.xyz)]]
+    used_frames = []
+    for start, stop in runs:
+        frames = [*range(start, stop, stride), stop]
+        points = [((frame - shot.center) / track.fps, *track.xyz(frame)) for frame in frames]
+        used_frames.extend(frames)
+        if start == first:
+            segments[0].extend(points)
+        else:
+            segments.append(points)
+    if not any(len(segment) > 1 for segment in segments):
+        return None, "trajectory_no_contiguous_samples"
+    source = "estimated" if contact.source_kind == "estimated" else track.source(used_frames)
+    return {
+        "version": TRAJECTORY_VERSION,
+        "source_kind": source,
+        "segments": [[list(point) for point in segment] for segment in segments],
+    }, None
+
+
 def _shot(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
@@ -814,6 +871,14 @@ def _shot(
     contact_xyz = analysis_xyz(contact.xyz, shot.court_side) if contact else None
     contact_window, contact_complete = _time_window_positions(
         track, shot, coverage, contact
+    )
+    zone = contact_zone(
+        [position[1] for position in contact_window],
+        has_contact=contact is not None,
+        complete=contact_complete,
+    )
+    trajectory, trajectory_missing = _shot_trajectory(
+        track, coverage, shot, contact, arcs, after.arc_index
     )
     height_bins = {_height_bin(p[2]) for p in contact_window}
     height_ambiguous = (
@@ -864,6 +929,9 @@ def _shot(
         if contact_window
         else None,
         "contact_window_fully_observed": contact_complete,
+        "contact_zone": {"version": CONTACT_ZONE_VERSION, **asdict(zone)},
+        "trajectory": trajectory,
+        "trajectory_missing_reason": trajectory_missing,
         "incoming_speed_applicable": incoming_applicable,
         "speed_source_kind": {
             "incoming": None if incoming is None else incoming.source_kind,

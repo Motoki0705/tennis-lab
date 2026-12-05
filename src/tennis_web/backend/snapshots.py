@@ -14,6 +14,11 @@ from sqlalchemy import Connection, select
 from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.shot_analysis import (
+    SHOT_ANALYSIS_METRICS,
+    SHOT_MEASUREMENT_UNITS,
+    shot_condition_key,
+)
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
@@ -172,6 +177,8 @@ def _metric_id(metric_id: str, scope: MetricScope) -> str:
 
 
 def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
+    if record.metric_id in SHOT_ANALYSIS_METRICS:
+        return shot_condition_key(record.filters["bins"])
     condition: dict[str, object] = {}
     if filters:
         condition["filters"] = filters
@@ -205,9 +212,8 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
             raise ValueError(f"Duplicate Web metric cell {key!r}")
         keys.add(key)
         unknown: Counter[str] = Counter()
-        for route in (
-            record.filters.get("confirmation_evidence", {}).get("by_route", {}).values()
-        ):
+        confirmation = record.filters.get("confirmation_evidence", {})
+        for route in confirmation.get("by_route", {}).values():
             unknown.update(route["unknown_by_reason"])
         cells.append(
             MetricCell(
@@ -230,6 +236,7 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
                         "unknown_count": record.unknown_count,
                         "unknown_by_reason": dict(unknown),
                         "excluded_by_reason": record.excluded_by_reason,
+                        "winner_source": confirmation.get("winner_source"),
                     }
                 ),
             )
@@ -245,6 +252,7 @@ def metric_definitions(generation: SavedGeneration) -> list[MetricDefinition]:
     }
     for metric_id, scope in sorted(scopes):
         definition = METRIC_DEFINITIONS[metric_id]
+        measurement_unit = SHOT_MEASUREMENT_UNITS.get(metric_id)
         definitions.append(
             MetricDefinition(
                 id=_metric_id(metric_id, scope),
@@ -252,12 +260,9 @@ def metric_definitions(generation: SavedGeneration) -> list[MetricDefinition]:
                 label=definition.numerator,
                 description=definition.denominator,
                 group=_GROUPS[metric_id.split(".")[0]],
-                unit="ratio"
-                if definition.value_kind == "rate"
-                else (
-                    "shots"
-                    if definition.count_relation == "multi_per_unit"
-                    or definition.unit == "shot_attempt"
+                unit=measurement_unit or (
+                    "ratio" if definition.value_kind == "rate"
+                    else "shots" if definition.unit == "shot_attempt" or definition.count_relation == "multi_per_unit"
                     else "count"
                 ),
                 higher_is_better=None,

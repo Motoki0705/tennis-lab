@@ -17,7 +17,7 @@ export const CONTRACT_VERSION = "tennis-web.v0" as const;
 export type SideId = "A" | "B";
 
 /** Where a value came from. */
-export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence";
+export type InputPolicy = "auto" | "hybrid" | "gt" | "annotated_sequence" | "reviewed_sequence";
 
 export type PlayerRole = "front" | "back";
 
@@ -47,6 +47,8 @@ export interface MatchPair {
 
 /** How certain a resolved value is. */
 export type ResolutionStatus = "confirmed" | "estimated";
+
+export type WinnerSource = "projects_json" | "inferred" | "demo";
 
 export interface MatchResult {
   games: Record<SideId, number> | null;
@@ -163,6 +165,7 @@ export interface MetricEvidence {
   unknownCount: number;
   unknownByReason: Record<string, number>;
   excludedByReason: Record<string, number>;
+  winnerSource: "projects_json" | null;
 }
 
 export interface MetricCell {
@@ -227,6 +230,86 @@ export interface Shot {
   netClearanceM: number | null;
 }
 
+export type AnalysisStroke = Exclude<StrokeType, "serve_overhead" | "serve_underhand" | "volley_center">;
+
+export type ContactZone = "net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline";
+export type ShotCondition =
+  | `stroke=${AnalysisStroke}`
+  | `zone=${ContactZone}`
+  | `stroke=${AnalysisStroke}&zone=${ContactZone}`;
+
+export type ShotAnalysisMetricId =
+  | "shot.miss_rate"
+  | "shot.net_error_rate"
+  | "shot.out_long_rate"
+  | "shot.out_wide_rate"
+  | "shot.out_both_rate"
+  | "shot.mean_speed"
+  | "shot.mean_contact_height";
+
+export type TrajectoryPoint = [t: number, x: number, y: number, z: number];
+
+export interface ShotTrajectory {
+  version: "shot_trajectory.v1";
+  coordinateSystem: "court_pair_a_negative_y";
+  input: {
+    sceneSchemaVersion: number;
+    sceneSha256: string;
+    geometryVersion: string;
+    observationSha256: string | null;
+  };
+  sourceKind: "observed" | "estimated";
+  /** Each run is continuous. Time is in seconds since contact, position in metres. */
+  segments: TrajectoryPoint[][];
+}
+
+export interface ShotAnalysisOutcome {
+  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | null;
+  kind: "confirmed" | "reference" | "unavailable";
+  /** Analytics confirmation route. */
+  source: string | null;
+  /** Why the result is unknown or its confirmation is outcome-dependent. */
+  holdReason: string | null;
+}
+
+export interface ShotAnalysisRow extends Shot {
+  pointId: string | null;
+  zone: ContactZone | null;
+  zoneMissingReason: string | null;
+  outcome: ShotAnalysisOutcome;
+  trajectory: ShotTrajectory | null;
+  trajectoryMissingReason: string | null;
+}
+
+export interface ShotAnalysisCoverage {
+  analyzedShots: number;
+  byStroke: Record<AnalysisStroke, number>;
+  byZone: Record<ContactZone, number>;
+  zoneMissingByReason: Record<string, number>;
+  unknownStroke: number;
+  unknownStrokeByReason: Record<string, number>;
+  volleyCenter: number;
+  excludedByReason: Record<string, number>;
+}
+
+export interface ShotQuery {
+  stroke?: AnalysisStroke;
+  zone?: ContactZone;
+  side?: SideId;
+  offset?: number;
+  limit?: number;
+}
+
+export interface ShotPage {
+  generation: string;
+  zoneVersion: "contact_zone.v1";
+  shots: ShotAnalysisRow[];
+  total: number;
+  offset: number;
+  limit: number;
+  coverage: ShotAnalysisCoverage;
+}
+
 export type TerminalCause =
   | "winner"
   | "unreturned"
@@ -248,9 +331,18 @@ export interface Point {
   index: number;
   gameIndex: number | null;
   scoreBefore: PointScore | null;
-  server: { side: SideId; playerId: string | null } | null;
-  winner: { side: SideId; status: ResolutionStatus } | null;
+  scoreAfter: PointScore | null;
+  server: { side: SideId; playerId: string | null; playerHoldReason: string | null } | null;
+  winner: { side: SideId; status: ResolutionStatus; source: WinnerSource } | null;
+  winnerHoldReason: string | null;
   terminalCause: TerminalCause;
+  terminalCauseEvidence: {
+    source: string;
+    gtVersion: number | null;
+    reviewKind: "ai_draft" | "human_reviewed" | "human_corrected" | null;
+    confidence: "high" | "medium" | "low" | null;
+  } | null;
+  terminalCauseHoldReason: string | null;
   rallyLength: number | null;
   durationSec: number | null;
   media: { videoAvailable: boolean; clipId: string | null };

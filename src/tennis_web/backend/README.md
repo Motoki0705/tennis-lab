@@ -8,6 +8,7 @@
 | `/v0/account` | Google の `sub` に対応するアカウントの状態と役割。申請前は `404` |
 | `/v0/matches` | 未アーカイブの集計がある閲覧範囲内のソフトテニスの試合概要。それぞれに `metricsStatus` を含む |
 | `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。再集計が必要なら `409` と `{"detail":"metrics_stale"}` |
+| `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/points/{point_id}/media` | 指定したポイントの映像情報。閲覧範囲と映像公開への同意が必要 |
 
@@ -51,6 +52,10 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 `pointEndings` は同一性・勝者・終了原因が確定した保存済みの点をペア別に数えます。analytics の `point.terminal_cause_count` は推定した終了原因も対象に含めるため、Web 用の内訳は canonical point の保存済み確定スコアと、レビュー済み、V4 の確かな記録、高信頼度の outcome GT のいずれかで裏付けられた原因から作ります。重複候補など点の同一性が未解決の行と、勝敗や原因が推定・不明の点は `excludedPoints` に数えます。対象になる点がゼロの試合では `lost` を `null` にします。
 
+各点の `winner.source` は、採点台帳で人手確定した `projects_json` または推定値の `inferred` です。勝者を保留した点は `winner: null` を返し、照合で判明した理由を `winnerHoldReason` に示します。`terminalCauseEvidence` は終了原因の出典を示し、outcome GT を採った場合は版番号、レビュー種別、confidence を含みます。終了原因が保留された場合の理由は `terminalCauseHoldReason` にあります。`reviewed_sequence` の勝者と終了原因は、[指標生成と共通の取り込み結果](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)を使います。
+
+`reviewed_sequence` でポイントの照合を保留したクリップも、一覧と失点内訳で1点として扱います。`server.playerId` は開始サーブに対応する S3 の選手・ペアの根拠があるときに返し、保留理由は `server.playerHoldReason` にあります。勝敗に採点台帳を使った指標は `MetricCell.evidence.winnerSource` を返します。画面では勝敗の根拠と指標の確定・参考・範囲をそれぞれ表示します。
+
 ## ショットと欠測
 
 保存済みの sequence で一意に支持されたエンドと、打点フレームの S3 ペア割当を読みます。C16 は試合の sequence に保存された SHA-256 で選びます。登録方法は [開発用 DB の手順](../deployment/README.md#ローカル-api) を参照してください。クリップ、イベント ID、フレームが保存済みの開始サーブと一致した試行について、両ペアのエンドが `resolved` の場合に使います。`legacy` の初期 A/B が双方とも未設定の場合は、C16 の開始時の選手名簿で表示上の A/B を定めます。`bounded_single_point` では同じ開始サーブの測定または保存済みのペア割当で C16 のラベルをそろえます。座標の根拠は `courtEndSource` の `match_sequence`、`pair_assignment`、`c16_player_observations` で確認できます。
@@ -67,6 +72,16 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 | `shot_geometry_missing`、`contact_coordinates_missing`、`landing_coordinates_missing`、S4 の着地欠測理由 | エンドは解決したが位置が保存されていない |
 
 打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`importedAt` は試合スコープを analytics DB に取り込んだ時刻（`match_contexts.created_at`）で、同じ入力の再取り込みでは変わりません。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。映像の利用可否は `false`、`insights` は空配列です。
+
+### ショット別・エリア別
+
+`GET /v0/matches/{id}/shots` はサーブ以外の分析用ショットを ID 順で返します。`stroke=forehand&zone=baseline&side=A` のように、指定した条件をすべて満たすショットを選べます。`offset` の既定値は 0、`limit` の既定値と上限は 100 です。`total` は条件に該当した件数、`coverage` は絞り込み前の試合全体の件数と欠測理由です。`generation` で試合詳細と同じ指標世代かを確認できます。対応する点が見つかった行は `pointId` からポイント API を参照できます。
+
+試合 API の `metrics` に、得点側ごとの `shot.miss_rate`、`shot.net_error_rate`、`shot.out_long_rate`、`shot.out_wide_rate`、`shot.out_both_rate`、`shot.mean_speed`、`shot.mean_contact_height` が含まれます。条件キーは `stroke=forehand`、`zone=baseline`、`stroke=forehand&zone=baseline` の形式です。値と判定の根拠を保存済みのセルから返します。条件は `evidence.filters.bins`、エリアの版は `evidence.binVersion` にあります。 [区分と集計の定義](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)
+
+各行の `outcome.result` でミス率に使う即時結果を確認できます。`outcome.kind` は人手確定の結果を `confirmed`、S4 などの参考判定を `reference`、保留を `unavailable` で返します。`outcome.source` は採用した判定経路です。結果が不明な場合や、結果に依存する根拠で判定可能な母数から外れる場合は `outcome.holdReason` に理由が入ります。`hitter.side` は集計や `side` フィルタと同じ打球単位の得点側で、根拠の欠測や矛盾がある場合は `null` です。
+
+`ShotTrajectory` の `segments` は `[t, x, y, z]` の連続区間の配列です。時刻は打点からの秒、位置は m で、打点・着地点と同じくネットが Y=0、ペア A が負の Y 側です。`input` にシーンの版・SHA-256 とジオメトリの版を返します。`sourceKind` で推定点を含む軌道が分かります。軌道を返せない場合の理由は `trajectoryMissingReason`、エリアを返せない理由は `zoneMissingReason` にあります。
 
 ## 契約と検証
 

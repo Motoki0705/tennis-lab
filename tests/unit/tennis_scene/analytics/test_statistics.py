@@ -21,9 +21,11 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
 )
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import Cell, aggregate_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
+    shot_analysis_coverage,
     statistics_input,
 )
 from src.tennis_scene.analytics.statistics_sequence import SequenceRatePopulation
@@ -600,9 +602,10 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
     stop = fixture.event(point, 45, "net_fault", kind="net")
     for event in (legal, net):
         fixture.geometry(event)
-    _, cells = fixture.aggregate()
+    data, cells = fixture.aggregate()
     cases: tuple[tuple[str, dict[str, Any]], ...] = (
         ("shot.terminal_error_rate", {}),
+        ("shot.miss_rate", {"bins": {"stroke": "forehand"}}),
         (
             "conditional.shot_error_rate",
             {"bins": {"contact_height": "1.0-1.5m"}, "shot_role": "return"},
@@ -614,6 +617,87 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
         assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
         assert rate.source_ids["excluded_ball_event_ids"] == [legal["id"], net["id"]]
         assert stop["id"] in rate.source_ids["excluded_support_ball_event_ids"]
+    net_outcome = shot_analysis_outcome(next(shot for shot in data.contacts if shot.id == net["id"]))
+    assert net_outcome.to_record() == {
+        "result": "net_error", "kind": "reference", "source": "annotated_net_stop",
+        "hold_reason": "outcome_dependent_confirmation",
+    }
+
+
+def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> None:
+    fixture = MatchFixture()
+    contacts = []
+    for subtype, contact_zone, speed_mps, height_m, cause in (
+        ("groundstroke_forehand", "baseline", 12.5, 0.8, "out_wide"),
+        ("groundstroke_forehand", "baseline", 20.0, 1.4, "unreturned"),
+        ("groundstroke_forehand", "midcourt", 10.0, 1.1, "out_long"),
+        ("volley_center", "baseline", 10.0, 2.0, "out_long"),
+        (None, "baseline", 30.0, None, "out_long"),
+        ("groundstroke_forehand", None, None, 1.2, "out_long"),
+    ):
+        point = fixture.point(
+            fixture.clip(), server="B",
+            winner="A" if cause == "unreturned" else "B", cause=cause,
+        )
+        returned, _ = _return_contact(fixture, point)
+        returned["subtype"] = subtype
+        fixture.event(point, 45, "bounce", kind="bounce")
+        fixture.geometry(
+            returned,
+            outgoing_speed_mps=speed_mps,
+            contact_height_m=height_m,
+            landing_source_kind="observed",
+            landing_missing_reason=None,
+            landing_result="in" if cause == "unreturned" else cause,
+            quality_json={
+                "landing_region": "opponent_half",
+                "speed_source_kind": {"outgoing": "estimated" if speed_mps == 20.0 else "observed"},
+                "contact": {"position_source_kind": "observed"},
+                "contact_zone": {
+                    "version": "contact_zone.v1", "zone": contact_zone,
+                    "missing_reason": "contact_zone_boundary_spanned" if contact_zone is None else None,
+                },
+            },
+        )
+        contacts.append(returned["id"])
+
+    data, cells = fixture.aggregate()
+    reviewed = shot_analysis_outcome(next(shot for shot in data.contacts if shot.id == contacts[0]))
+    assert reviewed.to_record() == {
+        "result": "out_wide", "kind": "confirmed", "source": "reviewed_terminal_cause",
+        "hold_reason": None,
+    }
+    combined = {"stroke": "forehand", "zone": "baseline"}
+    speed = _metric(cells, "shot.mean_speed", "A", bins=combined)
+    assert (speed.numerator, speed.denominator, speed.estimate_kind, speed.bin_version) == (
+        2, 2, "reference", "contact_zone.v1",
+    )
+    assert speed.value == pytest.approx(58.5)
+    assert speed.source_ids["denominator_ball_event_ids"] == contacts[:2]
+    with pytest.raises(ValueError, match="disagrees"):
+        replace(speed, value=117.0)
+    height = _metric(cells, "shot.mean_contact_height", "A", bins=combined)
+    assert height.value == pytest.approx(1.1)
+    assert height.unknown_count == 1
+    outcomes = {
+        "shot.miss_rate": 0.5,
+        "shot.net_error_rate": 0.0,
+        "shot.out_long_rate": 0.0,
+        "shot.out_wide_rate": 0.5,
+        "shot.out_both_rate": 0.0,
+    }
+    for metric_id, expected in outcomes.items():
+        rate = _metric(cells, metric_id, "A", bins=combined)
+        assert (rate.value, rate.denominator) == (expected, 2)
+        assert rate.source_ids["denominator_ball_event_ids"] == contacts[:2]
+        assert rate.excluded_by_reason["shot_subtype_unknown"] == 1
+        assert rate.excluded_by_reason["volley_center"] == 1
+    zone = _metric(cells, "shot.mean_speed", "A", bins={"zone": "baseline"})
+    assert zone.value == pytest.approx(65.25)
+    assert zone.source_ids["denominator_ball_event_ids"] == [contacts[index] for index in (0, 1, 3, 4)]
+    coverage = shot_analysis_coverage(data.contacts)
+    assert (coverage["unknown_stroke"], coverage["volley_center"]) == (1, 1)
+    assert coverage["zone_missing_by_reason"] == {"contact_zone_boundary_spanned": 1}
 
 
 def test_terminal_cause_counts_exclude_annotation_only_net() -> None:
@@ -1091,26 +1175,43 @@ def _routes(record: MetricRecord) -> set[str]:
 
 def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() -> None:
     fixture = MatchFixture()
-    _score_ledger(fixture, ScoreCount(), ["B"] * 4)
-    for point in fixture.tables["points"]:
-        point.update(
+    fixture.tables["ingest_runs"] = [
+        {"summary_json": {SCORE_EVIDENCE: {"estimator_version": AUTO_SCORE_VERSION}}}
+    ]
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(3), "A")
+    before = ScoreCandidate(ScorePosition(ScoreCount(), "A"), 1)
+    for point_id in range(1, 5):
+        after = before.advance(match, "B")
+        fixture.point(
+            fixture.clip(),
+            winner="B",
             score_status="auto",
             score_source="auto_score",
-            outcome_prediction_id=point["id"],
+            outcome_prediction_id=point_id,
+            score_before_json=count_to_dict(before.position.count),
+            score_after_json=count_to_dict(after.position.count),
+            evidence_json={
+                SCORE_EVIDENCE: {"transitions": [ScoreTransition(before, after, "A", "B").to_record()]}
+            },
         )
+        before = after
+    first_hold = "multiple_points_or_server_conflict"
     fixture.point(
         fixture.clip(),
         score_status="unknown",
         outcome_prediction_id=5,
-        evidence_json={"score_reconstruction": {"hold_reason": "winner_side_unresolved"}},
+        evidence_json={SCORE_EVIDENCE: {"hold_reason": first_hold}},
     )
     fixture.point(
         fixture.clip(),
         score_status="unknown",
         outcome_prediction_id=6,
-        evidence_json={"score_reconstruction": {"hold_reason": "score_chain_interrupted"}},
+        evidence_json={SCORE_EVIDENCE: {"hold_reason": "score_chain_interrupted"}},
     )
-    _, cells = fixture.aggregate()
+    cells = aggregate_cells(
+        fixture.tables, statistics_input(fixture.tables),
+        scope={"generation": "fixture"}, reference=True,
+    )
     game = _cell(cells, "game.return_win_rate", "B")
     assert (game.record.value, game.record.estimate_kind, game.record.denominator) == (
         None, "bounds", 0,
@@ -1119,7 +1220,7 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert game.record.source_ids["excluded_game_ids"] == [4]
     assert game.record.source_ids["excluded_support_point_ids"] == [1, 2, 3, 4]
     assert _routes(game.record) == {"auto_game_ledger", "unconfirmed"}
-    assert game.unknown_by_reason == {"winner_side_unresolved": 1}
+    assert game.unknown_by_reason == {first_hold: 1}
     converted = _cell(cells, "score.break_point_conversion_rate", "B")
     assert (converted.record.numerator, converted.record.denominator) == (0, 0)
     assert (converted.record.estimate_kind, converted.record.lower_bound, converted.record.upper_bound) == (
@@ -1127,7 +1228,7 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     )
     assert converted.record.source_ids["excluded_point_ids"] == [4]
     assert converted.unknown_by_reason == {
-        "score_chain_interrupted": 1, "winner_side_unresolved": 1,
+        "score_chain_interrupted": 1, first_hold: 1,
     }
 
 
@@ -1333,7 +1434,7 @@ def _inferred_point(
 _FIRST = "rule_first_serve_after_oracle_clip"
 
 
-def test_inferred_ace_supplies_winner_cause_and_serves_without_a_score() -> None:
+def test_inferred_ace_supplies_winner_cause_and_serves() -> None:
     fixture = MatchFixture()
     adjudicated = _inferred_point(
         fixture,
@@ -1385,13 +1486,6 @@ def test_inferred_ace_supplies_winner_cause_and_serves_without_a_score() -> None
     # An unreturned serve establishes a failed return but no return in play.
     returned = _metric(cells, "return.in_play_rate", "B")
     assert (returned.lower_bound, returned.upper_bound) == (0, 1)
-    for metric_id, subject in (
-        ("score.break_point_conversion_rate", "B"),
-        ("game.service_win_rate", "A"),
-    ):
-        cell = _cell(cells, metric_id, subject)
-        assert cell.record.value is None
-        assert "score_reconstruction_unavailable" in cell.unknown_by_reason
     error = _cell(cells, "point.forced_error_count", "B")
     assert error.unknown_by_reason["error_assessment_undetermined"] == 1
     assert _cell(cells, "shot.terminal_error_rate", "A").record.value is None

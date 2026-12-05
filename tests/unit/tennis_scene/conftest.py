@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.schema import SceneResult
+from src.utils.geometry.triangulation import PointRejection
 
 
 @pytest.fixture
@@ -37,8 +38,12 @@ def v2_scene() -> SceneResult:
         smpl_global_orient=np.zeros((1, frames, 3), np.float32),
         smpl_betas=np.zeros((1, 10), np.float32),
         smpl_vertices_local=vertices,
-        ball_uv=np.zeros((2, frames, 2), np.float32),
-        ball_vis=np.array([[True, True, False], [True, False, False]]),
+        ball_uv=np.array(
+            [[[.125, .25], [.25, .375], [.375, .5]],
+             [[.75, .5], [0., 0.], [.875, .625]]],
+            dtype=np.float32,
+        ),
+        ball_vis=np.array([[True, True, True], [True, False, True]]),
         ball_3d=np.zeros((frames, 3), np.float32),
         human_kp_2d=np.zeros((1, 2, frames, 17, 2), np.float32),
         human_kp_vis=np.ones((1, 2, frames, 17), np.float32),
@@ -52,7 +57,10 @@ def v2_scene() -> SceneResult:
         ball_3d_valid=np.array([True, False, False]),
         player_rejection_code=np.where(player_valid, 0, 4).astype(np.uint8),
         player_kp_3d_rejection_code=np.where(joints_vis, 0, 1).astype(np.uint8),
-        ball_rejection_code=np.array([0, 1, 1], np.uint8),
+        ball_rejection_code=np.array(
+            [PointRejection.VALID, PointRejection.INSUFFICIENT_VIEWS, PointRejection.DEGENERATE_RAYS],
+            np.uint8,
+        ),
         metadata={"scene_schema_version": 2, "court_reference": {"camera_ids": ["near", "far"]}},
     )
 

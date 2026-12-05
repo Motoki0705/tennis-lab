@@ -1,10 +1,9 @@
-"""Publish a small detector-window release without model inference."""
+"""Build a fixture in the saved detector-window release format."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
 
 import numpy as np
 
@@ -14,16 +13,9 @@ from src.tennis_scene.clip_studio.export import (
     build_clip_manifest,
 )
 from src.tennis_scene.generate_dataset.manifest import (
-    load_dataset_manifest,
-    register_exported_clip,
+    AUTO_WINDOW_RELEASE_SCHEMA,
 )
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
-from src.tennis_scene.pipeline.orchestration.clip_inputs import (
-    InputSnapshot,
-    PreparedDatasetClip,
-    SourceInputs,
-    resolve_dataset_clip,
-)
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
@@ -35,35 +27,34 @@ from src.tennis_scene.player_identity.linking_config import (
 )
 from src.tennis_scene.player_identity.sidecars import IDENTITY_FEATURES_NODE
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
-from src.tennis_scene.unsegmented.release import (
-    _stage_clip,
-    _write_release_manifest,
-    publish_tracked_identity_features,
-)
-from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.io import json_value, load_json
 from src.utils.video import VideoInfo
-from tests.support.tennis_scene.analytics_ingest import digest, write_json
+from tests.support.tennis_scene.analytics_ingest import (
+    _ref,
+    digest,
+    write_json,
+    write_sums,
+)
 from tests.support.tennis_scene.auto_scene import FPS, FRAMES, ace_arrays
 
-CLIP_ID = "video_000/window_0010000"
 DATASET_ID = "meiji_4cam"
+VIDEO_ID = "video_000"
+CLIP_NAME = "window_0010000"
+CLIP_ID = f"{VIDEO_ID}/{CLIP_NAME}"
 CAMERAS = ("cam0", "cam1")
 START = 10.0
 
 
-def detector_window_media(tmp_path: Path) -> PreparedDatasetClip:
-    dataset = tmp_path / "media-dataset"
-    clip_dir = dataset / "videos/video_000/clips/window_0010000"
-    clip_dir.mkdir(parents=True)
-    (clip_dir / "media").mkdir()
+def _write_clip_media(root: Path) -> tuple[ClipSource, Path]:
+    clip_dir = root / "videos" / VIDEO_ID / "clips" / CLIP_NAME
+    (clip_dir / "media").mkdir(parents=True)
     info = VideoInfo(FPS, 30, 20, 1000)
     plans = []
     videos = []
+    first = round(START * FPS)
     for camera in CAMERAS:
         path = clip_dir / "media" / f"{camera}.mp4"
         path.write_bytes(camera.encode())
-        first = round(START * FPS)
         plans.append(
             CameraExportPlan(
                 camera, path, 0.0, info, tuple(range(first, first + FRAMES))
@@ -72,8 +63,8 @@ def detector_window_media(tmp_path: Path) -> PreparedDatasetClip:
         videos.append(SourceVideo(camera, path, digest(path), FRAMES, FPS, 30, 20))
     plan = ClipExportPlan(
         DATASET_ID,
-        "video_000",
-        "window_0010000",
+        VIDEO_ID,
+        CLIP_NAME,
         START,
         START + FRAMES / FPS,
         FPS,
@@ -84,16 +75,7 @@ def detector_window_media(tmp_path: Path) -> PreparedDatasetClip:
     )
     manifest_path = clip_dir / "clip.json"
     write_json(manifest_path, build_clip_manifest(plan))
-    register_exported_clip(dataset, manifest_path)
-    recorded = resolve_dataset_clip(
-        dataset, load_dataset_manifest(dataset).clips[CLIP_ID]
-    )
-    return PreparedDatasetClip(
-        recorded,
-        SourceInputs(
-            ClipSource(CLIP_ID, tuple(videos)), InputSnapshot(recorded.snapshot.files)
-        ),
-    )
+    return ClipSource(CLIP_ID, tuple(videos)), manifest_path
 
 
 def _scene() -> SceneResult:
@@ -132,8 +114,9 @@ def detector_window_release(
     scene_version: int = 2,
     omit_feature_origin: bool = False,
 ) -> tuple[Path, str, dict[str, str], Path, str, Path]:
-    clip = detector_window_media(tmp_path)
-    store = ClipStore(tmp_path / "store", json_value(clip.media.source))
+    root = tmp_path / "release"
+    source, clip_json = _write_clip_media(root)
+    store = ClipStore(clip_json.parent / "scene", json_value(source))
     scene = _scene()
     validate_scene_result_arrays(scene)
     if scene_version != 2:
@@ -160,40 +143,64 @@ def detector_window_release(
         np.ones((2, 2, 1), bool),
         np.ones(2, np.float64),
     )
-    publish_tracked_identity_features(store, scene_ref, appearance, {})
-    root = tmp_path / "release"
-    sums: dict[str, str] = {}
-    row, (clip_pin, feature_reference) = _stage_clip(
-        root, clip, StoreReader(store.root / "scene.json"), sums
+    feature_ref = store.publish(
+        IDENTITY_FEATURES_NODE,
+        appearance,
+        ArtifactCodec(ClipAppearance),
+        schema="clip_player_identity_features",
+        version=1,
+        dependencies={"scene": scene_ref},
+        identity={"appearance": "fixture"},
+        provenance={} if omit_feature_origin else {"origin": "component"},
     )
-    if omit_feature_origin:
-        feature = cast(dict[str, Any], feature_reference)
-        index = root / row["scene"]["path"]
-        descriptor = index.parent / feature["path"]
-        body = load_json(descriptor)
-        del body["provenance"]
-        write_json(descriptor, body)
-        feature["sha256"] = sums[descriptor.relative_to(root).as_posix()] = digest(
-            descriptor
-        )
-        doc = load_json(index)
-        doc["artifacts"][IDENTITY_FEATURES_NODE] = feature
-        write_json(index, doc)
-        row["scene"]["sha256"] = sums[row["scene"]["path"]] = digest(index)
 
     config = PlayerIdentityLinkingConfig.preset("match_default")
     links = link_players(
         [ClipDescriptors(CLIP_ID, START, appearance)],
         config,
-        identity_scope=f"{DATASET_ID}/video_000",
+        identity_scope=f"{DATASET_ID}/{VIDEO_ID}",
     )
+    clip_ref = _ref(clip_json, root)
     directory = root / "identity"
     link_pins = write_pipeline_identity_outputs(
-        directory, links, config, inputs={CLIP_ID: (clip_pin, feature_reference)}
+        directory,
+        links,
+        config,
+        inputs={CLIP_ID: (clip_ref["sha256"], json_value(feature_ref))},
     )
-    pin = _write_release_manifest(
-        root, f"{DATASET_ID}/auto-windows-v1", [row], {}, sums
+    clip_row = {
+        "clip_id": CLIP_ID,
+        "fps": FPS,
+        "frames": FRAMES,
+        "clip_json": clip_ref,
+        "scene": {
+            **_ref(store.index_path, root),
+            "source_sha256": store.source_key,
+            "revision": load_json(store.index_path)["revision"],
+        },
+        "cameras": [
+            {
+                **_ref(video.path, root),
+                "camera_id": video.camera_id,
+                "fps": video.fps,
+                "num_frames": video.num_frames,
+            }
+            for video in source.videos
+        ],
+    }
+    manifest = root / "manifest.json"
+    write_json(
+        manifest,
+        {
+            "schema": AUTO_WINDOW_RELEASE_SCHEMA,
+            "benchmark_id": f"{DATASET_ID}/auto-windows-v1",
+            "scene_schema_version": 2,
+            "clips": [clip_row],
+            "totals": {"clips": 1},
+            "provenance": {},
+        },
     )
+    write_sums(root)
     settings = tmp_path / "settings.json"
     write_json(
         settings,
@@ -207,7 +214,7 @@ def detector_window_release(
     )
     return (
         root,
-        pin,
+        digest(manifest),
         {CLIP_ID: scene_ref.sha256},
         directory,
         link_pins.links_sha256,

@@ -10,12 +10,35 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from pydantic.alias_generators import to_camel
 
-from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
+from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
+from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferencePoint,
+    References,
+    SourceWindow,
+    check_source_windows,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
+    read_meiji_observations,
+    read_meiji_references,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONES,
+    SHOT_ANALYSIS_METRICS,
+    SHOT_MISS_RESULTS,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
+from src.tennis_scene.clip_studio.project import count_to_dict
 from src.tennis_web.backend.app import app
+from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.paths import PROJECT_ROOT
+from src.utils.tennis_scoring import other_side
 
 _KINDS = {
     ("complete", "exact"): "confirmed",
@@ -41,6 +64,8 @@ _EVIDENCE_FIELDS = {
     "unknownByReason": "unknown_by_reason",
     "excludedByReason": "excluded_by_reason",
 }
+_HUMAN_CAUSES = ("human_reviewed", "human_corrected")
+_V6_CAUSE_REVIEW_PENDING = "video_000/clip_006"
 
 
 def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
@@ -49,6 +74,8 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     for api, source in _EVIDENCE_FIELDS.items():
         if evidence[api] != raw[source]:
             raise ValueError(f"Snapshot {key} disagrees on {api}")
+    if evidence["winnerSource"] != raw["filters"].get("confirmation_evidence", {}).get("winner_source"):
+        raise ValueError(f"Snapshot {key} disagrees on its winner evidence")
     filters = raw["filters"].copy()
     for provenance in (
         "confirmation_evidence",
@@ -69,10 +96,16 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if not team:
         expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
     condition = cell["condition"]
-    if cell["side"] != (raw["subject_id"] if team else None) or (
-        (json.loads(condition) if condition is not None else None)
-        != (expected_condition or None)
-    ):
+    if raw["metric_id"] in SHOT_ANALYSIS_METRICS:
+        filters_by_axis = filters["bins"]
+        expected_key = "&".join(
+            f"{axis}={filters_by_axis[axis]}" for axis in ("stroke", "zone")
+            if axis in filters_by_axis
+        )
+        condition_matches = condition == expected_key
+    else:
+        condition_matches = (json.loads(condition) if condition is not None else None) == (expected_condition or None)
+    if cell["side"] != (raw["subject_id"] if team else None) or not condition_matches:
         raise ValueError(f"Snapshot {key} disagrees on scoring side or condition")
     kind = _KINDS[raw["status"], raw["estimate_kind"]]
     unresolved = raw["unknown_count"] + sum(
@@ -105,9 +138,273 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
         raise ValueError(f"Snapshot {key} disagrees on the mapped {kind} value")
 
 
+def _compare_outcomes(
+    detail: dict[str, Any], report: dict[str, Any], data_root: Path,
+) -> dict[str, Any]:
+    root = data_root / "tennis_multiview/processed/meiji_4cam"
+    observed = read_meiji_observations(root, boundaries="observed", opening="unknown")
+    resolver = PathResolver(RuntimePathRoots(
+        project_root=PROJECT_ROOT, data_root=data_root, checkpoint_root=PROJECT_ROOT,
+        artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    ))
+    if report["outcome_gt_policy"] != {
+        "gt_sha256": TERMINAL_GT_V2_SHA256,
+        "sources": list(_HUMAN_CAUSES),
+        "min_confidence": "high",
+    }:
+        raise ValueError("V6 requires the pinned GT v2 human-reviewed/high selection")
+    reference = read_meiji_references(
+        root, observed, resolver=resolver, first_server_is_a=True,
+        terminal_reference=(root / "point_outcome_gt/terminal_cause_gt.v2.json", TERMINAL_GT_V2_SHA256),
+    )
+    check_source_windows(observed.match, reference, tuple(
+        SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
+        for index, clip in enumerate(observed.match.clips)
+    ))
+    return _compare_point_outcomes(detail, report, reference)
+
+
+def _reference_cause_hold(point: ReferencePoint, reference: References) -> str | None:
+    if point.clip_id == _V6_CAUSE_REVIEW_PENDING and point.clip_id in reference.audit["terminal_cause_exclusions"]:
+        return "human_review_conflict"
+    if point.provenance not in _HUMAN_CAUSES:
+        return "terminal_gt_source_not_selected"
+    if point.confidence != "high":
+        return "terminal_gt_below_min_confidence"
+    return "terminal_gt_cause_unknown" if point.terminal_cause is None else None
+
+
+def _compare_point_outcomes(
+    detail: dict[str, Any], report: dict[str, Any], reference: References,
+) -> dict[str, Any]:
+    rows = {row["clip_id"]: row for row in report["point_outcomes"]}
+    points = {row["media"]["clipId"]: row for row in detail["points"]}
+    if None in points:
+        raise ValueError("V6 point verification requires clip IDs from a media-consented account")
+    if len(rows) != len(report["point_outcomes"]) or rows.keys() != {p.clip_id for p in reference.points}:
+        raise ValueError("Analytics and evaluation have different point inventories")
+    if len(points) != len(detail["points"]) or points.keys() != rows.keys():
+        raise ValueError("The API and analytics have different projected points")
+
+    winner_sources: Counter[str] = Counter()
+    cause_sources: Counter[str] = Counter()
+    cause_holds: Counter[str] = Counter()
+    causes: Counter[str] = Counter()
+    losses: Counter[tuple[str, str]] = Counter()
+    for ref in reference.points:
+        clip = ref.clip_id
+        row = rows[clip]
+        winner, cause = row["winner_team"], row["terminal_cause"]
+        if ref.after is None or ref.winner is None or (
+            winner, row["score_after"], row["winner_hold"], row["winner_source"], row["server_team"],
+        ) != (ref.winner, count_to_dict(ref.after), None, "projects_json", ref.server):
+            raise ValueError(f"{clip}: winner or score disagrees with evaluation")
+        winner_sources[row["winner_source"]] += 1
+        cause_hold = _reference_cause_hold(ref, reference)
+        if (
+            cause != (None if cause_hold is not None else ref.terminal_cause)
+            or row["terminal_cause_hold"] != cause_hold
+            or (row["label_source_kind"], row["confidence"]) != (ref.provenance, ref.confidence)
+            or row["gt_version"] != 2 or row["gt_sha256"] != TERMINAL_GT_V2_SHA256
+            or row["terminal_cause_source"] != ("outcome_gt" if cause is not None else None)
+        ):
+            raise ValueError(f"{clip}: terminal cause or hold disagrees with evaluation")
+        if cause is not None:
+            causes[cause] += 1
+            cause_sources[f"v{row['gt_version']}/{ref.provenance}/{ref.confidence}"] += 1
+            losses[cause, other_side(winner)] += 1
+        else:
+            cause_holds[row["terminal_cause_hold"]] += 1
+        point = points[clip]
+        expected_winner = {
+            "side": winner, "status": "confirmed", "source": row["winner_source"],
+        }
+        cause_evidence = None if cause is None else {
+            "source": row["terminal_cause_source"], "gtVersion": row["gt_version"],
+            "reviewKind": row["label_source_kind"], "confidence": row["confidence"],
+        }
+        after = row["score_after"]
+        score_after = {key: dict(zip(("A", "B"), counts, strict=True)) for key, counts in after.items()} if after else None
+        if (
+            point["winner"] != expected_winner or point["winnerHoldReason"] != row["winner_hold"]
+            or point["server"] != {
+                "side": row["server_team"], "playerId": row["server_player"],
+                "playerHoldReason": row["server_player_hold"],
+            }
+            or point["scoreAfter"] != score_after or point["terminalCause"] != (cause or "unknown")
+            or point["terminalCauseEvidence"] != cause_evidence
+            or point["terminalCauseHoldReason"] != row["terminal_cause_hold"]
+        ):
+            raise ValueError(f"{clip}: API outcome disagrees with the generation receipt")
+    endings = detail["pointEndings"]
+    by_cause = {row["cause"]: row["lost"] for row in endings["causes"]}
+    if (
+        endings["excludedPoints"] != len(rows) - losses.total()
+        or any(cause not in by_cause for cause, _ in losses)
+        or any(lost != {side: losses[cause, side] if losses else None for side in ("A", "B")}
+               for cause, lost in by_cause.items())
+    ):
+        raise ValueError("API loss breakdown differs from the reviewed outcomes")
+    coverage = detail["coverage"]
+    if coverage["pointsWithWinner"] != winner_sources.total() or coverage["pointsWithConfirmedWinner"] != winner_sources.total():
+        raise ValueError("API winner coverage differs from the reviewed outcomes")
+    return {
+        "winners_matching_evaluation": winner_sources.total(),
+        "winner_sources": winner_sources,
+        "server_players": Counter(row["server_player"] for row in rows.values() if row["server_player"] is not None),
+        "server_player_holds": Counter(row["server_player_hold"] for row in rows.values() if row["server_player_hold"] is not None),
+        "terminal_causes_matching_evaluation": causes.total(),
+        "terminal_causes": causes,
+        "terminal_cause_sources": cause_sources,
+        "terminal_cause_holds": cause_holds,
+        "losses_counted_points": losses.total(),
+        "losses_by_cause": by_cause,
+    }
+
+
+def _compare_shot_trajectory(shot: dict[str, Any], raw: dict[str, Any]) -> None:
+    evidence, trajectory = raw["trajectory_evidence"], shot["trajectory"]
+    shot_id = shot["id"]
+    if evidence is None:
+        if (
+            trajectory is not None or raw["trajectory_missing_reason"] is None
+            or shot["trajectoryMissingReason"] != raw["trajectory_missing_reason"]
+        ):
+            raise ValueError(f"Trajectory hold differs for {shot_id}")
+        return
+    if trajectory is None or shot["trajectoryMissingReason"] is not None:
+        raise ValueError(f"Saved trajectory is missing for {shot_id}")
+    if (
+        trajectory["coordinateSystem"] != "court_pair_a_negative_y"
+        or trajectory["version"] != evidence["version"]
+        or trajectory["sourceKind"] != evidence["source_kind"]
+        or trajectory["input"] != {to_camel(key): value for key, value in evidence["input"].items()}
+    ):
+        raise ValueError(f"Trajectory input or version differs for {shot_id}")
+    if [len(run) for run in trajectory["segments"]] != evidence["segment_sample_counts"]:
+        raise ValueError(f"Trajectory samples differ for {shot_id}")
+
+
+def _compare_miss_numerators(
+    shots: list[dict[str, Any]], snapshots: list[dict[str, Any]],
+) -> dict[str, Any]:
+    by_id = {int(shot["id"].removeprefix("s-")): shot for shot in shots}
+    adopted: set[int] = set()
+    for snapshot in snapshots:
+        metric_id = snapshot["metric_id"]
+        if metric_id not in SHOT_MISS_RESULTS:
+            continue
+        target = SHOT_MISS_RESULTS[metric_id]
+        numerator = set()
+        for event_id in snapshot["source_ids"].get("denominator_ball_event_ids", ()):
+            shot = by_id.get(event_id)
+            if shot is None or shot["hitter"]["side"] != snapshot["subject_id"]:
+                raise ValueError(f"Miss rate side or shot row differs for s-{event_id}")
+            outcome = shot["outcome"]
+            result = outcome["result"]
+            if result not in ("legal", *SHOT_ERRORS) or outcome["holdReason"] is not None:
+                raise ValueError(f"Miss rate adopted an unavailable result for s-{event_id}")
+            if (result in SHOT_ERRORS if target is None else result == target):
+                numerator.add(event_id)
+            adopted.add(event_id)
+        if numerator != set(snapshot["source_ids"].get("numerator_ball_event_ids", ())):
+            raise ValueError(f"Shot page decisions differ from miss numerator for snapshot {snapshot['id']}")
+    return {
+        "adopted_outcomes_by_source": Counter(by_id[event_id]["outcome"]["source"] for event_id in adopted),
+        "adopted_outcomes_by_kind": Counter(by_id[event_id]["outcome"]["kind"] for event_id in adopted),
+    }
+
+
+def _compare_shot_analysis(
+    client: TestClient, route: str, report: dict[str, Any], detail: dict[str, Any],
+) -> dict[str, Any]:
+    coverage = {to_camel(key): value for key, value in report["shot_analysis"].items()}
+    expected = {
+        f"s-{row['ball_event_id']}": row for row in report["shot_results"]
+        if row["shot_analysis_exclusion"] is None
+    }
+    point_ids = {
+        shot["id"]: point["id"] for point in detail["points"] for shot in point["shots"]
+    }
+    shots = []
+    for offset in range(0, len(expected), 100):
+        page = client.get(route, params={"offset": offset}).raise_for_status().json()
+        if (
+            page["total"] != len(expected) or page["coverage"] != coverage
+            or page["zoneVersion"] != "contact_zone.v1"
+            or page["generation"] != report["generation"]
+        ):
+            raise ValueError("Shot page coverage or provenance differs from the statistics receipt")
+        shots.extend(page["shots"])
+    if [shot["id"] for shot in shots] != list(expected):
+        raise ValueError("Shot page membership or order differs from the statistics receipt")
+    for shot in shots:
+        raw = expected[shot["id"]]
+        if (
+            shot["stroke"] != raw["stroke"] or shot["zone"] != raw["contact_zone"]
+            or shot["zoneMissingReason"] != raw["contact_zone_missing_reason"]
+            or shot["pointId"] != point_ids.get(shot["id"])
+            or shot["hitter"]["side"] != raw["shot_analysis_team"]
+            or shot["outcome"] != {to_camel(key): value for key, value in raw["shot_analysis_outcome"].items()}
+        ):
+            raise ValueError(f"Shot page evidence differs for {shot['id']}")
+        _compare_shot_trajectory(shot, raw)
+
+    trajectories_served = sum(shot["trajectory"] is not None for shot in shots)
+    trajectory_holds = Counter(
+        shot["trajectoryMissingReason"] for shot in shots if shot["trajectory"] is None
+    )
+    if report["mode"] == REVIEWED_SEQUENCE and (
+        trajectories_served != 235 or trajectory_holds != {"contact_coordinates_missing": 1}
+    ):
+        raise ValueError("Expected 235 V6 trajectories and one shot with missing contact coordinates")
+
+    overlap = next(
+        shot for shot in shots if shot["stroke"] in ANALYSIS_STROKES and shot["zone"] is not None
+    )
+    for filters in (
+        {"stroke": overlap["stroke"]}, {"zone": overlap["zone"]},
+        {"stroke": overlap["stroke"], "zone": overlap["zone"]},
+        {"side": "A"}, {"side": "B"},
+    ):
+        page = client.get(route, params={**filters, "limit": 2}).raise_for_status().json()
+        cohort = [
+            shot for shot in shots
+            if all(
+                (shot["hitter"]["side"] if key == "side" else shot[key]) == value
+                for key, value in filters.items()
+            )
+        ]
+        if page["total"] != len(cohort) or page["shots"] != cohort[:2]:
+            raise ValueError(f"Shot filter differs from the unfiltered observations for {filters!r}")
+
+    side_cells = [cell for cell in detail["metrics"] if cell["metricId"] in SHOT_ANALYSIS_METRICS]
+    conditions = {
+        *(f"stroke={stroke}" for stroke in ANALYSIS_STROKES),
+        *(f"zone={zone}" for zone in CONTACT_ZONES),
+        *(f"stroke={stroke}&zone={zone}" for stroke in ANALYSIS_STROKES for zone in CONTACT_ZONES),
+    }
+    if {(cell["metricId"], cell["side"], cell["condition"]) for cell in side_cells} != {
+        (metric, side, condition)
+        for metric in SHOT_ANALYSIS_METRICS for side in ("A", "B") for condition in conditions
+    }:
+        raise ValueError("Some stroke and contact-zone metric cells are missing")
+    return {
+        **report["shot_analysis"],
+        **_compare_miss_numerators(shots, report["metric_snapshots"]),
+        "matching_cells": len(side_cells),
+        "value_kinds": Counter(cell["value"]["kind"] for cell in side_cells),
+        "trajectories_saved": sum(row["trajectory_saved"] for row in expected.values()),
+        "trajectories_served": trajectories_served,
+        "trajectory_missing_by_reason": trajectory_holds,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
     args = parser.parse_args()
     token = os.environ.get("TENNIS_WEB_VERIFY_TOKEN")
     if not token:
@@ -121,11 +418,15 @@ def main() -> None:
         client.headers["Authorization"] = f"Bearer {token}"
         listed = client.get("/v0/matches").raise_for_status().json()
         detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
+        shot_analysis = _compare_shot_analysis(
+            client, f"/v0/matches/{match_id}/shots", report, detail
+        )
     if [row["id"] for row in listed] != [match_id]:
         raise ValueError("Expected the dedicated V6 match in the API list")
     if (
         detail["source"]["generation"] != report["generation"]
         or detail["source"]["manifestSha256"] != report["manifest_sha256"]
+        or detail["source"]["inputPolicy"] != report["mode"]
         or detail["metricsStatus"] != "current"
     ):
         raise ValueError("API match provenance differs from the statistics receipt")
@@ -164,9 +465,11 @@ def main() -> None:
     ):
         raise ValueError("A V6 comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
+    outcomes = _compare_outcomes(detail, report, args.data_root.resolve()) if report["mode"] == REVIEWED_SEQUENCE else {}
     print(
         json.dumps(
             {
+                **outcomes,
                 "match_id": match_id,
                 "generation": report["generation"],
                 "clips": report["clip_count"],
@@ -177,6 +480,7 @@ def main() -> None:
                     cell["value"]["kind"] for cell in cells.values()
                 ),
                 "losses_excluded_points": detail["pointEndings"]["excludedPoints"],
+                "shot_analysis": shot_analysis,
                 "shots_with_court_end": sum(
                     shot["courtEndSource"] is not None for shot in shots
                 ),

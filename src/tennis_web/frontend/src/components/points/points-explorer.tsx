@@ -9,7 +9,7 @@ import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { SideChip } from "@/components/match/side-chip";
 import type { MatchSide, Point, SideId, TerminalCause } from "@/lib/contract/types";
-import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL, WINNER_SOURCE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type WinnerFilter = "all" | SideId | "unknown";
@@ -32,11 +32,16 @@ function WinnerTag({ point }: { point: Point }) {
       </span>
     );
   }
+  const source = WINNER_SOURCE_LABEL[point.winner.source];
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <SideChip side={point.winner.side} className="size-4 text-[10px]" />
       の得点
-      {point.winner.status === "estimated" && <span className="rounded-full border border-dashed px-1.5 text-[10px] text-muted-foreground">推定</span>}
+      {source && (
+        <span className={cn("rounded-full border px-1.5 text-[10px] text-muted-foreground", point.winner.source === "inferred" && "border-dashed")}>
+          {source}
+        </span>
+      )}
     </span>
   );
 }

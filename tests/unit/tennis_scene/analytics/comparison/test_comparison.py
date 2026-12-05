@@ -35,7 +35,6 @@ from src.tennis_scene.analytics.comparison.substitutions import (
     replay_annotation,
     substitution_paths,
 )
-from src.tennis_scene.analytics.hitter_eval.evaluation import VisualLabel
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
@@ -50,6 +49,7 @@ from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
+from src.tennis_scene.analytics.visual_labels import VisualLabel
 from src.utils.configuration import PathContractError
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 from tests.support.tennis_scene.auto_scene import (
@@ -178,18 +178,6 @@ def _comparison_argv(root: Path, settings: Path, hitter: Path) -> list[str]:
     ):
         argv.extend((f"--{option}", str(number)))
     return argv
-
-
-def test_fixed_comparison_cli_rejects_unsegmented_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    argv = _comparison_argv(tmp_path, tmp_path / "settings", tmp_path / "labels")
-    argv.extend(("--unsegmented-context", "5", "--unsegmented-manifest-sha256", "b" * 64))
-    monkeypatch.setattr(sys, "argv", argv)
-    with pytest.raises(SystemExit) as raised:
-        main()
-    assert raised.value.code == 2
-    assert "unrecognized arguments: --unsegmented-context" in capsys.readouterr().err
 
 
 def test_fixed_comparison_cli_validates_input_kinds_before_reading(
@@ -420,7 +408,7 @@ def test_cell_join_preserves_a_bound_with_zero_independent_observations() -> Non
     }
     sections = compare_cells({"gt": gt, "hybrid": gt, "auto": auto})
     report = sections["metrics"]
-    assert len(report) == 31
+    assert set(report) == set(METRIC_DEFINITIONS) - set(sections["diagnostic_metrics"])
     assert set(sections["diagnostic_metrics"]) == {
         "conditional.landing_geometry_out_rate"
     }

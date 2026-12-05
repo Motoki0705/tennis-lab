@@ -89,10 +89,10 @@ def assemble_players(
     players_per_side: int,
     threshold: float,
     crops: FeatureConfig,
-    require_full_roster: bool = True,
 ) -> PlayerInputs:
-    if (tracks.selection.players_per_side != players_per_side
-            or require_full_roster and any(tracks.selection.missing_per_side)):
+    if tracks.selection.players_per_side != players_per_side or any(
+        tracks.selection.missing_per_side
+    ):
         raise ValueError(
             f"Required {players_per_side} selected IDs per side; missing {tracks.selection.missing_per_side}"
         )
@@ -108,8 +108,6 @@ def assemble_players(
     ):
         raise ValueError("Tracking, candidates and source frame axes disagree")
     ids = np.array(tracks.selection.selected_track_ids, dtype=np.int64)
-    if not len(ids):
-        raise ValueError("No selected player tracks have court support")
     frame_indices: NDArray[np.int64] = np.repeat(
         np.arange(frames), np.diff(tracks.frame_offsets)
     )

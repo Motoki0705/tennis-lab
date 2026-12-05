@@ -131,7 +131,7 @@ DEPENDENCY_CHANGES = {
     ),
     "scene-benchmarks": (
         "tests/benchmarks/pipeline_qualification.py",
-        "tests/benchmarks/court_side_clip000_counterfactuals.py",
+        "tests/benchmarks/pipeline_stop_collection.py",
         "src/tasks/court_side/hypothesis.py",
     ),
     "tracking-benchmarks": (
