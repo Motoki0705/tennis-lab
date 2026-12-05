@@ -439,10 +439,21 @@ def test_eligibility_draw_and_both_methods_finish_before_reference_read(
             with read(path, "wb") as stream:
                 stream.write(json.dumps(content).encode())
         condition = runner.Condition("winner_flipped", 0, 42)
+        budget = runner.ConditionBudget(plan["limits"])
+        read_receipt = budget.receipt
+        # Count only RSS growth above the pytest worker's peak at condition start.
+        starting_peak_rss_kib: int = read_receipt()["peak_rss_kib"]
+
+        def condition_receipt() -> dict[str, Any]:
+            measured: dict[str, Any] = read_receipt()
+            measured["peak_rss_kib"] -= starting_peak_rss_kib
+            return measured
+
+        monkeypatch.setattr(budget, "receipt", condition_receipt)
         output = runner.run_condition(
             plan,
             condition,
-            runner.ConditionBudget(plan["limits"]),
+            budget,
             tmp_path,
             tmp_path,
             "development",
