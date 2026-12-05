@@ -81,6 +81,8 @@ export interface SwingSpec {
   miss: boolean;
   point: PointLink | null;
   skeleton: Exclude<SkeletonKind, "smpl22">;
+  /** Frames per second (30 by default); times are rounded to the millisecond, as a backend may give them. */
+  fps?: number;
   /** The annotated contact span, seconds (shown on the time slider). */
   contactWindow: { start: number; end: number } | null;
   qualityNotes?: readonly string[];
@@ -102,11 +104,12 @@ function toCoco(j: readonly V[], forward: V, right: V): V[] {
   return SKELETONS.coco17.joints.map((name) => byName[name] ?? j[JOINT_INDEX[name as (typeof SMPL_JOINTS)[number]]]);
 }
 
-const FPS = 30;
+const DEFAULT_FPS = 30;
 const START = -0.6;
 const END = 0.45;
 
 export function syntheticSwing(spec: SwingSpec): PoseSequence {
+  const FPS = spec.fps ?? DEFAULT_FPS;
   const psi0 = spec.side === "A" ? 0 : Math.PI;
   const late = spec.lateSec;
   const trunkYaw = keys([[-0.6, 20], [-0.35, 75], [-0.12, 70], [0, -5], [0.3, -40]], late);
@@ -248,6 +251,24 @@ export function withOccludedJoints(sequence: PoseSequence, names: readonly strin
     frames: sequence.frames.map((f) =>
       f.t >= from && f.t <= to ? { t: f.t, joints: f.joints.map((j, i) => (hidden.has(i) ? null : j)) } : f,
     ),
+  };
+}
+
+/**
+ * The listed frames (by index) keep only the named joints, none for a lost
+ * frame, and no ball: the player dropped out of view, but for a joint seen
+ * in one frame.
+ */
+export function withLostFrames(sequence: PoseSequence, frames: Readonly<Record<number, readonly string[]>>): PoseSequence {
+  const keep = new Map(Object.entries(frames).map(([i, names]) => [Number(i), new Set(names.map((name) => jointIndex(sequence.skeleton, name)))]));
+  for (const i of keep.keys()) if (!(Number.isInteger(i) && i >= 0 && i < sequence.frames.length)) throw new Error(`Sequence ${sequence.id} has no frame ${i}`);
+  return {
+    ...sequence,
+    frames: sequence.frames.map((f, i) => {
+      const kept = keep.get(i);
+      return kept ? { t: f.t, joints: f.joints.map((j, k) => (kept.has(k) ? j : null)) } : f;
+    }),
+    ball: sequence.ball && sequence.ball.map((p, i) => (keep.has(i) ? null : p)),
   };
 }
 

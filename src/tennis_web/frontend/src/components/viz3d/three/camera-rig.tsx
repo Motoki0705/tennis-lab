@@ -2,9 +2,10 @@
 
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import * as THREE from "three";
 
-import { type PanelLayout, panelRect } from "@/lib/viz3d/panels";
-import { presetPose, type FrameState } from "@/lib/viz3d/view";
+import { framingAspect, type PanelLayout } from "@/lib/viz3d/panels";
+import type { FrameState } from "@/lib/viz3d/view";
 
 import { OrbitRig } from "./orbit-rig";
 
@@ -18,14 +19,12 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
   const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
   const size = useThree((s) => s.size);
-  const panel = layout ? panelRect(layout, size.width, size.height, 0) : { w: size.width, h: size.height };
-  const aspect = panel.w / Math.max(1, panel.h);
+  const aspect = framingAspect(layout, size.width, size.height);
   // The rig holds no DOM listeners: Strict Mode may build a second one and drop it.
-  const [rig] = useState(() => new OrbitRig(camera));
-  const aspectRef = useRef(aspect);
-  useEffect(() => {
-    aspectRef.current = aspect;
-  }, [aspect]);
+  const [rig] = useState(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) throw new Error("The stage camera must be a perspective camera");
+    return new OrbitRig(camera);
+  });
 
   // Listeners live exactly as long as this effect (declared before `configure`, which sets touch-action).
   const element = gl.domElement;
@@ -47,9 +46,15 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
     rig.configure({ interactive, wheelZoom, coarsePointer, reducedMotion });
   }, [rig, interactive, wheelZoom, coarsePointer, reducedMotion]);
 
+  // The framing (and the orbit's limits) follows the canvas; declared first, so a preset placed in the same commit fits it.
+  useLayoutEffect(() => {
+    rig.setFraming(aspect, focus);
+    invalidate();
+  }, [rig, aspect, focus, invalidate]);
+
   // Only explicit view changes move the camera; a resize keeps the user's orbit.
   useLayoutEffect(() => {
-    rig.goTo(presetPose(view, aspectRef.current, focus), !reducedMotion);
+    rig.goToPreset(view, !reducedMotion);
     invalidate();
   }, [rig, view, viewNonce, focus, reducedMotion, invalidate]);
 

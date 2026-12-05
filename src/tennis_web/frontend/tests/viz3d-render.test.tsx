@@ -4,13 +4,37 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 
 import { PoseBackView } from "../src/components/viz3d/fallback/top-views";
+import { OrbitRig } from "../src/components/viz3d/three/orbit-rig";
 import { PanelCameras, type PanelGl, type PanelRegistry, renderPanels } from "../src/components/viz3d/three/panel-render";
 import { backViewFrame } from "../src/lib/viz3d/back-view";
 import { type CourtVec3, courtToWorld } from "../src/lib/viz3d/coords";
-import { type PanelLayout, panelRect } from "../src/lib/viz3d/panels";
+import {
+  framingAspect,
+  type PanelLayout,
+  panelRect,
+  type PanelView,
+  posePanelLayout,
+  positionPanelLayout,
+  SERVE_PANELS,
+} from "../src/lib/viz3d/panels";
+import { MAX_POSITION_GROUPS, positionFocus, preparePositions } from "../src/lib/viz3d/positions";
+import { layoutServes, serveToTrajectory } from "../src/lib/viz3d/serves";
 import { jointIndex, type PoseSequence, poseLayout, SKELETONS } from "../src/lib/viz3d/skeleton";
-import { labSwings } from "../src/lib/viz3d/synthetic/lab";
-import { CAMERA_FOV_DEG, type CameraPose, presetPose, VIEW_PRESETS } from "../src/lib/viz3d/view";
+import { labPositions, labServes, labSwings, labTrajectories, type SwingSet } from "../src/lib/viz3d/synthetic/lab";
+import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
+import { trajectoryFocus, trajectoryProblem, type TrajectoryItem } from "../src/lib/viz3d/trajectories";
+import {
+  CAMERA_FAR_M,
+  CAMERA_FOV_DEG,
+  CAMERA_NEAR_M,
+  type CameraPose,
+  ORBIT_DISTANCE_M,
+  poseDistance,
+  presetPose,
+  type ViewFocus,
+  type ViewPreset,
+  VIEW_PRESETS,
+} from "../src/lib/viz3d/view";
 
 /** Where a court point lands on `camera`'s picture (NDC: on screen within ±1, in front with |z| <= 1). */
 function ndc(camera: THREE.Camera, p: CourtVec3) {
@@ -113,6 +137,158 @@ test("panels draw with cameras of their own, and back in one view every joint is
       assert.ok(cut, "a stale panel aspect cuts joints off");
     }
   }
+});
+
+/**
+ * Canvas sizes (CSS px) of a 3D part: a 390 px phone (the page's padding and
+ * `clamp(320px, 60vh, 600px)` of an 844 px screen), a 320 px phone at the
+ * smallest height, a tablet and a desktop.
+ */
+const CANVASES = [
+  { name: "390px", width: 358, height: 506 },
+  { name: "320px", width: 288, height: 320 },
+  { name: "768px", width: 736, height: 600 },
+  { name: "1440px", width: 1100, height: 540 },
+] as const;
+type Canvas = (typeof CANVASES)[number];
+
+/** What one panel draws: its camera's move (`PanelView`) and the points it must keep in view. */
+interface PanelContent {
+  view: PanelView | null;
+  points: CourtVec3[];
+}
+
+/**
+ * Places the camera the way a part does (`CameraRig`: framing, then the
+ * preset, then frames of the orbit controls) and checks every point of every
+ * panel against that panel's camera (`PanelCameras`, as drawn).
+ */
+function placeLikeAPart(canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, preset: ViewPreset) {
+  // The stage's camera, with the canvas's aspect as R3F sets it.
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, canvas.width / canvas.height, CAMERA_NEAR_M, CAMERA_FAR_M);
+  const rig = new OrbitRig(camera);
+  rig.configure({ interactive: true, wheelZoom: true, coarsePointer: false, reducedMotion: false });
+  const aspect = framingAspect(layout, canvas.width, canvas.height);
+  rig.setFraming(aspect, focus);
+  rig.goToPreset(preset, false);
+  for (let frame = 0; frame < 3; frame++) rig.update(1 / 60, frame * 16);
+  return { camera, rig, aspect };
+}
+
+/** Points of each panel off its camera's picture (as drawn: `PanelCameras`). */
+function offScreen(camera: THREE.PerspectiveCamera, canvas: Canvas, layout: PanelLayout | null, panels: PanelContent[]) {
+  const cameras = new PanelCameras();
+  return panels.map(({ view, points }, i) => {
+    const panelCamera = layout ? cameras.sync(i, camera, panelRect(layout, canvas.width, canvas.height, i), view) : camera;
+    return points.filter((p) => !onScreen(panelCamera, p)).map((p) => ({ p, at: ndc(panelCamera, p) }));
+  });
+}
+
+function checkPreset(label: string, canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, panels: PanelContent[], preset: ViewPreset) {
+  const { camera, rig, aspect } = placeLikeAPart(canvas, layout, focus, preset);
+  // The controls kept the preset: neither its distance nor its centre was held back.
+  const pose = presetPose(preset, aspect, focus);
+  const target = new THREE.Vector3(...courtToWorld(pose.target));
+  assert.ok(rig.controls.target.distanceTo(target) < 1e-6, `${label}: the orbit moved the preset's centre`);
+  assert.ok(Math.abs(camera.position.distanceTo(rig.controls.target) - poseDistance(pose)) < 1e-6, `${label}: the orbit changed the preset's distance`);
+  assert.ok(camera.position.distanceTo(new THREE.Vector3(...courtToWorld(pose.position))) < 1e-6, `${label}: the orbit moved the camera off the preset`);
+  offScreen(camera, canvas, layout, panels).forEach((off, i) => {
+    const e = off[0];
+    assert.equal(off.length, 0, `${label} panel ${i}: ${off.length}/${panels[i].points.length} off screen, e.g. ${e?.p} at NDC ${e?.at.toArray().map((v) => v.toFixed(2))}`);
+  });
+  return panels.reduce((n, p) => n + p.points.length, 0);
+}
+
+test("every preset, through the real orbit controls, keeps every drawn position in view (1 to 4 panels, phone to desktop)", () => {
+  const lab = labPositions();
+  // Won/lost as the lab page compares them; one group; and the most groups (won/lost × pair).
+  const splits = [
+    { name: "1 group", group: () => "all", groups: [{ id: "all", label: "全" }] },
+    { name: "won/lost", group: (s: { group: string }) => s.group, groups: [{ id: "won", label: "得点" }, { id: "lost", label: "失点" }] },
+    {
+      name: "4 groups",
+      group: (s: { group: string; side: string }) => `${s.group}-${s.side}`,
+      groups: ["won-A", "lost-A", "won-B", "lost-B"].map((id) => ({ id, label: id })),
+    },
+  ];
+  assert.equal(splits[2].groups.length, MAX_POSITION_GROUPS);
+  let checked = 0;
+  for (const { id: phase } of POSITION_PHASES)
+    for (const split of splits) {
+      const samples = lab.samples.filter((s) => s.phase === phase).map((s) => ({ ...s, group: split.group(s) }));
+      const prepared = preparePositions(samples, split.groups, { sides: "all" });
+      assert.ok(prepared.counts.drawn > 0);
+      const layout = positionPanelLayout(prepared.panels.length);
+      const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
+      const focus = positionFocus(samples);
+      for (const canvas of CANVASES)
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`positions ${phase} ${split.name} ${canvas.name} ${id}`, canvas, layout, focus, panels, id);
+    }
+  assert.ok(checked > 10_000);
+});
+
+test("the review's case: the side view of the won/lost positions on a 390 px phone is farther than the usual orbit limit", () => {
+  const canvas = CANVASES[0];
+  const samples = labPositions().samples.filter((s) => s.phase === "serve_contact");
+  const prepared = preparePositions(samples, [{ id: "won", label: "得点" }, { id: "lost", label: "失点" }], { sides: "all" });
+  const layout = positionPanelLayout(2);
+  const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
+  assert.equal(prepared.counts.drawn, 120);
+  const { camera, rig } = placeLikeAPart(canvas, layout, positionFocus(samples), "side");
+  const distance = camera.position.distanceTo(rig.controls.target);
+  assert.ok(distance > ORBIT_DISTANCE_M.max + 40, `${distance}`);
+  assert.deepEqual(offScreen(camera, canvas, layout, panels).map((off) => off.length), [0, 0]);
+  // The check can fail: held at the usual limit (as before), the controls pull the camera in and about half the positions leave the picture.
+  rig.controls.maxDistance = ORBIT_DISTANCE_M.max;
+  rig.update(1 / 60, 100);
+  assert.ok(Math.abs(camera.position.distanceTo(rig.controls.target) - ORBIT_DISTANCE_M.max) < 1e-6);
+  const cut = offScreen(camera, canvas, layout, panels).reduce((n, off) => n + off.length, 0);
+  assert.ok(cut > 40, `${cut} cut off at the usual limit`);
+});
+
+test("every preset, through the real orbit controls, keeps every drawn serve and shot in view", () => {
+  const sampled = (items: readonly TrajectoryItem[]) =>
+    items.filter((item) => trajectoryProblem(item) === null).flatMap((item) => item.segments.flatMap((segment) => segment.map(([, x, y, z]): CourtVec3 => [x, y, z])));
+  let checked = 0;
+  for (const [server, serves] of Object.entries(labServes()))
+    for (const display of ["grid", "overlay"] as const) {
+      const { panels } = layoutServes(serves, { display, serveNumber: "all", serveSide: "all" });
+      const layout = display === "grid" ? SERVE_PANELS : null;
+      const content = panels.map((p) => ({ view: null, points: sampled(p.items) }));
+      const focus = trajectoryFocus(serves.map(serveToTrajectory));
+      for (const canvas of CANVASES)
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`serves ${server} ${display} ${canvas.name} ${id}`, canvas, layout, focus, content, id);
+    }
+  // The lab's shots, and a high lob landing deep beyond the baseline (outside the court's own box).
+  const lob: TrajectoryItem = {
+    id: "lob",
+    segments: [Array.from({ length: 30 }, (_, i): [number, number, number, number] => [i / 20, 1, -11 + i, 1 + 9 * Math.sin((Math.PI * i) / 29)])],
+    category: "won",
+    bounce: { x: 1, y: 18, call: "out", source: "estimated" },
+    point: null,
+    label: "lob",
+    details: [],
+  };
+  const shots = [...Object.values(labTrajectories()).flatMap((t) => t.items), lob];
+  const points = [...sampled(shots), [1, 18, 0] as CourtVec3];
+  for (const canvas of CANVASES)
+    for (const { id } of VIEW_PRESETS) checked += checkPreset(`shots ${canvas.name} ${id}`, canvas, null, trajectoryFocus(shots), [{ view: null, points }], id);
+  assert.ok(checked > 10_000);
+});
+
+test("every preset, through the real orbit controls, keeps every joint in view, side by side and overlaid", () => {
+  const sets: SwingSet[] = ["same_spot", "across_ends", "lone_frame"];
+  for (const set of sets)
+    for (const arrangement of ["panels", "overlay"] as const) {
+      const pose = poseLayout(labSwings(set), arrangement);
+      const panels = pose.panels.map((p) => ({ view: p.view, points: p.sequences.flatMap((s) => s.frames.flatMap((f) => f.joints.filter((j): j is CourtVec3 => j !== null))) }));
+      // The view picks the columns by the screen's width; either may meet any canvas here.
+      for (const wide of [false, true]) {
+        const layout = posePanelLayout(pose.panels.length, wide);
+        for (const canvas of CANVASES)
+          for (const { id } of VIEW_PRESETS) checkPreset(`pose ${set} ${arrangement} wide=${wide} ${canvas.name} ${id}`, canvas, layout, pose.focus, panels, id);
+      }
+    }
 });
 
 test("panel groups get their own visibility back even when a draw fails", () => {

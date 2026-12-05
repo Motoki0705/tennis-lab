@@ -6,7 +6,7 @@ import { devPagesEnabled } from "../src/lib/data/dev-pages";
 import type { ShotTrajectory } from "../src/lib/contract/types";
 import { bounceFromLanding, courtSide, positionQuality, sideLabelsOf, trajectorySegments } from "../src/lib/viz3d/adapters";
 import { backViewBox, backViewFrame, backX } from "../src/lib/viz3d/back-view";
-import { type CourtVec3, courtToWorld, NET } from "../src/lib/viz3d/coords";
+import { type CourtVec3, courtToWorld, NET, STAGE_EXTENT } from "../src/lib/viz3d/coords";
 import { LANDING_CALL, landingMark } from "../src/lib/viz3d/landing";
 import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
 import { NEUTRAL, OUT_MARK } from "../src/lib/viz3d/palette";
@@ -29,20 +29,25 @@ import {
   anchorOf,
   ballTrail,
   COCO17_JOINTS,
+  FRAME_TIME_TOLERANCE,
+  framePosition,
   jointIndex,
   MAX_POSE_FRAMES,
+  nearestStep,
   type PoseSequence,
   poseLayout,
   poseProblem,
+  poseTimeline,
   SKELETONS,
   type SkeletonKind,
   SMPL_JOINTS,
   SMPL_PARENTS,
   sampleBall,
   samplePose,
+  stepAt,
   visibleGhostTimes,
 } from "../src/lib/viz3d/skeleton";
-import { labMatch, labPositions, labServes, labSwings, labTrajectories } from "../src/lib/viz3d/synthetic/lab";
+import { labMatch, labPositions, labServes, labSwings, labTrajectories, LONE_FRAME } from "../src/lib/viz3d/synthetic/lab";
 import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
 import { syntheticSwing } from "../src/lib/viz3d/synthetic/poses";
 import {
@@ -65,7 +70,18 @@ import {
   trajectoryProblem,
   type TrajectorySample,
 } from "../src/lib/viz3d/trajectories";
-import { CAMERA_FOV_DEG, presetPose, type ViewPreset, VIEW_PRESETS } from "../src/lib/viz3d/view";
+import {
+  CAMERA_FOV_DEG,
+  clampOrbitTarget,
+  courtFocus,
+  ORBIT_DISTANCE_M,
+  orbitLimits,
+  poseDistance,
+  presetPose,
+  type ViewFocus,
+  type ViewPreset,
+  VIEW_PRESETS,
+} from "../src/lib/viz3d/view";
 
 const CATS = OUTCOME_CATEGORIES;
 
@@ -452,7 +468,7 @@ test("pose sampling interpolates, keeps missing joints missing and never bridges
   for (const t of [0.075, 0.1, 0.125]) assert.equal(samplePose(s, t)?.present, 0, `nothing next to the missing frame at ${t}`);
   assert.equal(samplePose(s, -0.1), null);
   assert.equal(samplePose(s, 0.15)?.present, 22);
-  assert.deepEqual(sampleBall(s, 0.0125), [0, 0.25, 1]);
+  assert.deepEqual(sampleBall(s, 0.025), [0, 0.5, 1]);
   for (const t of [0.075, 0.1, 0.125]) assert.equal(sampleBall(s, t), null, `no ball next to the missing frame at ${t}`);
   assert.deepEqual(sampleBall(s, 0.15), [0, 3, 1]);
   assert.equal(sampleBall(seq(s.frames, null, { fps: 20 }), 0), null, "no ball at all");
@@ -480,6 +496,9 @@ test("the ball trail breaks at every frame without a ball, however short the gap
   assert.ok(Math.abs(mid[1][1][1] - 18.5) < 1e-9, `${mid[1][1]}`);
   // The first frame after the gap is one point: kept, for the caller to draw as a dot.
   assert.deepEqual(ballTrail(s, t(18)), [after[0], [at(18)]]);
+  // A time a hair before the frame (rounding) is that frame: its ball is part of the trail.
+  assert.deepEqual(ballTrail(s, t(18) - 1e-6), [after[0], [at(18)]]);
+  assert.deepEqual(sampleBall(s, t(18) - 1e-6), at(18));
   assert.deepEqual(ballTrail(seq([]), 1), []);
 
   // The review's case: one missing frame (1/60 s) between two frames with a ball.
@@ -488,6 +507,81 @@ test("the ball trail breaks at every frame without a ball, however short the gap
   for (const time of [t(0.5), t(1), t(1.5)]) assert.equal(sampleBall(short, time), null, `no ball at ${time * fps} frames`);
   assert.deepEqual(sampleBall(short, t(2)), at(2));
   assert.deepEqual(ballTrail(short, t(2)), [[at(0)], [at(2)]], "two dots, no line across the missing frame");
+});
+
+/** COCO17 frames at `fps` from frame 0, times rounded to `decimals`; `joints(i)` gives frame i's joints. */
+function cocoFrames(n: number, fps: number, decimals: number, joints: (i: number) => (CourtVec3 | null)[]): PoseSequence["frames"] {
+  return Array.from({ length: n }, (_, i) => ({ t: Number((i / fps).toFixed(decimals)), joints: joints(i) }));
+}
+
+test("the review's case: a joint seen in one frame between missing ones is drawn at that frame's step, and nowhere else", () => {
+  // 60 fps, times rounded to 6 decimals; the right wrist is valid only in frame 1 (0.016667 s), the hips in every frame.
+  const wrist = jointIndex("coco17", "right_wrist");
+  const hips = SKELETONS.coco17.hips as readonly number[];
+  const frames = cocoFrames(4, 60, 6, (i) =>
+    COCO17_JOINTS.map((_, k): CourtVec3 | null => (hips.includes(k) || (i === 1 && k === wrist) ? [k * 0.1, -10, 1] : null)),
+  );
+  const s = seq(frames, null, { skeleton: "coco17", fps: 60 });
+  assert.equal(poseProblem(s), null);
+  assert.equal(frames[1].t, 0.016667);
+  // The slider's steps are the frames themselves, and each step draws exactly its frame.
+  const timeline = poseTimeline([s]);
+  assert.deepEqual(timeline, frames.map((f) => f.t));
+  timeline.forEach((t, i) => assert.deepEqual(samplePose(s, t)?.joints, frames[i].joints, `step ${i}`));
+  assert.ok(samplePose(s, timeline[1])!.joints[wrist], "the wrist at its own frame");
+  for (const i of [0, 2]) assert.equal(samplePose(s, timeline[i])!.joints[wrist], null, `no wrist at frame ${i}`);
+  // Steps of 1/60 s from 0, as the old slider made them, miss the rounded time; the frame is still read as that frame.
+  const evenStep = 1 * (1 / 60);
+  assert.notEqual(evenStep, frames[1].t);
+  assert.deepEqual(framePosition(s, evenStep), { a: 1, b: 1, w: 0 });
+  assert.ok(samplePose(s, evenStep)!.joints[wrist]);
+  // Between frames (e.g. while another sequence is on its own frame) the wrist is not made up next to a missing one.
+  assert.equal(samplePose(s, 0.025)!.joints[wrist], null);
+});
+
+test("the frame at a time: within a quarter frame it is that frame, else the two around it", () => {
+  const frames = cocoFrames(5, 30, 3, () => COCO17_JOINTS.map((): CourtVec3 => [0, -10, 1]));
+  const s = seq(frames, null, { skeleton: "coco17", fps: 30 });
+  const q = FRAME_TIME_TOLERANCE / 30;
+  assert.deepEqual(framePosition(s, 0.033), { a: 1, b: 1, w: 0 });
+  assert.deepEqual(framePosition(s, 0.033 + q * 0.99), { a: 1, b: 1, w: 0 });
+  assert.deepEqual(framePosition(s, 0.033 - q * 0.99), { a: 1, b: 1, w: 0 });
+  const mid = framePosition(s, 0.05);
+  assert.equal(mid?.a, 1);
+  assert.equal(mid?.b, 2);
+  assert.ok(Math.abs(mid!.w - 0.5) < 0.05);
+  // At the ends: within the tolerance it is the end frame, beyond it nothing.
+  assert.deepEqual(framePosition(s, -q * 0.99), { a: 0, b: 0, w: 0 });
+  assert.deepEqual(framePosition(s, 0.133 + q * 0.99), { a: 4, b: 4, w: 0 });
+  assert.equal(framePosition(s, -q * 1.01), null);
+  assert.equal(framePosition(s, 0.133 + q * 1.01), null);
+});
+
+test("several sequences share one slider: each step is a frame of one, and the others read it as their own frame when they have one", () => {
+  const body = () => COCO17_JOINTS.map((): CourtVec3 => [0, -10, 1]);
+  // The same 30 fps grid rounded two ways, a 60 fps sequence, and one half a frame off the grid.
+  const a = seq(cocoFrames(10, 30, 3, body), null, { id: "a", skeleton: "coco17", fps: 30 });
+  const b = seq(cocoFrames(10, 30, 6, body), null, { id: "b", skeleton: "coco17", fps: 30 });
+  const c = seq(cocoFrames(20, 60, 6, body), null, { id: "c", skeleton: "coco17", fps: 60 });
+  const d = seq(
+    cocoFrames(10, 30, 6, body).map((f) => ({ ...f, t: f.t + 1 / 60 })),
+    null,
+    { id: "d", skeleton: "coco17", fps: 30 },
+  );
+  const timeline = poseTimeline([a, b, c, d]);
+  // c's 20 frames cover a's and b's; d's frames fall on c's odd frames, and its last frame is a step of its own.
+  assert.equal(timeline.length, 20);
+  for (const s of [a, b, c, d])
+    for (const f of s.frames) {
+      const step = nearestStep(timeline, f.t);
+      assert.deepEqual(framePosition(s, timeline[step]), { a: s.frames.indexOf(f), b: s.frames.indexOf(f), w: 0 }, `${s.id} t=${f.t}`);
+    }
+  // Playback stands on the last step it has reached.
+  assert.equal(stepAt(timeline, -1), 0);
+  assert.equal(stepAt(timeline, timeline[5]), 5);
+  assert.equal(stepAt(timeline, (timeline[5] + timeline[6]) / 2), 5);
+  assert.equal(stepAt(timeline, 99), timeline.length - 1);
+  assert.deepEqual(poseTimeline([]), []);
 });
 
 test("pose problems are detected", () => {
@@ -557,9 +651,11 @@ test("the 2D back view frames every joint of every frame, shared by side-by-side
   assert.ok(backViewFrame([smash("smash", "A", 2, -10)]).heightM > 2.6, "taller than the raised wrist");
   // From behind B's end, B's right hand (−x) is on the right.
   assert.equal(backX("B", [-1, 9, 1]), 1);
-  // Ghosts: at their own time the figure is there instead.
-  assert.deepEqual(visibleGhostTimes([0, 0.5], 0), [0.5]);
-  assert.deepEqual(visibleGhostTimes([0, 0.5], 0.2), [0, 0.5]);
+  // Ghosts: at their own frame the figure is there instead (10 fps: within a quarter frame, 0.025 s).
+  const ten = standing("a", "A", 2, -10);
+  assert.deepEqual(visibleGhostTimes(ten, [0, 0.5], 0), [0.5]);
+  assert.deepEqual(visibleGhostTimes(ten, [0, 0.5], 0.001), [0.5], "a rounded time is the same frame");
+  assert.deepEqual(visibleGhostTimes(ten, [0, 0.5], 0.1), [0, 0.5]);
 });
 
 test("aligning a sequence moves its hips onto the reference and turns it for the other end", () => {
@@ -676,19 +772,50 @@ test("every preset keeps the whole court in view at phone and desktop aspects", 
   assert.ok(project(top, [0, -COURT.halfLength, 0], 1.6).y < project(top, [0, COURT.halfLength, 0], 1.6).y, "top view: pair A at the bottom");
 });
 
-test("a focused preset keeps the focus box in view", () => {
-  const focus = { min: [0.8, -11.2, 0] as CourtVec3, max: [3.2, -8.8, 2.8] as CourtVec3 };
-  for (const aspect of [0.5, 1.8])
-    for (const { id } of VIEW_PRESETS) {
-      const pose = presetPose(id as ViewPreset, aspect, focus);
-      for (const x of [focus.min[0], focus.max[0]])
-        for (const y of [focus.min[1], focus.max[1]])
-          for (const z of [focus.min[2], focus.max[2]]) {
-            const q = project(pose, [x, y, z], aspect);
-            assert.ok(q.depth > 0 && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1, `${id} @${aspect}`);
-          }
+test("a focused preset keeps the focus box in view: a subject, or the court widened to what is drawn", () => {
+  const subject: ViewFocus = { kind: "subject", min: [0.8, -11.2, 0], max: [3.2, -8.8, 2.8] };
+  // A lob above the court box, a player well behind the baseline and one wide of the court.
+  const drawn = courtFocus([
+    [0, 2, 9],
+    [1, -16.5, 0],
+    [8.2, 3, 0],
+  ]);
+  assert.deepEqual(drawn, { kind: "court", min: [-6.2, -16.5, 0], max: [8.2, 13.2, 9] });
+  for (const focus of [subject, drawn])
+    for (const aspect of [0.17, 0.5, 1.8])
+      for (const { id } of VIEW_PRESETS) {
+        const pose = presetPose(id as ViewPreset, aspect, focus);
+        for (const x of [focus.min[0], focus.max[0]])
+          for (const y of [focus.min[1], focus.max[1]])
+            for (const z of [focus.min[2], focus.max[2]]) {
+              const q = project(pose, [x, y, z], aspect);
+              assert.ok(q.depth > 0 && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1, `${focus.kind} ${id} @${aspect}`);
+            }
+      }
+  // The court alone keeps its framing (aimed low, near the middle).
+  for (const { id } of VIEW_PRESETS) assert.deepEqual(presetPose(id, 1.2, courtFocus([])), presetPose(id, 1.2));
+  assert.throws(() => presetPose("side", 1, { kind: "subject", min: [1, 0, 0], max: [0, 1, 1] }), /min <= max/);
+  assert.throws(() => courtFocus([[0, NaN, 0]]), /not finite/);
+  for (const aspect of [0, -1, NaN]) assert.throws(() => presetPose("top", aspect), /aspect must be positive/);
+});
+
+test("the orbit's limits come from the presets: every preset is inside the distance range, and the far plane beyond it", () => {
+  const subject: ViewFocus = { kind: "subject", min: [0.8, -11.2, 0], max: [1.4, -10.6, 1.9] };
+  for (const focus of [null, subject, courtFocus([[0, -18, 10]])])
+    for (const aspect of [0.12, 0.35, 1, 2.6]) {
+      const limits = orbitLimits(aspect, focus);
+      assert.ok(limits.minDistance <= ORBIT_DISTANCE_M.min && limits.maxDistance >= ORBIT_DISTANCE_M.max);
+      for (const { id } of VIEW_PRESETS) {
+        const pose = presetPose(id, aspect, focus);
+        const d = poseDistance(pose);
+        assert.ok(d >= limits.minDistance && d <= limits.maxDistance, `${id} @${aspect}: ${d} outside ${limits.minDistance}..${limits.maxDistance}`);
+        assert.deepEqual(clampOrbitTarget(pose.target), pose.target, `${id} @${aspect}: the orbit would move the preset's centre`);
+      }
+      // The far plane reaches across the stage from the farthest camera.
+      assert.ok(limits.far >= limits.maxDistance + Math.hypot(2 * STAGE_EXTENT.halfWidth, 2 * STAGE_EXTENT.halfLength), `${limits.far}`);
     }
-  assert.throws(() => presetPose("side", 1, { min: [1, 0, 0], max: [0, 1, 1] }), /min <= max/);
+  // A narrow panel's side view needs more than the usual distance: the limit widens to it instead of cutting it short.
+  assert.ok(orbitLimits(0.35).maxDistance > 100);
 });
 
 test("panels split the canvas with gaps and cover it", () => {
@@ -868,6 +995,17 @@ test("synthetic lab data is deterministic and valid for the parts", () => {
   assert.equal(ballTrail(late, 0.3).length, 2, "its ball track drops out for a while");
   const across = labSwings("across_ends");
   assert.deepEqual(across.map((s) => s.side), ["A", "A", "B"]);
+  // One swing at 60 fps: lost frames around a frame with only the right wrist, and no ball there.
+  const [lone] = labSwings("lone_frame");
+  assert.equal(poseProblem(lone), null);
+  assert.equal(lone.fps, LONE_FRAME.fps);
+  assert.equal(lone.frames[LONE_FRAME.contactFrame].t, 0);
+  for (const i of LONE_FRAME.lost) assert.ok(lone.frames[i].joints.every((j) => j === null) && lone.ball![i] === null, `frame ${i} is lost`);
+  const kept = lone.frames[LONE_FRAME.lone].joints.flatMap((j, k) => (j ? [k] : []));
+  assert.deepEqual(kept, [jointIndex("coco17", LONE_FRAME.joint)]);
+  assert.equal(lone.ball![LONE_FRAME.lone], null);
+  for (const i of [LONE_FRAME.lost[0] - 1, LONE_FRAME.lost[1] + 1]) assert.equal(samplePose(lone, lone.frames[i].t)?.present, 17, `frame ${i} is whole`);
+  assert.deepEqual(poseTimeline([lone]), lone.frames.map((f) => f.t));
   assert.equal(across[2].skeleton, "smpl24");
   // The same swing as COCO17 and as SMPL stands at the same place.
   const spec = { id: "x", label: "x", side: "A", color: "#000", at: { x: 1, y: -9 }, lateSec: 0, kneeLoad: 0.5, miss: false, point: null, contactWindow: null } as const;

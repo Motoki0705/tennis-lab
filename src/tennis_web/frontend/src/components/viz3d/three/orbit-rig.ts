@@ -1,14 +1,16 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-import { courtToWorld, STAGE_EXTENT } from "@/lib/viz3d/coords";
+import { courtToWorld, worldToCourt } from "@/lib/viz3d/coords";
 import { type BenchmarkSummary, FrameMeter } from "@/lib/viz3d/perf";
-import type { CameraPose } from "@/lib/viz3d/view";
+import { type CameraPose, clampOrbitTarget, orbitLimits, poseDistance, presetPose, type ViewFocus, type ViewPreset } from "@/lib/viz3d/view";
 
 const TRANSITION_SEC = 0.7;
 /** Longest step a preset transition takes per frame: after an idle pause the glide still plays. */
 const MAX_STEP_SEC = 1 / 20;
 export const BENCHMARK_SEC = 4;
+/** Rounding allowed between a preset's distance and the limits computed from it. */
+const DISTANCE_EPS_M = 1e-6;
 
 export interface RigOptions {
   interactive: boolean;
@@ -28,13 +30,12 @@ export class OrbitRig {
   private placed = false;
   private options: RigOptions | null = null;
   private element: HTMLElement | null = null;
+  private framing: { aspect: number; focus: ViewFocus | null } | null = null;
 
   /** Builds the controls without touching the DOM: listeners come and go with `attach`/`detach`. */
-  constructor(private readonly camera: THREE.Camera) {
+  constructor(private readonly camera: THREE.PerspectiveCamera) {
     this.controls = new OrbitControls(camera);
     this.controls.dampingFactor = 0.12;
-    this.controls.minDistance = 2.5;
-    this.controls.maxDistance = 70;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.screenSpacePanning = true;
   }
@@ -68,8 +69,34 @@ export class OrbitRig {
     if (this.element && this.options) this.element.style.touchAction = this.options.interactive ? "none" : "pan-y";
   }
 
-  /** Moves to a pose; the first placement and "reduce motion" jump, others glide. */
-  goTo(pose: CameraPose, animate: boolean) {
+  /**
+   * What the presets fit: the aspect of the canvas (or of one panel) and the
+   * focus. The orbit's distance range and the far plane follow from the same
+   * presets (`orbitLimits`), so no preset is pulled in, cut off or clipped.
+   */
+  setFraming(aspect: number, focus: ViewFocus | null) {
+    const limits = orbitLimits(aspect, focus);
+    this.framing = { aspect, focus };
+    this.controls.minDistance = limits.minDistance;
+    this.controls.maxDistance = limits.maxDistance;
+    if (this.camera.far !== limits.far) {
+      this.camera.far = limits.far;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Moves to a preset fitted to the framing (`setFraming` first); the first placement and "reduce motion" jump, others glide. */
+  goToPreset(preset: ViewPreset, animate: boolean) {
+    if (!this.framing) throw new Error("OrbitRig.setFraming must come before a preset");
+    this.goTo(presetPose(preset, this.framing.aspect, this.framing.focus), animate);
+  }
+
+  private goTo(pose: CameraPose, animate: boolean) {
+    const distance = poseDistance(pose);
+    const { minDistance, maxDistance } = this.controls;
+    if (distance < minDistance - DISTANCE_EPS_M || distance > maxDistance + DISTANCE_EPS_M) {
+      throw new Error(`A preset at ${distance} m is outside the orbit's range ${minDistance}..${maxDistance} m`);
+    }
     const to = new THREE.Vector3(...courtToWorld(pose.position));
     const toTarget = new THREE.Vector3(...courtToWorld(pose.target));
     if (!animate || !this.placed) {
@@ -125,11 +152,9 @@ export class OrbitRig {
       }
       moving = true;
     }
-    // Keep the orbit centre over the stage (world: x across, y up, z = -court y).
+    // Keep the orbit centre over the stage, where the presets aim too.
     const target = this.controls.target;
-    target.x = THREE.MathUtils.clamp(target.x, -STAGE_EXTENT.halfWidth, STAGE_EXTENT.halfWidth);
-    target.y = THREE.MathUtils.clamp(target.y, 0, 3);
-    target.z = THREE.MathUtils.clamp(target.z, -STAGE_EXTENT.halfLength, STAGE_EXTENT.halfLength);
+    target.set(...courtToWorld(clampOrbitTarget(worldToCourt([target.x, target.y, target.z]))));
     return this.controls.update(Math.min(delta, MAX_STEP_SEC)) || moving;
   }
 }

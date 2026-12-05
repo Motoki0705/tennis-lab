@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 
 import type { MissingCount } from "@/lib/viz3d/missing";
-import type { PanelLayout } from "@/lib/viz3d/panels";
+import { PANEL_GAP_PX, positionPanelLayout } from "@/lib/viz3d/panels";
 import { DENSITY_RAMP, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 import {
   countByQuality,
@@ -12,6 +12,7 @@ import {
   densityBySide,
   MAX_POSITION_GROUPS,
   POSITION_QUALITY_LABEL,
+  positionFocus,
   type PositionGroup,
   type PositionSample,
   preparePositions,
@@ -72,6 +73,7 @@ export function PositionView({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prepared = useMemo(() => preparePositions(samples, groups, { sides, limit }), [samples, groups, sides, limit]);
+  const focus = useMemo(() => positionFocus(samples), [samples]);
   const panels = useMemo(
     () =>
       prepared.panels.map((p) => ({
@@ -83,7 +85,7 @@ export function PositionView({
     [prepared, sides],
   );
   const scaleMax = Math.max(0, ...panels.flatMap((p) => p.density.map((d) => d.grid.max)));
-  const layout: PanelLayout | null = panels.length > 1 ? { cols: panels.length, rows: 1, gapPx: 6 } : null;
+  const layout = positionPanelLayout(panels.length);
   const shown = useMemo(() => panels.flatMap((p) => p.samples), [panels]);
   const quality = countByQuality(shown);
   const selected = shown.find((s) => s.id === selectedId) ?? null;
@@ -93,7 +95,7 @@ export function PositionView({
   const overlay = (
     <div
       className="pointer-events-none absolute inset-0 grid"
-      style={{ gap: 6, gridTemplateColumns: `repeat(${panels.length}, minmax(0, 1fr))` }}
+      style={{ gap: PANEL_GAP_PX, gridTemplateColumns: `repeat(${panels.length}, minmax(0, 1fr))` }}
       data-testid="position-panel-labels"
     >
       {panels.map((p) => (
@@ -150,6 +152,7 @@ export function PositionView({
       <VizFrame
         label={title}
         initialView={initialView}
+        focus={focus}
         height={height}
         showPerf={showPerf}
         layoutKey={String(panels.length)}

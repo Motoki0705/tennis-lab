@@ -14,7 +14,7 @@ import type { PoseSequence } from "../skeleton";
 import type { TrajectoryItem } from "../trajectories";
 import { LAB_MATCH_ID } from "./lab-ids";
 import { syntheticPositions } from "./positions";
-import { syntheticSwing, withBallGap, withOccludedJoints } from "./poses";
+import { syntheticSwing, withBallGap, withLostFrames, withOccludedJoints } from "./poses";
 import { syntheticServes } from "./serves";
 import { syntheticShotRows, toTrajectoryItems } from "./shots";
 
@@ -53,13 +53,21 @@ export function labPositions() {
   return syntheticPositions(labMatch());
 }
 
-export type SwingSet = "same_spot" | "across_ends";
+export type SwingSet = "same_spot" | "across_ends" | "lone_frame";
+
+/**
+ * The `lone_frame` swing: 60 fps from -0.6 s, so frame 36 is the contact.
+ * Frames 32 and 34 are lost, and frame 33 (-0.05 s) between them shows only
+ * the right wrist.
+ */
+export const LONE_FRAME = { fps: 60, contactFrame: 36, lost: [32, 34], lone: 33, joint: "right_wrist" } as const;
 
 /**
  * Swings for the pose lab. `same_spot`: a success and a late miss at the same
  * place (COCO17). `across_ends`: the same two plus a success at the other end
  * and another place, as SMPL 24 joints, so the layout has to keep players far
- * apart in view.
+ * apart in view. `lone_frame`: one swing at 60 fps with a joint seen in a
+ * single frame between lost frames (`LONE_FRAME`).
  */
 export function labSwings(set: SwingSet = "same_spot"): PoseSequence[] {
   const match = labMatch();
@@ -69,6 +77,26 @@ export function labSwings(set: SwingSet = "same_spot"): PoseSequence[] {
     return pointLink(found);
   };
   const at = { x: 2.2, y: -10.6 };
+  if (set === "lone_frame") {
+    const swing = syntheticSwing({
+      id: "swing-lone",
+      label: "一瞬見失ったフォア（60fps）",
+      side: "A",
+      color: SLOT.aqua,
+      at,
+      lateSec: 0,
+      kneeLoad: 0.85,
+      miss: false,
+      point: point("demo-001-p3"),
+      skeleton: "coco17",
+      fps: LONE_FRAME.fps,
+      contactWindow: { start: -0.017, end: 0.017 },
+      qualityNotes: ["−0.067秒と−0.033秒は選手が見えず、その間の−0.050秒は右手首だけ2視点で取れた"],
+    });
+    const frames: Record<number, readonly string[]> = Object.fromEntries(LONE_FRAME.lost.map((i) => [i, []]));
+    frames[LONE_FRAME.lone] = [LONE_FRAME.joint];
+    return [withLostFrames(swing, frames)];
+  }
   const success = syntheticSwing({
     id: "swing-in",
     label: "入ったフォア",

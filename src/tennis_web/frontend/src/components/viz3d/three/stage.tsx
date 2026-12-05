@@ -5,7 +5,7 @@ import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, 
 import * as THREE from "three";
 
 import { type PanelLayout, panelRect, type PanelView } from "@/lib/viz3d/panels";
-import { CAMERA_FOV_DEG, type FrameState, type RenderStats } from "@/lib/viz3d/view";
+import { CAMERA_FAR_M, CAMERA_FOV_DEG, CAMERA_NEAR_M, type FrameState, type RenderStats } from "@/lib/viz3d/view";
 
 import { CameraRig } from "./camera-rig";
 import { CourtModel } from "./court-model";
@@ -193,7 +193,7 @@ export function Stage({ frame, layout = null, onPointerMissed, lit = false, chil
       dpr={[1, MAX_DPR]}
       flat
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
-      camera={{ fov: CAMERA_FOV_DEG, near: 0.3, far: 300, position: [0, 9, 25] }}
+      camera={{ fov: CAMERA_FOV_DEG, near: CAMERA_NEAR_M, far: CAMERA_FAR_M, position: [0, 9, 25] }}
       events={factory}
       onPointerMissed={onPointerMissed}
       onCreated={({ gl }) => {

@@ -6,20 +6,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { backViewFrame } from "@/lib/viz3d/back-view";
 import { countByReason } from "@/lib/viz3d/missing";
-import type { PanelLayout } from "@/lib/viz3d/panels";
+import { posePanelLayout } from "@/lib/viz3d/panels";
 import { STAGE } from "@/lib/viz3d/palette";
 import {
   MAX_GHOST_TIMES,
   MAX_POSE_SEQUENCES,
+  nearestStep,
   type PoseArrangement,
   poseLayout,
   POSE_PROBLEM_LABEL,
   poseProblem,
   type PoseSequence,
+  poseTimeline,
   samplePose,
   SKELETONS,
   type SkeletonKind,
-  timeRange,
+  stepAt,
 } from "@/lib/viz3d/skeleton";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
@@ -68,46 +70,50 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   );
   const shown = useMemo(() => valid.slice(0, MAX_POSE_SEQUENCES), [valid]);
   const ghostsShown = ghostTimes.slice(0, MAX_GHOST_TIMES);
-  const range = useMemo(() => timeRange(shown), [shown]);
-  // One frame of the finest sequence per slider step.
-  const frameStep = shown.length > 0 ? 1 / Math.max(...shown.map((s) => s.fps)) : 1;
-  const [time, setTime] = useState(() => (range ? Math.min(Math.max(0, range.start), range.end) : 0));
+  // The slider steps through real frames (`poseTimeline`); the time is the step's, read by each sequence as its own frame.
+  const timeline = useMemo(() => poseTimeline(shown), [shown]);
+  const [step, setStep] = useState(() => (timeline.length > 0 ? nearestStep(timeline, 0) : 0));
+  // A caller's new, shorter set of sequences keeps the step within its timeline.
+  const at = Math.min(step, Math.max(0, timeline.length - 1));
+  const time = timeline.length > 0 ? timeline[at] : 0;
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]["id"]>("0.25");
   // Side by side reads more clearly at first; overlaying shows timing differences on request.
   const [mode, setMode] = useState<PoseArrangement>("panels");
   const [ghosts, setGhosts] = useState(true);
 
-  // Playback advances the shared time; it only starts on the user's request, never by itself.
-  const last = useRef<number | null>(null);
+  // Playback steps frame by frame at the chosen speed (each frame held for its time, like slowed video), looping;
+  // it only starts on the user's request, never by itself.
+  const stepRef = useRef(at);
   useEffect(() => {
-    if (!playing || !range) return;
+    stepRef.current = at;
+  }, [at]);
+  useEffect(() => {
+    if (!playing || timeline.length === 0) return;
     let raf = 0;
+    let last: number | null = null;
+    let clock = timeline[stepRef.current];
+    const end = timeline[timeline.length - 1];
     const tick = (now: number) => {
-      const dt = last.current === null ? 0 : (now - last.current) / 1000;
-      last.current = now;
-      setTime((t) => {
-        const next = t + dt * Number(speed);
-        return next > range.end ? range.start : next;
-      });
+      clock += last === null ? 0 : ((now - last) / 1000) * Number(speed);
+      last = now;
+      if (clock > end) clock = timeline[0];
+      setStep(stepAt(timeline, clock));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      last.current = null;
-    };
-  }, [playing, speed, range]);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, speed, timeline]);
 
   const arrangement = shown.length > 1 ? mode : "overlay";
   const layout = useMemo(() => (shown.length > 0 ? poseLayout(shown, arrangement) : null), [shown, arrangement]);
   const panelCount = layout?.panels.length ?? 0;
-  const cols = panelCount <= 2 || wide ? panelCount : 2;
-  const panelLayout: PanelLayout | null = panelCount > 1 ? { cols, rows: Math.ceil(panelCount / cols), gapPx: 6 } : null;
+  const panelLayout = posePanelLayout(panelCount, wide);
+  const cols = panelLayout?.cols ?? 1;
   const backFrame = useMemo(() => backViewFrame(shown), [shown]);
   const shownGhosts = ghosts ? ghostsShown : [];
 
-  if (!range || !layout) {
+  if (timeline.length === 0 || !layout) {
     return (
       <div className="flex flex-col gap-2">
         <p className="rounded-xl border px-3 py-6 text-center text-sm text-muted-foreground">表示できる姿勢がありません。</p>
@@ -166,7 +172,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
           panelLayout ? (
             <div
               className="pointer-events-none absolute inset-0 grid"
-              style={{ gap: 6, gridTemplateColumns: `repeat(${panelLayout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${panelLayout.rows}, minmax(0, 1fr))` }}
+              style={{ gap: panelLayout.gapPx, gridTemplateColumns: `repeat(${panelLayout.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${panelLayout.rows}, minmax(0, 1fr))` }}
               data-testid="pose-panel-labels"
             >
               {layout.panels.map((p) => (
@@ -227,23 +233,22 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
             <span className="shrink-0 text-muted-foreground">時刻</span>
             <input
               type="range"
-              min={range.start}
-              max={range.end}
-              step={frameStep}
-              value={time}
+              min={0}
+              max={timeline.length - 1}
+              step={1}
+              value={at}
               onChange={(e) => {
                 setPlaying(false);
-                setTime(Number(e.target.value));
+                setStep(Number(e.target.value));
               }}
               className="w-full accent-[color:var(--primary)]"
-              aria-valuetext={`打点から${time >= 0 ? "+" : ""}${time.toFixed(2)}秒`}
+              aria-valuetext={`打点から${signedSeconds(time)}秒（${at + 1}／${timeline.length}フレーム）`}
             />
-            <span className="w-20 shrink-0 text-right tabular-nums">
-              {time >= 0 ? "+" : ""}
-              {time.toFixed(2)} 秒
+            <span className="w-24 shrink-0 text-right tabular-nums" data-testid="pose-time">
+              {signedSeconds(time)} 秒
             </span>
           </label>
-          <ContactWindows sequences={shown} range={range} />
+          <ContactWindows sequences={shown} timeline={timeline} />
         </div>
       </div>
       <CoverageNote
@@ -262,11 +267,20 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   );
 }
 
-/** Each sequence's contact window as a bar under the time slider; "なし" when the backend gives none. */
-function ContactWindows({ sequences, range }: { sequences: readonly PoseSequence[]; range: { start: number; end: number } }) {
-  const span = range.end - range.start || 1;
+/** Seconds from the contact to the millisecond (frames of 60 fps and more stay apart), signed. */
+function signedSeconds(t: number): string {
+  return `${t >= 0 ? "+" : ""}${t.toFixed(3)}`;
+}
+
+/**
+ * Each sequence's contact window as a bar under the time slider, at the
+ * slider's steps nearest to its ends (the slider steps by frame, not by
+ * second); "なし" when the backend gives none.
+ */
+function ContactWindows({ sequences, timeline }: { sequences: readonly PoseSequence[]; timeline: readonly number[] }) {
+  const along = (t: number) => (nearestStep(timeline, t) / Math.max(1, timeline.length - 1)) * 100;
   return (
-    <div className="flex flex-col gap-0.5 pl-9 pr-22" data-testid="contact-windows">
+    <div className="flex flex-col gap-0.5 pl-9 pr-26" data-testid="contact-windows">
       {sequences.map((s) => {
         const w = s.contactWindow;
         return (
@@ -275,11 +289,11 @@ function ContactWindows({ sequences, range }: { sequences: readonly PoseSequence
               <span
                 className="absolute top-0.5 h-2 rounded-sm"
                 style={{
-                  left: `${((Math.max(w.start, range.start) - range.start) / span) * 100}%`,
-                  width: `max(3px, ${((Math.min(w.end, range.end) - Math.max(w.start, range.start)) / span) * 100}%)`,
+                  left: `${along(w.start)}%`,
+                  width: `max(3px, ${along(w.end) - along(w.start)}%)`,
                   background: s.color,
                 }}
-                aria-label={`${s.label}の打点の幅 ${w.start.toFixed(2)}〜${w.end.toFixed(2)}秒`}
+                aria-label={`${s.label}の打点の幅 ${w.start.toFixed(3)}〜${w.end.toFixed(3)}秒`}
               />
             ) : (
               <span>{s.label}: 打点の幅なし</span>

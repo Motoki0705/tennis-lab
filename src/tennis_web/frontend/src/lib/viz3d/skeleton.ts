@@ -174,8 +174,13 @@ export interface PoseSequence {
 
 /** Most frames of one sequence (30 s at 30 fps). */
 export const MAX_POSE_FRAMES = 900;
-/** How far (in frames) a step between neighbouring frames may be off 1/fps: timestamps are rounded, a skipped frame is a whole frame. */
-const FRAME_STEP_TOLERANCE = 0.25;
+/**
+ * How far off (in frames) a time may be and still be read as exact. A step
+ * between neighbouring frames may be this far off 1/fps (timestamps are
+ * rounded; a skipped frame is a whole frame), and a time this close to a
+ * frame's time is that frame (`framePosition`): no float equality decides it.
+ */
+export const FRAME_TIME_TOLERANCE = 0.25;
 /** Most sequences compared at once, and most fixed-time ghosts per figure. */
 export const MAX_POSE_SEQUENCES = 4;
 export const MAX_GHOST_TIMES = 3;
@@ -213,7 +218,7 @@ export function poseProblem(sequence: PoseSequence): PoseProblem | null {
     const frame = sequence.frames[i];
     if (frame.joints.length !== def.joints.length) return "joint_count";
     if (!Number.isFinite(frame.t)) return "non_finite";
-    if (i > 0 && Math.abs((frame.t - sequence.frames[i - 1].t) * fps - 1) > FRAME_STEP_TOLERANCE) return "frame_step";
+    if (i > 0 && Math.abs((frame.t - sequence.frames[i - 1].t) * fps - 1) > FRAME_TIME_TOLERANCE) return "frame_step";
     for (const joint of frame.joints) if (joint !== null && !isFiniteVec3(joint)) return "non_finite";
   }
   const ball = sequence.ball;
@@ -233,12 +238,32 @@ export interface SampledPose {
   present: number;
 }
 
-/** The two frames around `t` (equal at a frame's own time) and the weight of the later one; `null` outside the frames. */
-function frameSpan(frames: readonly PoseFrame[], t: number): { a: number; b: number; w: number } | null {
-  if (frames.length === 0 || !(t >= frames[0].t && t <= frames[frames.length - 1].t)) return null;
-  const b = frames.findIndex((f) => f.t >= t);
-  if (frames[b].t === t) return { a: b, b, w: 0 };
-  return { a: b - 1, b, w: (t - frames[b - 1].t) / (frames[b].t - frames[b - 1].t) };
+/** Where a sequence is at one time: on frame `a` (`b === a`, `w = 0`), or between frames `a` and `b = a + 1`, `w` of the way to `b`. */
+export interface FramePosition {
+  a: number;
+  b: number;
+  w: number;
+}
+
+/**
+ * The frame at `t`: the frame within `FRAME_TIME_TOLERANCE` of it, else the
+ * two neighbouring frames. `null` outside the frames (beyond the tolerance).
+ */
+export function framePosition(sequence: PoseSequence, t: number): FramePosition | null {
+  const frames = sequence.frames;
+  const n = frames.length;
+  const tolerance = FRAME_TIME_TOLERANCE / sequence.fps;
+  if (n === 0 || !(t >= frames[0].t - tolerance && t <= frames[n - 1].t + tolerance)) return null;
+  // The first frame at or after `t` (n when none), by bisection.
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  for (const k of [lo - 1, lo]) if (k >= 0 && k < n && Math.abs(t - frames[k].t) <= tolerance) return { a: k, b: k, w: 0 };
+  return { a: lo - 1, b: lo, w: (t - frames[lo - 1].t) / (frames[lo].t - frames[lo - 1].t) };
 }
 
 /** Linear between two points; `null` when either is missing (nothing is made up across a missing frame). */
@@ -249,12 +274,12 @@ function between(p: CourtVec3 | null, q: CourtVec3 | null, w: number): CourtVec3
 }
 
 /**
- * The pose at time `t`, linear between the two neighbouring frames (one frame
- * apart, `poseProblem`). A joint missing in either frame stays missing.
- * `null` outside the sequence.
+ * The pose at time `t` (`framePosition`): a frame as it is, or linear between
+ * the two neighbouring frames (one frame apart, `poseProblem`), where a joint
+ * missing in either stays missing. `null` outside the sequence.
  */
 export function samplePose(sequence: PoseSequence, t: number): SampledPose | null {
-  const span = frameSpan(sequence.frames, t);
+  const span = framePosition(sequence, t);
   if (!span) return null;
   const a = sequence.frames[span.a].joints;
   const b = sequence.frames[span.b].joints;
@@ -268,7 +293,7 @@ export function samplePose(sequence: PoseSequence, t: number): SampledPose | nul
  */
 export function sampleBall(sequence: PoseSequence, t: number): CourtVec3 | null {
   const ball = sequence.ball;
-  const span = frameSpan(sequence.frames, t);
+  const span = framePosition(sequence, t);
   if (!ball || !span) return null;
   return between(ball[span.a], ball[span.b], span.w);
 }
@@ -283,10 +308,14 @@ export function sampleBall(sequence: PoseSequence, t: number): CourtVec3 | null 
 export function ballTrail(sequence: PoseSequence, t: number): CourtVec3[][] {
   const ball = sequence.ball;
   if (!ball) return [];
+  const frames = sequence.frames;
+  if (frames.length === 0) return [];
+  const span = framePosition(sequence, t);
+  // The frames passed by `t`: up to its frame (or the one before it), all after the sequence, none before.
+  const last = span ? span.a : t > frames[frames.length - 1].t ? frames.length - 1 : -1;
   const runs: CourtVec3[][] = [];
   let run: CourtVec3[] = [];
-  const frames = sequence.frames;
-  for (let i = 0; i < frames.length && frames[i].t <= t; i++) {
+  for (let i = 0; i <= last; i++) {
     const p = ball[i];
     if (p) {
       run.push(p);
@@ -295,9 +324,8 @@ export function ballTrail(sequence: PoseSequence, t: number): CourtVec3[][] {
     if (run.length > 0) runs.push(run);
     run = [];
   }
-  const span = frameSpan(frames, t);
-  const now = sampleBall(sequence, t);
-  if (span && span.w > 0 && now) run.push(now);
+  const now = span && span.w > 0 ? between(ball[span.a], ball[span.b], span.w) : null;
+  if (now) run.push(now);
   if (run.length > 0) runs.push(run);
   return runs;
 }
@@ -394,6 +422,7 @@ export function poseFocus(sequences: readonly PoseSequence[]): ViewFocus {
   }
   if (!Number.isFinite(max[2])) throw new Error("No joint to frame (check poseProblem first)");
   return {
+    kind: "subject",
     min: [min[0] - FOCUS_MARGIN_M, min[1] - FOCUS_MARGIN_M, 0],
     max: [max[0] + FOCUS_MARGIN_M, max[1] + FOCUS_MARGIN_M, max[2] + FOCUS_HEADROOM_M],
   };
@@ -428,19 +457,38 @@ export function poseLayout(sequences: readonly PoseSequence[], arrangement: Pose
   };
 }
 
-/** Ghost times drawn at `time`: at its own time the figure itself is there, and a ghost would only blur it. */
-export function visibleGhostTimes(ghostTimes: readonly number[], time: number): number[] {
-  return ghostTimes.filter((t) => Math.abs(t - time) > 1 / 60);
+/** A sequence's ghost times drawn at `time`: at the same frame (`FRAME_TIME_TOLERANCE`) the figure itself is there, and a ghost would only blur it. */
+export function visibleGhostTimes(sequence: PoseSequence, ghostTimes: readonly number[], time: number): number[] {
+  return ghostTimes.filter((t) => Math.abs(t - time) > FRAME_TIME_TOLERANCE / sequence.fps);
 }
 
-/** The time range covered by all sequences together. */
-export function timeRange(sequences: readonly PoseSequence[]): { start: number; end: number } | null {
-  let start = Infinity;
-  let end = -Infinity;
-  for (const s of sequences) {
-    if (s.frames.length === 0) continue;
-    start = Math.min(start, s.frames[0].t);
-    end = Math.max(end, s.frames[s.frames.length - 1].t);
-  }
-  return Number.isFinite(start) ? { start, end } : null;
+/**
+ * The times the time slider steps through: every frame of every sequence, in
+ * order. Frames of different sequences within `FRAME_TIME_TOLERANCE` (of the
+ * finest one's frames) of a step's first frame are that step, so each
+ * sequence reads the step as its own frame (`framePosition`).
+ */
+export function poseTimeline(sequences: readonly PoseSequence[]): number[] {
+  if (sequences.length === 0) return [];
+  const tolerance = FRAME_TIME_TOLERANCE / Math.max(...sequences.map((s) => s.fps));
+  const times = sequences.flatMap((s) => s.frames.map((f) => f.t)).sort((a, b) => a - b);
+  const steps: number[] = [];
+  for (const t of times) if (steps.length === 0 || t - steps[steps.length - 1] > tolerance) steps.push(t);
+  return steps;
+}
+
+/** The step of the timeline nearest to `t` (the first on a tie). */
+export function nearestStep(timeline: readonly number[], t: number): number {
+  if (timeline.length === 0) throw new Error("The timeline is empty");
+  let best = 0;
+  for (let i = 1; i < timeline.length; i++) if (Math.abs(timeline[i] - t) < Math.abs(timeline[best] - t)) best = i;
+  return best;
+}
+
+/** The last step at or before `t` (the first when `t` is before the timeline): where playback at `t` stands. */
+export function stepAt(timeline: readonly number[], t: number): number {
+  if (timeline.length === 0) throw new Error("The timeline is empty");
+  let i = 0;
+  while (i + 1 < timeline.length && timeline[i + 1] <= t) i++;
+  return i;
 }

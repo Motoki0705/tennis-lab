@@ -3,12 +3,13 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 
-import type { PanelLayout } from "@/lib/viz3d/panels";
+import { SERVE_PANELS } from "@/lib/viz3d/panels";
 import { OUTCOME_CATEGORIES } from "@/lib/viz3d/outcome";
 import { STAGE } from "@/lib/viz3d/palette";
 import { stepId } from "@/lib/viz3d/selection";
 import {
   layoutServes,
+  serveToTrajectory,
   SERVE_GRID,
   SERVE_OUTCOME_LABEL,
   SERVE_SIDE_LABEL,
@@ -16,7 +17,7 @@ import {
   type ServeItem,
   type ServeSide,
 } from "@/lib/viz3d/serves";
-import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote } from "@/lib/viz3d/trajectories";
+import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote, trajectoryFocus } from "@/lib/viz3d/trajectories";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
@@ -28,8 +29,6 @@ import { VizFrame } from "./viz-frame";
 const TrajectoryScene = dynamic(() => import("./scenes/trajectory-scene"), { ssr: false });
 
 const SERVE_CATEGORIES = OUTCOME_CATEGORIES;
-
-const GRID: PanelLayout = { cols: 2, rows: 2, gapPx: 6 };
 
 type NumberFilter = "all" | "1" | "2";
 type SideFilter = "all" | ServeSide;
@@ -68,6 +67,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       }),
     [serves, mode, number, side, limit],
   );
+  const focus = useMemo(() => trajectoryFocus(serves.map(serveToTrajectory)), [serves]);
   const shown = panels.flatMap((p) => p.items);
   const ids = shown.map((i) => i.id);
   const selected = shown.find((i) => i.id === selectedId) ?? null;
@@ -76,7 +76,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
 
   const overlay =
     mode === "grid" ? (
-      <div className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-2" style={{ gap: GRID.gapPx }} data-testid="serve-grid-labels">
+      <div className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-2" style={{ gap: SERVE_PANELS.gapPx }} data-testid="serve-grid-labels">
         {SERVE_GRID.map((c, i) => (
           <div key={i} className="relative rounded-lg ring-1 ring-white/10">
             <span
@@ -147,6 +147,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       <VizFrame
         label={title}
         initialView={initialView}
+        focus={focus}
         height={height}
         showPerf={showPerf}
         layoutKey={mode}
@@ -178,7 +179,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
           <TrajectoryScene
             frame={frame}
             panels={panels}
-            layout={mode === "grid" ? GRID : null}
+            layout={mode === "grid" ? SERVE_PANELS : null}
             categories={SERVE_CATEGORIES}
             selectedId={selected ? selected.id : null}
             hoveredId={hoveredId}

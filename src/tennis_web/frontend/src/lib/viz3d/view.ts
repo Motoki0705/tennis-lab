@@ -2,7 +2,7 @@
  * Camera views and the state a view shell hands to its 3D scene. No three.js
  * here, so the shells (and their tests) stay out of the 3D bundle.
  */
-import type { CourtVec3 } from "./coords";
+import { type CourtVec3, STAGE_EXTENT } from "./coords";
 import type { BenchmarkSummary } from "./perf";
 
 export type ViewPreset = "behind_a" | "behind_b" | "top" | "side";
@@ -16,6 +16,31 @@ export const VIEW_PRESETS: readonly { id: ViewPreset; label: string }[] = [
 
 /** Vertical field of view of every stage camera, degrees. */
 export const CAMERA_FOV_DEG = 38;
+/** Near clipping distance of every stage camera (metres). */
+export const CAMERA_NEAR_M = 0.3;
+/** Far clipping distance of every stage camera (metres), unless the orbit reaches farther (`orbitLimits`). */
+export const CAMERA_FAR_M = 300;
+
+/**
+ * Where the orbit's centre may go (court frame): over the stage, from the
+ * ground to 3 m. The orbit holds its centre inside, and the presets aim inside
+ * too (`presetPose`), so holding it never moves a preset.
+ */
+export const ORBIT_TARGET_BOUNDS = {
+  min: [-STAGE_EXTENT.halfWidth, -STAGE_EXTENT.halfLength, 0],
+  max: [STAGE_EXTENT.halfWidth, STAGE_EXTENT.halfLength, 3],
+} as const;
+
+export function clampOrbitTarget(p: CourtVec3): CourtVec3 {
+  const { min, max } = ORBIT_TARGET_BOUNDS;
+  return [Math.min(Math.max(p[0], min[0]), max[0]), Math.min(Math.max(p[1], min[1]), max[1]), Math.min(Math.max(p[2], min[2]), max[2])];
+}
+
+/** The orbit's distance range from its centre (metres), before the presets widen it (`orbitLimits`). */
+export const ORBIT_DISTANCE_M = { min: 2.5, max: 70 } as const;
+
+/** The stage up to a high lob: what a far plane keeps drawn, with the focus (`orbitLimits`). */
+const STAGE_BOX = { min: ORBIT_TARGET_BOUNDS.min, max: [ORBIT_TARGET_BOUNDS.max[0], ORBIT_TARGET_BOUNDS.max[1], 12] } as const;
 
 /** Directions from the target to the camera (court frame). */
 const PRESET_DIR: Record<ViewPreset, CourtVec3> = {
@@ -28,16 +53,43 @@ const PRESET_DIR: Record<ViewPreset, CourtVec3> = {
 
 /** What the court presets keep in view: the court, the serve area behind the baselines and lobs. */
 const COURT_BOX = { min: [-6.2, -13.2, 0], max: [6.2, 13.2, 3] } as const;
+/** The court presets look at this point, slid at most `COURT_REACH_M` towards the camera (the play is near the ground). */
+const COURT_AIM: CourtVec3 = [0, 0, 0.6];
+const COURT_REACH_M = 6;
 
 export interface CameraPose {
   position: CourtVec3;
   target: CourtVec3;
 }
 
-/** What the presets keep in view instead of the whole court (e.g. the players' bodies): a box in court metres. */
+/**
+ * What the presets keep in view, a box in court metres. `court`: the court
+ * with what is drawn on it (`courtFocus`), aimed low like the court alone.
+ * `subject`: a box around a subject instead of the court (e.g. the players'
+ * bodies), aimed at its centre.
+ */
 export interface ViewFocus {
+  kind: "court" | "subject";
   min: CourtVec3;
   max: CourtVec3;
+}
+
+/**
+ * The court widened to hold every point (`null` points, e.g. invalid input,
+ * are a caller error): what a court part's presets frame, so nothing it can
+ * draw (a lob, a player behind the baseline) is cut off.
+ */
+export function courtFocus(points: Iterable<CourtVec3>): ViewFocus {
+  const min: [number, number, number] = [...COURT_BOX.min];
+  const max: [number, number, number] = [...COURT_BOX.max];
+  for (const p of points) {
+    if (!p.every(Number.isFinite)) throw new Error(`A point to frame is not finite: ${p}`);
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], p[k]);
+      max[k] = Math.max(max[k], p[k]);
+    }
+  }
+  return { kind: "court", min, max };
 }
 
 /**
@@ -73,29 +125,28 @@ export function fitDistance(
 }
 
 /**
- * The camera pose of a preset that keeps the court (or the focus) in view on
- * a canvas of this aspect. The look-at point slides along the ground towards
- * the camera when that lets the camera come closer (the near end looks larger
- * in perspective, so a centred target wastes the top of the view).
+ * The camera pose of a preset that keeps the focus (by default the court) in
+ * view on a canvas of this aspect. The look-at point slides along the ground
+ * towards the camera when that lets the camera come closer (the near end
+ * looks larger in perspective, so a centred target wastes the top of the view).
  */
 export function presetPose(preset: ViewPreset, aspect: number, focus?: ViewFocus | null): CameraPose {
   const dir = PRESET_DIR[preset];
-  if (focus && !(focus.min.every((v, i) => Number.isFinite(v) && v <= focus.max[i]) && focus.max.every(Number.isFinite))) {
+  if (!(Number.isFinite(aspect) && aspect > 0)) throw new Error(`The aspect must be positive (got ${aspect})`);
+  const box = focus ?? courtFocus([]);
+  if (!(box.min.every((v, i) => Number.isFinite(v) && v <= box.max[i]) && box.max.every(Number.isFinite))) {
     throw new Error("The focus box needs finite min <= max");
   }
-  const base: CourtVec3 = focus
-    ? [(focus.min[0] + focus.max[0]) / 2, (focus.min[1] + focus.max[1]) / 2, (focus.min[2] + focus.max[2]) / 2]
-    : [0, 0, 0.6];
-  const box = focus ?? COURT_BOX;
-  const a = Math.max(aspect, 0.2);
+  const court = box.kind === "court";
+  const base: CourtVec3 = court ? COURT_AIM : [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2];
   const ground = Math.hypot(dir[0], dir[1]);
   const slide: CourtVec3 = ground > 0.2 ? [dir[0] / ground, dir[1] / ground, 0] : [0, 0, 0];
-  const reach = focus ? Math.max(focus.max[0] - focus.min[0], focus.max[1] - focus.min[1]) / 2 : 6;
+  const reach = court ? COURT_REACH_M : Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]) / 2;
   let best = { distance: Infinity, target: base };
   for (let k = -10; k <= 10; k++) {
     const s = (k / 10) * reach;
-    const target: CourtVec3 = [base[0] + slide[0] * s, base[1] + slide[1] * s, base[2]];
-    const distance = fitDistance(dir, target, box, CAMERA_FOV_DEG, a);
+    const target = clampOrbitTarget([base[0] + slide[0] * s, base[1] + slide[1] * s, base[2]]);
+    const distance = fitDistance(dir, target, box, CAMERA_FOV_DEG, aspect);
     if (distance < best.distance - 1e-9) best = { distance, target };
   }
   const distance = best.distance * 1.03;
@@ -103,6 +154,38 @@ export function presetPose(preset: ViewPreset, aspect: number, focus?: ViewFocus
   return {
     position: [target[0] + dir[0] * distance, target[1] + dir[1] * distance, target[2] + dir[2] * distance],
     target,
+  };
+}
+
+/** How far a pose's camera stands from what it looks at. */
+export function poseDistance(pose: CameraPose): number {
+  return Math.hypot(pose.position[0] - pose.target[0], pose.position[1] - pose.target[1], pose.position[2] - pose.target[2]);
+}
+
+export interface OrbitLimits {
+  minDistance: number;
+  maxDistance: number;
+  /** Far clipping distance: everything on the stage stays drawn with the camera at `maxDistance`. */
+  far: number;
+}
+
+/**
+ * The orbit's limits on a canvas (panel) of this aspect, from the same
+ * computation as the presets (`presetPose`): the usual distance range,
+ * widened to every preset's distance, so the orbit never pulls a preset in
+ * (cutting off what it fits) or pushes it out; and a far plane beyond the
+ * farthest distance plus the stage.
+ */
+export function orbitLimits(aspect: number, focus?: ViewFocus | null): OrbitLimits {
+  const distances = VIEW_PRESETS.map(({ id }) => poseDistance(presetPose(id, aspect, focus)));
+  const maxDistance = Math.max(ORBIT_DISTANCE_M.max, ...distances);
+  // The orbit's centre stays on the stage, so nothing drawn (the stage, or the focus beyond it) is farther from the camera than this.
+  const box = focus ?? courtFocus([]);
+  const reach = Math.hypot(...[0, 1, 2].map((k) => Math.max(STAGE_BOX.max[k], box.max[k]) - Math.min(STAGE_BOX.min[k], box.min[k])));
+  return {
+    minDistance: Math.min(ORBIT_DISTANCE_M.min, ...distances),
+    maxDistance,
+    far: Math.max(CAMERA_FAR_M, maxDistance + reach),
   };
 }
 

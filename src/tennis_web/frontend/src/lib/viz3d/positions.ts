@@ -6,6 +6,7 @@
 import { STAGE_EXTENT } from "./coords";
 import type { PointLink } from "./point-link";
 import { COURT_SIDES, type CourtSide } from "./side";
+import { courtFocus, type ViewFocus } from "./view";
 
 /**
  * How the position was obtained. `unknown` is kept (not guessed or dropped)
@@ -137,6 +138,11 @@ export interface PreparedPositions {
  * input order. Nothing is dropped without being counted. Duplicate ids and an
  * out-of-range limit are caller errors.
  */
+/** What the presets frame: the court with every position the caller gives (not only the drawn ones, so filtering never moves the camera). */
+export function positionFocus(samples: readonly PositionSample[]): ViewFocus {
+  return courtFocus(samples.map((s): [number, number, number] => [s.x, s.y, 0]));
+}
+
 export function preparePositions(
   samples: readonly PositionSample[],
   groups: readonly PositionGroup[],

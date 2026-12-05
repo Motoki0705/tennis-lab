@@ -125,7 +125,7 @@ export function SkeletonFigure({ sequence, time, ghostTimes = [] }: { sequence: 
         <meshStandardMaterial color="#e8f25c" emissive="#6b7114" roughness={0.4} />
       </mesh>
       <BallTrail sequence={sequence} time={time} />
-      {visibleGhostTimes(ghostTimes, time).map((t) => (
+      {visibleGhostTimes(sequence, ghostTimes, time).map((t) => (
         <GhostFigure key={t} sequence={sequence} time={t} def={def} />
       ))}
     </group>

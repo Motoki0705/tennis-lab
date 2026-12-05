@@ -5,6 +5,7 @@
 import type { CourtVec3 } from "./coords";
 import { countByReason, type MissingCount } from "./missing";
 import type { PointLink } from "./point-link";
+import { courtFocus, type ViewFocus } from "./view";
 
 /**
  * One sample: seconds from the contact, then court metres. The same tuple as
@@ -249,6 +250,21 @@ export function countLineSegments(items: readonly TrajectoryItem[], subdivisions
   let n = 0;
   for (const item of items) for (const run of smoothedRuns(item, subdivisions)) n += run.length - 1;
   return n;
+}
+
+/**
+ * What the presets frame for these items: the court with every sample and
+ * bounce of the valid ones (`courtFocus`). Built from the caller's items, not
+ * the drawn subset, so filtering or the limit never moves the camera.
+ */
+export function trajectoryFocus(items: readonly TrajectoryItem[]): ViewFocus {
+  const points: CourtVec3[] = [];
+  for (const item of items) {
+    if (trajectoryProblem(item) !== null) continue;
+    for (const segment of item.segments) for (const [, x, y, z] of segment) points.push([x, y, z]);
+    if (item.bounce) points.push([item.bounce.x, item.bounce.y, 0]);
+  }
+  return courtFocus(points);
 }
 
 /** The item a layer highlights: the selected one, else the hovered one; `null` when neither is among `items`. */

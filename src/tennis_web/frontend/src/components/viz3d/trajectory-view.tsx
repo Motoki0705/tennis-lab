@@ -11,6 +11,7 @@ import {
   isolatedPoints,
   isolatedPointsNote,
   prepareTrajectories,
+  trajectoryFocus,
   problemCounts,
   type TrajectoryCategory,
   type TrajectoryItem,
@@ -62,6 +63,7 @@ export function TrajectoryView({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prepared = useMemo(() => prepareTrajectories(items, categories, limit), [items, categories, limit]);
+  const focus = useMemo(() => trajectoryFocus(items), [items]);
   const visible = useMemo(() => prepared.drawn.filter((i) => !hidden.has(i.category)), [prepared, hidden]);
   const counts = useMemo(() => countByCategory(prepared.drawn, categories), [prepared, categories]);
   const panels = useMemo(() => [{ key: "all", items: visible }], [visible]);
@@ -96,6 +98,7 @@ export function TrajectoryView({
       <VizFrame
         label={title}
         initialView={initialView}
+        focus={focus}
         height={height}
         showPerf={showPerf}
         overlay={hovered && !selected ? <HoverNote title={hovered.label} details={hovered.details} /> : null}

@@ -187,7 +187,7 @@ export function PoseBackView({
   const present = (pose: SampledPose | null): pose is SampledPose => pose !== null && pose.present > 0;
   const figures = sequences.map((sequence) => ({ sequence, pose: samplePose(sequence, time) }));
   const ghosts = sequences.flatMap((sequence) =>
-    visibleGhostTimes(ghostTimes, time).map((t) => ({ sequence, t, pose: samplePose(sequence, t) })),
+    visibleGhostTimes(sequence, ghostTimes, time).map((t) => ({ sequence, t, pose: samplePose(sequence, t) })),
   );
   const missingNow = figures.filter(({ pose }) => !present(pose)).map(({ sequence }) => sequence.label);
   if (!box || (missingNow.length === sequences.length && !ghosts.some(({ pose }) => present(pose)))) {

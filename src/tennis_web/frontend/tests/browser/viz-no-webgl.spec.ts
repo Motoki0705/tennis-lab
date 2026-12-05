@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { LONE_FRAME_START, LONE_FRAME_WALK, labStep } from "./lab-pose";
+
 /**
  * Without WebGL every part falls back to its 2D view from the same props, says
  * why, and keeps selection and the video link working.
@@ -60,8 +62,8 @@ test("without WebGL the serve grid keeps its four labelled panels and the pose i
     await expect(page.locator("figcaption", { hasText: text })).toBeVisible();
   }
   await fallback(page, "/dev/viz/pose");
-  await page.getByRole("slider").fill("0.3");
-  await expect(page.getByText("+0.30 秒")).toBeVisible();
+  await page.getByRole("slider").fill(labStep(0.3));
+  await expect(page.getByTestId("pose-time")).toHaveText("+0.300 秒");
 });
 
 test("without WebGL the position display switches between points and density", async ({ page }) => {
@@ -97,12 +99,52 @@ test("without WebGL the contact ghosts switch on and off like in 3D", async ({ p
   await fallback(page, "/dev/viz/pose");
   const view = page.getByTestId("pose-back-view");
   // At the contact itself the figure stands where the ghost would be; move away from it.
-  await page.getByRole("slider").fill("0.3");
+  await page.getByRole("slider").fill(labStep(0.3));
   await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
   await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "なし" }).click();
   await expect(view.getByTestId("pose-ghost")).toHaveCount(0);
   await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "打点の残像あり" }).click();
   await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
+});
+
+test("without WebGL arrow keys step frame by frame, and a joint seen in one frame between lost ones is a dot only there", async ({ page }) => {
+  await fallback(page, "/dev/viz/pose");
+  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "欠測にはさまれた1フレーム" }).click();
+  const slider = page.getByRole("slider");
+  const time = page.getByTestId("pose-time");
+  const figure = page.getByTestId("pose-back-view").getByTestId("pose-figure");
+  await expect(slider).toHaveValue(String(LONE_FRAME_START.frame));
+  await expect(time).toHaveText(LONE_FRAME_START.time);
+  await slider.focus();
+  for (const step of LONE_FRAME_WALK) {
+    await page.keyboard.press("ArrowLeft");
+    await expect(slider).toHaveValue(String(step.frame));
+    await expect(time).toHaveText(step.time);
+    await expect(page.getByText(`${step.joints}/17関節`, { exact: true })).toBeVisible();
+    if (step.joints === 0) {
+      // A lost frame: no figure (no dot, no bone), and the view says so; the contact's ghost stays.
+      await expect(figure).toHaveCount(0);
+      await expect(page.getByTestId("pose-missing-now")).toBeVisible();
+      await expect(page.getByTestId("pose-ghost")).toHaveCount(1);
+    } else if (step.joints === 1) {
+      // The lone wrist: one dot, no bone (its neighbours are missing), no head.
+      await expect(figure.locator("[data-joint]")).toHaveCount(1);
+      await expect(figure.locator("line")).toHaveCount(0);
+      await expect(figure.locator("circle")).toHaveCount(1);
+    } else {
+      await expect(figure.locator("line")).not.toHaveCount(0);
+      await expect(page.getByTestId("pose-missing-now")).toHaveCount(0);
+    }
+  }
+  // Playback moves on from frame to frame (the slider's value is always a frame) and stops on request.
+  const before = Number(await slider.inputValue());
+  await page.getByRole("button", { name: "再生" }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(before);
+  await page.getByRole("button", { name: "止める" }).click();
+  const stopped = await slider.inputValue();
+  await expect(time).toHaveText(/^[+-]\d\.\d{3} 秒$/);
+  await page.waitForTimeout(300);
+  expect(await slider.inputValue()).toBe(stopped);
 });
 
 test("without WebGL each compared player keeps a back view of their own", async ({ page }) => {

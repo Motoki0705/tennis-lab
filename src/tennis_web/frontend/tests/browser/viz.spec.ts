@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { LONE_FRAME_START, LONE_FRAME_WALK, labStep } from "./lab-pose";
+
 /**
  * The 3D parts on the development pages (/dev/viz, demo builds only), drawn
  * with WebGL (SwiftShader in CI). Screenshots, the frame-rate measurement and
@@ -171,11 +173,11 @@ test("pose: playback never starts by itself and the slider moves the skeleton", 
   expect(await slider.inputValue()).toBe(start);
   const host = page.getByTestId("viz-canvas-host");
   const before = await settledShot(host);
-  await slider.fill("0.3");
-  await expect(page.getByText("+0.30 秒")).toBeVisible();
+  await slider.fill(labStep(0.3));
+  await expect(page.getByTestId("pose-time")).toHaveText("+0.300 秒");
   expect((await settledShot(host)).equals(before)).toBe(false);
   // The occluded arm of the late swing (COCO17) is counted, not drawn, and the reason is shown as given.
-  await slider.fill("-0.1");
+  await slider.fill(labStep(-0.1));
   await expect(page.getByText("15/17関節", { exact: true })).toBeVisible();
   await expect(page.getByText("17/17関節", { exact: true })).toBeVisible();
   await expect(page.getByText("入ったフォア（COCO17）")).toBeVisible();
@@ -203,9 +205,9 @@ test("pose: players at different places and ends all stay in view, side by side 
     regions.push({ x: b.x - hostBox.x, y: b.y - hostBox.y, w: b.width, h: b.height });
   }
   // Each panel's own player moves between two times, so every panel changes where its figure is drawn.
-  await slider.fill("-0.4");
+  await slider.fill(labStep(-0.4));
   const early = await settledShot(host);
-  await slider.fill("0.2");
+  await slider.fill(labStep(0.2));
   const late = await settledShot(host);
   const changed = await changedPixels(page, early, late, regions, hostBox.width);
   for (const [i, n] of changed.entries()) expect(n, `panel ${i + 1} shows its moving player`).toBeGreaterThan(300);
@@ -215,9 +217,42 @@ test("pose: players at different places and ends all stay in view, side by side 
   await expect(page.getByTestId("pose-panel-labels")).toHaveCount(0);
   const whole = [{ x: 0, y: 0, w: hostBox.width, h: hostBox.height }];
   const overlaidLate = await settledShot(host);
-  await slider.fill("-0.4");
+  await slider.fill(labStep(-0.4));
   const overlaidEarly = await settledShot(host);
   expect((await changedPixels(page, overlaidEarly, overlaidLate, whole, hostBox.width))[0]).toBeGreaterThan(300);
+  expect(errors).toEqual([]);
+});
+
+test("pose: arrow keys step frame by frame, and a joint seen in one frame between lost ones is drawn only there", async ({ page }) => {
+  const errors = collectErrors(page);
+  await ready(page, "/dev/viz/pose");
+  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "欠測にはさまれた1フレーム" }).click();
+  await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
+  const slider = page.getByRole("slider");
+  const time = page.getByTestId("pose-time");
+  await expect(slider).toHaveValue(String(LONE_FRAME_START.frame));
+  await expect(time).toHaveText(LONE_FRAME_START.time);
+  const host = page.getByTestId("viz-canvas-host");
+  const box = await host.boundingBox();
+  if (!box) throw new Error("no canvas host");
+  const shots = new Map<number, Buffer>();
+  await slider.focus();
+  for (const step of LONE_FRAME_WALK) {
+    await page.keyboard.press("ArrowLeft");
+    await expect(slider).toHaveValue(String(step.frame));
+    await expect(time).toHaveText(step.time);
+    await expect(page.getByText(`${step.joints}/17関節`, { exact: true })).toBeVisible();
+    shots.set(step.frame, await settledShot(host));
+  }
+  const whole = [{ x: 0, y: 0, w: box.width, h: box.height }];
+  const diff = async (a: number, b: number) => (await changedPixels(page, shots.get(a)!, shots.get(b)!, whole, box.width))[0];
+  // The lost frames on both sides of the lone one draw nothing of the player (and no ball): the same picture.
+  expect(await diff(34, 32)).toBe(0);
+  // The lone frame adds the wrist's dot only: a few pixels, against a whole figure in the next frame.
+  const dot = await diff(34, 33);
+  const figure = await diff(34, 35);
+  expect(dot).toBeGreaterThan(0);
+  expect(dot * 20, `dot ${dot} px, figure ${figure} px`).toBeLessThan(figure);
   expect(errors).toEqual([]);
 });
 
