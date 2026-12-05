@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
@@ -9,6 +10,7 @@ from typing import Any, TypeVar
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     READABLE_DEFINITION_VERSIONS,
+    SERVE_SUBTYPES,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -22,6 +24,8 @@ from src.tennis_scene.analytics.sequence_outcomes import (
     reviewed_score_row,
 )
 from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONES,
     ContactZoneEvidence,
     StrokeType,
     merged_contact_zone,
@@ -177,6 +181,12 @@ class Contact:
         )
 
     @property
+    def analysis_exclusion(self) -> str | None:
+        if self.role == "serve" or self.subtype in SERVE_SUBTYPES:
+            return "serve_attempt"
+        return self.exclusion
+
+    @property
     def evidence_ids(self) -> tuple[int, ...]:
         return tuple(
             sorted(
@@ -214,6 +224,42 @@ class Contact:
         if any(view.excluded == "service_let" for view in self.views):
             return "service_let_conflict"
         return None
+
+
+def shot_analysis_coverage(contacts: Iterable[Contact]) -> dict[str, object]:
+    strokes: Counter[str] = Counter()
+    zones: Counter[str] = Counter()
+    unknown_stroke: Counter[str] = Counter()
+    missing_zones: Counter[str] = Counter()
+    excluded: Counter[str] = Counter()
+    volley_center = shots = 0
+    for shot in contacts:
+        exclusion = shot.analysis_exclusion
+        stroke = shot.stroke
+        if stroke is None and exclusion != "serve_attempt":
+            unknown_stroke[exclusion or "shot_subtype_unknown"] += 1
+        if exclusion is not None:
+            excluded[exclusion] += 1
+            continue
+        shots += 1
+        if stroke == "volley_center":
+            volley_center += 1
+        elif stroke is not None:
+            strokes[stroke] += 1
+        if shot.zone.zone is not None:
+            zones[shot.zone.zone] += 1
+        elif shot.zone.missing_reason is not None:
+            missing_zones[shot.zone.missing_reason] += 1
+    return {
+        "analyzed_shots": shots,
+        "by_stroke": dict.fromkeys(ANALYSIS_STROKES, 0) | dict(strokes),
+        "by_zone": dict.fromkeys(CONTACT_ZONES, 0) | dict(zones),
+        "zone_missing_by_reason": dict(missing_zones),
+        "unknown_stroke": sum(unknown_stroke.values()),
+        "unknown_stroke_by_reason": dict(unknown_stroke),
+        "volley_center": volley_center,
+        "excluded_by_reason": dict(excluded),
+    }
 
 
 @dataclass(frozen=True)

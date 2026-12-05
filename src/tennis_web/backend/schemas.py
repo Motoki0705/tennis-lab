@@ -15,7 +15,6 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.serve_analysis import (
     ServeNumber,
-    ServeOutcomeKind,
     ServeResult,
 )
 from src.tennis_scene.analytics.serve_conditions import (
@@ -30,6 +29,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     StrokeType,
     TrajectoryPoint,
 )
+from src.tennis_scene.analytics.shot_outcomes import ShotOutcomeKind, ShotOutcomeResult
 from src.utils.tennis_scoring import CourtEnd, Side
 
 CONTRACT_VERSION = "tennis-web.v0"
@@ -280,10 +280,22 @@ class ShotTrajectory(ResponseModel):
     )
 
 
+class ShotAnalysisOutcome(ResponseModel):
+    result: ShotOutcomeResult | None = Field(
+        description="Immediate outcome evaluated by the shot miss metrics."
+    )
+    kind: ShotOutcomeKind
+    source: str | None = Field(description="Confirmation route from analytics.")
+    hold_reason: str | None = Field(
+        description="Reason the result is unknown or its confirmation is outcome-dependent."
+    )
+
+
 class ShotAnalysisRow(Shot):
     point_id: str | None
     zone: ContactZone | None
     zone_missing_reason: str | None
+    outcome: ShotAnalysisOutcome
     trajectory: ShotTrajectory | None
     trajectory_missing_reason: str | None
 
@@ -351,7 +363,7 @@ class ServeEvidence(ResponseModel):
 
 class ServeAnalysisOutcome(ResponseModel):
     result: ServeResult | None
-    kind: ServeOutcomeKind
+    kind: ShotOutcomeKind
     source: str | None
     hold_reason: str | None
 

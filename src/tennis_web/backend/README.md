@@ -79,6 +79,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 試合 API の `metrics` に、得点側ごとの `shot.miss_rate`、`shot.net_error_rate`、`shot.out_long_rate`、`shot.out_wide_rate`、`shot.out_both_rate`、`shot.mean_speed`、`shot.mean_contact_height` が含まれます。条件キーは `stroke=forehand`、`zone=baseline`、`stroke=forehand&zone=baseline` の形式です。値と判定の根拠を保存済みのセルから返します。条件は `evidence.filters.bins`、エリアの版は `evidence.binVersion` にあります。 [区分と集計の定義](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)
 
+各行の `outcome.result` でミス率に使う即時結果を確認できます。`outcome.kind` は人手確定の結果を `confirmed`、S4 などの参考判定を `reference`、保留を `unavailable` で返します。`outcome.source` は採用した判定経路です。結果が不明な場合や、結果に依存する根拠で判定可能な母数から外れる場合は `outcome.holdReason` に理由が入ります。`hitter.side` は集計や `side` フィルタと同じ打球単位の得点側で、根拠の欠測や矛盾がある場合は `null` です。
+
 `ShotTrajectory` の `segments` は `[t, x, y, z]` の連続区間の配列です。時刻は打点からの秒、位置は m で、打点・着地点と同じくネットが Y=0、ペア A が負の Y 側です。`input` にシーンの版・SHA-256 とジオメトリの版を返します。`sourceKind` で推定点を含む軌道が分かります。軌道を返せない場合の理由は `trajectoryMissingReason`、エリアを返せない理由は `zoneMissingReason` にあります。
 
 ## サーブ分析

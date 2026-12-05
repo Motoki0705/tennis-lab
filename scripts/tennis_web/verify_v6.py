@@ -31,10 +31,12 @@ from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONES,
     SHOT_ANALYSIS_METRICS,
+    SHOT_MISS_RESULTS,
 )
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 from src.tennis_scene.clip_studio.project import count_to_dict
 from src.tennis_web.backend.app import app
 from src.utils.configuration import PathResolver, RuntimePathRoots
@@ -277,6 +279,59 @@ def _compare_point_outcomes(
     }
 
 
+def _compare_shot_trajectory(shot: dict[str, Any], raw: dict[str, Any]) -> None:
+    evidence, trajectory = raw["trajectory_evidence"], shot["trajectory"]
+    shot_id = shot["id"]
+    if evidence is None:
+        if (
+            trajectory is not None or raw["trajectory_missing_reason"] is None
+            or shot["trajectoryMissingReason"] != raw["trajectory_missing_reason"]
+        ):
+            raise ValueError(f"Trajectory hold differs for {shot_id}")
+        return
+    if trajectory is None or shot["trajectoryMissingReason"] is not None:
+        raise ValueError(f"Saved trajectory is missing for {shot_id}")
+    if (
+        trajectory["coordinateSystem"] != "court_pair_a_negative_y"
+        or trajectory["version"] != evidence["version"]
+        or trajectory["sourceKind"] != evidence["source_kind"]
+        or trajectory["input"] != {to_camel(key): value for key, value in evidence["input"].items()}
+    ):
+        raise ValueError(f"Trajectory input or version differs for {shot_id}")
+    if [len(run) for run in trajectory["segments"]] != evidence["segment_sample_counts"]:
+        raise ValueError(f"Trajectory samples differ for {shot_id}")
+
+
+def _compare_miss_numerators(
+    shots: list[dict[str, Any]], snapshots: list[dict[str, Any]],
+) -> dict[str, Any]:
+    by_id = {int(shot["id"].removeprefix("s-")): shot for shot in shots}
+    adopted: set[int] = set()
+    for snapshot in snapshots:
+        metric_id = snapshot["metric_id"]
+        if metric_id not in SHOT_MISS_RESULTS:
+            continue
+        target = SHOT_MISS_RESULTS[metric_id]
+        numerator = set()
+        for event_id in snapshot["source_ids"].get("denominator_ball_event_ids", ()):
+            shot = by_id.get(event_id)
+            if shot is None or shot["hitter"]["side"] != snapshot["subject_id"]:
+                raise ValueError(f"Miss rate side or shot row differs for s-{event_id}")
+            outcome = shot["outcome"]
+            result = outcome["result"]
+            if result not in ("legal", *SHOT_ERRORS) or outcome["holdReason"] is not None:
+                raise ValueError(f"Miss rate adopted an unavailable result for s-{event_id}")
+            if (result in SHOT_ERRORS if target is None else result == target):
+                numerator.add(event_id)
+            adopted.add(event_id)
+        if numerator != set(snapshot["source_ids"].get("numerator_ball_event_ids", ())):
+            raise ValueError(f"Shot page decisions differ from miss numerator for snapshot {snapshot['id']}")
+    return {
+        "adopted_outcomes_by_source": Counter(by_id[event_id]["outcome"]["source"] for event_id in adopted),
+        "adopted_outcomes_by_kind": Counter(by_id[event_id]["outcome"]["kind"] for event_id in adopted),
+    }
+
+
 def _compare_shot_analysis(
     client: TestClient, route: str, report: dict[str, Any], detail: dict[str, Any],
 ) -> dict[str, Any]:
@@ -306,10 +361,20 @@ def _compare_shot_analysis(
             shot["stroke"] != raw["stroke"] or shot["zone"] != raw["contact_zone"]
             or shot["zoneMissingReason"] != raw["contact_zone_missing_reason"]
             or shot["pointId"] != point_ids.get(shot["id"])
-            or (shot["trajectory"] is None) != (shot["trajectoryMissingReason"] is not None)
-            or (shot["trajectory"] is not None and not raw["trajectory_saved"])
+            or shot["hitter"]["side"] != raw["shot_analysis_team"]
+            or shot["outcome"] != {to_camel(key): value for key, value in raw["shot_analysis_outcome"].items()}
         ):
             raise ValueError(f"Shot page evidence differs for {shot['id']}")
+        _compare_shot_trajectory(shot, raw)
+
+    trajectories_served = sum(shot["trajectory"] is not None for shot in shots)
+    trajectory_holds = Counter(
+        shot["trajectoryMissingReason"] for shot in shots if shot["trajectory"] is None
+    )
+    if report["mode"] == REVIEWED_SEQUENCE and (
+        trajectories_served != 235 or trajectory_holds != {"contact_coordinates_missing": 1}
+    ):
+        raise ValueError("Expected 235 V6 trajectories and one shot with missing contact coordinates")
 
     overlap = next(
         shot for shot in shots if shot["stroke"] in ANALYSIS_STROKES and shot["zone"] is not None
@@ -317,9 +382,16 @@ def _compare_shot_analysis(
     for filters in (
         {"stroke": overlap["stroke"]}, {"zone": overlap["zone"]},
         {"stroke": overlap["stroke"], "zone": overlap["zone"]},
+        {"side": "A"}, {"side": "B"},
     ):
         page = client.get(route, params={**filters, "limit": 2}).raise_for_status().json()
-        cohort = [shot for shot in shots if all(shot[key] == value for key, value in filters.items())]
+        cohort = [
+            shot for shot in shots
+            if all(
+                (shot["hitter"]["side"] if key == "side" else shot[key]) == value
+                for key, value in filters.items()
+            )
+        ]
         if page["total"] != len(cohort) or page["shots"] != cohort[:2]:
             raise ValueError(f"Shot filter differs from the unfiltered observations for {filters!r}")
 
@@ -336,13 +408,12 @@ def _compare_shot_analysis(
         raise ValueError("Some stroke and contact-zone metric cells are missing")
     return {
         **report["shot_analysis"],
+        **_compare_miss_numerators(shots, report["metric_snapshots"]),
         "matching_cells": len(side_cells),
         "value_kinds": Counter(cell["value"]["kind"] for cell in side_cells),
         "trajectories_saved": sum(row["trajectory_saved"] for row in expected.values()),
-        "trajectories_served": sum(shot["trajectory"] is not None for shot in shots),
-        "trajectory_missing_by_reason": Counter(
-            shot["trajectoryMissingReason"] for shot in shots if shot["trajectory"] is None
-        ),
+        "trajectories_served": trajectories_served,
+        "trajectory_missing_by_reason": trajectory_holds,
     }
 
 

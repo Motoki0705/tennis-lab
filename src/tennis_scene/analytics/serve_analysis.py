@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.serve_conditions import (
     ServeSide,
     ServeType,
 )
+from src.tennis_scene.analytics.shot_outcomes import ShotOutcomeKind
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
@@ -44,7 +45,6 @@ from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side, game_rule
 
 ServeNumber = Literal[1, 2]
 ServeResult = Literal["in", "fault", "let"]
-ServeOutcomeKind = Literal["confirmed", "reference", "unavailable"]
 ANNOTATED_SERVICE_LET = "annotated_service_let"
 T = TypeVar("T")
 
@@ -72,7 +72,7 @@ class ServeScore:
 @dataclass(frozen=True)
 class ServeOutcome:
     result: ServeResult | None
-    kind: ServeOutcomeKind
+    kind: ShotOutcomeKind
     source: str | None
     hold_reason: str | None = None
 
