@@ -436,7 +436,7 @@ CLIP-ReIDは既定on。欠測は明記し、encoder/重みエラーを幾何だ�
 `selected_player_tracks` v3の`selected`は元track軸の全実観測を保持し、領域外・無効足元を削らない。
 追跡特徴は選別側のencoder名とモデルidentityが一致するときだけ再利用する。不一致・identity不明なら
 設定した選別encoderで明示的に再計算し、appearance診断へsourceと理由を記録する。
-旧person_tracks v5/v6・pose特徴v1・外観特徴v1〜v3・selected_player_tracks v2はexecuteで再生成する。galleryでは旧形式も表示できる。
+現行のschema versionと異なる人物成果物は`execute`で再生成する。
 元boxは参照先`person_tracks`に保存され、`raw_track_ids`で対応する。
 poseと既存v3人物対応へ渡す`tracks`は1 group/frameの時系列で、handoff重複だけを小さい元ID優先でまとめる。
 `origin_rows`と連結診断に出自を保存する。group IDとraw tracker IDを混同しない。
@@ -563,9 +563,19 @@ exportはcheckpointやViTPose headの設定を `pipeline.yaml` から読みま�
 個別設定は `--override KEY=VALUE` で渡し、DINOにはresize後の `--image-size HEIGHT WIDTH` を指定します。
 GVHMRのbuildには `--frames MIN OPT MAX` が必要です。長さのprofileに加えて
 `--opt-batch` と `--max-batch` で人数を指定します。
-新しいONNX exportはattention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
-加算mask導入前のB=1 planは、元の設定とprofileを照合したうえでB=1の実行に使えます。
-新しいplanを検証する場合は `export gvhmr` に `--keep-mask-reference` を追加し、
+GVHMRは単一系列の実行でも、`export.json` の `settings.attention_mask` に
+`additive-finite` が記録されたエンジンを要求します。現行の `export gvhmr` は
+attention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
+エンジンを置き換える場合は新しいディレクトリでexportとbuildを実行し、
+作成先を `people_models.runtime.gvhmr.engines` に指定します。
+
+```bash
+bundle=outputs/tensorrt/gvhmr/l2-177-1055/example-b4
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt export gvhmr "$bundle"
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --frames 2 177 1055 --opt-batch 2 --max-batch 4
+```
+
+planを検証する場合は上のexportに `--keep-mask-reference` を追加し、
 build後に次を実行します。ONNX Runtimeで書換え前後の全出力をバイト比較し、
 TensorRTでprofile境界とL=177（範囲内の場合）の有限性・層精度を調べます。
 `--progress` で実行receiptに含まれる全shapeを追加できます。
@@ -671,15 +681,9 @@ maskedは除外し、位置誤差条件は含めない。同じvalidationで較�
 ## ボール点と欠損
 
 `ball_detection → ball_points → camera_alignment / ball_triangulation` を使う。既定の `court_side.evidence=ball` でも `ball_points` を使う。
-`ball_points.method=current` が既定。検出器のscore閾値と線形gateを通過した観測に、
-局所2次運動consensusと短い方向転換の復帰を適用する。`wasb` は
-同じ検出器のgate前heatmapと保存済み候補を使い、入力カメラの実PTSを秒に変換して選択する。
-Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期値は以下の設定に記載している。[pipeline.yaml](../configs/pipeline.yaml)
-
-| 方法 | 観測選択 |
-|---|---|
-| `current` | 保存済み検出器出力の採否を開始点とし、従来のconsensusと方向転換復帰を適用 |
-| `wasb` | 連続3観測から予測した位置の近くで、最もscoreの高い候補を採用。短い欠測では3点の実PTSから外挿し、時間かframe数の上限を超えると最高scoreから再捕捉する。欠測を挟んで採用したときは連続3観測を集め直す [WASB §3.3 / Eq. 4](https://arxiv.org/pdf/2311.05237) |
+`ball_points.method` は `current` を使う。検出器のscore閾値と線形gateを通過した観測に、
+局所2次運動consensusと短い方向転換の復帰を適用する。
+保存する診断用の候補数は `ball_points.max_candidates=1|8` で指定する。 [pipeline.yaml](../configs/pipeline.yaml)
 
 `ball_points` schema v5では、`selection.candidates` の0列目がKの値にかかわらず同一のraw argmaxになる。
 復号には検出器のsubpixel設定とsource W−1/H−1変換を使う。K=8の残りは保存済みNMSからnative cellが
@@ -692,23 +696,18 @@ Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期�
 理由コードと `before_loess_uv_px` を保持する。[理由コードの定義](components/ball/selection/contracts.py)
 平滑化後の実観測は `uv_px`、confidenceは選択した候補の元scoreになる。
 注釈由来の現行経路では候補表と候補indexが未割当になり、採用した実観測は `smoothing.accepted` で追える。
-`smoothing.accepted/rejected` は `source_observed` を分割する。開始点のmaskは `current` では
-線形gate後の実観測、`wasb` ではscore閾値を通った候補が1個以上あるframeになる。
+`smoothing.accepted/rejected` は、線形gate後の実観測 `source_observed` を分割する。
 
-両方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
-`wasb` の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
-LOESSはselectorが記録した境界で区間を分け、再捕捉の前後で座標補正と補間をまたがせない。
-`wasb` が接続した短い欠測は同じ軌道に含まれる。`current` の `track_start` は `null`。
+confidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
+新しい `ball_points` v5 の `selection.timestamps_s`・`selection.track_start`・`selection.search` は `null`。
 局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
 短い区間の補間は `smoothing.coordinates` と `smoothing.interpolated` に保存する。
 `observed` は採用した実検出だけで、side・alignment・三角測量へ渡す欠測の `uv_px/confidence` はゼロになる。
-有効な観測が2view未満の時刻は3Dでも欠測。 `ball_smoothing.enabled=false` で座標補正を止められ、
-`current` では従来どおりconsensusと方向転換復帰も止まる。WASB着想selectorは因果的で、
-共通LOESSと検出器の重複窓は未来のframeを使う。
+有効な観測が2view未満の時刻は3Dでも欠測。
+`ball_smoothing.enabled=false` で座標補正・consensus・方向転換復帰を止められる。
 
 現行pipelineのloadにはv5が必要。galleryは履歴v3/v4も表示できる。実験用のCPU replayでv2検出storeを
 読むときは、当時の検出器設定から `BallCandidateDecoder` を作り、`BallPointsInputAssembler` に渡す。
-`wasb` では `require_timestamps=True` とし、照合した元動画からPTSを読む。
 
 保存済みREADME sceneの比較では、通常runnerのcode fingerprint検証を迂回して旧artifactを
 新しい実行identityへ付け替えない。カメラ・人物を固定する実験用replayを別出力として保存し、

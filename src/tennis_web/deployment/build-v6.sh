@@ -38,10 +38,21 @@ run() {
     .venv/bin/python -m src.tennis_scene.analytics "$@" > "$OUT/$name.json"
 }
 
-compose=(docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" --file src/tennis_web/deployment/compose.yaml)
-"${compose[@]}" up -d --wait
-export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}/tennis_web_dev"
-psql=("${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)
+db_port="${TENNIS_WEB_DB_PORT:-55438}"
+if [[ -n ${TENNIS_WEB_DB_CONTAINER:-} ]]; then
+  : "${TENNIS_WEB_DB_PORT:?Set TENNIS_WEB_DB_PORT to the published PostgreSQL port}"
+  if [[ $(docker port "$TENNIS_WEB_DB_CONTAINER" 5432/tcp) != "127.0.0.1:$db_port" ]]; then
+    printf '%s\n' 'The selected PostgreSQL container must publish 5432/tcp on the specified loopback port.' >&2
+    exit 1
+  fi
+  postgres=(docker exec -i "$TENNIS_WEB_DB_CONTAINER")
+else
+  compose=(docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" --file src/tennis_web/deployment/compose.yaml)
+  "${compose[@]}" up -d --wait
+  postgres=("${compose[@]}" exec -T postgres)
+fi
+export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$db_port/tennis_web_dev"
+psql=("${postgres[@]}" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)
 if [[ $("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL") == t ]] &&
   [[ $("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
 SELECT count(*) FROM ingest_runs

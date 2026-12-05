@@ -50,6 +50,7 @@ OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 OPENCV_FFMPEG_CAPTURE_OPTIONS='threads;
    球の高さ・身体配置・統合sceneの静的plotも同じ規則です。
 4. **component gallery**: 採用artifactと入力portの参照から各componentの集計図・保存観測へ進みます。
    対応外schema・古い依存は明示し、別形式へ読み替えません。
+   人物対応カードでは、コート平面上の距離を比較する補助図に必要な入力が未対応・欠損・古い場合、その図を利用不可と表示します。
 
 2Dが存在しても3Dの有効性を復活させません。無効な座標0を原点の観測と扱いません。
 maskだけで人物/球の不在・画面外・遮蔽を推定せず、未知の理由コードは`UNKNOWN_CODE`と表示します。

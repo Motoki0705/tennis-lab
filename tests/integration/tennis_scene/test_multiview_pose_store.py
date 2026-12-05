@@ -48,7 +48,6 @@ from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
-from src.tennis_scene.pipeline.video_court import drift_build
 from src.utils.configuration import PathContractError
 from src.utils.io import json_value
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
@@ -171,35 +170,6 @@ def test_cli_writes_candidates_from_only_raw_ports_and_pinned_side(
     assert "camera_alignment" not in evidence["observations"]
 
 
-def test_fixed_court_rebinds_new_window_media_and_records_drift(
-    saved_inputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _, source, _, _, base, _ = saved_inputs
-    window = replace(source, clip_id=f"{base.manifest['video_id']}/window_0000000")
-
-    def sample(job: tuple[Any, ...]) -> dict[str, Any]:
-        path, index, original, _ = job
-        assert path == window.video(original["camera_id"]).path
-        return {"frame_index": index, "status": "ok", "reason": "stable"}
-
-    monkeypatch.setattr(drift_build, "_measure", sample)
-    rebound = drift_build.rebind_fixed_video_court(
-        base, (window,), dataset_id=base.manifest["dataset_id"],
-        video_id=base.manifest["video_id"], output=tmp_path / "rebound", workers=1,
-    )
-    rebound.bind(window)
-    base.verify()
-    with pytest.raises(ValueError, match="membership"):
-        base.bind(window)
-    for cam in window.camera_ids:
-        assert rebound.cameras[cam]["identity"]["rebound_from"] == base.digest
-        assert rebound.cameras[cam]["matrix"] == base.cameras[cam]["matrix"]
-        data = rebound.cameras[cam]["clips"][window.clip_id]
-        assert [row["frame_index"] for row in data["frames"]] == [
-            0, window.num_frames // 2, window.num_frames - 1,
-        ]
-
-
 def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     saved_inputs, tmp_path, monkeypatch, capsys
 ):
@@ -282,30 +252,16 @@ def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(
     assert tracking.index_path.read_bytes() == before
     assert (upstream / "scene.json").read_bytes() == input_index
 
-    legacy_input_only = tmp_path / "candidate-only"
-    candidate_only = track_store(upstream, legacy_input_only, TrackingConfig(1))
+    candidate_only_root = tmp_path / "candidate-only"
+    candidate_only = track_store(upstream, candidate_only_root, TrackingConfig(1))
     assert candidate_only.artifact_id != ref.artifact_id
-    candidate_only_store = ClipStore(legacy_input_only, json_value(source))
+    candidate_only_store = ClipStore(candidate_only_root, json_value(source))
     receipt = candidate_only_store.descriptor(candidate_only)["provenance"][
         "observation_reassignment"
     ]
     assert receipt["reprojection_evidence"] == "unavailable"
     assert receipt["reprojection_identity"] is None
     assert receipt["core_sections"] == reassignment["core_sections"]
-
-    legacy_root = tmp_path / "legacy"
-    legacy = track_store(
-        upstream,
-        legacy_root,
-        TrackingConfig(1),
-        expected_artifact_id=pose_ref.artifact_id,
-        reassign_overlaps=False,
-    )
-    assert legacy.execution_key != candidate_only.execution_key
-    assert legacy.artifact_id != candidate_only.artifact_id
-    np.testing.assert_array_equal(
-        read_tracks(legacy_root).track_ids, read_tracks(legacy_input_only).track_ids
-    )
 
     wrong_observations = tmp_path / "wrong-observations"
     wrong_observations.mkdir()

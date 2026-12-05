@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, fields
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +18,6 @@ from src.tasks.base.generate_dataset import (
 from src.tasks.court_side.hypothesis import HypothesisScore
 from src.tennis_scene.evaluation.ball3d.annotations import Ball2DAnnotations
 from src.tennis_scene.evaluation.ball3d.baseline import PipelineBaseline
-from src.tennis_scene.evaluation.ball3d.bundle import FixedInputBundle
 from src.tennis_scene.evaluation.ball3d.contracts import (
     DetectorReplayConfig,
     MethodInput,
@@ -36,9 +35,9 @@ from src.tennis_scene.ground_truth.contracts import (
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.components.ball.ball_evidence import BallHeatmapEvidence
 from src.tennis_scene.pipeline.components.ball.ball_points import (
+    BALL_POINTS_PORT,
     BallPointsInput,
     BallPointsModule,
-    BallPointsV4,
 )
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
@@ -65,27 +64,6 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.temporal_smoothing import TemporalSmoothingConfig
 from src.utils.geometry.triangulation import PinholeCamera, TriangulatedPoints
 from src.utils.io import json_value
-
-
-def make_scoring_bundle(inputs, digest="x"):
-    """Caller-owned synthetic source identity for pure scoring contract tests."""
-    source = ClipSource(
-        "synthetic_source_id",
-        tuple(
-            SourceVideo(
-                camera,
-                Path(f"{camera}.mp4"),
-                str(i + 1) * 64,
-                inputs.num_frames,
-                inputs.fps,
-                *inputs.source_size_wh,
-            )
-            for i, camera in enumerate(inputs.camera_ids)
-        ),
-    )
-    return FixedInputBundle(
-        inputs, BallTriangulationOutput(None), source, digest, {}, {}
-    )
 
 
 def make_court(camera_id, index, size, frames):
@@ -339,9 +317,9 @@ def make_store(
         )
         publish(
             f"ball_points/{camera}",
-            BallPointsV4(**{field.name: getattr(view.points, field.name) for field in fields(BallPointsV4)}),
-            "ball_points",
-            4,
+            view.points,
+            BALL_POINTS_PORT.schema,
+            BALL_POINTS_PORT.version,
             {"detections": detection},
             {"smoothing": asdict(view.smoothing_config)},
         )

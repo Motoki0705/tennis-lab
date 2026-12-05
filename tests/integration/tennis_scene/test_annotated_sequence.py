@@ -49,8 +49,11 @@ from src.tennis_scene.player_identity.sidecars import (
 )
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
 from src.tennis_scene.schema import SceneResult
+from src.utils.paths import PROJECT_ROOT
 from src.utils.schema.player import COCO_KP_IDX
 from src.utils.tennis_scoring import ScoreCount
+from tests.support.module_process import assert_module_succeeds
+from tests.support.process_rss import reset_rss_peak, resource_with_vmhwm
 from tests.support.tennis_scene.analytics_identity import REGISTRY_IDS, TRACK_IDS
 from tests.support.tennis_scene.analytics_ingest import (
     _create_clip,
@@ -71,6 +74,17 @@ from tests.support.tennis_scene.auto_scene import (
 
 pytestmark = pytest.mark.integration
 CLIP_ID = "video_000/clip_000"
+ABLATION_CASES = (
+    ("ball", None, False, None),
+    ("roots-auto", "match_default", False, None),
+    ("roots-gt", "gt_id", False, None),
+    ("wrists-auto", "match_default", True, None),
+    ("wrists-gt", "gt_id", True, None),
+    ("without-service-order", "match_default", True, "service_order"),
+    ("without-end-changes", "match_default", True, "end_changes"),
+    ("without-game-boundary", "match_default", True, "game_boundary"),
+    ("coarse-events", "match_default", True, None),
+)
 
 
 def _attach_observations(release: Path, row: dict[str, Any]) -> None:
@@ -334,21 +348,14 @@ def _write_observation_release(
     }, digest(binding)
 
 
-@pytest.mark.parametrize(
-    ("name", "identity", "with_wrists", "relaxed"),
-    [
-        ("ball", None, False, None),
-        ("roots-auto", "match_default", False, None),
-        ("roots-gt", "gt_id", False, None),
-        ("wrists-auto", "match_default", True, None),
-        ("wrists-gt", "gt_id", True, None),
-        ("without-service-order", "match_default", True, "service_order"),
-        ("without-end-changes", "match_default", True, "end_changes"),
-        ("without-game-boundary", "match_default", True, "game_boundary"),
-        ("coarse-events", "match_default", True, None),
-    ],
-)
+@pytest.mark.skipif(sys.platform != "linux", reason="Condition RSS uses Linux procfs")
 def test_ablation_keeps_references_out_of_player_and_graph_inference(
+    tmp_path: Path,
+) -> None:
+    assert_module_succeeds(__file__, str(tmp_path), cwd=PROJECT_ROOT)
+
+
+def _check_ablation_condition(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     name: str,
@@ -356,10 +363,12 @@ def test_ablation_keeps_references_out_of_player_and_graph_inference(
     with_wrists: bool,
     relaxed: str | None,
 ) -> None:
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     module = "knowledge.runs.run-i3390-match-sequence-ablation"
     conditions = import_module(f"{module}.conditions")
     measurement = import_module(f"{module}.measure")
+    monkeypatch.setattr(
+        measurement, "resource", resource_with_vmhwm(measurement.resource)
+    )
     root = tmp_path / "data/tennis_multiview/processed/meiji_4cam"
     splits = ("train", "val", "test")
     _, binding_pin = _write_observation_release(root, monkeypatch, clip_splits=splits)
@@ -536,6 +545,7 @@ def test_ablation_keeps_references_out_of_player_and_graph_inference(
                     ).hexdigest()
                 monkeypatch.setattr(conditions.C18, "PINS", candidate_pins)
             player_pins = conditions.prepare_players(root, players)
+            reset_rss_peak()
             report: dict[str, Any] = measurement.measure(
                 root,
                 players,
@@ -694,3 +704,13 @@ def test_v6_cli_keeps_reference_and_human_identity_files_out_of_inference(
     assert outputs[0] == outputs[1]
     assert first["groups"]["train"]["facts"]["winner_side"]["correct"] == 1
     assert second["groups"]["train"]["facts"]["winner_side"]["wrong"] == 1
+
+
+if __name__ == "__main__":
+    work = Path(sys.argv[1])
+    for name, identity, with_wrists, relaxed in ABLATION_CASES:
+        print(f"Checking ablation condition {name}", flush=True)
+        with pytest.MonkeyPatch.context() as child_patches:
+            _check_ablation_condition(
+                work / name, child_patches, name, identity, with_wrists, relaxed
+            )

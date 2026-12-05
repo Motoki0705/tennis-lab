@@ -31,7 +31,6 @@ from src.tennis_scene.pipeline.runtime.model_assets import (
 )
 from src.tennis_scene.pipeline.runtime.model_resources import gvhmr_tensorrt
 from src.tennis_scene.pipeline.runtime.tensorrt_assets import tensorrt_identity
-from src.utils.models.tensorrt_artifacts import EXPORT_MANIFEST, ExportManifest
 
 
 @dataclass(frozen=True)
@@ -94,10 +93,8 @@ class GVHMRModule(InferenceComponent[GVHMRInput, GVHMROutput]):
         dtype = "float32"
         kwargs = {}
         if runtime.backend.engines:
-            root = runtime.backend.engines[0]
-            manifest = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
-            engine = gvhmr_tensorrt(config, legacy="attention_mask" not in manifest.settings).bind(
-                root, device=config.runtime.device, batch_size=runtime.batch_size,
+            engine = gvhmr_tensorrt(config).bind(
+                runtime.backend.engines[0], device=config.runtime.device, batch_size=runtime.batch_size,
                 require_environment=require_environment)
             engine_assets, identity = tensorrt_identity((engine,), batch_size=runtime.batch_size)
             assets.update(engine_assets)

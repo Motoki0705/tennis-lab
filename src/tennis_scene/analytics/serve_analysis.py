@@ -97,7 +97,6 @@ class Serve:
     point_outcome: Fact[ServePointOutcome]
     course: Fact[ServeCourse]
     speed_kmh: Fact[float]
-    hold: str | None
 
     @property
     def attempt(self) -> Row | None:
@@ -250,12 +249,11 @@ def _point_outcome(score: ServeScore, hold: str | None) -> Fact[ServePointOutcom
     return Fact("won" if score.server == score.winner else "lost")
 
 
-def _attempt_facts(
+def _attempt_number(
     attempt: Row | None, hold: str | None, conflicts: tuple[str, ...],
-) -> tuple[Fact[ServeNumber], str | None, str | None, Fact[ServeResult]]:
+) -> tuple[Fact[ServeNumber], str | None, str | None]:
     if attempt is None:
-        reason = hold or "serve_attempt_missing"
-        return Fact(None, reason), None, None, Fact(None, reason)
+        return Fact(None, hold or "serve_attempt_missing"), None, None
     evidence = attempt["evidence_json"]
     gt = evidence.get("outcome_gt")
     numbered_attempt = (
@@ -272,18 +270,29 @@ def _attempt_facts(
         Fact(None, number_hold)
         if number_hold else Fact(cast(ServeNumber, attempt["serve_number"]))
     )
-    if result_hold := hold or (SERVE_GT_CONFLICT if "result" in conflicts else None):
-        result: Fact[ServeResult] = Fact(None, result_hold)
-    elif attempt["result"] == "unknown":
-        result = Fact(None, evidence.get("result_reason") or "serve_result_unresolved")
-    else:
-        result = Fact(cast(ServeResult, attempt["result"]))
-    return number, basis, restriction, result
+    return number, basis, restriction
+
+
+def _attempt_result(
+    attempt: Row | None, hold: str | None, let_events: tuple[int, ...],
+) -> tuple[Fact[ServeResult], tuple[int, ...]]:
+    if hold is not None:
+        return Fact(None, hold), ()
+    if attempt is not None and attempt["result"] != "unknown":
+        return Fact(cast(ServeResult, attempt["result"])), ()
+    evidence = attempt["evidence_json"] if attempt is not None else {}
+    # A certain annotation can fill a missing result. Preserve any result
+    # dispute already recorded by S3.
+    if let_events and "result" not in evidence.get("overlapping_conflicts", ()):
+        return Fact("let"), let_events
+    missing = "serve_attempt_missing" if attempt is None else "serve_result_unresolved"
+    return Fact(None, evidence.get("result_reason") or missing), ()
 
 
 def _serve(
     point: CanonicalPoint | None, shot: Contact | None, attempts: tuple[Row, ...],
     score: ServeScore, rules: ScoringRules | None, profiles: dict[int, CourtNetProfile],
+    geometry_by_event: dict[int, Row],
 ) -> Serve:
     attempt = attempts[0] if len(attempts) == 1 else None
     conflicts: tuple[str, ...] = ()
@@ -314,36 +323,42 @@ def _serve(
         if subtype in SERVE_TYPE_VALUES and not shot_hold
         else Fact(None, shot_hold or "serve_type_unavailable")
     )
-    number, basis, restriction, result = _attempt_facts(attempt, context_hold or shot_hold, conflicts)
+    hold = context_hold or shot_hold
+    number, basis, restriction = _attempt_number(attempt, hold, conflicts)
     geometry = shot.geometry if shot is not None else None
-    end: CourtEnd | None = None
-    if geometry is not None:
-        end_value = only_known(
-            view.event["court_side"] for view in certain if view.id == geometry["ball_event_id"]
-        )
-        if end_value in (-1, 1):
-            end = cast(CourtEnd, end_value)
+    ends = {
+        view.id: cast(CourtEnd, view.event["court_side"])
+        for view in certain if view.event["court_side"] in (-1, 1)
+    }
+    end = ends.get(geometry["ball_event_id"]) if geometry is not None else None
     profile_id = geometry.get("profile_id") if geometry is not None else None
     profile = profiles.get(profile_id) if profile_id is not None else None
     expected = _score_side(score, rules)
     measured = _contact_side(geometry, end)
-    hold = context_hold or shot_hold
+    # Keep the representative geometry for the measurements and compare every
+    # certain view's side before using it as a condition.
+    observed_sides = {measured.value} | {
+        _contact_side(geometry_by_event.get(view.id), ends.get(view.id)).value
+        for view in certain if geometry is None or view.id != geometry["ball_event_id"]
+    }
+    if len(observed_sides - {None}) > 1:
+        measured = Fact(None, "overlapping_serve_contact_side_conflict")
     let_events = (
         tuple(sorted({
             event_id
             for view in certain if view.excluded == "service_let" and view.immediate == "let"
             for event_id in view.evidence_event_ids
         }))
-        if hold is None and shot is not None and shot.immediate == "let" else ()
+        if shot is not None and shot.immediate == "let" else ()
     )
-    if let_events:
-        result = Fact("let")
+    result, let_events = _attempt_result(
+        attempt, hold or (SERVE_GT_CONFLICT if "result" in conflicts else None), let_events,
+    )
     side = _reconciled_side(expected, measured, hold)
     return Serve(
         point, shot, attempts, conflicts, score, expected.value, measured.value, end, side,
         number, basis, restriction, serve_type, result, let_events, _point_outcome(score, context_hold),
         _course(geometry, end, side, profile), _speed(geometry),
-        hold or (SERVE_GT_CONFLICT if "result" in conflicts else None),
     )
 
 
@@ -391,9 +406,9 @@ def observe_serves(tables: Tables, data: StatisticsInput) -> Iterable[Serve]:
     for point in data.points:
         score = _score(point, ingest)
         for shot, attempts in _point_serves(point, geometry_by_event):
-            yield _serve(point, shot, attempts, score, rules, profiles)
+            yield _serve(point, shot, attempts, score, rules, profiles, geometry_by_event)
     for group in data.orphan_shot_groups:
         score = _score(None, ingest)
         for shot in group.shots:
             if _observed_serve(shot):
-                yield _serve(None, shot, (), score, rules, profiles)
+                yield _serve(None, shot, (), score, rules, profiles, geometry_by_event)

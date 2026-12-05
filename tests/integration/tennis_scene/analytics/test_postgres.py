@@ -492,7 +492,7 @@ def test_alembic_upgrade_downgrade_upgrade_and_metadata_match(
 
 
 def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
-    postgres_db: Engine,
+    postgres_db: Engine, capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = Config(ALEMBIC_INI)
     command.upgrade(config, "0012")
@@ -502,6 +502,8 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
         graph = _graph(connection, _access_rows(connection)["teams"])
         before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
 
+    assert main(["db", "check"]) == 1
+    assert "Target database is not up to date" in capsys.readouterr().err
     command.upgrade(config, "head")
     assert main(["db", "check"]) == 0
     assert "player_position_samples" in inspect(postgres_db).get_table_names()

@@ -15,6 +15,8 @@ bash src/tennis_web/deployment/build-v6.sh
 
 [Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。担当別に構築するときは `TENNIS_WEB_DB_PROJECT`（例 `tennis-web-3611`）と空いている `TENNIS_WEB_DB_PORT`（例 `55611`）を実行前に指定します。そのプロジェクトの専用ボリュームに構築します。API 用の全接続 URL も同じポートを指定してください。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
 
+`docker run` で作った専用 PostgreSQL 17 を使う場合は、起動済みコンテナの名前を `TENNIS_WEB_DB_CONTAINER` に指定します。`compose.yaml` と同じ DB 名・ユーザー・パスワードを使い、コンテナの `5432/tcp` を `127.0.0.1:$TENNIS_WEB_DB_PORT` に公開してください。構築スクリプトは公開ポートを照合し、そのコンテナに接続します。
+
 構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
 `OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。固定の条件で同じ DB を再利用できます。停止時は構築時と同じプロジェクトを `docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml down` で指定します。ボリュームは次回の起動に使えます。
@@ -60,7 +62,7 @@ API は起動時にファイル内容をファイル名の SHA-256 と照合し�
 2. [frontend 用の環境変数](../frontend/.env.example) を同じディレクトリの `.env.local` にコピーします。`TENNIS_WEB_DATA_SOURCE=api`、`TENNIS_WEB_AUTH_MODE=required`、`TENNIS_WEB_API_ORIGIN=http://127.0.0.1:8000`、`AUTH_URL=http://localhost:3000` を設定し、署名用の秘密と Google の資格情報を表に沿って設定します。`AUTH_SECRET` と API 署名用の秘密は別々に生成します。たとえば、各値を `openssl rand -hex 32` で生成できます。
 3. `src/tennis_web/frontend` で `npm ci` と `npm run dev -- --hostname 127.0.0.1` を実行します。ブラウザで `http://localhost:3000/matches` を開いて Google ログインし、「アクセスを申請」を押して承認待ちを確認します。
 4. 管理者はリポジトリルートで申請を確認し、利用者本人と閲覧を許す選手・試合の対応を確認してから承認します。次のコマンドの `ACCOUNT_ID` は申請の `id`、`MATCH_ID` は analytics の数値 ID、`OPERATOR` は承認者を表す名前です。選手の対応付けには `players` の出力にあるチーム ID、identity scope、global player ID を使います。`grant-match` は試合を個別に許可するときに使います。
-5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
+5. 利用者はサイドバーの試合一覧に対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
 
 ```bash
 admin=(.venv/bin/python -m src.tennis_web.backend.admin)
@@ -132,7 +134,7 @@ OAuth を有効にする Preview と Production では、使う各オリジン�
 
 ### 初回の確認
 
-- `demo` と `open-demo` を設定したときの入口は `/matches`。合成データを表示する。
+- `demo` と `open-demo` を設定したときの入口は `/matches`。左のサイドバーに合成データの試合が並ぶ。
 - `/matches/demo-001`（まとめ）、`/matches/demo-001/court`（コート分析）、`/matches/demo-001/points`（ポイントと映像）を確認する。
 
 ## 今後の項目

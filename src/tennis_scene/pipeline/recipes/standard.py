@@ -201,15 +201,13 @@ def standard_scene_node(cfg: PipelineRuntimeConfig) -> str:
 
 def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_identity: str,
                         overrides: dict[str, Any] | None = None, video_court: VideoCourtArtifact | None = None,
-                        video_court_side: VideoCourtSideArtifact | None = None,
-                        ball_prefix_only: bool = False) -> tuple[ComponentNode, ...]:
+                        video_court_side: VideoCourtSideArtifact | None = None) -> tuple[ComponentNode, ...]:
     """Overrides select implementations through the same declarations, including tests.
 
     ``settings`` of a standard component are built lazily so that asset
     identities (which require every enabled asset to exist) are computed only
     for components that are not overridden.
-    Stage-only callers can leave event detection unbound. The ball prefix
-    uses the same detector and point nodes without resolving other assets.
+    Stage-only callers can leave event detection unbound.
     """
     ids = source.camera_ids
     overrides = {} if overrides is None else overrides
@@ -237,7 +235,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             raise ValueError("Clip is missing from the shared court side artifact")
     nodes: list[ComponentNode] = []
     components = standard_model_components(cfg, ids)
-    appearance_media = appearance_media_identity(ids, source.paths) if not ball_prefix_only and binds_appearance_media(cfg, overrides) else None
+    appearance_media = appearance_media_identity(ids, source.paths) if binds_appearance_media(cfg, overrides) else None
     decoders = {} if appearance_media is None else appearance_media["decoders"]
 
     bind_assets = partial(bound_assets, cfg)
@@ -322,7 +320,7 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             {**selection_binding, "features": "hmr2_features"}, partial(gvhmr_settings, cfg))
         return "gvhmr"
 
-    for camera in ids if not ball_prefix_only else ():
+    for camera in ids:
         if video_court is None:
             add(f"court_detection/{camera}", components["court_detection"], CourtDetectionInputAssembler(), {},
                 partial(court_detection_settings, cfg), camera=camera)
@@ -339,7 +337,6 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     ball_points = BallPointsModule(cfg.ball_smoothing, selection=cfg.ball_points)
     points_input = BallPointsInputAssembler(
         decoder=None if ball_config is None else BallCandidateDecoder(ball_config.score_threshold, ball_config.subpixel_refine),
-        require_timestamps=cfg.ball_points.method != "current",
     )
     for camera in ids if include_ball else ():
         if ball_config is None and cfg.ball_method != "gpt_annotation":
@@ -353,10 +350,6 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
             {"detections": f"ball_detection/{camera}"},
             lambda: {**cfg.ball_points.identity(), "smoothing": cfg.ball_smoothing, "decoder": points_input.decoder},
             camera=camera)
-    if ball_prefix_only:
-        if not include_ball or set(overrides) - {node.name for node in nodes}:
-            raise ValueError("The ball prefix requires enabled ball nodes and ball-only overrides")
-        return tuple(nodes)
     add("court_calibration", CourtCalibrationModule(ids, cfg.camera_geometry, roi_margins=cfg.person_roi_margins,
         court_schema_version=3 if video_court is not None else 2), CourtCalibrationInputAssembler(),
         {c: f"court_detection/{c}" for c in ids}, lambda: {"geometry": cfg.camera_geometry, "roi": cfg.person_roi_margins, "enabled": people_enabled})

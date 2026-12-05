@@ -2,6 +2,8 @@
 
 import os
 import re
+import signal
+from types import FrameType
 
 import uvicorn
 from fastapi import Request, Response
@@ -10,6 +12,10 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
+
+
+def _stop(signum: int, frame: FrameType | None) -> None:
+    raise SystemExit(0)
 
 
 def main() -> None:
@@ -41,6 +47,9 @@ def main() -> None:
         async def tally() -> int:
             return match_requests
 
+        # uvicorn shuts down on SIGTERM and then re-raises it to the previous handler;
+        # exiting through SystemExit (not the default handler) lets the schema be removed.
+        signal.signal(signal.SIGTERM, _stop)
         uvicorn.run(api, host="127.0.0.1", port=3541)
     finally:
         if web_admin(["db", "downgrade"], url=url, schema=schema) != 0:

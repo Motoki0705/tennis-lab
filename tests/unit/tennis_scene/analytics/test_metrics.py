@@ -79,9 +79,9 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
     )
     revised = {
         "position.zone_share": "2",
-        "serve.type_share": "2",
-        "serve.course_share": "2",
-        "serve.mean_speed": "2",
+        "serve.type_share": "3",
+        "serve.course_share": "3",
+        "serve.mean_speed": "3",
         "serve.first_in_rate": "5",
         "serve.first_point_win_rate": "5",
         "serve.second_point_win_rate": "5",

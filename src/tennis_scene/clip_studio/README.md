@@ -91,7 +91,7 @@
 }
 ```
 
-各 `sources[].path` は DATA root 相対です。共通時刻に `offset_sec` を足すと各元動画の時刻になるため、例のクリップ `[12.0, 17.0)` は `cam1` の `[13.2, 18.2)` に対応します。終了時刻は区間に含みません。`match` と `score` の `null` は未入力です。v1 の編集データも開けます。試合設定とカウントは未入力で読み込み、次に保存した時点で v2 に更新します。
+各 `sources[].path` は DATA root 相対です。共通時刻に `offset_sec` を足すと各元動画の時刻になるため、例のクリップ `[12.0, 17.0)` は `cam1` の `[13.2, 18.2)` に対応します。終了時刻は区間に含みません。`match` と `score` の `null` は未入力です。
 
 `clip.json` の `video_paths` と `cameras[].video` はクリップディレクトリ相対、`cameras[].source_path` は書き出し時の元動画の絶対パスです。`dataset.json` と `clip.json` の v2 スキーマは [generate_dataset/manifest.py](../generate_dataset/manifest.py) を参照してください。
 

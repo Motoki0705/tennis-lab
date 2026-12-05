@@ -413,12 +413,14 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
         item["record"]["shot_geometry"]["ball_event_id"] == item["record"]["event"]["id"]
         for item in support
     )
-    assert _cli(capsys, *args) == baseline
     assert main(("db", "downgrade", "0011")) == 1
     assert "Serve analysis snapshots require analytics revision 0012" in capsys.readouterr().err
+    assert _cli(capsys, *args) == baseline
+
+    # Remove only the snapshots protected by each newer guard before testing the next one.
+    snapshots = MetricSnapshot.__table__
     with postgres_db.begin() as connection:
-        snapshots = MetricSnapshot.__table__
-        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SERVE_METRIC_AXES)))
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SERVE_METRIC_AXES.keys())))
     assert main(("db", "downgrade", "0010")) == 1
     assert "Shot analysis snapshots require analytics revision 0011" in capsys.readouterr().err
     with postgres_db.begin() as connection:

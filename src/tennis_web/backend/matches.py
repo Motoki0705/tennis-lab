@@ -352,6 +352,7 @@ def _project_match(
         id=f"m-{match['id']}",
         title=f"{match['dataset_id']} / {match['video_id']}",
         played_on=None,
+        imported_at=match["created_at"],
         venue=None,
         sport="soft_tennis",
         format=MatchFormat(

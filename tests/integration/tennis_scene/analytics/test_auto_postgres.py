@@ -613,10 +613,10 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             for result in pool.map(lambda _: replay(), range(2))
         ] == [report, report]
 
-    # Exercise the earlier downgrade guard after checking generation replay.
+    # Clear the 0011 and 0012 snapshots so the downgrade reaches the Auto score guard.
+    newer_metrics = SHOT_ANALYSIS_METRICS | SERVE_METRIC_AXES.keys()
     with postgres_db.begin() as connection:
         snapshots = Base.metadata.tables["metric_snapshots"]
-        newer_metrics = {*SHOT_ANALYSIS_METRICS, *SERVE_METRIC_AXES}
         connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(newer_metrics)))
     refusal = _call(capsys, "db", "downgrade", "0006", expected=1)
     assert "Cannot downgrade analytics to 0006 without losing data" in refusal

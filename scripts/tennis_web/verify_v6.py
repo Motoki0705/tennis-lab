@@ -532,8 +532,7 @@ def _compare_serve_analysis(
         observed = {
             row["evidence"]["serveAttemptIds"][0]: row[field]
             for row in rows
-            if len(row["evidence"]["serveAttemptIds"]) == 1 and row["result"] != "let"
-            and "result" not in row["evidence"]["conflictingAttemptFields"]
+            if len(row["evidence"]["serveAttemptIds"]) == 1 and row["result"] in ("in", "fault")
             and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
             and row["pointOutcome"] == bins["point_outcome"] and row[field] is not None
         }
