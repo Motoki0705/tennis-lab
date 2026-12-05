@@ -2148,6 +2148,10 @@
           "coverage": {
             "$ref": "#/components/schemas/PositionCoverage"
           },
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -2184,6 +2188,7 @@
           }
         },
         "required": [
+          "generation",
           "coordinateSystem",
           "unavailableReason",
           "positions",

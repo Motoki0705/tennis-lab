@@ -496,6 +496,9 @@ For a bound point, the observed serve and ledger map the S3 physical pairs at th
 
 ### Sample player positions in a reviewed sequence
 
+Upgrade to revision `0013_positioning`. Downgrading to `0012` requires a database
+without saved position rows or `position.zone_share` snapshots.
+
 `positioning` reads the ingested SceneResult v5 and the saved S3 identity and
 pair assignments for a reviewed bounded doubles sequence. Use the same
 manifest, owner, match and outcome GT policy as `metrics generate`.

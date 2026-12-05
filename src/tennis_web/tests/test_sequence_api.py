@@ -8,11 +8,15 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, update
+from sqlalchemy import Engine, select, update
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db import outcome_gt, sequence_outcomes
-from src.tennis_scene.analytics.db.models import Clip
+from src.tennis_scene.analytics.db.models import (
+    Clip,
+    MetricSnapshot,
+    PlayerPositionSample,
+)
 from src.tennis_scene.analytics.db.positioning import store_positioning
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
@@ -84,7 +88,8 @@ def _scene_archive(path: Path, frames: int, fps: float) -> FileRef:
 
 @pytest.mark.parametrize("ambiguous", [False, True], ids=["linked_point", "two_openings_one_hold"])
 def test_reviewed_sequence_serves_the_same_point_as_analytics(
-    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambiguous: bool,
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], ambiguous: bool,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     observed = _observations(tmp_path)
@@ -218,6 +223,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         account_id = approve_for_matches(client, postgres_db, schema, [match_id])
         page = client.get(positions_url).raise_for_status().json()
         assert page["positions"] == [] and page["unavailableReason"] == "positioning_requires_extraction"
+        assert page["generation"] == report["generation"]
         if not ambiguous:
             args = dict(owner_team_id=owner, match_context_id=match_id, manifest_sha256=benchmark_pin, outcome_gt=policy)
             extracted = store_positioning(postgres_db, tmp_path, **args)
@@ -231,9 +237,10 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             assert page["coverage"]["missingByReason"] == {"point_end_unresolved": 4}
             assert page["coverage"]["unassignedByReason"] == {"point_end_unresolved": 4}
             assert client.get(positions_url, params={"phase": "bad"}).status_code == 422
-            lost = client.get(positions_url, params={
+            lost_filters = {
                 "phase": "serve_contact", "outcome": "lost", "side": "A", "limit": 1,
-            }).raise_for_status().json()
+            }
+            lost = client.get(positions_url, params=lost_filters).raise_for_status().json()
             [a1] = lost["positions"]
             assert lost["total"] == 2 and a1["outcome"] == "lost"
             assert a1["playerId"] == "a1" and a1["position"] == {"x": -1, "y": -2}
@@ -255,6 +262,27 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             url=postgres_db.url, schema=schema,
         ) == 0
         detail = client.get(match_url).raise_for_status().json()
+        if not ambiguous:
+            second = client.get(positions_url, params={**lost_filters, "offset": 1}).raise_for_status().json()
+            empty = client.get(positions_url, params={**lost_filters, "offset": 2}).raise_for_status().json()
+            expected = [
+                row for row in page["positions"]
+                if all(row[key] == lost_filters[key] for key in ("phase", "outcome", "side"))
+            ]
+            assert lost["positions"] + second["positions"] == expected and empty["positions"] == []
+            assert {page["generation"], lost["generation"], second["generation"], empty["generation"]} == {
+                detail["source"]["generation"],
+            }
+            with postgres_db.begin() as connection:
+                connection.execute(update(PlayerPositionSample).where(
+                    PlayerPositionSample.id == int(a1["id"])
+                ).values(x=-1.5))
+            assert client.get(positions_url, params={**lost_filters, "offset": 1}).status_code == 409
+            report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
+            detail = client.get(match_url).raise_for_status().json()
+            refreshed = client.get(positions_url, params={**lost_filters, "offset": 1}).raise_for_status().json()
+            assert refreshed["generation"] == detail["source"]["generation"] != lost["generation"]
+            assert refreshed["positions"] == second["positions"]
         serves = client.get(f"{match_url}/serves").raise_for_status().json()["serves"]
         [point] = detail["points"]
         assert point["media"]["clipId"] == clip.clip_id
@@ -301,9 +329,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert (evidence["candidateCount"], evidence["denominator"], evidence["unknownCount"]) == (2, 0, 2)
         assert evidence["unknownByReason"] == {"player_side_unresolved": 2}
     assert end_zones["A", "won"]["candidateCount"] == end_zones["B", "lost"]["candidateCount"] == 0
+    snapshot_id = int(zone["evidence"]["snapshotId"])
     with postgres_db.connect() as connection:
-        trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=int(zone["evidence"]["snapshotId"]))
+        trace = statistics_evidence(connection, owner_team_id=owner, snapshot_id=snapshot_id)
     assert {row["table"] for row in trace["evidence"]} == {"player_position_samples"}
+    assert main(["db", "downgrade", "0012"]) == 1
+    assert "require analytics revision 0013_positioning" in capsys.readouterr().err
+    with postgres_db.connect() as connection:
+        assert statistics_evidence(connection, owner_team_id=owner, snapshot_id=snapshot_id) == trace
     win_rate = next(cell for cell in detail["metrics"] if cell["metricId"] == "point.win_rate" and cell["side"] == "B")
     assert win_rate["value"] == {"kind": "confirmed", "value": 1.0, "numerator": 1, "denominator": 1}
     assert win_rate["evidence"]["winnerSource"] == "projects_json"
@@ -313,6 +346,16 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     }
     assert detail["pointEndings"]["excludedPoints"] == 0
     assert next(row["lost"] for row in detail["pointEndings"]["causes"] if row["cause"] == "other") == {"A": 1, "B": 0}
+
+    # Exercise the snapshot guard independently of the saved positions in this test schema.
+    source_ids = select(MetricSnapshot.source_ids).where(MetricSnapshot.id == snapshot_id)
+    with postgres_db.begin() as connection:
+        saved = connection.execute(source_ids).scalar_one()
+        connection.execute(PlayerPositionSample.__table__.delete())
+    assert main(["db", "downgrade", "0012"]) == 1
+    assert "require analytics revision 0013_positioning" in capsys.readouterr().err
+    with postgres_db.connect() as connection:
+        assert connection.execute(source_ids).scalar_one() == saved
 
 
 def test_read_api_selects_c16_by_each_matches_digest(

@@ -328,6 +328,7 @@ class PositionCoverage(ResponseModel):
 
 
 class PositionPage(ResponseModel):
+    generation: str
     coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
     unavailable_reason: Literal["reviewed_sequence_required", "positioning_requires_extraction"] | None
     positions: list[PlayerPosition]

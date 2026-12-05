@@ -167,6 +167,17 @@ def _event_stream(
     )
 
 
+def _unresolved_position(
+    connection: Connection, team: int, match: int, clip: int, point: int,
+) -> int:
+    return _insert(
+        connection, "player_position_samples", owner_team_id=team, match_context_id=match,
+        clip_id=clip, point_id=point, input_sha256="a" * 64, phase="point_end", slot=0,
+        missing_reason="point_end_unresolved", zone_missing_reason="point_end_unresolved",
+        outcome_missing_reason="point_end_unresolved", quality_json={}, evidence_json={},
+    )
+
+
 def _graph(connection: Connection, team: int, *, include_positioning: bool = False) -> dict[str, int]:
     profile = _profile(connection, team, "soft_tennis_standard")
     run = _insert(
@@ -458,12 +469,7 @@ def _graph(connection: Connection, team: int, *, include_positioning: bool = Fal
         "point_outcome_gt_serve_attempts": gt_attempt,
     }
     if include_positioning:
-        graph["player_position_samples"] = _insert(
-            connection, "player_position_samples", owner_team_id=team, match_context_id=match,
-            clip_id=clip, point_id=point, input_sha256="a" * 64, phase="point_end", slot=0,
-            missing_reason="point_end_unresolved", zone_missing_reason="point_end_unresolved",
-            outcome_missing_reason="point_end_unresolved", quality_json={}, evidence_json={},
-        )
+        graph["player_position_samples"] = _unresolved_position(connection, team, match, clip, point)
     return graph
 
 
@@ -499,7 +505,8 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert "player_position_samples" not in inspect(postgres_db).get_table_names()
     with postgres_db.begin() as connection:
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0012"
-        graph = _graph(connection, _access_rows(connection)["teams"])
+        team = _access_rows(connection)["teams"]
+        graph = _graph(connection, team)
         before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
 
     assert main(["db", "check"]) == 1
@@ -507,9 +514,18 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     command.upgrade(config, "head")
     assert main(["db", "check"]) == 0
     assert "player_position_samples" in inspect(postgres_db).get_table_names()
-    with postgres_db.connect() as connection:
+    positions = TABLES["player_position_samples"]
+    with postgres_db.begin() as connection:
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0013_positioning"
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
+        position_id = _unresolved_position(connection, team, graph["match_contexts"], graph["clips"], graph["points"])
+        position = _row(connection, positions, position_id)
+
+    assert main(["db", "downgrade", "0012"]) == 1
+    assert "require analytics revision 0013_positioning" in capsys.readouterr().err
+    with postgres_db.connect() as connection:
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0013_positioning"
+        assert _row(connection, positions, position_id) == position
 
 
 def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> None:

@@ -102,6 +102,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `total` はページング前の該当行数で、`coverage` は試合全体の位置・勝敗・ゾーンの欠測内訳です。
 `coverage.unassignedByReason` は A/B の所属を判定できない元の行を、理由ごとに1行ずつ数えます。
 閲覧権限と集計入力の鮮度を試合詳細と同じ規則で照合します。
+空ページでも `generation` を返します。複数のページを使う場合は、各ページの `generation` が
+試合詳細の `source.generation` と一致することを確認してください。
 
 行は `pointId` と、打点の場合の `shotId` で試合詳細に対応します。`position` の X・Y は m 単位で、
 ネットが Y=0、ペアA側が負の Y です。`position`、`outcome`、`zone` が欠測の場合は対応する

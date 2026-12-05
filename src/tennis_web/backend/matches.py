@@ -198,7 +198,9 @@ def get_positions(
         return None
     inputs = _read_match_inputs(connection, match)
     inputs.metrics_current(match_id, required=True)
-    page: PositionPage = position_page(inputs.tables, inputs.actual_policy.mode, query)
+    page: PositionPage = position_page(
+        inputs.tables, inputs.actual_policy.mode, query, generation=inputs.generation.id,
+    )
     return page
 
 

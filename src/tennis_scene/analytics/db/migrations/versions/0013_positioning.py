@@ -2,6 +2,7 @@
 
 import sqlalchemy as sa
 from alembic import op
+from alembic.util import CommandError
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0013_positioning"
@@ -118,4 +119,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE player_position_samples, metric_snapshots IN SHARE ROW EXCLUSIVE MODE")
+    active = op.get_bind().execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM player_position_samples) OR EXISTS "
+        "(SELECT 1 FROM metric_snapshots WHERE metric_id = 'position.zone_share')"
+    )).scalar_one()
+    if active:
+        raise CommandError("Player positions or zone share snapshots require analytics revision 0013_positioning")
     op.drop_table("player_position_samples")

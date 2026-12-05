@@ -278,6 +278,7 @@ export interface PlayerPosition {
 }
 
 export interface PositionPage {
+  generation: string;
   coordinateSystem: "court_pair_a_negative_y";
   unavailableReason: "reviewed_sequence_required" | "positioning_requires_extraction" | null;
   positions: PlayerPosition[];

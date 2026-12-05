@@ -80,11 +80,14 @@ def _project(row: Row, clip: Row) -> PlayerPosition:
     return projected
 
 
-def position_page(tables: Tables, mode: str, query: PositionQuery) -> PositionPage:
+def position_page(
+    tables: Tables, mode: str, query: PositionQuery, *, generation: str,
+) -> PositionPage:
     rows = tables.get(POSITION_TABLE, [])
     selected = _selected(rows, query)
     clips = {row["id"]: row for row in tables["clips"]}
     return PositionPage(
+        generation=generation,
         unavailable_reason=(
             "reviewed_sequence_required"
             if mode != REVIEWED_SEQUENCE
