@@ -42,6 +42,10 @@ import type {
 type Result = NonNullable<ShotAnalysisOutcome["result"]>;
 
 export const CONTACT_NOT_CERTAIN = "contact_not_certain";
+/** Exclusion of a serve: the serve analysis takes it, the shot analysis leaves it out. */
+export const SERVE_ATTEMPT = "serve_attempt";
+/** `geometry.SERVE_SUBTYPES` as strokes: a contact of these strokes is a serve whatever its role. */
+const SERVE_STROKES: readonly (StrokeType | null)[] = ["serve_overhead", "serve_underhand"];
 /** Hold of a contact whose landing S4 did not observe: either outcome stays possible. */
 export const GEOMETRY_LANDING_MISSING = "geometry_landing_outcome_dependent_missing";
 
@@ -56,7 +60,7 @@ export interface Measurement {
   source: "observed" | "estimated";
 }
 
-/** What the analytics knows about a non-serve contact when it builds the shot cells. */
+/** What the analytics knows about a contact when it builds the shot cells. */
 export interface ContactFacts {
   /** `Contact.team`: the pair the contact is attributed to, and why it is missing. */
   team: SideId | null;
@@ -123,12 +127,13 @@ export const unknownSample = (reason: string): Sample => ({ kind: "unknown", rea
 export const excludedSample = (reason: string): Sample => ({ kind: "excluded", reason });
 
 /**
- * `_shot_population` for a team and condition, in its order: other strokes,
- * bins and pairs are outside; a shot that might belong (not eligible, role
- * unknown, zone or pair unresolved) is unknown. Returns null for a shot that
- * belongs.
+ * `_shot_population` for a team and condition, in its order: a serve
+ * (`Contact.analysis_exclusion`), other strokes, bins and pairs are outside; a
+ * shot that might belong (not eligible, role unknown, zone or pair unresolved)
+ * is unknown. Returns null for a shot that belongs.
  */
 export function population(shot: ContactFacts, side: SideId, { stroke, zone }: ShotConditionParts): Sample | null {
+  if (shot.role === "serve" || SERVE_STROKES.includes(shot.stroke)) return excludedSample(SERVE_ATTEMPT);
   if (stroke !== undefined && !isAnalysisStroke(shot.stroke)) return excludedSample(shot.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
   if ((stroke !== undefined && shot.stroke !== stroke) || (zone !== undefined && shot.zone !== null && shot.zone !== zone)) return excludedSample("other_bin");
   if (shot.team !== null && shot.team !== side) return excludedSample("other_shot_subject");

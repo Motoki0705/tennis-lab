@@ -38,7 +38,7 @@ import type {
   SideId,
   TrajectoryPoint,
 } from "@/lib/contract/types";
-import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, excludedSample, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
+import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, SERVE_ATTEMPT, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
 import { createRng, type Rng } from "./random";
 
 const SAMPLE_HZ = 15;
@@ -178,18 +178,37 @@ function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolea
 }
 
 /**
+ * The facts of a serve. The population leaves it out first, by its role, so
+ * the demo draws no zone, outcome or measurement for it.
+ */
+function serveFacts(shot: Point["shots"][number]): ContactFacts {
+  return {
+    team: shot.hitter.side,
+    teamMissingReason: null,
+    stroke: shot.stroke,
+    role: "serve",
+    zone: null,
+    zoneMissingReason: "contact_zone_not_generated",
+    eligibility: null,
+    immediate: null,
+    landing: null,
+    speed: null,
+    height: null,
+  };
+}
+
+/**
  * The cells of every side and condition, each contact taken through the
  * analytics' entry (`shotSample`). The facts keep what the analytics measured
  * even when the row cannot place the shot on the court.
  */
-function cellsFor(contacts: ContactFacts[], serves: number, generation: string): MetricCell[] {
+function cellsFor(contacts: ContactFacts[], generation: string): MetricCell[] {
   const cells: MetricCell[] = [];
-  const serveSamples = Array.from({ length: serves }, () => excludedSample("serve_attempt"));
   for (const side of ["A", "B"] as const) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       for (const metricId of Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[]) {
-        const sampled = [...serveSamples, ...contacts.map((contact) => shotSample(metricId, contact, side, condition))];
+        const sampled = contacts.map((contact) => shotSample(metricId, contact, side, condition));
         const base = {
           snapshotId: `${generation}:${metricId}:${side}:${key}`,
           subjectType: "team" as const,
@@ -220,7 +239,7 @@ function coverageOf(rows: ShotAnalysisRow[], serves: number): ShotAnalysisCovera
     unknownStroke,
     unknownStrokeByReason: unknownStroke > 0 ? { shot_subtype_unknown: unknownStroke } : {},
     volleyCenter: rows.filter((r) => r.stroke === "volley_center").length,
-    excludedByReason: { serve_attempt: serves },
+    excludedByReason: { [SERVE_ATTEMPT]: serves },
   };
 }
 
@@ -246,7 +265,9 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
   for (const point of points) {
     for (const [i, shot] of point.shots.entries()) {
       if (shot.role === "serve") {
+        // A serve is a contact of the match too; the population leaves it to the serve analysis.
         serves += 1;
+        contacts.push(serveFacts(shot));
         continue;
       }
       const r = rng.next();
@@ -314,6 +335,6 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       coverage: coverageOf(rows, serves),
     },
     definitions: SHOT_METRIC_DEFINITIONS,
-    cells: cellsFor(contacts, serves, generation),
+    cells: cellsFor(contacts, generation),
   };
 }

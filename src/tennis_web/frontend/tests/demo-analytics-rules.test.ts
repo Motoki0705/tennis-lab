@@ -61,6 +61,7 @@ test("the table covers the rules the demo copies", () => {
   const samples = new Set(TABLE.populations.map(({ sample }) => (sample === null ? "belongs" : `${sample.kind}:${sample.reason}`)));
   for (const branch of [
     "belongs",
+    "excluded:serve_attempt",
     "excluded:other_shot_subject",
     "excluded:other_bin",
     "excluded:volley_center",
@@ -75,7 +76,9 @@ test("the table covers the rules the demo copies", () => {
   const kinds = new Set(TABLE.cells.map(({ value }) => value.kind));
   assert.deepEqual([...kinds].sort(), ["confirmed", "interval", "reference", "unavailable"]);
   // Cells run contacts the population excludes or holds, not only contacts of the condition.
-  assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.excludedByReason).includes("other_shot_subject")));
+  for (const reason of ["serve_attempt", "other_shot_subject"]) {
+    assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.excludedByReason).includes(reason)), reason);
+  }
   assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.unknownByReason).includes("contact_zone_boundary_spanned")));
 });
 
