@@ -67,10 +67,12 @@ UID を確認できない計算プロセスも使用中として扱う。
 checkpoint は保存のたびに runner が Drive へ送る。ArtifactStore の保存エラーが伝播したら、
 ジョブはその時点で `command_failed` で終わる。`stderr.log` に出る `ArtifactStoreError`
 を確認する。コマンドで `2>&1` を使う場合は `stdout.log` に記録される。
-推論などの任意の処理では成果物を書いた後に、例えば次のように出力を送る。
+推論などの任意の処理では、成果物を書くコマンドを `run_with_outputs.sh` で実行する。
+コマンドが成功すると、最後に作った集約ファイルも含めて出力ツリー全体を転送する。
 
 ```bash
-rclone copy --checksum --no-traverse "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
+bash .agents/skills/tennis-meiji-ia/scripts/remote/run_with_outputs.sh \
+  bash path/to/workload.sh
 ```
 
 コマンドが成功したら、宣言された出力ツリーを Drive と照合し、運用記録を保存してから
