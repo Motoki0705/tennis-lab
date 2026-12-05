@@ -179,6 +179,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
     def trial(**inputs: object) -> dict[str, object]:
         calls.append(inputs["requested_splits"])
         assert inputs["terminal_modes"] == ["unconstrained", "match_complete"]
+        assert inputs["clip_policy"] == "one_point_per_clip"
         assert inputs["root"] == dataset
         assert inputs["players"] == players
         assert inputs["terminal_reference"] == (terminal, REFERENCE_PIN)
@@ -197,6 +198,8 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
                 "unconstrained",
                 "--terminal-mode",
                 "match_complete",
+                "--clip-policy",
+                "one_point_per_clip",
                 "--preregistration",
                 str(path),
             ]

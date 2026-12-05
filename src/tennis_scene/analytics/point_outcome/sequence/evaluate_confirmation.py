@@ -26,13 +26,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     summarize,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    CLIP_POLICIES,
     TERMINAL_MODES,
+    ClipPolicy,
     MatchInput,
     TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
+    OnePointPerClipError,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import Layers
@@ -62,6 +65,7 @@ from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_scoring import CourtEnd, ScoreCount
 
 Row = dict[str, Any]
+ONE_POINT_PER_CLIP_INFEASIBLE = "one_point_per_clip_infeasible"
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +145,7 @@ def _infer_condition(
     case: Condition,
     mode: TerminalMode,
     destination: Path,
+    clip_policy: ClipPolicy,
 ) -> None:
     edited = prepare_condition(root, original, case)
     observed = edited.observed
@@ -158,13 +163,34 @@ def _infer_condition(
         condition="match_default",
     )
     research_match, opening = _research_opening(observed.match)
-    graph = build_graph(research_match, players, terminal_mode=mode)
-    support = reachability(graph.lattice)
-    compact = _compact_graph(graph, support.connected)
+    hold = {}
+    try:
+        graph = build_graph(
+            research_match, players, terminal_mode=mode, clip_policy=clip_policy
+        )
+    except OnePointPerClipError as error:
+        # Retain a scoring window for every clip. An empty support carries no
+        # candidate facts and cannot link any of the reference transitions.
+        windows = tuple((i, i + 1) for i in range(len(research_match.clips)))
+        compact = JointGraph(
+            lattice=Lattice((), ((),) * (len(windows) + 1)),
+            states=(),
+            contexts=(),
+            choices=(),
+            window_layers=windows,
+            local_seconds=0.0,
+            graph_seconds=0.0,
+        )
+        opening = None
+        hold = {"hold_reason": ONE_POINT_PER_CLIP_INFEASIBLE, "hold_detail": str(error)}
+    else:
+        support = reachability(graph.lattice)
+        compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
         pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
         pickle.dump(
             {
+                **hold,
                 "opening": asdict(opening) if opening is not None else None,
                 "observation_sha256": digest_json(edited.edits),
                 "player_evidence_sha256": digest_json(document),
@@ -264,6 +290,7 @@ def run_evaluation(
     requested_splits: Sequence[str],
     candidate: str,
     preregistration: Path | None = None,
+    clip_policy: ClipPolicy = "variable_points",
 ) -> Row:
     splits = frozenset(requested_splits)
     modes_requested = frozenset(terminal_modes)
@@ -278,6 +305,8 @@ def run_evaluation(
         raise ValueError("List each requested split and terminal mode explicitly once")
     if not candidate.strip():
         raise ValueError("Candidate identifier must be nonempty")
+    if clip_policy not in CLIP_POLICIES:
+        raise ValueError("Unknown clip scoring policy")
     head = source_commit()
     registration = (
         _registration(preregistration, candidate, head) if "test" in splits else None
@@ -297,7 +326,7 @@ def run_evaluation(
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
                 inference_seconds[mode, case.label] = _run_isolated(
                     _infer_condition, f"Inference for {mode}/{case.label}",
-                    root, original, fixed, case, mode, path,
+                    root, original, fixed, case, mode, path, clip_policy,
                 )
         # The pinned references are opened after all inference in the registered batch.
         started = perf_counter()
@@ -345,6 +374,7 @@ def run_evaluation(
         "schema_version": 1,
         "adoption_rule": ADOPTION_RULE,
         "candidate": candidate,
+        "clip_policy": clip_policy,
         "commit": head,
         "preregistration_sha256": registration,
         "resources": {

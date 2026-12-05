@@ -24,6 +24,8 @@ from src.utils.tennis_scoring import CourtEnd, Side
 
 TerminalMode = Literal["unconstrained", "match_complete"]
 TERMINAL_MODES: tuple[TerminalMode, ...] = ("unconstrained", "match_complete")
+ClipPolicy = Literal["variable_points", "one_point_per_clip"]
+CLIP_POLICIES: tuple[ClipPolicy, ...] = ("variable_points", "one_point_per_clip")
 
 
 @dataclass(frozen=True, slots=True)

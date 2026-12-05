@@ -16,7 +16,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     connection_members,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    CLIP_POLICIES,
     TERMINAL_MODES,
+    ClipPolicy,
     MatchInput,
     SequenceEdge,
     SequenceState,
@@ -256,11 +258,46 @@ def _charge_rosters(
     )
 
 
+class OnePointPerClipError(ValueError):
+    """The required one-point-per-clip path does not exist."""
+
+
+def _one_point_window(
+    window: tuple[tuple[PointOption, ...], ...],
+) -> tuple[tuple[PointOption, ...], ...]:
+    """Track whether a point has been awarded at each internal layer."""
+    layers = {
+        key: index
+        for index, key in enumerate(
+            (start, scored)
+            for start in range(len(window))
+            for scored in (False, True)
+            if start or not scored
+        )
+    }
+    constrained = []
+    for start, scored in layers:
+        row = []
+        for option in window[start]:
+            awards_point = option.point is not None
+            if scored and awards_point:
+                continue
+            scored_after = scored or awards_point
+            if option.stop == len(window):
+                if scored_after:
+                    row.append(replace(option, stop=len(layers)))
+            else:
+                row.append(replace(option, stop=layers[option.stop, scored_after]))
+        constrained.append(tuple(row))
+    return tuple(constrained)
+
+
 def build_graph(
     observed: MatchInput,
     evidence: PlayerEvidence,
     *,
     terminal_mode: TerminalMode,
+    clip_policy: ClipPolicy = "variable_points",
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
     retain_roster_history: bool = False,
@@ -269,6 +306,8 @@ def build_graph(
     """Use C12 for the canonical states and every scoring move."""
     if terminal_mode not in TERMINAL_MODES:
         raise ValueError("Choose an explicit terminal mode for whole-match DP")
+    if clip_policy not in CLIP_POLICIES:
+        raise ValueError("Unknown clip scoring policy")
     setup = observed.setup
     if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
         raise ValueError("Joint inference requires a doubles game match")
@@ -286,6 +325,8 @@ def build_graph(
         clip_options(clip, observed, opening, evidence, flight_error_m=flight_error_m)
         for clip in observed.clips
     )
+    if clip_policy == "one_point_per_clip":
+        windows = tuple(_one_point_window(window) for window in windows)
     ranges = []
     choice_ranges = []
     choices: list[PointOption] = []
@@ -471,6 +512,15 @@ def build_graph(
         if terminal_mode == "match_complete"
         else None
     )
+    if clip_policy == "one_point_per_clip":
+        if not reached[-1]:
+            raise OnePointPerClipError(
+                "No legal path scores exactly one point in each clip"
+            )
+        if allowed_final is not None and not allowed_final:
+            raise OnePointPerClipError(
+                "No legal path scores exactly one point in each clip and completes the match"
+            )
     return JointGraph(
         Lattice(initial, tuple(layers), allowed_final),
         tuple(states),
