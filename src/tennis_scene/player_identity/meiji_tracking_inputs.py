@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS
-from src.tennis_scene.multiview_pose.schema import NODE as CANDIDATE_NODE
 from src.tennis_scene.multiview_scene.publication import open_legacy_store
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
 from src.tennis_scene.multiview_tracking.schema import PoseTracks, TrackingConfig
-from src.tennis_scene.multiview_tracking.storage import read_tracks, track_store
+from src.tennis_scene.multiview_tracking.storage import read_tracks
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
@@ -144,40 +143,6 @@ def tracking_from_ref(
     if _tracking_spec(clip, path) != ref:
         raise ValueError(f"{clip.source.clip_id}: T2 tracking reference changed")
     return read_tracks(path, expected_artifact_id=ref.artifact_id)
-
-
-def regenerate_tracking(
-    clips: tuple[MeijiTrackingClip, ...], candidates: Path, tracking_root: Path
-) -> dict[str, ArtifactRef]:
-    """Run the standard CPU tracker and return its exact clip references."""
-    refs = {}
-    for clip in clips:
-        clip_id = clip.source.clip_id
-        candidate_dir = candidates / clip_id
-        candidate = StoreReader(candidate_dir / "scene.json")
-        ref = clip.pins["candidates"]
-        if (
-            candidate.source_sha256 != clip.scene.source_sha256
-            or candidate.references.get(CANDIDATE_NODE) != ref
-            or candidate.descriptor(CANDIDATE_NODE)["provenance"]["observations"]
-            != clip.pins["observations"]
-        ):
-            raise ValueError(
-                f"{clip_id}: pose candidates disagree with the frozen scene pins"
-            )
-        outputs = tracking_root / clip_id
-        saved = track_store(
-            candidate_dir,
-            outputs,
-            TRACKING_CONFIG,
-            expected_artifact_id=ref["artifact_id"],
-            observations=clip.observations.root,
-        )
-        if _tracking_spec(clip, outputs) != saved:
-            raise ValueError(f"{clip_id}: tracking output changed during generation")
-        refs[clip_id] = saved
-        print(f"{clip_id} {saved.artifact_id} {saved.sha256}", flush=True)
-    return refs
 
 
 def tracking_manifest(refs: dict[str, ArtifactRef]) -> dict[str, Any]:

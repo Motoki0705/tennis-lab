@@ -7,7 +7,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-BallPointsMethod = Literal["current", "wasb"]
+BallPointsMethod = Literal["current"]
 
 
 class CandidateOrigin(IntEnum):
@@ -23,6 +23,7 @@ class SelectionReason(IntEnum):
     CONSENSUS_REJECTED = 3
     CURRENT_ACCEPTED = 4
     CURRENT_RESTORED_TURN = 5
+    # Stored v5 diagnostics can contain these reason codes.
     WASB_INITIALIZED = 6
     WASB_REACQUIRED = 7
     WASB_GATE_ACCEPTED = 8
@@ -82,14 +83,7 @@ class BallCandidateSet:
         return self.origin != CandidateOrigin.MISSING
 
 
-@dataclass(frozen=True)
-class CandidateSelection:
-    indices: NDArray[np.int64]  # -1 for null
-    reason: NDArray[np.uint8]
-    track_start: NDArray[np.bool_] | None = None  # First observation of each selected track.
-
-
 def missing_reasons(candidates: BallCandidateSet) -> NDArray[np.uint8]:
-    """Initial reasons before a temporal strategy accepts or rejects candidates."""
+    """Initial reasons before filtering the detector observations."""
     return np.where(candidates.valid.any(axis=1), SelectionReason.BELOW_THRESHOLD,
                     SelectionReason.NO_CANDIDATE).astype(np.uint8)

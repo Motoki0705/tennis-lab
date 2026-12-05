@@ -10,7 +10,6 @@ from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     read_tracking_manifest,
     tracking_manifest,
 )
-from src.tennis_scene.scripts.build_meiji_tracking_identity import main
 from src.utils.io import write_json_atomic
 
 
@@ -35,29 +34,3 @@ def test_tracking_manifest_rejects_a_changed_clip_reference(tmp_path: Path) -> N
     write_json_atomic(path, manifest)
     with pytest.raises(ValueError, match="content digest disagrees"):
         read_tracking_manifest(path)
-
-
-def test_cli_rejects_an_output_alias_of_the_candidate_store(tmp_path: Path) -> None:
-    candidates = tmp_path / "candidates"
-    candidates.mkdir()
-    v5 = tmp_path / "v5"
-    v5.mkdir()
-    observations = tmp_path / "observations"
-    observations.mkdir()
-    output = tmp_path / "output"
-    output.symlink_to(candidates, target_is_directory=True)
-    with pytest.raises(ValueError, match="Output must be separate"):
-        main(
-            [
-                "track",
-                "--v5",
-                str(v5),
-                "--observations",
-                str(observations),
-                "--candidates",
-                str(candidates),
-                "--output",
-                str(output),
-            ]
-        )
-    assert not list(candidates.iterdir())
