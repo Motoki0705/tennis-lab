@@ -1,0 +1,19 @@
+Tennis Lab - rally reconstruction (rally.bin, rally.json)
+
+The player bodies in rally.bin are adapted from SMPL-X Body and SMPL Body,
+courtesy of the Max Planck Institute for Intelligent Systems, and are shared
+under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+SMPL-X Body License: https://smpl-x.is.tue.mpg.de/bodylicense.html
+SMPL Body License: https://smpl.is.tue.mpg.de/bodylicense.html
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Changes: each body was estimated from match video as an SMPL-X body (GVHMR),
+converted to the SMPL vertex layout and placed on the tennis court. Of its
+6,890 vertices, the 686 of the face (eyes, nose, mouth, cheeks, chin and
+forehead) are removed, and of the rest only the positions of 512 (farthest-point
+sampling) are kept, in one of every 2 video frames (29.97 fps), rounded to
+millimetres.
+Mesh faces, model parameters and model files are not included.
+
+The Max Planck Institute for Intelligent Systems does not endorse this site
+or this use of the bodies.
