@@ -30,7 +30,36 @@ def checked_report(directory, name, schema):
     return report
 
 
-def plot(reference, measured, output):
+def pre_reset_rows(directory, reference, groups):
+    inputs = json.loads((directory / "inputs.json").read_text())
+    if (
+        inputs["request_sha256"] != reference["request_sha256"]
+        or inputs["step"] != 2000
+    ):
+        raise ValueError("Expected the frozen 2,000-update inputs")
+    records = {}
+    for arm, prior in groups.items():
+        report = checked_report(
+            directory / arm, "capture-psnr", "r3dg_b00_capture_psnr_v1"
+        )
+        if any(
+            report[key] != reference[key]
+            for key in ("request_sha256", "capture_split_sha256")
+        ):
+            raise ValueError(f"Unexpected pre-reset capture input for {arm}")
+        (row,) = report["checkpoints"]
+        if (
+            row["step"] != 2000
+            or row["checkpoint_sha256"] != inputs["checkpoints"][arm]["sha256"]
+            or not prior
+            or row["optimization"] != prior[0]["optimization"]
+        ):
+            raise ValueError(f"Unexpected pre-reset settings for {arm}")
+        records[arm] = row
+    return records
+
+
+def plot(reference, measured, output, pre_reset=None):
     official = checked_report(reference, "capture-psnr", "r3dg_b00_capture_psnr_v1")
     arms = checked_report(
         measured, "density-capture-psnr", "r3dg_b00_density_capture_psnr_v1"
@@ -77,7 +106,22 @@ def plot(reference, measured, output):
         "validation": 62,
     }:
         raise ValueError("Expected 429 training and 62 holdout captures")
-    for row in [*rows.values(), *arms["checkpoints"]]:
+    steps = CHECKPOINT_STEPS
+    step_labels = ["3,000", "6,000"]
+    if pre_reset:
+        early = pre_reset_rows(pre_reset, official, groups)
+        for arm, row in early.items():
+            groups[arm].insert(0, row)
+        steps = (2000, *CHECKPOINT_STEPS)
+        step_labels = [
+            "2,000\nBefore reset",
+            "3,000\nAfter reset",
+            "6,000\nAfter reset",
+        ]
+    for row in [
+        rows[30000],
+        *(record for group in groups.values() for record in group),
+    ]:
         for name, ids in expected_ids.items():
             split = row["splits"][name]
             if [s["capture_id"] for s in split["samples"]] != ids or not math.isclose(
@@ -108,7 +152,7 @@ def plot(reference, measured, output):
     )
     for axis, (title, value) in zip(axes.flat, specs, strict=True):
         axis.set_title(title)
-        axis.set_xticks(CHECKPOINT_STEPS, ["3,000", "6,000"])
+        axis.set_xticks(steps, step_labels)
         axis.grid(alpha=0.25)
         for (arm, records), marker in zip(
             groups.items(), ("o", "s", "^", "D"), strict=True
@@ -130,5 +174,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "measured", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--pre-reset", type=Path)
     args = parser.parse_args()
-    plot(args.reference, args.measured, args.output)
+    plot(args.reference, args.measured, args.output, args.pre_reset)

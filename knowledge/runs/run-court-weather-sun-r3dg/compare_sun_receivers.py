@@ -261,7 +261,7 @@ def run(args):
     from tennis_s2.visibility import TraceScene
 
     request_hash, geometry_hash = sha(args.request), sha(args.checkpoint)
-    if (request_hash, geometry_hash) != (EXPECTED_REQUEST, EXPECTED_GEOMETRY):
+    if (request_hash, geometry_hash) != (EXPECTED_REQUEST, args.checkpoint_sha256):
         raise ValueError("B00 request and S2 30,000-update checkpoint pins differ")
     request = json.loads(args.request.read_text())
     cases = [("upstream_distances", OFFICIAL_OFFSET, OFFICIAL_NEAR),
@@ -354,11 +354,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--checkpoint-sha256", default=EXPECTED_GEOMETRY)
     parser.add_argument("--output", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--baseline", type=Path)
     mode.add_argument("--floor-layer", action="store_true")
     args = parser.parse_args()
+    if args.checkpoint_sha256 != EXPECTED_GEOMETRY and not args.floor_layer:
+        parser.error("A different pinned checkpoint requires the floor-layer mode")
     args.output.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
         run(args)

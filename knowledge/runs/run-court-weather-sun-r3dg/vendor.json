@@ -40,6 +40,14 @@
     "licences": ["Inria/MPII Gaussian-Splatting License (R3DG training)", "MIT (BVH)"],
     "paths": ["scene/gaussian_model.py", "tennis_s2/__main__.py", "tennis_s2/fit.py", "tennis_s2/settings.py"]
   },
+  "density_retrain": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "50f4e49da2c69dc6a9bdbe569f29a55937081735",
+    "base_commit": "65ee5a2721fe85754c65dc3f1db428c96870dcc2",
+    "licences": ["Inria/MPII Gaussian-Splatting License (R3DG training)"],
+    "paths": ["tennis_s2/__main__.py", "tennis_s2/fit.py"]
+  },
   "components": [
     {
       "path": "bvh/",

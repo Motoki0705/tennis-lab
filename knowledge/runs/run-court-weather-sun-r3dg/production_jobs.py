@@ -201,15 +201,21 @@ def main() -> None:
     if not args.submit:
         print(json.dumps({"request_sha256": REQUEST_SHA, "jobs": jobs}, indent=2))
         return
-    args.root.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "TRAINING_QUEUE_DIR": str(args.queue_dir)}
+    submit_jobs(submission, args.root, args.queue_dir, args.session, "i2710-r3dg-b00-tnt")
+
+
+def submit_jobs(
+    submission: list[tuple[Job, str]], root: Path, queue_dir: Path, session: str, prefix: str,
+) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "TRAINING_QUEUE_DIR": str(queue_dir)}
     plan_sha = hashlib.sha256(
         json.dumps(submission, sort_keys=True).encode()
     ).hexdigest()
-    registration = args.root / f"registrations-{plan_sha[:12]}.jsonl"
+    registration = root / f"registrations-{plan_sha[:12]}.jsonl"
     with registration.open("a") as stream:
         for job, shell in submission:
-            name = f"i2710-r3dg-b00-tnt-{job['name']}"
+            name = f"{prefix}-{job['name']}"
             result = subprocess.run(
                 [
                     "bash",
@@ -221,7 +227,7 @@ def main() -> None:
                     "--provider",
                     "codex",
                     "--session",
-                    args.session,
+                    session,
                     "--issue",
                     "2710",
                     "--resource",

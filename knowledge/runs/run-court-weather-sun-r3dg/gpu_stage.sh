@@ -17,6 +17,10 @@ if [[ "$1" == density-fit ]]; then
     source_dir="$vendor/density-diagnostic/source"
     pin_key=density_diagnostic
     export PYTHONPATH="$source_dir"
+elif [[ "$1" == density-retrain ]]; then
+    source_dir="$vendor/density-retrain/source"
+    pin_key=density_retrain
+    export PYTHONPATH="$source_dir"
 elif [[ "$1" == direct-sun-v2 || "$1" == receiver-sun || "$1" == geometry-comparison || "$1" == capture-psnr || "$1" == density-psnr ]]; then
     diagnostic="$vendor/direct-sun-v2"
     source_dir="$diagnostic/source"
@@ -44,11 +48,12 @@ with open(sys.argv[1]) as spec:
     pin = manifest[sys.argv[3]]
     if pin["commit"] != sys.argv[2] or pin.get("native_build_commit", "") != sys.argv[4]:
         raise SystemExit("R3DG checkout differs from the tennis-lab pin")
-if sys.argv[3] == "density_diagnostic":
-    if pin["training_wheel_build_commit"] != manifest["build"]["wheel_build_commit"]:
-        raise SystemExit("R3DG density diagnostics require the original training wheel build")
+if sys.argv[3] in {"density_diagnostic", "density_retrain"}:
+    training = manifest["density_diagnostic"]
+    if training["training_wheel_build_commit"] != manifest["build"]["wheel_build_commit"]:
+        raise SystemExit("R3DG density fits require the original training wheel build")
     site = Path(sysconfig.get_path("platlib"))
-    for name, digest in pin["training_binary_sha256"].items():
+    for name, digest in training["training_binary_sha256"].items():
         path, = (site / name).glob("_C*.so")
         with path.open("rb") as binary:
             if hashlib.file_digest(binary, "sha256").hexdigest() != digest:
@@ -99,7 +104,7 @@ elif [[ "$1" == receiver-sun || "$1" == geometry-comparison ]]; then
 elif [[ "$1" == b00-smoke ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$@"
-elif [[ "$1" == production || "$1" == direct-sun-v2 ]]; then
+elif [[ "$1" == production || "$1" == direct-sun-v2 || "$1" == density-retrain ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 56m "$python" -m tennis_s2 "$@"
 else

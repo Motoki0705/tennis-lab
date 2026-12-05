@@ -552,7 +552,31 @@ study=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg/b00-d
   --output "$study/figures/density-diagnostic.png"
 ```
 
-The archived 2,000-update checkpoints allow a matched PSNR comparison before the first reset. If a further diagnostic is approved and the PSNR gap persists outside resets, a paired fit can hold density rules fixed and vary the depth-variance loss or the rendered-depth normal loss one at a time. The separate contribution of each loss remains unmeasured. Material fitting, formal geometry QA and production rendering remain paused at the failed B00 direct-sun gate. A new production geometry requires the human decision on density.
+### Before the first opacity reset
+
+The four 2,000-update checkpoints survived the December 5 restart and their source jobs have completed receipts. The capture draw prefix had already been checked against the official geometry fit for each arm. A CPU read verified every checkpoint's SHA-256, seed, effective optimization settings, and 2,000-update marker. Maximum opacity was 1.0 in all four states. The same aligned 0.5–5 m airborne region gave these counts.
+
+| Settings | Total Gaussians | Airborne Gaussians | Airborne opacity sum |
+|---|---:|---:|---:|
+| Official reference | 820,615 | 228,776 | 134,574.74 |
+| Screen gradients only | 144,584 | 9,706 | 2,274.35 |
+| `percent_dense=0.01` | 257,412 | 83,040 | 54,909.62 |
+| Both changes | 146,084 | 9,703 | 2,380.62 |
+
+The four queued PSNR jobs use the archived checkpoints and the frozen 429/62 capture split. Their inputs and queue IDs are recorded under `b00-density-pre-reset-v1` in the vendor output directory. Each job writes its own report and six-view renderer comparison. The figure generator accepts that directory as `--pre-reset` once all four reports are available.
+
+### Prepared screen-gradient-only geometry continuation
+
+The [continuation planner](plan_b00_screen_geometry.py) starts from the measured 6,000-update screen-only checkpoint (`70f8531a9b1946fc81b34e138ba145f87df6ec7999559b082ad1824db5ea94c8`). Its checkpoint, optimizer, camera order and seed match the candidate production recipe. The fork's explicit `--screen-gradients-only` option permits the same geometry settings through 30,000 updates. It uses the original training wheels and keeps `percent_dense=0.001`, the other optimizer settings, and the 10,000-update densification boundary. [Fork commit](https://github.com/Motoki0705/Relightable3DGaussian/commit/50f4e49da2c69dc6a9bdbe569f29a55937081735) · [Source and binary pins](vendor.json)
+
+Eight 3,000-update segments cover steps 6,001–30,000 and save every 500 updates. Each queued segment checks its input settings and checkpoint SHA-256 and writes a completion receipt after checking the saved checkpoint and its predecessor. The final checkpoint feeds the capture PSNR and eight-light direct-sun v2 trace. The floor-layer stage verifies the trace receipt and uses the same final checkpoint digest, frozen receiver plan and lighting. The two direct-sun measurements report their own v2 verdicts. Every job reserves all GPU slots, has a 56-minute timeout and runs in a 10 GiB memory scope with the existing 13 GiB device and 8 GiB RSS checks.
+
+The measured screen-only 3,000-update segment times give a planning range of **0.42–0.65 local GPU hours** for the remaining 24,000 updates by simple extrapolation. The actual cost depends on later density and rendering. The dry run checked the pinned inputs, fork checkouts and all eleven job commands. Submission awaits the decision on production geometry. The historical B00 direct-sun result still gates material fitting and image generation.
+
+```bash
+vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
+.venv/bin/python -B knowledge/runs/run-court-weather-sun-r3dg/plan_b00_screen_geometry.py --vendor "$vendor"
+```
 
 ### meiji-ia material fitting and rendering
 
