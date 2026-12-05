@@ -24,14 +24,17 @@ from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_stream_fingerprints,
     resolve_stream_evidence,
 )
+from src.tennis_scene.analytics.db.geometry import _reconcile_events
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
+    _validate_sequence_projection,
     generate_statistics,
     read_statistics_tables,
     statistics_evidence,
 )
 from src.tennis_scene.analytics.export import export_records
-from src.tennis_scene.analytics.geometry import BallTrajectory
+from src.tennis_scene.analytics.geometry import BallTrajectory, extract_geometry
+from src.tennis_scene.analytics.geometry_v4 import GeometryClip
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
@@ -43,6 +46,7 @@ from src.tennis_scene.analytics.ingest.sequence_store import (
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
@@ -78,6 +82,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
+from src.tennis_scene.ball_events.rules import BallEvent
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
@@ -292,6 +297,72 @@ def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
     } == {(None, (), "one_point_per_clip_infeasible")}
     for table in ("points", "serve_attempts", "match_sequence_options", "match_sequence_transitions"):
         assert not records[table]
+
+
+def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    [source_clip] = observed.release.clips
+    [view] = observed.match.clips
+    opening, second = source_clip.events
+    first_fault = replace(
+        opening, source_event_id="first-net", frame=28, kind="net",
+        subtype="net_fault", court_side=0,
+    )
+    last_fault = replace(first_fault, source_event_id="second-net", frame=50)
+    raw_events = (opening, first_fault, second, last_fault)
+    source_clip = replace(source_clip, events=raw_events)
+    view = replace(view, events=annotation_events(raw_events))
+    observed = replace(
+        observed,
+        match=replace(observed.match, clips=(view,)),
+        release=replace(observed.release, clips=(source_clip,)),
+    )
+    measured = [
+        BallEvent("shot", 21, 21 / view.track.fps, 1.0, {}, ()),
+        BallEvent("net", 28, 28 / view.track.fps, 1.0, {}, ()),
+        BallEvent("shot", 41, 41 / view.track.fps, 1.0, {}, ()),
+        BallEvent("net", 49, 49 / view.track.fps, 1.0, {}, ()),
+    ]
+    monkeypatch.setattr(
+        contact_timing, "analyze_ball_events", lambda *_: (measured, {})
+    )
+    projection = project_sequence(
+        observed.match, PlayerEvidence({}, {}, {}),
+        terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, observed, projection,
+        identity_condition="match_default", source_head="f" * 40,
+    )
+    with postgres_db.connect() as connection:
+        tables = export_records(
+            connection, owner_team_id=owner, match_context_id=receipt["match_context_id"],
+        )
+        [clip] = tables["clips"]
+        events, _, _ = _reconcile_events(
+            connection,
+            owner_team_id=owner,
+            clip_db_id=clip["id"],
+            clip=GeometryClip(
+                source_clip.clip_id, "train", "c" * 64, "a" * 64, "b" * 64,
+                view.track, view.events,
+            ),
+        )
+    [point] = tables["points"]
+    [sequence] = [row for row in tables["match_sequence_points"] if row["point_id"] == point["id"]]
+    assert (point["start_frame"], point["end_frame"]) == (20, 50)
+    assert (sequence["facts"]["point_start"]["confirmed"], sequence["facts"]["point_end"]["confirmed"]) == (21, 49)
+    assert sequence["attempts"]["second"]["frame"] == 40
+    assert {event.point_end_frame for event in events} == {50}
+    extract_geometry(
+        view.track, events, profile=SOFT_TENNIS_STANDARD, match_format="doubles"
+    )
+    _validate_sequence_projection(tables)
 
 
 def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(

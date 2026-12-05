@@ -116,9 +116,7 @@ def infer_local_point(
                 measured_service_court(track, event, observed.profile),
                 attempt,
                 opening_pair_end(opening, clip.contact_roster(event), end),
-                timing.hold_reason if timing is not None else None,
-                timing.admissible if timing is not None else None,
-            )
+            ).with_timing(timing)
         )
     timing = clip.timing.get(point.terminal_event_id or "")
     terminal = by_id.get(point.terminal_event_id or "")

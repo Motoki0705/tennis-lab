@@ -55,16 +55,29 @@ class SequenceComparison:
         sha256_value(self.player_evidence_sha256, "comparison player evidence")
 
 
-def point_columns(projection: Mapping[str, Any]) -> Row:
+def point_columns(
+    projection: Mapping[str, Any],
+    *,
+    source_event_frames: Mapping[str, int] | None = None,
+) -> Row:
     facts = projection["facts"]
+    start = facts["point_start"]["confirmed"]
+    end = facts["point_end"]["confirmed"]
+    if source_event_frames is not None:
+        # S4 reads the original annotation timeline. The sequence facts retain
+        # the estimated timing and common point rows link to release frames.
+        anchor = projection["anchor_source_event_id"]
+        terminal = facts["terminal_event_id"]["confirmed"]
+        start = source_event_frames[anchor] if start is not None else None
+        end = source_event_frames[terminal] if end is not None and terminal else None
     before = facts["score_before"]["confirmed"]
     after = facts["score_after"]["confirmed"]
     cause = facts["terminal_cause"]["confirmed"]
     return {
         "point_key": projection["projection_key"],
         "match_point_key": f"{projection['clip_id']}:{projection['projection_key']}",
-        "start_frame": facts["point_start"]["confirmed"],
-        "end_frame": facts["point_end"]["confirmed"],
+        "start_frame": start,
+        "end_frame": end,
         "score_status": "auto"
         if before is not None and after is not None
         else "unknown",
@@ -104,6 +117,7 @@ def _store_clip(
     *,
     scene_schema: int,
     manifest: str,
+    bounded: bool,
 ) -> None:
     common = {"owner_team_id": owner, "match_context_id": match_id}
     clip_id = _insert(
@@ -121,12 +135,16 @@ def _store_clip(
     scope = {**common, "clip_id": clip_id, "sequence_run_id": sequence_id}
     clip_scope = {"owner_team_id": owner, "clip_id": clip_id}
     point_scope = {**common, "clip_id": clip_id}
+    source_frames = (
+        {event.source_event_id: event.frame for event in clip.events} if bounded else None
+    )
     points, members = {}, {}
     for row in projections:
         if not row["evidence"]["same_point"]:
             continue
         stored_point_id = _insert(
-            connection, _TABLES["points"], {**point_scope, **point_columns(row)}
+            connection, _TABLES["points"],
+            {**point_scope, **point_columns(row, source_event_frames=source_frames)},
         )
         points[row["projection_key"]] = stored_point_id
         for key in row["evidence"]["member_source_event_ids"]:
@@ -494,6 +512,7 @@ def persist_annotated_sequence(
                     transitions.get(clip_id, []),
                     scene_schema=release.scene_schema_version,
                     manifest=release.manifest_sha256,
+                    bounded=bounded,
                 )
         else:
             stored = (

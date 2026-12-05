@@ -41,7 +41,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     available_score,
 )
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
@@ -202,7 +202,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
     }
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
-    return json_export_sha256(
+    fingerprint: str = json_export_sha256(
         {
             "version": version,
             "input_policy": policy.to_record(),
@@ -213,6 +213,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
             "inputs": payload,
         },
     )
+    return fingerprint
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
@@ -680,6 +681,14 @@ def _validate_sequence_projection(tables: Tables) -> None:
         row["point_id"] for row in projections if row["point_id"] is not None
     }:
         raise ValueError("Annotated sequence rows do not cover the match inventory")
+    source_frames = (
+        {
+            clip_id: {event["source_event_id"]: event["frame"] for event in rows}
+            for clip_id, rows in group_rows(tables["ball_events"], "clip_id").items()
+        }
+        if run["settings"].get("sequence_rules") == "bounded_single_point"
+        else None
+    )
     by_point = {}
     for row in projections:
         point_id = row["point_id"]
@@ -689,8 +698,15 @@ def _validate_sequence_projection(tables: Tables) -> None:
             continue
         clip_id = row["clip_id"]
         point = projected[point_id]
-        fields = point_columns({**row, "clip_id": clips[clip_id]["clip_id"]})
         anchor = events[row["anchor_event_id"]]
+        fields = point_columns(
+            {
+                **row,
+                "clip_id": clips[clip_id]["clip_id"],
+                "anchor_source_event_id": anchor["source_event_id"],
+            },
+            source_event_frames=source_frames[clip_id] if source_frames is not None else None,
+        )
         if (
             anchor["clip_id"] != clip_id or anchor["point_id"] != point_id
             or anchor["frame"] != row["anchor_frame"]

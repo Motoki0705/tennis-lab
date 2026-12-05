@@ -196,9 +196,7 @@ def _serve(
             CONTACT_TIME_ORDER_UNRESOLVED if disordered else "serve_result_unobserved",
         ),
         opening_pair_end(opening, clip.contact_roster(event), end),
-        timing.hold_reason if timing is not None else None,
-        timing.admissible if timing is not None else None,
-    )
+    ).with_timing(timing)
 
 
 def _point_options(
@@ -382,7 +380,7 @@ def clip_options(
         else {}
     )
     cuts = tuple(sorted({*observed_cuts, *gaps.values()}))
-    cut_bounds = {
+    cut_bounds: dict[int, tuple[int, int]] = {
         shot.frame: clip.timing[shot.source_event_id].admissible
         for shot in shots
         if shot.frame in starts[1:] and shot.source_event_id in clip.timing

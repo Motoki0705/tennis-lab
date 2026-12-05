@@ -157,6 +157,9 @@ def test_observed_point_merges_fault_and_let_restarts_before_double_fault() -> N
     [prediction] = infer_baseline(_match(clip)).clips
     [point] = prediction.points
     assert point.merged_segments == 3
+    assert set(asdict(point.serves[0])) == {
+        "frame", "end", "court", "attempt", "opening_pair_end",
+    }
     assert [
         (
             serve.attempt.serve_number,

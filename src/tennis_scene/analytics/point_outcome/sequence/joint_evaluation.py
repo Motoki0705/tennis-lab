@@ -13,7 +13,10 @@ from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     CONTACT_TIME_ORDER_UNRESOLVED,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    MatchInput,
+    TimedServe,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     Fact,
     ReferencePoint,
@@ -206,7 +209,9 @@ def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
         return None
     first = point.serves[0]
     outcome = point.outcome
-    if first.timing_hold_reason is not None or outcome.hold_reason in (
+    if (
+        isinstance(first, TimedServe) and first.timing_hold_reason is not None
+    ) or outcome.hold_reason in (
         "point_start_unresolved",
         "serve_not_observed",
         CONTACT_TIME_ORDER_UNRESOLVED,

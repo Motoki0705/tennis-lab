@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     measured_frames,
 )
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
-    CONTACT_TIME_GUARD_FRAMES as CONTACT_TIME_GUARD_FRAMES,
+    CONTACT_TIME_GUARD_FRAMES,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import (

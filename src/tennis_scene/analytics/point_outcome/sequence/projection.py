@@ -182,6 +182,7 @@ def _attempts(
     arcs: list[Arc],
     matching: list[Arc],
     opening: tuple[int, str],
+    source_frames: dict[str, int],
 ) -> Record:
     events = {
         (serve.frame, serve.attempt.source_event_id)
@@ -232,7 +233,7 @@ def _attempts(
             and {observed_opening(graph, arc) for arc in covering} == {opening}
         )
         rows[key] = {
-            "frame": frame,
+            "frame": source_frames.get(key, frame),
             "same_point": same,
             "facts": {
                 field: _fact((row.get(field) for row in values), same)
@@ -253,6 +254,7 @@ def _point(
     source_event_id: str | None,
     key: str,
     measured_frames: dict[str, int],
+    source_frames: dict[str, int],
 ) -> Record:
     matching = observation_arcs(graph, arcs, frame)
     opening = (frame, source_event_id) if source_event_id is not None else None
@@ -264,6 +266,8 @@ def _point(
         for field in FIELDS
     }
     stop = facts["point_end"]["confirmed"]
+    anchor_frame = source_frames.get(source_event_id or "", frame)
+    source_end = source_frames.get(facts["terminal_event_id"]["confirmed"])
     members = []
     if same_point:
         for event in clip.events:
@@ -272,6 +276,8 @@ def _point(
                 event.in_point
                 and observed_frame >= frame
                 and (stop is None or observed_frame <= stop)
+                and event.frame >= anchor_frame
+                and (source_end is None or event.frame <= source_end)
             ):
                 covering = observation_arcs(graph, arcs, observed_frame)
                 if {observed_opening(graph, arc) for arc in covering} == {opening}:
@@ -280,15 +286,20 @@ def _point(
         "clip_id": clip.clip_id,
         "projection_key": key,
         "anchor_source_event_id": source_event_id,
-        "anchor_frame": frame,
+        "anchor_frame": anchor_frame,
         "facts": facts,
-        "attempts": _attempts(graph, arcs, matching, opening)
+        "attempts": _attempts(graph, arcs, matching, opening, source_frames)
         if opening is not None
         else {},
         "evidence": {
             "same_point": same_point,
             "option_indices": sorted({arc.choice for arc in matching}),
             "member_source_event_ids": members,
+            **(
+                {"source_end_hold_reason": "terminal_source_event_unresolved"}
+                if source_frames and stop is not None and source_end is None
+                else {}
+            ),
             "hold_reason": (
                 None
                 if same_point
@@ -340,7 +351,7 @@ def _option(
                 else {}
             ),
             "local_outcome": asdict(point.outcome) if point is not None else None,
-            "serves": [serve.to_record() for serve in point.serves]
+            "serves": [asdict(serve) for serve in point.serves]
             if point is not None
             else [],
             "player_holds": list(player_evidence.point_flags.get(clip.clip_id, ())),
@@ -405,6 +416,7 @@ def project_sequence(
             for row in timing
             if row.measured_frame is not None
         }
+        source_frames = {row.source_event_id: row.nominal_frame for row in timing}
         arcs = [arc for layer in support.connected[start:stop] for arc in layer]
         projections = {
             arc: {
@@ -436,6 +448,7 @@ def project_sequence(
                     source_id,
                     f"event/{source_id}",
                     measured_frames,
+                    source_frames,
                 )
             )
         unobserved = {
@@ -450,7 +463,7 @@ def project_sequence(
             points.append(
                 _point(
                     graph, arcs, clip, projections, frame, None, f"window/{frame}",
-                    measured_frames,
+                    measured_frames, source_frames,
                 )
             )
 
