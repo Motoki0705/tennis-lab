@@ -15,9 +15,6 @@ from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     reconstruct_ball,
     single_ball_observations,
 )
-from src.tennis_scene.pipeline.components.ball.selection.candidates import (
-    BallCandidateDecoder,
-)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.ball_points import (
     BallPointsInputAssembler,
@@ -25,10 +22,6 @@ from src.tennis_scene.pipeline.input_assembly.ball_points import (
 from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.geometry.triangulation import PinholeCamera
-from tests.support.tennis_scene.ball_selection import (
-    selector_config,
-    synthetic_evidence,
-)
 
 
 def output() -> BallDetectionOutput:
@@ -69,6 +62,69 @@ def test_only_observed_points_survive_storage_and_join(tmp_path: Path) -> None:
         codec.load({**payload, 'presence_probability': [1.] * 4}, tmp_path, arrays)
 
 
+def test_ball_points_codec_restores_archived_v5_reacquisition(tmp_path: Path) -> None:
+    candidate_uv = np.array(
+        [[21, 25], [23, 39], [25, 53], [27, 67], [400, 300], [0, 0], [29, 46]],
+        dtype=np.float32,
+    )
+    candidate_scores = np.array([.9, .8, .9, .8, .95, 0, .7], dtype=np.float32)
+    eligible = candidate_scores > 0
+    selected_index = np.array([0, 0, 0, 0, -1, -1, 0], dtype=np.int64)
+    observed = selected_index >= 0
+    uv = np.where(observed[:, None], candidate_uv, 0)
+    empty_mask = np.zeros_like(observed)
+    track_start = np.array([True, False, False, False, False, False, True])
+    timestamps = np.array([.010, .034, .061, .078, .090, .107, .390], dtype=np.float64)
+    reason = np.array([6, 6, 6, 8, 9, 0, 7], dtype=np.uint8)
+
+    # Write the saved v5 fields directly so the current output type cannot change the fixture.
+    saved = {
+        "camera_id": "cam0",
+        "source_size_wh": [640, 480],
+        "frame_indices": np.arange(len(observed), dtype=np.int64),
+        "uv_px": uv,
+        "confidence": np.where(observed, candidate_scores, 0),
+        "observed": observed,
+        "smoothing": {
+            "coordinates": uv,
+            "source_observed": eligible,
+            "accepted": observed,
+            "rejected": eligible & ~observed,
+            "interpolated": empty_mask,
+            "smoothed": empty_mask,
+            "consensus_supported": empty_mask,
+            "restored_turn": empty_mask,
+        },
+        "selection": {
+            "method": "wasb",
+            "candidates": {
+                "uv_px": candidate_uv[:, None],
+                "scores": candidate_scores[:, None],
+                "origin": eligible[:, None].astype(np.uint8),
+                "eligible": eligible[:, None],
+                "local_peak_slot": np.full((len(observed), 1), -1, dtype=np.int64),
+                "nms_top1_available": empty_mask,
+                "nms_top1_matches_argmax": empty_mask,
+            },
+            "selected_index": selected_index,
+            "selected_rank": selected_index + 1,
+            "reselected": empty_mask,
+            "reason": reason,
+            "before_loess_uv_px": uv,
+            "timestamps_s": timestamps,
+            "track_start": track_start,
+            "search": None,
+        },
+    }
+    payload, arrays = ArtifactCodec(dict).dump(saved, tmp_path)
+    restored = ArtifactCodec(BallPointsOutput).load(payload, tmp_path, arrays)
+
+    assert restored.selection.method == "wasb"
+    np.testing.assert_array_equal(restored.selection.track_start, track_start)
+    np.testing.assert_array_equal(restored.selection.timestamps_s, timestamps)
+    np.testing.assert_array_equal(restored.selection.reason, reason)
+
+
 def test_assembler_checks_camera_timeline_and_payload_type(tmp_path: Path) -> None:
     source = ClipSource('test', (SourceVideo('cam0', tmp_path / 'x.mp4', 'hash', 4, 30., 1920, 1080),))
     context = AssemblyContext(source, 'cam0')
@@ -78,43 +134,6 @@ def test_assembler_checks_camera_timeline_and_payload_type(tmp_path: Path) -> No
         BallPointsInputAssembler().assemble(context, {'detections': object()})
     with pytest.raises(TypeError, match='observed masks'):
         gather_balls(source, {'ball_cam0': object()})
-
-
-@pytest.mark.parametrize(("gap_frames", "pts_jump_s"), ((1, .4), (7, 0.)), ids=("pts_gap", "frame_gap"))
-def test_loess_keeps_reacquired_ball_tracks_separate(
-    gap_frames: int, pts_jump_s: float, tmp_path: Path,
-) -> None:
-    size = (601, 401)
-    left_stop = 8
-    right_start = left_stop + gap_frames
-    frames: NDArray[np.int64] = np.arange(right_start + 8, dtype=np.int64)
-    times = frames / 60.
-    times[right_start:] += pts_jump_s
-    maps: NDArray[np.float32] = np.zeros((len(frames), 9, 7), np.float32)
-    maps[:left_stop, 3, 1] = .9
-    maps[right_start:, 3, 5] = .9
-    evidence = synthetic_evidence(maps, size, subpixel=False)
-    observed = (frames < left_stop) | (frames >= right_start)
-    uv: NDArray[np.float32] = np.zeros((len(frames), 2), np.float32)
-    uv[:left_stop] = (100., 150.)
-    uv[right_start:] = (500., 150.)
-    detections = BallDetectionOutput(
-        'cam0', frames, uv, np.where(observed, .9, 0).astype(np.float32),
-        observed, observed.astype(np.uint8), 'model_score', evidence,
-    )
-    inputs = BallPointsInput(detections, size, 60., BallCandidateDecoder(.5, False), times)
-    points = BallPointsModule(selection=selector_config("wasb", 1)).process(inputs)
-
-    np.testing.assert_array_equal(points.observed, observed)
-    np.testing.assert_allclose(points.uv_px, uv, rtol=0, atol=1e-4)
-    np.testing.assert_array_equal(points.smoothing.smoothed, observed)
-    assert not points.smoothing.interpolated.any()
-    assert points.selection.track_start is not None
-    assert np.flatnonzero(points.selection.track_start).tolist() == [0, right_start]
-    codec = ArtifactCodec(BallPointsOutput)
-    payload, arrays = codec.dump(points, tmp_path)
-    restored = codec.load(payload, tmp_path, arrays)
-    np.testing.assert_array_equal(restored.selection.track_start, points.selection.track_start)
 
 
 def test_filled_and_rejected_points_cannot_supply_the_second_real_view(tmp_path: Path) -> None:

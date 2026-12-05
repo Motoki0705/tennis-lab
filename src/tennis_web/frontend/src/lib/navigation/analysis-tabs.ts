@@ -27,6 +27,8 @@ export function defineAnalysisTabs(tabs: readonly AnalysisTab[]): readonly Analy
 export const ANALYSIS_TABS = defineAnalysisTabs([
   { segment: "", label: "まとめ" },
   { segment: "court", label: "コート分析" },
+  { segment: "strokes", label: "ショット別" },
+  { segment: "zones", label: "エリア別" },
   { segment: "points", label: "ポイントと映像" },
 ]);
 

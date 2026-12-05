@@ -23,6 +23,8 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
+from src.tennis_scene.analytics.serve_analysis import observe_serves
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
@@ -33,6 +35,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
+from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     Game,
     LostCounts,
@@ -49,6 +52,9 @@ from src.tennis_web.backend.schemas import (
     PointScore,
     PointServer,
     PointWinner,
+    PositionPage,
+    PositionQuery,
+    ServeAnalysis,
     ShotAnalysisCoverage,
     ShotPage,
     ShotQuery,
@@ -56,6 +62,7 @@ from src.tennis_web.backend.schemas import (
     TerminalCause,
     TerminalCauseEvidence,
 )
+from src.tennis_web.backend.serves import serve_row
 from src.tennis_web.backend.shots import ShotProjection, sequence_fact
 from src.tennis_web.backend.snapshots import (
     SavedGeneration,
@@ -181,6 +188,47 @@ def get_point(
                 include_media=include_media, gt_version=inputs.gt_version,
             ).point
     return None
+
+
+def get_positions(
+    connection: Connection, account_id: UUID, match_id: int, query: PositionQuery,
+) -> PositionPage | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = _read_match_inputs(connection, match)
+    inputs.metrics_current(match_id, required=True)
+    page: PositionPage = position_page(
+        inputs.tables, inputs.actual_policy.mode, query, generation=inputs.generation.id,
+    )
+    return page
+
+
+def get_serves(
+    connection: Connection,
+    account_id: UUID,
+    match_id: int,
+    c16_documents: C16Documents | None = None,
+) -> ServeAnalysis | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = _read_match_inputs(connection, match)
+    inputs.metrics_current(match_id, required=True)
+    data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
+    projection = ShotProjection(inputs.tables, c16_documents)
+    return ServeAnalysis(
+        match_id=f"m-{match_id}",
+        generation=inputs.generation.id,
+        serves=[
+            serve_row(
+                serve, _point_id(serve.point) if serve.point is not None else None,
+                index, projection,
+            )
+            for index, serve in enumerate(observe_serves(inputs.tables, data), 1)
+        ],
+        metrics=metric_cells(inputs.generation, metric_ids=SERVE_METRIC_AXES),
+    )
 
 
 def get_shots(

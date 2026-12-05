@@ -556,13 +556,12 @@ def test_load_rejects_historical_filtered_ball_points(tmp_path: Path, monkeypatc
         pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=store_root)
 
 
-def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
+def test_current_ball_points_uses_gated_detector_observations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.tennis_scene.pipeline.components.ball.selection.contracts import (
         SelectionReason,
     )
-    from src.tennis_scene.pipeline.input_assembly.observations import gather_balls
     from src.tennis_scene.pipeline.orchestration.source import build_clip_source
     from src.tennis_scene.pipeline.recipes.standard import standard_definition
     from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
@@ -573,9 +572,6 @@ def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     source = build_clip_source(paths, ("cam0", "cam1", "cam2"))
     frames: NDArray[np.int64] = np.arange(source.num_frames, dtype=np.int64)
-    timestamps = frames.astype(np.float64) / source.fps
-    monkeypatch.setattr("src.tennis_scene.pipeline.input_assembly.ball_points.read_video_timestamps",
-                        lambda path, **kwargs: timestamps.copy())
     maps: NDArray[np.float32] = np.zeros((len(frames), 36, 64), np.float32)
     maps[frames, 6, 5 + frames] = .91
     maps[8, 30, 55], maps[8, 6, 13] = .99, .72
@@ -590,26 +586,15 @@ def test_ball_points_method_change_reuses_the_detector_and_stores_reselection(
     stages["ball_detection/cam0"].result = detections
     store = ClipStore(tmp_path / "selector-store", json_value(source))
     current = ComponentRunner(standard_definition(pipeline.config, source, code_identity="test", overrides=stages), store)
-    node, detector = "ball_points/cam0", "ball_detection/cam0"
+    node = "ball_points/cam0"
     current.run([node])
-    baseline = current.output(node)
-    assert baseline.selection.reason[8] == SelectionReason.LINEAR_GATE
-    assert not baseline.observed[8] and baseline.selection.candidates.eligible[8, 0]
-
-    wasb = runtime(tmp_path, overrides=("ball_points.method=wasb", "ball_points.max_candidates=8", "execution.ball_detection=load"))
-    selected = ComponentRunner(standard_definition(wasb, source, code_identity="test", overrides=stages), store)
-    selected.run([node])
-    assert selected.references[detector] == current.references[detector]
-    assert selected.references[node].execution_key != current.references[node].execution_key
-    assert selected.statuses == {detector: "loaded", node: "executed"}
-    assert stages[detector].calls == 1
-    points = selected.output(node)
-    assert points.selection.selected_index[8] == 1 and points.selection.selected_rank[8] == 2
-    assert points.selection.reselected[8] and points.confidence[8] == np.float32(.72)
-    np.testing.assert_allclose(points.selection.before_loess_uv_px[8], uv[8], atol=1e-4)
-    np.testing.assert_array_equal(points.selection.timestamps_s, timestamps)
-    assert not points.smoothing.consensus_supported.any()
-    assert points.smoothing.interpolated[10] and not points.observed[10]
-    assert (points.uv_px[10] == 0).all() and points.confidence[10] == 0
-    one_camera = replace(source, videos=source.videos[:1])
-    assert not gather_balls(one_camera, {"ball_cam0": points}).observed[0, 10, 0]
+    points = current.output(node)
+    assert points.selection.method == "current"
+    assert points.selection.reason[8] == SelectionReason.LINEAR_GATE
+    assert points.selection.candidates.eligible[8, 0]
+    assert points.selection.selected_index[[7, 8, 10]].tolist() == [0, -1, -1]
+    assert points.observed[[7, 8, 10]].tolist() == [True, False, False]
+    np.testing.assert_array_equal(points.confidence[[7, 8, 10]], np.array([.91, 0, 0], np.float32))
+    np.testing.assert_array_equal(points.selection.before_loess_uv_px[7], uv[7])
+    assert points.selection.timestamps_s is None
+    assert points.selection.track_start is None

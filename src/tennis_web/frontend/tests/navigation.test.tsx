@@ -31,15 +31,26 @@ test("registering one more analysis tab adds it after the existing tabs", () => 
   const tabs = defineAnalysisTabs([...ANALYSIS_TABS, { segment: "shot-types", label: "ショット種類" }]);
   const html = renderToStaticMarkup(<AnalysisTabsNav tabs={tabs} matchId="m-1" pathname="/matches/m-1/shot-types" />);
   assert.deepEqual(links(html), [
-    { href: "/matches/m-1", current: null },
-    { href: "/matches/m-1/court", current: null },
-    { href: "/matches/m-1/points", current: null },
+    ...ANALYSIS_TABS.map((t) => ({ href: matchPath("m-1", t.segment), current: null })),
     { href: "/matches/m-1/shot-types", current: "page" },
   ]);
   assert.match(html, /ショット種類/);
 
   const summary = renderToStaticMarkup(<AnalysisTabsNav tabs={ANALYSIS_TABS} matchId="m-1" pathname="/matches/m-1" />);
-  assert.deepEqual(links(summary).map((l) => l.current), ["page", null, null]);
+  assert.deepEqual(links(summary).map((l) => l.current), ["page", ...ANALYSIS_TABS.slice(1).map(() => null)]);
+});
+
+test("the shot analysis screens are registered after the court map, with short labels", () => {
+  assert.deepEqual(
+    ANALYSIS_TABS.map((t) => [t.segment, t.label]),
+    [
+      ["", "まとめ"],
+      ["court", "コート分析"],
+      ["strokes", "ショット別"],
+      ["zones", "エリア別"],
+      ["points", "ポイントと映像"],
+    ],
+  );
 });
 
 test("the open tab follows the path, including pages below a tab", () => {

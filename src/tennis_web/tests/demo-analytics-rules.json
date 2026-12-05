@@ -1,0 +1,379 @@
+{
+  "description": "Representative inputs of main's shot-analysis rules with the results main gives. src/tennis_web/frontend/tests/demo-analytics-rules.test.ts runs them through the demo's copy (src/tennis_web/frontend/src/lib/demo/analytics-rules.ts) and test_demo_analytics_rules.py through main's functions, so the copy cannot drift. A case gives a contact as the default `contact` with its own overrides: the pair it is attributed to, its stroke, role and zone, its eligibility (contact_not_certain or a point's reason), the immediate result and its route, S4's landing (observed or estimated) and its line test, and S4's measurements. `populations` run one contact through the population rule for a side and condition (`sample` null: it belongs); `cells` run every contact through the same entry as a stored cell, the population first.",
+  "contact": {"team": "A", "teamMissingReason": null, "stroke": "forehand", "role": "rally", "zone": "baseline", "zoneMissingReason": null, "eligibility": null, "immediate": null, "landing": null, "speed": null, "height": null},
+  "outcomes": [
+    {
+      "name": "an estimated landing gives no line call, so a rally that went on keeps its one-sided result",
+      "contact": {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "in"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "continued_play", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "an estimated landing out with no recorded result leaves the landing missing",
+      "contact": {"landing": {"source": "estimated", "result": "out_wide"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_landing_outcome_dependent_missing"}
+    },
+    {
+      "name": "an observed landing in decides a rally that went on",
+      "contact": {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "geometry_line_call_candidate", "holdReason": null}
+    },
+    {
+      "name": "an observed landing out decides a shot with no recorded result",
+      "contact": {"landing": {"source": "observed", "result": "out_wide"}},
+      "outcome": {"result": "out_wide", "kind": "reference", "source": "geometry_line_call_candidate", "holdReason": null}
+    },
+    {
+      "name": "an observed landing that contradicts the recorded result holds the shot",
+      "contact": {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "out_long"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_conflicts_with_shot_outcome"}
+    },
+    {
+      "name": "a reviewed ending decides over an observed landing",
+      "contact": {"immediate": {"result": "out_long", "route": "reviewed_terminal_cause"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": "out_long", "kind": "confirmed", "source": "reviewed_terminal_cause", "holdReason": null}
+    },
+    {
+      "name": "a reviewed ending decides over an estimated landing",
+      "contact": {"immediate": {"result": "legal", "route": "reviewed_terminal_cause"}, "landing": {"source": "estimated", "result": "out_long"}},
+      "outcome": {"result": "legal", "kind": "confirmed", "source": "reviewed_terminal_cause", "holdReason": null}
+    },
+    {
+      "name": "an annotated net stop confirms only a net error",
+      "contact": {"immediate": {"result": "net_error", "route": "annotated_net_stop"}},
+      "outcome": {"result": "net_error", "kind": "reference", "source": "annotated_net_stop", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "an uncertain line test with no recorded result is unknown",
+      "contact": {"landing": {"source": "observed", "result": "uncertain"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_line_call_uncertain"}
+    },
+    {
+      "name": "an uncertain line test does not block a recorded result",
+      "contact": {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "uncertain"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "continued_play", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "no landing and no recorded result leave the landing missing",
+      "contact": {},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_landing_outcome_dependent_missing"}
+    },
+    {
+      "name": "a contact that is not certain is held before anything else",
+      "contact": {"eligibility": "contact_not_certain", "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "contact_not_certain"}
+    },
+    {
+      "name": "a point's eligibility reason holds the shot",
+      "contact": {"eligibility": "score_not_confirmed", "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "score_not_confirmed"}
+    },
+    {
+      "name": "a contact whose role and stroke are both unknown has no outcome",
+      "contact": {"role": null, "stroke": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "shot_role_unknown"}
+    },
+    {
+      "name": "a known stroke stands in for an unknown role",
+      "contact": {"role": null, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "geometry_line_call_candidate", "holdReason": null}
+    }
+  ],
+  "populations": [
+    {
+      "name": "a shot of the pair, stroke and zone belongs",
+      "contact": {},
+      "condition": {"side": "A", "stroke": "forehand", "zone": "baseline"},
+      "sample": null
+    },
+    {
+      "name": "a shot belongs to its stroke whatever its zone",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": null
+    },
+    {
+      "name": "a shot of an unknown stroke belongs to its zone",
+      "contact": {"stroke": null},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": null
+    },
+    {
+      "name": "a known stroke stands in for an unknown role in a zone",
+      "contact": {"role": null},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": null
+    },
+    {
+      "name": "the other pair's shot is outside",
+      "contact": {"team": "B"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "other_shot_subject"}
+    },
+    {
+      "name": "another stroke is outside",
+      "contact": {"stroke": "backhand"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "other_bin"}
+    },
+    {
+      "name": "another zone is outside",
+      "contact": {"zone": "midcourt"},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "excluded", "reason": "other_bin"}
+    },
+    {
+      "name": "a centre volley is outside the five strokes",
+      "contact": {"stroke": "volley_center"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "volley_center"}
+    },
+    {
+      "name": "an unknown stroke is outside the five strokes",
+      "contact": {"stroke": null},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "shot_subtype_unknown"}
+    },
+    {
+      "name": "another stroke is outside even when its zone is unresolved",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "stroke": "backhand"},
+      "condition": {"side": "A", "stroke": "forehand", "zone": "baseline"},
+      "sample": {"kind": "excluded", "reason": "other_bin"}
+    },
+    {
+      "name": "the other pair's shot is outside even when its zone is unresolved",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "team": "B"},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "excluded", "reason": "other_shot_subject"}
+    },
+    {
+      "name": "the other pair's shot is outside even when its contact is not certain",
+      "contact": {"team": "B", "eligibility": "contact_not_certain"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "other_shot_subject"}
+    },
+    {
+      "name": "an unresolved zone keeps the shot as a candidate of every zone",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned"},
+      "condition": {"side": "A", "zone": "behind_baseline"},
+      "sample": {"kind": "unknown", "reason": "contact_zone_boundary_spanned"}
+    },
+    {
+      "name": "an unresolved pair keeps the shot as a candidate of both pairs",
+      "contact": {"team": null},
+      "condition": {"side": "B", "stroke": "forehand"},
+      "sample": {"kind": "unknown", "reason": "shot_team_unknown"}
+    },
+    {
+      "name": "an unresolved pair gives its reason",
+      "contact": {"team": null, "teamMissingReason": "reviewed_shot_pair_team_unresolved"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "unknown", "reason": "reviewed_shot_pair_team_unresolved"}
+    },
+    {
+      "name": "an unresolved zone comes before an unresolved pair",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "team": null},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "unknown", "reason": "contact_zone_boundary_spanned"}
+    },
+    {
+      "name": "a contact that is not certain is held before its zone",
+      "contact": {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "eligibility": "contact_not_certain"},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "unknown", "reason": "contact_not_certain"}
+    },
+    {
+      "name": "a contact that is not certain is held before its pair",
+      "contact": {"team": null, "eligibility": "contact_not_certain"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "unknown", "reason": "contact_not_certain"}
+    },
+    {
+      "name": "a point's eligibility reason holds the shot",
+      "contact": {"eligibility": "point_identity_unknown"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "unknown", "reason": "point_identity_unknown"}
+    },
+    {
+      "name": "an unknown role and stroke hold a shot of a zone",
+      "contact": {"role": null, "stroke": null},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "unknown", "reason": "shot_role_unknown"}
+    },
+    {
+      "name": "an unknown role and stroke are held before an unresolved zone",
+      "contact": {"role": null, "stroke": null, "zone": null, "zoneMissingReason": "contact_zone_boundary_spanned"},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "unknown", "reason": "shot_role_unknown"}
+    },
+    {
+      "name": "a serve is outside the shot analysis even with the condition's stroke",
+      "contact": {"role": "serve"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "serve_attempt"}
+    },
+    {
+      "name": "a serve stroke is a serve whatever its role",
+      "contact": {"stroke": "serve_underhand"},
+      "condition": {"side": "A", "zone": "baseline"},
+      "sample": {"kind": "excluded", "reason": "serve_attempt"}
+    },
+    {
+      "name": "a serve is outside before its stroke, pair and eligibility",
+      "contact": {"role": "serve", "stroke": "serve_overhead", "team": "B", "eligibility": "contact_not_certain"},
+      "condition": {"side": "A", "stroke": "forehand"},
+      "sample": {"kind": "excluded", "reason": "serve_attempt"}
+    }
+  ],
+  "cells": [
+    {
+      "name": "outcome-dependent exclusions make a range, and only shots of the zone and pair count",
+      "metric": "shot.miss_rate",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"immediate": {"result": "out_long", "route": "reviewed_terminal_cause"}, "landing": {"source": "observed", "result": "out_long"}},
+        {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+        {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "in"}},
+        {},
+        {"landing": {"source": "observed", "result": "uncertain"}},
+        {"eligibility": "contact_not_certain"},
+        {"team": null, "landing": {"source": "observed", "result": "in"}},
+        {"team": "B", "landing": {"source": "observed", "result": "out_long"}},
+        {"zone": "midcourt", "landing": {"source": "observed", "result": "out_long"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}},
+        {"role": "serve", "stroke": "serve_overhead", "landing": {"source": "observed", "result": "out_long"}}
+      ],
+      "value": {"kind": "interval", "low": 0.25, "high": 0.75, "reference": null, "denominator": 2, "unresolved": 6},
+      "evidence": {"status": "partial", "estimateKind": "bounds", "numerator": 1, "denominator": 2, "unknownCount": 4, "unknownByReason": {"contact_not_certain": 1, "contact_zone_boundary_spanned": 1, "geometry_line_call_uncertain": 1, "shot_team_unknown": 1}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "other_bin": 1, "other_shot_subject": 1, "outcome_dependent_confirmation": 1, "serve_attempt": 1}}
+    },
+    {
+      "name": "an error rate counts the same shots as the miss rate",
+      "metric": "shot.net_error_rate",
+      "condition": {"side": "A", "stroke": "forehand"},
+      "contacts": [
+        {"immediate": {"result": "net_error", "route": "reviewed_terminal_cause"}},
+        {"immediate": {"result": "net_error", "route": "annotated_net_stop"}},
+        {"landing": {"source": "observed", "result": "out_wide"}},
+        {"immediate": {"result": "legal", "route": "continued_play"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}},
+        {"stroke": "backhand", "immediate": {"result": "net_error", "route": "reviewed_terminal_cause"}}
+      ],
+      "value": {"kind": "interval", "low": 0.2, "high": 0.6, "reference": null, "denominator": 3, "unresolved": 2},
+      "evidence": {"status": "complete", "estimateKind": "bounds", "numerator": 1, "denominator": 3, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_bin": 1, "outcome_dependent_confirmation": 2}}
+    },
+    {
+      "name": "only outcome-dependent exclusions still make a range",
+      "metric": "shot.miss_rate",
+      "condition": {"side": "A", "stroke": "forehand", "zone": "baseline"},
+      "contacts": [
+        {"immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "out_long"}},
+        {},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}}
+      ],
+      "value": {"kind": "interval", "low": 0.0, "high": 1.0, "reference": null, "denominator": 0, "unresolved": 3},
+      "evidence": {"status": "unavailable", "estimateKind": "bounds", "numerator": 0, "denominator": 0, "unknownCount": 1, "unknownByReason": {"contact_zone_boundary_spanned": 1}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "outcome_dependent_confirmation": 1}}
+    },
+    {
+      "name": "a geometry call makes a reference, and an unknown stroke counts in its zone",
+      "metric": "shot.out_wide_rate",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"landing": {"source": "observed", "result": "out_wide"}},
+        {"immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
+        {"stroke": null, "landing": {"source": "observed", "result": "in"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned"}
+      ],
+      "value": {"kind": "reference", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "unresolved": 1},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 1, "denominator": 3, "unknownCount": 1, "unknownByReason": {"contact_zone_boundary_spanned": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "reviewed results of every shot of the pair and stroke are confirmed",
+      "metric": "shot.miss_rate",
+      "condition": {"side": "B", "stroke": "backhand"},
+      "contacts": [
+        {"team": "B", "stroke": "backhand", "immediate": {"result": "out_both", "route": "reviewed_terminal_cause"}},
+        {"team": "B", "stroke": "backhand", "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}, "landing": {"source": "estimated", "result": "in"}},
+        {"team": "A", "stroke": "backhand", "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
+        {"team": "B", "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
+        {"team": "B", "stroke": "volley_center", "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
+        {"team": "B", "stroke": null, "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}}
+      ],
+      "value": {"kind": "confirmed", "value": 0.5, "numerator": 1, "denominator": 2},
+      "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 1, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_bin": 1, "other_shot_subject": 1, "shot_subtype_unknown": 1, "volley_center": 1}}
+    },
+    {
+      "name": "only unknown shots leave the rate unavailable",
+      "metric": "shot.out_long_rate",
+      "condition": {"side": "A", "stroke": "forehand"},
+      "contacts": [
+        {"landing": {"source": "observed", "result": "uncertain"}},
+        {"eligibility": "contact_not_certain", "immediate": {"result": "legal", "route": "continued_play"}},
+        {"team": null, "teamMissingReason": "reviewed_shot_pair_team_unresolved", "landing": {"source": "observed", "result": "in"}}
+      ],
+      "value": {"kind": "unavailable", "reason": "contact_not_certain, geometry_line_call_uncertain, reviewed_shot_pair_team_unresolved"},
+      "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 3, "unknownByReason": {"contact_not_certain": 1, "geometry_line_call_uncertain": 1, "reviewed_shot_pair_team_unresolved": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "a shot whose role and stroke are unknown might belong to a zone",
+      "metric": "shot.miss_rate",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"role": null, "stroke": null, "landing": {"source": "observed", "result": "in"}},
+        {"landing": {"source": "observed", "result": "in"}}
+      ],
+      "value": {"kind": "reference", "value": 0.0, "numerator": 0, "denominator": 1, "unresolved": 1},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 0, "denominator": 1, "unknownCount": 1, "unknownByReason": {"shot_role_unknown": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "observed measurements of every shot of the pair are confirmed",
+      "metric": "shot.mean_contact_height",
+      "condition": {"side": "A", "stroke": "forehand"},
+      "contacts": [
+        {"height": {"value": 1.0, "source": "observed"}},
+        {"height": {"value": 0.5, "source": "observed"}},
+        {"team": "B", "height": {"value": 2.0, "source": "observed"}}
+      ],
+      "value": {"kind": "confirmed", "value": 0.75, "numerator": 2, "denominator": 2},
+      "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 2, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_shot_subject": 1}}
+    },
+    {
+      "name": "a mean adopts measurements whatever the outcome, and holds the contacts the population holds",
+      "metric": "shot.mean_contact_height",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"height": {"value": 1.0, "source": "observed"}},
+        {"height": {"value": 0.5, "source": "estimated"}},
+        {"immediate": {"result": "legal", "route": "continued_play"}, "height": {"value": 1.5, "source": "observed"}},
+        {},
+        {"eligibility": "contact_not_certain", "height": {"value": 1.2, "source": "observed"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "height": {"value": 1.8, "source": "observed"}}
+      ],
+      "value": {"kind": "reference", "value": 1.0, "numerator": 3, "denominator": 3, "unresolved": 3},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 3, "denominator": 3, "unknownCount": 3, "unknownByReason": {"contact_height_missing": 1, "contact_not_certain": 1, "contact_zone_boundary_spanned": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "no measurement leaves the mean unavailable",
+      "metric": "shot.mean_contact_height",
+      "condition": {"side": "A", "stroke": "forehand"},
+      "contacts": [
+        {},
+        {"team": null, "height": {"value": 1.2, "source": "observed"}}
+      ],
+      "value": {"kind": "unavailable", "reason": "contact_height_missing, shot_team_unknown"},
+      "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 2, "unknownByReason": {"contact_height_missing": 1, "shot_team_unknown": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "the mean speed reads the outgoing speed",
+      "metric": "shot.mean_speed",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"speed": {"value": 90, "source": "observed"}},
+        {"speed": {"value": 108, "source": "estimated"}},
+        {"stroke": null, "speed": {"value": 72, "source": "observed"}},
+        {"height": {"value": 1.0, "source": "observed"}},
+        {"role": "serve", "stroke": "serve_overhead", "speed": {"value": 180, "source": "observed"}}
+      ],
+      "value": {"kind": "reference", "value": 90.0, "numerator": 3, "denominator": 3, "unresolved": 1},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 3, "denominator": 3, "unknownCount": 1, "unknownByReason": {"outgoing_speed_missing": 1}, "excludedByReason": {"serve_attempt": 1}}
+    }
+  ]
+}

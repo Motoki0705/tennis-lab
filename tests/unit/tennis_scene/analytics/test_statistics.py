@@ -441,7 +441,7 @@ def test_contact_conditions_and_score_deduplicate_at_different_units() -> None:
         fixture.event(point, 74, "net_fault", kind="net")
     data, cells = fixture.aggregate()
 
-    assert set(METRIC_DEFINITIONS) == {cell.record.metric_id for cell in cells}
+    assert set(METRIC_DEFINITIONS) - {"position.zone_share"} == {cell.record.metric_id for cell in cells}
     assert len(data.points) == 2 and len(data.contacts) == 14
     assert data.points[0].id == 1
     a_id = {"kind": "pair"}

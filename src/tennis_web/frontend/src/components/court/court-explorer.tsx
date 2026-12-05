@@ -6,11 +6,11 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, X } from "lucide-react";
 
+import { parseParam, Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
 import type { MatchSide, Shot, ShotRole, SideId } from "@/lib/contract/types";
-import { COURT, DEPTH_LABEL, depthZone, type DepthZone } from "@/lib/court/geometry";
+import { COURT, DEPTH_LABEL, depthZone, facingUp, type DepthZone } from "@/lib/court/geometry";
 import { ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { CourtSvg } from "./court-svg";
 import { ShotMark } from "./shot-mark";
 
@@ -35,49 +35,6 @@ const RESULT_OPTIONS: [ResultFilter, string][] = [
   ["out", "アウト"],
   ["net", "ネット"],
 ];
-
-function parse<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
-  return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
-}
-
-/** Rotate side B's shots so the selected side always hits up the screen. */
-function view(side: SideId, x: number, y: number) {
-  return side === "A" ? { x, y } : { x: -x, y: -y };
-}
-
-function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: [T, React.ReactNode][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
-        {options.map(([v, text]) => (
-          <button
-            key={v}
-            role="radio"
-            aria-checked={value === v}
-            onClick={() => onChange(v)}
-            className={cn(
-              "flex min-h-8 items-center gap-1.5 rounded-lg px-3 text-sm transition",
-              value === v ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function Share({ label, count, total, color }: { label: string; count: number; total: number; color: string }) {
   const share = total > 0 ? count / total : 0;
@@ -116,14 +73,14 @@ export function CourtExplorer({
   const pathname = usePathname();
   const params = useSearchParams();
 
-  const side = parse<SideId>(params.get("side"), ["A", "B"], "A");
-  const role = parse<RoleFilter>(params.get("role"), ["all", "serve", "return", "rally"], "all");
-  const result = parse<ResultFilter>(params.get("result"), ["all", "in", "out", "net"], "all");
-  const layer = parse<Layer>(params.get("layer"), ["landing", "contact"], "landing");
+  const side = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const role = parseParam<RoleFilter>(params.get("role"), ["all", "serve", "return", "rally"], "all");
+  const result = parseParam<ResultFilter>(params.get("result"), ["all", "in", "out", "net"], "all");
+  const layer = parseParam<Layer>(params.get("layer"), ["landing", "contact"], "landing");
   const team = sides.find((s) => s.id === side);
   if (!team) throw new Error(`side ${side} is missing`);
   const playerIds = team.players.map((p) => p.id);
-  const player = parse<string>(params.get("player"), ["all", ...playerIds], "all");
+  const player = parseParam<string>(params.get("player"), ["all", ...playerIds], "all");
 
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -202,7 +159,7 @@ export function CourtExplorer({
                 {drawable.map((s) => {
                   const pos = layer === "landing" ? s.landing : s.contact;
                   if (!pos) return null;
-                  const p = view(side, pos.x, pos.y);
+                  const p = facingUp(side, pos.x, pos.y);
                   const estimated = layer === "landing" ? s.landing?.source === "estimated" : s.hitter.status !== "confirmed";
                   return (
                     <motion.g
@@ -247,7 +204,7 @@ export function CourtExplorer({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {selectedShot.stroke ? STROKE_LABEL[selectedShot.stroke] : "打ち方不明"}
-                      {selectedShot.speedKmh !== null && ` ・ ${selectedShot.speedKmh} km/h`}
+                      {selectedShot.speedKmh !== null && ` ・ ${Math.round(selectedShot.speedKmh)} km/h`}
                       {selectedShot.netClearanceM !== null && ` ・ ネット上 ${selectedShot.netClearanceM.toFixed(2)} m`}
                     </p>
                   </div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -14,6 +15,12 @@ from sqlalchemy import Connection, select
 from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+from src.tennis_scene.analytics.serve_conditions import (
+    SERVE_MEAN_SPEED,
+    SERVE_METRIC_AXES,
+    serve_condition_key,
+)
 from src.tennis_scene.analytics.shot_analysis import (
     SHOT_ANALYSIS_METRICS,
     SHOT_MEASUREMENT_UNITS,
@@ -54,6 +61,7 @@ _GROUPS: dict[str, Literal["scoring", "serve", "return", "rally"]] = {
     "rally": "rally",
     "shot": "rally",
     "conditional": "rally",
+    "position": "rally",
 }
 
 
@@ -177,8 +185,14 @@ def _metric_id(metric_id: str, scope: MetricScope) -> str:
 
 
 def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
+    if record.metric_id in SERVE_METRIC_AXES:
+        serve_key: str = serve_condition_key(record.filters["bins"])
+        return serve_key
     if record.metric_id in SHOT_ANALYSIS_METRICS:
-        return shot_condition_key(record.filters["bins"])
+        shot_key: str = shot_condition_key(record.filters["bins"])
+        return shot_key
+    if record.metric_id == POSITION_METRIC:
+        return "&".join(f"{key}={filters[key]}" for key in ("phase", "outcome", "zone"))
     condition: dict[str, object] = {}
     if filters:
         condition["filters"] = filters
@@ -193,10 +207,14 @@ def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
     )
 
 
-def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
+def metric_cells(
+    generation: SavedGeneration, *, metric_ids: Collection[str] | None = None,
+) -> list[MetricCell]:
     cells = []
     keys: set[tuple[str, Side | None, str | None]] = set()
     for row in generation.snapshots:
+        if metric_ids is not None and row["metric_id"] not in metric_ids:
+            continue
         record = MetricRecord.from_record(row)
         scope = _metric_scope(record.subject_type)
         metric_id = _metric_id(record.metric_id, scope)
@@ -252,7 +270,7 @@ def metric_definitions(generation: SavedGeneration) -> list[MetricDefinition]:
     }
     for metric_id, scope in sorted(scopes):
         definition = METRIC_DEFINITIONS[metric_id]
-        measurement_unit = SHOT_MEASUREMENT_UNITS.get(metric_id)
+        measurement_unit = "kmh" if metric_id == SERVE_MEAN_SPEED else SHOT_MEASUREMENT_UNITS.get(metric_id)
         definitions.append(
             MetricDefinition(
                 id=_metric_id(metric_id, scope),

@@ -438,6 +438,16 @@ Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying o
 
 Cell evidence contains the numerator and denominator source rows and their support, plus outcome-dependent exclusions with their reason and confirmation route. Terminal cause cells include the bound shot, related events and relevant serve attempts. Pair point cells include the assignments used for scoring and their source-frame intervals. Evidence includes pinned scene assets, the camera source frames and annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
 
+### Serve analysis by court side and point result
+
+Serve analysis joins the persisted attempt and the canonical point to the pre-point score and winner in the human-confirmed `projects.json` ledger. Even point totals mean deuce and odd totals mean ad. The score side of a no-ad deciding point stays unresolved because the score count does not record the court choice. Compare the score side with the S4 service-box verdict, which tests ball X across the full contact window in the server's direction of play. An incomplete contact window, centre-line ambiguity or disagreement leaves the serve side unresolved. Opposite S4 verdicts across overlapping views of the same attempt also leave the side unresolved. Geometry `s4_geometry.v4` saves the verdict in `quality_json.contact_x_side`. Rerun geometry on pinned annotation inputs to supply it for earlier rows.
+
+Numbering and the in, fault or let result keep separate evidence. A conflicting GT field is held while the API can show the agreed fields. Numbering that depends on the attempt result can be shown with its restriction. A certain `service_let` annotation can resolve a missing result and supply the annotation's event ID. A result disputed across overlapping serve observations stays unresolved.
+
+`metrics generate` stores `serve.type_share`, `serve.course_share` and `serve.mean_speed` by serving team, serve side and the human-confirmed point result from the server's perspective. Both attempts of a point share that result. Known lets are excluded. Each metric keeps its own resolved denominator and holds an unresolved result with the same reason as the serve row. The course describes the observed first bounce across the lateral thirds of the diagonal service box, from the centre line (`t`) to `body` and `wide`. Each boundary belongs to the outer bin. A bounce past the wide sideline can still be `wide` if it is in the diagonal half. The mean uses the observed or estimated S4 outgoing speed converted to km/h. These descriptive cells report reference values when measured observations are available. [Versioned definitions](metrics.py)
+
+Analytics revision `0012` registers the two serve share metrics with the snapshot schema. Generate the statistics again to publish the new cells. The API uses the stored S4 ball trajectory format from [stroke and contact-zone analysis](#stroke-and-contact-zone-analysis).
+
 ## Point outcome GT for development and evaluation
 
 The frozen point outcome GT (`tennis_point_outcome_gt` v1) labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
@@ -483,6 +493,59 @@ The store binds one point per `clip_id` using the observed opening serve. The fi
 Supply the stored GT digest and explicit source kinds to `metrics generate --mode reviewed_sequence`. The minimum confidence defaults to `high` in this mode. The confidence and source selection apply to terminal and serve GT. The winner comes from the pinned `projects.json` ledger. Existing rate rules use the confirmed scores and retain the evidence restrictions on inferred serves. Reviewed snapshots keep the selected input policy and the GT bindings in their generation fingerprint. `metrics evidence` can follow the original sequence projection and the stored binding. The generation receipt also includes the winner, terminal cause, source and hold reasons by clip for comparison with the evaluation and Web API.
 
 For a bound point, the observed serve and ledger map the S3 physical pairs at the opening to their scoring teams. The serving player requires S3 hitter, identity and pair evidence for that contact. Missing or conflicting evidence leaves the affected population unconfirmed. A held clip supplies one unavailable point to statistics and retains all of its original sequence candidates as evidence. Winner-based cells with resolved observations record `confirmation_evidence.winner_source` as `projects_json` alongside their estimate kind.
+
+### Sample player positions in a reviewed sequence
+
+Upgrade to revision `0013_positioning`. Downgrading to `0012` requires a database
+without saved position rows or `position.zone_share` snapshots.
+
+`positioning` reads the ingested SceneResult v5 and the saved S3 identity and
+pair assignments for a reviewed bounded doubles sequence. Use the same
+manifest, owner, match and outcome GT policy as `metrics generate`.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics positioning \
+  --benchmark "$V6_ROOT" --manifest-sha256 "$V6_MANIFEST_SHA256" \
+  --owner-team "$OWNER_TEAM_ID" --match-context "$MATCH_CONTEXT_ID" \
+  --terminal-gt-sha256 "$TERMINAL_GT_SHA256" \
+  --terminal-gt-sources human_reviewed,human_corrected \
+  --terminal-gt-min-confidence high
+```
+
+`player_position_samples` stores four SceneResult player slots per moment,
+including rows with missing coordinates. The moments are eligible annotated
+serve contacts, the remaining eligible annotated shot contacts, and the saved
+point end. If the sequence cannot supply an end frame, its four end rows
+carry `point_end_unresolved`. The extractor samples the original annotation
+frame. It records the SceneResult archive, index and manifest digests, the
+covering identity and pair evidence, and the score ledger binding. It uses the
+horizontal body-root position because the same placement point is available
+throughout the player's motion, including when neither foot is on the ground.
+The court frame is in metres with the net at Y=0. Positions rotate by 180
+degrees when S3 places pair A on the positive end.
+
+The placement masks and rejection code describe the selected frame. The
+timing spread is the greatest horizontal displacement within the annotated
+frame uncertainty window. The window needs valid positions and the same
+identity and pair evidence throughout. This measure estimates the effect of
+event timing on the position. A frame with a valid position can still have an
+unresolved depth zone if the window crosses a boundary. In
+`player_position_zone.v1`, the zones by distance from the net are
+`net_to_service_line` below 6.40 m, `service_line_to_baseline` from 6.40 m
+through distances below 11.885 m, and `behind_baseline` from 11.885 m onward.
+
+After extracting, run `metrics generate --mode reviewed_sequence` with the same
+inputs. Version 2 of `position.zone_share` counts two candidate slots per side
+at each moment matching the selected phase and confirmed point result. Its
+denominator counts slots with a supported side and resolved zone. A slot
+without a supported side contributes `player_side_unresolved` to that side's
+missing count. The extraction coverage counts each side-unassigned source row
+once under `unassigned_by_reason`. Points with a held winner remain in the
+extraction coverage. Points with more contacts contribute more contact
+samples. The estimates are reference values when their denominator is
+positive and unavailable otherwise. Use `metrics evidence` to see the source
+rows of a saved value or
+`query player_position_samples --owner-team ...` to inspect the stored samples.
 
 ### Use S4 line calls in GT rates
 

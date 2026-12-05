@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import (
     SHOT_MEASUREMENT_UNITS,
     SHOT_MISS_RESULTS,
@@ -25,6 +27,7 @@ class ConfirmationRoute(StrEnum):
     PREDICTED_SUBTYPE = "predicted_subtype"
     WIN_WITH_CONTACT = "confirmed_score_and_contact_condition"
     WIN_WITH_LANDING = "confirmed_score_and_observed_landing_condition"
+    POSITION_ZONE = "confirmed_score_and_resolved_position_zone"
     REVIEWED_ASSESSMENT = "reviewed_error_assessment"
     RESOLVED_SEQUENCE = "resolved_contact_sequence"
     CONFIRMED_COUNT = "confirmed_observations_for_count"
@@ -203,6 +206,11 @@ _SHOT_MEASUREMENT = _fixed(
     R.GEOMETRY_MEASUREMENT,
     "The same measurement rule is used for every selected contact regardless of its immediate result.",
 )
+_SERVE_ANALYSIS = _fixed(
+    "observed_serve_attempts_in_the_selected_side_and_reviewed_point_outcome",
+    R.WIN_WITH_CONTACT,
+    "The score ledger supplies either outcome. The same contact-side and observation rules apply to all attempts.",
+)
 
 # Each metric's population, available routes and symmetry judgment are defined here.
 CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
@@ -274,6 +282,7 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
                 R.DF_RULES_OUT_ACE: "Confirmation restricted to double faults only establishes non-aces.",
             },
         ),
+        **dict.fromkeys(SERVE_METRIC_AXES, _SERVE_ANALYSIS),
         "return.point_win_rate": _scored(
             "subject_receive_points",
             "The pre-point receiving role is independent of which side the ledger records as winner.",
@@ -366,6 +375,11 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_points_with_a_landing_observed_in_the_selected_bin",
             "The observed landing is the conditioning event and the score independently records either winner. An actual net stop cannot land in the zone. An unobserved possible landing leaves membership unknown.",
             R.WIN_WITH_LANDING,
+        ),
+        POSITION_METRIC: _fixed(
+            "reviewed_point_phase_positions_with_a_resolved_zone",
+            R.POSITION_ZONE,
+            "The score ledger establishes who won. The reconstructed position is a reference measurement.",
         ),
     }
 )

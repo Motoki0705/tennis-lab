@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from math import fsum, isfinite
-from typing import Any
+from typing import Any, get_args
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
@@ -30,6 +30,22 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+    ZONE_VERSION,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
+from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
+from src.tennis_scene.analytics.serve_conditions import (
+    SERVE_ANALYSIS_VERSION,
+    SERVE_MEAN_SPEED,
+    SERVE_METRIC_AXES,
+    SERVE_TYPE_SHARE,
+    serve_metric_bins,
+)
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONE_VERSION,
@@ -39,7 +55,12 @@ from src.tennis_scene.analytics.shot_analysis import (
     shot_conditions,
 )
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_attribution import (
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     GEOMETRY_LANDING_MISSING,
@@ -136,6 +157,7 @@ class Sample:
 
 
 _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
+    POSITION_METRIC,
     "point.win_rate", "serve.point_win_rate", "return.point_win_rate",
     "serve.first_point_win_rate", "serve.second_point_win_rate",
     "conditional.point_win_rate", "conditional.landing_point_win_rate",
@@ -383,7 +405,10 @@ def _cell(
         "unit": definition.unit,
         "by_route": routes,
     }
-    if resolved and filters.get("mode") == REVIEWED_SEQUENCE and definition.metric_id in _REVIEWED_WINNER_METRICS:
+    if resolved and (
+        definition.metric_id in SERVE_METRIC_AXES
+        or (filters.get("mode") == REVIEWED_SEQUENCE and definition.metric_id in _REVIEWED_WINNER_METRICS)
+    ):
         confirmation["winner_source"] = "projects_json"
     if labels := {ref for sample in population for ref in sample.outcome_gt}:
         confirmation["outcome_gt_labels"] = [
@@ -505,6 +530,15 @@ def _cell(
             and any(ref.confidence != "high" for sample in resolved for ref in sample.outcome_gt)
         )
         kind = "reference" if reference or geometry_samples else "exact"
+    bin_version = None
+    if definition.metric_id == POSITION_METRIC:
+        bin_version = ZONE_VERSION
+    elif definition.bin_axes:
+        bin_version = (
+            SERVE_ANALYSIS_VERSION if definition.metric_id in SERVE_METRIC_AXES
+            else CONTACT_ZONE_VERSION if definition.metric_id in SHOT_ANALYSIS_METRICS
+            else BIN_VERSION
+        )
     return Cell(
         MetricRecord(
             definition.metric_id,
@@ -512,8 +546,7 @@ def _cell(
             subject.kind,
             subject.id,
             {**filters, "confirmation_evidence": confirmation},
-            CONTACT_ZONE_VERSION if definition.metric_id in SHOT_ANALYSIS_METRICS
-            else BIN_VERSION if definition.bin_axes else None,
+            bin_version,
             n,
             d,
             value,
@@ -919,6 +952,42 @@ def _point_result(
     return _result(event_id, assessment == expected, pairs=pairs)
 
 
+def _serve_analysis_sample(
+    metric_id: str, subject: Subject, serve: Serve, bins: dict[str, str],
+) -> Sample:
+    attempt_id = serve.attempt_id
+    if serve.result.value == "let":
+        return _excluded(attempt_id, "service_let")
+    if serve.score.server is not None and serve.score.server != subject.id:
+        return _excluded(attempt_id, "other_service_team")
+    if (
+        (serve.side.value is not None and serve.side.value != bins["serve_side"])
+        or (serve.point_outcome.value is not None and serve.point_outcome.value != bins["point_outcome"])
+    ):
+        return _excluded(attempt_id, "outside_serve_condition")
+    if hold := serve.result.missing_reason or serve.side.missing_reason or serve.point_outcome.missing_reason:
+        return _unknown(attempt_id, hold)
+    point, shot = serve.point, serve.shot
+    assert attempt_id is not None and point is not None and point.id is not None and shot is not None
+    evidence = {
+        "points": (point.id,),
+        "shots": serve.event_ids,
+        "geometry_ids": shot.geometry_ids,
+        "sequence_points": point.sequence_point_ids,
+    }
+    if metric_id == SERVE_MEAN_SPEED:
+        if serve.speed_kmh.value is None:
+            assert serve.speed_kmh.missing_reason is not None
+            return _unknown(attempt_id, serve.speed_kmh.missing_reason)
+        return _result(attempt_id, True, measurement=serve.speed_kmh.value, **evidence)
+    axis = "serve_type" if metric_id == SERVE_TYPE_SHARE else "serve_course"
+    fact = serve.serve_type if metric_id == SERVE_TYPE_SHARE else serve.course
+    if fact.value is None:
+        assert fact.missing_reason is not None
+        return _unknown(attempt_id, fact.missing_reason)
+    return _result(attempt_id, fact.value == bins[axis], **evidence)
+
+
 def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
     attempt_id = point.serve_attempt_id
     if point.reason == "score_not_point":
@@ -1028,8 +1097,9 @@ def _shot_bins(shot: Contact) -> dict[str, str]:
 
 def _missing_bin(shot: Contact, axis: str) -> str:
     if axis == "zone":
-        assert shot.zone.missing_reason is not None
-        return shot.zone.missing_reason
+        reason: str | None = shot.zone.missing_reason
+        assert reason is not None
+        return reason
     if axis in ("shot_role", "shot_subtype"):
         return f"{axis}_unknown"
     reasons: dict[str, str] = shot.bin_reasons
@@ -1436,7 +1506,9 @@ def _filters(
     definition: MetricDefinition, contacts: tuple[Contact, ...]
 ) -> Iterable[dict[str, Any]]:
     metric_id = definition.metric_id
-    if metric_id in SHOT_ANALYSIS_METRICS:
+    if metric_id in SERVE_METRIC_AXES:
+        yield from ({"bins": bins} for bins in serve_metric_bins(metric_id))
+    elif metric_id in SHOT_ANALYSIS_METRICS:
         yield from ({"bins": bins} for bins in shot_conditions())
     elif metric_id == "point.terminal_cause_count":
         yield from ({"terminal_cause": cause} for cause in CAUSES)
@@ -1502,6 +1574,47 @@ def aggregate_statistics(
         tables, data, scope=scope, reference=mode in ("auto", ANNOTATED_SEQUENCE),
         reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
     )
+
+
+def _position_samples(
+    moments: Iterable[list[Row]], side: Side, winner: Side, zone: PositionZone,
+) -> Iterable[Sample]:
+    for moment in moments:
+        if moment[0]["winner_side"] != winner:
+            continue
+        players = [row for row in moment if row["side"] == side]
+        if len(players) > 2:
+            raise ValueError("Positioning moment has more than two players on one side")
+        for row in players:
+            if row["zone"] is None:
+                yield _unknown(row["id"], row["zone_missing_reason"])
+            else:
+                yield _result(row["id"], row["zone"] == zone)
+        for _ in range(2 - len(players)):
+            yield _unknown(None, "player_side_unresolved")
+
+
+def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
+    definition = METRIC_DEFINITIONS[POSITION_METRIC]
+    by_phase = group_rows(rows, "phase")
+    for phase in get_args(PositionPhase):
+        moments: dict[tuple[int, int | None, int | None], list[Row]] = defaultdict(list)
+        for row in by_phase.get(phase, []):
+            moments[row["clip_id"], row["point_id"], row["event_id"]].append(row)
+        for moment in moments.values():
+            if len(moment) != 4 or len({row["winner_side"] for row in moment}) != 1:
+                raise ValueError("Positioning requires four rows with the same winner per moment")
+        for side in get_args(Side):
+            for outcome in get_args(PositionOutcome):
+                winner = side if outcome == "won" else other_side(side)
+                for zone in get_args(PositionZone):
+                    yield _cell(
+                        definition,
+                        Subject("team", side),
+                        _position_samples(moments.values(), side, winner, zone),
+                        {**scope, "phase": phase, "outcome": outcome, "zone": zone},
+                        reference=True,
+                    )
 
 
 def aggregate_cells(
@@ -1577,9 +1690,18 @@ def aggregate_cells(
         *(Subject("player", player) for player in data.players),
     )
     predicted_coverage = _predicted_coverage(tables, clip_subset)
-    cells = []
+    serves = tuple(observe_serves(tables, data))
+    cells: list[Cell] = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
+        if metric_id == POSITION_METRIC:
+            rows = [
+                row for row in tables.get(POSITION_TABLE, ())
+                if clip_subset is None or row["clip_id"] in clip_subset
+            ]
+            if rows and scope.get("mode") == REVIEWED_SEQUENCE:
+                cells.extend(_position_cells(rows, scope))
+            continue
         if metric_id.startswith("rally."):
             for point_id, point in points.items():
                 cells.append(
@@ -1599,7 +1721,7 @@ def aggregate_cells(
             or metric_id == "shot.unreturned_point_count"
         )
         reference_inputs = (
-            reference or metric_id == "conditional.landing_geometry_out_rate"
+            reference or metric_id in SERVE_METRIC_AXES or metric_id == "conditional.landing_geometry_out_rate"
             or ((auto_identity or predicted_events) and uses_attribution)
             or (inferred_point_reference and definition.unit in ("point", "serve_attempt", "game"))
         )
@@ -1641,6 +1763,11 @@ def aggregate_cells(
                 elif definition.unit == "game":
                     samples = (
                         _game_sample(metric_id, subject, game, points) for game in games
+                    )
+                elif metric_id in SERVE_METRIC_AXES:
+                    samples = (
+                        _serve_analysis_sample(metric_id, subject, serve, filters["bins"])
+                        for serve in serves
                     )
                 elif definition.unit == "serve_attempt":
                     samples = (

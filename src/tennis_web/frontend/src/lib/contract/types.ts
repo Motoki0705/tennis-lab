@@ -199,6 +199,103 @@ export interface CourtPoint {
   y: number;
 }
 
+export type PositionPhase = "serve_contact" | "shot_contact" | "point_end";
+export type PositionOutcome = "won" | "lost";
+export type PositionZone = "net_to_service_line" | "service_line_to_baseline" | "behind_baseline";
+
+export interface PositionQuery {
+  phase?: PositionPhase;
+  outcome?: PositionOutcome;
+  side?: SideId;
+  pointId?: string;
+  playerId?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface PositionInput {
+  manifestSha256: string;
+  sceneSchemaVersion: number;
+  sceneSha256: string;
+  sceneIndexSha256: string;
+  positionVersion: "player_position.v1";
+  zoneVersion: "player_position_zone.v1";
+}
+
+export interface PositionSupport {
+  id: string;
+  version: string;
+  linksSha256: string;
+  startFrame: number;
+  /** Exclusive end of the evidence interval in clip frames. */
+  endFrame: number;
+  reason: string | null;
+}
+
+export interface PlayerPosition {
+  id: string;
+  phase: PositionPhase;
+  pointId: string;
+  shotId: string | null;
+  clipId: string;
+  frame: number | null;
+  timeSec: number | null;
+  /** Zero-based SceneResult P axis. */
+  slot: number;
+  localTrackId: number | null;
+  playerId: string | null;
+  side: SideId | null;
+  winnerSide: SideId | null;
+  outcome: PositionOutcome | null;
+  outcomeMissingReason: string | null;
+  position: CourtPoint | null;
+  missingReason: string | null;
+  zone: PositionZone | null;
+  zoneMissingReason: string | null;
+  quality: {
+    observed: boolean | null;
+    positionValid: boolean | null;
+    rejectionCode: number | null;
+    frameUncertainty: number | null;
+    timingSpreadM: number | null;
+    timingSpreadMissingReason: string | null;
+  };
+  input: PositionInput;
+  inputSha256: string;
+  evidence: {
+    sourceEventId: string | null;
+    eventStatus: string | null;
+    identity: PositionSupport | null;
+    pair: PositionSupport | null;
+    pairKey: string | null;
+    teamAssignmentIds: string[];
+    sourceCourtEndOfA: -1 | 1 | null;
+    winnerSource: "projects_json" | null;
+    projectsSha256: string | null;
+    outcomeLabelId: string | null;
+    sequencePointId: string | null;
+  };
+}
+
+export interface PositionPage {
+  generation: string;
+  coordinateSystem: "court_pair_a_negative_y";
+  unavailableReason: "reviewed_sequence_required" | "positioning_requires_extraction" | null;
+  positions: PlayerPosition[];
+  coverage: {
+    rows: number;
+    withPosition: number;
+    withOutcome: number;
+    unassignedByReason: Record<string, number>;
+    missingByReason: Record<string, number>;
+    outcomeMissingByReason: Record<string, number>;
+    zoneMissingByReason: Record<string, number>;
+  };
+  total: number;
+  offset: number;
+  limit: number;
+}
+
 export interface Shot {
   id: string;
   index: number;
@@ -270,6 +367,88 @@ export interface ShotAnalysisOutcome {
   source: string | null;
   /** Why the result is unknown or its confirmation is outcome-dependent. */
   holdReason: string | null;
+}
+
+export type ServeSide = "deuce" | "ad";
+export type ServeType = "serve_overhead" | "serve_underhand";
+export type ServeCourse = "t" | "body" | "wide";
+export type ServePointOutcome = "won" | "lost";
+
+export type ServeAnalysisMetricId = "serve.type_share" | "serve.course_share" | "serve.mean_speed";
+
+type ServeOutcomeCondition = `serve_side=${ServeSide}&point_outcome=${ServePointOutcome}`;
+export type ServeAnalysisCondition =
+  | ServeOutcomeCondition
+  | `${ServeOutcomeCondition}&serve_type=${ServeType}`
+  | `${ServeOutcomeCondition}&serve_course=${ServeCourse}`;
+
+export interface ServeEvidence {
+  serveAttemptIds: number[];
+  ballEventIds: number[];
+  resultEventIds: number[];
+  pointIds: number[];
+  sequencePointIds: number[];
+  geometryId: number | null;
+  geometryVersion: string | null;
+  courtProfileId: number | null;
+  scoreSource: "projects_json" | null;
+  scoreBefore: PointScore | null;
+  projectsSha256: string | null;
+  scoreLabelIds: number[];
+  attemptSource: string | null;
+  numberBasis: string | null;
+  numberRestriction: string | null;
+  resultBasis: string | null;
+  outcomeGtLabelId: number | null;
+  outcomeGtServeAttemptId: number | null;
+  conflictingAttemptFields: string[];
+  attemptHoldReasons: string[];
+  scoreSide: ServeSide | null;
+  contactSide: ServeSide | null;
+  /** The ball X and server end in the source scene's court frame. */
+  contactXM: number | null;
+  serverEnd: -1 | 1 | null;
+}
+
+export interface ServeAnalysisOutcome extends Omit<ShotAnalysisOutcome, "result"> {
+  result: "in" | "fault" | "let" | null;
+}
+
+export interface ServeAnalysisRow {
+  id: string;
+  pointId: string | null;
+  shotId: string | null;
+  serverTeam: SideId | null;
+  pointWinnerTeam: SideId | null;
+  /** The human-confirmed point result from the server's perspective. */
+  pointOutcome: ServePointOutcome | null;
+  pointOutcomeMissingReason: string | null;
+  serveSide: ServeSide | null;
+  serveSideMissingReason: string | null;
+  serveNumber: 1 | 2 | null;
+  serveNumberMissingReason: string | null;
+  serveType: ServeType | null;
+  serveTypeMissingReason: string | null;
+  result: "in" | "fault" | "let" | null;
+  resultMissingReason: string | null;
+  outcome: ServeAnalysisOutcome;
+  faultCause: string | null;
+  course: ServeCourse | null;
+  courseMissingReason: string | null;
+  speedKmh: number | null;
+  speedMissingReason: string | null;
+  landing: Shot["landing"];
+  landingMissingReason: string | null;
+  trajectory: ShotTrajectory | null;
+  trajectoryMissingReason: string | null;
+  evidence: ServeEvidence;
+}
+
+export interface ServeAnalysis {
+  matchId: string;
+  generation: string;
+  serves: ServeAnalysisRow[];
+  metrics: MetricCell[];
 }
 
 export interface ShotAnalysisRow extends Shot {
