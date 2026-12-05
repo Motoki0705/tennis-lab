@@ -247,10 +247,13 @@ def test_cli_selects_pinned_tool_run_defaults(
     )
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{}", encoding="utf-8")
-    (snapshot / "generation_config.json").write_text(
-        json.dumps({"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}),
-        encoding="utf-8",
-    )
+    if model != "M2":
+        (snapshot / "generation_config.json").write_text(
+            json.dumps(
+                {"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}
+            ),
+            encoding="utf-8",
+        )
 
     class BackendReached(Exception):
         pass
@@ -289,6 +292,11 @@ def test_cli_selects_pinned_tool_run_defaults(
         concurrency,
         batched_tokens,
     )
+    if model == "M2":
+        assert request["generation"]["sampling_source"].endswith(
+            f"/{spec.revision}/README.md"
+        )
+        assert request["generation"]["sampling"]["presence_penalty"] == 1.5
     if thinking:
         assert request.pop("tool_call_answer_prefix") == tool_prefix
         request_path.write_text(json.dumps(request), encoding="utf-8")

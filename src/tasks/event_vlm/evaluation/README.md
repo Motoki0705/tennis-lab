@@ -59,10 +59,12 @@ are 1,024 and 8,192. `--limit` selects a fixed subset ranked by candidate ID has
 with the first example from each source placed at the front.
 
 M2 and M4 on vLLM accept `--enable-thinking`, which selects the thinking chat
-template and requires sampling parameters from the pinned `generation_config.json`.
-M4 uses `xhigh` and M2 uses its template's default thinking behavior. The pinned
-M2 snapshot ships without `generation_config.json`. The evaluator reports the
-missing file before loading the model.
+template. M4 uses `xhigh` and the sampling parameters from its pinned
+`generation_config.json`. M2 uses its template's default thinking behavior and
+the [pinned model card's general thinking settings](https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/README.md).
+The evaluator passes `temperature=1.0`, `top_p=0.95`, `top_k=20`,
+`presence_penalty=1.5`, `min_p=0.0` and `repetition_penalty=1.0` to
+vLLM and records the source under `generation.sampling_source`.
 Thinking defaults to 65,536 generated tokens, a 73,728-token context,
 8 concurrent requests on M2 and 32 on M4, a batched token budget of 8,192,
 and `--seed 0`, with MTP disabled. The default context reserves 8,192 tokens for

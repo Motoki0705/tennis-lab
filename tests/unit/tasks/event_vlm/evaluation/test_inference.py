@@ -148,7 +148,7 @@ def test_greedy_generation_defaults_to_1024_output_tokens(
 
 @pytest.mark.parametrize(
     ("model", "max_new_tokens", "max_length"),
-    (("M2", 65536, 73728), ("M4", 65536, 73728), ("M5", 65536, 69632)),
+    (("M4", 65536, 73728), ("M5", 65536, 69632)),
 )
 def test_thinking_uses_sampling_from_the_pinned_snapshot(
     model: str, max_new_tokens: int, max_length: int, tmp_path: Path
@@ -189,6 +189,36 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling
+    assert "sampling_source" not in settings.model_dump()
+
+
+def test_m2_thinking_uses_all_pinned_model_card_sampling_values(tmp_path: Path) -> None:
+    spec = EVALUATION_MODEL_SPECS["M2"]
+    snapshot = tmp_path / "models--Qwen--Qwen3.5-4B" / "snapshots" / spec.revision
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    settings = generation_settings(
+        "M2",
+        tmp_path,
+        enable_thinking=True,
+        max_new_tokens=None,
+        max_length=None,
+        seed=None,
+    )
+    assert settings.seed == 0
+    assert (settings.max_new_tokens, settings.max_length) == (65536, 73728)
+    assert settings.sampling is not None
+    assert settings.sampling.model_dump() == {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "presence_penalty": 1.5,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+    }
+    assert settings.sampling_source == (
+        f"https://huggingface.co/{spec.repo_id}/blob/{spec.revision}/README.md"
+    )
 
 
 @pytest.mark.parametrize("model", ("M2", "M5"))

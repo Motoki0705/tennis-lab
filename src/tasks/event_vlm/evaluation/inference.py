@@ -50,6 +50,18 @@ VLLM_MODELS = frozenset({"M2", "M3", "M4", "M5"})
 THINKING_MAX_NEW_TOKENS = 65536
 THINKING_CONTEXT = {"M2": 73728, "M4": 73728, "M5": 69632}
 THINKING_MODELS = frozenset(THINKING_CONTEXT)
+_M2_THINKING_SAMPLING = SamplingSettings(
+    temperature=1.0,
+    top_p=0.95,
+    top_k=20,
+    presence_penalty=1.5,
+    min_p=0.0,
+    repetition_penalty=1.0,
+)
+_M2_THINKING_SAMPLING_SOURCE = (
+    "https://huggingface.co/Qwen/Qwen3.5-4B/blob/"
+    "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/README.md"
+)
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -206,6 +218,7 @@ def generation_settings(
     answer_format: AnswerFormat = "free",
 ) -> GenerationSettings:
     sampling = None
+    sampling_source = None
     if seed is not None and not enable_thinking:
         raise ValueError("A sampling seed requires thinking mode")
     if enable_thinking:
@@ -220,22 +233,26 @@ def generation_settings(
                 f"{model} thinking requires --max-new-tokens of at least {THINKING_MAX_NEW_TOKENS}"
             )
         snapshot = model_snapshot(cache, model)
-        if not (snapshot / "generation_config.json").is_file():
-            raise ValueError(
-                f"The pinned {model} snapshot has no generation_config.json for thinking"
-            )
-        configuration = _generation_config(snapshot)
-        parameters = {
-            key: configuration[key]
-            for key in ("temperature", "top_p", "top_k")
-            if key in configuration
-        }
-        if configuration.get("do_sample") is not True or len(parameters) != 3:
-            raise ValueError(
-                f"The pinned {model} generation_config.json must declare sampling, "
-                "temperature, top_p and top_k"
-            )
-        sampling = SamplingSettings.model_validate(parameters)
+        if model == "M2":
+            sampling = _M2_THINKING_SAMPLING
+            sampling_source = _M2_THINKING_SAMPLING_SOURCE
+        else:
+            if not (snapshot / "generation_config.json").is_file():
+                raise ValueError(
+                    f"The pinned {model} snapshot has no generation_config.json for thinking"
+                )
+            configuration = _generation_config(snapshot)
+            parameters = {
+                key: configuration[key]
+                for key in ("temperature", "top_p", "top_k")
+                if key in configuration
+            }
+            if configuration.get("do_sample") is not True or len(parameters) != 3:
+                raise ValueError(
+                    f"The pinned {model} generation_config.json must declare sampling, "
+                    "temperature, top_p and top_k"
+                )
+            sampling = SamplingSettings.model_validate(parameters)
     default_tokens, default_context = (
         (THINKING_MAX_NEW_TOKENS, THINKING_CONTEXT[model])
         if enable_thinking
@@ -247,6 +264,7 @@ def generation_settings(
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
+        sampling_source=sampling_source,
         seed=(0 if seed is None else seed) if enable_thinking else None,
         answer_format=answer_format,
     )
