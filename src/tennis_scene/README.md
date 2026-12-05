@@ -243,9 +243,8 @@ sideはball観測だけで決め、最低evidence、referenceとの接続性、�
 
 [schema.py](schema.py)と[archive.py](archive.py)がスキーマ・I/Oを所有します。
 
-`metadata.scene_schema_version` が2以上のsceneは、再構成の有効性を次のmaskで明示します。
-versionのない旧archiveはv1で、maskを持ちません（v1にmaskがあれば拒否します）。
-maskや理由コードが欠けた・矛盾したarchiveは保存・読込とも拒否します。
+保存・読込には `metadata.scene_schema_version` に整数の2〜5を指定します。
+再構成の有効性は次のmaskで明示します。maskや理由コードが欠けた・矛盾したarchiveは保存・読込とも拒否します。
 
 | mask | shape | 意味 | 理由コード |
 |---|---|---|---|

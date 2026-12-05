@@ -111,8 +111,29 @@ class SceneStage:
     def process(self, inputs: dict[str, Any]) -> SceneResult:
         position: NDArray[np.float32] = np.zeros((1, 2, 3), np.float32)
         position[0, :, 0] = inputs["number"].values
-        return SceneResult(2, 30., 64, 36, np.zeros((1, 2, 14, 2), np.float32),
-                           np.zeros((1, 2, 14), np.float32), position, np.zeros((1, 2), np.float32))
+        return SceneResult(
+            num_frames=2, fps=30., width=64, height=36,
+            court_kp=np.zeros((1, 2, 14, 2), np.float32),
+            court_vis=np.zeros((1, 2, 14), np.float32),
+            player_position=position,
+            player_yaw=np.zeros((1, 2), np.float32),
+            ball_uv=np.zeros((1, 2, 2), np.float32),
+            ball_vis=np.zeros((1, 2), bool),
+            ball_3d=np.zeros((2, 3), np.float32),
+            human_kp_2d=np.zeros((1, 1, 2, 17, 2), np.float32),
+            human_kp_vis=np.zeros((1, 1, 2, 17), np.float32),
+            player_kp_3d=np.zeros((1, 2, 17, 3), np.float32),
+            player_observed=np.ones((1, 2), bool),
+            player_valid=np.ones((1, 2), bool),
+            player_heading_valid=np.ones((1, 2), bool),
+            player_kp_3d_vis=np.zeros((1, 2, 17), bool),
+            player_smpl_valid=np.zeros((1, 2), bool),
+            ball_3d_valid=np.zeros(2, bool),
+            player_rejection_code=np.zeros((1, 2), np.uint8),
+            player_kp_3d_rejection_code=np.ones((1, 2, 17), np.uint8),
+            ball_rejection_code=np.ones(2, np.uint8),
+            metadata={"scene_schema_version": 2, "court_reference": {"camera_ids": ["cam0"]}},
+        )
 
 
 class Forward(InferenceComponent[dict[str, Any], Number]):
@@ -133,7 +154,7 @@ def clip_at(root: Path, clip: str, component: CpuStage | Forward, *, deferred: b
         ComponentNode("number", component, ComponentIO("number", dict, Number, {}, "numbers"),
                       Assemble(), {}, context, {}, "test"),
         ComponentNode("scene", SceneStage(), ComponentIO("scene", dict, SceneResult,
-                      {"number": InputPort("numbers")}, "scene_result"), Assemble(), {"number": "number"}, context, {}, "test"),
+                      {"number": InputPort("numbers")}, "scene_result", version=2), Assemble(), {"number": "number"}, context, {}, "test"),
     )
     return ClipExecution(clip, nodes, ClipStore(root, {"clip": clip}, defer_adoption=deferred), scene_node="scene")
 

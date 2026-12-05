@@ -60,7 +60,7 @@ API は起動時にファイル内容をファイル名の SHA-256 と照合し�
 2. [frontend 用の環境変数](../frontend/.env.example) を同じディレクトリの `.env.local` にコピーします。`TENNIS_WEB_DATA_SOURCE=api`、`TENNIS_WEB_AUTH_MODE=required`、`TENNIS_WEB_API_ORIGIN=http://127.0.0.1:8000`、`AUTH_URL=http://localhost:3000` を設定し、署名用の秘密と Google の資格情報を表に沿って設定します。`AUTH_SECRET` と API 署名用の秘密は別々に生成します。たとえば、各値を `openssl rand -hex 32` で生成できます。
 3. `src/tennis_web/frontend` で `npm ci` と `npm run dev -- --hostname 127.0.0.1` を実行します。ブラウザで `http://localhost:3000/matches` を開いて Google ログインし、「アクセスを申請」を押して承認待ちを確認します。
 4. 管理者はリポジトリルートで申請を確認し、利用者本人と閲覧を許す選手・試合の対応を確認してから承認します。次のコマンドの `ACCOUNT_ID` は申請の `id`、`MATCH_ID` は analytics の数値 ID、`OPERATOR` は承認者を表す名前です。選手の対応付けには `players` の出力にあるチーム ID、identity scope、global player ID を使います。`grant-match` は試合を個別に許可するときに使います。
-5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
+5. 利用者はサイドバーの試合一覧に対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
 
 ```bash
 admin=(.venv/bin/python -m src.tennis_web.backend.admin)
@@ -130,7 +130,7 @@ OAuth を有効にする Preview と Production では、使う各オリジン�
 
 ### 初回の確認
 
-- `demo` と `open-demo` を設定したときの入口は `/matches`。合成データを表示する。
+- `demo` と `open-demo` を設定したときの入口は `/matches`。左のサイドバーに合成データの試合が並ぶ。
 - `/matches/demo-001`（まとめ）、`/matches/demo-001/court`（コート分析）、`/matches/demo-001/points`（ポイントと映像）を確認する。
 
 ## 今後の項目

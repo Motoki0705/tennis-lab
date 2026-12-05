@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowLeft, CalendarDays, MapPin, Trophy } from "lucide-react";
+import { CalendarDays, MapPin, Trophy } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import type { MatchSummary } from "@/lib/contract/types";
@@ -11,10 +10,6 @@ import { SideChip } from "./side-chip";
 export function MatchHeader({ match }: { match: MatchSummary }) {
   return (
     <section className="flex flex-col gap-4">
-      <Link href="/matches" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden />
-        試合一覧
-      </Link>
       <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted/40 px-5 py-2.5 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{match.title}</span>

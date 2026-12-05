@@ -4,7 +4,6 @@ import { Suspense } from "react";
 
 import { MatchHistoryGuard } from "@/components/app/match-history-guard";
 import { MotionProvider } from "@/components/app/motion-provider";
-import { SiteHeader } from "@/components/app/site-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authRequired } from "@/lib/data/settings";
 import "./globals.css";
@@ -44,12 +43,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {authRequired() && <Suspense fallback={null}><MatchHistoryGuard /></Suspense>}
         <MotionProvider>
           <TooltipProvider delayDuration={150}>
-            <SiteHeader />
-            <main className="flex-1">
-              <Suspense fallback={<p className="mx-auto max-w-6xl px-4 py-8 text-sm">読み込み中…</p>}>
-                {children}
-              </Suspense>
-            </main>
+            <Suspense fallback={<p className="mx-auto max-w-6xl px-4 py-8 text-sm">読み込み中…</p>}>
+              {children}
+            </Suspense>
           </TooltipProvider>
         </MotionProvider>
       </body>

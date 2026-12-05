@@ -32,7 +32,7 @@ confidence是位置接受值0/1，不是模型概率。support、遮挡、连续
 
 观测与估计都使用权重**1**，不改变标注坐标。对全部可用view执行DLT与pixel重投影
 最小二乘优化。**不平滑、不限制插值时长、不按重投影误差筛选view、不设置速度/高度边界，
-也不按轨迹长度过滤**。模型/v2路径继续保持原有的仅观测点LOESS、consensus、重建策略和schema。
+也不按轨迹长度过滤**。检测器路径仅对观测点应用LOESS和consensus。
 
 少于两个位置可用view时，保存零坐标、缺失mask、`missing_reasons="insufficient_views"`
 及rejection code 1。几何求解失败（包括退化射线或非正深度）保存为
@@ -81,13 +81,6 @@ result = runner.output("ball_triangulation")
 
 绑定还固定期望的import identity。改变bundle或标注revision后，加载旧采用artifact会失败；
 应先导入指定revision。最终scene assembly接受公共ball输出base契约，binder声明标注trajectory端口。
-
-## 旧v2 import
-
-`ball_annotations.py::import_ball_annotations`仍是[component qualification](../../../../tests/benchmarks/component_pipeline.py)
-使用的临时v2导入。读取`<directory>/<camera>_annotations.json`，保存数字点类型，
-只有observed点作为真实测量。不替换为v3使用语义，也不转换旧标注。
-导入记录`origin=import`，node声明的上游artifact依赖仍然必须存在。
 
 ## 验证
 

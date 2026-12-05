@@ -458,6 +458,7 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.ball_points",
     "src.tennis_scene.pipeline.components.ball_reconstruction",
     "src.tennis_scene.pipeline.components.annotation_triangulation",
+    "src.tennis_scene.pipeline.imports.ball_annotations",
     # Retired ball candidate selectors and comparison rendering.
     "src.tennis_scene.pipeline.components.ball.selection.multiview",
     "src.tennis_scene.pipeline.components.ball.selection.tracklet_dp",
