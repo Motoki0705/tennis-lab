@@ -408,13 +408,6 @@ manifest の `tracking.path` は公開ルートからの相対パスです。`SH
 275 件が `accepted` で、`clip_062` の P=0 が `mixed_track`（`[0,271)` は `player_04`、
 `[271,430)` は `player_02`）です。各シーンの `links_manifest_sha256` はこのリンクファイルを指します。
 
-## 未分割の同期映像から Auto 統計を作る
-
-[未分割映像の再構成](unsegmented/README.md) は、同じ試合の同期済みカメラ映像から
-検出器のボールで窓を切り、窓内のボール・選手の3Dと匿名選手IDを作ります。
-出力は [Auto ingest](analytics/README.md#build-the-auto-graph) に渡して観測から
-ポイント境界を推定します。
-
 ## 同期入力と3Dの並列表示
 
 [`MultiviewSceneRenderer`](visualization/rendering/multiview.py)は、3〜5台の同期済み入力を左、

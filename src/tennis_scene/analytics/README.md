@@ -325,7 +325,7 @@ Frozen multiview-v5 uses a detached pair of sidecars bound to the release manife
 
 Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
 
-[Detector windows](../unsegmented/README.md) have unassigned splits and require `--clip-boundaries observed`, SceneResult v2 assemblies and identity features with component execution provenance. Use the manifest and identity links SHA-256 values in the reconstruction's release receipt.
+For a saved `tennis_scene_auto_windows_v1` release, use `--clip-boundaries observed` and the manifest and identity links SHA-256 values from its release receipt. These clips have unassigned splits and require SceneResult v2 assemblies and identity features with component execution provenance.
 
 ```json
 {
@@ -487,8 +487,6 @@ Substitutions use read-only evaluation policies. Each case selects one event str
 The hitter substitution uses only test shots with a visual label and a matched shot in both streams. It swaps the visual and rule hitters in each direction while holding the contacts, S3 identity intervals, point results and score fixed within that direction. It reports per-player and per-pair shot counts and terminal error rates using the existing confirmation rules.
 
 Pass a second Auto context with `--observed-context` for results on the same fixed clips with inferred point boundaries. The evaluation uses the inferred point containing the reference opening serve, or the reference terminal frame when the opening serve is missing.
-
-The unsegmented pilot values in the comparison record come from C6's detector-window evaluation. The unsegmented CLI evaluation uses that window pipeline in the full-video task #2992. [C6 pilot #2961](https://github.com/Motoki0705/tennis-lab/issues/2961) · [Full-video evaluation #2992](https://github.com/Motoki0705/tennis-lab/issues/2992)
 
 ## Tests
 
