@@ -1,0 +1,111 @@
+{
+  "schema": "court_fixed_weather_vendors_v1",
+  "repositories": [
+    {
+      "upstream_url": "https://github.com/galfiebelman/let-it-snow",
+      "upstream_commit": "dd02634adf2f6d6a847c1861729f6f221876ec34",
+      "fork_url": "https://github.com/Motoki0705/let-it-snow",
+      "branch": "tennis-lab-i2710",
+      "commit": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+      "local_static_fit_commit": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+      "rain_sds_diagnostic_commit": "7aa2d93dd3a463d6c10f44c27c8c858198904b31",
+      "rain_sds_diagnostic_changed_paths": [
+        "guidance/cogvideox_guidance.py",
+        "guidance/fixed_weather.py",
+        "weather_diagnostics.py",
+        "weather_optimize.py"
+      ],
+      "rain_sds_amp_commit": "27c9c974443c3484e38216ca3005349580f34f95",
+      "rain_sds_amp_changed_paths": [
+        "guidance/fixed_weather.py",
+        "weather_optimize.py",
+        "weather_state.py"
+      ],
+      "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
+      "changed_paths": [
+        "configs/rain.json",
+        "effects/__init__.py",
+        "effects/fog_effect.py",
+        "effects/moving_weather.py",
+        "effects/rain_effect.py",
+        "guidance/cogvideox_guidance.py",
+        "guidance/fixed_weather.py",
+        "models/gaussian_matrices.py",
+        "optimize.py",
+        "render.py",
+        "scene/cameras.py",
+        "scene/dataset_readers.py",
+        "simulate.py",
+        "train.py",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/auxiliary.h",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.cu",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/forward.h",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer.h",
+        "submodules/diff-gaussian-rasterization/cuda_rasterizer/rasterizer_impl.cu",
+        "submodules/diff-gaussian-rasterization/diff_gaussian_rasterization/__init__.py",
+        "submodules/diff-gaussian-rasterization/rasterize_points.cu",
+        "submodules/diff-gaussian-rasterization/rasterize_points.h",
+        "utils/camera_utils.py",
+        "weather_camera.py",
+        "weather_io.py",
+        "weather_optimize.py",
+        "weather_render.py",
+        "weather_repeatability.py",
+        "weather_simulate.py",
+        "weather_state.py",
+        "weather_vae.py"
+      ]
+    },
+    {
+      "upstream_url": "https://github.com/hbb1/2d-gaussian-splatting",
+      "upstream_commit": "f3e3b9fa67bbd1c75e05167ff37391d8dab2a678",
+      "fork_url": "https://github.com/Motoki0705/2d-gaussian-splatting",
+      "branch": "tennis-lab-i2710",
+      "commit": "4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438",
+      "license": "Inria noncommercial research and evaluation terms",
+      "changed_paths": [
+        ".gitmodules",
+        "render.py",
+        "scene/cameras.py",
+        "scene/dataset_readers.py",
+        "utils/camera_utils.py",
+        "utils/mesh_utils.py",
+        "utils/tsdf_region.py",
+        "submodules/diff-surfel-rasterization"
+      ],
+      "unchanged_submodules": [
+        {
+          "path": "submodules/simple-knn",
+          "url": "https://gitlab.inria.fr/bkerbl/simple-knn",
+          "commit": "f155ec04131cb579f53443a06879d37115f4612f",
+          "license": "Inria noncommercial research and evaluation terms"
+        }
+      ],
+      "modified_submodules": [
+        {
+          "path": "submodules/diff-surfel-rasterization",
+          "upstream_url": "https://github.com/hbb1/diff-surfel-rasterization",
+          "upstream_commit": "e0ed0207b3e0669960cfad70852200a4a5847f61",
+          "fork_url": "https://github.com/Motoki0705/diff-surfel-rasterization",
+          "branch": "tennis-lab-i2710",
+          "commit": "72b0edd385d823f99b1733ec56eeda5ed763320e",
+          "license": "Inria noncommercial research and evaluation terms",
+          "changed_paths": [
+            "cuda_rasterizer/rasterizer_impl.h"
+          ]
+        }
+      ]
+    }
+  ],
+  "model": {
+    "url": "https://huggingface.co/zai-org/CogVideoX-2b",
+    "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+    "license": "Apache-2.0"
+  },
+  "frozen_inputs": {
+    "scene_manifest_sha256": "a81e98d6c2284fea3ef1e8e720a2f521f1f6bf12c2389a3f27de26745bee8816",
+    "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b"
+  }
+}

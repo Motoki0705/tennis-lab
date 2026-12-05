@@ -1,0 +1,1611 @@
+{
+  "schema": "w2_b00_mesh_qa_v1",
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "mesh_sha256": "3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64",
+  "qa_anchors_sha256": "b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984",
+  "nht_reference_sha256": "86f74680f8c65973544c23dd50efcdcf4ab8f1f3b2da6e2714c8358b9379d4ca",
+  "nht_reference_statistic": "expected_camera_z_alpha_ge_0.5",
+  "net_plane_tolerance_m": 0.14318830372218402,
+  "views": [
+    {
+      "id": "9751db77481bb044f0074d44047b640d1e283caa6b9ebe25fcdbc380a8db2adc",
+      "floor": {
+        "pixels": 231749,
+        "mesh_hit": 196522,
+        "reference_valid": 231749,
+        "paired": 196522,
+        "signed_p50_m": -0.11562120892244815,
+        "abs_p50_m": 0.11562120892244815,
+        "abs_p95_m": 0.6396453275610808
+      },
+      "net_plane": {
+        "pixels": 12414,
+        "mesh_hit": 10111,
+        "reference_valid": 12414,
+        "paired": 10111,
+        "signed_p50_m": 2.761854200249673,
+        "abs_p50_m": 2.761854200249673,
+        "abs_p95_m": 8.059296119846888,
+        "near_sheet": 459,
+        "behind_sheet": 9064
+      },
+      "net_nht": {
+        "pixels": 12414,
+        "mesh_hit": 10111,
+        "reference_valid": 12414,
+        "paired": 10111,
+        "signed_p50_m": 0.828609824180603,
+        "abs_p50_m": 1.000628113746643,
+        "abs_p95_m": 4.530820846557617
+      },
+      "post_nht_candidate": {
+        "pixels": 1415,
+        "mesh_hit": 767,
+        "reference_valid": 1415,
+        "paired": 767,
+        "signed_p50_m": 0.9989980459213257,
+        "abs_p50_m": 1.0189896821975708,
+        "abs_p95_m": 7.244268894195557
+      },
+      "fence_nht_candidate": {
+        "pixels": 17990,
+        "mesh_hit": 5829,
+        "reference_valid": 17990,
+        "paired": 5829,
+        "signed_p50_m": -0.1971692144870758,
+        "abs_p50_m": 0.5202848315238953,
+        "abs_p95_m": 4.673612117767334
+      }
+    },
+    {
+      "id": "f77e88ff0b0f9fff1b9ce3a54fbcfeb782209ab3a36af017f6afa598624e41d3",
+      "floor": {
+        "pixels": 145936,
+        "mesh_hit": 97841,
+        "reference_valid": 145936,
+        "paired": 97841,
+        "signed_p50_m": -0.19783255534745142,
+        "abs_p50_m": 0.19783255534745142,
+        "abs_p95_m": 1.060815256537329
+      },
+      "net_plane": {
+        "pixels": 8484,
+        "mesh_hit": 7752,
+        "reference_valid": 8484,
+        "paired": 7752,
+        "signed_p50_m": 3.5906459394391614,
+        "abs_p50_m": 3.5906459394391614,
+        "abs_p95_m": 10.700150539321335,
+        "near_sheet": 421,
+        "behind_sheet": 6952
+      },
+      "net_nht": {
+        "pixels": 8484,
+        "mesh_hit": 7752,
+        "reference_valid": 8484,
+        "paired": 7752,
+        "signed_p50_m": 1.9666643142700195,
+        "abs_p50_m": 2.0513391494750977,
+        "abs_p95_m": 7.50926399230957
+      },
+      "post_nht_candidate": {
+        "pixels": 1591,
+        "mesh_hit": 804,
+        "reference_valid": 1591,
+        "paired": 804,
+        "signed_p50_m": 2.370039939880371,
+        "abs_p50_m": 2.370039939880371,
+        "abs_p95_m": 10.211196899414062
+      },
+      "fence_nht_candidate": {
+        "pixels": 16301,
+        "mesh_hit": 7400,
+        "reference_valid": 16301,
+        "paired": 7400,
+        "signed_p50_m": -0.1440693736076355,
+        "abs_p50_m": 1.5767192840576172,
+        "abs_p95_m": 10.156974792480469
+      }
+    },
+    {
+      "id": "640e012f137575eaa8c20841d5b5c2e1bbaddae0caecb8dc1f1b5e6f011bfc03",
+      "floor": {
+        "pixels": 243077,
+        "mesh_hit": 187463,
+        "reference_valid": 243077,
+        "paired": 187463,
+        "signed_p50_m": -0.16968242234712858,
+        "abs_p50_m": 0.16968242234712858,
+        "abs_p95_m": 0.8191825286701646
+      },
+      "net_plane": {
+        "pixels": 63078,
+        "mesh_hit": 48713,
+        "reference_valid": 63078,
+        "paired": 48713,
+        "signed_p50_m": 0.9285071713881912,
+        "abs_p50_m": 0.9292321670556067,
+        "abs_p95_m": 3.155945622848068,
+        "near_sheet": 6715,
+        "behind_sheet": 41718
+      },
+      "net_nht": {
+        "pixels": 63078,
+        "mesh_hit": 48713,
+        "reference_valid": 63078,
+        "paired": 48713,
+        "signed_p50_m": -1.2237818241119385,
+        "abs_p50_m": 1.308506965637207,
+        "abs_p95_m": 2.8889851570129395
+      },
+      "post_nht_candidate": {
+        "pixels": 1102,
+        "mesh_hit": 712,
+        "reference_valid": 1102,
+        "paired": 712,
+        "signed_p50_m": 2.600192070007324,
+        "abs_p50_m": 2.600192070007324,
+        "abs_p95_m": 8.647332191467285
+      },
+      "fence_nht_candidate": {
+        "pixels": 13563,
+        "mesh_hit": 2919,
+        "reference_valid": 13563,
+        "paired": 2919,
+        "signed_p50_m": 2.2497146129608154,
+        "abs_p50_m": 2.4067087173461914,
+        "abs_p95_m": 6.647619247436523
+      }
+    },
+    {
+      "id": "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+      "floor": {
+        "pixels": 119240,
+        "mesh_hit": 47118,
+        "reference_valid": 119240,
+        "paired": 47118,
+        "signed_p50_m": -0.3238397224876781,
+        "abs_p50_m": 0.3238397224876781,
+        "abs_p95_m": 1.261325316340168
+      },
+      "net_plane": {
+        "pixels": 8807,
+        "mesh_hit": 6535,
+        "reference_valid": 8807,
+        "paired": 6535,
+        "signed_p50_m": 3.2059587040886672,
+        "abs_p50_m": 3.2059587040886672,
+        "abs_p95_m": 9.19857111207783,
+        "near_sheet": 489,
+        "behind_sheet": 5701
+      },
+      "net_nht": {
+        "pixels": 8807,
+        "mesh_hit": 6535,
+        "reference_valid": 8807,
+        "paired": 6535,
+        "signed_p50_m": 3.8108108043670654,
+        "abs_p50_m": 3.8108108043670654,
+        "abs_p95_m": 8.44288444519043
+      },
+      "post_nht_candidate": {
+        "pixels": 1099,
+        "mesh_hit": 555,
+        "reference_valid": 1099,
+        "paired": 555,
+        "signed_p50_m": 2.880319833755493,
+        "abs_p50_m": 2.880319833755493,
+        "abs_p95_m": 9.990297317504883
+      },
+      "fence_nht_candidate": {
+        "pixels": 21253,
+        "mesh_hit": 5051,
+        "reference_valid": 21253,
+        "paired": 5051,
+        "signed_p50_m": 0.6682993769645691,
+        "abs_p50_m": 0.7712967991828918,
+        "abs_p95_m": 8.351715087890625
+      }
+    },
+    {
+      "id": "928df2e9fa22599ef247b77c5541e3529ed48abfca38cdf35d89cb11f5e27d59",
+      "floor": {
+        "pixels": 261008,
+        "mesh_hit": 192307,
+        "reference_valid": 261008,
+        "paired": 192307,
+        "signed_p50_m": -0.12940066933182376,
+        "abs_p50_m": 0.12940066933182376,
+        "abs_p95_m": 0.6424152272851397
+      },
+      "net_plane": {
+        "pixels": 25396,
+        "mesh_hit": 21295,
+        "reference_valid": 25396,
+        "paired": 21295,
+        "signed_p50_m": 2.147762485268202,
+        "abs_p50_m": 2.147762485268202,
+        "abs_p95_m": 7.115235170502467,
+        "near_sheet": 1473,
+        "behind_sheet": 19053
+      },
+      "net_nht": {
+        "pixels": 25396,
+        "mesh_hit": 21295,
+        "reference_valid": 25396,
+        "paired": 21295,
+        "signed_p50_m": 0.059966426342725754,
+        "abs_p50_m": 0.8998198509216309,
+        "abs_p95_m": 3.6066861152648926
+      },
+      "post_nht_candidate": {
+        "pixels": 1910,
+        "mesh_hit": 1028,
+        "reference_valid": 1910,
+        "paired": 1028,
+        "signed_p50_m": 0.9876502752304077,
+        "abs_p50_m": 0.9876502752304077,
+        "abs_p95_m": 8.267565727233887
+      },
+      "fence_nht_candidate": {
+        "pixels": 17879,
+        "mesh_hit": 5316,
+        "reference_valid": 17879,
+        "paired": 5316,
+        "signed_p50_m": 0.09800894558429718,
+        "abs_p50_m": 0.5115512609481812,
+        "abs_p95_m": 7.656386852264404
+      }
+    },
+    {
+      "id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+      "floor": {
+        "pixels": 208001,
+        "mesh_hit": 46527,
+        "reference_valid": 208001,
+        "paired": 46527,
+        "signed_p50_m": -0.36774136582050004,
+        "abs_p50_m": 0.36774136582050004,
+        "abs_p95_m": 1.4150944537074166
+      },
+      "net_plane": {
+        "pixels": 7315,
+        "mesh_hit": 5917,
+        "reference_valid": 7315,
+        "paired": 5917,
+        "signed_p50_m": 3.771303583693643,
+        "abs_p50_m": 3.771303583693643,
+        "abs_p95_m": 10.936778889667556,
+        "near_sheet": 345,
+        "behind_sheet": 5210
+      },
+      "net_nht": {
+        "pixels": 7315,
+        "mesh_hit": 5917,
+        "reference_valid": 7315,
+        "paired": 5917,
+        "signed_p50_m": 4.148911476135254,
+        "abs_p50_m": 4.148911476135254,
+        "abs_p95_m": 9.503070831298828
+      },
+      "post_nht_candidate": {
+        "pixels": 1385,
+        "mesh_hit": 654,
+        "reference_valid": 1385,
+        "paired": 654,
+        "signed_p50_m": 2.8894619941711426,
+        "abs_p50_m": 2.8894619941711426,
+        "abs_p95_m": 9.71767520904541
+      },
+      "fence_nht_candidate": {
+        "pixels": 12886,
+        "mesh_hit": 5054,
+        "reference_valid": 12886,
+        "paired": 5054,
+        "signed_p50_m": 1.541895866394043,
+        "abs_p50_m": 1.9140489101409912,
+        "abs_p95_m": 9.823099136352539
+      }
+    },
+    {
+      "id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+      "floor": {
+        "pixels": 222745,
+        "mesh_hit": 180538,
+        "reference_valid": 222745,
+        "paired": 180538,
+        "signed_p50_m": -0.21264167081038704,
+        "abs_p50_m": 0.21264167081038704,
+        "abs_p95_m": 0.7658960660508302
+      },
+      "net_plane": {
+        "pixels": 26681,
+        "mesh_hit": 20310,
+        "reference_valid": 26681,
+        "paired": 20310,
+        "signed_p50_m": 1.5329661346906707,
+        "abs_p50_m": 1.5329661346906707,
+        "abs_p95_m": 5.0614242320833345,
+        "near_sheet": 1898,
+        "behind_sheet": 18043
+      },
+      "net_nht": {
+        "pixels": 26681,
+        "mesh_hit": 20310,
+        "reference_valid": 26681,
+        "paired": 20310,
+        "signed_p50_m": -0.4917663633823395,
+        "abs_p50_m": 0.8337057828903198,
+        "abs_p95_m": 2.710678815841675
+      },
+      "post_nht_candidate": {
+        "pixels": 943,
+        "mesh_hit": 642,
+        "reference_valid": 943,
+        "paired": 642,
+        "signed_p50_m": 3.340193748474121,
+        "abs_p50_m": 3.340193748474121,
+        "abs_p95_m": 13.282071113586426
+      },
+      "fence_nht_candidate": {
+        "pixels": 13235,
+        "mesh_hit": 4293,
+        "reference_valid": 13235,
+        "paired": 4293,
+        "signed_p50_m": 2.578028917312622,
+        "abs_p50_m": 2.578028917312622,
+        "abs_p95_m": 10.114555358886719
+      }
+    },
+    {
+      "id": "d205dd1496375b3604b1e1cdbf1b4c5b270b0bf6eece067883ef0910840282f5",
+      "floor": {
+        "pixels": 74407,
+        "mesh_hit": 44555,
+        "reference_valid": 74407,
+        "paired": 44555,
+        "signed_p50_m": -0.3818215517341286,
+        "abs_p50_m": 0.3818215517341286,
+        "abs_p95_m": 1.2552793549890844
+      },
+      "net_plane": {
+        "pixels": 9345,
+        "mesh_hit": 7367,
+        "reference_valid": 9345,
+        "paired": 7367,
+        "signed_p50_m": 3.0779425749886746,
+        "abs_p50_m": 3.0779425749886746,
+        "abs_p95_m": 9.340133371990822,
+        "near_sheet": 327,
+        "behind_sheet": 6745
+      },
+      "net_nht": {
+        "pixels": 9345,
+        "mesh_hit": 7367,
+        "reference_valid": 9345,
+        "paired": 7367,
+        "signed_p50_m": 1.7465291023254395,
+        "abs_p50_m": 1.7465291023254395,
+        "abs_p95_m": 6.520061492919922
+      },
+      "post_nht_candidate": {
+        "pixels": 1155,
+        "mesh_hit": 650,
+        "reference_valid": 1155,
+        "paired": 650,
+        "signed_p50_m": 1.3083702325820923,
+        "abs_p50_m": 1.3083702325820923,
+        "abs_p95_m": 7.5177812576293945
+      },
+      "fence_nht_candidate": {
+        "pixels": 14848,
+        "mesh_hit": 3285,
+        "reference_valid": 14848,
+        "paired": 3285,
+        "signed_p50_m": 0.34587761759757996,
+        "abs_p50_m": 1.466447114944458,
+        "abs_p95_m": 6.967284202575684
+      }
+    },
+    {
+      "id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+      "floor": {
+        "pixels": 269783,
+        "mesh_hit": 206215,
+        "reference_valid": 269783,
+        "paired": 206215,
+        "signed_p50_m": -0.14380015439964117,
+        "abs_p50_m": 0.14380015439964117,
+        "abs_p95_m": 0.6838856311275593
+      },
+      "net_plane": {
+        "pixels": 38639,
+        "mesh_hit": 34527,
+        "reference_valid": 38639,
+        "paired": 34527,
+        "signed_p50_m": 1.478574529465272,
+        "abs_p50_m": 1.478574529465272,
+        "abs_p95_m": 5.045375140951268,
+        "near_sheet": 2664,
+        "behind_sheet": 31103
+      },
+      "net_nht": {
+        "pixels": 38639,
+        "mesh_hit": 34527,
+        "reference_valid": 38639,
+        "paired": 34527,
+        "signed_p50_m": -0.5547666549682617,
+        "abs_p50_m": 0.9243613481521606,
+        "abs_p95_m": 2.7108612060546875
+      },
+      "post_nht_candidate": {
+        "pixels": 1290,
+        "mesh_hit": 884,
+        "reference_valid": 1290,
+        "paired": 884,
+        "signed_p50_m": 2.683654308319092,
+        "abs_p50_m": 2.683654308319092,
+        "abs_p95_m": 10.799784660339355
+      },
+      "fence_nht_candidate": {
+        "pixels": 15931,
+        "mesh_hit": 5666,
+        "reference_valid": 15931,
+        "paired": 5666,
+        "signed_p50_m": 0.8215262293815613,
+        "abs_p50_m": 1.1166542768478394,
+        "abs_p95_m": 6.897378921508789
+      }
+    },
+    {
+      "id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+      "floor": {
+        "pixels": 285552,
+        "mesh_hit": 219556,
+        "reference_valid": 285552,
+        "paired": 219556,
+        "signed_p50_m": -0.22159455053519794,
+        "abs_p50_m": 0.22159455053519794,
+        "abs_p95_m": 0.7597918846412073
+      },
+      "net_plane": {
+        "pixels": 18568,
+        "mesh_hit": 13400,
+        "reference_valid": 18568,
+        "paired": 13400,
+        "signed_p50_m": 0.6971414919850947,
+        "abs_p50_m": 0.6979953410087028,
+        "abs_p95_m": 2.290974320566828,
+        "near_sheet": 5330,
+        "behind_sheet": 8070
+      },
+      "net_nht": {
+        "pixels": 18568,
+        "mesh_hit": 13400,
+        "reference_valid": 18568,
+        "paired": 13400,
+        "signed_p50_m": -0.7959579229354858,
+        "abs_p50_m": 0.9139213562011719,
+        "abs_p95_m": 2.086815118789673
+      },
+      "post_nht_candidate": {
+        "pixels": 626,
+        "mesh_hit": 421,
+        "reference_valid": 626,
+        "paired": 421,
+        "signed_p50_m": 3.740299701690674,
+        "abs_p50_m": 3.740299701690674,
+        "abs_p95_m": 14.214540481567383
+      },
+      "fence_nht_candidate": {
+        "pixels": 11946,
+        "mesh_hit": 3177,
+        "reference_valid": 11946,
+        "paired": 3177,
+        "signed_p50_m": 1.0871511697769165,
+        "abs_p50_m": 1.0956072807312012,
+        "abs_p95_m": 7.442179203033447
+      }
+    },
+    {
+      "id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+      "floor": {
+        "pixels": 245854,
+        "mesh_hit": 182377,
+        "reference_valid": 245854,
+        "paired": 182377,
+        "signed_p50_m": -0.12680947757013586,
+        "abs_p50_m": 0.12680947757013586,
+        "abs_p95_m": 0.6442043860432576
+      },
+      "net_plane": {
+        "pixels": 15171,
+        "mesh_hit": 13269,
+        "reference_valid": 15171,
+        "paired": 13269,
+        "signed_p50_m": 2.62463074447842,
+        "abs_p50_m": 2.62463074447842,
+        "abs_p95_m": 8.120028485565038,
+        "near_sheet": 666,
+        "behind_sheet": 11946
+      },
+      "net_nht": {
+        "pixels": 15171,
+        "mesh_hit": 13269,
+        "reference_valid": 15171,
+        "paired": 13269,
+        "signed_p50_m": 0.6175785660743713,
+        "abs_p50_m": 0.9022420048713684,
+        "abs_p95_m": 4.318060874938965
+      },
+      "post_nht_candidate": {
+        "pixels": 1645,
+        "mesh_hit": 880,
+        "reference_valid": 1645,
+        "paired": 880,
+        "signed_p50_m": 1.077617883682251,
+        "abs_p50_m": 1.1684255599975586,
+        "abs_p95_m": 6.720878601074219
+      },
+      "fence_nht_candidate": {
+        "pixels": 17081,
+        "mesh_hit": 5296,
+        "reference_valid": 17081,
+        "paired": 5296,
+        "signed_p50_m": -0.010693537071347237,
+        "abs_p50_m": 0.5691583156585693,
+        "abs_p95_m": 5.680646896362305
+      }
+    },
+    {
+      "id": "67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+      "floor": {
+        "pixels": 157894,
+        "mesh_hit": 138021,
+        "reference_valid": 157894,
+        "paired": 138021,
+        "signed_p50_m": -0.1896145028409516,
+        "abs_p50_m": 0.1896145028409516,
+        "abs_p95_m": 0.9403380776764841
+      },
+      "net_plane": {
+        "pixels": 11918,
+        "mesh_hit": 10453,
+        "reference_valid": 11918,
+        "paired": 10453,
+        "signed_p50_m": 2.680881519443845,
+        "abs_p50_m": 2.680881519443845,
+        "abs_p95_m": 9.032610905184464,
+        "near_sheet": 641,
+        "behind_sheet": 9412
+      },
+      "net_nht": {
+        "pixels": 11918,
+        "mesh_hit": 10453,
+        "reference_valid": 11918,
+        "paired": 10453,
+        "signed_p50_m": 0.46548017859458923,
+        "abs_p50_m": 1.142727255821228,
+        "abs_p95_m": 6.246088981628418
+      },
+      "post_nht_candidate": {
+        "pixels": 1925,
+        "mesh_hit": 1052,
+        "reference_valid": 1925,
+        "paired": 1052,
+        "signed_p50_m": 2.40746808052063,
+        "abs_p50_m": 2.6879231929779053,
+        "abs_p95_m": 12.279220581054688
+      },
+      "fence_nht_candidate": {
+        "pixels": 15985,
+        "mesh_hit": 6201,
+        "reference_valid": 15985,
+        "paired": 6201,
+        "signed_p50_m": 0.6097036004066467,
+        "abs_p50_m": 1.8921877145767212,
+        "abs_p95_m": 9.00792407989502
+      }
+    },
+    {
+      "id": "fc5724689d6c7a4e2c517b9455e481e6237d5c8827e28e04b3611f61159dfaff",
+      "floor": {
+        "pixels": 176822,
+        "mesh_hit": 148666,
+        "reference_valid": 176822,
+        "paired": 148666,
+        "signed_p50_m": -0.13350186573404982,
+        "abs_p50_m": 0.13350186573404982,
+        "abs_p95_m": 0.7255718891007672
+      },
+      "net_plane": {
+        "pixels": 10624,
+        "mesh_hit": 8232,
+        "reference_valid": 10624,
+        "paired": 8232,
+        "signed_p50_m": 2.775825568570705,
+        "abs_p50_m": 2.775825568570705,
+        "abs_p95_m": 7.719310283024331,
+        "near_sheet": 308,
+        "behind_sheet": 7370
+      },
+      "net_nht": {
+        "pixels": 10624,
+        "mesh_hit": 8232,
+        "reference_valid": 10624,
+        "paired": 8232,
+        "signed_p50_m": 1.0934650897979736,
+        "abs_p50_m": 1.1529743671417236,
+        "abs_p95_m": 4.602299690246582
+      },
+      "post_nht_candidate": {
+        "pixels": 1242,
+        "mesh_hit": 661,
+        "reference_valid": 1242,
+        "paired": 661,
+        "signed_p50_m": 1.2592138051986694,
+        "abs_p50_m": 1.3540154695510864,
+        "abs_p95_m": 7.532393932342529
+      },
+      "fence_nht_candidate": {
+        "pixels": 15476,
+        "mesh_hit": 4189,
+        "reference_valid": 15476,
+        "paired": 4189,
+        "signed_p50_m": -0.18478494882583618,
+        "abs_p50_m": 0.7113598585128784,
+        "abs_p95_m": 5.7839508056640625
+      }
+    },
+    {
+      "id": "73b1e33a8179679c6d4bddebbd7850c18cb611916e987436b12a1b4dc0583475",
+      "floor": {
+        "pixels": 145708,
+        "mesh_hit": 45404,
+        "reference_valid": 145708,
+        "paired": 45404,
+        "signed_p50_m": -0.3744304296867561,
+        "abs_p50_m": 0.3744304296867561,
+        "abs_p95_m": 1.3962406752969592
+      },
+      "net_plane": {
+        "pixels": 7870,
+        "mesh_hit": 5972,
+        "reference_valid": 7870,
+        "paired": 5972,
+        "signed_p50_m": 3.4598066995141394,
+        "abs_p50_m": 3.4598066995141394,
+        "abs_p95_m": 9.977240934083483,
+        "near_sheet": 338,
+        "behind_sheet": 5273
+      },
+      "net_nht": {
+        "pixels": 7870,
+        "mesh_hit": 5972,
+        "reference_valid": 7870,
+        "paired": 5972,
+        "signed_p50_m": 4.990311622619629,
+        "abs_p50_m": 4.990311622619629,
+        "abs_p95_m": 10.066340446472168
+      },
+      "post_nht_candidate": {
+        "pixels": 1394,
+        "mesh_hit": 687,
+        "reference_valid": 1394,
+        "paired": 687,
+        "signed_p50_m": 3.833141803741455,
+        "abs_p50_m": 3.833141803741455,
+        "abs_p95_m": 11.416792869567871
+      },
+      "fence_nht_candidate": {
+        "pixels": 19346,
+        "mesh_hit": 5343,
+        "reference_valid": 19346,
+        "paired": 5343,
+        "signed_p50_m": 1.9749242067337036,
+        "abs_p50_m": 1.9749242067337036,
+        "abs_p95_m": 9.547856330871582
+      }
+    },
+    {
+      "id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+      "floor": {
+        "pixels": 98590,
+        "mesh_hit": 45294,
+        "reference_valid": 98590,
+        "paired": 45294,
+        "signed_p50_m": -0.35296298388726244,
+        "abs_p50_m": 0.35296298388726244,
+        "abs_p95_m": 1.2452665623925367
+      },
+      "net_plane": {
+        "pixels": 9022,
+        "mesh_hit": 6759,
+        "reference_valid": 9022,
+        "paired": 6759,
+        "signed_p50_m": 3.038525713196955,
+        "abs_p50_m": 3.038525713196955,
+        "abs_p95_m": 9.180285020219527,
+        "near_sheet": 351,
+        "behind_sheet": 6079
+      },
+      "net_nht": {
+        "pixels": 9022,
+        "mesh_hit": 6759,
+        "reference_valid": 9022,
+        "paired": 6759,
+        "signed_p50_m": 2.4879751205444336,
+        "abs_p50_m": 2.4879751205444336,
+        "abs_p95_m": 5.950228691101074
+      },
+      "post_nht_candidate": {
+        "pixels": 1145,
+        "mesh_hit": 675,
+        "reference_valid": 1145,
+        "paired": 675,
+        "signed_p50_m": 1.4905815124511719,
+        "abs_p50_m": 1.4905815124511719,
+        "abs_p95_m": 9.945395469665527
+      },
+      "fence_nht_candidate": {
+        "pixels": 16763,
+        "mesh_hit": 3306,
+        "reference_valid": 16763,
+        "paired": 3306,
+        "signed_p50_m": 0.5620535612106323,
+        "abs_p50_m": 0.8840624690055847,
+        "abs_p95_m": 6.579839706420898
+      }
+    },
+    {
+      "id": "9a97cc37cb2c1e0b261a372cbe849fb44b82ff64738d38a3000adec6876e5096",
+      "floor": {
+        "pixels": 172243,
+        "mesh_hit": 56960,
+        "reference_valid": 172243,
+        "paired": 56960,
+        "signed_p50_m": -0.32437724812818314,
+        "abs_p50_m": 0.32437724812818314,
+        "abs_p95_m": 1.3131223417002669
+      },
+      "net_plane": {
+        "pixels": 7395,
+        "mesh_hit": 6415,
+        "reference_valid": 7395,
+        "paired": 6415,
+        "signed_p50_m": 3.9180129758520468,
+        "abs_p50_m": 3.9180129758520468,
+        "abs_p95_m": 11.463101665427914,
+        "near_sheet": 353,
+        "behind_sheet": 5705
+      },
+      "net_nht": {
+        "pixels": 7395,
+        "mesh_hit": 6415,
+        "reference_valid": 7395,
+        "paired": 6415,
+        "signed_p50_m": 3.06695556640625,
+        "abs_p50_m": 3.06695556640625,
+        "abs_p95_m": 8.577469825744629
+      },
+      "post_nht_candidate": {
+        "pixels": 1435,
+        "mesh_hit": 672,
+        "reference_valid": 1435,
+        "paired": 672,
+        "signed_p50_m": 2.874267816543579,
+        "abs_p50_m": 2.874267816543579,
+        "abs_p95_m": 9.926963806152344
+      },
+      "fence_nht_candidate": {
+        "pixels": 11748,
+        "mesh_hit": 4091,
+        "reference_valid": 11748,
+        "paired": 4091,
+        "signed_p50_m": 2.2014381885528564,
+        "abs_p50_m": 2.262204885482788,
+        "abs_p95_m": 9.72067642211914
+      }
+    },
+    {
+      "id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+      "floor": {
+        "pixels": 156403,
+        "mesh_hit": 129201,
+        "reference_valid": 156403,
+        "paired": 129201,
+        "signed_p50_m": -0.16553368201789911,
+        "abs_p50_m": 0.16553368201789911,
+        "abs_p95_m": 0.9656720631860972
+      },
+      "net_plane": {
+        "pixels": 10209,
+        "mesh_hit": 9277,
+        "reference_valid": 10209,
+        "paired": 9277,
+        "signed_p50_m": 3.0607079527328844,
+        "abs_p50_m": 3.0607079527328844,
+        "abs_p95_m": 9.811403088910282,
+        "near_sheet": 516,
+        "behind_sheet": 8360
+      },
+      "net_nht": {
+        "pixels": 10209,
+        "mesh_hit": 9277,
+        "reference_valid": 10209,
+        "paired": 9277,
+        "signed_p50_m": 0.7837156653404236,
+        "abs_p50_m": 1.390519142150879,
+        "abs_p95_m": 6.72964334487915
+      },
+      "post_nht_candidate": {
+        "pixels": 1744,
+        "mesh_hit": 921,
+        "reference_valid": 1744,
+        "paired": 921,
+        "signed_p50_m": 2.160778522491455,
+        "abs_p50_m": 2.271775245666504,
+        "abs_p95_m": 11.463927268981934
+      },
+      "fence_nht_candidate": {
+        "pixels": 17181,
+        "mesh_hit": 6854,
+        "reference_valid": 17181,
+        "paired": 6854,
+        "signed_p50_m": 0.37734416127204895,
+        "abs_p50_m": 1.7876429557800293,
+        "abs_p95_m": 9.500268936157227
+      }
+    },
+    {
+      "id": "6b99e1cdb928cbae5498267e2aaf160fc387cfd47ba33bd2a107f816e92dca7b",
+      "floor": {
+        "pixels": 264391,
+        "mesh_hit": 202029,
+        "reference_valid": 264391,
+        "paired": 202029,
+        "signed_p50_m": -0.1533982534224679,
+        "abs_p50_m": 0.1533982534224679,
+        "abs_p95_m": 0.7339712138485731
+      },
+      "net_plane": {
+        "pixels": 44471,
+        "mesh_hit": 40451,
+        "reference_valid": 44471,
+        "paired": 40451,
+        "signed_p50_m": 1.147159724391109,
+        "abs_p50_m": 1.1473982970382044,
+        "abs_p95_m": 4.322040302537524,
+        "near_sheet": 3848,
+        "behind_sheet": 36114
+      },
+      "net_nht": {
+        "pixels": 44471,
+        "mesh_hit": 40451,
+        "reference_valid": 44471,
+        "paired": 40451,
+        "signed_p50_m": -1.0298523902893066,
+        "abs_p50_m": 1.1708992719650269,
+        "abs_p95_m": 3.105591297149658
+      },
+      "post_nht_candidate": {
+        "pixels": 1219,
+        "mesh_hit": 779,
+        "reference_valid": 1219,
+        "paired": 779,
+        "signed_p50_m": 2.4083046913146973,
+        "abs_p50_m": 2.4083046913146973,
+        "abs_p95_m": 8.891630172729492
+      },
+      "fence_nht_candidate": {
+        "pixels": 14306,
+        "mesh_hit": 3925,
+        "reference_valid": 14306,
+        "paired": 3925,
+        "signed_p50_m": 1.5764976739883423,
+        "abs_p50_m": 1.724393606185913,
+        "abs_p95_m": 6.810019493103027
+      }
+    },
+    {
+      "id": "e747da001dfb9f06c0b110e29859ceff57959f2c44bb45d2a8802a4cfb6c71af",
+      "floor": {
+        "pixels": 235427,
+        "mesh_hit": 197963,
+        "reference_valid": 235427,
+        "paired": 197963,
+        "signed_p50_m": -0.11367487138821374,
+        "abs_p50_m": 0.11367487138821374,
+        "abs_p95_m": 0.6235778863317579
+      },
+      "net_plane": {
+        "pixels": 12313,
+        "mesh_hit": 10590,
+        "reference_valid": 12313,
+        "paired": 10590,
+        "signed_p50_m": 2.726270303866724,
+        "abs_p50_m": 2.726270303866724,
+        "abs_p95_m": 8.222642410616247,
+        "near_sheet": 504,
+        "behind_sheet": 9482
+      },
+      "net_nht": {
+        "pixels": 12313,
+        "mesh_hit": 10590,
+        "reference_valid": 12313,
+        "paired": 10590,
+        "signed_p50_m": 0.7169910669326782,
+        "abs_p50_m": 0.9602547883987427,
+        "abs_p95_m": 4.575146198272705
+      },
+      "post_nht_candidate": {
+        "pixels": 1518,
+        "mesh_hit": 833,
+        "reference_valid": 1518,
+        "paired": 833,
+        "signed_p50_m": 1.376402735710144,
+        "abs_p50_m": 1.376402735710144,
+        "abs_p95_m": 7.391856670379639
+      },
+      "fence_nht_candidate": {
+        "pixels": 17129,
+        "mesh_hit": 5408,
+        "reference_valid": 17129,
+        "paired": 5408,
+        "signed_p50_m": 0.020830824971199036,
+        "abs_p50_m": 0.48661524057388306,
+        "abs_p95_m": 5.404584884643555
+      }
+    },
+    {
+      "id": "aeedab2db6e17af5eb5d5f334b68b38de40f16dfdf015a096d5ffc709a0d77fe",
+      "floor": {
+        "pixels": 219207,
+        "mesh_hit": 181951,
+        "reference_valid": 219207,
+        "paired": 181951,
+        "signed_p50_m": -0.11151071066469266,
+        "abs_p50_m": 0.11151071066469266,
+        "abs_p95_m": 0.6310002124579374
+      },
+      "net_plane": {
+        "pixels": 10020,
+        "mesh_hit": 8037,
+        "reference_valid": 10020,
+        "paired": 8037,
+        "signed_p50_m": 2.683915888174412,
+        "abs_p50_m": 2.683915888174412,
+        "abs_p95_m": 7.846136832613605,
+        "near_sheet": 370,
+        "behind_sheet": 7171
+      },
+      "net_nht": {
+        "pixels": 10020,
+        "mesh_hit": 8037,
+        "reference_valid": 10020,
+        "paired": 8037,
+        "signed_p50_m": 1.3194012641906738,
+        "abs_p50_m": 1.3277226686477661,
+        "abs_p95_m": 5.173711776733398
+      },
+      "post_nht_candidate": {
+        "pixels": 1370,
+        "mesh_hit": 749,
+        "reference_valid": 1370,
+        "paired": 749,
+        "signed_p50_m": 1.186537504196167,
+        "abs_p50_m": 1.2983198165893555,
+        "abs_p95_m": 6.39625883102417
+      },
+      "fence_nht_candidate": {
+        "pixels": 17398,
+        "mesh_hit": 6131,
+        "reference_valid": 17398,
+        "paired": 6131,
+        "signed_p50_m": -0.12097109109163284,
+        "abs_p50_m": 0.5082637071609497,
+        "abs_p95_m": 5.100837707519531
+      }
+    },
+    {
+      "id": "78e40ea8ee485ecd2a14b0d99cd4b30042dc698211ab554d6ecb2593e214a72f",
+      "floor": {
+        "pixels": 248921,
+        "mesh_hit": 182638,
+        "reference_valid": 248921,
+        "paired": 182638,
+        "signed_p50_m": -0.1371866491350337,
+        "abs_p50_m": 0.1371866491350337,
+        "abs_p95_m": 0.6265443862472957
+      },
+      "net_plane": {
+        "pixels": 27606,
+        "mesh_hit": 24482,
+        "reference_valid": 27606,
+        "paired": 24482,
+        "signed_p50_m": 2.0850238683943605,
+        "abs_p50_m": 2.0850238683943605,
+        "abs_p95_m": 6.362868281010715,
+        "near_sheet": 1743,
+        "behind_sheet": 22029
+      },
+      "net_nht": {
+        "pixels": 27606,
+        "mesh_hit": 24482,
+        "reference_valid": 27606,
+        "paired": 24482,
+        "signed_p50_m": -0.04279249906539917,
+        "abs_p50_m": 0.901969313621521,
+        "abs_p95_m": 3.1026854515075684
+      },
+      "post_nht_candidate": {
+        "pixels": 2099,
+        "mesh_hit": 1191,
+        "reference_valid": 2099,
+        "paired": 1191,
+        "signed_p50_m": 1.0131690502166748,
+        "abs_p50_m": 1.0131690502166748,
+        "abs_p95_m": 7.811285018920898
+      },
+      "fence_nht_candidate": {
+        "pixels": 16293,
+        "mesh_hit": 4924,
+        "reference_valid": 16293,
+        "paired": 4924,
+        "signed_p50_m": 0.8763554096221924,
+        "abs_p50_m": 1.287989854812622,
+        "abs_p95_m": 7.128575801849365
+      }
+    },
+    {
+      "id": "746fe4ea3e3bc093a664bd47d36ba51972fd6b48eb3a5d11c644ecce6d9447e2",
+      "floor": {
+        "pixels": 248832,
+        "mesh_hit": 187933,
+        "reference_valid": 248832,
+        "paired": 187933,
+        "signed_p50_m": -0.1369595686443924,
+        "abs_p50_m": 0.1369595686443924,
+        "abs_p95_m": 0.6169103288142029
+      },
+      "net_plane": {
+        "pixels": 18387,
+        "mesh_hit": 16320,
+        "reference_valid": 18387,
+        "paired": 16320,
+        "signed_p50_m": 2.4687750113749667,
+        "abs_p50_m": 2.4687750113749667,
+        "abs_p95_m": 7.599708886900595,
+        "near_sheet": 901,
+        "behind_sheet": 14720
+      },
+      "net_nht": {
+        "pixels": 18387,
+        "mesh_hit": 16320,
+        "reference_valid": 18387,
+        "paired": 16320,
+        "signed_p50_m": 0.28067344427108765,
+        "abs_p50_m": 0.8855421543121338,
+        "abs_p95_m": 3.7037811279296875
+      },
+      "post_nht_candidate": {
+        "pixels": 1760,
+        "mesh_hit": 988,
+        "reference_valid": 1760,
+        "paired": 988,
+        "signed_p50_m": 1.0929580926895142,
+        "abs_p50_m": 1.160642147064209,
+        "abs_p95_m": 7.239384651184082
+      },
+      "fence_nht_candidate": {
+        "pixels": 16407,
+        "mesh_hit": 4955,
+        "reference_valid": 16407,
+        "paired": 4955,
+        "signed_p50_m": 0.01912068761885166,
+        "abs_p50_m": 0.4148276448249817,
+        "abs_p95_m": 6.557738780975342
+      }
+    },
+    {
+      "id": "223fe22e9c28fac0de5b237bce8e23436f06dea8e756c2753e647b6b5f1642e9",
+      "floor": {
+        "pixels": 187574,
+        "mesh_hit": 160086,
+        "reference_valid": 187574,
+        "paired": 160086,
+        "signed_p50_m": -0.21425283628209638,
+        "abs_p50_m": 0.21425283628209638,
+        "abs_p95_m": 0.8643964370179058
+      },
+      "net_plane": {
+        "pixels": 17134,
+        "mesh_hit": 14271,
+        "reference_valid": 17134,
+        "paired": 14271,
+        "signed_p50_m": 2.0634005331515497,
+        "abs_p50_m": 2.0634005331515497,
+        "abs_p95_m": 6.739471481955642,
+        "near_sheet": 1041,
+        "behind_sheet": 12832
+      },
+      "net_nht": {
+        "pixels": 17134,
+        "mesh_hit": 14271,
+        "reference_valid": 17134,
+        "paired": 14271,
+        "signed_p50_m": -0.12435680627822876,
+        "abs_p50_m": 0.9396776556968689,
+        "abs_p95_m": 4.407883644104004
+      },
+      "post_nht_candidate": {
+        "pixels": 2493,
+        "mesh_hit": 1249,
+        "reference_valid": 2493,
+        "paired": 1249,
+        "signed_p50_m": 0.9765859246253967,
+        "abs_p50_m": 2.660543918609619,
+        "abs_p95_m": 11.036345481872559
+      },
+      "fence_nht_candidate": {
+        "pixels": 16420,
+        "mesh_hit": 6133,
+        "reference_valid": 16420,
+        "paired": 6133,
+        "signed_p50_m": 0.9147197008132935,
+        "abs_p50_m": 1.6562345027923584,
+        "abs_p95_m": 9.35718059539795
+      }
+    },
+    {
+      "id": "73b20489db96e6daf4d4beed9985e57060ae8da4fc1b3cd9a3cec8df7dd5879f",
+      "floor": {
+        "pixels": 127539,
+        "mesh_hit": 46797,
+        "reference_valid": 127539,
+        "paired": 46797,
+        "signed_p50_m": -0.3471080804815038,
+        "abs_p50_m": 0.3471080804815038,
+        "abs_p95_m": 1.3341495537118395
+      },
+      "net_plane": {
+        "pixels": 9075,
+        "mesh_hit": 6572,
+        "reference_valid": 9075,
+        "paired": 6572,
+        "signed_p50_m": 3.4851629426447053,
+        "abs_p50_m": 3.4851629426447053,
+        "abs_p95_m": 9.472952511391014,
+        "near_sheet": 388,
+        "behind_sheet": 5832
+      },
+      "net_nht": {
+        "pixels": 9075,
+        "mesh_hit": 6572,
+        "reference_valid": 9075,
+        "paired": 6572,
+        "signed_p50_m": 4.667081832885742,
+        "abs_p50_m": 4.667081832885742,
+        "abs_p95_m": 9.8084135055542
+      },
+      "post_nht_candidate": {
+        "pixels": 1077,
+        "mesh_hit": 541,
+        "reference_valid": 1077,
+        "paired": 541,
+        "signed_p50_m": 3.9044063091278076,
+        "abs_p50_m": 3.9044063091278076,
+        "abs_p95_m": 12.066266059875488
+      },
+      "fence_nht_candidate": {
+        "pixels": 21536,
+        "mesh_hit": 5282,
+        "reference_valid": 21536,
+        "paired": 5282,
+        "signed_p50_m": 1.4228161573410034,
+        "abs_p50_m": 1.4228161573410034,
+        "abs_p95_m": 9.751280784606934
+      }
+    },
+    {
+      "id": "8378f2ee75d09b1b5cf32188de8a3e64f6f1845e90109b1f83746c3eca0134f3",
+      "floor": {
+        "pixels": 178057,
+        "mesh_hit": 46162,
+        "reference_valid": 178057,
+        "paired": 46162,
+        "signed_p50_m": -0.36580894723972024,
+        "abs_p50_m": 0.36580894723972024,
+        "abs_p95_m": 1.4077255132914561
+      },
+      "net_plane": {
+        "pixels": 7678,
+        "mesh_hit": 5960,
+        "reference_valid": 7678,
+        "paired": 5960,
+        "signed_p50_m": 3.557940858824554,
+        "abs_p50_m": 3.557940858824554,
+        "abs_p95_m": 10.402666594549725,
+        "near_sheet": 351,
+        "behind_sheet": 5263
+      },
+      "net_nht": {
+        "pixels": 7678,
+        "mesh_hit": 5960,
+        "reference_valid": 7678,
+        "paired": 5960,
+        "signed_p50_m": 4.804338455200195,
+        "abs_p50_m": 4.804338455200195,
+        "abs_p95_m": 10.16983413696289
+      },
+      "post_nht_candidate": {
+        "pixels": 1395,
+        "mesh_hit": 648,
+        "reference_valid": 1395,
+        "paired": 648,
+        "signed_p50_m": 3.5508389472961426,
+        "abs_p50_m": 3.5508389472961426,
+        "abs_p95_m": 11.627622604370117
+      },
+      "fence_nht_candidate": {
+        "pixels": 17414,
+        "mesh_hit": 5412,
+        "reference_valid": 17414,
+        "paired": 5412,
+        "signed_p50_m": 1.3343523740768433,
+        "abs_p50_m": 1.3725062608718872,
+        "abs_p95_m": 9.66169548034668
+      }
+    },
+    {
+      "id": "e4c816e748d11f5c0917834087d2124f719d1dad47040f92b53fc502f1151ea2",
+      "floor": {
+        "pixels": 136715,
+        "mesh_hit": 109837,
+        "reference_valid": 136715,
+        "paired": 109837,
+        "signed_p50_m": -0.16029466125986683,
+        "abs_p50_m": 0.16029466125986683,
+        "abs_p95_m": 0.8810482043522208
+      },
+      "net_plane": {
+        "pixels": 10438,
+        "mesh_hit": 7884,
+        "reference_valid": 10438,
+        "paired": 7884,
+        "signed_p50_m": 2.813018850630816,
+        "abs_p50_m": 2.813018850630816,
+        "abs_p95_m": 7.827069307640053,
+        "near_sheet": 334,
+        "behind_sheet": 6999
+      },
+      "net_nht": {
+        "pixels": 10438,
+        "mesh_hit": 7884,
+        "reference_valid": 10438,
+        "paired": 7884,
+        "signed_p50_m": 1.2253694534301758,
+        "abs_p50_m": 1.233935832977295,
+        "abs_p95_m": 4.663355350494385
+      },
+      "post_nht_candidate": {
+        "pixels": 1188,
+        "mesh_hit": 634,
+        "reference_valid": 1188,
+        "paired": 634,
+        "signed_p50_m": 1.3530714511871338,
+        "abs_p50_m": 1.3530714511871338,
+        "abs_p95_m": 6.837185382843018
+      },
+      "fence_nht_candidate": {
+        "pixels": 15433,
+        "mesh_hit": 3398,
+        "reference_valid": 15433,
+        "paired": 3398,
+        "signed_p50_m": 0.0030101845040917397,
+        "abs_p50_m": 1.0326783657073975,
+        "abs_p95_m": 7.180502414703369
+      }
+    },
+    {
+      "id": "2a1a17cb09be22cf454c4b3e5f8310eea8334fc78f3052984dde0c02de9c73a9",
+      "floor": {
+        "pixels": 110773,
+        "mesh_hit": 46479,
+        "reference_valid": 110773,
+        "paired": 46479,
+        "signed_p50_m": -0.3303992515377839,
+        "abs_p50_m": 0.3303992515377839,
+        "abs_p95_m": 1.2433213000943493
+      },
+      "net_plane": {
+        "pixels": 8858,
+        "mesh_hit": 6545,
+        "reference_valid": 8858,
+        "paired": 6545,
+        "signed_p50_m": 3.0678655893822504,
+        "abs_p50_m": 3.0678655893822504,
+        "abs_p95_m": 9.086582917801323,
+        "near_sheet": 402,
+        "behind_sheet": 5804
+      },
+      "net_nht": {
+        "pixels": 8858,
+        "mesh_hit": 6545,
+        "reference_valid": 8858,
+        "paired": 6545,
+        "signed_p50_m": 3.0120697021484375,
+        "abs_p50_m": 3.0120697021484375,
+        "abs_p95_m": 7.7692389488220215
+      },
+      "post_nht_candidate": {
+        "pixels": 1110,
+        "mesh_hit": 623,
+        "reference_valid": 1110,
+        "paired": 623,
+        "signed_p50_m": 2.302154302597046,
+        "abs_p50_m": 2.302154302597046,
+        "abs_p95_m": 9.413254737854004
+      },
+      "fence_nht_candidate": {
+        "pixels": 20409,
+        "mesh_hit": 4246,
+        "reference_valid": 20409,
+        "paired": 4246,
+        "signed_p50_m": 0.07961946725845337,
+        "abs_p50_m": 0.7068174481391907,
+        "abs_p95_m": 8.131839752197266
+      }
+    },
+    {
+      "id": "bd53532c61572ed07d320cd5f72b35468a85cb0e815cc9a4f04648cf1e75c052",
+      "floor": {
+        "pixels": 162828,
+        "mesh_hit": 72710,
+        "reference_valid": 162828,
+        "paired": 72710,
+        "signed_p50_m": -0.2795054955380917,
+        "abs_p50_m": 0.2795054955380917,
+        "abs_p95_m": 1.233002381091977
+      },
+      "net_plane": {
+        "pixels": 7876,
+        "mesh_hit": 7099,
+        "reference_valid": 7876,
+        "paired": 7099,
+        "signed_p50_m": 3.7629609765202687,
+        "abs_p50_m": 3.7629609765202687,
+        "abs_p95_m": 11.266466181018583,
+        "near_sheet": 383,
+        "behind_sheet": 6338
+      },
+      "net_nht": {
+        "pixels": 7876,
+        "mesh_hit": 7099,
+        "reference_valid": 7876,
+        "paired": 7099,
+        "signed_p50_m": 2.496940851211548,
+        "abs_p50_m": 2.5058176517486572,
+        "abs_p95_m": 8.202484130859375
+      },
+      "post_nht_candidate": {
+        "pixels": 1491,
+        "mesh_hit": 751,
+        "reference_valid": 1491,
+        "paired": 751,
+        "signed_p50_m": 2.7367630004882812,
+        "abs_p50_m": 2.7367630004882812,
+        "abs_p95_m": 9.983259201049805
+      },
+      "fence_nht_candidate": {
+        "pixels": 15525,
+        "mesh_hit": 5988,
+        "reference_valid": 15525,
+        "paired": 5988,
+        "signed_p50_m": -0.02470536157488823,
+        "abs_p50_m": 1.5626306533813477,
+        "abs_p95_m": 9.73844051361084
+      }
+    },
+    {
+      "id": "dcfad8082b76f316d50584403f2f181b1afb359e2ce39a54a5a3328f63e609b7",
+      "floor": {
+        "pixels": 251292,
+        "mesh_hit": 178384,
+        "reference_valid": 251292,
+        "paired": 178384,
+        "signed_p50_m": -0.23005585729237926,
+        "abs_p50_m": 0.23005585729237926,
+        "abs_p95_m": 0.8266014258560251
+      },
+      "net_plane": {
+        "pixels": 39243,
+        "mesh_hit": 24873,
+        "reference_valid": 39243,
+        "paired": 24873,
+        "signed_p50_m": 0.9930394015373543,
+        "abs_p50_m": 0.9933243713889398,
+        "abs_p95_m": 3.43694349955706,
+        "near_sheet": 3800,
+        "behind_sheet": 20852
+      },
+      "net_nht": {
+        "pixels": 39243,
+        "mesh_hit": 24873,
+        "reference_valid": 39243,
+        "paired": 24873,
+        "signed_p50_m": -0.800400972366333,
+        "abs_p50_m": 0.9400455355644226,
+        "abs_p95_m": 2.1478872299194336
+      },
+      "post_nht_candidate": {
+        "pixels": 860,
+        "mesh_hit": 640,
+        "reference_valid": 860,
+        "paired": 640,
+        "signed_p50_m": 3.776275157928467,
+        "abs_p50_m": 3.776275157928467,
+        "abs_p95_m": 15.234424591064453
+      },
+      "fence_nht_candidate": {
+        "pixels": 10571,
+        "mesh_hit": 3144,
+        "reference_valid": 10571,
+        "paired": 3144,
+        "signed_p50_m": 2.3322505950927734,
+        "abs_p50_m": 2.3322505950927734,
+        "abs_p95_m": 9.45179557800293
+      }
+    },
+    {
+      "id": "dcef0c8240bc7a0e57cd5d5828be288df060808b85e9828950d29bafeae08b3a",
+      "floor": {
+        "pixels": 187336,
+        "mesh_hit": 50108,
+        "reference_valid": 187336,
+        "paired": 50108,
+        "signed_p50_m": -0.3502250304503535,
+        "abs_p50_m": 0.3502250304503535,
+        "abs_p95_m": 1.3392059483061576
+      },
+      "net_plane": {
+        "pixels": 7393,
+        "mesh_hit": 6170,
+        "reference_valid": 7393,
+        "paired": 6170,
+        "signed_p50_m": 3.819066039070745,
+        "abs_p50_m": 3.819066039070745,
+        "abs_p95_m": 11.266805450451788,
+        "near_sheet": 346,
+        "behind_sheet": 5468
+      },
+      "net_nht": {
+        "pixels": 7393,
+        "mesh_hit": 6170,
+        "reference_valid": 7393,
+        "paired": 6170,
+        "signed_p50_m": 3.2813634872436523,
+        "abs_p50_m": 3.2813634872436523,
+        "abs_p95_m": 8.529409408569336
+      },
+      "post_nht_candidate": {
+        "pixels": 1406,
+        "mesh_hit": 658,
+        "reference_valid": 1406,
+        "paired": 658,
+        "signed_p50_m": 2.6285908222198486,
+        "abs_p50_m": 2.6285908222198486,
+        "abs_p95_m": 9.407867431640625
+      },
+      "fence_nht_candidate": {
+        "pixels": 11950,
+        "mesh_hit": 4359,
+        "reference_valid": 11950,
+        "paired": 4359,
+        "signed_p50_m": 1.686858057975769,
+        "abs_p50_m": 1.84050714969635,
+        "abs_p95_m": 8.999526023864746
+      }
+    },
+    {
+      "id": "a3426b566c65e78e8e0632853f701348f015c9ba55531e7b1b847523dfc90bc4",
+      "floor": {
+        "pixels": 251234,
+        "mesh_hit": 198803,
+        "reference_valid": 251234,
+        "paired": 198803,
+        "signed_p50_m": -0.20611743033427574,
+        "abs_p50_m": 0.20611743033427574,
+        "abs_p95_m": 0.8370595681756786
+      },
+      "net_plane": {
+        "pixels": 58579,
+        "mesh_hit": 35708,
+        "reference_valid": 58579,
+        "paired": 35708,
+        "signed_p50_m": 0.7994164252826699,
+        "abs_p50_m": 0.7996822480332946,
+        "abs_p95_m": 2.5689093436917183,
+        "near_sheet": 6137,
+        "behind_sheet": 29571
+      },
+      "net_nht": {
+        "pixels": 58579,
+        "mesh_hit": 35708,
+        "reference_valid": 58579,
+        "paired": 35708,
+        "signed_p50_m": -1.1068310737609863,
+        "abs_p50_m": 1.171172022819519,
+        "abs_p95_m": 2.6987674236297607
+      },
+      "post_nht_candidate": {
+        "pixels": 818,
+        "mesh_hit": 539,
+        "reference_valid": 818,
+        "paired": 539,
+        "signed_p50_m": 3.926285982131958,
+        "abs_p50_m": 3.926285982131958,
+        "abs_p95_m": 12.857291221618652
+      },
+      "fence_nht_candidate": {
+        "pixels": 12659,
+        "mesh_hit": 2727,
+        "reference_valid": 12659,
+        "paired": 2727,
+        "signed_p50_m": 1.9499235153198242,
+        "abs_p50_m": 2.031461477279663,
+        "abs_p95_m": 7.148531436920166
+      }
+    },
+    {
+      "id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+      "floor": {
+        "pixels": 84786,
+        "mesh_hit": 44306,
+        "reference_valid": 84786,
+        "paired": 44306,
+        "signed_p50_m": -0.3770524718023288,
+        "abs_p50_m": 0.3770524718023288,
+        "abs_p95_m": 1.2344571000368605
+      },
+      "net_plane": {
+        "pixels": 9238,
+        "mesh_hit": 7077,
+        "reference_valid": 9238,
+        "paired": 7077,
+        "signed_p50_m": 3.022990818525891,
+        "abs_p50_m": 3.022990818525891,
+        "abs_p95_m": 9.235785096975215,
+        "near_sheet": 317,
+        "behind_sheet": 6429
+      },
+      "net_nht": {
+        "pixels": 9238,
+        "mesh_hit": 7077,
+        "reference_valid": 9238,
+        "paired": 7077,
+        "signed_p50_m": 1.894010305404663,
+        "abs_p50_m": 1.894010305404663,
+        "abs_p95_m": 5.763235569000244
+      },
+      "post_nht_candidate": {
+        "pixels": 1122,
+        "mesh_hit": 631,
+        "reference_valid": 1122,
+        "paired": 631,
+        "signed_p50_m": 1.775225281715393,
+        "abs_p50_m": 1.775225281715393,
+        "abs_p95_m": 7.1725616455078125
+      },
+      "fence_nht_candidate": {
+        "pixels": 14978,
+        "mesh_hit": 2877,
+        "reference_valid": 14978,
+        "paired": 2877,
+        "signed_p50_m": 0.8673956990242004,
+        "abs_p50_m": 1.4554903507232666,
+        "abs_p95_m": 6.823230743408203
+      }
+    }
+  ]
+}

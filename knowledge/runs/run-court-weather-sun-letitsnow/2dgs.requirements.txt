@@ -1,0 +1,14 @@
+torch @ https://download-r2.pytorch.org/whl/cu130/torch-2.9.1%2Bcu130-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=f40778951ca1533dc634b3842392641fa0b641181ff2f71d62728ef33cc36a5c
+torchvision @ https://download-r2.pytorch.org/whl/cu130/torchvision-0.24.1%2Bcu130-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=b0cc84c57c1fd54644698a70a74d1ea1eddfa44ee2df3354b7bb2c619a5d2923
+numpy==1.26.4
+open3d==0.18.0
+opencv-python-headless==4.11.0.86
+mediapy==1.1.2
+lpips==0.1.4
+scikit-image==0.21.0
+tqdm==4.66.2
+trimesh==4.3.2
+plyfile
+setuptools==69.5.1
+wheel
+ninja
