@@ -18,11 +18,16 @@ from src.tennis_web.backend.app import create_app
 
 SECRET = "example integration-test signing key"
 GOOGLE_AUDIENCE = "tennis-web-google"
+LOGIN_AUDIENCE = "tennis-web-google-login"
 EMAIL = "player@example.test"
 
 
 def token(
-    subject: str, audience: str = "tennis-web-api", *, issued_delta: int = 0
+    subject: str,
+    audience: str = "tennis-web-api",
+    *,
+    sid: str | None = None,
+    issued_delta: int = 0,
 ) -> str:
     now = int(time.time()) + issued_delta
     claims: dict[str, object] = {
@@ -33,6 +38,8 @@ def token(
     }
     if audience == GOOGLE_AUDIENCE:
         claims.update(email=EMAIL, name="Fixture Player")
+    if sid is not None:
+        claims["sid"] = sid
     encoded = urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=")
     message = b"v1." + encoded
     signature = urlsafe_b64encode(digest(SECRET.encode(), message, "sha256")).rstrip(
@@ -43,6 +50,15 @@ def token(
 
 def bearer(signed: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {signed}"}
+
+
+def sign_in(client: TestClient, subject: str) -> str:
+    response = client.post(
+        "/v0/sessions", headers=bearer(token(subject, LOGIN_AUDIENCE))
+    )
+    assert response.status_code == 201, response.text
+    session_id: str = response.json()["id"]
+    return session_id
 
 
 @contextmanager
@@ -71,8 +87,10 @@ def approve_for_matches(
     *,
     subject: str = "reader",
 ) -> str:
+    session_id = sign_in(client, subject)
     response = client.post(
-        "/v0/account/requests", headers=bearer(token(subject, GOOGLE_AUDIENCE))
+        "/v0/account/requests",
+        headers=bearer(token(subject, GOOGLE_AUDIENCE, sid=session_id)),
     )
     assert response.status_code == 200, response.text
     account_id: str = response.json()["id"]
@@ -89,5 +107,5 @@ def approve_for_matches(
             )
             == 0
         )
-    client.headers.update(bearer(token(account_id)))
+    client.headers.update(bearer(token(account_id, sid=session_id)))
     return account_id

@@ -26,6 +26,7 @@ from src.tennis_web.backend.access_store import (
     MediaConsent,
 )
 from src.tennis_web.backend.migration import migration_config
+from src.tennis_web.backend.sessions import revoke_account_sessions
 
 _ADMIN_DSN_ENV = "TENNIS_WEB_ADMIN_DATABASE_URL"
 
@@ -94,14 +95,14 @@ def _dispatch(connection: Connection, args: argparse.Namespace) -> object:
         return [dict(row) for row in access.scoped_players(connection, args.match_id)]
     account_id = args.account_id
     account = connection.execute(
-        select(Account.status, Account.role)
+        select(Account.status, Account.role, Account.google_sub)
         .where(Account.id == account_id)
         .with_for_update()
     ).one_or_none()
     if account is None:
         raise ValueError("Unknown account")
     if args.action in {"approve", "stop"}:
-        _decide(connection, args, account.status, account.role)
+        _decide(connection, args, account.status, account.role, account.google_sub)
     elif args.action == "link-player":
         if not access.has_scoped_player(
             connection, args.owner_team_id, args.identity_scope, args.global_player_id
@@ -123,7 +124,11 @@ def _dispatch(connection: Connection, args: argparse.Namespace) -> object:
 
 
 def _decide(
-    connection: Connection, args: argparse.Namespace, status: str, role: str
+    connection: Connection,
+    args: argparse.Namespace,
+    status: str,
+    role: str,
+    subject: str,
 ) -> None:
     operator = _operator(args)
     if args.action == "approve":
@@ -134,6 +139,7 @@ def _decide(
         account = {"status": "approved", "role": args.role}
         record = {"approved_at": func.now(), "approved_by": operator}
     else:
+        revoke_account_sessions(connection, subject)
         if status == "stopped":
             return
         account = {"status": "stopped"}

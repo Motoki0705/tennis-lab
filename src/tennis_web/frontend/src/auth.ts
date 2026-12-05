@@ -3,11 +3,12 @@ import "server-only";
 import NextAuth, { type Account, type Profile } from "next-auth";
 import Google from "next-auth/providers/google";
 
-import type { GoogleIdentity } from "@/lib/auth/token";
+import type { GoogleIdentity, GoogleSession } from "@/lib/auth/token";
+import { fetchBackend, readBackend } from "@/lib/data/backend";
 
 declare module "next-auth" {
   interface Session {
-    google?: GoogleIdentity;
+    google?: GoogleSession;
   }
 }
 
@@ -33,13 +34,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
   callbacks: {
     signIn: ({ account, profile }) => verifiedIdentity(account, profile) !== undefined,
-    jwt({ token, account, profile }) {
-      if (account) token.google = verifiedIdentity(account, profile);
+    async jwt({ token, account, profile }) {
+      if (account) {
+        const google = verifiedIdentity(account, profile);
+        if (!google) return null;
+        const response = await fetchBackend("/v0/sessions", { aud: "tennis-web-google-login", sub: google.sub }, "POST");
+        const session = await readBackend<{ id: string }>(response);
+        token.google = { ...google, sid: session.id };
+      }
       return token;
     },
     session({ session, token }) {
       // This claim is written from the verified provider profile at sign-in.
-      return { ...session, google: token.google as GoogleIdentity | undefined };
+      return { ...session, google: token.google as GoogleSession | undefined };
     },
   },
 });

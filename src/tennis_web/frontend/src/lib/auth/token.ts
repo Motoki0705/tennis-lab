@@ -1,9 +1,11 @@
 import { createHmac } from "node:crypto";
 
 export type GoogleIdentity = { sub: string; email: string; name: string | null };
+export type GoogleSession = GoogleIdentity & { sid: string };
 export type ServerIdentity =
-  | { aud: "tennis-web-api"; sub: string }
-  | ({ aud: "tennis-web-google" } & GoogleIdentity);
+  | { aud: "tennis-web-google-login"; sub: string }
+  | { aud: "tennis-web-api"; sub: string; sid: string }
+  | ({ aud: "tennis-web-google" } & GoogleSession);
 
 export function signServerToken(identity: ServerIdentity, secret: string, now = Math.floor(Date.now() / 1000)) {
   if (Buffer.byteLength(secret) < 32) {

@@ -12,6 +12,7 @@ from typing import Any
 TOKEN_SECRET_ENV = "TENNIS_WEB_API_SECRET"
 API_AUDIENCE = "tennis-web-api"
 GOOGLE_AUDIENCE = "tennis-web-google"
+GOOGLE_LOGIN_AUDIENCE = "tennis-web-google-login"
 _MAX_LIFETIME_SECONDS = 60
 _TOKEN = re.compile(r"v1\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})")
 

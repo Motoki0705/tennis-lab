@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ReadOnlySqlTransaction
-from sqlalchemy import Engine, inspect, select, text, update
+from sqlalchemy import Engine, insert, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -40,12 +42,15 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
 from src.tennis_web.backend.app import read_engine
 from src.tennis_web.tests.api_support import (
     EMAIL,
     GOOGLE_AUDIENCE,
+    LOGIN_AUDIENCE,
     approve_for_matches,
     bearer,
+    sign_in,
     token,
     web_client,
 )
@@ -396,13 +401,34 @@ def test_web_migration_rolls_back_independently(
             )
         )
     with web_client(postgres_db) as (_, schema):
+        assert (
+            web_admin(
+                ["db", "downgrade", "0001_web_access"],
+                url=postgres_db.url,
+                schema=schema,
+            )
+            == 0
+        )
+        with postgres_db.begin() as connection:
+            connection = connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            )
+            account_id = connection.execute(
+                insert(Account)
+                .values(google_sub="existing-google", email="prior@example.test")
+                .returning(Account.id)
+            ).scalar_one()
         assert web_admin(["db", "upgrade"], url=postgres_db.url, schema=schema) == 0
         with postgres_db.connect() as connection:
+            connection = connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            )
+            assert connection.scalar(select(Account.id)) == account_id
             assert (
                 connection.scalar(
                     text(f"SELECT version_num FROM {schema}.alembic_version")
                 )
-                == "0001_web_access"
+                == "0002_web_sessions"
             )
             assert set(inspect(connection).get_table_names(schema=schema)) == {
                 "accounts",
@@ -410,6 +436,7 @@ def test_web_migration_rolls_back_independently(
                 "account_players",
                 "match_grants",
                 "media_consents",
+                "sessions",
                 "alembic_version",
             }
             assert (
@@ -462,26 +489,37 @@ def test_invitation_and_scoped_point_and_media_access(
             ).status_code
             == 401
         )
-        google = bearer(token("requested-player", GOOGLE_AUDIENCE))
+        subject = "requested-player"
+        sid = sign_in(client, subject)
+        google = bearer(token(subject, GOOGLE_AUDIENCE, sid=sid))
         assert client.get("/v0/account", headers=google).status_code == 404
         response = client.post(requests, headers=google)
         assert response.status_code == 200, response.text
         account = response.json()
         assert account == {"id": account["id"], "status": "pending", "role": "player"}
         assert client.post(requests, headers=google).json() == account
+        other_sid = sign_in(client, "different-sub")
         assert (
             client.get(
-                "/v0/account", headers=bearer(token("different-sub", GOOGLE_AUDIENCE))
+                "/v0/account",
+                headers=bearer(token("different-sub", GOOGLE_AUDIENCE, sid=other_sid)),
             ).status_code
             == 404
         )
         account_id = account["id"]
-        server = token(account_id)
+        server = token(account_id, sid=sid)
+        assert client.get(route, headers=bearer(token(account_id))).status_code == 401
+        assert (
+            client.get(
+                route, headers=bearer(token(account_id, sid=other_sid))
+            ).status_code
+            == 401
+        )
         tampered = server[:-1] + ("A" if server[-1] != "A" else "B")
         assert client.get(route, headers=bearer(tampered)).status_code == 401
         assert (
             client.get(
-                route, headers=bearer(token(account_id, issued_delta=-60))
+                route, headers=bearer(token(account_id, sid=sid, issued_delta=-60))
             ).status_code
             == 401
         )
@@ -581,7 +619,9 @@ def test_invitation_and_scoped_point_and_media_access(
             foreign_point_route,
             f"{foreign_point_route}/media",
         )
-        _assert_stale_scope(client, admin, stale_routes, match, foreign, server)
+        _assert_stale_scope(
+            client, admin, stale_routes, match, foreign, server, other_sid
+        )
         wrong_point_route = f"{foreign_route}/points/{point['id']}"
         assert client.get(wrong_point_route).status_code == 404
         assert client.get(f"{wrong_point_route}/media").status_code == 404
@@ -595,11 +635,20 @@ def test_invitation_and_scoped_point_and_media_access(
         )
         assert client.get(f"{foreign_point_route}/media").status_code == 404
 
+        second = bearer(token(account_id, sid=sign_in(client, subject)))
+        assert client.get("/v0/matches", headers=second).status_code == 200
         admin("stop", account_id, "--by", "test-stopper")
-        assert client.get("/v0/matches").status_code == 403
+        assert client.get("/v0/matches").status_code == 401
+        assert client.get("/v0/matches", headers=second).status_code == 401
         for stale_route in stale_routes:
-            assert client.get(stale_route).status_code == 403
-        assert client.post(requests, headers=google).json()["status"] == "stopped"
+            assert client.get(stale_route).status_code == 401
+        assert client.post(requests, headers=google).status_code == 401
+        assert (
+            client.post(
+                "/v0/sessions", headers=bearer(token(subject, LOGIN_AUDIENCE))
+            ).status_code
+            == 403
+        )
         capsys.readouterr()
         admin("requests", "--status", "stopped")
         (audit,) = json.loads(capsys.readouterr().out)
@@ -619,6 +668,7 @@ def _assert_stale_scope(
     current_match: int,
     stale_match: int,
     approved_token: str,
+    pending_sid: str,
 ) -> None:
     assert {
         row["id"]: row["metricsStatus"] for row in client.get("/v0/matches").json()
@@ -626,12 +676,12 @@ def _assert_stale_scope(
     pending = (
         client.post(
             "/v0/account/requests",
-            headers=bearer(token("different-sub", GOOGLE_AUDIENCE)),
+            headers=bearer(token("different-sub", GOOGLE_AUDIENCE, sid=pending_sid)),
         )
         .raise_for_status()
         .json()["id"]
     )
-    pending_headers = bearer(token(pending))
+    pending_headers = bearer(token(pending, sid=pending_sid))
     del client.headers["Authorization"]
     for route in stale_routes:
         assert client.get(route).status_code == 401
@@ -649,6 +699,59 @@ def _assert_stale_scope(
         assert stale.status_code == 409
         assert stale.json() == {"detail": "metrics_stale"}
         assert stale.headers["Cache-Control"] == "private, no-store"
+
+
+def test_logout_revokes_only_that_session_and_expiry_blocks_live_tokens(
+    postgres_db: Engine,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    with web_client(postgres_db) as (client, schema):
+        subject = "two-sessions"
+        assert client.post("/v0/sessions").status_code == 401
+        assert client.delete("/v0/session").status_code == 401
+        first_sid = sign_in(client, subject)
+        google = bearer(token(subject, GOOGLE_AUDIENCE, sid=first_sid))
+        assert client.post("/v0/sessions", headers=google).status_code == 401
+        response = client.post(
+            "/v0/account/requests", headers=google
+        ).raise_for_status()
+        account = response.json()["id"]
+        assert (
+            web_admin(
+                ["approve", account, "--by", "operator"],
+                url=postgres_db.url,
+                schema=schema,
+            )
+            == 0
+        )
+        second_sid = sign_in(client, subject)
+        first = bearer(token(account, sid=first_sid))
+        second = bearer(token(account, sid=second_sid))
+        assert client.get("/v0/matches", headers=first).status_code == 200
+        assert client.get("/v0/matches", headers=second).status_code == 200
+
+        assert client.delete("/v0/session", headers=google).status_code == 204
+        assert client.delete("/v0/session", headers=google).status_code == 204
+        assert client.get("/v0/account", headers=google).status_code == 401
+        assert client.get("/v0/matches", headers=first).status_code == 401
+        assert client.get("/v0/matches", headers=second).status_code == 200
+
+        with postgres_db.begin() as connection:
+            connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            ).execute(
+                update(WebSession)
+                .where(WebSession.id == UUID(second_sid))
+                .values(expires_at=datetime.now(UTC) - timedelta(days=1))
+            )
+        assert client.get("/v0/matches", headers=second).status_code == 401
+        assert (
+            client.get(
+                "/v0/account",
+                headers=bearer(token(subject, GOOGLE_AUDIENCE, sid=second_sid)),
+            ).status_code
+            == 401
+        )
 
 
 @pytest.mark.parametrize("mode", ("gt", "hybrid"))

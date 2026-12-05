@@ -5,8 +5,8 @@ import { authRequired } from "@/lib/data/settings";
 
 async function mayHandle(context: RouteContext<"/api/auth/[...nextauth]">) {
   const { nextauth } = await context.params;
-  // auth() consumes the session internally. The provider identity stays on the server.
-  return authRequired() && nextauth[0] !== "session";
+  // Session reads and logout go through the app's revocable sessions.
+  return authRequired() && !["session", "signout"].includes(nextauth[0]);
 }
 
 export async function GET(request: NextRequest, context: RouteContext<"/api/auth/[...nextauth]">) {

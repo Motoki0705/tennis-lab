@@ -8,6 +8,11 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  headers() {
+    return process.env.TENNIS_WEB_AUTH_MODE === "required"
+      ? [{ source: "/matches/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] }]
+      : [];
+  },
   turbopack: {
     rules: {
       "*.css": {

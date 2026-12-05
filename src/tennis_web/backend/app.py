@@ -21,9 +21,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from src.tennis_scene.analytics.db.connection import database_url
 from src.tennis_scene.analytics.db.models import MatchContext
 from src.tennis_scene.analytics.player_observations.court_ends import load_c16_documents
-from src.tennis_web.backend import access, matches
+from src.tennis_web.backend import access, matches, sessions
 from src.tennis_web.backend.access import AccountInfo, GoogleIdentity
-from src.tennis_web.backend.access_store import WEB_SCHEMA, Account
+from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
     ApiError,
@@ -32,10 +32,12 @@ from src.tennis_web.backend.schemas import (
     MatchSummary,
     Point,
     PointMedia,
+    ResponseModel,
 )
 from src.tennis_web.backend.tokens import (
     API_AUDIENCE,
     GOOGLE_AUDIENCE,
+    GOOGLE_LOGIN_AUDIENCE,
     TOKEN_SECRET_ENV,
     api_secret,
     verify_token,
@@ -49,6 +51,14 @@ _LOGGER = logging.getLogger(__name__)
 _MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Resource not found"
 _DB_UNAVAILABLE = "Tennis Web database unavailable"
+
+
+class GoogleSession(GoogleIdentity):
+    sid: UUID
+
+
+class SessionReceipt(ResponseModel):
+    id: UUID
 
 
 def _match_id(public_id: str) -> int:
@@ -100,33 +110,48 @@ def _unauthorized() -> HTTPException:
     )
 
 
-def _google_identity(request: Request, bearer: Bearer) -> GoogleIdentity:
+def _google_subject(request: Request, bearer: Bearer) -> str:
+    subject: str = _claims(request, bearer, GOOGLE_LOGIN_AUDIENCE)["sub"]
+    return subject
+
+
+def _google_session(request: Request, bearer: Bearer) -> GoogleSession:
     claims = _claims(request, bearer, GOOGLE_AUDIENCE)
     try:
-        identity: GoogleIdentity = GoogleIdentity.model_validate(claims)
+        identity: GoogleSession = GoogleSession.model_validate(claims)
     except ValueError:
         raise _unauthorized() from None
     return identity
 
 
-def _signed_account(request: Request, bearer: Bearer) -> UUID:
+def _signed_account(request: Request, bearer: Bearer) -> tuple[UUID, UUID]:
     claims = _claims(request, bearer, API_AUDIENCE)
     try:
-        return UUID(claims["sub"])
-    except ValueError:
+        return UUID(claims["sub"]), UUID(claims["sid"])
+    except (AttributeError, KeyError, TypeError, ValueError):
         raise _unauthorized() from None
 
 
 def _approved_account(
-    account_id: Annotated[UUID, Depends(_signed_account)], connection: Database
+    signed: Annotated[tuple[UUID, UUID], Depends(_signed_account)], connection: Database
 ) -> UUID:
-    if not access.is_approved(connection, account_id):
+    account_id, session_id = signed
+    status = sessions.account_status(connection, session_id, account_id)
+    if status is None:
+        raise _unauthorized()
+    if status != "approved":
         raise HTTPException(403, "Account approval required")
     return account_id
 
 
 ApprovedAccount = Annotated[UUID, Depends(_approved_account)]
-VerifiedGoogle = Annotated[GoogleIdentity, Depends(_google_identity)]
+VerifiedGoogle = Annotated[str, Depends(_google_subject)]
+SignedGoogleSession = Annotated[GoogleSession, Depends(_google_session)]
+
+
+def _require_google_session(connection: Connection, identity: GoogleSession) -> None:
+    if not sessions.active_google_session(connection, identity.sid, identity.sub):
+        raise _unauthorized()
 
 
 def create_app(
@@ -207,25 +232,45 @@ def create_app(
         """Check that both schemas can be reached by the reader."""
         connection.execute(select(MatchContext.id).limit(1))
         connection.execute(select(Account.id).limit(1))
+        connection.execute(select(WebSession.id).limit(1))
         return Health(status="ok")
 
-    def get_account(identity: VerifiedGoogle, connection: Database) -> AccountInfo:
+    def start_session(subject: VerifiedGoogle) -> SessionReceipt:
+        """Issue a session following verified Google authentication."""
+        with api.state.request_engine.begin() as connection:
+            session_id = sessions.issue_session(connection, subject)
+        if session_id is None:
+            raise HTTPException(403, "Account access stopped")
+        return SessionReceipt(id=session_id)
+
+    def end_session(identity: SignedGoogleSession) -> Response:
+        """Revoke the signed session before the frontend clears its cookie."""
+        with api.state.request_engine.begin() as connection:
+            sessions.revoke_session(connection, identity.sid, identity.sub)
+        return Response(status_code=204)
+
+    def get_account(identity: SignedGoogleSession, connection: Database) -> AccountInfo:
         """Look up the account attached to a verified Google subject."""
+        _require_google_session(connection, identity)
         account = access.account_for_google(connection, identity.sub)
         if account is None:
             raise HTTPException(404, "Access not requested")
         return account
 
-    def submit_request(identity: VerifiedGoogle) -> AccountInfo:
+    def submit_request(identity: SignedGoogleSession) -> AccountInfo:
         """Record one access request per Google subject."""
         with api.state.request_engine.begin() as connection:
+            _require_google_session(connection, identity)
             return access.request_access(connection, identity)
 
     def list_matches(
         account_id: ApprovedAccount, connection: Database
     ) -> list[MatchSummary]:
         """List the approved account's matches with saved analytics statistics."""
-        return matches.list_matches(connection, account_id, api.state.c16_documents)
+        summaries: list[MatchSummary] = matches.list_matches(
+            connection, account_id, api.state.c16_documents
+        )
+        return summaries
 
     def get_match(
         id: str, account_id: ApprovedAccount, connection: Database
@@ -290,6 +335,20 @@ def create_app(
     }
     api.add_api_route(
         "/healthz", healthz, methods=["GET"], responses={503: {"model": ApiError}}
+    )
+    api.add_api_route(
+        "/v0/sessions",
+        start_session,
+        methods=["POST"],
+        status_code=201,
+        responses=match_errors,
+    )
+    api.add_api_route(
+        "/v0/session",
+        end_session,
+        methods=["DELETE"],
+        status_code=204,
+        responses=auth_errors,
     )
     api.add_api_route(
         "/v0/account",

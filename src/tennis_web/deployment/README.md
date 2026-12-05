@@ -37,9 +37,9 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
   .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-`\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールの DB 権限は申請 INSERT とアカウント照会用の列に限られます。
+`\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールは、申請とアカウントの一部の列への記録・照会、およびセッションの発行・照会・削除に必要な権限を持ちます。
 
-Web の版は `tennis_web.alembic_version` に記録します。`python -m scripts.tennis_web.admin db downgrade base` は Web のアカウント・申請・権限・同意を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`python -m scripts.tennis_web.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
 ### C16 観測ファイルの登録
 
@@ -60,7 +60,7 @@ API は起動時にファイル内容をファイル名の SHA-256 と照合し�
 2. [frontend 用の環境変数](../frontend/.env.example) を同じディレクトリの `.env.local` にコピーします。`TENNIS_WEB_DATA_SOURCE=api`、`TENNIS_WEB_AUTH_MODE=required`、`TENNIS_WEB_API_ORIGIN=http://127.0.0.1:8000`、`AUTH_URL=http://localhost:3000` を設定し、署名用の秘密と Google の資格情報を表に沿って設定します。`AUTH_SECRET` と API 署名用の秘密は別々に生成します。たとえば、各値を `openssl rand -hex 32` で生成できます。
 3. `src/tennis_web/frontend` で `npm ci` と `npm run dev -- --hostname 127.0.0.1` を実行します。ブラウザで `http://localhost:3000/matches` を開いて Google ログインし、「アクセスを申請」を押して承認待ちを確認します。
 4. 管理者はリポジトリルートで申請を確認し、利用者本人と閲覧を許す選手・試合の対応を確認してから承認します。次のコマンドの `ACCOUNT_ID` は申請の `id`、`MATCH_ID` は analytics の数値 ID、`OPERATOR` は承認者を表す名前です。選手の対応付けには `players` の出力にあるチーム ID、identity scope、global player ID を使います。`grant-match` は試合を個別に許可するときに使います。
-5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。停止後は、次の API リクエストから閲覧を拒否します。
+5. 利用者は「試合」を開き、対象の試合だけが表示されることを確認します。公開への同意を確認した範囲は `media-consent` で記録します。
 
 ```bash
 admin=(.venv/bin/python -m scripts.tennis_web.admin)
@@ -74,9 +74,11 @@ admin=(.venv/bin/python -m scripts.tennis_web.admin)
 
 同意を撤回する場合は `media-consent` の `grant` を `withdraw` に変更します。アカウントを停止する場合は `"${admin[@]}" stop "$ACCOUNT_ID" --by "$OPERATOR"` を実行します。`requests` は申請日時と承認・停止の記録を表示します。
 
+ログインで発行するセッションの有効期間は 30 日です。アクセス画面からログアウトすると、そのセッションと紐付く API トークンが失効します。管理者が停止すると、そのアカウントの全セッションが失効します。以後の API リクエストと画面遷移で閲覧を拒否します。
+
 ## V6 全セルの照合
 
-ローカル API の環境変数と `TENNIS_WEB_C16_DIR` を設定します。構築時の `OUT`、V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID`、短期トークンを使い、FastAPI のテストクライアントで `metrics generate` の JSON と API 応答を比較します。
+ローカル API の環境変数と `TENNIS_WEB_C16_DIR` を設定します。構築時の `OUT` と、V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID` を指定します。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、該当アカウントの期限内の `sessions.id` を `SESSION_ID` に指定します。FastAPI のテストクライアントで `metrics generate` の JSON と API 応答を比較します。
 
 ```bash
 TENNIS_WEB_VERIFY_TOKEN="$(
@@ -84,10 +86,10 @@ TENNIS_WEB_VERIFY_TOKEN="$(
   npm exec -- tsx -e '
     import { signServerToken } from "./src/lib/auth/token";
     process.stdout.write(signServerToken(
-      { aud: "tennis-web-api", sub: process.argv[1] },
+      { aud: "tennis-web-api", sub: process.argv[1], sid: process.argv[2] },
       process.env.TENNIS_WEB_API_SECRET ?? "",
     ));
-  ' "$ACCOUNT_ID"
+  ' "$ACCOUNT_ID" "$SESSION_ID"
 )" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
 ```
 
@@ -118,7 +120,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 | `TENNIS_WEB_API_ORIGIN` | Next.js から FastAPI へ接続するオリジン | `required` の frontend 実行時。ローカル・Preview・Production |
 | `TENNIS_WEB_API_SECRET` | 短期トークンの共有秘密。32 バイト以上 | Next.js と対応する FastAPI の実行時で同じ値。ローカル・接続先がある Preview・Production |
 | `TENNIS_WEB_DATABASE_URL` | analytics と Web を読む専用ロールの接続 URL | ローカルの FastAPI |
-| `TENNIS_WEB_REQUEST_DATABASE_URL` | Web の申請を記録する専用ロールの接続 URL | ローカルの FastAPI |
+| `TENNIS_WEB_REQUEST_DATABASE_URL` | Web の申請を記録しセッションを発行・失効する専用ロールの接続 URL | ローカルの FastAPI |
 | `TENNIS_WEB_ADMIN_DATABASE_URL` | Web の migration・承認・対応付け・同意用の管理ロール接続 URL | ローカルの管理 CLI |
 | `TENNIS_WEB_C16_DIR` | SHA-256 で登録した C16 観測ファイルのディレクトリ | ローカルの FastAPI。C16 の観測を使うとき指定 |
 

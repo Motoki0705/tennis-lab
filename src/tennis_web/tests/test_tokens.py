@@ -11,7 +11,7 @@ from src.tennis_web.backend.tokens import (
 
 pytestmark = pytest.mark.unit
 
-SECRET, SUBJECT, TOKEN = (
+SECRET, SUBJECT, SESSION_ID, TOKEN = (
     Path(__file__)
     .with_name("server-token.txt")
     .read_text(encoding="utf-8")
@@ -21,7 +21,8 @@ SECRET, SUBJECT, TOKEN = (
 
 def test_token_from_next_server_has_fixed_audience_and_expiration() -> None:
     key = api_secret(SECRET)
-    assert verify_token(TOKEN, key, API_AUDIENCE, now=1059)["sub"] == SUBJECT
+    claims = verify_token(TOKEN, key, API_AUDIENCE, now=1059)
+    assert (claims["sub"], claims["sid"]) == (SUBJECT, SESSION_ID)
     with pytest.raises(ValueError, match="Invalid server token"):
         verify_token(TOKEN, key, GOOGLE_AUDIENCE, now=1059)
     with pytest.raises(ValueError, match="Invalid server token"):

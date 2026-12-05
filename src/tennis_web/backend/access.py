@@ -81,17 +81,6 @@ def request_access(connection: Connection, identity: GoogleIdentity) -> AccountI
     return existing
 
 
-def is_approved(connection: Connection, account_id: UUID) -> bool:
-    return (
-        connection.scalar(
-            select(Account.id).where(
-                Account.id == account_id, Account.status == "approved"
-            )
-        )
-        is not None
-    )
-
-
 def _scoped_players() -> Select[Any]:
     return (
         select(

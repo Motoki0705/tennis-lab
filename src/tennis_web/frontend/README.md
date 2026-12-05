@@ -22,6 +22,15 @@ CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.y
 
 Node.js 24、npm（`package-lock.json` をコミットしている）。
 
+### 招待制のブラウザ検証
+
+[ローカル Web 開発用 DB](../deployment/README.md#開発用-postgresql-17) を準備し、`TENNIS_WEB_BROWSER_DATABASE_URL` にその管理用 URL、`TENNIS_WEB_BROWSER_MATCH_ID` に V6 の集計がある `match_contexts.id` を指定します。`src/tennis_web/frontend` で以下を実行します。試験用 FastAPI が同じ DB の一時 Web スキーマを使い、終了時に削除します。Google OAuth の代わりに試験用セッションを使い、申請・別プロセスの管理 CLI による承認と停止・履歴遷移・ログアウトを確認します。
+
+```bash
+TENNIS_WEB_DATA_SOURCE=api TENNIS_WEB_AUTH_MODE=required npm run build
+npm run test:e2e:auth
+```
+
 ## データの読み先
 
 `TENNIS_WEB_DATA_SOURCE` と `TENNIS_WEB_AUTH_MODE` をビルド・実行時に指定する。サーバーは起動時に、未設定・不明な値・ビルド時と異なる値なら終了する。
@@ -32,6 +41,8 @@ Node.js 24、npm（`package-lock.json` をコミットしている）。
 | `api` | 招待制で閲覧できる試合を Next.js サーバー経由で取得。認証モードは `required` |
 
 デモを認証なしで閲覧する場合は `TENNIS_WEB_AUTH_MODE=open-demo` を明示する。`*:demo` スクリプトはこの構成を設定する。`demo` でも `required` を指定すると、Google ログイン・アクセス申請・承認を経て合成データを表示する。認証の設定値と申請から閲覧までの操作は [デプロイメント README](../deployment/README.md#google-アカウントで申請して閲覧する) を参照する。
+
+招待制の試合ページは `Cache-Control: no-store` を返す。履歴の戻る・進むで試合内容を先に隠し、承認とセッションを再確認する。確認に成功すれば最新の閲覧範囲でページを読み直し、拒否または確認に失敗した場合はアクセス画面へ移る。開いたままの画面には次の遷移や再取得で停止が反映される。
 
 デモ生成器はbackendの役割を代行し、指標・失点の内訳・「見えたこと」も契約の形で返す。画面側は統計を計算しない。勝敗が推定のポイントは、確定していないものとして範囲・参考値の未確定に数える。
 コート分析の深さ・速さの集計は、絞り込んだ打球に対する表示用の集計で、指標の定義ではない。

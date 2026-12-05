@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { signOut } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { currentAccount, requestAccess } from "@/lib/auth/access";
+import { currentAccess, requestAccess, revokeAndSignOut } from "@/lib/auth/access";
 import { authRequired } from "@/lib/data/settings";
 
 export const metadata: Metadata = { title: "アクセス状況" };
 
 const messages = {
+  "signed-out": ["ログインが必要です", "試合を閲覧するには Google アカウントでログインしてください。"],
+  expired: ["再ログインしてください", "セッションが終了しました。アクセス状況は管理者にお問い合わせください。"],
   unrequested: ["アクセス申請", "管理者に、試合の閲覧を申請します。"],
   pending: ["承認待ち", "管理者が申請を確認しています。承認後に試合を閲覧できます。"],
   approved: ["承認済み", "閲覧できる試合を試合一覧から確認できます。"],
@@ -19,8 +20,8 @@ const messages = {
 
 export default async function AccessPage() {
   if (!authRequired()) redirect("/matches");
-  const account = await currentAccount();
-  const [title, description] = messages[account?.status ?? "unrequested"];
+  const { status } = await currentAccess();
+  const [title, description] = messages[status];
   return (
     <Card className="mx-4 my-10 max-w-md sm:mx-auto">
       <CardHeader>
@@ -28,7 +29,7 @@ export default async function AccessPage() {
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-3">
-        {account === null && (
+        {status === "unrequested" && (
           <form action={async () => {
             "use server";
             if (!authRequired()) redirect("/matches");
@@ -38,14 +39,17 @@ export default async function AccessPage() {
             <Button type="submit">アクセスを申請</Button>
           </form>
         )}
-        {account?.status === "approved" && <Button asChild><Link href="/matches">試合を見る</Link></Button>}
-        <form action={async () => {
-          "use server";
-          if (!authRequired()) redirect("/matches");
-          await signOut({ redirectTo: "/login" });
-        }}>
-          <Button type="submit" variant="outline">ログアウト</Button>
-        </form>
+        {status === "approved" && <Button asChild><Link href="/matches">試合を見る</Link></Button>}
+        {status !== "signed-out" && (
+          <form action={async () => {
+            "use server";
+            if (!authRequired()) redirect("/matches");
+            await revokeAndSignOut();
+          }}>
+            <Button type="submit" variant="outline">ログアウト</Button>
+          </form>
+        )}
+        {(status === "signed-out" || status === "expired") && <Button asChild><Link href="/login">ログインへ</Link></Button>}
       </CardContent>
     </Card>
   );

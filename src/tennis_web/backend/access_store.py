@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     MetaData,
     Text,
     func,
@@ -43,6 +44,18 @@ class Account(WebBase):
     display_name: Mapped[str | None] = mapped_column(Text)
     status: Mapped[AccountStatus] = mapped_column(Text, server_default="pending")
     role: Mapped[AccountRole] = mapped_column(Text, server_default="player")
+
+
+class WebSession(WebBase):
+    __tablename__ = "sessions"
+    __table_args__ = (Index("ix_sessions_google_sub", "google_sub"),)
+
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    # Google sign-in precedes the access request and account record.
+    google_sub: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class AccessRequest(WebBase):

@@ -201,6 +201,8 @@ def test_openapi_matches_live_routes() -> None:
     assert schema["info"]["version"] == "tennis-web.v0"
     assert {path: sorted(methods) for path, methods in schema["paths"].items()} == {
         "/healthz": ["get"],
+        "/v0/sessions": ["post"],
+        "/v0/session": ["delete"],
         "/v0/account": ["get"],
         "/v0/account/requests": ["post"],
         "/v0/matches": ["get"],

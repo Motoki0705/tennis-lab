@@ -1,0 +1,51 @@
+"""Run the browser tests' local API in a disposable Web schema."""
+
+import os
+import re
+
+import uvicorn
+from fastapi import Request, Response
+from sqlalchemy.engine import make_url
+from starlette.middleware.base import RequestResponseEndpoint
+
+from scripts.tennis_web.admin import main as web_admin
+from src.tennis_web.backend.app import create_app
+
+
+def main() -> None:
+    url = make_url(os.environ["TENNIS_WEB_BROWSER_DATABASE_URL"])
+    if (
+        url.host not in {"localhost", "127.0.0.1", "::1"}
+        or url.database != "tennis_web_dev"
+    ):
+        raise ValueError("Browser tests require the local tennis_web_dev database")
+    schema = os.environ["TENNIS_WEB_BROWSER_SCHEMA"]
+    if not re.fullmatch(r"tennis_web_browser_[0-9a-f]{32}", schema):
+        raise ValueError("Use a disposable browser test schema")
+    if web_admin(["db", "upgrade"], url=url, schema=schema) != 0:
+        raise RuntimeError("Could not create the browser test schema")
+    try:
+        api = create_app(url, request_url=url, web_schema=schema)
+        match_requests = 0
+
+        @api.middleware("http")
+        async def count_match_requests(
+            request: Request, call_next: RequestResponseEndpoint
+        ) -> Response:
+            nonlocal match_requests
+            if request.url.path.startswith("/v0/matches"):
+                match_requests += 1
+            return await call_next(request)
+
+        @api.get("/browser-fixture/match-requests")
+        async def tally() -> int:
+            return match_requests
+
+        uvicorn.run(api, host="127.0.0.1", port=3541)
+    finally:
+        if web_admin(["db", "downgrade"], url=url, schema=schema) != 0:
+            raise RuntimeError("Could not remove the browser test schema")
+
+
+if __name__ == "__main__":
+    main()

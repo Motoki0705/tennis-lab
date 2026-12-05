@@ -31,7 +31,7 @@ function summarize(match: MatchDetail): MatchSummary {
 export async function listMatches(): Promise<MatchSummary[]> {
   if (dataSourceKind() === "api") {
     const response = await fetchBackend("/v0/matches", await requireApprovedAccount());
-    if (response.status === 403) redirect("/access");
+    if (response.status === 401 || response.status === 403) redirect("/access");
     return readBackend<MatchSummary[]>(response);
   }
   if (authRequired()) await requireApprovedAccount();
@@ -43,7 +43,7 @@ export async function listMatches(): Promise<MatchSummary[]> {
 export const getMatch = cache(async (id: string): Promise<MatchDetail | null> => {
   if (dataSourceKind() === "api") {
     const response = await fetchBackend(`/v0/matches/${encodeURIComponent(id)}`, await requireApprovedAccount());
-    if (response.status === 403) redirect("/access");
+    if (response.status === 401 || response.status === 403) redirect("/access");
     return response.status === 404 ? null : readBackend<MatchDetail>(response);
   }
   if (authRequired()) await requireApprovedAccount();
