@@ -45,7 +45,38 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
 });
 
-test("a summary point opens and plays its consented video from the API host", async ({ page }, info) => {
+test("the selected point and its list row use one match response", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const matchPath = `/v0/matches/m-${matchId}`;
+  const response = await page.request.get(`${apiOrigin}${matchPath}`, { headers });
+  expect(response.status()).toBe(200);
+  const match: components["schemas"]["MatchDetail"] = await response.json();
+  const point = match.points[0];
+  if (!point) throw new Error("Configure a match with at least one point.");
+  const pointPath = `${matchPath}/points/${point.id}`;
+  expect((await page.request.get(`${apiOrigin}${pointPath}`, { headers })).status()).toBe(200);
+
+  const countReads = async (path: string): Promise<number> => {
+    const tally = await page.request.get(`${apiOrigin}/browser-fixture/match-requests`, { params: { path } });
+    expect(tally.status()).toBe(200);
+    return tally.json();
+  };
+  const matchReads = await countReads(matchPath);
+  const pointReads = await countReads(pointPath);
+
+  await page.goto(`${matchUrl}/points?point=${encodeURIComponent(point.id)}`);
+  const details = page.getByRole("heading", { name: `ポイント ${point.index}`, exact: true });
+  await expect(details).toBeVisible();
+  const winner = point.winner ? new RegExp(`${point.winner.side}\\s*の得点`) : "勝敗不明";
+  await expect(page.locator('button[aria-current="true"]')).toContainText(winner);
+  await expect(details.locator("..")).toContainText(winner);
+  expect(await countReads(matchPath)).toBe(matchReads + 1);
+  expect(await countReads(pointPath)).toBe(pointReads);
+});
+
+test("a summary point opens and plays its consented video from the API host", async ({ page, request }, info) => {
   test.skip(!process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT, "Set TENNIS_WEB_BROWSER_MEDIA_ROOT to test local V6 playback.");
   test.setTimeout(90_000);
   const { id, sid } = await requestAccess(page);
@@ -59,6 +90,8 @@ test("a summary point opens and plays its consented video from the API host", as
   if (!point) throw new Error("Register at least one point video linked from the summary.");
   const apiMedia = `${apiMatch}/points/${point.id}/media`;
   expect((await page.request.get(apiMedia)).status()).toBe(401);
+  const mediaPath = `/api/matches/m-${matchId}/points/${point.id}/media`;
+  expect((await request.get(mediaPath)).status()).toBe(401);
 
   await page.goto(matchUrl);
   const pointLink = page.getByRole("link", { name: new RegExp(`^ポイント${point.index}:`) });
@@ -71,7 +104,7 @@ test("a summary point opens and plays its consented video from the API host", as
   await pointLink.click();
   await expect(page.getByRole("heading", { name: `ポイント ${point.index}`, exact: true })).toBeVisible();
 
-  const issued = page.waitForResponse(`**/api/matches/m-${matchId}/points/${point.id}/media`);
+  const issued = page.waitForResponse(`**${mediaPath}`);
   const stream = page.waitForResponse((video) => video.url().startsWith(`${apiOrigin}/media/v0/`));
   await page.getByRole("button", { name: "映像を読み込む" }).click();
   const playback = await issued;

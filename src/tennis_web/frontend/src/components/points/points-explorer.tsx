@@ -188,8 +188,8 @@ function PointDetail({
   );
 }
 
-export function PointsExplorer({ matchId, sides, points, selected }: {
-  matchId: string; sides: [MatchSide, MatchSide]; points: Point[]; selected: Point | null;
+export function PointsExplorer({ matchId, sides, points }: {
+  matchId: string; sides: [MatchSide, MatchSide]; points: Point[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -199,7 +199,8 @@ export function PointsExplorer({ matchId, sides, points, selected }: {
   const winner = parse<WinnerFilter>(params.get("winner"), ["all", "A", "B", "unknown"], "all");
   const cause = parse<CauseFilter>(params.get("cause"), ["all", ...CAUSES], "all");
   const loser = parse<"all" | SideId>(params.get("loser"), ["all", "A", "B"], "all");
-  const selectedId = params.get("point");
+  const pointIds = params.getAll("point");
+  const selected = pointIds.length === 1 ? points.find(({ id }) => id === pointIds[0]) : undefined;
   const linkedShot = params.get("shot");
 
   const setParam = (updates: Record<string, string | null>) => {
@@ -274,14 +275,15 @@ export function PointsExplorer({ matchId, sides, points, selected }: {
         <ol className="flex max-h-[40rem] flex-col gap-1.5 overflow-y-auto pr-1">
           {filtered.map((p) => {
             const isError = ERROR_CAUSES.includes(p.terminalCause);
+            const isSelected = p.id === selected?.id;
             return (
               <li key={p.id}>
                 <button
                   onClick={() => setParam({ point: p.id, shot: null })}
-                  aria-current={selectedId === p.id ? "true" : undefined}
+                  aria-current={isSelected ? "true" : undefined}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition hover:border-primary/30",
-                    selectedId === p.id && "border-primary/50 ring-2 ring-primary/15",
+                    isSelected && "border-primary/50 ring-2 ring-primary/15",
                   )}
                 >
                   <span className="font-numeric w-7 text-sm font-semibold text-muted-foreground">{p.index}</span>

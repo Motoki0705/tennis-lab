@@ -3,6 +3,7 @@
 import os
 import re
 import signal
+from collections import Counter
 from types import FrameType
 
 import uvicorn
@@ -33,17 +34,17 @@ def main() -> None:
         raise RuntimeError("Could not create the browser test schema")
     try:
         api = create_app(url, request_url=url, web_schema=schema)
-        match_requests = 0
+        match_requests: Counter[str] = Counter()
         stale_path: str | None = None
 
         @api.middleware("http")
         async def count_match_requests(
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
-            nonlocal match_requests
-            if request.url.path.startswith("/v0/matches"):
-                match_requests += 1
-            if request.url.path == stale_path:
+            path = request.url.path
+            if path.startswith("/v0/matches"):
+                match_requests[path] += 1
+            if path == stale_path:
                 return JSONResponse(
                     status_code=409, content={"detail": "metrics_stale"},
                     headers={"Cache-Control": "private, no-store"},
@@ -51,8 +52,8 @@ def main() -> None:
             return await call_next(request)
 
         @api.get("/browser-fixture/match-requests")
-        async def tally() -> int:
-            return match_requests
+        async def tally(path: str | None = None) -> int:
+            return match_requests.total() if path is None else match_requests[path]
 
         @api.post("/browser-fixture/metrics-stale")
         async def simulate_stale(match_id: int, enabled: bool) -> None:
