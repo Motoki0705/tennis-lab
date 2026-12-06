@@ -9,12 +9,12 @@ import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/court">): Promise<Metadata> {
   if (authRequired()) return { title: "コート分析" };
-  const match = await loadMatch(params);
+  const match = await loadMatch(params, "court");
   return { title: `${match.title} コート分析` };
 }
 
 export default function CourtPage({ params }: PageProps<"/matches/[matchId]/court">) {
-  return renderMatch(params, (match) => {
+  return renderMatch(params, "court", (match) => {
     const shots: ExplorerShot[] = match.points.flatMap((p) =>
       p.shots.map((s) => ({ ...s, pointId: p.id, pointIndex: p.index })),
     );

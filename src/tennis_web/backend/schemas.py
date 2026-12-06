@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
@@ -646,3 +647,13 @@ class MatchDetail(MatchSummary):
     games: list[Game]
     point_endings: PointEndings
     points: list[Point]
+
+
+class MatchDetailView(StrEnum):
+    FULL = "full"
+    OVERVIEW = "overview"
+    COURT = "court"
+    SHOTS = "shots"
+    SERVES = "serves"
+    POSITIONS = "positions"
+    POINTS = "points"

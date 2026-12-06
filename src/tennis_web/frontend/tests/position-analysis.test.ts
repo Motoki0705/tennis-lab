@@ -59,6 +59,28 @@ test("positions join a full and a partial API page in request order", async () =
   assert.equal(result.coverage.rows, 501);
 });
 
+test("remaining position pages start together and are joined by offset", async () => {
+  const rows = Array.from({ length: 1001 }, (_, i) => ({ ...API_ROW, id: String(i + 1) }));
+  const first: PositionPage = {
+    ...PAGE,
+    total: rows.length,
+    coverage: { ...PAGE.coverage, rows: rows.length, withPosition: rows.length, withOutcome: rows.length },
+  };
+  const requests: number[] = [];
+  let sendMiddle!: (page: PositionPage) => void;
+  const middle = new Promise<PositionPage>((resolve) => { sendMiddle = resolve; });
+  const loaded = loadPositionPages(undefined, (offset) => {
+    requests.push(offset);
+    if (offset === 0) return first;
+    if (offset === 500) return middle;
+    return { ...first, offset, positions: rows.slice(offset) };
+  });
+  await Promise.resolve();
+  assert.deepEqual(requests, [0, 500, 1000]);
+  sendMiddle({ ...first, offset: 500, positions: rows.slice(500, 1000) });
+  assert.deepEqual((await loaded).positions.map((row) => row.id), rows.map((row) => row.id));
+});
+
 test("positions reject stale generations even for an empty page", async () => {
   const empty: PositionPage = {
     ...PAGE, total: 0, positions: [], unavailableReason: "positioning_requires_extraction",
