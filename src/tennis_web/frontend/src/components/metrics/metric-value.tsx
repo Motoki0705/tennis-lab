@@ -76,18 +76,22 @@ export function MetricDetails({
         {strict?.kind === "interval" && (
           <p>厳格な集計の範囲 {formatValue(strict.low, unit)}–{formatValue(strict.high, unit)}{UNIT_SUFFIX[unit]}（採用 {strict.denominator}件）</p>
         )}
+        {strict && practical && strict.kind !== "interval" && (
+          <p>厳格な集計 {strict.kind === "unavailable" ? "算出不可" :
+            `${formatValue(strict.value, unit)}${UNIT_SUFFIX[unit]}（採用 ${strict.denominator ?? 0}件）`}</p>
+        )}
         {children}
       </div>
     </details>
   );
 }
 
-export function MetricSideValue({ def, cell, side }: { def: MetricDefinition; cell: MetricCell; side: SideId }) {
+export function MetricSideValue({ def, cell, side }: { def: MetricDefinition; cell: MetricCell; side: SideId | null }) {
   const { value, evidence } = cell;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <MetricNumber def={def} value={value} />
-      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} color={SIDE_COLOR[side]} />}
+      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} color={side === null ? "var(--primary)" : SIDE_COLOR[side]} />}
       <MetricDetails unit={def.unit} value={value} evidence={evidence} />
     </div>
   );

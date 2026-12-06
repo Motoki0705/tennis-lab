@@ -15,13 +15,17 @@ export const cookieName = "authjs.session-token";
 export const matchUrl = `/matches/m-${matchId}`;
 
 export function admin(...args: string[]) {
+  adminCommands([args]);
+}
+
+export function adminCommands(commands: string[][]) {
   execFileSync(resolve(repo, ".venv/bin/python"), [
     "-c",
-    "import os, sys; from src.tennis_web.backend.admin.__main__ import main; " +
-      "raise SystemExit(main(sys.argv[1:], url=os.environ['TENNIS_WEB_BROWSER_DATABASE_URL'], " +
-      "schema=os.environ['TENNIS_WEB_BROWSER_SCHEMA']))",
-    ...args,
-  ], { cwd: repo });
+    "import json, os, sys\nfrom src.tennis_web.backend.admin.__main__ import main\n" +
+      "for args in json.load(sys.stdin):\n" +
+      "    exit_code = main(args, url=os.environ['TENNIS_WEB_BROWSER_DATABASE_URL'], schema=os.environ['TENNIS_WEB_BROWSER_SCHEMA'])\n" +
+      "    if exit_code: raise SystemExit(exit_code)",
+  ], { cwd: repo, input: JSON.stringify(commands) });
 }
 
 export function authorization(identity: ServerIdentity) {

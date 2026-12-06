@@ -34,11 +34,11 @@ export function ShotScreenLoader({ match, screen: Screen }: { match: MatchDetail
     const data: ShotScreenData = {
       matchId: match.id,
       sides: match.sides,
+      players: match.players,
       table,
       shots: analysis.shots,
       coverage: analysis.coverage,
       pointIndex,
-      playerNames: Object.fromEntries(match.players.map((p) => [p.id, p.displayName])),
     };
     return (
       <Suspense fallback={<Skeleton className="h-[40rem] w-full rounded-2xl" />}>

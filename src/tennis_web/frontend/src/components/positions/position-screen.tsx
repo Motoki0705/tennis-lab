@@ -6,8 +6,9 @@ import { useState } from "react";
 import { Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
 import { PositionView } from "@/components/viz3d/position-view";
-import type { PositionZoneGroup, PositionZonePair } from "@/lib/contract/position-analysis";
-import { POSITION_PHASES, POSITION_ZONES, type MetricValue, type PositionPhase } from "@/lib/contract/types";
+import { playerSubject, subjectPlayer, type MetricSubject } from "@/lib/contract/metric-subject";
+import type { PositionZoneGroup, PositionZoneSubject } from "@/lib/contract/position-analysis";
+import { POSITION_PHASES, POSITION_ZONES, type MetricValue, type PlayerRef, type PositionPhase } from "@/lib/contract/types";
 import { metricText } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
 import { POSITION_PHASE_LABEL, POSITION_ZONE_LABEL, positionReasonLabel } from "@/lib/position-labels";
@@ -20,21 +21,42 @@ const GROUPS = [
 ];
 const PHASE_OPTIONS = POSITION_PHASES.map((phase) => [phase, POSITION_PHASE_LABEL[phase]] as const);
 
-export function PositionScreen({ matchId, phases, zoneTable, sideLabels }: {
+export function PositionScreen({ matchId, views, zoneTable, sideLabels, players }: {
   matchId: string;
-  phases: Record<PositionPhase, PositionViewData>;
-  zoneTable: Record<PositionPhase, PositionZonePair[]>;
+  views: Record<"all" | MetricSubject, Record<PositionPhase, PositionViewData>>;
+  zoneTable: Record<PositionPhase, PositionZoneSubject[]>;
   sideLabels: Record<CourtSide, string>;
+  players: PlayerRef[];
 }) {
   const [phase, setPhase] = useState<PositionPhase>("serve_contact");
+  const [subject, setSubject] = useState<"all" | MetricSubject>("all");
   const router = useRouter();
-  const { samples, missing, outcomeMissing } = phases[phase];
+  const { samples, missing, outcomeMissing } = views[subject][phase];
+  const options = [
+    { id: "all", label: "両ペア" },
+    { id: "A", label: sideLabels.A },
+    { id: "B", label: sideLabels.B },
+    ...players.map(({ id, displayName }) => ({ id: playerSubject(id), label: displayName })),
+  ] as const;
+  const shown = zoneTable[phase].filter((group) => subject === "all"
+    ? subjectPlayer(group.subject) === null
+    : group.subject === subject);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <section aria-label="位置の分布" className="flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-3 sm:p-5">
-        <Segmented label="局面" value={phase} options={PHASE_OPTIONS} onChange={setPhase} />
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            集計対象
+            <select className="min-h-9 max-w-full rounded-lg border bg-card px-2.5 text-sm text-foreground"
+              value={subject} onChange={(event) => setSubject(options.find(({ id }) => id === event.target.value)?.id ?? "all")}>
+              {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <Segmented label="局面" value={phase} options={PHASE_OPTIONS} onChange={setPhase} />
+        </div>
         <PositionView
+          key={subject}
           title={`${POSITION_PHASE_LABEL[phase]}の選手位置`}
           samples={samples}
           groups={GROUPS}
@@ -57,17 +79,21 @@ export function PositionScreen({ matchId, phases, zoneTable, sideLabels }: {
           <p className="text-sm text-muted-foreground">エリアを判定できた位置に占める割合です（参考値）。</p>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
-          {zoneTable[phase].map((pair) => <ZoneShares key={pair.side} pair={pair} label={sideLabels[pair.side]} />)}
+          {shown.map((group) => <ZoneShares key={group.subject} group={group}
+            label={options.find(({ id }) => id === group.subject)!.label} />)}
         </div>
       </section>
     </div>
   );
 }
 
-function ZoneShares({ pair, label }: { pair: PositionZonePair; label: string }) {
+function ZoneShares({ group, label }: { group: PositionZoneSubject; label: string }) {
+  const { subject, won, lost } = group;
   return (
     <div className="min-w-0 rounded-2xl border bg-card px-3 py-4 sm:px-4">
-      <h4 className="flex items-center gap-2 text-sm font-semibold"><SideChip side={pair.side} /> {label}</h4>
+      <h4 className="flex items-center gap-2 text-sm font-semibold">
+        {(subject === "A" || subject === "B") && <SideChip side={subject} />} {label}
+      </h4>
       <table aria-label={`${label}のエリア別の位置割合`} className="mt-2 w-full text-left text-sm">
         <thead className="text-xs text-muted-foreground">
           <tr>
@@ -80,16 +106,16 @@ function ZoneShares({ pair, label }: { pair: PositionZonePair; label: string }) 
           {POSITION_ZONES.map((zone) => (
             <tr key={zone} className="border-t">
               <th scope="row" className="py-2.5 pr-2 text-xs font-medium sm:text-sm">{POSITION_ZONE_LABEL[zone]}</th>
-              <td className="px-2 py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={pair.won.shares[zone]} /></td>
-              <td className="py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={pair.lost.shares[zone]} /></td>
+              <td className="px-2 py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={won.shares[zone]} /></td>
+              <td className="py-2.5 text-right font-semibold tabular-nums"><ZoneValue value={lost.shares[zone]} /></td>
             </tr>
           ))}
         </tbody>
       </table>
       <details className="mt-2 border-t pt-2 text-xs text-muted-foreground">
         <summary className="w-fit cursor-pointer py-1 font-medium">集計の内訳</summary>
-        <ZonePopulation label="得点時" group={pair.won} />
-        <ZonePopulation label="失点時" group={pair.lost} />
+        <ZonePopulation label="得点時" group={won} />
+        <ZonePopulation label="失点時" group={lost} />
       </details>
     </div>
   );

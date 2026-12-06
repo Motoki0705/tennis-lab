@@ -8,6 +8,7 @@ import { shotPointHref } from "../src/components/shots/shot-list";
 import { OutcomeResult } from "../src/components/shots/shot-outcome";
 import { filterByResult, unattributedShots, unplacedShots } from "../src/components/shots/shot-screen";
 import { TooltipProvider } from "../src/components/ui/tooltip";
+import { playerSubject } from "../src/lib/contract/metric-subject";
 import {
   ANALYSIS_STROKES,
   checkOutcome,
@@ -28,6 +29,7 @@ import {
   type ShotCell,
   type ShotCellSet,
   type ShotError,
+  type ShotMetricTable,
 } from "../src/lib/contract/shot-analysis";
 import type {
   MatchDetail,
@@ -66,6 +68,7 @@ test("contact zones follow contact_zone.v1: service line and baseline zones reac
 
 test("the metric table is absent for a generation without shot analysis", () => {
   const withoutShots = {
+    players: match.players,
     metricDefinitions: match.metricDefinitions.filter((d) => !d.id.startsWith("shot.")),
     metrics: match.metrics.filter((c) => !c.metricId.startsWith("shot.")),
   };
@@ -77,6 +80,12 @@ test("the metric table holds every side and condition of the demo", () => {
   assert.ok(table);
   for (const side of ["A", "B"] as const) {
     assert.equal(Object.keys(table[side]).length, shotConditions().length);
+  }
+  for (const { id } of match.players) {
+    const cells: ShotMetricTable["A"] = table[playerSubject(id)];
+    assert.equal(Object.keys(cells).length, shotConditions().length);
+    assert.equal(cells["stroke=forehand"].speed.evidence.subjectId, id);
+    assert.equal(cells["stroke=forehand"].speed.evidence.subjectType, "player");
   }
 });
 
@@ -432,8 +441,8 @@ test("the result filter groups shots as the miss rate counts them", () => {
 });
 
 /** The demo cells with one cell replaced. */
-function withCell(cell: MetricCell, replacement: MetricCell): Pick<MatchDetail, "metricDefinitions" | "metrics"> {
-  return { metricDefinitions: match.metricDefinitions, metrics: match.metrics.map((c) => (c === cell ? replacement : c)) };
+function withCell(cell: MetricCell, replacement: MetricCell): Pick<MatchDetail, "metricDefinitions" | "metrics" | "players"> {
+  return { ...match, metrics: match.metrics.map((c) => (c === cell ? replacement : c)) };
 }
 
 const RATE_IDS = [

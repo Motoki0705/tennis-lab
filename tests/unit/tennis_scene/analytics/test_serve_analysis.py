@@ -45,6 +45,7 @@ def _example(
     speed: float | None = 30.0, status: str = "certain",
     conflicting_field: str | None = None,
     gt_result_only: bool = False,
+    player: str | None = None,
 ) -> tuple[CanonicalPoint, Row]:
     event: Row = {
         "id": 10 + id, "kind": "shot", "subtype": "serve_overhead", "court_side": end,
@@ -67,7 +68,7 @@ def _example(
             },
         )
     facts = ShotFacts(
-        event, Attribution(), "serve", attempt=attempt,
+        event, Attribution(player=player), "serve", attempt=attempt,
         excluded="service_let" if result == "let" else None,
     )
     geometry: Row = {
@@ -402,8 +403,8 @@ def test_serve_gt_conflict_holds_only_the_disputed_facts(
 
 def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     serves = tuple(observe_serves(*_input(
-        _example(id=1, result="fault", number=1),
-        _example(id=2, speed=40.0),
+        _example(id=1, result="fault", number=1, player="p1"),
+        _example(id=2, speed=40.0, player="p2"),
         _example(id=3, result="let"),
         _example(id=4, speed=None),
         _example(id=5, contact_x=-1.4),
@@ -430,6 +431,16 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     assert speed.record.excluded_by_reason == {
         "service_let": 1, "outside_serve_condition": 1, "other_service_team": 1,
     }
+    p1 = Subject("player", "p1")
+    individual = _cell(
+        METRIC_DEFINITIONS["serve.mean_speed"], p1,
+        (_serve_analysis_sample("serve.mean_speed", p1, serve, condition) for serve in serves),
+        {"bins": condition}, reference=True,
+    )
+    assert individual.record.source_ids["denominator_serve_attempt_ids"] == [101]
+    assert individual.record.value == 108.0
+    assert individual.record.practical_estimate is not None and individual.record.practical_estimate.value == 108.0
+    assert individual.unknown_by_reason["server_player_unknown"] == 2
     bins = {**condition, "serve_type": "serve_underhand"}
     underhand = _cell(
         METRIC_DEFINITIONS["serve.type_share"], subject,

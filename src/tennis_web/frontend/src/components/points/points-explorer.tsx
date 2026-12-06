@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleHelp, X } from "lucide-react";
 
@@ -45,12 +45,6 @@ function WinnerTag({ point }: { point: Point }) {
       )}
     </span>
   );
-}
-
-function names(sides: [MatchSide, MatchSide]) {
-  const map = new Map<string, string>();
-  for (const s of sides) for (const p of s.players) map.set(p.id, p.displayName);
-  return map;
 }
 
 function RallyDiagram({ point, activeShot, onShot }: { point: Point; activeShot: string | null; onShot: (id: string) => void }) {
@@ -101,19 +95,16 @@ function RallyDiagram({ point, activeShot, onShot }: { point: Point; activeShot:
 function PointDetail({
   matchId,
   point,
-  sides,
   initialShot,
   onClose,
 }: {
   matchId: string;
   point: Point;
-  sides: [MatchSide, MatchSide];
   /** Shot to highlight on arrival, e.g. from the stroke or zone screen. */
   initialShot: string | null;
   onClose: () => void;
 }) {
   const [activeShot, setActiveShot] = useState<string | null>(initialShot);
-  const playerNames = useMemo(() => names(sides), [sides]);
   return (
     <motion.div
       key={point.id}
@@ -128,6 +119,7 @@ function PointDetail({
           <p className="text-xs text-muted-foreground">
             {point.gameIndex === null ? "ゲーム不明" : `第${point.gameIndex + 1}ゲーム`}
             {point.scoreBefore && ` ・ 開始時 ${pointCall(point.scoreBefore, point.server?.side ?? null)}`}
+            {point.server?.displayName && ` ・ サーブ ${point.server.displayName}`}
           </p>
           <h3 className="text-lg font-semibold">ポイント {point.index}</h3>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
@@ -166,7 +158,7 @@ function PointDetail({
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate">
-                    {(s.hitter.playerId && playerNames.get(s.hitter.playerId)) ?? "打った人は不明"}
+                    {s.hitter.displayName ?? "打った人は不明"}
                     {s.hitter.status === "estimated" && <span className="ml-1 text-[10px] text-muted-foreground">（推定）</span>}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
@@ -300,6 +292,7 @@ export function PointsExplorer({ matchId, sides, points }: {
                     <span className="flex flex-col items-center text-[10px] text-muted-foreground">
                       サーブ
                       <SideChip side={p.server.side} className="size-4 text-[10px]" />
+                      {p.server.displayName && <span className="max-w-20 truncate" title={p.server.displayName}>{p.server.displayName}</span>}
                     </span>
                   )}
                 </button>
@@ -316,7 +309,6 @@ export function PointsExplorer({ matchId, sides, points }: {
               key={selected.id}
               matchId={matchId}
               point={selected}
-              sides={sides}
               initialShot={selected.shots.some((s) => s.id === linkedShot) ? linkedShot : null}
               onClose={() => setParam({ point: null, shot: null })}
             />

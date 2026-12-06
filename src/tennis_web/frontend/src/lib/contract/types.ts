@@ -142,7 +142,7 @@ export type MetricGroup = "scoring" | "serve" | "return" | "rally";
 
 export interface MetricDefinition {
   id: string;
-  scope: "side" | "match";
+  scope: components["schemas"]["MetricDefinition"]["scope"];
   label: string;
   /** One plain-language sentence for players. */
   description: string;
@@ -196,8 +196,10 @@ export interface MetricEvidence {
 
 export interface MetricCell {
   metricId: string;
-  /** Required for side scope and null for match scope. */
+  /** Scoring side of a team cell. */
   side: SideId | null;
+  /** Player ID of an individual cell. */
+  playerId: components["schemas"]["MetricCell"]["playerId"];
   /** Stable condition key. Null for unconditioned cells. */
   condition: string | null;
   value: MetricValue;
@@ -246,11 +248,7 @@ export interface Shot {
   /** Time in the source clip identified by `clipId`. */
   timeSec: number;
   clipId: string;
-  hitter: {
-    side: SideId | null;
-    playerId: string | null;
-    status: ResolutionStatus | "unknown";
-  };
+  hitter: components["schemas"]["ShotHitter"];
   stroke: StrokeType | null;
   role: ShotRole | null;
   /** Evidence that fixes the orientation, when available. */
@@ -365,6 +363,8 @@ export interface ServeAnalysisRow {
   pointId: string | null;
   shotId: string | null;
   serverTeam: SideId | null;
+  playerId: string | null;
+  displayName: string | null;
   pointWinnerTeam: SideId | null;
   /** The human-confirmed point result from the server's perspective. */
   pointOutcome: ServePointOutcome | null;
@@ -417,6 +417,7 @@ export interface ShotQuery {
   stroke?: AnalysisStroke;
   zone?: ContactZone;
   side?: SideId;
+  playerId?: string;
   offset?: number;
   limit?: number;
 }
@@ -453,7 +454,7 @@ export interface Point {
   gameIndex: number | null;
   scoreBefore: PointScore | null;
   scoreAfter: PointScore | null;
-  server: { side: SideId; playerId: string | null; playerHoldReason: string | null } | null;
+  server: components["schemas"]["PointServer"] | null;
   winner: { side: SideId; status: ResolutionStatus; source: WinnerSource } | null;
   winnerHoldReason: string | null;
   terminalCause: TerminalCause;
@@ -512,7 +513,7 @@ export interface Insight {
 
 export interface MatchDetail extends MatchSummary {
   metricDefinitions: MetricDefinition[];
-  /** Unique by (metricId, side, condition). Side comparisons use condition: null. */
+  /** Unique by (metricId, side, playerId, condition). */
   metrics: MetricCell[];
   insights: Insight[];
   games: Game[];

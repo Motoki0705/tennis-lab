@@ -37,6 +37,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
 from src.tennis_web.backend.media import MediaFiles
+from src.tennis_web.backend.player_names import display_name, read_display_names
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     Game,
@@ -192,7 +193,7 @@ def get_point(
     for index, point in _visible_points(data.points, inputs.actual_policy):
         if _point_id(point) == point_id:
             inputs.metrics_current(match_id, required=True)
-            projected_shots = ShotProjection(inputs.tables, c16_documents)
+            projected_shots = ShotProjection(inputs.tables, c16_documents, display_names=inputs.display_names)
             return _project_point(
                 point, index, projected_shots, inputs.gt_version,
                 _point_media(point, match_id, projected_shots, include_media, media_files),
@@ -227,7 +228,8 @@ def get_positions(
     inputs = _read_match_inputs(connection, match)
     inputs.metrics_current(match_id, required=True)
     page: PositionPage = position_page(
-        inputs.tables, inputs.actual_policy.mode, query, generation=inputs.generation.id,
+        inputs.tables, inputs.actual_policy.mode, query,
+        generation=inputs.generation.id, names=inputs.display_names,
     )
     return page
 
@@ -244,7 +246,7 @@ def get_serves(
     inputs = _read_match_inputs(connection, match)
     inputs.metrics_current(match_id, required=True)
     data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
-    projection = ShotProjection(inputs.tables, c16_documents)
+    projection = ShotProjection(inputs.tables, c16_documents, display_names=inputs.display_names)
     return ServeAnalysis(
         match_id=f"m-{match_id}",
         generation=inputs.generation.id,
@@ -278,6 +280,7 @@ def get_shots(
         and (query.stroke is None or shot.stroke == query.stroke)
         and (query.zone is None or shot.practical_zone == query.zone)
         and (query.side is None or shot.team == query.side)
+        and (query.player_id is None or shot.player == query.player_id)
     ]
     links = {
         shot.id: (index, _point_id(point))
@@ -286,7 +289,7 @@ def get_shots(
             (shot for shot in point.shots if shot.exclusion is None), 1
         )
     }
-    projection = ShotProjection(inputs.tables, c16_documents)
+    projection = ShotProjection(inputs.tables, c16_documents, display_names=inputs.display_names)
     return ShotPage(
         generation=inputs.generation.id,
         zone_version=CONTACT_ZONE_VERSION,
@@ -308,6 +311,7 @@ class _MatchInputs:
     generation: SavedGeneration
     tables: Tables
     actual_policy: InputPolicy
+    display_names: dict[str, str]
 
     @property
     def gt_version(self) -> int | None:
@@ -343,7 +347,8 @@ def _read_match_inputs(connection: Connection, match: Row) -> _MatchInputs:
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=generation.comparison_estimator,
     )
-    return _MatchInputs(generation, tables, actual_policy)
+    names = read_display_names(connection, match["owner_team_id"], tables["player_identity_maps"])
+    return _MatchInputs(generation, tables, actual_policy, names)
 
 
 @dataclass(frozen=True)
@@ -367,7 +372,7 @@ def _project_match(
     generation, tables = inputs.generation, inputs.tables
     is_current = inputs.metrics_current(match["id"], required=require_current)
     data = statistics_input(tables, input_policy=inputs.actual_policy)
-    projected_shots = ShotProjection(tables, c16_documents)
+    projected_shots = ShotProjection(tables, c16_documents, display_names=inputs.display_names)
     rules = match_scoring_rules(match)
     gt_version = inputs.gt_version
     point_rows = [
@@ -550,6 +555,7 @@ def _project_point(
             if after is not None else None,
             server=PointServer(
                 side=server, player_id=player,
+                display_name=display_name(projection.display_names, player),
                 player_hold_reason=only_known(view.server_player_hold for view in point.local) if player is None else None,
             )
             if server is not None

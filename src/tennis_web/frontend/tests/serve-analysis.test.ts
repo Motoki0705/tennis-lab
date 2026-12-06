@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { checkServeAnalysis, serveConditionKey, serveMetricSpecs } from "../src/lib/contract/serve-analysis";
+import { playerSubject } from "../src/lib/contract/metric-subject";
+import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
 import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
@@ -39,7 +40,14 @@ test("demo serves cover the same attempts, points and generation as match detail
     assert.ok(analysis);
     const table = checkServeAnalysis(demo, analysis);
     assert.ok(table);
-    assert.equal(analysis.metrics.length, 48);
+    assert.equal(analysis.metrics.length, 24 * (2 + demo.players.length));
+    for (const player of demo.players) {
+      const group: ServeMetricGroup | undefined = table[playerSubject(player.id)].find(({ serveSide, outcome }) => serveSide === "deuce" && outcome === "won");
+      const measured: ServeAnalysisRow[] = analysis.serves.filter((row) => row.playerId === player.id && row.serveSide === "deuce"
+        && row.pointOutcome === "won" && (row.result === "in" || row.result === "fault") && row.speedKmh !== null);
+      assert.equal(group?.speed.evidence.practical.denominator, measured.length, player.id);
+      assert.ok(measured.every((row) => row.displayName === player.displayName));
+    }
     for (const side of ["A", "B"] as const) {
       assert.equal(table[side].length, 4);
       assert.ok(table[side].every((group) => group.breakdown.length === 5));

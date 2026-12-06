@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { MetricBoard } from "@/components/metrics/metric-board";
+import { PlayerMetrics } from "@/components/metrics/player-metrics";
 import { DemoBanner } from "@/components/match/demo-banner";
 import { renderMatch } from "@/components/match/render-match";
 import { GameFlow } from "@/components/summary/game-flow";
@@ -22,6 +23,7 @@ export default function MatchSummaryPage({ params }: PageProps<"/matches/[matchI
       <Insights matchId={match.id} sides={match.sides} insights={match.insights} />
       <GameFlow match={match} />
       <MetricBoard match={match} />
+      <PlayerMetrics match={match} />
       <PointEndings sides={match.sides} endings={match.pointEndings} />
     </div>
   ));

@@ -1,6 +1,7 @@
 """Check the saved positions and the API pages of the pinned V6 match."""
 
 from collections import Counter
+from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
 from pydantic.alias_generators import to_camel
@@ -37,10 +38,11 @@ def stored_positions(
     ]
 
 
-def _expected_position(row: Row) -> Row:
+def _expected_position(row: Row, names: Mapping[str, str]) -> Row:
     evidence = row["evidence_json"]
     return {
         **{to_camel(key): row[key] for key in _POSITION_FIELDS},
+        "displayName": names.get(row["player_id"], row["player_id"]),
         "id": str(row["id"]),
         "pointId": f"p-{row['point_id']}" if row["point_id"] is not None else f"held-clip-{row['clip_id']}",
         "shotId": f"s-{row['event_id']}" if row["event_id"] is not None and row["phase"] != "point_end" else None,
@@ -57,19 +59,20 @@ def _expected_position(row: Row) -> Row:
     }
 
 
-def _require_position_page(page: Row, expected: Row, rows: list[Row]) -> None:
+def _require_position_page(page: Row, expected: Row, rows: list[Row], names: Mapping[str, str]) -> None:
     for key, value in expected.items():
         if page[key] != value:
             raise ValueError(f"Position API page disagrees on {key} at offset {expected['offset']}")
     if len(page["positions"]) != len(rows):
         raise ValueError(f"Position API page has missing or extra rows at offset {expected['offset']}")
     for position, row in zip(page["positions"], rows, strict=True):
-        if position != _expected_position(row):
+        if position != _expected_position(row, names):
             raise ValueError(f"Position API row differs from saved position {row['id']}")
 
 
 def compare_position_pages(
     client: TestClient, route: str, *, generation: str, saved: list[Row], receipt: Row,
+    names: Mapping[str, str],
 ) -> Row:
     by_phase = Counter(row["phase"] for row in saved)
     if by_phase != _V6_PHASE_ROWS:
@@ -91,5 +94,5 @@ def compare_position_pages(
     }
     for offset in (*range(0, len(saved), limit), len(saved)):
         page = client.get(route, params={"offset": offset, "limit": limit}).raise_for_status().json()
-        _require_position_page(page, {**expected, "offset": offset}, saved[offset : offset + limit])
+        _require_position_page(page, {**expected, "offset": offset}, saved[offset : offset + limit], names)
     return {**coverage, "by_phase": dict(by_phase), "input_sha256": receipt["input_sha256"]}

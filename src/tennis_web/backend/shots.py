@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any, get_args
 
@@ -25,6 +26,7 @@ from src.tennis_scene.analytics.statistics_attribution import (
 )
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES
+from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     ContactPosition,
     CourtEndSource,
@@ -57,7 +59,10 @@ def _a_end(team: Side, end: int) -> int:
 
 
 class ShotProjection:
-    def __init__(self, tables: Tables, c16_documents: C16Documents | None = None):
+    def __init__(
+        self, tables: Tables, c16_documents: C16Documents | None = None, *,
+        display_names: Mapping[str, str] | None = None,
+    ):
         self.clips = {row["id"]: row for row in tables["clips"]}
         self.assignments = group_rows(tables["team_pair_assignments"], "clip_id")
         self.crossings = group_rows(tables["net_plane_crossings"], "flight_arc_id")
@@ -72,11 +77,12 @@ class ShotProjection:
             if row["resolution_status"] == "resolved"
             and row["global_player_id"] is not None
         }
+        self.display_names = display_names or {}
         self.players = {
             player: PlayerRef(
                 id=player,
-                display_name=f"選手 {player}",
-                name_is_placeholder=True,
+                display_name=self.display_names.get(player, player),
+                name_is_placeholder=player not in self.display_names,
                 role=None,
             )
             for player in sorted(set(identities.values()))
@@ -119,8 +125,8 @@ class ShotProjection:
         self.pairs = {
             pair: MatchPair(
                 id=pair,
-                label="ペア " + " / ".join(sorted(players)),
-                label_is_placeholder=True,
+                label="ペア " + " / ".join(self.players[player].display_name for player in sorted(players)),
+                label_is_placeholder=any(self.players[player].name_is_placeholder for player in players),
                 side=display_sides.get(pair),
                 player_ids=sorted(players),
             )
@@ -133,7 +139,7 @@ class ShotProjection:
         return MatchSide(
             id=side,
             label=pairs[0].label if len(pairs) == 1 else f"ペア {side}",
-            label_is_placeholder=True,
+            label_is_placeholder=pairs[0].label_is_placeholder if len(pairs) == 1 else True,
             players=[
                 self.players[key]
                 for key in sorted({key for pair in pairs for key in pair.player_ids})
@@ -189,11 +195,12 @@ class ShotProjection:
         return end, source, None
 
     def _hitter(self, shot: Contact) -> ShotHitter:
-        player = only_known(view.attribution.player for view in shot.views)
+        player = shot.player
         side = shot.team
         return ShotHitter(
             side=side,
             player_id=player,
+            display_name=display_name(self.display_names, player),
             status="estimated" if side is not None or player is not None else "unknown",
         )
 

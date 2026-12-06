@@ -8,8 +8,8 @@ import {
   ZONE_LABEL,
   ZONE_RANGE,
 } from "@/lib/contract/shot-analysis";
-import type { ContactZone, ShotAnalysisRow } from "@/lib/contract/types";
-import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
+import type { AnalysisStroke, ContactZone } from "@/lib/contract/types";
+import { metricText, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
 import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains } from "./measure-strip";
@@ -22,7 +22,7 @@ import {
   readResultFilter,
   ResultPicker,
   ShotCourtLegend,
-  SidePicker,
+  ShotSubjectPicker,
   unattributedShots,
   unplacedShots,
   useShotParams,
@@ -37,23 +37,23 @@ function zoneRange(zone: ContactZone): string {
 }
 
 export function ZoneAnalysis(data: ShotScreenData) {
-  const { params, side, set } = useShotParams();
+  const selection = useShotParams(data);
+  const { params, side, set, subject, label, rows: sideRows, cells: table } = selection;
   const zone = parseParam<ContactZone>(params.get("zone"), CONTACT_ZONES, DEFAULT_ZONE);
+  const stroke = parseParam<AnalysisStroke | "all">(params.get("stroke"), ["all", ...ANALYSIS_STROKES], "all");
   const selectedShot = params.get("shot");
   const color = SIDE_COLOR[side];
-  const team = sideOf(data, side);
-
-  const sideRows = data.shots.filter((r) => r.hitter.side === side);
   const inZone = (z: ContactZone) => sideRows.filter((r) => r.practicalZone === z);
   const unzoned = sideRows.filter((r) => r.practicalZone === null).length;
   const estimatedZones = sideRows.filter((r) => r.zone === null && r.practicalZone !== null).length;
   const unattributed = unattributedShots(data.shots);
-  const rows: ShotAnalysisRow[] = inZone(zone);
-  const cells = data.table[side][shotConditionKey({ zone })];
-  // One axis per measure for every zone and both sides, so switching keeps the scale; it holds the zones' stored means too.
+  const zoneRows = inZone(zone);
+  const rows = stroke === "all" ? zoneRows : zoneRows.filter((row) => row.stroke === stroke);
+  const cells = table[shotConditionKey({ zone, stroke: stroke === "all" ? undefined : stroke })];
+  // Keep the scale fixed across zones and subjects, including saved means without a drawable row.
   const domains = measureDomains(
     data.shots,
-    (["A", "B"] as const).flatMap((s) => CONTACT_ZONES.map((z) => data.table[s][shotConditionKey({ zone: z })])),
+    Object.values(data.table).flatMap((values) => CONTACT_ZONES.map((z) => values[shotConditionKey({ zone: z })])),
   );
   const result = readResultFilter(params);
   const shown = filterByResult(rows, result);
@@ -64,18 +64,26 @@ export function ZoneAnalysis(data: ShotScreenData) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
+        <ShotSubjectPicker data={data} selection={selection} />
       </div>
 
       <div className="flex flex-col gap-2">
         <MatchCoverage coverage={data.coverage} unattributed={unattributed}>
           <p className="mt-2">
-            {team.label}はエリア割当 {sideRows.length - unzoned}本（代表座標で割当 {estimatedZones}本）、判定保留 {unzoned}本。
+            {label}はエリア割当 {sideRows.length - unzoned}本（代表座標で割当 {estimatedZones}本）、判定保留 {unzoned}本。
           </p>
         </MatchCoverage>
       </div>
 
-      <div className="flex">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          ショットの種類
+          <select className="min-h-9 rounded-lg border bg-card px-2 text-sm text-foreground"
+            value={stroke} onChange={(event) => set({ stroke: event.target.value === "all" ? null : event.target.value, shot: null })}>
+            <option value="all">すべて</option>
+            {ANALYSIS_STROKES.map((type) => <option key={type} value={type}>{STROKE_LABEL[type]}</option>)}
+          </select>
+        </label>
         <ResultPicker value={result} onChange={(v) => set({ result: v === "all" ? null : v, shot: null })} />
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
@@ -85,7 +93,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
               side={side}
               shots={shown}
               color={color}
-              title={`${team.label}が${ZONE_LABEL[zone]}から打ったボールの通り道と着地点`}
+              title={`${label}が${ZONE_LABEL[zone]}から打ったボールの通り道と着地点`}
               show={{ trajectory: true, contact: true }}
               selectedId={selectedRow}
               onSelect={(id) => set({ shot: id === selectedRow ? null : id })}
@@ -94,7 +102,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
           </div>
           <p className="text-[11px] text-muted-foreground">
             手前のコートの帯か、帯の名前を押すとエリアを選べます。名前は矢印キーでも選べます。
-            {team.label}が下から上へ打つ向きにそろえています。
+            {label}が下から上へ打つ向きにそろえています。
           </p>
           <ShotCourtLegend color={color} trajectory contact />
           {unplacedShots(shown) > 0 && (
@@ -110,7 +118,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
             <p className="text-sm font-medium">エリアごとのミス率</p>
             <div role="radiogroup" aria-label="エリアを選ぶ" className="flex flex-col">
               {CONTACT_ZONES.map((z) => {
-                const miss = data.table[side][shotConditionKey({ zone: z })].miss;
+                const miss = table[shotConditionKey({ zone: z })].miss;
                 const active = z === zone;
                 return (
                   <button
@@ -164,7 +172,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
               <p className="text-sm font-medium">このエリアでの種類ごとのミス率</p>
               <ul className="flex flex-col divide-y text-sm">
                 {ANALYSIS_STROKES.map((stroke) => {
-                  const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
+                  const miss = table[shotConditionKey({ stroke, zone })].miss;
                   return (
                     <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
                       <span className="min-w-0 truncate">{STROKE_LABEL[stroke]}</span>
@@ -176,7 +184,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
               </ul>
               <details className="text-[11px] text-muted-foreground">
                 <summary className="cursor-pointer">種類の判定</summary>
-                <p>種類不明 {rows.filter((r) => r.stroke === null).length}本、センターボレー {rows.filter((r) => r.stroke === "volley_center").length}本。</p>
+                <p>種類不明 {zoneRows.filter((r) => r.stroke === null).length}本、センターボレー {zoneRows.filter((r) => r.stroke === "volley_center").length}本。</p>
               </details>
             </div>
           </section>
@@ -188,11 +196,10 @@ export function ZoneAnalysis(data: ShotScreenData) {
           {ZONE_LABEL[zone]}から打ったショットの一覧
         </h3>
         <ShotList
-          key={`${side}-${zone}-${result}`}
+          key={`${subject}-${zone}-${stroke}-${result}`}
           matchId={data.matchId}
           shots={shown}
           pointIndex={data.pointIndex}
-          playerNames={data.playerNames}
           selectedId={selectedRow}
           onSelect={(id) => set({ shot: id })}
           color={color}

@@ -6,6 +6,7 @@ import {
   positionZoneCondition,
   positionZonePopulation,
 } from "@/lib/contract/position-analysis";
+import { playerSubject, subjectPlayer, TEAM_SUBJECTS } from "@/lib/contract/metric-subject";
 import {
   POSITION_OUTCOMES,
   POSITION_PHASES,
@@ -92,6 +93,7 @@ function momentRows(rng: Rng, point: Point, sides: readonly MatchSide[], shot: S
       slot,
       localTrackId: slot,
       playerId: side === null ? null : player.id,
+      displayName: side === null ? null : player.displayName,
       side,
       winnerSide,
       outcome,
@@ -127,22 +129,25 @@ function momentRows(rng: Rng, point: Point, sides: readonly MatchSide[], shot: S
   }));
 }
 
-function positionCells(positions: PlayerPosition[], generation: string): MetricCell[] {
-  return POSITION_PHASES.flatMap((phase) => (["A", "B"] as const).flatMap((side) => POSITION_OUTCOMES.flatMap((outcome) => {
-    const { candidateCount, zones, unknownByReason } = positionZonePopulation(positions, phase, side, outcome);
+function positionCells(positions: PlayerPosition[], generation: string, playerIds: readonly string[]): MetricCell[] {
+  const subjects = [...TEAM_SUBJECTS, ...playerIds.map(playerSubject)];
+  return POSITION_PHASES.flatMap((phase) => subjects.flatMap((subject) => POSITION_OUTCOMES.flatMap((outcome) => {
+    const { candidateCount, zones, unknownByReason } = positionZonePopulation(positions, phase, subject, outcome);
+    const playerId = subjectPlayer(subject);
     const unknown = Object.entries(unknownByReason).flatMap(([reason, count]) => Array.from({ length: count }, () => unknownSample(reason)));
     return POSITION_ZONES.map((zone) => {
       const condition = positionZoneCondition(phase, outcome, zone);
       const resolved = zones.map((resolvedZone) => ({ kind: "counted" as const, hit: zone === resolvedZone, measurement: null, reference: true }));
       const samples = [...resolved, ...unknown];
       return {
-        side,
+        side: subject === "A" || subject === "B" ? subject : null,
+        playerId,
         condition,
         metricId: POSITION_ZONE_METRIC,
         ...cellOf(samples, true, {
-          snapshotId: `${generation}:${side}:${condition}`,
-          subjectType: "team",
-          subjectId: side,
+          snapshotId: `${generation}:${subject}:${condition}`,
+          subjectType: playerId === null ? "team" : "player",
+          subjectId: playerId ?? subject,
           filters: { phase, outcome, zone },
           binVersion: POSITION_ZONE_VERSION,
           candidateCount,
@@ -164,5 +169,5 @@ export function buildDemoPositionAnalysis(seed: number, generation: string, poin
     coverage: positionCoverage(positions),
     total: positions.length,
   };
-  return { data, cells: positionCells(positions, generation) };
+  return { data, cells: positionCells(positions, generation, sides.flatMap(({ players }) => players.map(({ id }) => id))) };
 }

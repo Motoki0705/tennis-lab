@@ -145,6 +145,7 @@ jq -e '.mode == "reviewed_sequence" and .clip_count == 69 and .clips_by_split ==
   and (.point_outcomes | length) == 69
   and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69
   and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26
-  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share")] | length) == 36' \
+  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share" and .subject_type == "team")] | length) == 36
+  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share" and .subject_type == "player")] | length) == 72' \
   "$OUT/statistics.json" > /dev/null
 jq '{clip_count, mode, statistics_version, snapshot_count: (.metric_snapshots | length)}' "$OUT/statistics.json"

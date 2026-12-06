@@ -27,7 +27,9 @@ export default function CourtPage({ params }: PageProps<"/matches/[matchId]/cour
           </p>
         </div>
         <Suspense fallback={<Skeleton className="h-[36rem] w-full rounded-2xl" />}>
-          <CourtExplorer matchId={match.id} sides={match.sides} shots={shots} />
+          <CourtExplorer matchId={match.id} sides={match.sides} players={match.players} shots={shots}
+            metricDefinitions={match.metricDefinitions.filter(({ id, scope }) => id.startsWith("conditional.") && scope !== "match")}
+            metrics={match.metrics.filter(({ metricId, side, playerId }) => metricId.startsWith("conditional.") && (side !== null || playerId !== null))} />
         </Suspense>
       </div>
     );

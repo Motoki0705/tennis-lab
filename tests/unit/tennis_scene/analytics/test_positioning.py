@@ -142,7 +142,7 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     first: list[Row] = [
         {
             "id": n, "clip_id": 1, "point_id": 11, "event_id": None, "phase": "point_end",
-            "side": None, "winner_side": "A", "outcome": None, "x": None,
+            "side": None, "player_id": None, "winner_side": "A", "outcome": None, "x": None,
             "zone": None, "zone_missing_reason": "point_end_unresolved",
             "missing_reason": "point_end_unresolved", "outcome_missing_reason": "point_end_unresolved",
         }
@@ -151,14 +151,15 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     second = [
         {
             **row, "id": n, "clip_id": 2, "point_id": 12, "event_id": 101,
-            "side": side, "zone": zone, "x": 1 if zone else None,
+            "side": side, "player_id": player_id, "zone": zone, "x": 1 if zone else None,
             "outcome": None if side is None else "won" if side == "A" else "lost",
             "missing_reason": "pair_assignment_unresolved" if side is None else None,
             "zone_missing_reason": "pair_assignment_unresolved" if side is None else None,
             "outcome_missing_reason": "pair_assignment_unresolved" if side is None else None,
         }
-        for row, n, side, zone in zip(
+        for row, n, side, player_id, zone in zip(
             first, range(5, 9), ("A", "B", "B", None),
+            ("a1", "b1", "b2", None),
             ("net_to_service_line", "behind_baseline", "net_to_service_line", None),
             strict=True,
         )
@@ -173,7 +174,7 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     rows = [*first, *second, *held_winner]
     cells = {
         (cell.record.subject_id, cell.record.filters["outcome"]): cell
-        for cell in _position_cells(rows, {"mode": REVIEWED_SEQUENCE})
+        for cell in _position_cells(rows, {"mode": REVIEWED_SEQUENCE}, ("a1", "a2", "b1", "b2"))
         if cell.record.filters["phase"] == "point_end"
         and cell.record.filters["zone"] == "net_to_service_line"
     }
@@ -185,6 +186,11 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     assert won.unknown_by_reason == {"player_side_unresolved": 3}
     assert lost.unknown_by_reason == {"player_side_unresolved": 2}
     assert cells["A", "lost"].record.candidate_count == cells["B", "won"].record.candidate_count == 0
+    assert cells["b1", "lost"].record.value == 0
+    assert cells["b2", "lost"].record.value == 1
+    assert cells["b2", "lost"].record.source_ids["denominator_player_position_ids"] == [7]
+    assert cells["a2", "won"].record.value is None
+    assert cells["a2", "won"].unknown_by_reason == {"position_player_unresolved": 2}
     assert position_coverage(rows)["unassigned_by_reason"] == {
         "pair_assignment_unresolved": 2, "point_end_unresolved": 4,
     }

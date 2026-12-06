@@ -49,7 +49,7 @@ def test_verifier_requires_all_v6_position_zone_cells(missing: str) -> None:
 def test_verifier_rejects_an_empty_position_page_with_matching_metadata() -> None:
     expected = {"offset": 0, "total": 1, "generation": "current"}
     with pytest.raises(ValueError, match="Position API page has missing or extra rows"):
-        _require_position_page({**expected, "positions": []}, expected, [{"id": 1}])
+        _require_position_page({**expected, "positions": []}, expected, [{"id": 1}], {})
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def test_verifier_rejects_serve_or_trajectory_loss(
     with pytest.raises(ValueError, match=message):
         _compare_serve_analysis(
             {"matchId": "m-1", "generation": "fixture", "serves": rows, "metrics": cells},
-            {"generation": "fixture"}, {"id": "m-1", "metrics": cells}, tmp_path, stored,
+            {"generation": "fixture"}, {"id": "m-1", "metrics": cells, "players": []}, tmp_path, stored,
         )
 
 
@@ -154,12 +154,13 @@ def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
         else None,
         "server": None
         if no_winner
-        else {"side": "A", "playerId": None, "playerHoldReason": None},
+        else {"side": "A", "playerId": None, "displayName": None, "playerHoldReason": None},
         "terminalCause": "unknown",
         "terminalCauseEvidence": None,
         "terminalCauseHoldReason": "terminal_gt_label_missing",
     }
     detail = {
+        "players": [],
         "points": [point],
         "pointEndings": {
             "excludedPoints": 1,

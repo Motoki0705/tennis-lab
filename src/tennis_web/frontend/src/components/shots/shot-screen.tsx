@@ -3,29 +3,34 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
+import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
-import { practicalOutcomeGroup, reasonLabel, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
-import type { MatchSide, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
+import { playerSide, playerSubject } from "@/lib/contract/metric-subject";
+import { practicalOutcomeGroup, reasonLabel, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import type { MatchSide, PlayerRef, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
 
 /** What the stroke and zone screens receive from the server. */
 export interface ShotScreenData {
   matchId: string;
   sides: [MatchSide, MatchSide];
+  players: PlayerRef[];
   table: ShotMetricTable;
   shots: ShotAnalysisRow[];
   coverage: ShotAnalysisCoverage;
   /** Point number by point ID, for the shot list. */
   pointIndex: Record<string, number>;
-  playerNames: Record<string, string>;
 }
 
 /** Search parameters of a shot screen; defaults are left out of the URL. */
-export function useShotParams() {
+export function useShotParams(data: ShotScreenData) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const side = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const player = data.players.find(({ id }) => id === params.get("player"));
+  const side = playerSide(data.sides, player?.id ?? null) ?? parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const subject = player ? playerSubject(player.id) : side;
+  const label = player?.displayName ?? data.sides.find(({ id }) => id === side)?.label ?? side;
   const set = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(updates)) {
@@ -35,17 +40,24 @@ export function useShotParams() {
     const query = next.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
-  return { params, side, set };
+  return { params, side, set, subject, label, player, rows: rowsUnder(data.shots, subject, {}), cells: data.table[subject] };
 }
 
-export function SidePicker({ sides, side, onChange }: { sides: [MatchSide, MatchSide]; side: SideId; onChange: (side: SideId) => void }) {
+export function ShotSubjectPicker({ data, selection }: { data: ShotScreenData; selection: ReturnType<typeof useShotParams> }) {
+  const { side, set, player } = selection;
   return (
-    <Segmented
-      label="打ったペア"
-      value={side}
-      options={sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
-      onChange={onChange}
-    />
+    <div className="flex flex-wrap items-end gap-3">
+      <Segmented
+        label="打ったペア"
+        value={side}
+        options={data.sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
+        onChange={(value) => set({ side: value === "A" ? null : value, player: null, shot: null })}
+      />
+      <PlayerPicker players={data.players} value={player?.id ?? null} onChange={(playerId) => {
+        const nextSide = playerSide(data.sides, playerId) ?? side;
+        set({ side: nextSide === "A" ? null : nextSide, player: playerId, shot: null });
+      }} />
+    </div>
   );
 }
 

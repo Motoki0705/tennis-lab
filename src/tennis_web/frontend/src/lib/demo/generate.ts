@@ -132,6 +132,8 @@ interface DemoSpec {
   edgeA: number;
 }
 
+const PAIR_METRICS = new Set(["points_won_rate", "avg_rally_length", "volley_winner_rate"]);
+
 const DEMO_SPECS: DemoSpec[] = [
   {
     id: "demo-001",
@@ -227,8 +229,9 @@ function playPoint(
 
   const hitterRef = (sideId: SideId, playerId: string) => {
     const r = rng.next();
-    if (r < 0.1) return { side: sideId, playerId: null, status: "unknown" as const };
-    return { side: sideId, playerId, status: r < 0.8 ? ("confirmed" as const) : ("estimated" as const) };
+    if (r < 0.1) return { side: sideId, playerId: null, displayName: null, status: "unknown" as const };
+    const displayName = sides[sideId].players.find((player) => player.id === playerId)?.displayName ?? playerId;
+    return { side: sideId, playerId, displayName, status: r < 0.8 ? ("confirmed" as const) : ("estimated" as const) };
   };
 
   const maybeSpeed = (lo: number, hi: number) => (rng.chance(0.78) ? Math.round(rng.range(lo, hi)) : null);
@@ -434,7 +437,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
         gameIndex,
         scoreBefore,
         scoreAfter: null,
-        server: { side: gameServer, playerId: serverPlayer.id, playerHoldReason: null },
+        server: { side: gameServer, playerId: serverPlayer.id, displayName: serverPlayer.displayName, playerHoldReason: null },
         winner: winnerStatus ? { side: plan.winnerSide, status: winnerStatus, source: winnerStatus === "estimated" ? "inferred" : "demo" } : null,
         winnerHoldReason: null,
         terminalCause: winnerStatus ? plan.cause : "unknown",
@@ -458,9 +461,10 @@ function buildMatch(spec: DemoSpec): MatchDetail {
   const winner: SideId = games.A > games.B ? "A" : "B";
   const allShots = points.flatMap((p) => p.shots);
   const generation = `${spec.id}-demo`;
-  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points);
+  const playerIds = spec.sides.flatMap(({ players }) => players.map(({ id }) => id));
+  const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points, playerIds);
   const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides);
-  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points);
+  const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points, playerIds);
   shotPages.set(spec.id, shotAnalysis.page);
   positionData.set(spec.id, positionAnalysis.data);
   serveAnalyses.set(spec.id, serveAnalysis);
@@ -501,10 +505,14 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     metricsStatus: "current",
     isDemo: true,
     metricDefinitions: [
-      ...METRIC_DEFINITIONS.map((definition): MetricDefinition => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
+      ...METRIC_DEFINITIONS.flatMap((definition): MetricDefinition[] => {
+        const side: MetricDefinition = { ...definition, scope: "side", definitionVersion: "demo.v0" };
+        return PAIR_METRICS.has(definition.id) ? [side] : [side, { ...side, scope: "player" }];
+      }),
       ...shotAnalysis.definitions,
       ...SERVE_METRIC_DEFINITIONS,
       DEMO_POSITION_DEFINITION,
+      { ...DEMO_POSITION_DEFINITION, scope: "player" },
     ],
     metrics: [],
     insights: [],
@@ -532,9 +540,14 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
 
 function computeMetrics(match: MatchDetail): MetricCell[] {
   const cells: MetricCell[] = [];
-  for (const s of ["A", "B"] as const) {
-    const push = (metricId: string, value: MetricValue, evidence: MetricEvidence | null = null) =>
-      cells.push({ metricId, side: s, condition: null, value, evidence });
+  for (const { side: s, playerId } of match.sides.flatMap(({ id, players }) => [
+    { side: id, playerId: null }, ...players.map((player) => ({ side: id, playerId: player.id })),
+  ])) {
+    const push = (metricId: string, value: MetricValue, evidence: MetricEvidence | null = null) => {
+      if (playerId !== null && PAIR_METRICS.has(metricId)) return;
+      cells.push({ metricId, side: playerId === null ? s : null, playerId, condition: null, value, evidence });
+    };
+    const ownShot = (shot: Shot) => shot.hitter.side === s && (playerId === null || shot.hitter.playerId === playerId);
 
     const pushPointRate = (metricId: string, points: Point[]) => {
       const confirmed = points.filter(isResolved);
@@ -552,9 +565,9 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
           ? { kind: "confirmed", value: numerator / denominator, numerator, denominator }
           : { kind: "reference", value: numerator / denominator, numerator, denominator, unresolved: unknownCount };
       push(metricId, value, {
-        snapshotId: `${match.id}:${metricId}:${s}`,
-        subjectType: "team",
-        subjectId: s,
+        snapshotId: `${match.id}:${metricId}:${playerId === null ? s : `player:${playerId}`}`,
+        subjectType: playerId === null ? "team" : "player",
+        subjectId: playerId ?? s,
         filters: {},
         binVersion: null,
         status: confirmed.length ? "complete" : "unavailable",
@@ -580,13 +593,12 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
       });
     };
     pushPointRate("points_won_rate", match.points);
-    pushPointRate("service_points_won_rate", match.points.filter((p) => p.server?.side === s));
-
-    const servePoints = match.points.filter((p) => p.server?.side === s);
+    const servePoints = match.points.filter((p) => p.server?.side === s && (playerId === null || p.server.playerId === playerId));
+    pushPointRate("service_points_won_rate", servePoints);
     // A first serve is in when the point continues without a second serve.
     const firstServes = servePoints.filter((p) => p.shots[0]?.role === "serve");
     const firstIn = firstServes.filter((p) => p.shots[1]?.role !== "serve").length;
-    push("first_serve_in_rate", {
+    push("first_serve_in_rate", playerId !== null && firstServes.length === 0 ? { kind: "unavailable", reason: "server_player_unknown" } : {
       kind: "confirmed",
       value: ratio(firstIn, firstServes.length),
       numerator: firstIn,
@@ -603,7 +615,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
 
     const serveSpeeds = match.points
       .flatMap((p) => p.shots)
-      .filter((sh) => sh.role === "serve" && sh.hitter.side === s && !sh.netFault && sh.landing?.call !== "out");
+      .filter((sh) => sh.role === "serve" && ownShot(sh) && !sh.netFault && sh.landing?.call !== "out");
     const measured = serveSpeeds.filter((sh) => sh.speedKmh !== null);
     push(
       "avg_serve_speed",
@@ -619,14 +631,15 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
     );
 
     const receivePoints = match.points.filter(
-      (p) => p.server && p.server.side !== s && !(isResolved(p) && p.terminalCause === "double_fault"),
+      (p) => p.server && p.server.side !== s && !(isResolved(p) && p.terminalCause === "double_fault")
+        && (playerId === null || p.shots.some((shot) => shot.role === "return" && ownShot(shot))),
     );
     const returnKnown = receivePoints.filter((p) => isResolved(p) && p.shots.some((sh) => sh.role === "return"));
     const returnErrors = returnKnown.filter((p) => {
       const ret = p.shots.find((sh) => sh.role === "return");
       return ret && p.shots.at(-1) === ret && p.winner?.side !== s;
     }).length;
-    push("return_error_rate", {
+    push("return_error_rate", playerId !== null && returnKnown.length === 0 ? { kind: "unavailable", reason: "designated_receiver_unknown" } : {
       kind: "reference",
       value: ratio(returnErrors, returnKnown.length),
       numerator: returnErrors,
@@ -642,20 +655,22 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
       denominator: lengths.length,
     });
 
-    const netErrors = match.points.filter(
-      (p) => isResolved(p) && p.terminalCause === "net_error" && p.winner.side !== s,
-    ).length;
+    const lossPoints = playerId === null ? match.points : match.points.filter((p) => {
+      const shot = p.shots.at(-1);
+      return shot !== undefined && ownShot(shot);
+    });
+    const netErrors = lossPoints.filter((p) => isResolved(p) && p.terminalCause === "net_error" && p.winner.side !== s).length;
     push("net_errors", {
       kind: "reference",
       value: netErrors,
       numerator: netErrors,
-      denominator: match.points.filter(isResolved).length,
-      unresolved: match.points.filter((p) => !isResolved(p)).length,
+      denominator: lossPoints.filter(isResolved).length,
+      unresolved: lossPoints.filter((p) => !isResolved(p)).length,
     });
 
     const rallyShots = match.points
       .flatMap((p) => p.shots)
-      .filter((sh) => sh.role !== "serve" && sh.hitter.side === s && !sh.netFault);
+      .filter((sh) => sh.role !== "serve" && ownShot(sh) && !sh.netFault);
     const clear = rallyShots.filter((sh) => sh.netClearanceM !== null);
     push("avg_net_clearance", {
       kind: "reference",

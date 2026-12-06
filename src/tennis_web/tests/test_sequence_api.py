@@ -225,6 +225,10 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert page["positions"] == [] and page["unavailableReason"] == "positioning_requires_extraction"
         assert page["generation"] == report["generation"]
         if not ambiguous:
+            assert web_admin(
+                ["set-player-name", "a1", "選手甲", "--match-id", str(match_id)],
+                url=postgres_db.url, schema=schema,
+            ) == 0
             args = dict(owner_team_id=owner, match_context_id=match_id, manifest_sha256=benchmark_pin, outcome_gt=policy)
             extracted = store_positioning(postgres_db, tmp_path, **args)
             assert store_positioning(postgres_db, tmp_path, **args) == extracted
@@ -244,6 +248,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             [a1] = lost["positions"]
             assert lost["total"] == 2 and a1["outcome"] == "lost"
             assert a1["playerId"] == "a1" and a1["position"] == {"x": -1, "y": -2}
+            assert a1["displayName"] == "選手甲"
             assert a1["evidence"]["winnerSource"] == "projects_json"
             assert a1["evidence"]["identity"]["version"] == MAPPING_VERSION
             assert a1["evidence"]["pair"]["version"] == ASSIGNMENT_VERSION
@@ -301,9 +306,11 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert len(played["source_ids"]["support_match_sequence_point_ids"]) == 2
         return
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
-    assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
+    assert point["server"] == {"side": "A", "playerId": "a1", "displayName": "選手甲", "playerHoldReason": None}
+    assert point["shots"][0]["hitter"]["displayName"] == "選手甲"
     assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
     [serve_analysis] = serves
+    assert (serve_analysis["playerId"], serve_analysis["displayName"]) == ("a1", "選手甲")
     assert (
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
@@ -318,9 +325,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     ]
     assert zone["value"] == {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 0}
     assert zone["evidence"]["binVersion"] == "player_position_zone.v1"
+    [player_zone] = [
+        cell for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        and cell["condition"] == condition and cell["playerId"] == "a1"
+    ]
+    assert player_zone["value"] == {"kind": "reference", "value": 1.0, "numerator": 1, "denominator": 1, "unresolved": 0}
     end_zones = {
         (cell["side"], cell["evidence"]["filters"]["outcome"]): cell["evidence"]
-        for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        for cell in detail["metrics"] if cell["metricId"] == "position.zone_share" and cell["side"] is not None
         and cell["evidence"]["filters"]["phase"] == "point_end"
         and cell["evidence"]["filters"]["zone"] == "net_to_service_line"
     }

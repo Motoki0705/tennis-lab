@@ -194,6 +194,13 @@ class Contact:
         )
 
     @property
+    def player(self) -> str | None:
+        player: str | None = only_known(
+            view.attribution.player for view in self.views if view.excluded is None
+        )
+        return player
+
+    @property
     def analysis_exclusion(self) -> str | None:
         if self.role == "serve" or self.subtype in SERVE_SUBTYPES:
             return "serve_attempt"

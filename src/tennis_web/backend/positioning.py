@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     PlayerPosition,
     PositionCoverage,
@@ -36,7 +37,7 @@ def _selected(rows: Iterable[Row], query: PositionQuery) -> list[Row]:
     ]
 
 
-def _project(row: Row, clip: Row) -> PlayerPosition:
+def _project(row: Row, clip: Row, names: Mapping[str, str]) -> PlayerPosition:
     evidence = row["evidence_json"]
     projected: PlayerPosition = PlayerPosition.model_validate(
         {
@@ -59,6 +60,7 @@ def _project(row: Row, clip: Row) -> PlayerPosition:
                 )
             },
             "id": str(row["id"]),
+            "display_name": display_name(names, row["player_id"]),
             "point_id": _point_id(row),
             "shot_id": f"s-{row['event_id']}"
             if row["phase"] != "point_end" and row["event_id"] is not None
@@ -81,7 +83,7 @@ def _project(row: Row, clip: Row) -> PlayerPosition:
 
 
 def position_page(
-    tables: Tables, mode: str, query: PositionQuery, *, generation: str,
+    tables: Tables, mode: str, query: PositionQuery, *, generation: str, names: Mapping[str, str],
 ) -> PositionPage:
     rows = tables.get(POSITION_TABLE, [])
     selected = _selected(rows, query)
@@ -96,7 +98,7 @@ def position_page(
             else None
         ),
         positions=[
-            _project(row, clips[row["clip_id"]])
+            _project(row, clips[row["clip_id"]], names)
             for row in selected[query.offset : query.offset + query.limit]
         ],
         coverage=PositionCoverage.model_validate(position_coverage(rows)),

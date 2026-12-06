@@ -539,14 +539,15 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
 
 
 def _return_contact(
-    fixture: MatchFixture, point: Row, *, serve_team: Side = "B"
+    fixture: MatchFixture, point: Row, *, serve_team: Side = "B", receiver: int = 1,
 ) -> tuple[Row, Row]:
     side = 1 if serve_team == "B" else -1
     serve = fixture.event(point, 8, "serve_overhead", side)
     fixture.attribute_to(serve, serve_team)
     attempt = fixture.attempt(point, serve, 1, "in")
     returned = fixture.event(point, 25, "groundstroke_forehand", -side)
-    fixture.attribute_to(returned, "A" if serve_team == "B" else "B")
+    team = "A" if serve_team == "B" else "B"
+    fixture.attribution(returned, scoring_team=team, pair_key=f"pair-{team}", global_player_id=f"{team}{receiver}")
     return returned, attempt
 
 
@@ -654,11 +655,13 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
         (None, "baseline", 30.0, None, "out_long"),
         ("groundstroke_forehand", None, None, 1.2, "out_long"),
     ):
+        clip = fixture.clip()
+        fixture.mappings(clip)
         point = fixture.point(
-            fixture.clip(), server="B",
+            clip, server="B",
             winner="A" if cause == "unreturned" else "B", cause=cause,
         )
-        returned, _ = _return_contact(fixture, point)
+        returned, _ = _return_contact(fixture, point, receiver=2 if cause == "unreturned" else 1)
         returned["subtype"] = subtype
         fixture.event(point, 45, "bounce", kind="bounce")
         fixture.geometry(
@@ -693,6 +696,11 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
     )
     assert speed.value == pytest.approx(58.5)
     assert speed.source_ids["denominator_ball_event_ids"] == contacts[:2]
+    for player, expected, event_id in (("A1", 45.0, contacts[0]), ("A2", 72.0, contacts[1])):
+        individual = _metric(cells, "shot.mean_speed", player, kind="player", bins=combined)
+        assert individual.value == expected
+        assert individual.practical_estimate is not None and individual.practical_estimate.value == expected
+        assert individual.source_ids["denominator_ball_event_ids"] == [event_id]
     with pytest.raises(ValueError, match="disagrees"):
         replace(speed, value=117.0)
     height = _metric(cells, "shot.mean_contact_height", "A", bins=combined)
@@ -711,6 +719,8 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
         assert rate.source_ids["denominator_ball_event_ids"] == contacts[:2]
         assert rate.excluded_by_reason["shot_subtype_unknown"] == 1
         assert rate.excluded_by_reason["volley_center"] == 1
+        assert _metric(cells, metric_id, "A1", kind="player", bins=combined).value == (2 * expected)
+        assert _metric(cells, metric_id, "A2", kind="player", bins=combined).value == 0
     zone = _metric(cells, "shot.mean_speed", "A", bins={"zone": "baseline"})
     assert zone.value == pytest.approx(65.25)
     assert zone.source_ids["denominator_ball_event_ids"] == [contacts[index] for index in (0, 1, 3, 4)]
@@ -724,7 +734,9 @@ def test_terminal_cause_counts_exclude_annotation_only_net() -> None:
     net = fixture.point(
         fixture.clip(), winner="B", cause="net_error", cause_source="derived_v4_score"
     )
-    out = fixture.point(fixture.clip(), winner="B")
+    out_clip = fixture.clip()
+    fixture.mappings(out_clip)
+    out = fixture.point(out_clip, winner="B", assessment="unforced")
     for point in (net, out):
         shot = fixture.event(point, 37, "groundstroke_forehand", -1)
         fixture.attribute_to(shot, "A")
@@ -748,6 +760,12 @@ def test_terminal_cause_counts_exclude_annotation_only_net() -> None:
     rate = _metric(cells, metric, "A", terminal_cause="net_error")
     assert (rate.numerator, rate.denominator, rate.value) == (0, 1, 0.0)
     assert rate.source_ids["denominator_point_ids"] == [out["id"]]
+    attributable = _metric(cells, metric, "A1", kind="player", terminal_cause="out_long")
+    assert attributable.value == 1 and attributable.practical_estimate is not None
+    assert attributable.practical_estimate.value == 1
+    assert attributable.source_ids["numerator_point_ids"] == [out["id"]]
+    assert _metric(cells, metric, "A2", kind="player", terminal_cause="out_long").value is None
+    assert _metric(cells, "point.unforced_error_count", "A1", kind="player").value == 1
     df = _metric(cells, "serve.double_fault_rate", "A")
     assert (df.numerator, df.denominator) == (0, 1)
 

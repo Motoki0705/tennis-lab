@@ -38,6 +38,7 @@ import type {
   SideId,
   TrajectoryPoint,
 } from "@/lib/contract/types";
+import { playerSubject, subjectPlayer, TEAM_SUBJECTS } from "@/lib/contract/metric-subject";
 import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, practicalOutcome, practicalZone, SERVE_ATTEMPT, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
 import { createRng, type Rng } from "./random";
 
@@ -211,24 +212,26 @@ function serveFacts(shot: Point["shots"][number]): ContactFacts {
  * analytics' entry (`shotSample`). The facts keep what the analytics measured
  * even when the row cannot place the shot on the court.
  */
-function cellsFor(contacts: ContactFacts[], generation: string): MetricCell[] {
+function cellsFor(contacts: ContactFacts[], generation: string, playerIds: readonly string[]): MetricCell[] {
   const cells: MetricCell[] = [];
-  for (const side of ["A", "B"] as const) {
+  for (const subject of [...TEAM_SUBJECTS, ...playerIds.map(playerSubject)]) {
+    const playerId = subjectPlayer(subject);
+    const side = subject === "A" || subject === "B" ? subject : null;
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       for (const metricId of Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[]) {
-        const sampled = contacts.map((contact) => shotSample(metricId, contact, side, condition));
-        const practical = contacts.map((contact) => shotSample(metricId, contact, side, condition, true));
+        const sampled = contacts.map((contact) => shotSample(metricId, contact, subject, condition));
+        const practical = contacts.map((contact) => shotSample(metricId, contact, subject, condition, true));
         const base = {
-          snapshotId: `${generation}:${metricId}:${side}:${key}`,
-          subjectType: "team" as const,
-          subjectId: `${generation}-${side}`,
+          snapshotId: `${generation}:${metricId}:${subject}:${key}`,
+          subjectType: playerId === null ? "team" as const : "player" as const,
+          subjectId: playerId ?? subject,
           filters: { bins: { ...condition } },
           binVersion: CONTACT_ZONE_VERSION,
           candidateCount: sampled.length,
           winnerSource: null,
         };
-        cells.push({ metricId, side, condition: key, ...cellOf(sampled, SHOT_METRIC_UNITS[metricId] === "ratio", base, practical) });
+        cells.push({ metricId, side, playerId, condition: key, ...cellOf(sampled, SHOT_METRIC_UNITS[metricId] === "ratio", base, practical) });
       }
     }
   }
@@ -264,7 +267,7 @@ export interface DemoShotAnalysis {
  * unknown or as centre volleys in `points`, as the real classifier does, so the
  * point list and the analysis agree on every shot.
  */
-export function buildDemoShotAnalysis(seed: number, generation: string, points: Point[]): DemoShotAnalysis {
+export function buildDemoShotAnalysis(seed: number, generation: string, points: Point[], playerIds: readonly string[]): DemoShotAnalysis {
   const rng = createRng(seed ^ 0x5a17_c0de);
   // Streams of their own, so the shots drawn before uncertain contacts and unresolved ends existed stay the same.
   const contactRng = createRng(seed ^ 0x0c0f_fee5);
@@ -288,7 +291,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       const row: ShotAnalysisRow = {
         ...shot,
         // The analysis attributes each shot on its own; a few stay unresolved and count for neither pair.
-        hitter: rng.chance(UNATTRIBUTED_SHARE) ? { side: null, playerId: null, status: "unknown" } : shot.hitter,
+        hitter: rng.chance(UNATTRIBUTED_SHARE) ? { side: null, playerId: null, displayName: null, status: "unknown" } : shot.hitter,
         pointId: point.id,
         zone: null,
         zoneMissingReason: null,
@@ -305,6 +308,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       const contact: ContactFacts = {
         team: row.hitter.side,
         teamMissingReason: null,
+        playerId: row.hitter.playerId,
         stroke: row.stroke,
         role: row.role,
         zone: row.zone,
@@ -349,7 +353,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       limit: rows.length,
       coverage: coverageOf(rows, serves),
     },
-    definitions: SHOT_METRIC_DEFINITIONS,
-    cells: cellsFor(contacts, generation),
+    definitions: SHOT_METRIC_DEFINITIONS.flatMap((def) => [def, { ...def, scope: "player" }]),
+    cells: cellsFor(contacts, generation, playerIds),
   };
 }

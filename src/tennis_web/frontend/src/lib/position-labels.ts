@@ -17,6 +17,7 @@ const REASON_LABELS: Record<string, string> = {
   body_position_invalid: "身体の位置が無効",
   identity_map_unresolved: "選手の対応が不明",
   player_identity_unresolved: "選手を特定できない",
+  position_player_unresolved: "この選手の位置を特定できない",
   duplicate_player_identity: "同じ選手に複数の位置がある",
   pair_assignment_unresolved: "選手のペアが不明",
   pair_side_unresolved: "ペアのA/B割当が不明",

@@ -75,8 +75,8 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
-_PREVIOUS_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v15"
-_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v16"
+_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = ("analytics_statistics.v16", "analytics_statistics.v15")
+_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v17"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -273,7 +273,7 @@ def statistics_generation_matches(
         versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
-        for version in (_PRACTICAL_STATISTICS_VERSION, _PREVIOUS_PRACTICAL_STATISTICS_VERSION, *versions)
+        for version in (_PRACTICAL_STATISTICS_VERSION, *_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS, *versions)
     )
 
 

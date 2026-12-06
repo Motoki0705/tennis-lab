@@ -388,6 +388,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             "test-a2",
         ]
         assert all(player["nameIsPlaceholder"] for player in detail["players"])
+        assert all(player["displayName"] == player["id"] for player in detail["players"])
         assert all(not point["media"]["videoAvailable"] for point in detail["points"])
         assert detail["insights"] == []
         duplicate_detail = next(
@@ -482,8 +483,11 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert client.get(f"{route}/shots", params={"limit": 501}).status_code == 422
         forehand = next(shot for shot in unfiltered if shot["id"] == f"s-{shots['e006']}")
         assert forehand["hitter"] == {
-            "side": None, "playerId": "test-a1", "status": "estimated",
+            "side": None, "playerId": "test-a1", "displayName": "test-a1", "status": "estimated",
         }
+        selected_player = client.get(f"{route}/shots", params={"playerId": "test-a1"}).raise_for_status().json()
+        assert forehand in selected_player["shots"]
+        assert selected_player["shots"] == [shot for shot in unfiltered if shot["hitter"]["playerId"] == "test-a1"]
         side_a = client.get(f"{route}/shots", params={"side": "A"}).raise_for_status().json()
         assert side_a["shots"] == [backhand]
 
@@ -644,16 +648,17 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
 
 def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> None:
     by_id = {cell["evidence"]["snapshotId"]: cell for cell in detail["metrics"]}
-    definitions = {
-        definition["id"]: definition for definition in detail["metricDefinitions"]
-    }
+    definitions = {(item["id"], item["scope"]) for item in detail["metricDefinitions"]}
     assert len(by_id) == len(detail["metrics"]) == len(report["metric_snapshots"])
     assert len(
-        {(cell["metricId"], cell["side"], cell["condition"]) for cell in by_id.values()}
+        {(cell["metricId"], cell["side"], cell["playerId"], cell["condition"]) for cell in by_id.values()}
     ) == len(by_id)
-    assert definitions["rally.contact_count"]["scope"] == "match"
-    assert definitions["point.terminal_cause_count"]["scope"] == "side"
-    assert definitions["point.terminal_cause_count:match"]["scope"] == "match"
+    assert {
+        ("rally.contact_count", "match"),
+        ("point.terminal_cause_count", "side"),
+        ("point.terminal_cause_count", "player"),
+        ("point.terminal_cause_count:match", "match"),
+    } <= definitions
     causes = {
         json.loads(cell["condition"])["filters"]["terminal_cause"]
         for cell in by_id.values()
@@ -669,17 +674,16 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
             snapshot["subject_id"],
         )
         if snapshot["subject_type"] == "team":
-            assert (definitions[cell["metricId"]]["scope"], cell["side"]) == (
-                "side",
-                snapshot["subject_id"],
-            )
+            assert (cell["metricId"], "side") in definitions
+            assert (cell["side"], cell["playerId"]) == (snapshot["subject_id"], None)
             if snapshot["metric_id"] == "point.win_rate":
                 assert cell["condition"] is None
+        elif snapshot["subject_type"] == "player":
+            assert (cell["metricId"], "player") in definitions
+            assert (cell["side"], cell["playerId"]) == (None, snapshot["subject_id"])
         else:
-            assert (definitions[cell["metricId"]]["scope"], cell["side"]) == (
-                "match",
-                None,
-            )
+            assert (cell["metricId"], "match") in definitions
+            assert cell["side"] is cell["playerId"] is None
             assert json.loads(cell["condition"])["subject"] == [
                 snapshot["subject_type"],
                 snapshot["subject_id"],
@@ -741,7 +745,7 @@ def test_web_migration_rolls_back_independently(
                 connection.scalar(
                     text(f"SELECT version_num FROM {schema}.alembic_version")
                 )
-                == "0002_web_sessions"
+                == "0003_player_profiles"
             )
             assert set(inspect(connection).get_table_names(schema=schema)) == {
                 "accounts",
@@ -750,6 +754,7 @@ def test_web_migration_rolls_back_independently(
                 "match_grants",
                 "media_consents",
                 "sessions",
+                "player_profiles",
                 "alembic_version",
             }
             assert (
@@ -857,11 +862,26 @@ def test_invitation_and_scoped_point_and_media_access(
         } == {_SCOPE}
         admin("link-player", account_id, str(owner), _SCOPE, "test-a1")
         admin("approve", account_id, "--role", "admin", "--by", "test-approver")
+        admin("set-player-name", "test-a1", "選手B", "--match-id", str(foreign))
         admin(
             "media-consent", account_id, str(foreign), "grant", "--by", "test-approver"
         )
         assert client.get("/v0/account", headers=google).json()["status"] == "approved"
-        assert [row["id"] for row in client.get("/v0/matches").json()] == [f"m-{match}"]
+        [listed] = client.get("/v0/matches").raise_for_status().json()
+        assert listed["id"] == f"m-{match}"
+        player = next(player for player in listed["players"] if player["id"] == "test-a1")
+        assert player["displayName"] == "test-a1"
+        admin("set-player-name", "test-a1", "選手A", "--match-id", str(match))
+        admin("set-player-name", "test-a1", "Player Alpha", "--match-id", str(match))
+        capsys.readouterr()
+        admin("list-player-names")
+        assert {row["display_name"] for row in json.loads(capsys.readouterr().out)} == {"Player Alpha", "選手B"}
+        [listed] = client.get("/v0/matches").raise_for_status().json()
+        assert next(p for p in listed["players"] if p["id"] == "test-a1")["displayName"] == "Player Alpha"
+        assert "Player Alpha" in listed["sides"][0]["label"]
+        admin("delete-player-name", "test-a1", "--match-id", str(match))
+        [listed] = client.get("/v0/matches").raise_for_status().json()
+        assert next(p for p in listed["players"] if p["id"] == "test-a1")["displayName"] == "test-a1"
         denied = client.get(foreign_route)
         assert (
             denied.status_code == 404

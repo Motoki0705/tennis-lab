@@ -46,7 +46,7 @@ CONTRACT_VERSION = "tennis-web.v0"
 ResolutionStatus = Literal["confirmed", "estimated"]
 ShotRole = Literal["serve", "return", "rally"]
 CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
-MetricScope = Literal["side", "match"]
+MetricScope = Literal["side", "player", "match"]
 TerminalCause = Literal[
     "winner",
     "unreturned",
@@ -247,8 +247,9 @@ class MetricEvidence(ResponseModel):
 class MetricCell(ResponseModel):
     metric_id: str
     side: Side | None = Field(
-        description="Scoring side, or null for a match-scoped definition."
+        description="Scoring side for a team cell."
     )
+    player_id: str | None = Field(default=None, description="Global player ID for an individual cell.")
     condition: str | None = Field(
         description="Stable key, or null for an unconditioned cell. Stroke and zone cells use stroke=forehand, zone=baseline or stroke=forehand&zone=baseline."
     )
@@ -325,6 +326,7 @@ class PlayerPosition(ResponseModel):
     slot: int = Field(description="Zero-based player index on the SceneResult P axis.")
     local_track_id: int | None
     player_id: str | None
+    display_name: str | None
     side: Side | None
     winner_side: Side | None
     outcome: PositionOutcome | None
@@ -374,6 +376,7 @@ class LandingPosition(CourtPoint):
 class ShotHitter(ResponseModel):
     side: Side | None
     player_id: str | None
+    display_name: str | None
     status: ResolutionStatus | Literal["unknown"]
 
 
@@ -454,6 +457,7 @@ class ShotQuery(ResponseModel):
     stroke: AnalysisStroke | None = None
     zone: ContactZone | None = None
     side: Side | None = None
+    player_id: str | None = None
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=100, ge=1, le=500)
 
@@ -512,6 +516,8 @@ class ServeAnalysisRow(ResponseModel):
     point_id: str | None
     shot_id: str | None
     server_team: Side | None
+    player_id: str | None
+    display_name: str | None
     point_winner_team: Side | None
     point_outcome: ServePointOutcome | None
     point_outcome_missing_reason: str | None
@@ -548,6 +554,7 @@ class ServeAnalysis(ResponseModel):
 class PointServer(ResponseModel):
     side: Side
     player_id: str | None
+    display_name: str | None
     player_hold_reason: str | None = None
 
 
@@ -640,7 +647,7 @@ class Insight(ResponseModel):
 class MatchDetail(MatchSummary):
     metric_definitions: list[MetricDefinition]
     metrics: list[MetricCell] = Field(
-        description="Unique by (metricId, side, condition). The side comparison uses unconditioned cells."
+        description="Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells."
     )
     insights: list[Insight]
     games: list[Game]

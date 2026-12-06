@@ -49,7 +49,7 @@ test("metric cells cover every definition for both sides with valid values", () 
   for (const m of matches) {
     // The shot, serve and position analysis cells use their own conditioned screens.
     const unconditioned = m.metricDefinitions.filter((d) =>
-      !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
+      d.scope === "side" && !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
     );
     assert.equal(comparisonMetrics(m).length, unconditioned.length);
     for (const def of unconditioned) {
@@ -74,7 +74,7 @@ const metricDefinitions: MetricDefinition[] = [
 ];
 
 function fixedCell(metricId: string, side: SideId | null, condition: string | null, value: number): MetricCell {
-  return { metricId, side, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
+  return { metricId, side, playerId: null, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
 }
 
 const a = fixedCell("point.win_rate", "A", null, 0.6);
@@ -90,7 +90,11 @@ const metrics = [
 ];
 
 test("comparison uses only the unconditioned cells for both sides", () => {
-  assert.deepEqual(comparisonMetrics({ metricDefinitions, metrics }), [
+  const playerMetric = { ...a, side: null, playerId: "a1" };
+  assert.deepEqual(comparisonMetrics({
+    metricDefinitions: [...metricDefinitions, { ...comparisonDefinition, scope: "player" }],
+    metrics: [...metrics, playerMetric],
+  }), [
     { definition: comparisonDefinition, cells: { A: a, B: b } },
   ]);
 });

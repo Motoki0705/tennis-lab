@@ -5,7 +5,7 @@ import { ServeScreen } from "@/components/serves/serve-screen";
 import { loadMatch } from "@/lib/data/load-match";
 import { loadServeAnalysis } from "@/lib/data/serves";
 import { authRequired } from "@/lib/data/settings";
-import { serveItemsByTeam, sideLabelsOf } from "@/lib/viz3d/adapters";
+import { serveItemsByTeam } from "@/lib/viz3d/adapters";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/serve">): Promise<Metadata> {
   if (authRequired()) return { title: "サーブ分析" };
@@ -17,6 +17,6 @@ export default function ServePage({ params }: PageProps<"/matches/[matchId]/serv
   return renderMatch(params, async (match) => {
     const { rows, metrics } = await loadServeAnalysis(match);
     const serves = serveItemsByTeam(rows, match.points);
-    return <ServeScreen matchId={match.id} sideLabels={sideLabelsOf(match.sides)} serves={serves} metrics={metrics} />;
+    return <ServeScreen matchId={match.id} sides={match.sides} players={match.players} serves={serves} metrics={metrics} />;
   });
 }

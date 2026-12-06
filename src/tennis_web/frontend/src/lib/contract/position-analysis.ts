@@ -11,14 +11,14 @@ import {
   type PositionPage,
   type PositionPhase,
   type PositionZone,
-  type SideId,
 } from "./types";
+import { metricSubject, playerSubject, subjectPlayer, TEAM_SUBJECTS, type MetricSubject } from "./metric-subject";
 
 export const POSITION_PAGE_SIZE = 500;
 export const POSITION_COORDINATES = "court_pair_a_negative_y";
 export const POSITION_ZONE_METRIC = "position.zone_share";
 export const POSITION_ZONE_VERSION = "player_position_zone.v1";
-const SIDES = ["A", "B"] as const;
+const SIDES = TEAM_SUBJECTS;
 
 export type PositionAnalysis = Pick<PositionPage, "generation" | "positions" | "coverage" | "unavailableReason">;
 
@@ -142,8 +142,12 @@ export function positionZoneCondition(phase: PositionPhase, outcome: PositionOut
   return `phase=${phase}&outcome=${outcome}&zone=${zone}`;
 }
 
-/** Position zone v2 allocates two candidate slots per pair at each moment with a confirmed winner. */
-export function positionZonePopulation(rows: readonly PlayerPosition[], phase: PositionPhase, side: SideId, outcome: PositionOutcome) {
+export function positionZonePopulation(rows: readonly PlayerPosition[], phase: PositionPhase, subject: MetricSubject, outcome: PositionOutcome) {
+  if (subject !== "A" && subject !== "B") {
+    return playerPositionPopulation(rows, phase, subjectPlayer(subject)!, outcome);
+  }
+  // Each moment with a confirmed winner allocates two candidate slots per pair.
+  const side = subject;
   const matchingWinner = rows.filter((row) => row.phase === phase && row.winnerSide !== null && (row.winnerSide === side) === (outcome === "won"));
   const assigned = matchingWinner.filter((row) => row.side === side);
   const candidateCount = matchingWinner.length / 2;
@@ -158,6 +162,35 @@ export function positionZonePopulation(rows: readonly PlayerPosition[], phase: P
   return { candidateCount, zones, unknownByReason };
 }
 
+function playerPositionPopulation(rows: readonly PlayerPosition[], phase: PositionPhase, player: string, outcome: PositionOutcome) {
+  const moments = new Map<string, PlayerPosition[]>();
+  for (const row of rows) {
+    if (row.winnerSide === null || row.phase !== phase) continue;
+    const key = JSON.stringify([row.clipId, row.pointId, row.shotId]);
+    const moment = moments.get(key) ?? [];
+    moment.push(row);
+    moments.set(key, moment);
+  }
+  const zones: PositionZone[] = [];
+  const holds: (string | null)[] = [];
+  for (const moment of moments.values()) {
+    const selected = moment.find((row) => row.playerId === player);
+    if (selected === undefined) {
+      const winner = moment[0].winnerSide;
+      if (moment.some((row) => row.playerId === null &&
+        (row.side === null || (row.side === winner) === (outcome === "won")))) {
+        holds.push("position_player_unresolved");
+      }
+    } else if (selected.outcome === null) {
+      holds.push(selected.outcomeMissingReason);
+    } else if (selected.outcome === outcome) {
+      if (selected.zone === null) holds.push(selected.zoneMissingReason);
+      else zones.push(selected.zone);
+    }
+  }
+  return { candidateCount: zones.length + holds.length, zones, unknownByReason: tally(holds) };
+}
+
 export interface PositionZoneGroup {
   candidateCount: number;
   denominator: number;
@@ -165,42 +198,47 @@ export interface PositionZoneGroup {
   shares: Record<PositionZone, MetricValue>;
 }
 
-export interface PositionZonePair {
-  side: SideId;
+export interface PositionZoneSubject {
+  subject: MetricSubject;
   won: PositionZoneGroup;
   lost: PositionZoneGroup;
 }
 
 /** Keep the saved rates. Use rows to ensure they describe the same population and bins. */
 export function positionZoneTable(
-  match: Pick<MatchDetail, "metrics" | "metricDefinitions">,
+  match: Pick<MatchDetail, "metrics" | "metricDefinitions" | "players">,
   analysis: Pick<PositionAnalysis, "positions" | "unavailableReason">,
-): Record<PositionPhase, PositionZonePair[]> | null {
-  const definition = match.metricDefinitions.find((d) => d.id === POSITION_ZONE_METRIC);
+): Record<PositionPhase, PositionZoneSubject[]> | null {
+  const definitions = match.metricDefinitions.filter((d) => d.id === POSITION_ZONE_METRIC);
   const cells = match.metrics.filter((cell) => cell.metricId === POSITION_ZONE_METRIC);
-  if (analysis.unavailableReason !== null && !definition && cells.length === 0) return null;
-  const expectedCount = POSITION_PHASES.length * SIDES.length * POSITION_OUTCOMES.length * POSITION_ZONES.length;
-  if (analysis.unavailableReason !== null || !definition || definition.scope !== "side" || definition.unit !== "ratio"
-    || definition.definitionVersion !== "2" || cells.length !== expectedCount) {
+  if (analysis.unavailableReason !== null && definitions.length === 0 && cells.length === 0) return null;
+  const scopes = match.players.length ? ["side", "player"] : ["side"];
+  const subjects = [...SIDES, ...match.players.map(({ id }) => playerSubject(id))];
+  const expectedCount = POSITION_PHASES.length * subjects.length * POSITION_OUTCOMES.length * POSITION_ZONES.length;
+  if (analysis.unavailableReason !== null || definitions.length !== scopes.length
+    || !scopes.every((scope) => definitions.some((d) => d.scope === scope && d.unit === "ratio" && d.definitionVersion === "2"))
+    || cells.length !== expectedCount) {
     throw new Error("Missing or inconsistent position zone definition or cells.");
   }
-  const byKey = new Map(cells.map((cell) => [`${cell.side}:${cell.condition}`, cell]));
+  const byKey = new Map(cells.map((cell) => [JSON.stringify([metricSubject(cell), cell.condition]), cell]));
 
-  function group(phase: PositionPhase, side: SideId, outcome: PositionOutcome): PositionZoneGroup {
-    const { candidateCount, zones, unknownByReason } = positionZonePopulation(analysis.positions, phase, side, outcome);
+  function group(phase: PositionPhase, subject: MetricSubject, outcome: PositionOutcome): PositionZoneGroup {
+    const { candidateCount, zones, unknownByReason } = positionZonePopulation(analysis.positions, phase, subject, outcome);
     const denominator = zones.length;
     const missing = candidateCount - denominator;
+    const player = subjectPlayer(subject);
     const shares = Object.fromEntries(POSITION_ZONES.map((zone) => {
       const condition = positionZoneCondition(phase, outcome, zone);
-      const cell = byKey.get(`${side}:${condition}`);
+      const cell = byKey.get(JSON.stringify([subject, condition]));
       const numerator = zones.filter((z) => z === zone).length;
       const evidence = cell?.evidence;
-      if (!evidence || evidence.subjectType !== "team" || evidence.subjectId !== side || evidence.binVersion !== POSITION_ZONE_VERSION
+      if (!evidence || evidence.subjectType !== (player === null ? "team" : "player")
+        || evidence.subjectId !== (player ?? subject) || evidence.binVersion !== POSITION_ZONE_VERSION
         || evidence.filters?.phase !== phase || evidence.filters.outcome !== outcome || evidence.filters.zone !== zone
         || evidence.candidateCount !== candidateCount || evidence.denominator !== denominator || evidence.numerator !== numerator
         || evidence.unknownCount !== missing || !sameCounts(evidence.unknownByReason, unknownByReason) || !sameCounts(evidence.excludedByReason, {})
         || !validZoneValue(cell, numerator, denominator, missing)) {
-        throw new Error(`Position zone cell ${side}/${condition} does not match the rows or contract.`);
+        throw new Error(`Position zone cell ${subject}/${condition} does not match the rows or contract.`);
       }
       return [zone, cell.value];
     })) as PositionZoneGroup["shares"];
@@ -208,8 +246,8 @@ export function positionZoneTable(
   }
 
   return Object.fromEntries(POSITION_PHASES.map((phase) => [
-    phase, SIDES.map((side) => ({ side, won: group(phase, side, "won"), lost: group(phase, side, "lost") })),
-  ])) as Record<PositionPhase, PositionZonePair[]>;
+    phase, subjects.map((subject) => ({ subject, won: group(phase, subject, "won"), lost: group(phase, subject, "lost") })),
+  ])) as Record<PositionPhase, PositionZoneSubject[]>;
 }
 
 function validZoneValue({ value, evidence }: MetricCell, numerator: number, denominator: number, missing: number): boolean {

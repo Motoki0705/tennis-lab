@@ -27,7 +27,7 @@ docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
 
 構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
-`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。構築条件はサーブ打点360行、サーブ以外の打点944行、終点276行と、ゾーン割合36セルです。固定の条件で同じ DB を再利用できます。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
+`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。構築条件はサーブ打点360行、サーブ以外の打点944行、終点276行と、ゾーン割合108セル（ペア36、選手72）です。固定の条件で同じ DB を再利用できます。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
 
 ## ローカル API
 
@@ -49,7 +49,21 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 `\password` に、申請用 URL 用に用意したパスワードを入力します。`curl --fail http://127.0.0.1:8000/healthz` が `{"status":"ok"}` を返すと両スキーマを読み取れます。申請用ロールは、申請とアカウントの一部の列への記録・照会、およびセッションの発行・照会・削除に必要な権限を持ちます。短期の再生URLはクエリに署名を含むため、APIと中継のアクセスログにはクエリを書き出さないよう設定します。
 
-Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+Web の版は `tennis_web.alembic_version` に記録します。更新したら上の `init-auth.sql` を再実行し、新しいテーブルの権限を適用します。`0002_web_sessions` を初めて適用した場合、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッション・選手表示名を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+
+### 選手表示名を管理する
+
+管理用 DB 接続で次のコマンドを実行します。試合と選手IDは `players` の出力で確認します。表示名を省略すると端末の非表示入力で登録でき、実名をコマンド履歴に残さずに済みます。
+
+```bash
+admin=(.venv/bin/python -m src.tennis_web.backend.admin)
+"${admin[@]}" players "$MATCH_ID"
+"${admin[@]}" set-player-name "$PLAYER_ID" --match-id "$MATCH_ID"
+"${admin[@]}" list-player-names
+"${admin[@]}" delete-player-name "$PLAYER_ID" --match-id "$MATCH_ID"
+```
+
+表示名は `tennis_web.player_profiles` に保存され、所有チームと識別スコープ内で同じ選手に適用されます。更新内容は次の API 取得から反映されます。試合の選手別集計を追加するには、保存済み世代と同じ入力で [`metrics generate`](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell) を再実行します。テスト、ソース、PRには架空の名前を使います。
 
 ### C16 観測ファイルの登録
 

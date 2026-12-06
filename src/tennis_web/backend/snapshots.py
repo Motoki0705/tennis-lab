@@ -201,7 +201,9 @@ def _semantic_filters(snapshot: MetricRecord) -> dict[str, object]:
 
 
 def _metric_scope(subject_type: str) -> MetricScope:
-    return "side" if subject_type == "team" else "match"
+    if subject_type == "team":
+        return "side"
+    return "player" if subject_type == "player" else "match"
 
 
 def _metric_id(metric_id: str, scope: MetricScope) -> str:
@@ -224,7 +226,7 @@ def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
         condition["filters"] = filters
     if record.bin_version is not None:
         condition["binVersion"] = record.bin_version
-    if record.subject_type != "team":
+    if record.subject_type not in ("team", "player"):
         condition["subject"] = [record.subject_type, record.subject_id]
     return (
         json.dumps(condition, sort_keys=True, separators=(",", ":"))
@@ -237,7 +239,7 @@ def metric_cells(
     generation: SavedGeneration, *, metric_ids: Collection[str] | None = None,
 ) -> list[MetricCell]:
     cells = []
-    keys: set[tuple[str, Side | None, str | None]] = set()
+    keys: set[tuple[str, Side | None, str | None, str | None]] = set()
     for row in generation.snapshots:
         if metric_ids is not None and row["metric_id"] not in metric_ids:
             continue
@@ -249,9 +251,10 @@ def metric_cells(
             if scope == "side"
             else None
         )
+        player_id = record.subject_id if scope == "player" else None
         filters = _semantic_filters(record)
         condition = _condition(record, filters)
-        key = (metric_id, side, condition)
+        key = (metric_id, side, player_id, condition)
         if key in keys:
             raise ValueError(f"Duplicate Web metric cell {key!r}")
         keys.add(key)
@@ -265,6 +268,7 @@ def metric_cells(
             MetricCell(
                 metric_id=metric_id,
                 side=side,
+                player_id=player_id,
                 condition=condition,
                 value=practical_metric_value(strict, practical),
                 evidence=MetricEvidence.model_validate(
