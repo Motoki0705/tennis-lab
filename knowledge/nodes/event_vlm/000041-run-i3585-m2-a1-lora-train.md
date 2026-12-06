@@ -75,7 +75,7 @@ repro:
   commit: d6e29b4fedbaf10382e643aa48f4827f0dfdde28
   branch: refs/heads/wsl/codex/parent-2750-issue-3585-primary
   uv_lock_sha256: e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958
-  command: bash src/tasks/event_vlm/sft/training/meiji.sh --config src/tasks/event_vlm/sft/training/m2-a1.json
+  command: SFT_MODEL=M2 TENNIS_MEIJI_IA_ROOT=/hpc_share/$USER/eval-3585 bash src/tasks/event_vlm/sft/training/meiji.sh submit d6e29b4fedbaf10382e643aa48f4827f0dfdde28 --micro-batch 2 --attention flash_attention_2 --checkpointing none
 ---
 
 meiji-ia の A100 80 GB を排他確保し、固定 `event-vlm-sft-v1` の train 3,349 件（tool call 形式 A1）で M2（`Qwen/Qwen3.5-4B`）を LoRA 学習した。視覚エンコーダと出力ヘッドを凍結し、言語部の 248 個の線形射影（32,464,896 パラメータ）を学習対象とした。
