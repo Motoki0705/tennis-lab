@@ -40,31 +40,23 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 ## 指標の値
 
-次の規則は [snapshots.py](snapshots.py) にあります。coverage は判定可能な母集団の状態を表し、estimate kind は入力や推定方法による値の性質を表します。
+`MetricCell.value` は集計済みの単一数値を `confirmed` または `reference` で返します。実用集計の分母が空なら `unavailable` と理由を返します。推定を含む値や部分的な集計は `reference` になります。
 
-| 保存された coverage | 保存された estimate kind と値 | API の値 |
-|---|---|---|
-| `complete` | `exact`、値あり | `confirmed`。保存値、分子、分母。結果に依存して除外された候補がある場合は `reference` |
-| `complete` | `reference`、値あり | `reference`。推定種別を保持し、保存値、分子、分母、未判定数を返す |
-| `partial` | `exact` または `reference`、値あり | `reference`。判定できた分の保存値、分子、分母、未判定数 |
-| `complete`、`partial`、`unavailable` | `bounds`、上下限あり | `interval`。`[0, 1]` も含め保存された上下限を返す。保存された点推定が空のため `reference` は `null` |
-| `unavailable` | `unavailable`、値と上下限が空 | `unavailable`。保存された未判定・除外理由か、分母が空であることを示す `no_resolved_observations` |
-
-未知の状態と不整合な組み合わせはエラーになります。`MetricCell.evidence` に snapshot ID、対象、フィルタ、定義の bin 版、元の推定種別、母集団・分子・分母・理由別の件数を保持します。`unresolved` は `unknown_count` に、推定の勝敗など結果に依存して除外された保存済みの件数を加えた値です。区間の上下限と参考値は保存値を使います。`snapshotId` は analytics の `metrics evidence --id` で照会できます。
+`evidence.practical` に実用集計の版、分子・分母、保留数、推定に使った根拠の種類別件数が入ります。`evidence.strictValue` に従来の値や区間を保持し、`evidence` の `numerator`、`denominator`、`unknownByReason`、`excludedByReason` には厳格な集計の件数が入ります。`snapshotId` は `metrics evidence --id` で照会できます。実用集計が保存される前の世代は `metrics_stale` になり、元の入力を指定して `metrics generate` を再実行すると閲覧できます。 [集計の規則](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell)
 
 セルは `(metricId, side, condition)` で一意です。得点側を対象とする定義は `scope: "side"` で、セルの `side` は `A` または `B` です。ペア、選手、点を対象とする定義は `scope: "match"` で、セルの `side` は `null` です。analytics の同じ指標 ID が両方の対象を持ちうるときは、Web の `match` 定義の ID に `:match` を付けます。`condition` は条件なしで `null` です。条件がある場合はフィルタ、bin 版、得点側以外の対象から作る安定した文字列です。内容の参照には `evidence` を使います。比較表には `scope: "side"` と `condition: null` を満たす A・B のセルを表示します。
 
-`pointEndings` は同一性・勝者・終了原因が確定した保存済みの点をペア別に数えます。analytics の `point.terminal_cause_count` は推定した終了原因も対象に含めるため、Web 用の内訳は canonical point の保存済み確定スコアと、レビュー済み、V4 の確かな記録、高信頼度の outcome GT のいずれかで裏付けられた原因から作ります。重複候補など点の同一性が未解決の行と、勝敗や原因が推定・不明の点は `excludedPoints` に数えます。対象になる点がゼロの試合では `lost` を `null` にします。
+`pointEndings.causes[].lost` は保存済みの `point.terminal_cause_count` の実用値を得点側別に返します。確定または推定した勝敗を使い、対象が空の側は `null` になります。`practical` に母数と推定根拠ごとの件数を返します。`confirmedLost` は従来の確定集計です。勝者と終了原因が確認でき、同一性が解決した点を数えます。`excludedPoints` は確定集計の保留数です。
 
 各点の `winner.source` は、採点台帳で人手確定した `projects_json` または推定値の `inferred` です。勝者を保留した点は `winner: null` を返し、照合で判明した理由を `winnerHoldReason` に示します。`terminalCauseEvidence` は終了原因の出典を示し、outcome GT を採った場合は版番号、レビュー種別、confidence を含みます。終了原因が保留された場合の理由は `terminalCauseHoldReason` にあります。`reviewed_sequence` の勝者と終了原因は、[指標生成と共通の取り込み結果](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)を使います。
 
-`reviewed_sequence` でポイントの照合を保留したクリップも、一覧と失点内訳で1点として扱います。`server.playerId` は開始サーブに対応する S3 の選手・ペアの根拠があるときに返し、保留理由は `server.playerHoldReason` にあります。勝敗に採点台帳を使った指標は `MetricCell.evidence.winnerSource` を返します。画面では勝敗の根拠と指標の確定・参考・範囲をそれぞれ表示します。
+`reviewed_sequence` でポイントの照合を保留したクリップも、一覧と失点内訳で1点として扱います。`server.playerId` は開始サーブに対応する S3 の選手・ペアの根拠があるときに返し、保留理由は `server.playerHoldReason` にあります。勝敗に採点台帳を使った指標は `MetricCell.evidence.winnerSource` を返します。画面の「集計の詳細」で勝敗と指標の根拠を確認できます。
 
 ## ショットと欠測
 
 保存済みの sequence で一意に支持されたエンドと、打点フレームの S3 ペア割当を読みます。C16 は試合の sequence に保存された SHA-256 で選びます。登録方法は [開発用 DB の手順](../deployment/README.md#ローカル-api) を参照してください。クリップ、イベント ID、フレームが保存済みの開始サーブと一致した試行について、両ペアのエンドが `resolved` の場合に使います。`legacy` の初期 A/B が双方とも未設定の場合は、C16 の開始時の選手名簿で表示上の A/B を定めます。`bounded_single_point` では同じ開始サーブの測定または保存済みのペア割当で C16 のラベルをそろえます。座標の根拠は `courtEndSource` の `match_sequence`、`pair_assignment`、`c16_player_observations` で確認できます。
 
-ペア A が元の正の Y 側にいるときは、打点と着地点を 180 度回転して X と Y の両方の符号を反転します。エンドの解決にはジオメトリを計測したクリップを使います。打球時刻は打球の `clipId` が示すクリップの秒単位です。着地の座標を取得できても、判定する根拠がなければ `landing.call` は `unknown` です。
+ペア A が元の正の Y 側にいるときは、打点と着地点を 180 度回転して X と Y の両方の符号を反転します。エンドの解決にはジオメトリを計測したクリップを使います。打球時刻は打球の `clipId` が示すクリップの秒単位です。着地の座標を取得できても、判定する根拠がなければ `landing.call` は `unknown` です。代表着地点で判定できる場合は `landing.practicalCall` と `landing.practicalSources` に値と根拠を返します。
 
 | 理由 | 座標を返せない条件 |
 |---|---|
@@ -83,7 +75,7 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 試合 API の `metrics` に、得点側ごとの `shot.miss_rate`、`shot.net_error_rate`、`shot.out_long_rate`、`shot.out_wide_rate`、`shot.out_both_rate`、`shot.mean_speed`、`shot.mean_contact_height` が含まれます。条件キーは `stroke=forehand`、`zone=baseline`、`stroke=forehand&zone=baseline` の形式です。値と判定の根拠を保存済みのセルから返します。条件は `evidence.filters.bins`、エリアの版は `evidence.binVersion` にあります。 [区分と集計の定義](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)
 
-各行の `outcome.result` でミス率に使う即時結果を確認できます。`outcome.kind` は人手確定の結果を `confirmed`、S4 などの参考判定を `reference`、保留を `unavailable` で返します。`outcome.source` は採用した判定経路です。結果が不明な場合や、結果に依存する根拠で判定可能な母数から外れる場合は `outcome.holdReason` に理由が入ります。`hitter.side` は集計や `side` フィルタと同じ打球単位の得点側で、根拠の欠測や矛盾がある場合は `null` です。
+各行の `practicalOutcome` にミス率に使う結果と根拠が入ります。 `zone` と `zoneMissingReason` には厳格な判定、`practicalZone` には実用集計と `zone` フィルタが使うエリアが入ります。`outcome.kind` は人手確定の結果を `confirmed`、S4 などの参考判定を `reference`、保留を `unavailable` で返します。`outcome.source` は採用した判定経路です。結果が不明な場合や、結果に依存する根拠で判定可能な母数から外れる場合は `outcome.holdReason` に理由が入ります。`hitter.side` は集計や `side` フィルタと同じ打球単位の得点側で、根拠の欠測や矛盾がある場合は `null` です。
 
 `ShotTrajectory` の `segments` は `[t, x, y, z]` の連続区間の配列です。時刻は打点からの秒、位置は m で、打点・着地点と同じくネットが Y=0、ペア A が負の Y 側です。`input` にシーンの版・SHA-256 とジオメトリの版を返します。`sourceKind` で推定点を含む軌道が分かります。軌道を返せない場合の理由は `trajectoryMissingReason`、エリアを返せない理由は `zoneMissingReason` にあります。
 
@@ -92,6 +84,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `GET /v0/matches/{id}/serves` は、認可された試合のサーブ行と指標を返します。`serveSide` は `deuce` または `ad`、`pointOutcome` はサーバーから見た `won` または `lost` です。打点窓でサイドが一意に決まらない場合やスコアと食い違う場合は `serveSide` が `null` になり、`evidence` にスコアと打点の判定をそれぞれ残します。サーブ番号、種類、イン／フォルト／レット、コース、球速、軌道の欠測理由は該当する `*MissingReason` で確認できます。
 
 `outcome` はイン／フォルト／レットの結果と確度を `result`、`kind`、`source`、`holdReason` で返します。確かなレット注釈で結果が決まった場合、`source` は `annotated_service_let` で、`evidence.resultEventIds` から根拠にたどれます。
+
+`practicalCourse` は番号・判定領域・競合を確認した代表着地をコースに割り当てた値です。推定着地や代表値を使った根拠は `practicalCourseSources` に入ります。`course` と `courseMissingReason` に従来の厳格な観測を保持します。
 
 `trajectory` はショット分析と共通の `ShotTrajectory` です。`landing` は同じ座標系なので、着地の印に使えます。`metrics` は通常の試合 API と同じ世代の保存済みセルです。条件は `serve_side=deuce&point_outcome=won` の形式で、内訳では `&serve_type=serve_overhead` または `&serve_course=t` が続きます。`metrics` の `side` はサーバーのペア A/B を表します。 [集計と保留条件](../../tennis_scene/analytics/README.md#serve-analysis-by-court-side-and-point-result)
 

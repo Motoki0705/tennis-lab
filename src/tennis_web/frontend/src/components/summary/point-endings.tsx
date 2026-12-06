@@ -2,7 +2,8 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import type { MatchSide, PointEndings as PointEndingsData, TerminalCause } from "@/lib/contract/types";
+import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
+import type { MatchSide, PointEndings as PointEndingsData, PracticalSource, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL } from "@/lib/format";
 
 const LOSS_LABEL: Partial<Record<TerminalCause, string>> = {
@@ -17,16 +18,43 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
     A: c.lost.A,
     B: c.lost.B,
   }));
-  const unknown = endings.excludedPoints;
   return (
     <section className="flex flex-col gap-4" aria-labelledby="endings-heading">
       <div>
         <h2 id="endings-heading" className="text-lg font-semibold">
           どうやって失点したか
         </h2>
-        <p className="text-sm text-muted-foreground">
-          失点の原因をペアごとに数えました。勝敗か終わり方が確定していない{unknown}ポイントは含みません。
-        </p>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">集計の詳細</summary>
+          <p className="mt-1">確定集計で保留 {endings.excludedPoints}ポイント</p>
+          {sides.map((side) => {
+            const evidence = endings.causes[0]?.practical[side.id];
+            if (!evidence) return null;
+            const sources = Object.entries(evidence.bySource) as [PracticalSource, number][];
+            return (
+              <p key={side.id}>
+                {side.label}の集計対象 {evidence.denominator}ポイント
+                {evidence.estimatedCount > 0 && (
+                  <>（推定・自動判定 {evidence.estimatedCount}ポイント、{sources.map(([source, count]) => `${PRACTICAL_SOURCE_LABEL[source]} ${count}件`).join("、")}）</>
+                )}
+              </p>
+            );
+          })}
+          <table className="mt-2 text-left [&_td]:pr-3 [&_th]:pr-3">
+            <caption className="text-left">確定した失点</caption>
+            <thead>
+              <tr><th scope="col">原因</th>{sides.map((side) => <th key={side.id} scope="col">{side.label}</th>)}</tr>
+            </thead>
+            <tbody>
+              {endings.causes.map((row) => (
+                <tr key={row.cause}>
+                  <th scope="row">{LOSS_LABEL[row.cause] ?? CAUSE_LABEL[row.cause]}</th>
+                  {sides.map((side) => <td key={side.id}>{row.confirmedLost[side.id] ?? "—"}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <div className="h-80 w-full">

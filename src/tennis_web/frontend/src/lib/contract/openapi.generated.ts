@@ -420,6 +420,14 @@ export interface components {
              */
             call: "in" | "out" | "unknown";
             /**
+             * Practicalcall
+             * @default unknown
+             * @enum {string}
+             */
+            practicalCall: "in" | "out" | "unknown";
+            /** Practicalsources */
+            practicalSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
+            /**
              * Source
              * @enum {string}
              */
@@ -633,7 +641,7 @@ export interface components {
              */
             side: ("A" | "B") | null;
             /** Value */
-            value: components["schemas"]["ConfirmedValue"] | components["schemas"]["ReferenceValue"] | components["schemas"]["IntervalValue"] | components["schemas"]["UnavailableValue"];
+            value: components["schemas"]["ConfirmedValue"] | components["schemas"]["ReferenceValue"] | components["schemas"]["UnavailableValue"];
         };
         /** MetricDefinition */
         MetricDefinition: {
@@ -687,6 +695,7 @@ export interface components {
             };
             /** Numerator */
             numerator: number;
+            practical: components["schemas"]["PracticalMetricEvidence"] | null;
             /** Snapshotid */
             snapshotId: string;
             /**
@@ -694,6 +703,8 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "partial" | "unavailable";
+            /** Strictvalue */
+            strictValue: components["schemas"]["ConfirmedValue"] | components["schemas"]["ReferenceValue"] | components["schemas"]["IntervalValue"] | components["schemas"]["UnavailableValue"];
             /** Subjectid */
             subjectId: string;
             /**
@@ -807,7 +818,9 @@ export interface components {
              * @enum {string}
              */
             cause: "winner" | "unreturned" | "net_error" | "out_long" | "out_wide" | "out_both" | "double_fault" | "other" | "unknown";
+            confirmedLost: components["schemas"]["LostCounts"];
             lost: components["schemas"]["LostCounts"];
+            practical: components["schemas"]["SidePracticalMetricEvidence"];
         };
         /** PointEndings */
         PointEndings: {
@@ -996,6 +1009,42 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** PracticalMetricEvidence */
+        PracticalMetricEvidence: {
+            /** Bysource */
+            bySource: {
+                [key: string]: number;
+            };
+            /** Candidatecount */
+            candidateCount: number;
+            /** Denominator */
+            denominator: number;
+            /** Estimatedcount */
+            estimatedCount: number;
+            /** Measurementsum */
+            measurementSum: number | null;
+            /** Numerator */
+            numerator: number;
+            /** Unknowncount */
+            unknownCount: number;
+            /** Value */
+            value: number | null;
+            /**
+             * Version
+             * @constant
+             */
+            version: "practical.v1";
+        };
+        /** PracticalShotResult */
+        PracticalShotResult: {
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both";
+            /** Sources */
+            sources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
+        };
         /** ReferenceValue */
         ReferenceValue: {
             /** Denominator */
@@ -1060,6 +1109,10 @@ export interface components {
             pointOutcomeMissingReason: string | null;
             /** Pointwinnerteam */
             pointWinnerTeam: ("A" | "B") | null;
+            /** Practicalcourse */
+            practicalCourse: ("t" | "body" | "wide") | null;
+            /** Practicalcoursesources */
+            practicalCourseSources: ("outcome_dependent" | "inferred_winner" | "most_likely_path" | "observed_landing" | "estimated_landing" | "nominal_line_call" | "nearest_bin" | "estimated_measurement")[];
             /** Result */
             result: ("in" | "fault" | "let") | null;
             /** Resultmissingreason */
@@ -1252,6 +1305,9 @@ export interface components {
             outcome: components["schemas"]["ShotAnalysisOutcome"];
             /** Pointid */
             pointId: string | null;
+            practicalOutcome: components["schemas"]["PracticalShotResult"] | null;
+            /** Practicalzone */
+            practicalZone: ("net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline") | null;
             /** Role */
             role: ("serve" | "return" | "rally") | null;
             /** Speedkmh */
@@ -1342,6 +1398,11 @@ export interface components {
             A: number;
             /** B */
             B: number;
+        };
+        /** SidePracticalMetricEvidence */
+        SidePracticalMetricEvidence: {
+            A: components["schemas"]["PracticalMetricEvidence"];
+            B: components["schemas"]["PracticalMetricEvidence"];
         };
         /** TerminalCauseEvidence */
         TerminalCauseEvidence: {

@@ -14,8 +14,8 @@ from sqlalchemy import Connection
 
 from src.tennis_scene.analytics.comparison.report import index_cells
 from src.tennis_scene.analytics.db.statistics import (
-    annotated_sequence_generation,
     read_statistics_tables,
+    statistics_generation_matches,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
@@ -284,12 +284,11 @@ def read_verified_scope(
     )
     if "point_outcome_gt_labels" in tables or policy.outcome_gt is not None:
         raise ValueError("Archived prediction scope includes the scoring reference")
-    actual = annotated_sequence_generation(tables, policy)
     expected = item["evidence"]["statistics_generation"]
-    if actual != expected:
+    if not statistics_generation_matches(tables, policy, policy, expected):
         raise ValueError(
             f"{saved.case.label}/{method}: DB statistics generation differs "
-            f"from the saved fingerprint ({actual} != {expected})"
+            f"from the saved fingerprint ({expected})"
         )
     return tables, policy
 

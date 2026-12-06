@@ -664,6 +664,18 @@ def _depth_bin(depth: float) -> str:
     return DEPTH_BINS[sum(depth >= edge for edge in DEPTH_BIN_EDGES_M)]
 
 
+def representative_landing_bins(
+    x: float, depth: float, *, half_width: float, contact_x: float | None, radius: float
+) -> dict[str, str]:
+    """Apply the existing bin edges to a single hitter-normalized landing."""
+    bins = {"landing_depth": _depth_bin(depth), "landing_lane": _lane_bin(x, half_width)}
+    landing_side = _one_x_side([x], radius)
+    contact_side = _one_x_side([contact_x], radius) if contact_x is not None else 0
+    if contact_side and landing_side:
+        bins["landing_course"] = "crosscourt" if contact_side != landing_side else "down_the_line"
+    return bins
+
+
 def _resolve_landing_bin(
     candidates: set[str],
     *,

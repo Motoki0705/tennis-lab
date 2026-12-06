@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any
 
 from sqlalchemy import Connection, Engine, select
@@ -53,7 +53,10 @@ from src.tennis_scene.analytics.positioning_contract import (
 )
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
-from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
+from src.tennis_scene.analytics.shot_outcomes import (
+    practical_shot_outcome,
+    shot_analysis_outcome,
+)
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
@@ -72,6 +75,8 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
+_PREVIOUS_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v15"
+_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v16"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -252,11 +257,13 @@ def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
 
 def statistics_generation_matches(
     tables: Tables, current_policy: InputPolicy, saved_policy: InputPolicy,
-    generation: str | None,
+    generation: str | None, *, require_current_version: bool = False,
 ) -> bool:
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
+    if require_current_version:
+        return generation == _fingerprint(tables, saved_policy, version=_PRACTICAL_STATISTICS_VERSION)
     versions: tuple[str, ...]
     if saved_policy.mode == REVIEWED_SEQUENCE:
         versions = (_REVIEWED_SEQUENCE_VERSION,)
@@ -266,7 +273,7 @@ def statistics_generation_matches(
         versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
-        for version in versions
+        for version in (_PRACTICAL_STATISTICS_VERSION, _PREVIOUS_PRACTICAL_STATISTICS_VERSION, *versions)
     )
 
 
@@ -409,6 +416,8 @@ def _point_result(point: PointFacts) -> Row:
 def _contact_result(contact: Contact, clips: dict[int, Row]) -> Row:
     geometry = contact.geometry
     trajectory, trajectory_hold = shot_trajectory_record(geometry, clips)
+    outcome = shot_analysis_outcome(contact)
+    practical = practical_shot_outcome(contact, strict=outcome)
     return {
         "ball_event_id": contact.id,
         "point_id": contact.point_id,
@@ -426,9 +435,11 @@ def _contact_result(contact: Contact, clips: dict[int, Row]) -> Row:
         "stroke": contact.stroke,
         "contact_zone": contact.zone.zone,
         "contact_zone_missing_reason": contact.zone.missing_reason,
+        "practical_contact_zone": contact.practical_zone,
         "shot_analysis_exclusion": contact.analysis_exclusion,
         "shot_analysis_team": contact.team,
-        "shot_analysis_outcome": shot_analysis_outcome(contact).to_record(),
+        "shot_analysis_outcome": outcome.to_record(),
+        "practical_shot_analysis_outcome": asdict(practical) if practical is not None else None,
         "trajectory_saved": trajectory is not None,
         "trajectory_missing_reason": trajectory_hold,
         "trajectory_evidence": {
@@ -895,27 +906,11 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    if policy.mode == REVIEWED_SEQUENCE:
-        version = _REVIEWED_SEQUENCE_VERSION
-        generation = _fingerprint(tables, policy, version=version)
-    elif policy.mode == ANNOTATED_SEQUENCE:
-        version = _ANNOTATED_SEQUENCE_VERSION
-        generation = annotated_sequence_generation(tables, policy)
-    else:
-        version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION if policy.geometry_line_call_reference else STATISTICS_VERSION
-        generation = _fingerprint(tables, policy, version=version)
+    version = _PRACTICAL_STATISTICS_VERSION
+    generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
         tables, generation=generation, input_policy=policy
     )
-    if version == STATISTICS_VERSION and any(
-        cell.record.filters["confirmation_evidence"].get("legal_serve_gt_label_ids") for cell in cells
-    ):
-        version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION
-        generation = _fingerprint(tables, policy, version=version)
-        cells = [
-            replace(cell, record=replace(cell.record, filters={**cell.record.filters, "generation": generation}))
-            for cell in cells
-        ]
     snapshots = _store_cells(engine, tables, generation, cells)
     clips = {row["id"]: row for row in tables["clips"]}
     geometry_report = {"geometry_line_call_comparison": compare_geometry_line_calls(

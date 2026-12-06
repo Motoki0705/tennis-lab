@@ -13,12 +13,11 @@ import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains } from "./measure-strip";
-import { FEW_SHOTS, FewShotsBadge, FewShotsNote, knownResults, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
+import { MissSummary, ShotRateDetails } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
   filterByResult,
-  HeldNote,
   MatchCoverage,
   readResultFilter,
   ResultPicker,
@@ -45,9 +44,9 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const team = sideOf(data, side);
 
   const sideRows = data.shots.filter((r) => r.hitter.side === side);
-  const inZone = (z: ContactZone) => sideRows.filter((r) => r.zone === z);
-  const counts = Object.fromEntries(CONTACT_ZONES.map((z) => [z, inZone(z).length])) as Record<ContactZone, number>;
-  const unzoned = sideRows.filter((r) => r.zone === null);
+  const inZone = (z: ContactZone) => sideRows.filter((r) => r.practicalZone === z);
+  const unzoned = sideRows.filter((r) => r.practicalZone === null).length;
+  const estimatedZones = sideRows.filter((r) => r.zone === null && r.practicalZone !== null).length;
   const unattributed = unattributedShots(data.shots);
   const rows: ShotAnalysisRow[] = inZone(zone);
   const cells = data.table[side][shotConditionKey({ zone })];
@@ -61,33 +60,23 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const selectedRow = shown.some((r) => r.id === selectedShot) ? selectedShot : null;
   const chooseZone = (z: ContactZone) => set({ zone: z === DEFAULT_ZONE ? null : z, shot: null });
   const zoneRadio = useRovingRadios(CONTACT_ZONES, zone, chooseZone);
-  const fewZones = CONTACT_ZONES.some((z) => {
-    const known = knownResults(data.table[side][shotConditionKey({ zone: z })].miss.value);
-    return known !== null && known < FEW_SHOTS;
-  });
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
-        <ShotKindLegend />
       </div>
-      <HeldNote />
 
       <div className="flex flex-col gap-2">
-        <p className="text-sm">
-          <span className="font-medium">{team.label}</span>のサーブ以外の打球 <span className="font-numeric font-semibold">{sideRows.length}</span>本のうち、
-          打った場所のエリアがわかったのは <span className="font-numeric font-semibold">{sideRows.length - unzoned.length}</span>本です。
-          <span className="text-muted-foreground">
-            エリアがわからない{unzoned.length}本はどのエリアにも入れていません。種類がわからない打球とセンターボレーは、エリア別には入れています。
-            打ったペアがわからない{unattributed}本は、どちらのペアにも入れていません。
-          </span>
-        </p>
-        <MatchCoverage coverage={data.coverage} unattributed={unattributed} />
+        <MatchCoverage coverage={data.coverage} unattributed={unattributed}>
+          <p className="mt-2">
+            {team.label}はエリア割当 {sideRows.length - unzoned}本（代表座標で割当 {estimatedZones}本）、判定保留 {unzoned}本。
+          </p>
+        </MatchCoverage>
       </div>
 
       <div className="flex">
-        <ResultPicker rows={rows} value={result} onChange={(v) => set({ result: v === "all" ? null : v, shot: null })} />
+        <ResultPicker value={result} onChange={(v) => set({ result: v === "all" ? null : v, shot: null })} />
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
         <div className="flex flex-col gap-2">
@@ -100,21 +89,25 @@ export function ZoneAnalysis(data: ShotScreenData) {
               show={{ trajectory: true, contact: true }}
               selectedId={selectedRow}
               onSelect={(id) => set({ shot: id === selectedRow ? null : id })}
-              zones={{ counts, selected: zone, onSelect: chooseZone }}
+              zones={{ selected: zone, onSelect: chooseZone }}
             />
           </div>
           <p className="text-[11px] text-muted-foreground">
             手前のコートの帯か、帯の名前を押すとエリアを選べます。名前は矢印キーでも選べます。
-            {unplacedShots(shown) > 0 && `座標を出せない打球 ${unplacedShots(shown)}本は図にありません。`}
             {team.label}が下から上へ打つ向きにそろえています。
           </p>
           <ShotCourtLegend color={color} trajectory contact />
+          {unplacedShots(shown) > 0 && (
+            <details className="text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer">座標の欠測</summary>
+              <p>図に出せる座標がない打球 {unplacedShots(shown)}本</p>
+            </details>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-col gap-2 rounded-2xl border bg-card p-4">
             <p className="text-sm font-medium">エリアごとのミス率</p>
-            {/* The badges inside the radios take no focus; the legend above and the note below explain them. */}
             <div role="radiogroup" aria-label="エリアを選ぶ" className="flex flex-col">
               {CONTACT_ZONES.map((z) => {
                 const miss = data.table[side][shotConditionKey({ zone: z })].miss;
@@ -129,34 +122,24 @@ export function ZoneAnalysis(data: ShotScreenData) {
                       active ? "bg-muted font-medium" : "hover:bg-muted/60",
                     )}
                   >
-                    {/* On a phone the name and the counts take the whole width; the bar and the value share the next line. */}
-                    <span className="col-span-2 min-w-0 sm:col-span-1">
-                      <span className="block truncate">{ZONE_LABEL[z]}</span>
-                      <RateCounts cell={miss} rows={inZone(z)} className="text-[11px]" />
-                    </span>
+                    <span className="col-span-2 min-w-0 sm:col-span-1">{ZONE_LABEL[z]}</span>
                     <span>{miss.value.kind !== "unavailable" && <RatioTrack value={miss.value} color={color} />}</span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="font-numeric min-w-14 text-right whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
-                      <FewShotsBadge value={miss.value} focusable={false} />
-                      <ShotKindBadge kind={miss.value.kind} focusable={false} />
-                    </span>
+                    <span className="font-numeric min-w-14 text-right whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
                   </button>
                 );
               })}
             </div>
-            {fewZones && <FewShotsNote />}
           </div>
 
           <section aria-labelledby="zone-detail" className="flex flex-col gap-4 rounded-2xl border bg-card p-4">
             <div>
               <h3 id="zone-detail" className="text-base font-semibold">
                 {ZONE_LABEL[zone]}から打ったショット
-                <span className="font-numeric ml-2 text-sm font-normal text-muted-foreground">{rows.length}本</span>
               </h3>
               <p className="text-xs text-muted-foreground">{zoneRange(zone)}</p>
             </div>
             <div className="grid gap-5 md:grid-cols-2">
-              <MissSummary cells={cells} rows={rows} color={color} />
+              <MissSummary cells={cells} color={color} />
               <div className="flex flex-col gap-3">
                 <MeasureStrip
                   label="球速"
@@ -183,23 +166,18 @@ export function ZoneAnalysis(data: ShotScreenData) {
                 {ANALYSIS_STROKES.map((stroke) => {
                   const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
                   return (
-                    <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
+                    <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
                       <span className="min-w-0 truncate">{STROKE_LABEL[stroke]}</span>
                       <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
-                      <span className="flex items-center gap-1">
-                        <FewShotsBadge value={miss.value} />
-                        <ShotKindBadge kind={miss.value.kind} />
-                      </span>
-                      {/* The counts take the whole width, so the badges never squeeze them. */}
-                      <RateCounts cell={miss} rows={rows.filter((r) => r.stroke === stroke)} className="col-span-3 text-[11px]" />
+                      <div className="col-span-2"><ShotRateDetails cell={miss} /></div>
                     </li>
                   );
                 })}
               </ul>
-              <p className="text-[11px] text-muted-foreground">
-                このエリアの種類がわからない{rows.filter((r) => r.stroke === null).length}本とセンターボレー
-                {rows.filter((r) => r.stroke === "volley_center").length}本は、種類ごとの行に入っていません。
-              </p>
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="cursor-pointer">種類の判定</summary>
+                <p>種類不明 {rows.filter((r) => r.stroke === null).length}本、センターボレー {rows.filter((r) => r.stroke === "volley_center").length}本。</p>
+              </details>
             </div>
           </section>
         </div>

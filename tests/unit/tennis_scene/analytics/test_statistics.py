@@ -28,7 +28,10 @@ from src.tennis_scene.analytics.statistics_inputs import (
     shot_analysis_coverage,
     statistics_input,
 )
-from src.tennis_scene.analytics.statistics_sequence import SequenceRatePopulation
+from src.tennis_scene.analytics.statistics_sequence import (
+    SequenceRatePopulation,
+    most_likely_transitions,
+)
 from src.tennis_scene.clip_studio.project import MatchSettings, count_to_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
@@ -479,17 +482,21 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     fixture.attribute_to(serve, "A")
     fixture.attribute_to(target, "B")
     fixture.event(point, 35, "bounce", kind="bounce")
-    detail = {
-        "bins_json": {
-            "contact_height": "1.0-1.5m",
-            "landing_lane": "right",
-            "landing_depth": "0-2m",
-        },
-        "landing_missing_reason": None,
-        "landing_result": "in",
+    bins = {
+        "contact_height": "1.0-1.5m",
+        "landing_lane": "right",
+        "landing_depth": "0-2m",
     }
-    fixture.geometry(serve, **detail, landing_source_kind="estimated")
-    fixture.geometry(target, **detail, landing_source_kind="observed")
+    fixture.geometry(
+        serve, bins_json={**bins, "landing_course": "crosscourt"},
+        landing_source_kind="estimated", landing_missing_reason=None, landing_result="in",
+        quality_json={"landing_region": "service_box"},
+    )
+    fixture.geometry(
+        target, bins_json={**bins, "landing_course": "down_the_line"},
+        landing_source_kind="observed", landing_missing_reason=None, landing_result="in",
+        quality_json={"landing_region": "opponent_half"},
+    )
     data, cells = fixture.aggregate()
     assert data.local_points[1].diagnostics == (
         {
@@ -506,6 +513,18 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     )
     assert (rate.value, rate.denominator) == (1, 1)
     assert rate.excluded_by_reason == {"estimated_landing": 1}
+    for metric, expected in (
+        ("conditional.landing_out_rate", 0.0),
+        ("conditional.landing_geometry_out_rate", 0.0),
+        ("conditional.landing_point_win_rate", 1.0),
+    ):
+        for condition in ({"landing_depth": "0-2m"}, {"landing_course": "crosscourt"}):
+            estimated = _metric(cells, metric, "A", bins=condition)
+            assert estimated.denominator == 0
+            practical = estimated.practical_estimate
+            assert practical is not None
+            assert (practical.value, practical.numerator, practical.denominator) == (expected, int(expected), 1)
+            assert practical.by_source == {"estimated_landing": 1}
     assert (
         _metric(
             cells,
@@ -1221,6 +1240,10 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert game.record.source_ids["excluded_support_point_ids"] == [1, 2, 3, 4]
     assert _routes(game.record) == {"auto_game_ledger", "unconfirmed"}
     assert game.unknown_by_reason == {first_hold: 1}
+    practical = game.record.practical_estimate
+    assert practical is not None
+    assert (practical.value, practical.denominator, practical.unknown_count) == (1.0, 1, 1)
+    assert practical.by_source == {"most_likely_path": 1}
     converted = _cell(cells, "score.break_point_conversion_rate", "B")
     assert (converted.record.numerator, converted.record.denominator) == (0, 0)
     assert (converted.record.estimate_kind, converted.record.lower_bound, converted.record.upper_bound) == (
@@ -1230,6 +1253,33 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert converted.unknown_by_reason == {
         "score_chain_interrupted": 1, first_hold: 1,
     }
+
+
+def test_sequence_point_estimate_uses_a_connected_weighted_path() -> None:
+    def edge(
+        key: int, start: int, before: int, after: int, *,
+        players: float = 0.0, repairs: int = 0, rejected: int = 0,
+    ) -> Row:
+        return {
+            "id": key, "option_id": key, "start_layer": start, "stop_layer": start + 1,
+            "before_state": before, "after_state": after,
+            "evidence": {"cost": {
+                "rejected": rejected, "local": 0.0,
+                "players": players, "repairs": repairs, "shared": [[0.0, 0.0]],
+            }},
+        }
+
+    rows = [
+        edge(1, 0, 0, 1),
+        edge(2, 0, 0, 2, players=2.0),
+        edge(3, 1, 1, 3, repairs=1),
+        edge(4, 1, 2, 3),
+        edge(5, 0, 0, 4, rejected=1),
+        edge(6, 1, 4, 3),
+    ]
+    # The most plausible first edge alone would take us through a costlier repair.
+    # The cheaper two-edge path that rejects an observation is outside DP support.
+    assert [row["id"] for row in most_likely_transitions(list(reversed(rows)))] == [2, 4]
 
 
 def test_split_statistics_keep_point_opportunities_and_require_complete_games() -> None:
@@ -1597,6 +1647,10 @@ def test_conditioned_inferred_win_uses_the_winners_outcome_dependent_route() -> 
         ("conditional.landing_point_win_rate", {"landing_depth": "0-2m"}),
     ):
         rate = _metric(cells, metric, "A", bins=bins)
+        practical = rate.practical_estimate
+        assert practical is not None
+        assert (practical.value, practical.numerator, practical.denominator) == (1.0, 1, 1)
+        assert practical.by_source["inferred_winner"] == 1
         assert (rate.value, rate.denominator, rate.lower_bound, rate.upper_bound) == (
             None, 0, 0, 1,
         )

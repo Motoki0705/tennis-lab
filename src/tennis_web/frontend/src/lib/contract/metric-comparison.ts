@@ -1,6 +1,6 @@
-import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "./types";
+import type { MatchDetail, MetricCell, MetricDefinition, SideId } from "./types";
 
-type ComparisonRow = { definition: MetricDefinition; values: Record<SideId, MetricValue>; usesReviewedWinners: boolean };
+type ComparisonRow = { definition: MetricDefinition; cells: Record<SideId, MetricCell> };
 
 function cellKey(metricId: string, side: SideId | null, condition: string | null): string {
   return JSON.stringify([metricId, side, condition]);
@@ -28,8 +28,7 @@ export function comparisonMetrics({ metricDefinitions, metrics }: Pick<MatchDeta
     if (!a || !b) throw new Error(`Metric ${definition.id} needs both comparison sides`);
     rows.push({
       definition,
-      values: { A: a.value, B: b.value },
-      usesReviewedWinners: a.evidence?.winnerSource === "projects_json" || b.evidence?.winnerSource === "projects_json",
+      cells: { A: a, B: b },
     });
   }
   return rows;

@@ -21,21 +21,26 @@ test("demo data is synthetic and deterministic", () => {
   assert.deepEqual(demoMatches(), matches);
 });
 
-test("estimated and unknown winners do not narrow the points-won interval", () => {
+test("the points-won display uses estimated winners and preserves the strict interval", () => {
   for (const m of matches) {
     const resolved = m.points.filter(isResolved);
     const unresolved = m.points.length - resolved.length;
     assert.ok(m.points.some((p) => p.winner?.status === "estimated"), `${m.id} needs estimated winners to test this`);
     for (const side of ["A", "B"] as const) {
-      const value = cell(m, "points_won_rate", side);
+      const metric = m.metrics.find((entry) => entry.metricId === "points_won_rate" && entry.side === side);
+      assert.ok(metric?.evidence?.practical);
+      const winners = m.points.filter((point) => point.winner !== null);
       const won = resolved.filter((p) => p.winner.side === side).length;
-      assert.equal(value.kind, "interval");
-      if (value.kind !== "interval") continue;
-      assert.equal(value.denominator, m.points.length);
-      assert.equal(value.unresolved, unresolved);
-      assert.equal(value.low, won / m.points.length);
-      assert.equal(value.high, (won + unresolved) / m.points.length);
-      assert.equal(value.reference, won / resolved.length);
+      const numerator = winners.filter((point) => point.winner?.side === side).length;
+      assert.deepEqual(metric.value, {
+        kind: "reference", value: numerator / winners.length, numerator,
+        denominator: winners.length, unresolved: m.points.length - winners.length,
+      });
+      assert.deepEqual(metric.evidence.strictValue, {
+        kind: "interval", low: won / m.points.length, high: (won + unresolved) / m.points.length,
+        denominator: resolved.length, unresolved, reference: null,
+      });
+      assert.equal(metric.evidence.practical.bySource.inferred_winner, winners.length - resolved.length);
     }
   }
 });
@@ -50,7 +55,7 @@ test("metric cells cover every definition for both sides with valid values", () 
     for (const def of unconditioned) {
       for (const side of ["A", "B"] as const) {
         const v = cell(m, def.id, side);
-        if (v.kind === "interval") assert.ok(0 <= v.low && v.low <= v.high && v.high <= 1);
+        if (v.kind !== "unavailable" && def.unit === "ratio") assert.ok(0 <= v.value && v.value <= 1);
         if (v.kind === "reference") assert.ok(v.unresolved >= 0 && v.denominator >= 0);
         if (v.kind === "unavailable") assert.ok(v.reason.length > 0);
       }
@@ -86,7 +91,7 @@ const metrics = [
 
 test("comparison uses only the unconditioned cells for both sides", () => {
   assert.deepEqual(comparisonMetrics({ metricDefinitions, metrics }), [
-    { definition: comparisonDefinition, values: { A: a.value, B: b.value }, usesReviewedWinners: false },
+    { definition: comparisonDefinition, cells: { A: a, B: b } },
   ]);
 });
 
@@ -95,12 +100,13 @@ test("the winner source is shown independently from the estimate kind", () => {
     snapshotId: "1", subjectType: "team", subjectId: "A", filters: {}, binVersion: null,
     status: "complete", estimateKind: "exact", numerator: 3, denominator: 5,
     candidateCount: 5, unknownCount: 0, unknownByReason: {}, excludedByReason: {}, winnerSource: "projects_json",
+    strictValue: a.value, practical: null,
   } };
   const reference: MetricCell = { ...b, value: { kind: "reference", value: 0.4, numerator: 2, denominator: 5, unresolved: 1 } };
   const [row] = comparisonMetrics({ metricDefinitions: [comparisonDefinition], metrics: [exact, reference] });
-  assert.equal(row.usesReviewedWinners, true);
-  assert.equal(row.values.A.kind, "confirmed");
-  assert.equal(row.values.B.kind, "reference");
+  assert.equal(row.cells.A.evidence?.winnerSource, "projects_json");
+  assert.equal(row.cells.A.value.kind, "confirmed");
+  assert.equal(row.cells.B.value.kind, "reference");
 });
 
 test("comparison rejects duplicate hidden cells and a missing unconditioned side", () => {
@@ -108,17 +114,36 @@ test("comparison rejects duplicate hidden cells and a missing unconditioned side
   assert.throws(() => comparisonMetrics({ metricDefinitions, metrics: metrics.filter((cell) => cell !== b) }), /needs both comparison sides/);
 });
 
-test("point endings count only confirmed points with a known cause", () => {
+test("point endings count inferred winners and preserve confirmed losses", () => {
   for (const m of matches) {
-    const counted = m.points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
-    const total = m.pointEndings.causes.reduce((sum, c) => {
-      assert.ok(c.lost.A !== null && c.lost.B !== null);
-      return sum + c.lost.A + c.lost.B;
-    }, 0);
-    assert.equal(total, counted.length);
-    assert.equal(m.pointEndings.excludedPoints, m.points.length - counted.length);
+    const practical = m.points.filter((p) => p.winner && p.terminalCause !== "unknown");
+    const confirmed = practical.filter(isResolved);
+    assert.equal(m.pointEndings.excludedPoints, m.points.length - confirmed.length);
+    for (const row of m.pointEndings.causes) {
+      for (const side of ["A", "B"] as const) {
+        const selected = practical.filter((p) => p.winner?.side !== side);
+        const inferred = selected.filter((p) => p.winner?.status === "estimated").length;
+        assert.equal(row.lost[side], selected.filter((p) => p.terminalCause === row.cause).length);
+        assert.equal(row.confirmedLost[side], confirmed.filter((p) => p.winner.side !== side && p.terminalCause === row.cause).length);
+        assert.equal(row.practical[side].bySource.inferred_winner ?? 0, inferred);
+      }
+    }
+    assert.ok(practical.length > confirmed.length);
     assert.deepEqual(computePointEndings(m.points), m.pointEndings);
   }
+});
+
+test("a lone estimated loss fills the chart and leaves confirmed counts unavailable", () => {
+  const point = matches[0].points.find((p) => p.winner?.status === "estimated" && p.terminalCause !== "unknown");
+  assert.ok(point?.winner);
+  const endings = computePointEndings([point]);
+  const row = endings.causes.find((entry) => entry.cause === point.terminalCause);
+  assert.ok(row);
+  const loser = point.winner.side === "A" ? "B" : "A";
+  assert.deepEqual(row.confirmedLost, { A: null, B: null });
+  assert.deepEqual(row.practical[loser].bySource, { inferred_winner: 1 });
+  assert.equal(row.lost[loser], 1);
+  assert.equal(row.lost[point.winner.side], null);
 });
 
 test("estimated points keep their status instead of becoming confirmed", () => {

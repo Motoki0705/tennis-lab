@@ -76,9 +76,11 @@ def _example(
         "contact_x_m": contact_x, "outgoing_speed_mps": speed,
         "first_bounce_x_m": landing_x, "first_bounce_y_m": -end * 5.1,
         "landing_source_kind": "observed",
+        "landing_result": "in",
         "quality_json": {
             "contact_window_fully_observed": True, "landing_window_fully_observed": True,
             "contact_x_side": 0 if abs(contact_x) < 0.033 else (1 if -end * contact_x > 0 else -1),
+            "landing_region": "service_box",
         },
     }
     shot = Contact(
@@ -174,6 +176,7 @@ def test_serve_side_uses_server_perspective_and_score(
     )))
     assert (serve.score_side, serve.contact_side, serve.side.value) == (side, side, side)
     assert serve.course.value == course
+    assert serve.practical_course.value == course
     assert serve.number.value == 2
     assert serve.number_basis == MATCH_SEQUENCE_SOURCE
     assert serve.number_restriction == "serve_number_depends_on_own_result"
@@ -181,6 +184,44 @@ def test_serve_side_uses_server_perspective_and_score(
     assert serve.point_outcome.value == "lost"
     assert serve.score.source_sha256 == "b" * 64
     assert serve.speed_kmh.value == 108.0
+
+
+@pytest.mark.parametrize(
+    ("region", "number", "admitted"),
+    [("service_box", 1, True), ("opponent_half", 1, False), ("service_box", None, False)],
+)
+def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
+    region: str, number: int | None, admitted: bool,
+) -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), score_source="projects_json", winner="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    event = fixture.event(point, 4, "serve_overhead", -1)
+    fixture.attempt(point, event, 1, "unknown")["serve_number"] = number
+    fixture.geometry(
+        event, profile_id=1, contact_x_m=1.4, first_bounce_x_m=-2.2, first_bounce_y_m=5.1,
+        landing_source_kind="estimated", landing_missing_reason=None, landing_result="in",
+        quality_json={"contact_window_fully_observed": True, "contact_x_side": 1, "landing_region": region},
+    )
+    _, cells = fixture.aggregate()
+    for metric, bins in (
+        ("serve.first_in_rate", None),
+        ("serve.course_share", {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}),
+    ):
+        record = next(
+            cell.record for cell in cells if cell.record.metric_id == metric
+            and cell.record.subject_id == "A" and cell.record.filters.get("bins") == bins
+        )
+        practical = record.practical_estimate
+        assert record.denominator == 0 and record.value is None
+        assert practical is not None
+        assert (practical.numerator, practical.denominator, practical.value) == (
+            int(admitted), int(admitted), 1.0 if admitted else None,
+        )
+        assert practical.by_source == ({"estimated_landing": 1} if admitted else {})
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,8 @@ import type {
   MetricEvidence,
   MetricUnit,
   MetricValue,
+  PracticalMetricEvidence,
+  PracticalSource,
   ShotAnalysisMetricId,
   ShotAnalysisOutcome,
   ShotAnalysisRow,
@@ -95,13 +97,11 @@ export function shotConditions(): ShotConditionParts[] {
 }
 
 /**
- * A `shot.*` cell: the stored value and the counts it was computed from. The
- * API always sends `evidence` for these cells; a range keeps its numerator
- * only there.
+ * A `shot.*` cell holds a display estimate and its strict evidence.
  */
 export interface ShotCell {
   value: MetricValue;
-  evidence: MetricEvidence;
+  evidence: MetricEvidence & { practical: PracticalMetricEvidence };
 }
 
 /** The metric cells of one side under one condition. */
@@ -131,7 +131,9 @@ function near(a: number, b: number): boolean {
  * only a count with nothing unresolved is confirmed. A rate's value, or its
  * range, must follow from the evidence's numerator and denominator.
  */
-function checkCell(id: string, rate: boolean, { value, evidence }: ShotCell): void {
+function checkCell(id: string, rate: boolean, cell: ShotCell): void {
+  const { evidence, value: display } = cell;
+  const { strictValue: value, practical } = evidence;
   const { numerator: n, denominator: d } = evidence;
   const k = dependentExclusions(evidence);
   const unresolved = evidence.unknownCount + k;
@@ -149,6 +151,19 @@ function checkCell(id: string, rate: boolean, { value, evidence }: ShotCell): vo
     }
   })();
   if (!agrees) throw new Error(`Shot analysis cell ${id} has a value that its evidence does not support.`);
+  const { numerator, denominator, unknownCount, measurementSum } = practical;
+  if (
+    denominator === 0 ? display.kind !== "unavailable" || practical.value !== null
+      : display.kind === "unavailable"
+        || display.denominator !== denominator
+        || display.numerator !== numerator
+        || display.value !== practical.value
+        || !near(display.value, (rate ? numerator : measurementSum ?? NaN) / denominator)
+        || (display.kind === "reference" && display.unresolved !== unknownCount)
+        || (display.kind === "confirmed" && (practical.estimatedCount > 0 || unknownCount > 0))
+  ) {
+    throw new Error(`Shot analysis cell ${id} disagrees with its practical estimate.`);
+  }
 }
 
 /**
@@ -177,8 +192,9 @@ export function shotMetricTable({ metricDefinitions, metrics }: Pick<MatchDetail
     }
     const key = JSON.stringify([cell.metricId, cell.side, cell.condition]);
     if (cells.has(key)) throw new Error(`Duplicate shot analysis cell ${key}.`);
-    if (cell.evidence === null) throw new Error(`Shot analysis cell ${key} has no evidence.`);
-    const shotCell = { value: cell.value, evidence: cell.evidence };
+    const evidence = cell.evidence;
+    if (evidence?.practical == null) throw new Error(`Shot analysis cell ${key} has no practical evidence.`);
+    const shotCell = { value: cell.value, evidence: { ...evidence, practical: evidence.practical } };
     checkCell(key, SHOT_METRIC_UNITS[cell.metricId] === "ratio", shotCell);
     cells.set(key, shotCell);
   }
@@ -289,6 +305,11 @@ export function shotOutcomeGroup({ result, holdReason }: ShotAnalysisOutcome): S
   return result === "legal" ? "legal" : "miss";
 }
 
+export function practicalOutcomeGroup(outcome: ShotAnalysisRow["practicalOutcome"]): ShotOutcomeGroup {
+  if (outcome === null) return "unresolved";
+  return outcome.result === "legal" ? "legal" : "miss";
+}
+
 /**
  * Rejects an outcome that breaks the contract: a result comes with its route
  * and at most the outcome-dependent hold; a missing result says why.
@@ -326,7 +347,7 @@ export function outcomeSourceLabel(source: string): string {
 
 /** Rows of one side under one condition, as `/shots` filters them: the side is the shot's own attribution. */
 export function rowsUnder(rows: ShotAnalysisRow[], side: SideId, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
-  return rows.filter((r) => r.hitter.side === side && (!stroke || r.stroke === stroke) && (!zone || r.zone === zone));
+  return rows.filter((r) => r.hitter.side === side && (!stroke || r.stroke === stroke) && (!zone || r.practicalZone === zone));
 }
 
 const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
@@ -358,10 +379,6 @@ export interface RatePopulation {
 }
 
 /** Shots a cell holds as unresolved: its unknown shots and its outcome-dependent exclusions. */
-function unresolvedOf(evidence: MetricEvidence): number {
-  return evidence.unknownCount + dependentExclusions(evidence);
-}
-
 function countBy(values: string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
@@ -432,13 +449,38 @@ export interface MeanPopulation {
 
 /** The population of a mean cell, from its evidence and the drawable values of the rows under the same side and condition. */
 export function meanPopulation({ evidence }: ShotCell, drawable: (number | null)[]): MeanPopulation {
-  const held = drawable.length - evidence.denominator;
-  const uncertain = unresolvedOf(evidence) - held;
+  const practical = evidence.practical;
+  const held = drawable.length - practical.denominator;
+  const uncertain = practical.unknownCount - held;
   // A mean adopts only shots of its condition, and every row it did not adopt is one of its unknown shots.
   if (held < 0 || uncertain < 0) {
-    throw new Error(`A mean adopts ${evidence.denominator} of ${drawable.length} rows and holds ${unresolvedOf(evidence)} shots.`);
+    throw new Error(`A mean adopts ${practical.denominator} of ${drawable.length} rows and holds ${practical.unknownCount} shots.`);
   }
-  return { plotted: drawable.filter((v) => v !== null).length, adopted: evidence.denominator, held, uncertain };
+  return { plotted: drawable.filter((v) => v !== null).length, adopted: practical.denominator, held, uncertain };
+}
+
+function checkPracticalRate(
+  cell: ShotCell, rows: ShotAnalysisRow[], errors: readonly ShotError[], zone: ContactZone | undefined, label: string,
+) {
+  const { numerator, denominator, unknownCount, estimatedCount, bySource } = cell.evidence.practical;
+  const counted = rows.flatMap((row) => row.practicalOutcome === null ? [] : [{
+    result: row.practicalOutcome.result,
+    sources: zone !== undefined && row.zone === null
+      ? [...row.practicalOutcome.sources, "nearest_bin" as const]
+      : row.practicalOutcome.sources,
+  }]);
+  const hits = counted.filter(({ result }) => (errors as readonly string[]).includes(result)).length;
+  const sources = counted.map((row) => row.sources);
+  const rowsBySource = countBy(sources.flatMap((item) => [...new Set(item)]));
+  if (
+    counted.length !== denominator || hits !== numerator
+    || rows.length - counted.length > unknownCount
+    || sources.filter((item) => item.length > 0).length !== estimatedCount
+    || rowsBySource.size !== Object.keys(bySource).length
+    || [...rowsBySource].some(([source, count]) => bySource[source as PracticalSource] !== count)
+  ) {
+    throw new Error(`Shot rows disagree with the practical ${label}.`);
+  }
 }
 
 /**
@@ -455,19 +497,22 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       const under = rowsUnder(rows, side, condition);
+      const strictRows = condition.zone === undefined ? under : under.filter((row) => row.zone === condition.zone);
       const cells = table[side][key];
       const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
       for (const [rate, errors] of Object.entries(ERROR_RATE)) {
         const cell = rate === "miss" ? cells.miss : cells.errors[rate as ShotError];
-        ratePopulation(cell, under, errors, `${rate} rate of side ${side} under ${key}`);
+        const label = `${rate} rate of side ${side} under ${key}`;
+        ratePopulation(cell, strictRows, errors, label);
+        checkPracticalRate(cell, under, errors, condition.zone, label);
         if (shared(cell) !== shared(cells.miss)) {
           throw new Error(`The ${rate} rate of side ${side} under ${key} counts other shots than its miss rate.`);
         }
       }
       // The row's speed is the measurement the mean reads, so a mean cannot adopt a speed no row has.
       const speeds = under.filter((r) => r.speedKmh !== null).length;
-      if (cells.speed.evidence.denominator > speeds) {
-        throw new Error(`The mean speed of side ${side} under ${key} adopts ${cells.speed.evidence.denominator} speeds of ${speeds} rows with one.`);
+      if (cells.speed.evidence.practical.denominator > speeds) {
+        throw new Error(`The mean speed of side ${side} under ${key} adopts ${cells.speed.evidence.practical.denominator} speeds of ${speeds} rows with one.`);
       }
       meanPopulation(cells.speed, under.map((r) => r.speedKmh));
       meanPopulation(cells.height, under.map((r) => r.contact?.heightM ?? null));

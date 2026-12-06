@@ -14,11 +14,14 @@ import type {
   MatchSide,
   MetricCell,
   MetricDefinition,
+  MetricEvidence,
   MetricValue,
   Point,
   PointEndings,
   PointScore,
   PositionPage,
+  PracticalMetricEvidence,
+  PracticalSource,
   ServeAnalysis,
   Shot,
   ShotPage,
@@ -231,16 +234,19 @@ function playPoint(
   const maybeSpeed = (lo: number, hi: number) => (rng.chance(0.78) ? Math.round(rng.range(lo, hi)) : null);
   const maybeClearance = () => (rng.chance(0.72) ? Number(rng.range(0.15, 1.9).toFixed(2)) : null);
 
-  // Some estimated landings cannot be called in or out: their call stays unknown.
   const landingObserved = (x: number, y: number, call: "in" | "out") => {
     const r = rng.next();
     if (r < 0.1) return null;
     const estimated = r >= 0.9;
+    const sources: PracticalSource[] = [estimated ? "estimated_landing" : "observed_landing"];
+    if (estimated && r >= 0.95) sources.push("nominal_line_call");
     return {
       x: Number(x.toFixed(2)),
       y: Number(y.toFixed(2)),
       source: estimated ? ("estimated" as const) : ("observed" as const),
       call: estimated && r >= 0.95 ? ("unknown" as const) : call,
+      practicalCall: call,
+      practicalSources: sources,
     };
   };
 
@@ -527,29 +533,54 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
 function computeMetrics(match: MatchDetail): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const s of ["A", "B"] as const) {
-    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, condition: null, value, evidence: null });
+    const push = (metricId: string, value: MetricValue, evidence: MetricEvidence | null = null) =>
+      cells.push({ metricId, side: s, condition: null, value, evidence });
 
-    // Rates over points with an unresolved winner become intervals.
-    const pointRate = (pts: Point[]): MetricValue => {
-      const known = pts.filter(isResolved);
-      const won = known.filter((p) => p.winner?.side === s).length;
-      const unresolved = pts.length - known.length;
-      if (pts.length === 0) return { kind: "unavailable", reason: "対象のポイントがありません。" };
-      if (unresolved === 0) return { kind: "confirmed", value: ratio(won, pts.length), numerator: won, denominator: pts.length };
-      return {
-        kind: "interval",
-        low: ratio(won, pts.length),
-        high: ratio(won + unresolved, pts.length),
-        reference: known.length > 0 ? ratio(won, known.length) : null,
-        denominator: pts.length,
-        unresolved,
-      };
+    const pushPointRate = (metricId: string, points: Point[]) => {
+      const confirmed = points.filter(isResolved);
+      const counted = points.filter((p) => p.winner !== null);
+      const wins = (items: Point[]) => items.filter((p) => p.winner?.side === s).length;
+      const strictWins = wins(confirmed);
+      const unconfirmed = points.length - confirmed.length;
+      const estimatedCount = counted.length - confirmed.length;
+      const unknownCount = points.length - counted.length;
+      const numerator = wins(counted);
+      const denominator = counted.length;
+      const value: MetricValue = denominator === 0
+        ? { kind: "unavailable", reason: "winner_unknown" }
+        : unconfirmed === 0
+          ? { kind: "confirmed", value: numerator / denominator, numerator, denominator }
+          : { kind: "reference", value: numerator / denominator, numerator, denominator, unresolved: unknownCount };
+      push(metricId, value, {
+        snapshotId: `${match.id}:${metricId}:${s}`,
+        subjectType: "team",
+        subjectId: s,
+        filters: {},
+        binVersion: null,
+        status: confirmed.length ? "complete" : "unavailable",
+        estimateKind: unconfirmed ? "bounds" : denominator ? "exact" : "unavailable",
+        numerator: strictWins,
+        denominator: confirmed.length,
+        candidateCount: points.length,
+        unknownCount: 0,
+        unknownByReason: {},
+        excludedByReason: unconfirmed ? { outcome_dependent_confirmation: unconfirmed } : {},
+        winnerSource: null,
+        strictValue: unconfirmed === 0 ? value : {
+          kind: "interval", low: strictWins / points.length, high: (strictWins + unconfirmed) / points.length,
+          reference: null, denominator: confirmed.length, unresolved: unconfirmed,
+        },
+        practical: {
+          version: "practical.v1",
+          value: value.kind !== "unavailable" ? value.value : null,
+          numerator, denominator, candidateCount: points.length, unknownCount, estimatedCount,
+          bySource: estimatedCount > 0 ? { inferred_winner: estimatedCount } : {},
+          measurementSum: null,
+        },
+      });
     };
-    push("points_won_rate", pointRate(match.points));
-    push(
-      "service_points_won_rate",
-      pointRate(match.points.filter((p) => p.server?.side === s)),
-    );
+    pushPointRate("points_won_rate", match.points);
+    pushPointRate("service_points_won_rate", match.points.filter((p) => p.server?.side === s));
 
     const servePoints = match.points.filter((p) => p.server?.side === s);
     // A first serve is in when the point continues without a second serve.
@@ -642,20 +673,35 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
   return cells;
 }
 
-const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault", "unreturned", "winner"];
+const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "out_both", "double_fault", "unreturned", "winner", "other"];
 
-/** Points lost per side and cause, over points whose winner is confirmed and cause known. */
 export function computePointEndings(points: Point[]): PointEndings {
-  const counted = points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
+  const losses = points.filter((p) => p.winner && p.terminalCause !== "unknown");
+  const confirmed = losses.filter(isResolved);
+  function estimate(side: SideId, cause: TerminalCause): PracticalMetricEvidence {
+    const sample = losses.filter((p) => p.winner?.side !== side);
+    const estimatedCount = sample.filter((p) => p.winner?.status === "estimated").length;
+    const numerator = sample.filter((p) => p.terminalCause === cause).length;
+    return {
+      version: "practical.v1", value: sample.length > 0 ? numerator : null,
+      numerator, denominator: sample.length, candidateCount: points.length,
+      unknownCount: points.filter((p) => !p.winner || (p.winner.side !== side && p.terminalCause === "unknown")).length,
+      estimatedCount, bySource: estimatedCount ? { inferred_winner: estimatedCount } : {},
+      measurementSum: null,
+    };
+  }
+  const confirmedCount = (side: SideId, cause: TerminalCause) => confirmed.length > 0
+    ? confirmed.filter((p) => p.terminalCause === cause && p.winner.side !== side).length
+    : null;
   return {
-    causes: LOSS_CAUSES.map((cause) => ({
-      cause,
-      lost: {
-        A: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "B").length,
-        B: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "A").length,
-      },
-    })),
-    excludedPoints: points.length - counted.length,
+    causes: LOSS_CAUSES.map((cause) => {
+      const practical = { A: estimate("A", cause), B: estimate("B", cause) };
+      return {
+        cause, practical, lost: { A: practical.A.value, B: practical.B.value },
+        confirmedLost: { A: confirmedCount("A", cause), B: confirmedCount("B", cause) },
+      };
+    }),
+    excludedPoints: points.length - confirmed.length,
   };
 }
 

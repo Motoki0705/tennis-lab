@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import type {
-  MatchDetail, MetricCell, MetricEvidence, MetricUnit, ServeAnalysis, ServeAnalysisCondition,
+  MatchDetail, MetricCell, MetricEvidence, MetricUnit, PracticalMetricEvidence, ServeAnalysis, ServeAnalysisCondition,
   ServeAnalysisMetricId, ServeAnalysisRow, ServeCourse, ServePointOutcome, ServeSide, ServeType, SideId,
 } from "./types";
 
@@ -38,7 +38,7 @@ export function serveConditionKey({ serve_side, point_outcome, ...extra }: Serve
   return base;
 }
 
-export type ServeMetric = { value: MetricCell["value"]; evidence: MetricEvidence };
+export type ServeMetric = { value: MetricCell["value"]; evidence: MetricEvidence & { practical: PracticalMetricEvidence } };
 type ServeMetricBreakdown = { metric: ServeMetric } & (
   | { course: ServeCourse; type?: never }
   | { type: ServeType; course?: never }
@@ -94,6 +94,10 @@ function checkRows(analysis: ServeAnalysis, points: MatchDetail["points"]) {
     checkFact(row, "result", row.result, row.resultMissingReason, RESULTS.some((result) => result === row.result));
     if (!validOutcome(row)) throw new Error(`Serve ${row.id} has an invalid result confirmation.`);
     checkFact(row, "course", row.course, row.courseMissingReason, SERVE_COURSES.some((course) => course === row.course));
+    if ((row.practicalCourse !== null && !SERVE_COURSES.includes(row.practicalCourse)) ||
+        !Array.isArray(row.practicalCourseSources) || (row.practicalCourse === null && row.practicalCourseSources.length > 0)) {
+      throw new Error(`Serve ${row.id} has an invalid practical course.`);
+    }
     checkFact(row, "speedKmh", row.speedKmh, row.speedMissingReason, row.speedKmh !== null && Number.isFinite(row.speedKmh) && row.speedKmh >= 0);
     checkFact(row, "landing", row.landing, row.landingMissingReason, Number.isFinite(row.landing?.x) && Number.isFinite(row.landing?.y));
     checkFact(row, "trajectory", row.trajectory, row.trajectoryMissingReason, Array.isArray(row.trajectory?.segments));
@@ -138,7 +142,7 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
     const cell = cells.get(key);
     if (!cell) throw new Error(`Missing serve metric ${key}.`);
     const { value, evidence } = cell;
-    if (evidence?.binVersion !== SERVE_ANALYSIS_VERSION || evidence.subjectType !== "team" || evidence.subjectId !== side ||
+    if (evidence?.binVersion !== SERVE_ANALYSIS_VERSION || !evidence.practical || evidence.subjectType !== "team" || evidence.subjectId !== side ||
         !isDeepStrictEqual(evidence.filters.bins, spec.bins)) {
       throw new Error(`Invalid evidence for serve metric ${key}.`);
     }
@@ -147,7 +151,7 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
       throw new Error(`Serve metric ${key} counts ${evidence.candidateCount} candidates but the API returned ${analysis.serves.length} rows.`);
     }
     cells.delete(key);
-    return { value, evidence };
+    return { value, evidence: { ...evidence, practical: evidence.practical } };
   }
 
   const groups = (side: SideId): ServeMetricGroup[] => SERVE_SIDES.flatMap((serveSide) => SERVE_OUTCOMES.map((outcome) => {

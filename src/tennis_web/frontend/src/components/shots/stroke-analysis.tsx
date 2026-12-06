@@ -15,12 +15,11 @@ import type { AnalysisStroke, ShotAnalysisRow, SideId } from "@/lib/contract/typ
 import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains, type MeasureDomain } from "./measure-strip";
-import { FewShotsBadge, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
+import { MissSummary, ShotRateDetails } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
   filterByResult,
-  HeldNote,
   isUnplaced,
   MatchCoverage,
   readResultFilter,
@@ -39,7 +38,7 @@ import {
  * draw here, and without court coordinates at all.
  */
 function landingCounts(rows: ShotAnalysisRow[]) {
-  const net = (r: ShotAnalysisRow) => !r.landing && r.outcome.result === "net_error" && r.trajectory !== null;
+  const net = (r: ShotAnalysisRow) => !r.landing && r.practicalOutcome?.result === "net_error" && r.trajectory !== null;
   return {
     landed: rows.filter((r) => r.landing).length,
     net: rows.filter(net).length,
@@ -79,7 +78,6 @@ function StrokeCard({
         <h3 id={`stroke-${stroke}`} className="min-w-0">
           <button onClick={onSelect} aria-pressed={selected} className="flex items-baseline gap-2 text-left hover:underline">
             <span className="text-base font-semibold whitespace-nowrap">{STROKE_LABEL[stroke]}</span>
-            <span className="font-numeric text-sm text-muted-foreground">{rows.length}本</span>
           </button>
         </h3>
         <span className="flex items-center gap-1.5">
@@ -100,13 +98,18 @@ function StrokeCard({
               show={{ trajectory: false, contact: false }}
             />
           </div>
-          <figcaption className="text-[11px] leading-snug text-muted-foreground">
-            着地点 {counts.landed}・ネット {counts.net}・着地点なし {counts.missing}
-            {counts.unplaced > 0 && `・座標を出せない打球 ${counts.unplaced}本`}
+          <figcaption>
+            <details className="text-[11px] leading-snug text-muted-foreground">
+              <summary className="cursor-pointer">着地点の詳細</summary>
+              <p>
+                着地点 {counts.landed}本・ネット {counts.net}本・着地点なし {counts.missing}本
+                {counts.unplaced > 0 && `・座標を出せない打球 ${counts.unplaced}本`}
+              </p>
+            </details>
           </figcaption>
         </figure>
         <div className="flex min-w-0 flex-col gap-3">
-          <MissSummary cells={cells} rows={rows} color={color} />
+          <MissSummary cells={cells} color={color} />
           <MeasureStrip label="球速" unit="kmh" cell={cells.speed} samples={rows.map((r) => r.speedKmh)} domain={domains.speed} color={color} />
           <MeasureStrip
             label="打点の高さ"
@@ -132,22 +135,18 @@ function ZoneSplit({ side, stroke, data, rows }: { side: SideId; stroke: Analysi
         {CONTACT_ZONES.map((zone) => {
           const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
           return (
-            <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
+            <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
               <span className="min-w-0 truncate">{ZONE_LABEL[zone]}</span>
               <span className="font-numeric whitespace-nowrap tabular-nums">{metricText(miss.value, "ratio")}</span>
-              <span className="flex items-center gap-1">
-                <FewShotsBadge value={miss.value} />
-                <ShotKindBadge kind={miss.value.kind} />
-              </span>
-              {/* The counts take the whole width, so the badges never squeeze them. */}
-              <RateCounts cell={miss} rows={rows.filter((r) => r.zone === zone)} className="col-span-3 text-[11px]" />
+              <div className="col-span-2"><ShotRateDetails cell={miss} /></div>
             </li>
           );
         })}
       </ul>
-      <p className="text-[11px] text-muted-foreground">
-        エリアがわからない{rows.filter((r) => r.zone === null).length}本は、この内訳に入っていません。
-      </p>
+      <details className="text-[11px] text-muted-foreground">
+        <summary className="cursor-pointer">エリアの判定</summary>
+        <p>エリアの判定保留 {rows.filter((r) => r.practicalZone === null).length}本</p>
+      </details>
     </div>
   );
 }
@@ -179,20 +178,12 @@ export function StrokeAnalysis(data: ShotScreenData) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
-        <ShotKindLegend />
       </div>
-      <HeldNote />
 
       <div className="flex flex-col gap-2">
-        <p className="text-sm">
-          <span className="font-medium">{team.label}</span>のサーブ以外の打球 <span className="font-numeric font-semibold">{sideRows.length}</span>本のうち、
-          5種類に分けられたのは <span className="font-numeric font-semibold">{classified}</span>本です。
-          <span className="text-muted-foreground">
-            種類がわからない{unknown}本とセンターボレー{center}本は、種類ごとの母数に入れていません。
-            打ったペアがわからない{unattributed}本は、どちらのペアにも入れていません。
-          </span>
-        </p>
-        <MatchCoverage coverage={data.coverage} unattributed={unattributed} />
+        <MatchCoverage coverage={data.coverage} unattributed={unattributed}>
+          <p className="mt-2">{team.label}は5種類に分類 {classified}本、種類不明 {unknown}本、センターボレー {center}本。</p>
+        </MatchCoverage>
       </div>
 
       <section aria-label="種類ごとの比較" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -226,7 +217,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
           />
         </div>
         <div className="flex">
-          <ResultPicker rows={detailRows} value={result} onChange={(v) => set({ result: v === "all" ? null : v, shot: null })} />
+          <ResultPicker value={result} onChange={(v) => set({ result: v === "all" ? null : v, shot: null })} />
         </div>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
           <div className="flex flex-col gap-2">
@@ -242,11 +233,10 @@ export function StrokeAnalysis(data: ShotScreenData) {
               />
             </div>
             <ShotCourtLegend color={color} trajectory contact />
-            <p className="text-[11px] text-muted-foreground">
-              通り道があるのは{shown.filter((r) => r.trajectory).length}/{shown.length}本です。
-              {unplacedShots(shown) > 0 && `座標を出せない打球 ${unplacedShots(shown)}本は図にありません。`}
-              {team.label}が下から上へ打つ向きにそろえています。
-            </p>
+            <details className="text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer">軌道の詳細</summary>
+              <p>軌道あり {shown.filter((r) => r.trajectory).length}/{shown.length}本。座標の欠測 {unplacedShots(shown)}本。</p>
+            </details>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <ZoneSplit side={side} stroke={stroke} data={data} rows={detailRows} />

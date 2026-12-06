@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Film } from "lucide-react";
 
-import { isRangedOutcome, ZONE_LABEL } from "@/lib/contract/shot-analysis";
+import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
 import type { ShotAnalysisRow } from "@/lib/contract/types";
 import { STROKE_LABEL } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
 import { cn } from "@/lib/utils";
-import { OutcomeLegend, OutcomeResult, outcomeBasis } from "./shot-outcome";
+import { OutcomeResult } from "./shot-outcome";
 
 const PAGE = 12;
 
@@ -49,7 +49,6 @@ export function ShotList({
   }
   return (
     <div className="flex flex-col gap-2">
-      <OutcomeLegend ranged={shots.some((r) => isRangedOutcome(r.outcome))} />
       <ol aria-label="打球の一覧" className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-sm">
         {visible.map((row) => {
           const point = row.pointId === null ? null : pointIndex[row.pointId];
@@ -70,22 +69,20 @@ export function ShotList({
                 <span className="min-w-0">
                   <span className="block truncate">
                     {row.stroke ? STROKE_LABEL[row.stroke] : "種類不明"}
-                    <span className="text-muted-foreground"> ・ {row.zone ? ZONE_LABEL[row.zone] : "エリア不明"}</span>
+                    <span className="text-muted-foreground"> ・ {row.practicalZone ? ZONE_LABEL[row.practicalZone] : "エリア不明"}</span>
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {(row.hitter.playerId && playerNames[row.hitter.playerId]) ?? "打った人は不明"}
-                    {row.hitter.status === "estimated" && "（推定）"}
                     {" ・ "}
                     {row.speedKmh !== null ? `${Math.round(row.speedKmh)} km/h` : "速さ —"}
                     {" ・ "}
                     {row.contact && row.contact.heightM !== null ? `打点 ${row.contact.heightM.toFixed(2)} m` : "打点高 —"}
                   </span>
-                  <span className="block text-[11px] text-muted-foreground">{outcomeBasis(row.outcome)}</span>
                 </span>
                 {/* On a phone the result takes its own line under the shot, so the names keep their width. */}
                 <span className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
                   <span className="hidden size-2 shrink-0 rounded-full sm:block" style={{ background: selected ? color : "transparent" }} aria-hidden />
-                  <OutcomeResult outcome={row.outcome} className="flex-row items-center sm:flex-col sm:items-end" />
+                  <OutcomeResult shot={row} />
                 </span>
               </button>
               {href ? (

@@ -38,7 +38,7 @@ import type {
   SideId,
   TrajectoryPoint,
 } from "@/lib/contract/types";
-import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, SERVE_ATTEMPT, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
+import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, practicalOutcome, practicalZone, SERVE_ATTEMPT, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
 import { createRng, type Rng } from "./random";
 
 const SAMPLE_HZ = 15;
@@ -173,8 +173,16 @@ function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolea
   } else if (!last) {
     immediate = { result: "legal", route: "continued_play" };
   }
-  const landing = row.landing && { source: row.landing.source, result: lineTest(row.landing) };
-  return { immediate, landing };
+  if (!row.landing) return { immediate, landing: null };
+  const nominal = lineTest({ ...row.landing, call: row.landing.practicalCall });
+  return {
+    immediate,
+    landing: {
+      source: row.landing.source,
+      result: lineTest(row.landing),
+      nominalResult: nominal === "uncertain" ? undefined : nominal,
+    },
+  };
 }
 
 /**
@@ -189,6 +197,7 @@ function serveFacts(shot: Point["shots"][number]): ContactFacts {
     role: "serve",
     zone: null,
     zoneMissingReason: "contact_zone_not_generated",
+    contactY: null,
     eligibility: null,
     immediate: null,
     landing: null,
@@ -209,6 +218,7 @@ function cellsFor(contacts: ContactFacts[], generation: string): MetricCell[] {
       const key = shotConditionKey(condition);
       for (const metricId of Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[]) {
         const sampled = contacts.map((contact) => shotSample(metricId, contact, side, condition));
+        const practical = contacts.map((contact) => shotSample(metricId, contact, side, condition, true));
         const base = {
           snapshotId: `${generation}:${metricId}:${side}:${key}`,
           subjectType: "team" as const,
@@ -218,7 +228,7 @@ function cellsFor(contacts: ContactFacts[], generation: string): MetricCell[] {
           candidateCount: sampled.length,
           winnerSource: null,
         };
-        cells.push({ metricId, side, condition: key, ...cellOf(sampled, SHOT_METRIC_UNITS[metricId] === "ratio", base) });
+        cells.push({ metricId, side, condition: key, ...cellOf(sampled, SHOT_METRIC_UNITS[metricId] === "ratio", base, practical) });
       }
     }
   }
@@ -282,7 +292,9 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
         pointId: point.id,
         zone: null,
         zoneMissingReason: null,
+        practicalZone: null,
         outcome: { result: null, kind: "unavailable", source: null, holdReason: "not_generated" },
+        practicalOutcome: null,
         trajectory: null,
         trajectoryMissingReason: null,
       };
@@ -297,12 +309,15 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
         role: row.role,
         zone: row.zone,
         zoneMissingReason: row.zoneMissingReason,
+        contactY: row.contact?.y ?? null,
         eligibility: contactRng.chance(UNCERTAIN_CONTACT_SHARE) ? CONTACT_NOT_CERTAIN : null,
         ...outcome,
         speed: row.speedKmh === null ? null : { value: row.speedKmh, source },
         height: height === null ? null : { value: height, source },
       };
       row.outcome = adoptOutcome(contact);
+      row.practicalZone = practicalZone(contact);
+      row.practicalOutcome = practicalOutcome(contact, row.outcome);
       checkOutcome(row);
       contacts.push(contact);
       if (endRng.chance(UNRESOLVED_END_SHARE)) {

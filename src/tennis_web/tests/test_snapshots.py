@@ -9,7 +9,12 @@ from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_web.backend.app import create_app
-from src.tennis_web.backend.snapshots import SavedGeneration, metric_cells, metric_value
+from src.tennis_web.backend.snapshots import (
+    SavedGeneration,
+    metric_cells,
+    metric_value,
+    practical_metric_value,
+)
 from src.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.unit
@@ -99,6 +104,17 @@ def test_metric_unavailable_reports_the_stored_reason() -> None:
     assert metric_value(snapshot, {"server_unknown": 1}).model_dump() == {
         "kind": "unavailable",
         "reason": "server_unknown",
+    }
+
+
+def test_legacy_interval_requires_regeneration_for_a_display_estimate() -> None:
+    strict = metric_value(
+        _snapshot(estimate_kind="bounds", value=None, lower_bound=0.2, upper_bound=0.6), {}
+    )
+    assert strict.kind == "interval"
+    assert practical_metric_value(strict, None).model_dump() == {
+        "kind": "unavailable",
+        "reason": "practical_estimate_requires_regeneration",
     }
 
 

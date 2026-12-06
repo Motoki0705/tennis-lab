@@ -13,13 +13,13 @@ export function pointPath(matchId: string, pointId: string): string {
 export function ServeList({ serves, matchId }: { serves: readonly ServeAnalysisItem[]; matchId: string }) {
   return (
     <ul className="divide-y border-t">
-      {serves.map(({ id, point, label, serveSide, outcome, course, trajectoryMissingReason }) => (
+      {serves.map(({ id, point, label, serveSide, outcome, practicalCourse, trajectoryMissingReason }) => (
         <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-2 py-2.5 sm:px-3">
           <div className="min-w-0">
             <p className="text-sm font-medium">{label}</p>
             <p className="text-xs text-muted-foreground break-words">
               {serveSide === null ? "サイド不明" : SERVE_SIDE_LABEL[serveSide]} ・ {outcome === null ? "勝敗未確定" : SERVE_OUTCOME_LABEL[outcome]}
-              {course && ` ・ ${SERVE_COURSE_LABEL[course]}`}
+              {practicalCourse && ` ・ ${SERVE_COURSE_LABEL[practicalCourse]}`}
               {trajectoryMissingReason && ` ・ 軌道なし（${trajectoryMissingReason}）`}
             </p>
           </div>

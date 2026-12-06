@@ -173,6 +173,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     "contact_window_fully_observed": True,
                     "contact_x_side": 1,
                     "landing_window_fully_observed": True,
+                    "landing_region": "service_box",
                 }
             if source_id == "e004":
                 quality = {
@@ -402,6 +403,9 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         }
         assert by_cause["net_error"] == {"A": 0, "B": 1}
         assert by_cause["double_fault"] == {"A": 1, "B": 0}
+        assert next(
+            row["confirmedLost"] for row in detail["pointEndings"]["causes"] if row["cause"] == "double_fault"
+        ) == {"A": 1, "B": 0}
 
         by_id = {
             shot["id"]: shot for point in detail["points"] for shot in point["shots"]
@@ -448,6 +452,8 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             "holdReason": None,
         }
         assert backhand["landing"]["call"] == "unknown"
+        assert backhand["landing"]["practicalCall"] == "out"
+        assert backhand["practicalOutcome"] == {"result": "out_long", "sources": ["observed_landing"]}
         assert backhand["trajectoryMissingReason"] is None
         assert backhand["trajectory"]["coordinateSystem"] == "court_pair_a_negative_y"
         assert backhand["trajectory"]["segments"] == [
@@ -521,6 +527,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             serve["pointOutcome"], serve["course"], serve["speedKmh"],
         ) == ("deuce", 1, "serve_overhead", "in", "won", "wide", 108.0)
         assert serve["evidence"]["numberBasis"] == "manual_confirmed"
+        assert (serve["practicalCourse"], serve["practicalCourseSources"]) == ("wide", [])
         assert serve["outcome"] == {
             "result": "in", "kind": "confirmed", "source": "reviewed_serve_outcome", "holdReason": None,
         }
@@ -552,6 +559,78 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert speed["evidence"]["winnerSource"] == "projects_json"
         assert client.get(f"{route}/serves", headers={"Authorization": ""}).status_code == 401
         assert client.get("/v0/matches/m-9999/serves").status_code == 404
+
+        # Hold both strict inputs while keeping the representative contact and bounce.
+        with Session(postgres_db) as session, session.begin():
+            geometry = session.scalars(select(ShotGeometryFeature).where(
+                ShotGeometryFeature.ball_event_id == shots["e095"]
+            )).one()
+            geometry.contact_y_m = 7.39
+            geometry.landing_source_kind = "estimated"
+            geometry.landing_result = "uncertain"
+            geometry.quality_json = {
+                **geometry.quality_json,
+                "line_call_nominal": "out_long",
+                "contact_zone": {
+                    "version": "contact_zone.v1",
+                    "zone": None,
+                    "missing_reason": "contact_zone_boundary_spanned",
+                },
+            }
+            serve_geometry = session.scalars(select(ShotGeometryFeature).where(
+                ShotGeometryFeature.ball_event_id == shots["e004"],
+            )).one()
+            serve_geometry.landing_source_kind = "estimated"
+            serve_geometry.quality_json = {**serve_geometry.quality_json, "landing_window_fully_observed": False}
+            attempt = session.scalars(select(ServeAttempt).where(
+                ServeAttempt.ball_event_id == shots["e004"],
+            )).one()
+            attempt.result = "unknown"
+        assert client.get(route).status_code == 409
+        updated = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner,
+            manifest_sha256=fixture.manifest_sha256,
+        )
+        estimated = client.get(
+            f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
+        ).raise_for_status().json()
+        assert estimated["generation"] == updated["generation"]
+        [shot] = estimated["shots"]
+        assert shot["zone"] is None and shot["practicalZone"] == "service_line"
+        assert shot["outcome"]["result"] is None
+        assert shot["practicalOutcome"] == {
+            "result": "out_long", "sources": ["estimated_landing", "nominal_line_call"],
+        }
+        updated_cells = client.get(route).raise_for_status().json()["metrics"]
+        [estimate] = [
+            cell for cell in updated_cells
+            if (cell["metricId"], cell["side"], cell["condition"])
+            == ("shot.out_long_rate", "A", "stroke=backhand&zone=service_line")
+        ]
+        assert estimate["value"]["kind"] == "reference"
+        assert estimate["value"]["value"] == 1.0
+        assert estimate["evidence"]["strictValue"]["kind"] == "unavailable"
+        assert estimate["evidence"]["denominator"] == 0
+        assert estimate["evidence"]["practical"]["denominator"] == 1
+        assert estimate["evidence"]["practical"]["bySource"] == {
+            "estimated_landing": 1, "nearest_bin": 1, "nominal_line_call": 1,
+        }
+        first_in = next(cell for cell in updated_cells if cell["metricId"] == "serve.first_in_rate" and cell["side"] == "A")
+        assert first_in["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+        assert first_in["evidence"]["practical"]["denominator"] == first_in["evidence"]["denominator"] + 1
+        refreshed_serves = client.get(f"{route}/serves").raise_for_status().json()
+        row = next(row for row in refreshed_serves["serves"] if row["shotId"] == f"s-{shots['e004']}")
+        assert (row["result"], row["course"], row["practicalCourse"]) == (None, None, "wide")
+        assert row["practicalCourseSources"] == ["estimated_landing"]
+        course = next(
+            cell for cell in refreshed_serves["metrics"] if cell["metricId"] == "serve.course_share"
+            and cell["side"] == "A" and cell["condition"] == "serve_side=deuce&point_outcome=won&serve_course=wide"
+        )
+        assert course["value"]["value"] == 1.0
+        assert course["evidence"]["denominator"] == 0
+        assert course["evidence"]["practical"]["denominator"] == 1
+        assert course["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+
         with postgres_db.begin() as writable:
             writable.execute(
                 update(MetricSnapshot).values(
@@ -609,12 +688,15 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
             snapshot["numerator"],
             snapshot["denominator"],
         )
-        value = cell["value"]
+        value = evidence["strictValue"]
         assert value.get("value") == snapshot["value"]
         assert (value.get("low"), value.get("high")) == (
             snapshot["lower_bound"],
             snapshot["upper_bound"],
         )
+        practical = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+        assert cell["value"].get("value") == practical["value"]
+        assert evidence["practical"]["estimatedCount"] == practical["estimated_count"]
 
 
 def test_web_migration_rolls_back_independently(
@@ -1107,7 +1189,15 @@ def test_read_api_rejects_stale_auto_generation(
     snapshot_id = generation["metric_snapshots"][0]["id"]
     with web_client(postgres_db) as (client, schema):
         approve_for_matches(client, postgres_db, schema, [receipt["match_context_id"]])
-        assert client.get(route).json()["metricsStatus"] == "current"
+        detail = client.get(route).raise_for_status().json()
+        assert detail["metricsStatus"] == "current"
+        [decided] = [point for point in detail["points"] if point["winner"] is not None]
+        assert decided["winner"] == {"side": "A", "status": "estimated", "source": "inferred"}
+        cause = next(row for row in detail["pointEndings"]["causes"] if row["cause"] == "unreturned")
+        assert cause["confirmedLost"] == {"A": None, "B": None}
+        assert cause["lost"] == {"A": None, "B": 1}
+        assert cause["practical"]["B"]["bySource"] == {"inferred_winner": 1}
+        _assert_saved_metrics(detail, generation)
         with Session(postgres_db) as session, session.begin():
             clip = session.scalars(select(Clip)).one()
             clip.metadata_json = {**clip.metadata_json, "review_state": "updated"}

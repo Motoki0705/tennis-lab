@@ -71,8 +71,14 @@ test("serve analysis opens from both navigations and compares the same four grou
   await expect(adLost.getByRole("link", { name: /^ポイント 10 · 第1サーブ/ })).toBeVisible();
   await expect(adLost.getByRole("link", { name: /^ポイント 39 · 第2サーブ/ })).toBeVisible();
   await speedSources.press("Enter");
-  await adLost.getByText("ワイドのサーブ", { exact: true }).press("Enter");
-  await expect(adLost.getByRole("link")).toHaveCount(1);
+  const wideSources = page.getByText("ワイドのサーブ", { exact: true });
+  const wideDetails = adLost.getByRole("definition").filter({ has: wideSources });
+  await expect(wideDetails).toContainText("5本中 2本");
+  await expect(wideDetails).toContainText("厳格な集計 4本中 1本");
+  await expect(wideDetails).toContainText("推定した着地点から判定 1本");
+  await wideDetails.getByText("ワイドのサーブ", { exact: true }).press("Enter");
+  await expect(wideDetails.getByRole("link")).toHaveCount(2);
+  await expect(wideDetails.getByRole("link", { name: /^ポイント 10 · 第2サーブ · 結果不明/ })).toBeVisible();
   const linkName = /^ポイント 19 · 第1サーブ/;
   const wideServe = adLost.getByRole("listitem").filter({ has: page.getByRole("link", { name: linkName }) });
   await expect(wideServe.getByText(/ワイド ・ 軌道なし（球速を測れなかった）/)).toBeVisible();

@@ -166,8 +166,23 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
                 if reasons
                 else "no_resolved_observations"
             }
-    if cell["value"] != {"kind": kind, **fields}:
+    strict = {"kind": kind, **fields}
+    if evidence["strictValue"] != strict:
         raise ValueError(f"Snapshot {key} disagrees on the mapped {kind} value")
+    practical = raw["filters"]["confirmation_evidence"]["practical_estimate"]
+    if evidence["practical"] != {to_camel(field): value for field, value in practical.items()}:
+        raise ValueError(f"Snapshot {key} disagrees on its practical evidence")
+    shown = cell["value"]
+    if practical["value"] is None:
+        if shown["kind"] != "unavailable":
+            raise ValueError(f"Snapshot {key} lacks observations for its displayed scalar")
+    elif (
+        shown["kind"] not in ("confirmed", "reference")
+        or any(shown[field] != practical[field] for field in ("value", "numerator", "denominator"))
+        or (shown["kind"] == "confirmed" and (shown != strict or practical["estimated_count"] or practical["unknown_count"]))
+        or (shown["kind"] == "reference" and shown["unresolved"] != practical["unknown_count"])
+    ):
+        raise ValueError(f"Snapshot {key} disagrees on its displayed scalar")
 
 
 def _compare_outcomes(
@@ -270,14 +285,23 @@ def _compare_point_outcomes(
         ):
             raise ValueError(f"{clip}: API outcome disagrees with the generation receipt")
     endings = detail["pointEndings"]
-    by_cause = {row["cause"]: row["lost"] for row in endings["causes"]}
+    by_cause = {row["cause"]: row["confirmedLost"] for row in endings["causes"]}
     if (
         endings["excludedPoints"] != len(rows) - losses.total()
         or any(cause not in by_cause for cause, _ in losses)
         or any(lost != {side: losses[cause, side] if losses else None for side in ("A", "B")}
                for cause, lost in by_cause.items())
     ):
-        raise ValueError("API loss breakdown differs from the reviewed outcomes")
+        raise ValueError("API confirmed loss breakdown differs from the reviewed outcomes")
+    practical = {
+        (cell["evidence"]["filters"]["terminal_cause"], cell["side"]): cell["evidence"]["practical"]
+        for cell in detail["metrics"] if cell["metricId"] == "point.terminal_cause_count"
+    }
+    for row in endings["causes"]:
+        for side in ("A", "B"):
+            estimate = practical[row["cause"], side]
+            if row["lost"][side] != estimate["value"] or row["practical"][side] != estimate:
+                raise ValueError("API loss chart differs from the saved practical counts")
     coverage = detail["coverage"]
     if coverage["pointsWithWinner"] != winner_sources.total() or coverage["pointsWithConfirmedWinner"] != winner_sources.total():
         raise ValueError("API winner coverage differs from the reviewed outcomes")
@@ -291,7 +315,8 @@ def _compare_point_outcomes(
         "terminal_cause_sources": cause_sources,
         "terminal_cause_holds": cause_holds,
         "losses_counted_points": losses.total(),
-        "losses_by_cause": by_cause,
+        "confirmed_losses_by_cause": by_cause,
+        "practical_losses_by_cause": {row["cause"]: row["lost"] for row in endings["causes"]},
     }
 
 
@@ -348,6 +373,29 @@ def _compare_miss_numerators(
     }
 
 
+def _compare_practical_miss_rates(
+    shots: list[dict[str, Any]], snapshots: list[dict[str, Any]],
+) -> None:
+    for snapshot in snapshots:
+        metric_id = snapshot["metric_id"]
+        if metric_id not in SHOT_MISS_RESULTS:
+            continue
+        filters = snapshot["filters"]
+        bins = filters["bins"]
+        adopted = [
+            shot["practicalOutcome"]["result"]
+            for shot in shots
+            if shot["hitter"]["side"] == snapshot["subject_id"]
+            and all(shot["practicalZone" if axis == "zone" else axis] == member for axis, member in bins.items())
+            and shot["practicalOutcome"] is not None
+        ]
+        target = SHOT_MISS_RESULTS[metric_id]
+        hits = sum(result in SHOT_ERRORS if target is None else result == target for result in adopted)
+        practical = filters["confirmation_evidence"]["practical_estimate"]
+        if (hits, len(adopted)) != (practical["numerator"], practical["denominator"]):
+            raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
+
+
 def _compare_shot_analysis(
     client: TestClient, route: str, report: dict[str, Any], detail: dict[str, Any],
 ) -> dict[str, Any]:
@@ -373,12 +421,15 @@ def _compare_shot_analysis(
         raise ValueError("Shot page membership or order differs from the statistics receipt")
     for shot in shots:
         raw = expected[shot["id"]]
+        practical_outcome = raw["practical_shot_analysis_outcome"]
         if (
             shot["stroke"] != raw["stroke"] or shot["zone"] != raw["contact_zone"]
             or shot["zoneMissingReason"] != raw["contact_zone_missing_reason"]
+            or shot["practicalZone"] != raw["practical_contact_zone"]
             or shot["pointId"] != point_ids.get(shot["id"])
             or shot["hitter"]["side"] != raw["shot_analysis_team"]
             or shot["outcome"] != {to_camel(key): value for key, value in raw["shot_analysis_outcome"].items()}
+            or shot["practicalOutcome"] != practical_outcome
         ):
             raise ValueError(f"Shot page evidence differs for {shot['id']}")
         _compare_shot_trajectory(shot, raw)
@@ -393,18 +444,18 @@ def _compare_shot_analysis(
         raise ValueError("Expected 235 V6 trajectories and one shot with missing contact coordinates")
 
     overlap = next(
-        shot for shot in shots if shot["stroke"] in ANALYSIS_STROKES and shot["zone"] is not None
+        shot for shot in shots if shot["stroke"] in ANALYSIS_STROKES and shot["practicalZone"] is not None
     )
     for filters in (
-        {"stroke": overlap["stroke"]}, {"zone": overlap["zone"]},
-        {"stroke": overlap["stroke"], "zone": overlap["zone"]},
+        {"stroke": overlap["stroke"]}, {"zone": overlap["practicalZone"]},
+        {"stroke": overlap["stroke"], "zone": overlap["practicalZone"]},
         {"side": "A"}, {"side": "B"},
     ):
         page = client.get(route, params={**filters, "limit": 2}).raise_for_status().json()
         cohort = [
             shot for shot in shots
             if all(
-                (shot["hitter"]["side"] if key == "side" else shot[key]) == value
+                (shot["hitter"]["side"] if key == "side" else shot["practicalZone" if key == "zone" else key]) == value
                 for key, value in filters.items()
             )
         ]
@@ -422,6 +473,7 @@ def _compare_shot_analysis(
         for metric in SHOT_ANALYSIS_METRICS for side in ("A", "B") for condition in conditions
     }:
         raise ValueError("Some stroke and contact-zone metric cells are missing")
+    _compare_practical_miss_rates(shots, report["metric_snapshots"])
     return {
         **report["shot_analysis"],
         **_compare_miss_numerators(shots, report["metric_snapshots"]),
@@ -552,13 +604,25 @@ def _compare_serve_analysis(
             }
         ):
             raise ValueError(f"Serve cell {snapshot['id']} has different attempt evidence")
+        if metric == "serve.course_share":
+            adopted = [
+                row for row in rows if row["practicalCourse"] is not None
+                and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
+                and row["pointOutcome"] == bins["point_outcome"]
+            ]
+            estimate = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+            if (estimate["numerator"], estimate["denominator"], estimate["by_source"]) != (
+                sum(row["practicalCourse"] == bins["serve_course"] for row in adopted),
+                len(adopted), Counter(source for row in adopted for source in row["practicalCourseSources"]),
+            ):
+                raise ValueError(f"Serve cell {snapshot['id']} differs from the practical course inventory")
     return {
         "attempts": len(rows),
         "matching_cells": len(cells),
         "value_kinds": Counter(cell["value"]["kind"] for cell in cells),
         "observations": {
             field: Counter(str(row[field]) if row[field] is not None else "unavailable" for row in rows)
-            for field in ("serveSide", "serveType", "serveNumber", "result", "pointOutcome", "course")
+            for field in ("serveSide", "serveType", "serveNumber", "result", "pointOutcome", "course", "practicalCourse")
         },
         "by_side_and_outcome": Counter(
             f"{row['serveSide'] or 'unavailable'}/{row['pointOutcome'] or 'unavailable'}"

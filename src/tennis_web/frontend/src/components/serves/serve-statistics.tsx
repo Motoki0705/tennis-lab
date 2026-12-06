@@ -1,6 +1,6 @@
-import { KIND_META } from "@/components/metrics/value-kind";
+import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { ServeMetric, ServeMetricGroup } from "@/lib/contract/serve-analysis";
-import type { MetricUnit } from "@/lib/contract/types";
+import type { MetricUnit, PracticalSource } from "@/lib/contract/types";
 import { formatValue, metricText, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
 import type { ServeAnalysisItem } from "@/lib/viz3d/adapters";
 import { groupServes, serveCellKey, SERVE_GRID, SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL } from "@/lib/viz3d/serves";
@@ -15,18 +15,27 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
   matchId: string;
 }) {
   const { value, evidence } = metric;
-  const { denominator, numerator, unknownCount, unknownByReason } = evidence;
-  const reasons = Object.entries(unknownByReason).map(([reason, count]) => `${serveReasonLabel(reason)} ${count}本`);
+  const { denominator, numerator, unknownCount, bySource } = evidence.practical;
+  const reasons = Object.entries(evidence.unknownByReason).map(([reason, count]) => `${serveReasonLabel(reason)} ${count}本`);
+  const estimates = (Object.entries(bySource) as [PracticalSource, number][])
+    .map(([source, count]) => `${PRACTICAL_SOURCE_LABEL[source]} ${count}本`);
   return (
     <div className="border-t py-1.5">
       <dt className="text-muted-foreground">{label}</dt>
       <dd>
-        <span className="font-medium tabular-nums">{metricText(value, unit)}</span>（{KIND_META[value.kind].label}）
+        <span className="font-medium tabular-nums">{metricText(value, unit)}</span>
+        {value.kind === "reference" && "（参考）"}
         <span className="block break-words text-muted-foreground">
           {unit === "ratio" ? `${denominator}本中 ${numerator}本` : `集計に使用 ${denominator}本`}
           {unknownCount > 0 && ` ・ 保留 ${unknownCount}本`}
-          {reasons.length > 0 && `（${reasons.join("、")}）`}
         </span>
+        {estimates.length > 0 && <span className="block text-muted-foreground">{estimates.join("、")}</span>}
+        {(reasons.length > 0 || denominator !== evidence.denominator || numerator !== evidence.numerator) && (
+          <span className="block text-muted-foreground">
+            厳格な集計 {evidence.denominator}本{unit === "ratio" && `中 ${evidence.numerator}本`}
+            {reasons.length > 0 && `（保留 ${reasons.join("、")}）`}
+          </span>
+        )}
         {sources.length > 0 && (
           <details className="mt-1">
             <summary className="cursor-pointer py-1 font-medium text-primary">
@@ -42,7 +51,7 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
 
 function Speed({ metric }: { metric: ServeMetric }) {
   const { value } = metric;
-  const scalar = value.kind === "unavailable" ? null : value.kind === "interval" ? value.reference : value.value;
+  const scalar = value.kind === "unavailable" ? null : value.value;
   return (
     <div>
       <p className="text-xs text-muted-foreground">平均球速</p>
@@ -76,7 +85,7 @@ export function ServeStatistics({ matchId, groups, serves }: {
           const second = rows.filter((row) => row.serveNumber === 2).length;
           const unknown = rows.length - first - second;
           const group = groups?.find((group) => group.serveSide === serveSide && group.outcome === outcome);
-          // The group already fixes server, serve side and point outcome. The stored metrics adopt only known, non-let results.
+          // Speed and type still require a recorded result. Course uses the saved practical landing.
           const counted = rows.filter(({ result }) => result === "in" || result === "fault");
           return (
             <article key={key} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4">
@@ -98,7 +107,7 @@ export function ServeStatistics({ matchId, groups, serves }: {
                         metric={metric}
                         unit="ratio"
                         matchId={matchId}
-                        sources={counted.filter((row) => course ? row.course === course : row.serveType === type)}
+                        sources={course ? rows.filter((row) => row.practicalCourse === course) : counted.filter((row) => row.serveType === type)}
                       />
                     ))}
                   </dl>

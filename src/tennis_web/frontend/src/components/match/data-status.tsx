@@ -22,7 +22,7 @@ export function DataStatusPopover({ match }: { match: MatchSummary }) {
       <PopoverContent align="end" className="w-80 text-sm">
         <p className="font-medium">この試合のデータ</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          観測や確認が足りない指標は「参考」「範囲」「出せません」と表示します。
+          指標には推定した結果も使います。採用したデータの件数や根拠は「集計の詳細」で確認できます。
         </p>
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
           {rows.map(([k, v]) => (

@@ -1,6 +1,6 @@
 {
-  "description": "Representative inputs of main's shot-analysis rules with the results main gives. src/tennis_web/frontend/tests/demo-analytics-rules.test.ts runs them through the demo's copy (src/tennis_web/frontend/src/lib/demo/analytics-rules.ts) and test_demo_analytics_rules.py through main's functions, so the copy cannot drift. A case gives a contact as the default `contact` with its own overrides: the pair it is attributed to, its stroke, role and zone, its eligibility (contact_not_certain or a point's reason), the immediate result and its route, S4's landing (observed or estimated) and its line test, and S4's measurements. `populations` run one contact through the population rule for a side and condition (`sample` null: it belongs); `cells` run every contact through the same entry as a stored cell, the population first.",
-  "contact": {"team": "A", "teamMissingReason": null, "stroke": "forehand", "role": "rally", "zone": "baseline", "zoneMissingReason": null, "eligibility": null, "immediate": null, "landing": null, "speed": null, "height": null},
+  "description": "Representative inputs and expected results for the strict and practical shot-analysis rules. src/tennis_web/frontend/tests/demo-analytics-rules.test.ts runs them through the demo's copy (src/tennis_web/frontend/src/lib/demo/analytics-rules.ts) and test_demo_analytics_rules.py through main's functions, so the copy cannot drift. A case gives a contact as the default `contact` with its own overrides: the pair it is attributed to, its stroke, role and zone, its eligibility (contact_not_certain or a point's reason), the immediate result and its route, S4's landing (observed or estimated) and its line test, and S4's measurements. `populations` run one contact through the population rule for a side and condition (`sample` null: it belongs); `cells` run every contact through the same entry as a stored cell, the population first.",
+  "contact": {"team": "A", "teamMissingReason": null, "stroke": "forehand", "role": "rally", "zone": "baseline", "zoneMissingReason": null, "contactY": null, "eligibility": null, "immediate": null, "landing": null, "speed": null, "height": null},
   "outcomes": [
     {
       "name": "an estimated landing gives no line call, so a rally that went on keeps its one-sided result",
@@ -242,7 +242,9 @@
         {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}},
         {"role": "serve", "stroke": "serve_overhead", "landing": {"source": "observed", "result": "out_long"}}
       ],
-      "value": {"kind": "interval", "low": 0.25, "high": 0.75, "reference": null, "denominator": 2, "unresolved": 6},
+      "strictValue": {"kind": "interval", "low": 0.25, "high": 0.75, "reference": null, "denominator": 2, "unresolved": 6},
+      "value": {"kind": "reference", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "unresolved": 5},
+      "practical": {"version": "practical.v1", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "candidateCount": 11, "unknownCount": 5, "estimatedCount": 2, "bySource": {"observed_landing": 1, "outcome_dependent": 1}, "measurementSum": null},
       "evidence": {"status": "partial", "estimateKind": "bounds", "numerator": 1, "denominator": 2, "unknownCount": 4, "unknownByReason": {"contact_not_certain": 1, "contact_zone_boundary_spanned": 1, "geometry_line_call_uncertain": 1, "shot_team_unknown": 1}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "other_bin": 1, "other_shot_subject": 1, "outcome_dependent_confirmation": 1, "serve_attempt": 1}}
     },
     {
@@ -257,7 +259,9 @@
         {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}},
         {"stroke": "backhand", "immediate": {"result": "net_error", "route": "reviewed_terminal_cause"}}
       ],
-      "value": {"kind": "interval", "low": 0.2, "high": 0.6, "reference": null, "denominator": 3, "unresolved": 2},
+      "strictValue": {"kind": "interval", "low": 0.2, "high": 0.6, "reference": null, "denominator": 3, "unresolved": 2},
+      "value": {"kind": "reference", "value": 0.4, "numerator": 2, "denominator": 5, "unresolved": 0},
+      "practical": {"version": "practical.v1", "value": 0.4, "numerator": 2, "denominator": 5, "candidateCount": 6, "unknownCount": 0, "estimatedCount": 4, "bySource": {"observed_landing": 2, "outcome_dependent": 2}, "measurementSum": null},
       "evidence": {"status": "complete", "estimateKind": "bounds", "numerator": 1, "denominator": 3, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_bin": 1, "outcome_dependent_confirmation": 2}}
     },
     {
@@ -269,7 +273,9 @@
         {},
         {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "landing": {"source": "observed", "result": "in"}}
       ],
-      "value": {"kind": "interval", "low": 0.0, "high": 1.0, "reference": null, "denominator": 0, "unresolved": 3},
+      "strictValue": {"kind": "interval", "low": 0.0, "high": 1.0, "reference": null, "denominator": 0, "unresolved": 3},
+      "value": {"kind": "reference", "value": 0.0, "numerator": 0, "denominator": 1, "unresolved": 2},
+      "practical": {"version": "practical.v1", "value": 0.0, "numerator": 0, "denominator": 1, "candidateCount": 3, "unknownCount": 2, "estimatedCount": 1, "bySource": {"outcome_dependent": 1}, "measurementSum": null},
       "evidence": {"status": "unavailable", "estimateKind": "bounds", "numerator": 0, "denominator": 0, "unknownCount": 1, "unknownByReason": {"contact_zone_boundary_spanned": 1}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "outcome_dependent_confirmation": 1}}
     },
     {
@@ -282,7 +288,9 @@
         {"stroke": null, "landing": {"source": "observed", "result": "in"}},
         {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned"}
       ],
+      "strictValue": {"kind": "reference", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "unresolved": 1},
       "value": {"kind": "reference", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "unresolved": 1},
+      "practical": {"version": "practical.v1", "value": 0.3333333333333333, "numerator": 1, "denominator": 3, "candidateCount": 4, "unknownCount": 1, "estimatedCount": 2, "bySource": {"observed_landing": 2}, "measurementSum": null},
       "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 1, "denominator": 3, "unknownCount": 1, "unknownByReason": {"contact_zone_boundary_spanned": 1}, "excludedByReason": {}}
     },
     {
@@ -297,7 +305,9 @@
         {"team": "B", "stroke": "volley_center", "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
         {"team": "B", "stroke": null, "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}}
       ],
+      "strictValue": {"kind": "confirmed", "value": 0.5, "numerator": 1, "denominator": 2},
       "value": {"kind": "confirmed", "value": 0.5, "numerator": 1, "denominator": 2},
+      "practical": {"version": "practical.v1", "value": 0.5, "numerator": 1, "denominator": 2, "candidateCount": 6, "unknownCount": 0, "estimatedCount": 0, "bySource": {}, "measurementSum": null},
       "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 1, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_bin": 1, "other_shot_subject": 1, "shot_subtype_unknown": 1, "volley_center": 1}}
     },
     {
@@ -309,7 +319,9 @@
         {"eligibility": "contact_not_certain", "immediate": {"result": "legal", "route": "continued_play"}},
         {"team": null, "teamMissingReason": "reviewed_shot_pair_team_unresolved", "landing": {"source": "observed", "result": "in"}}
       ],
+      "strictValue": {"kind": "unavailable", "reason": "contact_not_certain, geometry_line_call_uncertain, reviewed_shot_pair_team_unresolved"},
       "value": {"kind": "unavailable", "reason": "contact_not_certain, geometry_line_call_uncertain, reviewed_shot_pair_team_unresolved"},
+      "practical": {"version": "practical.v1", "value": null, "numerator": 0, "denominator": 0, "candidateCount": 3, "unknownCount": 3, "estimatedCount": 0, "bySource": {}, "measurementSum": null},
       "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 3, "unknownByReason": {"contact_not_certain": 1, "geometry_line_call_uncertain": 1, "reviewed_shot_pair_team_unresolved": 1}, "excludedByReason": {}}
     },
     {
@@ -320,7 +332,9 @@
         {"role": null, "stroke": null, "landing": {"source": "observed", "result": "in"}},
         {"landing": {"source": "observed", "result": "in"}}
       ],
+      "strictValue": {"kind": "reference", "value": 0.0, "numerator": 0, "denominator": 1, "unresolved": 1},
       "value": {"kind": "reference", "value": 0.0, "numerator": 0, "denominator": 1, "unresolved": 1},
+      "practical": {"version": "practical.v1", "value": 0.0, "numerator": 0, "denominator": 1, "candidateCount": 2, "unknownCount": 1, "estimatedCount": 1, "bySource": {"observed_landing": 1}, "measurementSum": null},
       "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 0, "denominator": 1, "unknownCount": 1, "unknownByReason": {"shot_role_unknown": 1}, "excludedByReason": {}}
     },
     {
@@ -332,7 +346,9 @@
         {"height": {"value": 0.5, "source": "observed"}},
         {"team": "B", "height": {"value": 2.0, "source": "observed"}}
       ],
+      "strictValue": {"kind": "confirmed", "value": 0.75, "numerator": 2, "denominator": 2},
       "value": {"kind": "confirmed", "value": 0.75, "numerator": 2, "denominator": 2},
+      "practical": {"version": "practical.v1", "value": 0.75, "numerator": 2, "denominator": 2, "candidateCount": 3, "unknownCount": 0, "estimatedCount": 0, "bySource": {}, "measurementSum": 1.5},
       "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 2, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"other_shot_subject": 1}}
     },
     {
@@ -347,7 +363,9 @@
         {"eligibility": "contact_not_certain", "height": {"value": 1.2, "source": "observed"}},
         {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "height": {"value": 1.8, "source": "observed"}}
       ],
+      "strictValue": {"kind": "reference", "value": 1.0, "numerator": 3, "denominator": 3, "unresolved": 3},
       "value": {"kind": "reference", "value": 1.0, "numerator": 3, "denominator": 3, "unresolved": 3},
+      "practical": {"version": "practical.v1", "value": 1.0, "numerator": 3, "denominator": 3, "candidateCount": 6, "unknownCount": 3, "estimatedCount": 1, "bySource": {"estimated_measurement": 1}, "measurementSum": 3.0},
       "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 3, "denominator": 3, "unknownCount": 3, "unknownByReason": {"contact_height_missing": 1, "contact_not_certain": 1, "contact_zone_boundary_spanned": 1}, "excludedByReason": {}}
     },
     {
@@ -358,7 +376,9 @@
         {},
         {"team": null, "height": {"value": 1.2, "source": "observed"}}
       ],
+      "strictValue": {"kind": "unavailable", "reason": "contact_height_missing, shot_team_unknown"},
       "value": {"kind": "unavailable", "reason": "contact_height_missing, shot_team_unknown"},
+      "practical": {"version": "practical.v1", "value": null, "numerator": 0, "denominator": 0, "candidateCount": 2, "unknownCount": 2, "estimatedCount": 0, "bySource": {}, "measurementSum": null},
       "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 2, "unknownByReason": {"contact_height_missing": 1, "shot_team_unknown": 1}, "excludedByReason": {}}
     },
     {
@@ -372,8 +392,24 @@
         {"height": {"value": 1.0, "source": "observed"}},
         {"role": "serve", "stroke": "serve_overhead", "speed": {"value": 180, "source": "observed"}}
       ],
+      "strictValue": {"kind": "reference", "value": 90.0, "numerator": 3, "denominator": 3, "unresolved": 1},
       "value": {"kind": "reference", "value": 90.0, "numerator": 3, "denominator": 3, "unresolved": 1},
+      "practical": {"version": "practical.v1", "value": 90.0, "numerator": 3, "denominator": 3, "candidateCount": 5, "unknownCount": 1, "estimatedCount": 1, "bySource": {"estimated_measurement": 1}, "measurementSum": 270.0},
       "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 3, "denominator": 3, "unknownCount": 1, "unknownByReason": {"outgoing_speed_missing": 1}, "excludedByReason": {"serve_attempt": 1}}
+    },
+    {
+      "name": "an estimated bounce and representative contact recover the miss in exactly one zone",
+      "metric": "shot.miss_rate",
+      "condition": {"side": "A", "zone": "baseline"},
+      "contacts": [
+        {"immediate": {"result": "legal", "route": "reviewed_terminal_cause"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "contactY": -10.9, "landing": {"source": "estimated", "result": "uncertain", "nominalResult": "out_wide"}},
+        {"zone": null, "zoneMissingReason": "contact_zone_boundary_spanned", "contactY": 10.87, "landing": {"source": "estimated", "result": "in"}}
+      ],
+      "strictValue": {"kind": "reference", "value": 0.0, "numerator": 0, "denominator": 1, "unresolved": 2},
+      "value": {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 0},
+      "practical": {"version": "practical.v1", "value": 0.5, "numerator": 1, "denominator": 2, "candidateCount": 3, "unknownCount": 0, "estimatedCount": 1, "bySource": {"estimated_landing": 1, "nearest_bin": 1, "nominal_line_call": 1}, "measurementSum": null},
+      "evidence": {"status": "partial", "estimateKind": "exact", "numerator": 0, "denominator": 1, "unknownCount": 2, "unknownByReason": {"contact_zone_boundary_spanned": 2}, "excludedByReason": {}}
     }
   ]
 }

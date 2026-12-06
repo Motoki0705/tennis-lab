@@ -65,7 +65,8 @@ test("the serve lab uses the match's attempt IDs, flight segments and bounce mar
     for (const [i, row] of rows.entries()) {
       const item = lab[side][i];
       assert.deepEqual(item.segments, row.trajectory?.segments ?? [], row.id);
-      assert.deepEqual(item.bounce, row.landing, row.id);
+      const landing = row.landing;
+      assert.deepEqual(item.bounce, landing && { x: landing.x, y: landing.y, call: landing.call, source: landing.source }, row.id);
       assert.equal(item.point?.pointId ?? null, row.pointId, row.id);
     }
   }
@@ -119,6 +120,14 @@ test("serve statistics exclude lets and known outsiders before holding missing f
   assert.deepEqual(serveSample(row, "A", speed), { kind: "counted", hit: true, measurement: 108, reference: true });
   assert.deepEqual(serveSample({ ...row, serveNumber: 1, result: "fault", course: "body" }, "A", wide),
     { kind: "counted", hit: false, measurement: null, reference: true });
+  const estimated: ServeAnalysisRow = {
+    ...row, result: null, resultMissingReason: "serve_result_unresolved",
+    course: null, courseMissingReason: "serve_landing_estimated",
+    practicalCourse: "wide", practicalCourseSources: ["estimated_landing"],
+  };
+  assert.deepEqual(serveSample(estimated, "A", wide), { kind: "unknown", reason: "serve_result_unresolved" });
+  assert.deepEqual(serveSample(estimated, "A", wide, true),
+    { kind: "counted", hit: true, measurement: null, reference: true, sources: ["estimated_landing"] });
   assert.deepEqual(serveSample({ ...row, result: "let" }, "B", speed), { kind: "excluded", reason: "service_let" });
   assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "B", speed),
     { kind: "excluded", reason: "other_service_team" });
@@ -133,7 +142,8 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   const row: ServeAnalysisRow = {
     ...response.serves[0], pointId: point.id, serveSide: "ad", pointOutcome: "lost", serveNumber: 2,
     result: "fault", outcome: { result: "fault", kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
-    landing: { x: 3.3, y: -6.8, call: "out", source: "observed" },
+    landing: { x: 3.3, y: -6.8, call: "out", source: "observed", practicalCall: "out", practicalSources: [] },
+    practicalCourse: "wide",
     trajectory: { version: "shot_trajectory.v1", coordinateSystem: "court_pair_a_negative_y", sourceKind: "observed",
       input: { sceneSchemaVersion: 4, sceneSha256: "scene", geometryVersion: "s4", observationSha256: null },
       segments: [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]] },
@@ -142,6 +152,7 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   const item = serveItem(row, point);
   assert.deepEqual(item.segments, [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]]);
   assert.deepEqual(item.bounce, { x: 3.3, y: -6.8, call: "out", source: "observed" });
+  assert.equal(item.practicalCourse, "wide");
   assert.deepEqual([item.serveSide, item.outcome, item.serveNumber], ["ad", "lost", 2]);
   assert.deepEqual(item.point, { pointId: point.id, hasVideo: true });
   const held = serveItem({ ...row, trajectory: null, trajectoryMissingReason: "shot_geometry_missing" }, point);

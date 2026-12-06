@@ -38,7 +38,7 @@ export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
 const SERVE_RESULT_LABEL = { in: "イン", fault: "フォルト", let: "レット" } as const;
 
 /** A drawable attempt and the facts used to find it from the match's statistics. */
-export type ServeAnalysisItem = ServeItem & Pick<ServeAnalysisRow, "result" | "course" | "serveType" | "speedKmh">;
+export type ServeAnalysisItem = ServeItem & Pick<ServeAnalysisRow, "result" | "practicalCourse" | "serveType" | "speedKmh">;
 
 /** Keep every attempt linkable, even if the backend could not provide a trajectory. */
 export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
@@ -53,7 +53,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     outcome: row.pointOutcome,
     serveNumber: row.serveNumber,
     result: row.result,
-    course: row.course,
+    practicalCourse: row.practicalCourse,
     serveType: row.serveType,
     speedKmh: row.speedKmh,
     segments: row.trajectory === null ? [] : trajectorySegments(row.trajectory),
@@ -63,7 +63,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}`,
     details: [
       { label: "打ち方", value: withReason(row.serveType && STROKE_LABEL[row.serveType], row.serveTypeMissingReason) },
-      { label: "着地コース", value: withReason(row.course && SERVE_COURSE_LABEL[row.course], row.courseMissingReason) },
+      { label: "着地コース", value: withReason(row.practicalCourse && SERVE_COURSE_LABEL[row.practicalCourse], row.courseMissingReason) },
       { label: "球速", value: withReason(row.speedKmh === null ? null : `${formatValue(row.speedKmh, "kmh")} km/h`, row.speedMissingReason) },
       ...(row.trajectory ? [{ label: "軌道", value: TRAJECTORY_SOURCE_LABEL[row.trajectory.sourceKind] }] : []),
       ...(row.serveSideMissingReason ? [{ label: "サイドの保留", value: serveReasonLabel(row.serveSideMissingReason) }] : []),

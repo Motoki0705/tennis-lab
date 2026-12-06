@@ -5,7 +5,6 @@ import { comparisonMetrics } from "@/lib/contract/metric-comparison";
 import type { MatchDetail, MetricGroup } from "@/lib/contract/types";
 import { SideChip } from "@/components/match/side-chip";
 import { MetricSideValue } from "./metric-value";
-import { ValueKindLegend } from "./value-kind";
 
 const GROUP_LABEL: Record<MetricGroup, string> = {
   scoring: "得点",
@@ -28,7 +27,6 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
           </h2>
           <p className="text-sm text-muted-foreground">左がペアA、右がペアBです。</p>
         </div>
-        <ValueKindLegend />
       </div>
       <div className="overflow-hidden rounded-2xl border bg-card">
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4 border-b bg-card px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-5">
@@ -46,7 +44,7 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
               {GROUP_LABEL[group]}
             </h3>
             <ul className="divide-y">
-              {rows.map(({ definition: def, values, usesReviewedWinners }) => (
+              {rows.map(({ definition: def, cells }) => (
                 <li
                   key={def.id}
                   className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-5"
@@ -54,7 +52,6 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
                   <div className="col-span-2 flex items-start gap-1 sm:col-span-1">
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="text-sm font-medium">{def.label}</span>
-                      {usesReviewedWinners && <span className="text-[11px] text-muted-foreground">勝敗は人手確定</span>}
                     </div>
                     <Tooltip>
                       <TooltipTrigger className="mt-0.5 text-muted-foreground hover:text-foreground" aria-label={`${def.label}の説明`}>
@@ -63,8 +60,8 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
                       <TooltipContent className="max-w-64">{def.description}</TooltipContent>
                     </Tooltip>
                   </div>
-                  <MetricSideValue def={def} value={values.A} side="A" />
-                  <MetricSideValue def={def} value={values.B} side="B" />
+                  <MetricSideValue def={def} cell={cells.A} side="A" />
+                  <MetricSideValue def={def} cell={cells.B} side="B" />
                 </li>
               ))}
             </ul>

@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
     ZONE_VERSION,
 )
+from src.tennis_scene.analytics.practical_estimates import PracticalEstimate
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
     SERVE_BIN_VALUES,
@@ -791,6 +792,16 @@ class MetricRecord:
             raise ValueError("Missing required metric estimate_kind")
         return cls(**{field.name: row[field.name] for field in fields(cls) if field.name in row})
 
+    @property
+    def practical_estimate(self) -> PracticalEstimate | None:
+        confirmation = self.filters.get("confirmation_evidence")
+        if not isinstance(confirmation, dict) or "practical_estimate" not in confirmation:
+            return None
+        estimate = confirmation["practical_estimate"]
+        if not isinstance(estimate, dict):
+            raise ValueError("Practical estimate evidence must be an object")
+        return PracticalEstimate.from_record(estimate)
+
     def validate(self) -> None:
         definition = METRIC_DEFINITIONS.get(self.metric_id)
         if definition is None:
@@ -877,6 +888,8 @@ class MetricRecord:
             raise ValueError("Metric numerator exceeds denominator")
         self._validate_evidence(definition)
         self._validate_estimate(definition)
+        if (practical := self.practical_estimate) is not None:
+            practical.validate(definition.value_kind)
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
         if self.metric_id == POSITION_METRIC and self.estimate_kind not in ("reference", "unavailable"):

@@ -128,16 +128,24 @@ function snapshotFixture() {
     for (const zone of POSITION_ZONES) {
       const n = Number(zones.includes(zone));
       const condition = `phase=${phase}&outcome=${outcome}&zone=${zone}`;
+      const candidateCount = belongs ? 2 : 0;
+      const value: MetricCell["value"] = d > 0
+        ? { kind: "reference", value: n / d, numerator: n, denominator: d, unresolved: missing }
+        : { kind: "unavailable", reason: missing ? reason : "no_resolved_observations" };
       metrics.push({
-        metricId: "position.zone_share", side, condition,
-        value: d > 0 ? { kind: "reference", value: n / d, numerator: n, denominator: d, unresolved: missing }
-          : { kind: "unavailable", reason: missing ? reason : "no_resolved_observations" },
+        metricId: "position.zone_share", side, condition, value,
         evidence: {
           snapshotId: String(metrics.length), subjectType: "team", subjectId: side,
           filters: { phase, outcome, zone }, binVersion: "player_position_zone.v1",
           status: d === 0 ? "unavailable" : missing ? "partial" : "complete", estimateKind: d === 0 ? "unavailable" : "reference",
-          numerator: n, denominator: d, candidateCount: belongs ? 2 : 0, unknownCount: missing,
+          numerator: n, denominator: d, candidateCount, unknownCount: missing,
           unknownByReason: missing ? { [reason]: missing } : {}, excludedByReason: {}, winnerSource: "projects_json",
+          strictValue: { ...value },
+          practical: {
+            version: "practical.v1", value: value.kind === "unavailable" ? null : value.value,
+            numerator: n, denominator: d, candidateCount, unknownCount: missing,
+            estimatedCount: 0, bySource: {}, measurementSum: null,
+          },
         },
       });
     }

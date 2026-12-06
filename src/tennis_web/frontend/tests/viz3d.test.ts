@@ -956,7 +956,10 @@ test("helpers: stepping, frame summary, adapters and the dev page gate", () => {
   assert.throws(() => trajectorySegments({ ...t, version: "shot_trajectory.v2" as "shot_trajectory.v1" }), /version/);
   assert.throws(() => trajectorySegments({ ...t, coordinateSystem: "other" as "court_pair_a_negative_y" }), /coordinate/);
   assert.equal(bounceFromLanding(null), null);
-  assert.deepEqual(bounceFromLanding({ x: 1, y: 2, source: "estimated", call: "out" }), { x: 1, y: 2, call: "out", source: "estimated" });
+  assert.deepEqual(
+    bounceFromLanding({ x: 1, y: 2, source: "estimated", call: "out", practicalCall: "out", practicalSources: ["estimated_landing"] }),
+    { x: 1, y: 2, call: "out", source: "estimated" },
+  );
 
   assert.equal(courtSide("A"), "A");
   assert.equal(courtSide("B"), "B");

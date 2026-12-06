@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
-import { reasonLabel, shotOutcomeGroup, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import { practicalOutcomeGroup, reasonLabel, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { MatchSide, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
 
@@ -75,7 +75,7 @@ export function unplacedShots(shots: ShotAnalysisRow[]): number {
 }
 
 /** Match-wide population of the analysis, both sides together, as the API reports it. */
-export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalysisCoverage; unattributed: number }) {
+export function MatchCoverage({ coverage, unattributed, children }: { coverage: ShotAnalysisCoverage; unattributed: number; children?: React.ReactNode }) {
   const excluded = Object.fromEntries(Object.entries(coverage.excludedByReason).filter(([code]) => code !== "serve_attempt"));
   const serves = coverage.excludedByReason.serve_attempt ?? 0;
   return (
@@ -91,7 +91,7 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
         </dd>
         <dt>センターボレー</dt>
         <dd>{coverage.volleyCenter}本（5種類の比較には入れず、エリア別には入れます）</dd>
-        <dt>エリアがわからない</dt>
+        <dt>厳格なエリア判定で保留</dt>
         <dd>{reasons(coverage.zoneMissingByReason) || "0本"}</dd>
         <dt>打ったペアがわからない</dt>
         <dd>{unattributed}本（どちらのペアにも入れていません）</dd>
@@ -102,16 +102,8 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
           </>
         )}
       </dl>
+      {children}
     </details>
-  );
-}
-
-/** The groups of shots in the footnotes, and the shots the filter and the marks leave uncounted. */
-export function HeldNote() {
-  return (
-    <p className="text-[11px] leading-snug text-muted-foreground">
-      率の下の本数は、その条件の打球を4つに分けたものです。「結果あり」はミス率の母数に入れた打球、「範囲に使った」は片方の結果しか確かめられない打球や着地点が見えない打球で、範囲の上限・下限はこの打球の結果しだいで決まります。「保留」はそのほかに母数へ入れられなかった打球（結果がわからない、打った瞬間が確かでない）、「所属未確定」はエリアや打ったペアが決まらず、その条件に入るかわからない打球です。コート図の印と絞り込みの「数えない」は、範囲に使った打球と保留の打球を合わせたものです。球速・打点の高さの点は図に出せる打球で、平均に採用した本数は点の下に書きます。コート上の位置が出せない打球も、球速や高さを測れていれば平均に入ります。
-    </p>
   );
 }
 
@@ -126,7 +118,9 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
     </span>
   );
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">コート図の凡例</summary>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
       {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated={false} />, "イン")}
       {mark(<ShotMark x={0} y={0} r={0.5} color={color} call="out" estimated={false} />, "ミス（アウト・ネット）")}
       {mark(<ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} />, "ミス率に数えない")}
@@ -140,7 +134,8 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
           ボールの通り道（上から見た形）
         </span>
       )}
-    </div>
+      </div>
+    </details>
   );
 }
 
@@ -158,21 +153,15 @@ export function readResultFilter(params: Pick<URLSearchParams, "get">): ResultFi
 }
 
 export function filterByResult(rows: ShotAnalysisRow[], result: ResultFilter): ShotAnalysisRow[] {
-  return result === "all" ? rows : rows.filter((r) => shotOutcomeGroup(r.outcome) === result);
+  return result === "all" ? rows : rows.filter((r) => practicalOutcomeGroup(r.practicalOutcome) === result);
 }
 
-export function ResultPicker({ rows, value, onChange }: { rows: ShotAnalysisRow[]; value: ResultFilter; onChange: (v: ResultFilter) => void }) {
+export function ResultPicker({ value, onChange }: { value: ResultFilter; onChange: (v: ResultFilter) => void }) {
   return (
     <Segmented
       label="コート図と一覧に出す打球"
       value={value}
-      options={RESULTS.map((r): [ResultFilter, React.ReactNode] => [
-        r,
-        <>
-          {RESULT_LABEL[r]}
-          <span className="font-numeric text-xs text-muted-foreground">{filterByResult(rows, r).length}</span>
-        </>,
-      ])}
+      options={RESULTS.map((r) => [r, RESULT_LABEL[r]])}
       onChange={onChange}
     />
   );

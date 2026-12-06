@@ -134,11 +134,12 @@ function positionCells(positions: PlayerPosition[], generation: string): MetricC
     return POSITION_ZONES.map((zone) => {
       const condition = positionZoneCondition(phase, outcome, zone);
       const resolved = zones.map((resolvedZone) => ({ kind: "counted" as const, hit: zone === resolvedZone, measurement: null, reference: true }));
+      const samples = [...resolved, ...unknown];
       return {
         side,
         condition,
         metricId: POSITION_ZONE_METRIC,
-        ...cellOf([...resolved, ...unknown], true, {
+        ...cellOf(samples, true, {
           snapshotId: `${generation}:${side}:${condition}`,
           subjectType: "team",
           subjectId: side,
@@ -146,7 +147,7 @@ function positionCells(positions: PlayerPosition[], generation: string): MetricC
           binVersion: POSITION_ZONE_VERSION,
           candidateCount,
           winnerSource: null,
-        }),
+        }, samples),
       };
     });
   })));

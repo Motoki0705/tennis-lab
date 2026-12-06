@@ -406,6 +406,33 @@
             "title": "Call",
             "type": "string"
           },
+          "practicalCall": {
+            "default": "unknown",
+            "enum": [
+              "in",
+              "out",
+              "unknown"
+            ],
+            "title": "Practicalcall",
+            "type": "string"
+          },
+          "practicalSources": {
+            "items": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement"
+              ],
+              "type": "string"
+            },
+            "title": "Practicalsources",
+            "type": "array"
+          },
           "source": {
             "enum": [
               "observed",
@@ -427,7 +454,9 @@
           "x",
           "y",
           "source",
-          "call"
+          "call",
+          "practicalCall",
+          "practicalSources"
         ],
         "title": "LandingPosition",
         "type": "object"
@@ -1068,7 +1097,6 @@
             "discriminator": {
               "mapping": {
                 "confirmed": "#/components/schemas/ConfirmedValue",
-                "interval": "#/components/schemas/IntervalValue",
                 "reference": "#/components/schemas/ReferenceValue",
                 "unavailable": "#/components/schemas/UnavailableValue"
               },
@@ -1080,9 +1108,6 @@
               },
               {
                 "$ref": "#/components/schemas/ReferenceValue"
-              },
-              {
-                "$ref": "#/components/schemas/IntervalValue"
               },
               {
                 "$ref": "#/components/schemas/UnavailableValue"
@@ -1225,6 +1250,16 @@
             "title": "Numerator",
             "type": "integer"
           },
+          "practical": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticalMetricEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "snapshotId": {
             "title": "Snapshotid",
             "type": "string"
@@ -1237,6 +1272,32 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "strictValue": {
+            "discriminator": {
+              "mapping": {
+                "confirmed": "#/components/schemas/ConfirmedValue",
+                "interval": "#/components/schemas/IntervalValue",
+                "reference": "#/components/schemas/ReferenceValue",
+                "unavailable": "#/components/schemas/UnavailableValue"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedValue"
+              },
+              {
+                "$ref": "#/components/schemas/ReferenceValue"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalValue"
+              },
+              {
+                "$ref": "#/components/schemas/UnavailableValue"
+              }
+            ],
+            "title": "Strictvalue"
           },
           "subjectId": {
             "title": "Subjectid",
@@ -1290,7 +1351,9 @@
           "unknownCount",
           "unknownByReason",
           "excludedByReason",
-          "winnerSource"
+          "winnerSource",
+          "strictValue",
+          "practical"
         ],
         "title": "MetricEvidence",
         "type": "object"
@@ -1744,13 +1807,21 @@
             "title": "Cause",
             "type": "string"
           },
+          "confirmedLost": {
+            "$ref": "#/components/schemas/LostCounts"
+          },
           "lost": {
             "$ref": "#/components/schemas/LostCounts"
+          },
+          "practical": {
+            "$ref": "#/components/schemas/SidePracticalMetricEvidence"
           }
         },
         "required": [
           "cause",
-          "lost"
+          "lost",
+          "confirmedLost",
+          "practical"
         ],
         "title": "PointEnding",
         "type": "object"
@@ -2380,6 +2451,129 @@
         "title": "PositionSupport",
         "type": "object"
       },
+      "PracticalMetricEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "bySource": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement"
+              ]
+            },
+            "title": "Bysource",
+            "type": "object"
+          },
+          "candidateCount": {
+            "title": "Candidatecount",
+            "type": "integer"
+          },
+          "denominator": {
+            "title": "Denominator",
+            "type": "integer"
+          },
+          "estimatedCount": {
+            "title": "Estimatedcount",
+            "type": "integer"
+          },
+          "measurementSum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measurementsum"
+          },
+          "numerator": {
+            "title": "Numerator",
+            "type": "integer"
+          },
+          "unknownCount": {
+            "title": "Unknowncount",
+            "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "const": "practical.v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "value",
+          "numerator",
+          "denominator",
+          "candidateCount",
+          "unknownCount",
+          "estimatedCount",
+          "bySource",
+          "measurementSum"
+        ],
+        "title": "PracticalMetricEvidence",
+        "type": "object"
+      },
+      "PracticalShotResult": {
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "enum": [
+              "legal",
+              "net_error",
+              "out_long",
+              "out_wide",
+              "out_both"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement"
+              ],
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "result",
+          "sources"
+        ],
+        "title": "PracticalShotResult",
+        "type": "object"
+      },
       "ReferenceValue": {
         "additionalProperties": false,
         "properties": {
@@ -2642,6 +2836,39 @@
             ],
             "title": "Pointwinnerteam"
           },
+          "practicalCourse": {
+            "anyOf": [
+              {
+                "enum": [
+                  "t",
+                  "body",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Practicalcourse"
+          },
+          "practicalCourseSources": {
+            "items": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement"
+              ],
+              "type": "string"
+            },
+            "title": "Practicalcoursesources",
+            "type": "array"
+          },
           "result": {
             "anyOf": [
               {
@@ -2837,6 +3064,8 @@
           "faultCause",
           "course",
           "courseMissingReason",
+          "practicalCourse",
+          "practicalCourseSources",
           "speedKmh",
           "speedMissingReason",
           "landing",
@@ -3570,6 +3799,34 @@
             ],
             "title": "Pointid"
           },
+          "practicalOutcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticalShotResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "practicalZone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_front",
+                  "service_line",
+                  "midcourt",
+                  "baseline",
+                  "behind_baseline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Practicalzone"
+          },
           "role": {
             "anyOf": [
               {
@@ -3692,7 +3949,9 @@
           "pointId",
           "zone",
           "zoneMissingReason",
+          "practicalZone",
           "outcome",
+          "practicalOutcome",
           "trajectory",
           "trajectoryMissingReason"
         ],
@@ -3915,6 +4174,23 @@
           "B"
         ],
         "title": "SideCounts",
+        "type": "object"
+      },
+      "SidePracticalMetricEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "A": {
+            "$ref": "#/components/schemas/PracticalMetricEvidence"
+          },
+          "B": {
+            "$ref": "#/components/schemas/PracticalMetricEvidence"
+          }
+        },
+        "required": [
+          "A",
+          "B"
+        ],
+        "title": "SidePracticalMetricEvidence",
         "type": "object"
       },
       "TerminalCauseEvidence": {
