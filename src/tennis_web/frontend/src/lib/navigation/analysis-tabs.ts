@@ -7,6 +7,7 @@ export type AnalysisTab = {
   /** Path segment under `/matches/[matchId]`. The summary at the match root uses `""`. */
   segment: string;
   label: string;
+  showInSidebar?: boolean;
 };
 
 const SEGMENT = /^(?:[a-z][a-z0-9-]*)?$/;
@@ -29,6 +30,7 @@ export const ANALYSIS_TABS = defineAnalysisTabs([
   { segment: "court", label: "コート分析" },
   { segment: "strokes", label: "ショット別" },
   { segment: "zones", label: "エリア別" },
+  { segment: "serve", label: "サーブ分析", showInSidebar: true },
   { segment: "points", label: "ポイントと映像" },
 ]);
 

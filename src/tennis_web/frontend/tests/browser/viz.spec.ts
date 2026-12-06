@@ -256,20 +256,6 @@ test("pose: arrow keys step frame by frame, and a joint seen in one frame betwee
   expect(errors).toEqual([]);
 });
 
-test("serve: both displays draw at most the chosen limit and count the rest", async ({ page }) => {
-  await ready(page, "/dev/viz/serve");
-  await page.getByRole("radiogroup", { name: "描く上限" }).getByRole("radio", { name: "10本" }).click();
-  for (const display of ["4つに並べる", "重ねる"]) {
-    await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: display, exact: true }).click();
-    await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
-    const coverage = page.getByTestId("coverage-note");
-    await expect(coverage).toContainText("表示 10本／全");
-    await expect(coverage).toContainText("表示の上限を超えた");
-  }
-  await page.getByRole("radiogroup", { name: "描く上限" }).getByRole("radio", { name: /既定/ }).click();
-  await expect(page.getByTestId("coverage-note")).not.toContainText("表示の上限を超えた");
-});
-
 test("serve: four labelled panels, and an overlay with the unresolved group", async ({ page }) => {
   await ready(page, "/dev/viz/serve");
   const labels = page.getByTestId("serve-grid-labels");

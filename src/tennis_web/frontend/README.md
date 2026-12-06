@@ -62,6 +62,14 @@ npm run test:e2e:auth
 
 分析タブは [analysis-tabs.ts](src/lib/navigation/analysis-tabs.ts) の `ANALYSIS_TABS` に1件登録し、`src/app/matches/[matchId]/<segment>/page.tsx` を置いて足す。単体テストが登録とページの対応を確かめる。
 
+### サーブ分析
+
+試合のタブとサイドバーの現在の試合から `/matches/[matchId]/serve` を開ける。サーブしたペアを選び、デュース／アドと得点／失点の4条件で比べる。カードの主表示は平均球速。詳細を開くと第1・第2の記録本数、コースと打ち方の割合、母数、参考値の区別、保留理由が見える。保存済みセルは第1・第2を合わせた指標で、レットを集計から外す。「記録されたサーブ」からその条件の全試行を、各指標の下から球速・コース・打ち方が該当する試行を開ける。どちらの一覧にも軌道を描けないサーブのポイントへのリンクがある。軌道の絞り込みには `ServeView` の第1・第2切り替えを使う。
+
+`GET /v0/matches/{id}/serves` はページングなしで全件を返す。試合ID・世代・保存済みセルを試合詳細と照合し、行数をセルの候補数と照合する。未確定の値は対応する欠測理由を保持する。指標がない世代では未集計と示し、一部のセルが欠けた応答や世代の不一致はエラーにする。デモも同じ契約で、試合の合成打球から行と指標を生成する。
+
+軌道は4枠または重ね表示で見られ、WebGLが利用できない場合は上から見た図に切り替わる。軌道のクリックや「最初の軌道を選ぶ」ボタンでサーブを選び、`/matches/[matchId]/points?point=…` を開ける。軌道が欠測したサーブは「サーブ一覧」からもポイントを開ける。
+
 ### ショット別・エリア別
 
 サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（`contact_zone.v1` の5区分）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。型は [types.ts](src/lib/contract/types.ts) と `backend/openapi.json` にある。
@@ -83,7 +91,7 @@ npm run test:e2e:auth
 
 | 場所 | 内容 |
 |---|---|
-| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「ポイントと映像」 |
+| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「サーブ分析」「ポイントと映像」 |
 | `src/app/(account)/` | ログインとアクセス状況（サイドバーなし） |
 | `src/lib/navigation/` | サイドバーの機能と分析タブの登録、試合一覧の並び |
 | `src/lib/contract/` | API契約の型 |
@@ -94,6 +102,7 @@ npm run test:e2e:auth
 | `src/components/viz3d/`, `src/lib/viz3d/` | コート上の3D表示の部品（[README](src/components/viz3d/README.md)） |
 | `src/app/dev/viz/` | 3D部品の確認ページ（デモ版のビルドだけ） |
 | `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧と判定の表示） |
+| `src/components/serves/` | サーブ分析の統計カード・軌道・ポイントへのリンク |
 | `src/components/controls/` | 選択式の切り替えなど、画面をまたぐ操作部品 |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |

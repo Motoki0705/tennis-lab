@@ -59,6 +59,7 @@ React Three Fiber（three.js）で、試合のデータをコートの3Dに描�
 確認ページの「4秒回して計測」で、カメラを1周させたときのフレーム間隔を測る。`npm run test:e2e` は同じ計測を `test-results/**/{pc,sp}-viz-perf.json` に書く。
 
 GPUのないCI相当の環境（Chromium + SwiftShader、ソフトウェア描画）で、2026-12-06に測った値。spは390px・CPUを4倍遅くした条件。
+サーブの測定には、確認ページの入力を試合分析と共通化する前の合成データを使用した。
 
 | 部品 | 描画呼び出し | 三角形 | 初回描画 pc / sp | 回転中 pc / sp |
 |---|---|---|---|---|
@@ -72,6 +73,8 @@ GPUのないCI相当の環境（Chromium + SwiftShader、ソフトウェア描�
 ## 確認ページ `/dev/viz`
 
 デモ版のビルド（`TENNIS_WEB_DATA_SOURCE=demo`）だけで開き、`api` のビルドでは404を返す（`src/lib/data/dev-pages.ts`）。認証が必要な構成では、ほかのページと同じく承認済みのアカウントだけが開ける。`noindex` を付ける。
+
+`/dev/viz/serve` と試合のサーブ分析は、デモのサーブ行と `serveItemsByTeam` を共有する。描画上限の検証には `tests/viz3d.test.ts` の固定入力を使う。
 
 ## 契約との対応
 
