@@ -9,7 +9,6 @@ from typing import Any
 from lib.agent_events import parse_json
 
 PREFIX = "PARENT_RESULT"
-HEAD = re.compile(r"[0-9a-f]{40}")
 JOB = re.compile(r"(?:0-[0-9]{19}_[0-9TZ-]+_[0-9]+|[0-9]+_[0-9]+)_[A-Za-z0-9._-]+\.job")
 LOCAL_JOB = re.compile(r"[0-9]{8}T[0-9]{6}Z_[0-9a-f]{12}_[A-Za-z0-9._-]+")
 MAX_LOCAL_JOB_LEN = 200
@@ -71,9 +70,7 @@ def parse_report(text: str) -> dict[str, Any]:
         return report
     if state != "waiting" or not isinstance(wait, dict):
         raise ValueError(f"{PREFIX}: invalid state or wait")
-    if wait.get("kind") == "ci":
-        _validate_ci(wait)
-    elif wait.get("kind") == "queue":
+    if wait.get("kind") == "queue":
         _validate_job_ids(
             wait,
             lambda job: isinstance(job, str) and bool(JOB.fullmatch(job)),
@@ -102,24 +99,3 @@ def _validate_job_ids(
         or len(set(jobs)) != len(jobs)
     ):
         raise ValueError(f"{PREFIX}: {message}")
-
-
-def _validate_ci(wait: dict[str, Any]) -> None:
-    expected = {"kind", "pr", "head", "resume_on_success"}
-    if wait.get("resume_on_success") is True:
-        expected.add("next_step")
-    if (
-        set(wait) != expected
-        or type(wait["pr"]) is not int
-        or wait["pr"] < 1
-        or not isinstance(wait["head"], str)
-        or not HEAD.fullmatch(wait["head"])
-        or type(wait["resume_on_success"]) is not bool
-        or (
-            wait["resume_on_success"]
-            and (
-                not isinstance(wait["next_step"], str) or not wait["next_step"].strip()
-            )
-        )
-    ):
-        raise ValueError(f"{PREFIX}: invalid CI target or continuation")

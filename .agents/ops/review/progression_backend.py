@@ -13,17 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from issues.cli import GitHubHTTPError
-from issues.polling import JobLog
 from lib import knowledge_ci
-from lib.ci_log import MIN_EXCERPT_CHARS, failure_excerpt
 from lib.d_capacity import CapacityError
 from lib.git_environment import git_environment
 from lib.ops_review import knowledge_evidence, knowledge_records
-from lib.ops_review.merge_gate_policy import (
-    REQUIRED_CHECK,
-    auto_merge,
-    python_ci_errors,
-)
+from lib.ops_review.merge_gate_policy import auto_merge
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     MERGEABILITY_UNKNOWN,
@@ -38,7 +32,7 @@ from lib.repair_turn import parse_report
 from lib.repair_turn import request as repair_request
 from parent.execution import authorization, requirement_body
 from parent.github import GitHub
-from parent.policy import child_stopped, closing_issues, digest, number, object_value
+from parent.policy import child_stopped, closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.session_records import dispatcher_owned
 from parent.snapshot import comparison
@@ -46,24 +40,12 @@ from parent.state import Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
 
-# Every failed job's excerpt shares one budget so the repair prompt stays far
-# below the Codex input limit; the worker reads full logs from ``log_file``.
-REPAIR_EXCERPT_CHARS = 120_000
-JOB_EXCERPT_CHARS = 12_000
-UNFAILED_CONCLUSIONS = {None, "success", "skipped", "neutral"}
 NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
 ERROR_CHARS = 300
 
 
 def failed(reason: str) -> dict[str, Any]:
     return {"outcome": "failed", "reason": reason}
-
-
-def write_private(path: Path, text: str) -> None:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(text)
 
 
 class ProgressionGitHub(GitHub):
@@ -207,42 +189,6 @@ class LiveBackend:
                 f"PR #{target['number']}: rebind requires the repository default base"
             )
 
-    def checks(self, head: str) -> list[dict[str, Any]]:
-        rows = []
-        page = 1
-        while True:
-            result = object_value(
-                self.gh.get(
-                    f"repos/{self.repo}/commits/{head}/check-runs?check_name=Python&filter=latest&per_page=100&page={page}"
-                )
-            )
-            batch = result.get("check_runs")
-            if not isinstance(batch, list):
-                raise ValueError("check-runs response has no check_runs")
-            rows.extend(batch)
-            if len(rows) >= result["total_count"]:
-                break
-            if not batch:
-                raise ValueError("incomplete check-runs pagination")
-            page += 1
-        return rows
-
-    def ci(self, number: int, head: str) -> dict[str, Any]:
-        checks = self.checks(head)
-        errors = python_ci_errors(checks, head)
-        if not errors:
-            status = "success"
-        elif set(errors) <= {"ci_python_missing", "ci_python_pending"}:
-            status = "pending"
-        else:
-            status = "failure"
-        return {
-            "status": status,
-            "head": head,
-            "checks": checks,
-            "reasons": list(errors),
-        }
-
     def rebound_comparison_error(
         self, target: dict[str, Any], pr: dict[str, Any]
     ) -> str | None:
@@ -349,7 +295,7 @@ class LiveBackend:
                 bodies[n] = row.get("body") or ""
             elif target.get("rebound_head"):
                 stage = target.get("resume_stage", target["stage"])
-                if stage in {"ci_wait", "dependency_wait"}:
+                if stage in {"gate_wait", "dependency_wait"}:
                     if reason := self.rebound_comparison_error(target, row):
                         return reason
                 elif (
@@ -432,125 +378,8 @@ class LiveBackend:
                 return False
         return True
 
-    def runs(self, head: str) -> list[dict[str, Any]]:
-        return self.paged(
-            f"repos/{self.repo}/actions/runs?head_sha={head}", "workflow_runs"
-        )
-
-    def paged(self, endpoint: str, key: str) -> list[dict[str, Any]]:
-        rows = []
-        separator = "&" if "?" in endpoint else "?"
-        for page in range(1, 10001):
-            data = object_value(
-                self.gh.get(f"{endpoint}{separator}per_page=100&page={page}")
-            )
-            batch = data.get(key)
-            if not isinstance(batch, list):
-                raise ValueError(f"missing {key} in GitHub response")
-            rows.extend(batch)
-            if len(rows) >= data["total_count"]:
-                return rows
-            if not batch:
-                raise ValueError("incomplete GitHub pagination")
-        raise ValueError("GitHub pagination exceeded limit")
-
-    def jobs(self, run: dict[str, Any]) -> list[dict[str, Any]]:
-        run_id, attempt = number(run.get("id")), number(run.get("run_attempt"))
-        return self.paged(
-            f"repos/{self.repo}/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"
-        )
-
     def run_directory(self, state: dict[str, Any]) -> Path:
         return self.store.directory / "progressions" / state["id"]
-
-    def failed_job_logs(
-        self, ci: dict[str, Any]
-    ) -> list[tuple[dict[str, Any], dict[str, Any], JobLog]]:
-        """``(run, job, log)`` for each failed job of the observed CI.
-
-        Records-only CI names its workflow run; otherwise the runs are those
-        of the HEAD's ``Python`` check suites.
-        """
-        if ci.get("run"):
-            runs = [ci["run"]]
-        else:
-            suites = {
-                c["check_suite"]["id"]
-                for c in ci["checks"]
-                if c.get("name") == REQUIRED_CHECK
-            }
-            runs = [
-                r for r in self.runs(ci["head"]) if r.get("check_suite_id") in suites
-            ]
-        found = []
-        for run in runs:
-            for job in self.jobs(run):
-                if job.get("conclusion") in UNFAILED_CONCLUSIONS:
-                    continue
-                log = self.gh.job_log(job["id"], clock=self.clock)
-                if log.rate_limit:
-                    raise RateWait(log.rate_limit.resume_at, log.rate_limit.reason)
-                found.append((run, job, log))
-        return found
-
-    @staticmethod
-    def missing_failure_details(ci: dict[str, Any], jobs: list[Any]) -> str | None:
-        if jobs:
-            return None
-        workflow = ci.get("workflow", REQUIRED_CHECK)
-        return f"No failed jobs found for the observed {workflow} CI"
-
-    def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]:
-        """Bounded failure evidence for the repair prompt; full logs stay in files."""
-        failing = self.failed_job_logs(ci)
-        limit = max(
-            MIN_EXCERPT_CHARS,
-            min(JOB_EXCERPT_CHARS, REPAIR_EXCERPT_CHARS // max(1, len(failing))),
-        )
-        logs = self.run_directory(self.state) / "ci-logs"
-        jobs = []
-        for run, job, log in failing:
-            entry: dict[str, Any] = {
-                "id": job["id"],
-                "name": job["name"],
-                "run_id": run["id"],
-                "attempt": run["run_attempt"],
-                "url": job["html_url"],
-                "failed_steps": [
-                    step["name"]
-                    for step in job.get("steps", [])
-                    if step.get("conclusion") not in UNFAILED_CONCLUSIONS
-                ],
-                "log_file": None,
-                "log_unavailable_reason": log.reason,
-            }
-            if log.body is not None:
-                path = logs / f"{run['id']}-{run['run_attempt']}-{job['id']}.log"
-                write_private(path, log.body)
-                excerpt = failure_excerpt(log.body, limit)
-                entry.update(
-                    log_file=str(path),
-                    log_chars=len(log.body),
-                    failed_tests=excerpt.failed_tests,
-                    failed_tests_total=excerpt.failed_tests_total,
-                    excerpt_kind=excerpt.kind,
-                    excerpt_truncated=excerpt.truncated,
-                    excerpt=excerpt.text,
-                )
-            jobs.append(entry)
-        return {
-            "ci": {
-                "status": ci["status"],
-                "head": ci["head"],
-                "reasons": ci["reasons"],
-                "checks": [
-                    {k: c.get(k) for k in ("name", "status", "conclusion", "html_url")}
-                    for c in ci["checks"]
-                ],
-            },
-            "failed_jobs": jobs,
-            "missing_details": self.missing_failure_details(ci, jobs),
-        }
 
     def dispatcher(self) -> Any:
         from dispatcher.schedule import Schedule
@@ -766,30 +595,29 @@ class LiveBackend:
         except (OSError, ValueError, subprocess.SubprocessError, RateWait) as exc:
             raise MergeHold(str(exc), retry=is_transient_read(exc)) from exc
 
-    def knowledge_ci(self, pr: dict[str, Any]) -> dict[str, Any]:
+    def knowledge_verify(self, pr: dict[str, Any]) -> dict[str, Any]:
         root = Path(self.state["checkout"])
         scope, comparison = knowledge_records.assess(root, self.repo, pr)
         if comparison is None:
             return {
                 "status": "failure",
                 "head": pr["head"]["sha"],
-                "workflow": knowledge_records.WORKFLOW,
                 "reasons": [f"knowledge records scope unavailable: {scope.reason}"],
             }
-        return knowledge_records.observe_ci(self, pr, comparison, root=root)
+        return knowledge_records.verify_local(self, pr, comparison, root=root)
 
     def merge_knowledge(
         self,
         state: dict[str, Any],
         target: dict[str, Any],
-        ci: dict[str, Any],
+        verification: dict[str, Any],
         record_intent: Callable[[str, str], None],
     ) -> None:
         with self.merge_slot():
             pr = self.pr(target["number"])
             if reason := self.shape(target, pr):
                 raise MergeHold(reason, retry=reason == MERGEABILITY_UNKNOWN)
-            if pr["head"]["sha"] != ci["head"]:
+            if pr["head"]["sha"] != verification["head"]:
                 raise MergeHold("knowledge PR HEAD changed; confirm new evidence")
             if target.get("implementation_pr"):
                 implementation = self.pr(target["implementation_pr"])
@@ -809,13 +637,16 @@ class LiveBackend:
                 raise MergeHold(reason, retry=reason == MERGEABILITY_UNKNOWN)
             if "needs-human" in {label["name"] for label in current["labels"]}:
                 raise MergeHold(f"needs-human: pulls/{target['number']}")
-            if current["head"]["sha"] != ci["head"]:
+            if current["head"]["sha"] != verification["head"]:
                 raise MergeHold("knowledge PR HEAD changed; confirm new evidence")
             if current.get("body") != pr.get("body"):
                 raise MergeHold("knowledge PR changed while checking merge", retry=True)
             root = Path(state["checkout"])
             comparison = knowledge_records.Comparison.from_pr(current)
-            if (comparison.base, comparison.merge) != (ci["base_sha"], ci["merge_sha"]):
+            if (comparison.base, comparison.merge) != (
+                verification["base_sha"],
+                verification["merge_sha"],
+            ):
                 # GitHub can regenerate the test merge on the same HEAD.
                 scope, refreshed = knowledge_records.assess(root, self.repo, current)
                 if refreshed is None:
@@ -836,22 +667,18 @@ class LiveBackend:
                 raise MergeHold(str(exc)) from exc
             if closing != set(target["issues"]):
                 raise MergeHold("GitHub closing targets changed")
-            run = knowledge_records.latest_run(self, current, comparison.head)
-            if (
-                run is None
-                or run.get("status") != "completed"
-                or run.get("conclusion") != "success"
-                or any(run.get(key) != ci["run"][key] for key in ("id", "run_attempt"))
-            ):
-                raise MergeHold("Knowledge library run or attempt changed", retry=True)
             current_main = knowledge_records.base_tip(self.gh, "main")
-            verified_base = ci.get("verified_base_sha", ci["base_sha"])
+            verified_base = verification.get(
+                "verified_base_sha", verification["base_sha"]
+            )
             try:
                 knowledge_records.require_current_comparison(
                     root,
                     comparison,
                     checked_base=verified_base,
-                    checked_merge=ci.get("verified_merge_sha", ci["merge_sha"]),
+                    checked_merge=verification.get(
+                        "verified_merge_sha", verification["merge_sha"]
+                    ),
                     current_main=current_main,
                 )
             except ValueError as exc:
@@ -1020,7 +847,7 @@ class LiveBackend:
             n = str(t["number"])
             if pr is not None and t["number"] != pr:
                 continue
-            after = t.get("merge_head") or t.get("ci_head")
+            after = t.get("merge_head") or t.get("observed_head")
             if n in reviewed and after:
                 result[n] = self.change_size(state, reviewed[n], after)
             elif n in state["review"].get("changes", {}):

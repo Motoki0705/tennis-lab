@@ -99,7 +99,7 @@ def test_failed_rebind_state_write_leaves_dispatcher_registration_inactive(
         base_ref="main",
         dependencies=[],
         stage="parent_wait",
-        resume_stage="ci_wait",
+        resume_stage="gate_wait",
     )
     state["request"]["prs"][0].update(
         comparison,

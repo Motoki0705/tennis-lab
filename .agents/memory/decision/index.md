@@ -9,7 +9,7 @@
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)
 - [GPU の評価と学習は最速化を標準で入れ、GPU を空けない](gpu-eval-and-training-run-fastest.md)
 - [人間が確定した試合の得点記録は絶対的な正解として扱う](manual-score-record-is-authoritative.md)
-- [コンフリクトが無ければ既存のPR CIでマージし、マージ後のmain CIは待たない](merge-on-existing-pr-ci.md)
+- [PR CI・main push CIを使わず、レビューと修正の完了後にそのままマージする](merge-on-existing-pr-ci.md)
 - [非商用研究ライセンスの外部手法コードは、Motoki0705配下の公開forkで改変を管理する](noncommercial-method-code-via-public-forks.md)
 - [特定の実験だけを進めるためのscript・controllerは、常設のsrcに残さない](one-off-experiment-code-not-in-src.md)
 - [公開向け文書は英語版を既定にして日本語・簡体字中国語版を別ファイルに分け、ハッシュ値は書かない](public-docs-english-default.md)

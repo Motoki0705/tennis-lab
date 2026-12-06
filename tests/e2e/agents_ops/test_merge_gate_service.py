@@ -240,7 +240,7 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
         run_git(p.repo, "commit", "-qam", "switch the reviewer agent")
     executable(p.root / f"bin/{reviewer}", FAKE_REVIEWERS[reviewer])
     pending = p.state()
-    pending["prs"][0]["statusCheckRollup"][0].update(status="QUEUED", conclusion="")
+    pending["prs"][0]["mergeable"] = None
     p.save(pending)
     origin, producer = p.root / "origin.git", p.root / "producer"
     run_git(p.repo, "clone", "--bare", ".", str(origin))
@@ -332,11 +332,9 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
                         assert synced.returncode == 0, synced.stdout + synced.stderr
                         assert json.loads(synced.stdout)["head_after"] == new
                         assert waiter.poll() is None
-                        ci = p.state()
-                        ci["prs"][0]["statusCheckRollup"][0].update(
-                            status="COMPLETED", conclusion="SUCCESS"
-                        )
-                        p.save(ci)
+                        ready = p.state()
+                        ready["prs"][0]["mergeable"] = True
+                        p.save(ready)
                         controller.sendall(b"C")
                         stdout, stderr = waiter.communicate(timeout=12)
                     finally:

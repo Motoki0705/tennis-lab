@@ -1,9 +1,8 @@
-"""Knowledge merge gate reads and the worker's CI lane during rollout."""
+"""Knowledge merge gate reads and local knowledge validation checks."""
 
 from __future__ import annotations
 
 import importlib
-import json
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,8 +13,6 @@ import pytest
 
 from tests.unit.agents_ops.test_knowledge_ci import BASE, HEAD, OPS, commit_path, git
 from tests.unit.agents_ops.test_knowledge_ci import git_repo as git_repo
-from tests.unit.agents_ops.test_knowledge_ci import record as record
-from tests.unit.agents_ops.test_knowledge_ci import workflow_run as workflow_run
 
 EXECUTION_HEADING = "## 実行証拠\n\n"
 EXECUTION_BLOCK = f'```json\n{{"head_sha": "{HEAD}", "status": "not_required"}}\n```'
@@ -175,77 +172,120 @@ def test_closing_issue_pages_must_describe_the_same_pr(
 @pytest.mark.parametrize(
     ("fault", "status", "reason"),
     [
-        ("queued", "pending", "PR run is pending"),
-        ("failed", "failure", "conclusion: failure"),
-        ("invalid_comparison", "failure", "PR test merge parents do not match"),
-        ("head", "failure", "result head_sha does not match"),
-        ("test_merge", "failure", "result merge_sha does not match"),
-        ("attempt", "failure", "result run_attempt does not match"),
-        ("corrupt", "failure", "Expecting value"),
+        ("ok", "success", None),
+        ("invalid_scope", "failure", "PR test merge parents do not match"),
+        ("validation_failed", "failure", "kg_validate failed"),
     ],
 )
-def test_actions_observation_uses_only_latest_run_and_its_attempt(
+def test_verify_local_checks_scope_and_local_validators(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     records: Any,
     pr: dict[str, Any],
-    record: dict[str, object],
-    workflow_run: dict[str, object],
     fault: str,
     status: str,
-    reason: str,
+    reason: str | None,
 ) -> None:
-    newest = {**workflow_run, "run_number": 42, "head_branch": pr["head"]["ref"]}
-    older = {**newest, "run_number": 41, "id": 139}
-    if fault == "queued":
-        newest.update(status="queued", conclusion=None)
-    elif fault == "failed":
-        newest.update(conclusion="failure")
-    elif fault == "invalid_comparison":
-        record["base_sha"] = "d" * 40
-    elif fault == "head":
-        record["head_sha"] = "d" * 40
-    elif fault == "test_merge":
-        record["merge_sha"] = "d" * 40
-    elif fault == "attempt":
-        record["run_attempt"] = 1
-    body = b"!" if fault == "corrupt" else json.dumps(record).encode()
-    download = Mock(return_value=body)
-    monkeypatch.setattr(records, "result_bytes", download)
     classify = Mock(
         return_value=records.knowledge_ci.Scope(
-            fault != "invalid_comparison", "PR test merge parents do not match"
+            fault != "invalid_scope", "PR test merge parents do not match"
         )
+    )
+    validate = Mock(
+        return_value=["kg_validate failed (exit 1): broken summary"]
+        if fault == "validation_failed"
+        else []
     )
     monkeypatch.setattr(records.knowledge_ci, "ensure_commits", Mock())
     monkeypatch.setattr(records.knowledge_ci, "classify_pr", classify)
-    main = "e" * 40 if fault in {"queued", "failed"} else BASE
+    monkeypatch.setattr(records, "require_current_comparison", Mock())
+    monkeypatch.setattr(records, "validate_local", validate)
     gh = SimpleNamespace(
-        repo="o/r", get=Mock(return_value={"name": "main", "commit": {"sha": main}})
+        repo="o/r", get=Mock(return_value={"name": "main", "commit": {"sha": BASE}})
     )
-    backend = SimpleNamespace(
-        repo="o/r", gh=gh, paged=Mock(return_value=[older, newest])
-    )
-    result = records.observe_ci(
-        backend, pr, records.Comparison.from_pr(pr), root=tmp_path
-    )
+    backend = SimpleNamespace(repo="o/r", gh=gh)
+    comparison = records.Comparison.from_pr(pr)
+
+    result = records.verify_local(backend, pr, comparison, root=tmp_path)
+
     assert result["status"] == status, result
-    assert reason in result["reasons"][0]
-    assert result["run"]["id"] == 141
-    assert result["observed_main_sha"] == main
-    if fault in {"queued", "failed"}:
-        download.assert_not_called()
+    assert result["head"] == HEAD
+    assert result["base_sha"] == BASE
+    assert result["merge_sha"] == comparison.merge
+    assert result["observed_main_sha"] == BASE
+    if reason is None:
+        assert result["reasons"] == []
+        assert result["verified_base_sha"] == BASE
+        assert result["verified_merge_sha"] == comparison.merge
     else:
-        download.assert_called_once_with(backend, newest)
-    if fault in {"invalid_comparison", "test_merge"}:
-        classify.assert_called_once_with(
-            tmp_path,
-            head_sha=HEAD,
-            base_sha=record["base_sha"],
-            merge_sha=record["merge_sha"],
+        assert reason in result["reasons"][0]
+    if fault == "invalid_scope":
+        validate.assert_not_called()
+    else:
+        validate.assert_called_once_with(tmp_path, comparison)
+
+
+@pytest.mark.parametrize("failing_script", [None, "kg_validate", "kg_repro_paths"])
+def test_validate_local_runs_validators_in_detached_sparse_worktree(
+    monkeypatch: pytest.MonkeyPatch,
+    records: Any,
+    git_repo: Path,
+    failing_script: str | None,
+) -> None:
+    scripts = git_repo / ".agents/skills/knowledge-control/scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    validate_body = (
+        "import os, sys\n"
+        "assert 'KNOWLEDGE_DIR' not in os.environ\n"
+        "assert '--check-summary' in sys.argv and '--base-ref' in sys.argv\n"
+        + (
+            "print('summary mismatch', file=sys.stderr); sys.exit(1)\n"
+            if failing_script == "kg_validate"
+            else ""
         )
+    )
+    repro_body = (
+        "import os, sys\n"
+        "assert 'KNOWLEDGE_DIR' not in os.environ\n"
+        + (
+            "print('bad repro path', file=sys.stderr); sys.exit(2)\n"
+            if failing_script == "kg_repro_paths"
+            else ""
+        )
+    )
+    (scripts / "kg_validate.py").write_text(validate_body, encoding="utf-8")
+    (scripts / "kg_repro_paths.py").write_text(repro_body, encoding="utf-8")
+    git(git_repo, "add", ".agents/skills/knowledge-control/scripts")
+    git(git_repo, "commit", "-m", "Add stub knowledge validators")
+    base = git(git_repo, "rev-parse", "HEAD")
+
+    git(git_repo, "switch", "-qc", "pr-branch", base)
+    head = commit_path(git_repo, "knowledge/nodes/0001-record.md")
+    merge = git(
+        git_repo,
+        "commit-tree",
+        git(git_repo, "rev-parse", "HEAD^{tree}"),
+        "-p",
+        base,
+        "-p",
+        head,
+        "-m",
+        "test merge",
+    )
+    monkeypatch.setenv("KNOWLEDGE_DIR", "/should/not/leak")
+    before_worktrees = git(git_repo, "worktree", "list", "--porcelain")
+
+    errors = records.validate_local(git_repo, records.Comparison(head, base, merge))
+
+    assert git(git_repo, "worktree", "list", "--porcelain") == before_worktrees
+    if failing_script is None:
+        assert errors == []
+    elif failing_script == "kg_validate":
+        assert len(errors) == 1
+        assert "kg_validate failed (exit 1): summary mismatch" in errors[0]
     else:
-        classify.assert_not_called()
+        assert len(errors) == 1
+        assert "kg_repro_paths failed (exit 2): bad repro path" in errors[0]
 
 
 def test_divergent_comparison_base_is_rejected(records: Any, git_repo: Path) -> None:
@@ -264,7 +304,7 @@ def test_divergent_comparison_base_is_rejected(records: Any, git_repo: Path) -> 
         )
 
 
-def test_main_changing_knowledge_after_ci_keeps_the_verified_result(
+def test_main_changing_knowledge_after_verification_keeps_the_verified_result(
     records: Any, git_repo: Path
 ) -> None:
     # No conflict means no refresh, even when main changed the same records.
@@ -278,49 +318,6 @@ def test_main_changing_knowledge_after_ci_keeps_the_verified_result(
         checked_merge="d" * 40,
         current_main=current_main,
     )
-
-
-def test_knowledge_artifact_http_outage_reaches_controller_retry(
-    tmp_path: Path, records: Any, pr: dict[str, Any], workflow_run: dict[str, Any]
-) -> None:
-    GitHubHTTPError = importlib.import_module("issues.cli").GitHubHTTPError
-    run = {**workflow_run, "run_number": 42, "head_branch": pr["head"]["ref"]}
-    gh = SimpleNamespace(
-        repo="o/r", get=Mock(return_value={"name": "main", "commit": {"sha": BASE}})
-    )
-    error = GitHubHTTPError("artifacts", 502, "bad gateway")
-    backend = SimpleNamespace(repo="o/r", gh=gh, paged=Mock(side_effect=[[run], error]))
-    with pytest.raises(GitHubHTTPError, match="HTTP 502"):
-        records.observe_ci(backend, pr, records.Comparison.from_pr(pr), root=tmp_path)
-
-
-@pytest.mark.parametrize("fault", ["missing", "expired", "ambiguous", "corrupt_zip"])
-def test_knowledge_artifact_must_be_live_unique_and_readable(
-    records: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    workflow_run: dict[str, Any],
-    fault: str,
-) -> None:
-    artifact = {
-        "name": "knowledge-records-141-2",
-        "id": 25,
-        "expired": fault == "expired",
-        "size_in_bytes": 40,
-    }
-    matches = {
-        "missing": [{"name": "knowledge-records-141-1"}],
-        "ambiguous": [artifact, {**artifact, "id": 26}],
-    }.get(fault, [artifact])
-    backend = SimpleNamespace(repo="o/r", paged=Mock(return_value=matches))
-    download = Mock(return_value=SimpleNamespace(returncode=0, stdout=b"not a ZIP"))
-    monkeypatch.setattr(records.subprocess, "run", download)
-    with pytest.raises(
-        ValueError,
-        match="artifact ZIP" if fault == "corrupt_zip" else "one live Actions artifact",
-    ):
-        records.result_bytes(backend, workflow_run)
-    if fault != "corrupt_zip":
-        download.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -402,7 +399,6 @@ def test_knowledge_merge_keeps_other_stops(
     [
         ("head", "HEAD changed"),
         ("base", "cannot verify base ancestry"),
-        ("attempt", "attempt changed"),
         ("stop", "needs-human"),
         ("mergeability_first", "mergeability_unknown"),
         ("mergeability_final", "mergeability_unknown"),
@@ -428,15 +424,18 @@ def test_merge_rechecks_the_last_observation_before_recording_intent(
         "base_ref": "main",
         "issues": [10],
     }
-    run = {"id": 1, "run_attempt": 2, "status": "completed", "conclusion": "success"}
-    ci = {"head": HEAD, "base_sha": BASE, "merge_sha": "c" * 40, "run": dict(run)}
+    verification = {
+        "head": HEAD,
+        "base_sha": BASE,
+        "merge_sha": "c" * 40,
+        "verified_base_sha": BASE,
+        "verified_merge_sha": "c" * 40,
+    }
     tip = BASE
     if fault == "head":
         pr["head"]["sha"] = "d" * 40
     elif fault == "base":
         tip = "d" * 40
-    elif fault == "attempt":
-        run.update(run_attempt=3, status="queued", conclusion=None)
     first = {**pr, "mergeable": None} if fault == "mergeability_first" else pr
     final = {**pr, "mergeable": None} if fault == "mergeability_final" else pr
     monkeypatch.setattr(backend, "pr", Mock(side_effect=[first, final]))
@@ -444,7 +443,6 @@ def test_merge_rechecks_the_last_observation_before_recording_intent(
     monkeypatch.setattr(
         backend, "human", Mock(return_value="needs-human" if fault == "stop" else None)
     )
-    monkeypatch.setattr(records, "latest_run", Mock(return_value=run))
     monkeypatch.setattr(records, "base_tip", Mock(return_value=tip))
     monkeypatch.setattr(records, "closing_targets", Mock(return_value={10}))
     monkeypatch.setattr(live.knowledge_evidence, "require_current", Mock())
@@ -452,13 +450,13 @@ def test_merge_rechecks_the_last_observation_before_recording_intent(
     monkeypatch.setattr(backend.gh, "write", write)
     intent = Mock()
     with pytest.raises(live.MergeHold, match=reason) as exc:
-        backend.merge_knowledge(backend.state, target, ci, intent)
-    assert exc.value.retry is (fault == "attempt" or fault.startswith("mergeability_"))
+        backend.merge_knowledge(backend.state, target, verification, intent)
+    assert exc.value.retry is fault.startswith("mergeability_")
     write.assert_not_called()
     intent.assert_not_called()
 
 
-def test_requeued_attempt_during_human_check_returns_to_ci_wait(
+def test_unknown_mergeability_during_merge_returns_to_gate_wait(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     records: Any,
@@ -489,106 +487,48 @@ def test_requeued_attempt_during_human_check_returns_to_ci_wait(
     path.parent.mkdir(parents=True)
     loop.save(path, state)
     backend = live.LiveBackend(state, store)
-    current_run = {
-        "id": 1,
-        "run_attempt": 1,
-        "status": "completed",
-        "conclusion": "success",
-    }
-    monkeypatch.setattr(backend, "pr", Mock(return_value=pr))
+    monkeypatch.setattr(
+        backend,
+        "pr",
+        Mock(side_effect=[pr, {**pr, "mergeable": None}]),
+    )
     monkeypatch.setattr(backend, "local", Mock(return_value=None))
     monkeypatch.setattr(backend, "dependency", Mock(return_value=True))
+    monkeypatch.setattr(backend, "human", Mock(return_value=None))
     monkeypatch.setattr(records, "base_tip", Mock(return_value=BASE))
     monkeypatch.setattr(records, "closing_targets", Mock(return_value={10}))
     monkeypatch.setattr(live.knowledge_evidence, "require_current", Mock())
-    observed_attempts = []
-
-    def observe_run(*_args: Any) -> dict[str, Any]:
-        observed_attempts.append(current_run["run_attempt"])
-        return dict(current_run)
-
-    def observe_ci(_pr: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "status": "success",
-            "head": HEAD,
-            "base_sha": BASE,
-            "merge_sha": "c" * 40,
-            "run": observe_run(),
-        }
-
-    def requeue_on_merge_check(_state: dict[str, Any], _target: dict[str, Any]) -> None:
-        if observed_attempts:
-            current_run.update(run_attempt=2, status="queued", conclusion=None)
-
-    monkeypatch.setattr(backend, "human", requeue_on_merge_check)
-    monkeypatch.setattr(backend, "knowledge_ci", observe_ci)
-    monkeypatch.setattr(records, "latest_run", observe_run)
+    monkeypatch.setattr(
+        backend,
+        "knowledge_verify",
+        Mock(
+            return_value={
+                "status": "success",
+                "reasons": [],
+                "head": HEAD,
+                "base_sha": BASE,
+                "merge_sha": "c" * 40,
+                "verified_base_sha": BASE,
+                "verified_merge_sha": "c" * 40,
+                "observed_main_sha": BASE,
+            }
+        ),
+    )
     write = Mock()
     monkeypatch.setattr(backend.gh, "write", write)
     engine = loop.Engine(path, backend, clock=lambda: 10)
     engine.step(engine.state["targets"]["12"])
     saved = loop.read(path)["targets"]["12"]
-    assert observed_attempts == [1, 2]
-    assert saved["stage"] == "ci_wait"
-    assert saved["ci"]["status"] == "pending"
-    assert saved["ci"]["reasons"] == ["Knowledge library run or attempt changed"]
+    assert saved["stage"] == "gate_wait"
     assert "merge_head" not in saved
     write.assert_not_called()
-
-
-@pytest.mark.parametrize("python", ["success", "missing", "skipped"])
-def test_worker_ci_preserves_python_and_recognizes_knowledge_results(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    records: Any,
-    pr: dict[str, Any],
-    python: str,
-) -> None:
-    wait = importlib.import_module("parent.worker_wait_sources")
-    status = {"success": "success", "missing": "pending", "skipped": "failure"}[python]
-    reasons = [] if python == "success" else [f"ci_python_{python}"]
-    backend = SimpleNamespace(
-        repo="o/r",
-        pr=Mock(return_value=pr),
-        ci=Mock(return_value={"status": status, "reasons": reasons}),
-    )
-    monkeypatch.setattr(
-        records, "assess", Mock(return_value=(None, records.Comparison.from_pr(pr)))
-    )
-    knowledge_ci = Mock(
-        return_value={
-            "status": "success",
-            "reasons": [],
-            "workflow": "Knowledge library",
-            "base_sha": BASE,
-            "verified_base_sha": "d" * 40,
-            "verified_merge_sha": "e" * 40,
-            "observed_main_sha": "f" * 40,
-        }
-    )
-    monkeypatch.setattr(records, "observe_ci", knowledge_ci)
-    result = wait.ci_result(
-        backend, {"pr": 12, "head": HEAD}, pr["head"]["ref"], root=tmp_path
-    )
-    assert result["status"] == "success"
-    if python == "success":
-        assert "workflow" not in result
-        knowledge_ci.assert_not_called()
-    else:
-        assert (result["workflow"], result["base_sha"]) == ("Knowledge library", BASE)
-        assert result["verified_base_sha"] == "d" * 40
-        assert result["verified_merge_sha"] == "e" * 40
-        assert result["observed_main_sha"] == "f" * 40
-        knowledge_ci.assert_called_once_with(
-            backend, pr, records.Comparison.from_pr(pr), root=tmp_path
-        )
 
 
 def test_continuing_premerge_on_same_head_requires_current_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: Any, pr: dict[str, Any]
 ) -> None:
     progression = importlib.import_module("lib.ops_review.knowledge_progression")
-    target = {"number": 12, "stage": "ci_wait", "head_sha": HEAD}
+    target = {"number": 12, "stage": "gate_wait", "head_sha": HEAD}
     state = {"checkout": str(tmp_path), "targets": {"12": target}}
     backend = SimpleNamespace(
         repo="o/r", pr=Mock(return_value=pr), shape=Mock(return_value=None)

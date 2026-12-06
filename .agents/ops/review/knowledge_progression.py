@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from parent.github import GitHub
     from parent.session import ParentSession
 
-PRE_MERGE_STAGES = {"ci_wait", "dependency_wait"}
+PRE_MERGE_STAGES = {"gate_wait", "dependency_wait"}
 
 
 def related_targets(

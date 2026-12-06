@@ -56,7 +56,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/install_units.sh](ops/install_units.sh) | `spin ops install` が使うunit導入処理。`ops/*/systemd/` を `~/.config/systemd/user` へリンクしdaemon-reloadする。有効化は `spin ops on <target>` |
 | [ops/native/](ops/native/README.md) | 独立 Launcher・Supervisor の世代契約、ビルドと手動復旧 |
 | [ops/ops-report/](ops/ops-report/README.md) | Claude親とCodex調査子の並列全体調査、3日周期の運用レポート（未完了回は部分公開・再開）、採用提案の日次triage |
-| [ops/review/](ops/review/README.md) | 親の1回の明示要求から大局レビュー・CI待機・作成workerによる修正・軽いgate・merge後確認までの自動進行、共有基盤パスの一覧 |
+| [ops/review/](ops/review/README.md) | 親の1回の明示要求から大局レビュー・作成workerによるコンフリクト等の修正・軽いgate・merge後確認までの自動進行、共有基盤パスの一覧 |
 | [ops/cleanup/](ops/cleanup/README.md) | worktreeを持たないmerge済みbranchの自動削除と、期限前のcleanなworktreeの手動削除・候補一覧 |
 | [ops/storage_tier/](ops/storage_tier/README.md) | D:作業実体とE:正本ミラーの配置規約、SHA-256照合・手動取得・atimeによる単位削除と日次user timer |
 | [ops/d_capacity/](ops/d_capacity/README.md) | 物理D:の空き監視、queue・dispatcher・agentの新規起動判定、Windows通知 |
@@ -81,9 +81,9 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **親子issueの書式**: タイトル・ラベル・本文・正式なsub-issue関係・進捗更新と段階移行は [親子issue規約](ops/issues/README.md) に従う。手動起票・親からの分割・レポートtriageで同じ規約を使う。
 - **親セッションの担当**: 担当登録の規則は [AGENTS.md](../AGENTS.md#開発ルール)、手順は [parent-session](skills/parent-session/SKILL.md) を参照する。担当指定と要件合意を区別する。担当の排他・解除・引継ぎの正本は [parent CLIのローカルstate](ops/parent/README.md#責務と状態の正本)。
 - **自律割当された親**: dispatcherのbootstrapで予約と実行根拠を受理し、[開発workflow](skills/parent-session/references/dispatch.md) で実装子から実merge/closeまで照合する。自律根拠を人間合意に読み替えない。委任先の既定とdshの明示指定は [AGENTS.md](../AGENTS.md#開発ルール) に従う。
-- **ワーカーのCI・ローカルqueue**: 結果の受け渡しと手動委任の自動再開は [parent-session](skills/parent-session/references/workers.md#ciローカルqueueの待機) に従う。
+- **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しと手動委任の自動再開は [parent-session](skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) に従う。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
-- **merge**: pushごとにCIを実行し、コミットに `[skip ci]` を付けない。親がレビュー依頼を1回出し、大局レビュー、現headのPython CI、軽いgate、merge後確認をCLIが自動進行する。親がmajorの対応を確認したらマージを続行する。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
+- **merge**: PR CI・main push CIは使用せず（`.github/workflows/ci.yml`・`knowledge.yml`・`tennis-web.yml` は手動 `workflow_dispatch` のみ）、親がレビュー依頼を1回出し、大局レビュー、軽いgate（PR形状・競合修正・人間制御・先行依存）、merge後確認をCLIが自動進行する。親がmajorの対応を確認したらCIを待たずにそのままマージを続行する。記録専用PRはローカルで `kg_validate.py` / `kg_repro_paths.py` を検証してマージする。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
 
 ## 研究ループ（概要）
 

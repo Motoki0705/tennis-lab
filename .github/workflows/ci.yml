@@ -1,28 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: &ci_paths_ignore
-      - '.agents/logs/parents/**/instruction.md'
-      - '.agents/logs/parents/**/final.md'
-      - '.agents/logs/parents/**/meta.json'
-      - '.agents/logs/parents/parent-*/activity-*/event-*.json'
-      - '.agents/logs/parents/README.md'
-      - '.agents/logs/parents/parent-*/README.md'
-      - '.agents/logs/parents/parent-*/activity-*/README.md'
-      - '.agents/logs/parents/parent-*/child-*/README.md'
-      - '.agents/logs/parents/parent-*/child-*/d-*/README.md'
-      - '.agents/logs/parents/parent-*/child-*/d-*/*-*/README.md'
-      - '.agents/memory/SUMMARY.md'
-      # Actions character classes cover alphanumeric characters. The scope job
-      # applies the complete kebab-case rule to the event's Git diff.
-      - '.agents/memory/workflow/[a-z0-9]+.md'
-      - '.agents/memory/decision/[a-z0-9]+.md'
-      - '.agents/memory/environment/[a-z0-9]+.md'
-      - '.agents/memory/gotcha/[a-z0-9]+.md'
-  pull_request:
-    paths-ignore: *ci_paths_ignore
   workflow_dispatch:
     inputs:
       shards:

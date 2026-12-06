@@ -26,8 +26,7 @@ organizationの合意/確認中判定は親の共通readerの履歴を使い、�
 | `opsreport/proposals.py` | 提案のID付与・描画・本文からのチェック状態の解析・子issue番号の追記 |
 | `opsreport/schedule.py` | 初回基準・3日周期の予定計算と、成功/失敗・スキップのマシンローカル状態 |
 | `opsreport/memory.py` | main版の専用memory入力、構造化更新の検証、エントリ/要約/索引の生成、採否の入力 |
-| `opsreport/memory_pr.py` | 公開確認のjournal、専用worktreeでのcommit/PR、必須CI・パス・HEADを照合する専用マージ処理 |
-| `required_checks.txt` | 専用memory PRの自動mergeに限って必須とするCI check名 |
+| `opsreport/memory_pr.py` | 公開確認のjournal、専用worktreeでのcommit/PR、競合・パス・HEADを照合する専用マージ処理 |
 | `opsreport/report.py` | issue本文（日本語）の組み立て |
 | `opsreport/handoff.py` | 台帳の確定問題から既存契約の提案への変換、発見と提案IDの記録、次回の再観察入力 |
 | `opsreport/triage.py` | 採用チェック・既存受領の記録、既存issue照合、採否のmemory入力 |
@@ -606,21 +605,18 @@ agentはread-onlyのまま、`memory_update`（`summary` / `upsert` / 理由付�
 3. 公開を確認した更新だけ、元repoの `.claude/worktrees/ops-report-memory-<slot>` に、入力の `origin/main` SHAから専用branch
    `ops-report-memory/<slot>` を作ってcommitし、originへpush、main向けのメモリ専用PRを作る。メインcheckoutは編集しない。
    `null` は `unchanged` と記録する。ログの `memory_result.json` とjournalに段階・PR・エラーを残す。
-4. **次回reportまたは日次triage**で保留PRを1回確認する。CI待ちループは持たず、初回のPR作成直後にはマージしない。
+4. **次回reportまたは日次triage**で保留PRを1回確認する。待機ループは持たず、初回のPR作成直後にはマージしない。
    レポートjobを長時間占有せず、既存の日次triageを利用して新しいtimerも不要にするためである。
 5. 変更commitが期待したmainを唯一の親とし、追加・削除・rename元を含む全変更が `.agents/memory/ops-report/**` に閉じること、
    PRのbranch・base・同一repo・本文マーカー・HEADが記録と一致することを検証する。
    mainの専用memoryが入力後に進んでいれば古い更新で上書きせず停止する。
-6. [`required_checks.txt`](required_checks.txt) の必須CIがすべて存在し成功し、他のcheckも成功、競合なしの場合だけ、
-   PRとCIを再取得してHEADを照合し `gh pr merge --merge --match-head-commit <head>`。
-   CI状態の正規化は既存の `review_policy.normalize_rollup` を使い、必須checkはCheckRunの `SUCCESS` だけを認める。
-   同名のStatusContextや `NEUTRAL` / `SKIPPED` では代用せず、PRレビューgateは呼ばない。
-   通常PRも対象HEADの `Python` 成功が必須である。この専用経路はさらに一覧中の必須checkと他のcheckの成功も求める。
+6. 競合なし（`mergeable == "MERGEABLE"`）の場合だけ、PRを再取得してHEADとbaseを再照合し `gh pr merge --merge --match-head-commit <head>`。
+   PR CI・PRレビューgateは呼ばない。
    GitHubのmergeとorigin/mainへの取り込みを確認して初めて `merged` と記録し、cleanな専用worktreeを削除する。
 
 この専用経路は人間と合意済みのメモリ限定の例外で、Codexレビューや `AGENT_AUTO_MERGE` を要件にしない。
 branchに `codex/` / `claude/` prefixやagentラベルを付けず、通常PRのレビュー対象と混ぜない。
-PR作成・CI未完了をメモリ更新成功とみなさない。CI未登録/未完了は保留、CI失敗・保存失敗・HEAD不一致・競合・PRの未merge closeは
+PR作成だけではメモリ更新成功とみなさない。`mergeable == "UNKNOWN"` は保留、保存失敗・HEAD不一致・競合・PRの未merge closeは
 エラーとして非ゼロ終了し、他のレポート生成やtriageは進める。mainの観察が進んだPRと未mergeでcloseされたPRは
 `failed` として記録を残し、以後は再試行しない（次の調査から新しい更新を作る）。レポートの予定状態の成功は**完了issueの公開**を意味し、
 メモリの成功はjournalの `merged` / 更新不要の `unchanged` で区別する。

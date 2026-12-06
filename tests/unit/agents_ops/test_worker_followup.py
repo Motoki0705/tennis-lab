@@ -19,7 +19,7 @@ def test_capacity_refusal_returns_only_the_reserved_resume(
     followup: Any, tmp_path: Path
 ) -> None:
     row = {"session": "claude:p", "generation": 1, "status": "active"}
-    old_wait = {"kind": "ci", "pr": 12, "head": "a" * 40}
+    old_wait = {"kind": "queue", "job_ids": ["12_34_sample.job"]}
     consumed = followup.event_key(old_wait)
     legacy = {"id": "old", "delegation_id": "d", "resumptions": [consumed]}
     task: dict[str, Any] = {"delegation_id": "d", "manual_followup": legacy}

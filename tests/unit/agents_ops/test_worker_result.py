@@ -29,8 +29,6 @@ def report(wait: dict[str, Any]) -> str:
     [
         DONE,
         DONE.replace("done", "needs_parent"),
-        report(CI),
-        report({**CI, "resume_on_success": True, "next_step": "ドラフトを解除"}),
         report(QUEUE),
         report(
             {
@@ -70,13 +68,9 @@ def test_valid_footer(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
         DONE.replace('"done"', '"unknown"'),
         DONE.replace('"wait":null', '"wait":{}'),
         report({"kind": "colab", "job_ids": ["12_34_sample.job"]}),
+        report(CI),
+        report({**CI, "resume_on_success": True, "next_step": "ドラフトを解除"}),
         report({"kind": "ci", "pr": 6}),
-        report({**CI, "pr": True}),
-        report({**CI, "head": "abcdef"}),
-        report({**CI, "resume_on_success": 0}),
-        report({**CI, "resume_on_success": True}),
-        report({**CI, "resume_on_success": True, "next_step": " "}),
-        report({**CI, "next_step": "未宣言の継続"}),
         report({**QUEUE, "job_ids": []}),
         report({**QUEUE, "job_ids": ["../12_34_sample.job"]}),
         report({**QUEUE, "job_ids": ["12_34_sample.job"] * 2}),

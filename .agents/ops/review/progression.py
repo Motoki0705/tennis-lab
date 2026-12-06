@@ -26,7 +26,6 @@ from parent.policy import nonempty, number, object_value
 from parent.state import Store, unique_object
 
 POLL_SECONDS = 60
-CI_TIMEOUT = 6 * 3600
 REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
@@ -39,7 +38,13 @@ REBOUND_COMPARISON_CHANGED = (
     "PR comparison changed or is unavailable after rebind; use merge-rebind"
 )
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
-ACTIVE_STAGES = {"ci_wait", "dependency_wait", "repair_pending", "merge_pending", "post_merge_wait"}
+ACTIVE_STAGES = {
+    "gate_wait",
+    "dependency_wait",
+    "repair_pending",
+    "merge_pending",
+    "post_merge_wait",
+}
 
 
 class RateWait(Exception):
@@ -64,7 +69,6 @@ class Backend(Protocol):
     def local(self, state: dict[str, Any]) -> str | None: ...
     def review(self, state: dict[str, Any], directory: Path) -> dict[str, Any]: ...
     def pr(self, number: int) -> dict[str, Any]: ...
-    def ci(self, number: int, head: str) -> dict[str, Any]: ...
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None: ...
     def rebound_comparison_error(
         self, target: dict[str, Any], pr: dict[str, Any]
@@ -74,7 +78,6 @@ class Backend(Protocol):
     ) -> dict[str, Any]: ...
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None: ...
     def dependency(self, target: dict[str, Any]) -> bool: ...
-    def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]: ...
     def repair(
         self, state: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
     ) -> dict[str, Any]: ...
@@ -83,12 +86,12 @@ class Backend(Protocol):
     ) -> dict[str, Any] | None: ...
     def merge(self, target: dict[str, Any], head: str) -> None: ...
     def issues_completed(self, target: dict[str, Any]) -> bool: ...
-    def knowledge_ci(self, pr: dict[str, Any]) -> dict[str, Any]: ...
+    def knowledge_verify(self, pr: dict[str, Any]) -> dict[str, Any]: ...
     def merge_knowledge(
         self,
         state: dict[str, Any],
         target: dict[str, Any],
-        ci: dict[str, Any],
+        verification: dict[str, Any],
         record_intent: Callable[[str, str], None],
     ) -> None: ...
     def confirm_knowledge(self, target: dict[str, Any], pr: dict[str, Any]) -> None: ...
@@ -151,11 +154,10 @@ def new_state(
         "targets": {
             str(p["number"]): {
                 **copy.deepcopy(p),
-                "stage": "ci_wait",
+                "stage": "gate_wait",
                 "attempts": [],
                 "next_poll": 0,
-                "ci_since": None,
-                "ci_head": None,
+                "observed_head": None,
             }
             for p in request["prs"]
         },
@@ -287,16 +289,14 @@ def validate_state(state: dict[str, Any]) -> bool:
             raise ValueError("pending repair is missing its attempt record")
         if effective_stage == "merge_pending":
             nonempty(target.get("merge_head"), "pending merge head")
-        if "ci_head" not in target or (
-            target["ci_head"] is not None and not isinstance(target["ci_head"], str)
+        if "observed_head" in target and (
+            target["observed_head"] is not None
+            and not isinstance(target["observed_head"], str)
         ):
-            raise ValueError("invalid progression target ci_head")
-        for key in ("next_poll", "ci_since"):
-            stamp = target.get(key)
-            if key == "ci_since" and stamp is None:
-                continue
-            if type(stamp) not in (int, float) or not math.isfinite(stamp):
-                raise ValueError(f"invalid progression target {key}")
+            raise ValueError("invalid progression target observed_head")
+        stamp = target.get("next_poll")
+        if type(stamp) not in (int, float) or not math.isfinite(stamp):
+            raise ValueError("invalid progression target next_poll")
         if confirmation and stage not in {"post_merge_wait", "parent_wait", "completed"}:
             raise ValueError("confirmation cannot authorize review, repair or merge")
         if knowledge and (stage == "repair_pending" or target["attempts"]):
@@ -513,7 +513,6 @@ class Engine:
                 elif reason == "observation_failed":
                     target.pop("transient_error", None)
                 target["next_poll"] = 0
-                target["ci_since"] = None
         self.state["status"] = "running"
         self.state.pop("checkout_interrupted", None)
         self.save()
@@ -644,7 +643,7 @@ class Engine:
                         self.save()
                         continue
                     elif stage in {
-                        "ci_wait",
+                        "gate_wait",
                         "dependency_wait",
                         "post_merge_wait",
                     } and self.retry_transient_read(target, exc):
@@ -700,9 +699,9 @@ class Engine:
     def wait_mergeability(self, target: dict[str, Any], retries: int) -> None:
         if retries >= len(MERGEABILITY_DELAYS):
             target["mergeability_retries"] = retries
-            self.pause(target, MERGEABILITY_UNKNOWN, resume="ci_wait")
+            self.pause(target, MERGEABILITY_UNKNOWN, resume="gate_wait")
             return
-        target.update(stage="ci_wait", mergeability_retries=retries + 1)
+        target.update(stage="gate_wait", mergeability_retries=retries + 1)
         self.later(target, MERGEABILITY_DELAYS[retries])
 
     def step(self, target: dict[str, Any]) -> None:
@@ -753,45 +752,17 @@ class Engine:
         if target.get("rebound_head") and (
             reason := self.backend.rebound_comparison_error(target, pr)
         ):
-            self.pause(target, reason, resume="ci_wait")
+            self.pause(target, reason, resume="gate_wait")
             return
         head = pr["head"]["sha"]
-        if target["ci_head"] != head or target["ci_since"] is None:
-            target.update(ci_head=head, ci_since=self.clock())
-        ci = self.backend.ci(target["number"], head)
-        target["ci"] = ci
-        if ci["status"] == "pending":
-            # GitHub starts no pull_request workflow while the PR conflicts, so
-            # a conflicting HEAD without a Python check never gets a CI result.
-            if "ci_python_missing" in ci["reasons"] and pr.get("mergeable") is False:
-                self.start_repair(target, "conflict")
-                return
-            if self.clock() - target["ci_since"] >= CI_TIMEOUT:
-                self.pause(target, "ci_timeout", resume="ci_wait")
-            else:
-                target["stage"] = "ci_wait"
-                self.later(target)
-            return
-        if ci["status"] == "failure":
-            self.start_repair(target, "ci_failure", ci=ci)
-            return
-        if ci["status"] != "success":
-            raise ValueError("unknown CI observation")
-        # Current PR identity is read only after the CI succeeds. A new head
-        # goes back to CI; it never triggers a new review or resolution record.
-        current = self.backend.pr(target["number"])
-        if current["head"]["sha"] != head:
-            target["stage"] = "ci_wait"
-            target["next_poll"] = 0
-            self.save()
-            return
-        reason = self.backend.shape(target, current)
+        target["observed_head"] = head
+        reason = self.backend.shape(target, pr)
         retries = target.pop("mergeability_retries", 0)
         if reason == MERGEABILITY_UNKNOWN:
             self.wait_mergeability(target, retries)
             return
         if reason in {REBOUND_HEAD_CHANGED, REBOUND_COMPARISON_CHANGED}:
-            self.pause(target, reason, resume="ci_wait")
+            self.pause(target, reason, resume="gate_wait")
             return
         if reason:
             self.start_repair(target, reason)
@@ -806,7 +777,7 @@ class Engine:
             return
         blocked = self.backend.local(self.state)
         if blocked:
-            self.pause(target, blocked, resume="ci_wait")
+            self.pause(target, blocked, resume="gate_wait")
             return
         target.update(stage="merge_pending", merge_head=head)
         self.save()
@@ -814,7 +785,7 @@ class Engine:
             self.backend.merge(target, head)
         except MergeHold as exc:
             target.pop("merge_head")
-            target["stage"] = "ci_wait"
+            target["stage"] = "gate_wait"
             if exc.retry:
                 self.later(target)
             else:
@@ -842,28 +813,28 @@ class Engine:
             self.wait_mergeability(target, retries)
             return
         if reason:
-            self.pause(target, reason, resume="ci_wait")
+            self.pause(target, reason, resume="gate_wait")
             return
         head = pr["head"]["sha"]
+        target["observed_head"] = head
         if head != target.get("evidence_head", target["head_sha"]):
             self.pause(
                 target,
                 "knowledge PR HEAD changed; confirm new evidence",
-                resume="ci_wait",
+                resume="gate_wait",
             )
             return
-        if target["ci_since"] is None:
-            target.update(ci_head=head, ci_since=self.clock())
-        ci = self.backend.knowledge_ci(pr)
-        target["ci"] = ci
-        if ci["status"] == "failure":
-            self.pause(target, "; ".join(ci["reasons"]), resume="ci_wait")
+        verification = self.backend.knowledge_verify(pr)
+        target["knowledge_verification"] = verification
+        if verification["status"] == "failure":
+            self.pause(
+                target,
+                "knowledge_validation_failed: " + "; ".join(verification["reasons"]),
+                resume="gate_wait",
+            )
             return
-        if ci["status"] == "pending":
-            self.wait_knowledge_ci(target, "; ".join(ci["reasons"]))
-            return
-        if ci["status"] != "success":
-            raise ValueError("unknown knowledge CI observation")
+        if verification["status"] != "success":
+            raise ValueError("unknown knowledge verification observation")
         if not self.backend.dependency(target):
             target["stage"] = "dependency_wait"
             self.later(target)
@@ -879,15 +850,17 @@ class Engine:
             self.save()
 
         try:
-            self.backend.merge_knowledge(self.state, target, ci, record_intent)
+            self.backend.merge_knowledge(
+                self.state, target, verification, record_intent
+            )
         except MergeHold as exc:
             if exc.retry and str(exc) == MERGEABILITY_UNKNOWN:
-                ci.update(status="pending", reasons=[MERGEABILITY_UNKNOWN])
                 self.wait_mergeability(target, retries)
             elif exc.retry:
-                self.wait_knowledge_ci(target, str(exc))
+                target["stage"] = "gate_wait"
+                self.later(target)
             else:
-                self.pause(target, str(exc), resume="ci_wait")
+                self.pause(target, str(exc), resume="gate_wait")
             return
         except (RateWait, GitHubHTTPError, GitHubTransportError, GitHubWriteError):
             raise
@@ -898,30 +871,21 @@ class Engine:
             self.save()
         self.confirm_merge(target)
 
-    def wait_knowledge_ci(self, target: dict[str, Any], reason: str) -> None:
-        target["ci"].update(status="pending", reasons=[reason])
-        if self.clock() - target["ci_since"] >= CI_TIMEOUT:
-            self.pause(target, f"knowledge CI timeout: {reason}", resume="ci_wait")
-        else:
-            target["stage"] = "ci_wait"
-            self.later(target)
-
-    def start_repair(
-        self, target: dict[str, Any], reason: str, *, ci: dict[str, Any] | None = None
-    ) -> None:
+    def start_repair(self, target: dict[str, Any], reason: str) -> None:
         # Human controls are checked even when the cheap gate short-circuited.
         blocked = self.backend.local(self.state) or self.backend.human(
             self.state, target
         )
         if blocked:
-            self.pause(target, blocked, resume="ci_wait")
+            self.pause(target, blocked, resume="gate_wait")
             return
         if len(target["attempts"]) >= REPAIR_LIMIT:
-            self.pause(target, "repair_limit", resume="ci_wait")
+            self.pause(target, "repair_limit", resume="gate_wait")
             return
-        details = {"reason": reason, "head": target["ci_head"]}
-        if ci is not None:
-            details.update(self.backend.failure(target, ci))
+        details = {
+            "reason": reason,
+            "head": target.get("observed_head") or target["head_sha"],
+        }
         attempt = {"id": uuid.uuid4().hex, "details": details}
         target["attempts"].append(attempt)
         target["stage"] = "repair_pending"
@@ -935,7 +899,7 @@ class Engine:
     def repaired(self, target: dict[str, Any], report: dict[str, Any]) -> None:
         target["attempts"][-1]["report"] = report
         if report["outcome"] == "needs_parent":
-            self.pause(target, report["parent_request"], resume="ci_wait")
+            self.pause(target, report["parent_request"], resume="gate_wait")
         elif report["outcome"] == "repaired":
             if target.get("rebound_head") is not None:
                 try:
@@ -945,14 +909,14 @@ class Engine:
                         head=report["head_sha"],
                     )
                 except MergeHold as exc:
-                    self.pause(target, str(exc), resume="ci_wait")
+                    self.pause(target, str(exc), resume="gate_wait")
                     return
                 target.update(comparison)
-            target.update(stage="ci_wait", next_poll=0, ci_since=None)
+            target.update(stage="gate_wait", next_poll=0)
             self.save()
         elif report["outcome"] == "failed":
-            # The attempt stays counted. Continuing re-reads the current HEAD's CI.
-            self.pause(target, f"repair_failed: {report['reason']}", resume="ci_wait")
+            # The attempt stays counted. Continuing re-reads the current HEAD.
+            self.pause(target, f"repair_failed: {report['reason']}", resume="gate_wait")
         else:
             raise ValueError("unknown repair outcome")
 

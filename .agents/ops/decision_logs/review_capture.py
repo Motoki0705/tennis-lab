@@ -104,8 +104,8 @@ def progression_event(
     confirmation = kind == "post_merge_confirmation"
     summary = {
         "post_merge_confirmation": "Confirm existing merged artifacts",
-        KNOWLEDGE_MERGE: "Verify knowledge records CI and merge",
-    }.get(kind, "CLI automatic review, CI, repair and merge")
+        KNOWLEDGE_MERGE: "Verify knowledge records locally and merge",
+    }.get(kind, "CLI automatic review, repair and merge")
     try:
         if path.exists():
             op = Operation.load(Path(read(path)["operation"]))

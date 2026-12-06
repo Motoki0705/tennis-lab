@@ -6,8 +6,8 @@
 
 - [merge_gate_impl.py](merge_gate_impl.py) はrepoとPR番号で予約を照合する。親の明示要求でcontrollerが起動し、親stateの `progressions/<run ID>/state.json` に対象HEAD・指摘・修正・通知を永続化する。
 - [parent_review_impl.py](parent_review_impl.py) は起動意図を保存してread-only reviewerを呼ぶ。同じrunに保存された出力は、対象・指示・runnerの終了・回収を照合して採用する。PRコメントには保存結果の表示用コピーを投稿する。横断指摘の `prs` はレビュー対象内のPRを示す。対象外の番号は重複を除いて `related_prs` に保存し、対象PRへのコメントで参照を表示する。
-- [progression.py](progression.py) がCI待ち、依存待ち、修正、マージ後確認を進める。[progression_backend.py](progression_backend.py) が権限、現在のHEAD、GitHub上の状態を照合する。完了判定はmerge commitと対象Issueの終了で行い、`main` のCIは待たない。
-- [knowledge_records.py](knowledge_records.py) は [記録専用CIの共通判定](../lib/README.md#ナレッジ記録専用prのci) から差分と結果を照合し、GitHubが認識する閉鎖対象を確認する。[knowledge_evidence.py](knowledge_evidence.py) が現HEADの受入確認とPR本文を照合し、[knowledge_progression.py](knowledge_progression.py) が専用マージ要求を保存する。
+- [progression.py](progression.py) がマージ前検証、依存待ち、コンフリクト等の修正、マージ後確認を進める。[progression_backend.py](progression_backend.py) が権限、現在のHEAD、GitHub上の状態を照合する。完了判定はmerge commitと対象Issueの終了で行う。
+- [knowledge_records.py](knowledge_records.py) は差分スコープの確認とローカル検証（`kg_validate.py --check-summary --base-ref <base>` と `kg_repro_paths.py`）を行い、GitHubが認識する閉鎖対象を確認する。[knowledge_evidence.py](knowledge_evidence.py) が現HEADの受入確認とPR本文を照合し、[knowledge_progression.py](knowledge_progression.py) が専用マージ要求を保存する。
 - workerログ・判断ログの公開はそれぞれの専用経路を使う。[worker_logs](../worker_logs/README.md)・[decision_logs](../decision_logs/README.ja.md)
 
 `review-inspect` は各PRの `draft`（不明なら `null`）と、`review_candidates` の対象外になった理由を `excluded_reason` に返す。理由は `not_open`、`draft`、`draft_status_unknown`、`records_only`、`inspection_error`。取得に失敗した場合の詳細は各PRの `errors` を参照する。
@@ -33,31 +33,31 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 レビュー資料の取得範囲は [review_tools](../lib/review_tools/README.md)、過去事例での検証は [比較harness](evaluation/README.ja.md) を参照。
 
-記録専用マージは、`Knowledge library` の成果物が示すbaseとテスト用マージを現HEADに結び付けて検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先なら、その後の `main` の変更内容によらず現HEADの成功結果を使ってマージできる。コンフリクトがある場合や祖先関係を確認できない場合は `parent_wait` に移る。マージ送信前なら、`main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
+記録専用マージは、対象比較（`base` / `head` / `merge`）に対してローカルで `kg_validate.py` と `kg_repro_paths.py` を実行して検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先なら、その後の `main` の変更内容によらず検証済み結果を使ってマージできる。コンフリクトがある場合、ローカル検証が失敗した場合、または祖先関係を確認できない場合は `parent_wait` に移る。マージ送信前なら、修正または `main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
 
 `merge-knowledge` で追加する親番号の停止照合は、正式な子Issueがあり、分割前の自作業が停止済み・全担当終了済み・採用結果なしの場合に省く。親本文の「作業状況・停止事項」に残る停止マーカーも、この自作業の記録として扱う。
 
 同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseが第1親の祖先であることを照合し、条件を外れたマージは受入保留にする。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
-記録専用マージでは、比較と CI の照会後に親操作ロックを取り、担当・実行根拠・停止を最終確認してから送信する。送信意図の保存から同期 API の応答までは、同じ親の `agree` と `basis-revoke` と直列になる。
+記録専用マージでは、比較とローカル検証の完了後に親操作ロックを取り、担当・実行根拠・停止を最終確認してから送信する。送信意図の保存から同期 API の応答までは、同じ親の `agree` と `basis-revoke` と直列になる。
 
-## CIの待機とmainの前進
+## マージ前検証とmainの前進
 
-- マージ前に待つのは、PRの現HEADに対する `Python` チェックの成功だけ。CIの成功後に `main` が進んでも、コンフリクトがなければ `main` を取り込まずにマージし、CIもやり直さない。CIが通ったmainと現在のmainの差による意味的な衝突は、マージ後の `main` で初めて見つかる。
-- コンフリクトがある場合は作成ワーカーの修正へ進み、push後は新HEADのCIを待ち直す。GitHubはコンフリクト中のPRで `pull_request` のCIを起動しないため、現HEADの `Python` チェックが無く `mergeable` がfalseなら、CIのタイムアウトを待たずに同じ修正へ進む。
-- マージ後は `main` のCIを待たない。merge commitと対象Issueの `closed/completed` を確認して完了にする。`main` のCIの失敗は [ci_watch](../ci_watch/README.md) と運用レポートが観測する。
+- PR CIは使用しない。正式レビュー（`approve` または `major` 修正後の `merge-continue`）のあと、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存を確認してそのままマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。
+- コンフリクトやPR形状エラーがある場合は作成ワーカーの自動修正へ進み、push後は新HEADのマージ前検証（`gate_wait`）へ戻る。
+- マージ後はmerge commitと対象Issueの `closed/completed` を確認して完了にする。
 
 ## 自動修正の入力と失敗
 
 - dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
-- CI失敗の修正指示には、失敗したjob・step・テスト名、job URL、上限付きのログ抜粋を渡す。抜粋はpytestの要約と失敗の詳細を優先し、全jobの合計を12万文字に収める。ログ全文は親stateの `progressions/<run ID>/ci-logs/` に保存し、そのパスを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
-- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `ci_wait` から現HEADのCIを読み直す。親がpushした修正のCIが成功していればマージへ進む。
+- 自動修正の指示には、停止理由（コンフリクト・PR形状エラー等）と対象HEADを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
+- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `gate_wait` から現HEADを読み直す。親がpushした修正に問題がなければマージへ進む。
 - `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
 
 ## GitHub の再観測
 
-- 通常 PR と記録専用 PR は、`mergeability_unknown` を 5、10、15、30、30、60 秒の間隔で最大6回再観測する。記録専用 PR の最終照合にも同じ上限を使う。再観測後も判定不能なら `mergeability_unknown` で親待ちに入り、`ci_wait` から再開できる。
-- GitHub の HTTP 500・502・503・504 と接続障害は、CI・依存・マージ後確認の読み取りとレビュー起動前の照合で 10、20、40、60、60 秒の間隔で最大5回再観測する。正常な観測で回数をリセットし、再観測後も障害が続けばエラーを記録して親へ返す。`merge_pending` と `repair_pending` の過渡エラーは `recovery_required` で親へ返し、保存済みの実行意図を照合する。
+- 通常 PR と記録専用 PR は、`mergeability_unknown` を 5、10、15、30、30、60 秒の間隔で最大6回再観測する。記録専用 PR の最終照合にも同じ上限を使う。再観測後も判定不能なら `mergeability_unknown` で親待ちに入り、`gate_wait` から再開できる。
+- GitHub の HTTP 500・502・503・504 と接続障害は、PR・依存・マージ後確認の読み取りとレビュー起動前の照合で 10、20、40、60、60 秒の間隔で最大5回再観測する。正常な観測で回数をリセットし、再観測後も障害が続けばエラーを記録して親へ返す。`merge_pending` と `repair_pending` の過渡エラーは `recovery_required` で親へ返し、保存済みの実行意図を照合する。
 
 ## 正式レビューの障害復旧
 
@@ -69,7 +69,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 再試行はworktree作成後に権限とGitHub上のHEADを再照合する。起動意図の保存からランナー起動まで、実行根拠の取消しと同じ親操作ロックで直列化する。
 
-ランナーの終了理由が `runtime_error`、`usage_limit`、`startup_failed` のいずれかで、プロセス終了・回収とレビュー用worktreeの回収を確認できた場合に再試行できる。最初のruntime結果を保存する前の中断も対象となる。ランナーが継承する起動ロックの解放、worktreeとGit登録の回収、AI起動前の初期化で生成されるファイルだけが残っていることを確認する。一時結果が残る場合はrunと指示への一致、ランナー終了とAI未起動も照合する。起動痕跡がある場合や照合できない場合は親待ちを維持する。保存済み結果または完了済みrunner出力があれば通常の `merge-continue` から継続する。CI・依存・停止・マージ後確認は通常どおり照合する。
+ランナーの終了理由が `runtime_error`、`usage_limit`、`startup_failed` のいずれかで、プロセス終了・回収とレビュー用worktreeの回収を確認できた場合に再試行できる。最初のruntime結果を保存する前の中断も対象となる。ランナーが継承する起動ロックの解放、worktreeとGit登録の回収、AI起動前の初期化で生成されるファイルだけが残っていることを確認する。一時結果が残る場合はrunと指示への一致、ランナー終了とAI未起動も照合する。起動痕跡がある場合や照合できない場合は親待ちを維持する。保存済み結果または完了済みrunner出力があれば通常の `merge-continue` から継続する。PR形状・依存・停止・マージ後確認は通常どおり照合する。
 
 `merge-status` の `review_history` に次のラウンドを予約した時点の失敗理由が残る。`review_usage` では同じラウンド内の容量不足も個別の起動試行として表示し、試行ごとの終了理由とAI起動を確認できた回数を確認できる。
 

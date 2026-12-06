@@ -137,22 +137,14 @@ def execute_manual(
                         "manual reservation/authority changed before runtime admission"
                     )
                 followup = worker_followup.current(task)
-                if followup and followup["run_dir"] == str(directory):
-                    if followup["state"] != "running":
-                        raise ValueError(
-                            "worker follow-up no longer authorizes this launch"
-                        )
-                    wait = followup["wait"]
-                    if followup["monitor_started"] and wait and wait["kind"] == "ci":
-                        from .policy import object_value
-                        from .worker_wait_sources import require_ci_target
-
-                        with session.gh.fresh_reads():
-                            pr = session.gh.get(f"repos/{gh.repo}/pulls/{wait['pr']}")
-                        require_ci_target(
-                            object_value(pr), gh.repo, task["branch"], wait
-                        )
-                        require_repair_labels(session, child, wait["pr"])
+                if (
+                    followup
+                    and followup["run_dir"] == str(directory)
+                    and followup["state"] != "running"
+                ):
+                    raise ValueError(
+                        "worker follow-up no longer authorizes this launch"
+                    )
             except Exception:
                 # Keep the rejection receipt for ordinary admission failures.
                 # A bad environment leaves the launch draft entirely in memory.

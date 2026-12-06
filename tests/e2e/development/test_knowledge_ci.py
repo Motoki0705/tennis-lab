@@ -185,9 +185,7 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
         if "-m pytest" in step.get("run", "")
     )
     triggers = workflows["knowledge"].get("on", workflows["knowledge"].get(True))
-    assert triggers["push"]["branches"] == ["main"]
-    assert "knowledge/**" in triggers["push"]["paths"]
-    assert ".agents/skills/research-session/scripts/**" in triggers["pull_request"]["paths"]
+    assert set(triggers) == {"workflow_dispatch"}
 
 
 @pytest.mark.parametrize(

@@ -1,13 +1,12 @@
-"""Observe the Git comparison and Actions result for a knowledge records PR."""
+"""Observe the Git comparison and run local validation for a knowledge records PR."""
 
 from __future__ import annotations
 
-import io
-import json
+import os
 import re
 import subprocess
-import zipfile
-import zlib
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,6 +14,7 @@ from urllib.parse import quote
 
 from issues.format import visible_lines
 from lib import knowledge_ci
+from lib.git_environment import git_environment
 from lib.ops_review.progression import is_transient_read
 from parent.policy import closing_references, nonempty, number, object_value
 from parent.snapshot import git
@@ -23,8 +23,13 @@ if TYPE_CHECKING:
     from lib.ops_review.progression_backend import LiveBackend
     from parent.github import GitHub
 
-WORKFLOW = "Knowledge library"
-RESULT_SIZE_LIMIT = 65536
+LOCAL_VALIDATE_TIMEOUT = 120
+SPARSE_PATHS = (
+    "/knowledge",
+    "/.agents/skills/knowledge-control/scripts",
+    "/src/tennis_scene/configs",
+    "/LICENSES.md",
+)
 _CLOSING_ISSUES_QUERY = """
 query KnowledgeClosingIssues($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -223,83 +228,6 @@ def base_tip(gh: GitHub, branch: str) -> str:
     return commit_sha(object_value(result.get("commit")).get("sha"), "base tip")
 
 
-def latest_run(
-    backend: LiveBackend, pr: dict[str, Any], head: str
-) -> dict[str, Any] | None:
-    runs = backend.paged(
-        f"repos/{backend.repo}/actions/workflows/knowledge.yml/runs"
-        f"?event=pull_request&head_sha={head}",
-        "workflow_runs",
-    )
-    relevant = []
-    for run in runs:
-        if (
-            run.get("event") != "pull_request"
-            or run.get("path") != knowledge_ci.WORKFLOW_PATH
-            or run.get("head_sha") != head
-        ):
-            raise ValueError("unexpected Knowledge library run in Actions response")
-        if run.get("head_branch") != pr["head"]["ref"]:
-            continue
-        linked = run.get("pull_requests")
-        if linked and pr["number"] not in {p["number"] for p in linked}:
-            continue
-        relevant.append(run)
-    # The workflow run number increases for each new run. Do not fall back
-    # to an older successful run or attempt while the latest one is pending.
-    return max(
-        relevant,
-        key=lambda r: (number(r.get("run_number")), number(r.get("run_attempt"))),
-        default=None,
-    )
-
-
-def result_bytes(backend: LiveBackend, run: dict[str, Any]) -> bytes:
-    run_id = number(run.get("id"))
-    name = knowledge_ci.artifact_name(run_id, number(run.get("run_attempt")))
-    artifacts = backend.paged(
-        f"repos/{backend.repo}/actions/runs/{run_id}/artifacts?name={name}",
-        "artifacts",
-    )
-    matches = [a for a in artifacts if a.get("name") == name]
-    if len(matches) != 1 or matches[0].get("expired") is not False:
-        raise ValueError(f"expected one live Actions artifact named {name}")
-    artifact = matches[0]
-    if number(artifact.get("size_in_bytes")) > RESULT_SIZE_LIMIT:
-        raise ValueError("knowledge records artifact is too large")
-    endpoint = (
-        f"repos/{backend.repo}/actions/artifacts/{number(artifact.get('id'))}/zip"
-    )
-    download = subprocess.run(
-        ["gh", "api", "--hostname", "github.com", "--method", "GET", endpoint],
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
-    if download.returncode:
-        raise ValueError(f"download failed for Actions artifact {name}")
-    if len(download.stdout) > RESULT_SIZE_LIMIT:
-        raise ValueError("knowledge records artifact is too large")
-    try:
-        with zipfile.ZipFile(io.BytesIO(download.stdout)) as archive:
-            entries = archive.infolist()
-            if (
-                len(entries) != 1
-                or entries[0].filename != knowledge_ci.RESULT_FILENAME
-                or entries[0].file_size > RESULT_SIZE_LIMIT
-            ):
-                raise ValueError("expected one knowledge records result in artifact")
-            return archive.read(entries[0])
-    except (
-        zipfile.BadZipFile,
-        OSError,
-        RuntimeError,
-        NotImplementedError,
-        zlib.error,
-    ) as exc:
-        raise ValueError("invalid knowledge records artifact ZIP") from exc
-
-
 def require_current_comparison(
     root: Path,
     comparison: Comparison,
@@ -313,7 +241,7 @@ def require_current_comparison(
             "knowledge records result merge_sha does not match the PR test merge at the same base"
         )
     # A verified result stays valid while main only advances: without a conflict
-    # the PR merges without refreshing CI on the newer main.
+    # the PR merges without refreshing validation on the newer main.
     try:
         knowledge_ci.require_ancestor_base(root, checked_base, current_main)
         if comparison.base != checked_base:
@@ -324,63 +252,115 @@ def require_current_comparison(
         ) from exc
 
 
-def observe_ci(
+def _check_output(result: subprocess.CompletedProcess[str]) -> str:
+    combined = "\n".join(
+        part.strip() for part in (result.stdout, result.stderr) if part and part.strip()
+    )
+    return combined[-1200:] if len(combined) > 1200 else combined
+
+
+def validate_local(
+    root: Path, comparison: Comparison, *, timeout: float = LOCAL_VALIDATE_TIMEOUT
+) -> list[str]:
+    """Run kg_validate and kg_repro_paths on the pinned merge commit locally."""
+    env = {k: v for k, v in os.environ.items() if k != "KNOWLEDGE_DIR"}
+    with tempfile.TemporaryDirectory(prefix="tl-knowledge-validate-") as tmp:
+        tree = Path(tmp) / "tree"
+        git(
+            "worktree",
+            "add",
+            "--no-checkout",
+            "--detach",
+            str(tree),
+            comparison.merge,
+            cwd=root,
+        )
+        try:
+            git("sparse-checkout", "init", "--no-cone", cwd=tree)
+            git("sparse-checkout", "set", *SPARSE_PATHS, cwd=tree)
+            git("checkout", cwd=tree)
+            scripts = tree / ".agents/skills/knowledge-control/scripts"
+            checks: tuple[tuple[str, Path, list[str]], ...] = (
+                (
+                    "kg_validate",
+                    scripts / "kg_validate.py",
+                    ["--check-summary", "--base-ref", comparison.base],
+                ),
+                ("kg_repro_paths", scripts / "kg_repro_paths.py", []),
+            )
+            errors: list[str] = []
+            for name, script, extra in checks:
+                if not script.is_file():
+                    errors.append(f"{name} script is missing at {script.name}")
+                    continue
+                result = subprocess.run(
+                    [sys.executable, str(script), *extra],
+                    cwd=tree,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=timeout,
+                )
+                if result.returncode != 0:
+                    detail = _check_output(result)
+                    suffix = f": {detail}" if detail else ""
+                    errors.append(f"{name} failed (exit {result.returncode}){suffix}")
+            return errors
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(tree)],
+                cwd=root,
+                env=git_environment(),
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+            subprocess.run(
+                ["git", "worktree", "prune"],
+                cwd=root,
+                env=git_environment(),
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+
+
+def verify_local(
     backend: LiveBackend, pr: dict[str, Any], comparison: Comparison, *, root: Path
 ) -> dict[str, Any]:
     current_main = base_tip(backend.gh, pr["base"]["ref"])
     result: dict[str, Any] = {
-        "workflow": WORKFLOW,
-        "status": "pending",
+        "status": "failure",
         "head": comparison.head,
         "base_sha": comparison.base,
         "merge_sha": comparison.merge,
         "observed_main_sha": current_main,
     }
-    run = latest_run(backend, pr, comparison.head)
-    if run is None:
-        return {**result, "reasons": ["Knowledge library PR run is missing"]}
-    result["run"] = {
-        key: run[key] for key in ("id", "run_attempt", "status", "conclusion")
-    }
-    if run["status"] != "completed":
-        return {**result, "reasons": ["Knowledge library PR run is pending"]}
-    if run["conclusion"] != "success":
-        return {
-            **result,
-            "status": "failure",
-            "reasons": [f"Knowledge library conclusion: {run['conclusion']}"],
-        }
     try:
-        data = result_bytes(backend, run)
-        artifact = object_value(json.loads(data))
-        checked_base = commit_sha(artifact.get("base_sha"), "result base")
-        checked_merge = commit_sha(artifact.get("merge_sha"), "result test merge")
-        knowledge_ci.verify_result(
-            data,
-            run,
-            pr_number=pr["number"],
-            head_sha=comparison.head,
-            base_sha=checked_base,
-            merge_sha=checked_merge,
+        knowledge_ci.ensure_commits(
+            root, comparison.base, comparison.head, comparison.merge
         )
-        knowledge_ci.ensure_commits(root, checked_base, comparison.head, checked_merge)
         scope = knowledge_ci.classify_pr(
             root,
             head_sha=comparison.head,
-            base_sha=checked_base,
-            merge_sha=checked_merge,
+            base_sha=comparison.base,
+            merge_sha=comparison.merge,
         )
         if not scope.records_only:
             raise ValueError(
-                f"knowledge records result comparison is invalid: {scope.reason}"
+                f"knowledge records comparison is invalid: {scope.reason}"
             )
         require_current_comparison(
             root,
             comparison,
-            checked_base=checked_base,
-            checked_merge=checked_merge,
+            checked_base=comparison.base,
+            checked_merge=comparison.merge,
             current_main=current_main,
         )
+        errors = validate_local(root, comparison)
+        if errors:
+            return {**result, "status": "failure", "reasons": errors}
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         if is_transient_read(exc):
             raise
@@ -389,6 +369,6 @@ def observe_ci(
         **result,
         "status": "success",
         "reasons": [],
-        "verified_base_sha": checked_base,
-        "verified_merge_sha": checked_merge,
+        "verified_base_sha": comparison.base,
+        "verified_merge_sha": comparison.merge,
     }

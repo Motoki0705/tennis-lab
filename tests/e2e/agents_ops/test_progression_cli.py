@@ -23,7 +23,6 @@ from tests.e2e.agents_ops.test_parent_session import (
 )
 from tests.support.agents_ops.capacity_admission import late_capacity_runner
 from tests.support.agents_ops.model_pins import REVIEW_AGENT
-from tests.support.agents_ops.runtime_dev import INJECTED
 
 
 def prepared(p: ParentEnv, *, count: int = 1) -> tuple[list[int], Path, Path]:
@@ -106,45 +105,6 @@ def pending_python() -> dict[str, Any]:
     }
 
 
-def complete_pending_python(p: ParentEnv) -> dict[str, str]:
-    hook = p.root / "ci-clock"
-    hook.mkdir()
-    # Advance the fake check at the real controller's poll boundary. Saving the
-    # state first lets callers verify what was persisted while CI was pending.
-    (hook / "sitecustomize.py").write_text("""\
-import json
-import os
-import sys
-from pathlib import Path
-
-# The controller is the tl launch of the merge-gate entry (python -m).
-if "review.merge_gate" in sys.orig_argv:
-    from lib.ops_review import merge_gate_impl
-
-    class EngineWithCIClock(merge_gate_impl.Engine):
-        def __init__(self, path, backend, *, state):
-            self.now = 1000.0
-            super().__init__(path, backend, state=state, clock=lambda: self.now,
-                             sleep=self.advance)
-
-        def advance(self, delay):
-            with self.path.with_name("pending-ci.json").open("xb") as record:
-                record.write(self.path.read_bytes())
-            remote = Path(os.environ["PARENT_GH_STATE"])
-            state = json.loads(remote.read_text())
-            (pr,) = state["prs"]
-            (check,) = pr["statusCheckRollup"]
-            assert check["status"] == "IN_PROGRESS"
-            check.update(status="COMPLETED", conclusion="SUCCESS")
-            remote.write_text(json.dumps(state))
-            self.now += delay
-
-    merge_gate_impl.Engine = EngineWithCIClock
-""")
-    # tl drops the caller's PYTHONPATH; the test launcher adds INJECTED.
-    return {INJECTED: str(hook)}
-
-
 def join_controller(state_file: Path) -> None:
     with state_file.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -225,7 +185,7 @@ def test_public_request_detached_review_merge_completion(
     assert len([c for c in p.comments(100) if "broad_review" in c["body"]]) == 1
 
 
-def test_ready_request_launches_review_while_python_ci_is_pending(
+def test_ready_request_reviews_and_merges_without_waiting_for_ci(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
@@ -240,7 +200,7 @@ def test_ready_request_launches_review_while_python_ci_is_pending(
     assert inspected["prs"][0]["draft"] is False
     assert "excluded_reason" not in inspected["prs"][0]
 
-    result = request(p, numbers, fake, **complete_pending_python(p))
+    result = request(p, numbers, fake)
     assert result["status"] == "completed", result
     (line,) = calls.read_text().splitlines()
     launched = json.loads(line)
@@ -252,14 +212,8 @@ def test_ready_request_launches_review_while_python_ci_is_pending(
     assert "change-0.txt" in launched["files"][str(numbers[0])]
     assert "+new 0" in launched["diffs"][str(numbers[0])]
 
-    waiting = json.loads(
-        progression_path(p, result).with_name("pending-ci.json").read_text()
-    )
-    assert waiting["review"]["stage"] == "accepted"
-    target = waiting["targets"][str(numbers[0])]
-    assert target["stage"] == "ci_wait"
-    assert target["ci"]["status"] == "pending"
-    assert target["ci_head"] == head and not target["attempts"]
+    saved = json.loads(progression_path(p, result).read_text())
+    assert saved["review"]["stage"] == "accepted"
     (merged,) = result["prs"]
     assert merged["stage"] == "completed" and merged["merge_head"] == head
 

@@ -235,11 +235,6 @@ checks = re.fullmatch(r"repos/o/r/commits/([0-9a-f]{40})/check-runs", path)
 if checks:
     assert method == "GET" and "check_name=Python&filter=latest" in query
     pr = next(p for p in state["prs"] if checks[1] in {p["head"]["sha"], p.get("merge_commit_sha")})
-    if advance := pr.pop("advance_base_after_python_checks", None):
-        import subprocess
-        subprocess.run(["git", "merge", "--ff-only", advance], check=True, capture_output=True)
-        pr["base"]["sha"] = advance
-        save()
     if "ci_response" in pr:
         response(pr["ci_response"])
     runs = pr.get("ci_check_runs")
@@ -296,6 +291,14 @@ if pull:
                 state["prs"][0]["head"]["sha"] = state["prs"][1]["head"]["sha"]
             save()
     pr = next(p for p in state["prs"] if p["number"] == int(pull[1]))
+    if advance := pr.get("advance_base_after_pull_reads"):
+        advance["remaining"] -= 1
+        if advance["remaining"] <= 0:
+            import subprocess
+            pr.pop("advance_base_after_pull_reads", None)
+            subprocess.run(["git", "merge", "--ff-only", advance["sha"]], check=True, capture_output=True)
+            pr["base"]["sha"] = advance["sha"]
+        save()
     if pr.get("merged") and os.environ.get("PARENT_KNOWLEDGE_LOST_RESPONSE"):
         fail()
     response(pr)

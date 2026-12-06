@@ -38,7 +38,7 @@
 
 作成 worker を紐付ける PR には `worker_child` を追加する。現在の統合担当の委任、同じ branch と worktree の HEAD、共通 runner の終了・回収とセッションを照合する。手動親で作成 worker の登録がない場合は、当時の委任と完了結果が保存されている元の run を `record-worker-run --child ISSUE --existing-pr PR --run-dir RUN_DIR` で登録する。保存済み結果には対象 PR の URL と完全 HEAD が必要で、現 HEAD は記録された終了時 HEAD と照合する。停止済み Issue の再開条件を満たしたら `resume` を使う。
 
-正式レビューの対象差分・受入範囲・実行根拠のいずれかが変わった場合は、新しい条件を `review_instruction` に記す。同じ条件とレビュー資料を照合できた場合は、保存済み結果を使って現 HEAD の CI から再開する。記録専用 PR のマージ送信前は、[現 HEAD の受入確認 JSON](review.md#記録専用prをマージする) を `knowledge_evidence` オブジェクトに入れる。
+正式レビューの対象差分・受入範囲・実行根拠のいずれかが変わった場合は、新しい条件を `review_instruction` に記す。同じ条件とレビュー資料を照合できた場合は、保存済み結果を使って現 HEAD のマージ前検証から再開する。記録専用 PR のマージ送信前は、[現 HEAD の受入確認 JSON](review.md#記録専用prをマージする) を `knowledge_evidence` オブジェクトに入れる。
 
 結び直した run の major 対応や自動修正では、修正 HEAD と比較を一緒に保存する。以後に merge-base が変わった場合は親待ちになる。新しい比較を確認し、同じ run に改めて `merge-rebind` を実行する。
 

@@ -23,12 +23,11 @@ KINDS = {"major", "parent_wait", "completed", "publication_warning"}
 PUBLIC_REASONS = {
     "auto_merge_disabled",
     "checkout_interrupted",
-    "ci_timeout",
     "conflict",
     "creating_worker_changed",
     "draft",
     "issue_not_completed",
-    "knowledge CI timeout",
+    "knowledge_validation_failed",
     "knowledge PR HEAD changed; confirm new evidence",
     "knowledge merge result changed",
     "major findings require parent instruction",
