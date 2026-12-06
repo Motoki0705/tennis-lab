@@ -101,6 +101,7 @@ export function VizFrame({
   const coarsePointer = useCoarsePointer();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const mountedAt = useRef(0);
+  const checkedAttempt = useRef<number | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<ViewPreset>(initialView);
@@ -114,9 +115,11 @@ export function VizFrame({
   const [bench, setBench] = useState<BenchmarkSummary | null | "running">(null);
 
   useEffect(() => {
+    // A cached route replays effects while retaining its renderer and phase.
+    if (checkedAttempt.current === attempt) return;
+    checkedAttempt.current = attempt;
     mountedAt.current = performance.now();
     // The check reads the browser, so it runs after mounting; the server render shows "checking".
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPhase(detectWebGL() ? "loading" : "no_webgl");
   }, [attempt]);
 

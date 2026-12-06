@@ -30,12 +30,14 @@ import {
   type ShotConditionParts,
   type ShotError,
 } from "@/lib/contract/shot-analysis";
+import type { ServeMetricSpec } from "@/lib/contract/serve-analysis";
 import type {
   ContactZone,
   MetricEvidence,
   MetricValue,
   PracticalMetricEvidence,
   PracticalSource,
+  ServeAnalysisRow,
   ShotAnalysisMetricId,
   ShotAnalysisOutcome,
   ShotAnalysisRow,
@@ -233,6 +235,42 @@ export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, s
     ...sample,
     sources: sample.reference ? [...zoneSources, "estimated_measurement"] : zoneSources,
   } : sample;
+}
+
+/** `_serve_analysis_sample`: lets and known outsiders are excluded before holding unresolved facts. */
+export function serveSample(serve: ServeAnalysisRow, side: SideId, spec: ServeMetricSpec, practical = false): Sample {
+  if (serve.result === "let") return excludedSample("service_let");
+  if (serve.serverTeam !== null && serve.serverTeam !== side) return excludedSample("other_service_team");
+  if ((serve.serveSide !== null && serve.serveSide !== spec.bins.serve_side) ||
+      (serve.pointOutcome !== null && serve.pointOutcome !== spec.bins.point_outcome)) {
+    return excludedSample("outside_serve_condition");
+  }
+  const practicalCourse = practical && spec.id === "serve.course_share";
+  const hold = serve.serveSideMissingReason ?? serve.pointOutcomeMissingReason;
+  if (practicalCourse) {
+    if (serve.practicalCourse === null) return unknownSample("practical_serve_landing_unresolved");
+    if (hold !== null) return unknownSample(hold);
+    return {
+      kind: "counted", hit: serve.practicalCourse === spec.bins.serve_course,
+      measurement: null, reference: true, sources: serve.practicalCourseSources,
+    };
+  }
+  if (serve.resultMissingReason !== null) return unknownSample(serve.resultMissingReason);
+  if (hold !== null) return unknownSample(hold);
+  switch (spec.id) {
+    case "serve.mean_speed":
+      return serve.speedKmh === null
+        ? unknownSample(serve.speedMissingReason!)
+        : { kind: "counted", hit: true, measurement: serve.speedKmh, reference: true };
+    case "serve.course_share":
+      return serve.course === null
+        ? unknownSample(serve.courseMissingReason!)
+        : { kind: "counted", hit: serve.course === spec.bins.serve_course, measurement: null, reference: true };
+    case "serve.type_share":
+      return serve.serveType === null
+        ? unknownSample(serve.serveTypeMissingReason!)
+        : { kind: "counted", hit: serve.serveType === spec.bins.serve_type, measurement: null, reference: true };
+  }
 }
 
 function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, number> {

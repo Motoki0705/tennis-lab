@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { ANALYSIS_TABS, matchPath } from "@/lib/navigation/analysis-tabs";
 import type { SidebarMatchGroup } from "@/lib/navigation/match-groups";
 import { isWithin } from "@/lib/navigation/paths";
 import { SIDEBAR_FEATURES, type SidebarFeature } from "@/lib/navigation/sidebar-features";
@@ -48,6 +49,8 @@ export function SidebarFeatures() {
   return <FeatureNav features={SIDEBAR_FEATURES} pathname={usePathname()} />;
 }
 
+const SIDEBAR_TABS = ANALYSIS_TABS.filter((tab) => tab.showInSidebar);
+
 /** Matches grouped by month, newest first, with the open match highlighted. */
 export function MatchNav({ groups, pathname }: { groups: readonly SidebarMatchGroup[]; pathname: string }) {
   return (
@@ -64,6 +67,21 @@ export function MatchNav({ groups, pathname }: { groups: readonly SidebarMatchGr
                     <span className="truncate">{match.title}</span>
                     <span className="truncate text-xs font-normal text-muted-foreground">{match.dateLabel}</span>
                   </Link>
+                  {current && SIDEBAR_TABS.length > 0 && (
+                    <ul className="mt-1 ml-3 border-l border-sidebar-border pl-2">
+                      {SIDEBAR_TABS.map((tab) => {
+                        const href = matchPath(match.id, tab.segment);
+                        const active = currentAttr(pathname, href);
+                        return (
+                          <li key={tab.segment}>
+                            <Link href={href} aria-current={active} className={itemClass(active !== undefined)}>
+                              {tab.label}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </li>
               );
             })}

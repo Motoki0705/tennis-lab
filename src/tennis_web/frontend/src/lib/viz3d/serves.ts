@@ -4,7 +4,7 @@
  * `pointOutcome` of PR #3632 for #3610); the view never derives them from the
  * coordinates or the score.
  */
-import type { MissingCount } from "./missing";
+import { countByReason, type MissingCount } from "./missing";
 import { OUTCOME_CATEGORIES } from "./outcome";
 import type { PointLink } from "./point-link";
 import {
@@ -31,6 +31,8 @@ export interface ServeItem {
   /** 1st or 2nd serve; `null` when unknown. */
   serveNumber: 1 | 2 | null;
   segments: readonly (readonly TrajectorySample[])[];
+  /** A missing path reported by the data source, separate from invalid samples. */
+  trajectoryMissingReason?: string | null;
   bounce: BounceMark | null;
   point: PointLink | null;
   label: string;
@@ -50,8 +52,8 @@ export function serveCellKey(serveSide: ServeSide, outcome: ServeOutcome): Serve
   return `${serveSide}-${outcome}`;
 }
 
-export interface ServeGroups {
-  cells: Record<ServeCellKey, ServeItem[]>;
+export interface ServeGroups<T> {
+  cells: Record<ServeCellKey, T[]>;
   /** Serves left out of the grid because the court side is unknown. */
   sideUnknown: number;
   /** Serves with a known side but an unconfirmed outcome. */
@@ -59,11 +61,8 @@ export interface ServeGroups {
 }
 
 /** Splits serves into the 2 × 2 grid; every serve lands in exactly one count. */
-export function groupServes(serves: readonly ServeItem[]): ServeGroups {
-  const cells = Object.fromEntries(SERVE_GRID.map((c) => [serveCellKey(c.serveSide, c.outcome), []])) as unknown as Record<
-    ServeCellKey,
-    ServeItem[]
-  >;
+export function groupServes<T extends ServeItem>(serves: readonly T[]): ServeGroups<T> {
+  const cells: Record<ServeCellKey, T[]> = { "deuce-won": [], "deuce-lost": [], "ad-won": [], "ad-lost": [] };
   let sideUnknown = 0;
   let outcomeUnknown = 0;
   for (const serve of serves) {
@@ -104,6 +103,7 @@ export interface ServeLayoutOptions {
 export interface ServeLayout {
   /** Four cells in `SERVE_GRID` order, or one overlay panel. */
   panels: { key: string; items: TrajectoryItem[] }[];
+  missing: MissingCount[];
   /** The serves not drawn because of their samples, by problem (their total is `counts.invalid`). */
   problems: MissingCount[];
   /** Single-sample pieces of the drawn serves, which have no line. */
@@ -117,6 +117,7 @@ export interface ServeLayout {
     /** Grid only: no court side, or no confirmed point result. */
     sideUnknown: number;
     outcomeUnknown: number;
+    missing: number;
     invalid: number;
     overLimit: number;
   };
@@ -135,7 +136,9 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
   );
   const grid = options.display === "grid" ? groupServes(shown) : null;
   const candidates = grid ? shown.filter((s) => s.serveSide !== null && s.outcome !== null) : shown;
-  const prepared = prepareTrajectories(candidates.map(serveToTrajectory), OUTCOME_CATEGORIES, options.limit ?? DEFAULT_TRAJECTORY_LIMIT);
+  const missing = candidates.flatMap((s) => s.trajectoryMissingReason ? [s.trajectoryMissingReason] : []);
+  const drawable = candidates.filter((s) => !s.trajectoryMissingReason);
+  const prepared = prepareTrajectories(drawable.map(serveToTrajectory), OUTCOME_CATEGORIES, options.limit ?? DEFAULT_TRAJECTORY_LIMIT);
   const cellOf = new Map(candidates.map((s) => [s.id, s.serveSide && s.outcome ? serveCellKey(s.serveSide, s.outcome) : null]));
   const panels = grid
     ? SERVE_GRID.map((c) => {
@@ -145,6 +148,7 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
     : [{ key: "overlay", items: prepared.drawn }];
   return {
     panels,
+    missing: countByReason(missing),
     problems: problemCounts(prepared.invalid),
     isolatedPoints: prepared.isolatedPoints,
     counts: {
@@ -153,6 +157,7 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
       hiddenByFilter: serves.length - shown.length,
       sideUnknown: grid?.sideUnknown ?? 0,
       outcomeUnknown: grid?.outcomeUnknown ?? 0,
+      missing: missing.length,
       invalid: prepared.invalid.length,
       overLimit: prepared.overLimit,
     },

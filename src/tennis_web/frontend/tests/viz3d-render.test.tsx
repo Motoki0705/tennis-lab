@@ -521,7 +521,8 @@ test("the review's case: the 2D trajectories and serves draw an out landing behi
   assert.deepEqual(marksOutside(render(shots, trajectoryFrame(shots).ground)).map((m) => m.tag), []);
   for (const serves of Object.values(labServes())) {
     const asItems = serves.map(serveToTrajectory);
-    assert.deepEqual(marksOutside(render(asItems, trajectoryFrame(asItems).ground)).map((m) => m.tag), []);
+    const { panels } = layoutServes(serves, { display: "overlay", serveNumber: "all", serveSide: "all" });
+    assert.deepEqual(marksOutside(render(panels[0].items, trajectoryFrame(asItems).ground)).map((m) => m.tag), []);
   }
 });
 
