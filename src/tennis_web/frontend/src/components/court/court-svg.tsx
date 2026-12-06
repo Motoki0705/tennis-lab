@@ -1,8 +1,9 @@
 import { COURT } from "@/lib/court/geometry";
 import { cn } from "@/lib/utils";
+import { type GroundRect, STAGE_GROUND } from "@/lib/viz3d/coords";
 
-const W = COURT.doublesHalfWidth + COURT.apron.side;
-const L = COURT.halfLength + COURT.apron.end;
+/** How far below the net the far-half crop reaches (metres), so marks on the net stay whole. */
+const FAR_HALF_FROM_M = -1.2;
 
 /**
  * Top view of a soft tennis court in metres. Children are drawn in court
@@ -13,15 +14,21 @@ export function CourtSvg({
   className,
   title,
   half = "full",
+  ground = STAGE_GROUND,
 }: {
   children?: React.ReactNode;
   className?: string;
   title: string;
   /** Crop to the far half (where shots from the near side land). */
   half?: "full" | "far";
+  /**
+   * The ground shown, run-off included (default: the stage). A 3D part's
+   * stand-in passes its `CourtFrame.ground`, so it shows what its 3D view does.
+   */
+  ground?: GroundRect;
 }) {
-  const top = -L;
-  const height = half === "full" ? 2 * L : L + 1.2;
+  const minY = half === "full" ? ground.minY : FAR_HALF_FROM_M;
+  const width = ground.maxX - ground.minX;
   const lw = 0.07;
   const hl = COURT.halfLength;
   const dw = COURT.doublesHalfWidth;
@@ -29,12 +36,12 @@ export function CourtSvg({
   const sl = COURT.serviceLineFromNet;
   return (
     <svg
-      viewBox={`${-W} ${top} ${2 * W} ${height}`}
+      viewBox={`${ground.minX} ${-ground.maxY} ${width} ${ground.maxY - minY}`}
       className={cn("block h-auto w-full select-none", className)}
       role="img"
       aria-label={title}
     >
-      <rect x={-W} y={-L} width={2 * W} height={2 * L} fill="var(--court-apron)" />
+      <rect x={ground.minX} y={-ground.maxY} width={width} height={ground.maxY - ground.minY} fill="var(--court-apron)" />
       <rect x={-dw} y={-hl} width={2 * dw} height={2 * hl} fill="var(--court-surface)" />
       <g stroke="var(--court-line)" strokeWidth={lw} fill="none">
         <rect x={-dw} y={-hl} width={2 * dw} height={2 * hl} />
