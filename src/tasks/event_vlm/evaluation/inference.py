@@ -23,6 +23,7 @@ from torch.nn.functional import pad
 
 from src.tasks.event_vlm.contact_tool import (
     THINK_END,
+    TOOL_OPEN,
     contact_template_options,
 )
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
@@ -46,9 +47,21 @@ from .tool_generation import (
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
 VLLM_MODELS = frozenset({"M2", "M3", "M4", "M5"})
-THINKING_MODELS = frozenset({"M4", "M5"})
 THINKING_MAX_NEW_TOKENS = 65536
-THINKING_CONTEXT = {"M4": 73728, "M5": 69632}
+THINKING_CONTEXT = {"M2": 73728, "M4": 73728, "M5": 69632}
+THINKING_MODELS = frozenset(THINKING_CONTEXT)
+_M2_THINKING_SAMPLING = SamplingSettings(
+    temperature=1.0,
+    top_p=0.95,
+    top_k=20,
+    presence_penalty=1.5,
+    min_p=0.0,
+    repetition_penalty=1.0,
+)
+_M2_THINKING_SAMPLING_SOURCE = (
+    "https://huggingface.co/Qwen/Qwen3.5-4B/blob/"
+    "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/README.md"
+)
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -205,31 +218,41 @@ def generation_settings(
     answer_format: AnswerFormat = "free",
 ) -> GenerationSettings:
     sampling = None
+    sampling_source = None
     if seed is not None and not enable_thinking:
         raise ValueError("A sampling seed requires thinking mode")
     if enable_thinking:
         if model not in THINKING_MODELS:
-            raise ValueError("Thinking is enabled only for M4 and M5")
+            raise ValueError("Thinking is enabled only for M2, M4 and M5")
         if (
-            model == "M5"
+            model in ("M2", "M5")
             and max_new_tokens is not None
             and max_new_tokens < THINKING_MAX_NEW_TOKENS
         ):
             raise ValueError(
-                f"M5 thinking requires --max-new-tokens of at least {THINKING_MAX_NEW_TOKENS}"
+                f"{model} thinking requires --max-new-tokens of at least {THINKING_MAX_NEW_TOKENS}"
             )
-        configuration = _generation_config(model_snapshot(cache, model))
-        parameters = {
-            key: configuration[key]
-            for key in ("temperature", "top_p", "top_k")
-            if key in configuration
-        }
-        if configuration.get("do_sample") is not True or len(parameters) != 3:
-            raise ValueError(
-                f"The pinned {model} generation_config.json must declare sampling, "
-                "temperature, top_p and top_k"
-            )
-        sampling = SamplingSettings.model_validate(parameters)
+        snapshot = model_snapshot(cache, model)
+        if model == "M2":
+            sampling = _M2_THINKING_SAMPLING
+            sampling_source = _M2_THINKING_SAMPLING_SOURCE
+        else:
+            if not (snapshot / "generation_config.json").is_file():
+                raise ValueError(
+                    f"The pinned {model} snapshot has no generation_config.json for thinking"
+                )
+            configuration = _generation_config(snapshot)
+            parameters = {
+                key: configuration[key]
+                for key in ("temperature", "top_p", "top_k")
+                if key in configuration
+            }
+            if configuration.get("do_sample") is not True or len(parameters) != 3:
+                raise ValueError(
+                    f"The pinned {model} generation_config.json must declare sampling, "
+                    "temperature, top_p and top_k"
+                )
+            sampling = SamplingSettings.model_validate(parameters)
     default_tokens, default_context = (
         (THINKING_MAX_NEW_TOKENS, THINKING_CONTEXT[model])
         if enable_thinking
@@ -241,6 +264,7 @@ def generation_settings(
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
+        sampling_source=sampling_source,
         seed=(0 if seed is None else seed) if enable_thinking else None,
         answer_format=answer_format,
     )
@@ -291,6 +315,14 @@ def _thinking_end_token_id(
         raise ValueError(
             f"The thinking tokenizer must define the {THINK_END} delimiter"
         )
+    if model == "M2" and (
+        tokenizer.encode("<think>", add_special_tokens=False) != [248068]
+        or tokenizer.encode(f"{THINK_END}\n\n{TOOL_OPEN}", add_special_tokens=False)
+        != [248069, 271, 248058]
+    ):
+        raise ValueError(
+            "The M2 tokenizer differs from the pinned thinking and tool delimiters"
+        )
     if parser is not None and (
         parser.reasoning_end_token_ids - parser.implicit_reasoning_end_token_ids
         != {token_id}
@@ -318,7 +350,7 @@ class TransformersBackend:
                 f"{model} Transformers inference is unverified; use the vLLM backend"
             )
         snapshot = model_snapshot(cache, model)
-        source = model_source(snapshot, checkpoint)
+        source = model_source(snapshot, checkpoint, model=model)
         from transformers import AutoModelForImageTextToText, GenerationConfig
 
         contact_tool = settings.answer_format == "tool_call"
@@ -517,7 +549,7 @@ class VllmBackend:
         if model not in VLLM_MODELS:
             raise ValueError(f"The pinned vLLM video backend does not support {model}")
         snapshot = model_snapshot(cache, model)
-        source = model_source(snapshot, checkpoint)
+        source = model_source(snapshot, checkpoint, model=model)
         from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
         from vllm.multimodal.video import (  # type: ignore[import-not-found]
             VIDEO_LOADER_REGISTRY,
@@ -526,13 +558,16 @@ class VllmBackend:
             RequestOutputKind,
         )
 
+        self.model_id = model
         self.native_qwen4 = model == "M5"
         if self.native_qwen4:
             from vllm.renderers import qwen4  # type: ignore[import-not-found]
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
-        options = contact_template_options(enable_thinking=settings.enable_thinking)
+        options = contact_template_options(
+            enable_thinking=settings.enable_thinking, model=model
+        )
         tools = options.pop("tools")
         self.tools: list[dict[str, Any]] | None = (
             tools if settings.answer_format == "tool_call" else None
@@ -657,7 +692,10 @@ class VllmBackend:
 
     @cached_property
     def kv_cache_budget(self) -> dict[str, int] | None:
-        if not self.native_qwen4:
+        if not (
+            self.native_qwen4
+            or (self.model_id == "M2" and self.settings.enable_thinking)
+        ):
             return None
         engine_config = self.model.llm_engine.vllm_config
         # vLLM reports the capacity across the initialized KV cache groups.

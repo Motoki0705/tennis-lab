@@ -38,3 +38,79 @@ def test_pinned_hub_identity_tracks_shard_links_and_model_config(
     shard.unlink()
     shard.symlink_to(second)
     assert model_files.model_files_sha256(tmp_path, "M4", None) != original
+
+
+def _make_snapshot(root: Path, model: str, hidden_size: int) -> Path:
+    spec = MODEL_SPECS[model]
+    snapshot: Path = (
+        root
+        / ("models--" + str(spec.repo_id).replace("/", "--"))
+        / "snapshots"
+        / str(spec.revision)
+    )
+    snapshot.mkdir(parents=True, exist_ok=True)
+    (snapshot / "config.json").write_text(
+        f'{{"model_type": "qwen3_5", "text_config": {{"hidden_size": {hidden_size}}}}}',
+        encoding="utf-8",
+    )
+    return snapshot
+
+
+def _make_merged_checkpoint(
+    directory: Path, model: str, hidden_size: int, *, include_metadata: bool = True
+) -> Path:
+    spec = MODEL_SPECS[model]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "config.json").write_text(
+        f'{{"model_type": "qwen3_5", "text_config": {{"hidden_size": {hidden_size}}}}}',
+        encoding="utf-8",
+    )
+    (directory / "model.safetensors").write_bytes(b"weights")
+    if include_metadata:
+        (directory / model_files.MERGED_CHECKPOINT_METADATA).write_text(
+            (
+                '{"schema_version": 1, '
+                f'"base_model": "{spec.repo_id}", '
+                f'"base_revision": "{spec.revision}", '
+                f'"checkpoint_sha256": "{"0" * 64}"}}'
+            ),
+            encoding="utf-8",
+        )
+    return directory
+
+
+def test_merged_checkpoint_rejects_cross_model_swap_missing_and_wrong_revision(
+    tmp_path: Path,
+) -> None:
+    cache = tmp_path / "hf"
+    m2_snapshot = _make_snapshot(cache, "M2", hidden_size=2560)
+    m4_snapshot = _make_snapshot(cache, "M4", hidden_size=5120)
+    m2_merged = _make_merged_checkpoint(tmp_path / "m2-merged", "M2", hidden_size=2560)
+    m4_merged = _make_merged_checkpoint(tmp_path / "m4-merged", "M4", hidden_size=5120)
+
+    # Matching model succeeds and produces a deterministic digest.
+    assert model_files.model_source(m2_snapshot, m2_merged, model="M2") == m2_merged
+    assert model_files.model_source(m4_snapshot, m4_merged, model="M4") == m4_merged
+    assert model_files.model_files_sha256(cache, "M2", m2_merged) != (
+        model_files.model_files_sha256(cache, "M2", None)
+    )
+
+    # Cross-model swaps (both directions) are rejected despite identical model_type.
+    with pytest.raises(ValueError, match="architecture differs"):
+        model_files.model_source(m2_snapshot, m4_merged, model="M2")
+    with pytest.raises(ValueError, match="architecture differs"):
+        model_files.model_source(m4_snapshot, m2_merged, model="M4")
+
+    # Identical config.json with wrong base_model/base_revision metadata is rejected.
+    wrong_meta = _make_merged_checkpoint(
+        tmp_path / "wrong-meta", "M4", hidden_size=2560
+    )
+    with pytest.raises(ValueError, match="base model or revision differs"):
+        model_files.model_source(m2_snapshot, wrong_meta, model="M2")
+
+    # Missing merged_checkpoint.json is rejected rather than silently accepted.
+    missing_meta = _make_merged_checkpoint(
+        tmp_path / "missing-meta", "M2", hidden_size=2560, include_metadata=False
+    )
+    with pytest.raises(ValueError, match="missing base model metadata"):
+        model_files.model_source(m2_snapshot, missing_meta, model="M2")

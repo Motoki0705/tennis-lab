@@ -49,6 +49,15 @@ class SamplingSettings(Record):
     temperature: Annotated[float, Field(gt=0)]
     top_p: Annotated[float, Field(gt=0, le=1)]
     top_k: PositiveInt
+    presence_penalty: float | None = Field(
+        default=None, ge=-2, le=2, exclude_if=lambda value: value is None
+    )
+    min_p: float | None = Field(
+        default=None, ge=0, le=1, exclude_if=lambda value: value is None
+    )
+    repetition_penalty: float | None = Field(
+        default=None, gt=0, exclude_if=lambda value: value is None
+    )
 
 
 class GenerationSettings(Record):
@@ -57,6 +66,9 @@ class GenerationSettings(Record):
     do_sample: bool = False
     enable_thinking: bool = False
     sampling: SamplingSettings | None = None
+    sampling_source: Nonempty | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     seed: NonNegativeInt | None = None
     answer_format: AnswerFormat = "free"
 
@@ -66,6 +78,8 @@ class GenerationSettings(Record):
             self.enable_thinking,
         ) * 3:
             raise ValueError("Thinking requires sampling parameters and a seed")
+        if self.sampling_source is not None and self.sampling is None:
+            raise ValueError("A sampling source requires sampling parameters")
         if self.max_new_tokens >= self.max_length:
             raise ValueError("Generation needs room in the context for the prompt")
         return self
