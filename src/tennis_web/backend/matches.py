@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Select, exists, select
 
 from src.tennis_scene.analytics.db.models import MatchContext, MetricSnapshot
+from src.tennis_scene.analytics.db.models import Point as StoredPoint
 from src.tennis_scene.analytics.db.statistics import (
     read_statistics_tables,
     statistics_generation_matches,
@@ -35,6 +36,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
+from src.tennis_web.backend.media import MediaFiles
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     Game,
@@ -61,6 +63,7 @@ from src.tennis_web.backend.schemas import (
     ShotPage,
     ShotQuery,
     SideCounts,
+    SidePracticalMetricEvidence,
     TerminalCause,
     TerminalCauseEvidence,
 )
@@ -141,6 +144,8 @@ def get_match(
     account_id: UUID,
     match_id: int,
     c16_documents: C16Documents | None = None,
+    *,
+    media_files: MediaFiles | None = None,
 ) -> MatchDetail | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
@@ -151,6 +156,7 @@ def get_match(
         c16_documents,
         require_current=True,
         include_media=has_media_consent(connection, account_id, match_id),
+        media_files=media_files,
     )
     metrics = metric_cells(data.generation)
     return MatchDetail(
@@ -172,6 +178,7 @@ def get_point(
     c16_documents: C16Documents | None = None,
     *,
     require_media: bool = False,
+    media_files: MediaFiles | None = None,
 ) -> Point | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
@@ -187,10 +194,28 @@ def get_point(
             inputs.metrics_current(match_id, required=True)
             projected_shots = ShotProjection(inputs.tables, c16_documents)
             return _project_point(
-                point, index, projected_shots,
-                include_media=include_media, gt_version=inputs.gt_version,
+                point, index, projected_shots, inputs.gt_version,
+                _point_media(point, match_id, projected_shots, include_media, media_files),
             ).point
     return None
+
+
+def can_stream_point(
+    connection: Connection, account_id: UUID, match_id: int, point_id: int
+) -> bool:
+    in_match = exists().where(
+        StoredPoint.id == point_id,
+        StoredPoint.match_context_id == MatchContext.id,
+        StoredPoint.owner_team_id == MatchContext.owner_team_id,
+    )
+    authorized = (
+        _published_matches(account_id)
+        .with_only_columns(MatchContext.id)
+        .where(MatchContext.id == match_id, in_match)
+    )
+    return connection.scalar(authorized) is not None and has_media_consent(
+        connection, account_id, match_id
+    )
 
 
 def get_positions(
@@ -336,6 +361,7 @@ def _project_match(
     *,
     require_current: bool = False,
     include_media: bool = False,
+    media_files: MediaFiles | None = None,
 ) -> _MatchProjection:
     inputs = _read_match_inputs(connection, match)
     generation, tables = inputs.generation, inputs.tables
@@ -346,8 +372,8 @@ def _project_match(
     gt_version = inputs.gt_version
     point_rows = [
         _project_point(
-            point, index, projected_shots,
-            include_media=include_media, gt_version=gt_version,
+            point, index, projected_shots, gt_version,
+            _point_media(point, match["id"], projected_shots, include_media, media_files),
         )
         for index, point in _visible_points(data.points, inputs.actual_policy)
     ]
@@ -438,13 +464,26 @@ def _point_id(point: CanonicalPoint) -> str:
     return f"p-{point.id}" if point.local else f"held-clip-{point.clip_id}"
 
 
+def _point_media(
+    point: CanonicalPoint,
+    match_id: int,
+    projection: ShotProjection,
+    include_media: bool,
+    media_files: MediaFiles | None,
+) -> PointMedia:
+    if not include_media:
+        return PointMedia(video_available=False, clip_id=None)
+    clip = point.local[0].clip if point.local else projection.clips[point.clip_id]
+    available = media_files is not None and media_files.file(match_id, _point_id(point)) is not None
+    return PointMedia(video_available=available, clip_id=clip["clip_id"])
+
+
 def _project_point(
     point: CanonicalPoint,
     index: int,
     projection: ShotProjection,
-    *,
-    include_media: bool,
     gt_version: int | None,
+    media: PointMedia,
 ) -> _PointProjection:
     if not point.local:
         return _PointProjection(
@@ -454,10 +493,7 @@ def _project_point(
                 winner_hold_reason=point.score_hold_reason, terminal_cause="unknown",
                 terminal_cause_evidence=None, terminal_cause_hold_reason=point.reason,
                 rally_length=None, duration_sec=None, shots=[],
-                media=PointMedia(
-                    video_available=False,
-                    clip_id=projection.clips[point.clip_id]["clip_id"] if include_media else None,
-                ),
+                media=media,
             ),
             None, None, False, None,
         )
@@ -530,10 +566,7 @@ def _project_point(
             duration_sec=(end - start) / root.clip["fps"]
             if start is not None and end is not None
             else None,
-            media=PointMedia(
-                video_available=False,
-                clip_id=root.clip["clip_id"] if include_media else None,
-            ),
+            media=media,
             shots=[
                 projection.shot(shot, order)
                 for order, shot in enumerate(ordered_shots, 1)
@@ -619,7 +652,7 @@ def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) ->
                 A=losses[cause, "A"] if losses else None,
                 B=losses[cause, "B"] if losses else None,
             ),
-            practical=practical,
+            practical=SidePracticalMetricEvidence(A=practical["A"], B=practical["B"]),
         ))
     return PointEndings(causes=causes, excluded_points=len(points) - losses.total())
 

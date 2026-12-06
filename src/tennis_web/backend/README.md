@@ -11,7 +11,8 @@
 | `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
-| `/v0/matches/{id}/points/{point_id}/media` | 指定したポイントの映像情報。閲覧範囲と映像公開への同意が必要 |
+| `/v0/matches/{id}/points/{point_id}/media` | 閲覧範囲と公開同意を照合して発行するポイント映像の署名付きURL |
+| `/media/v0/matches/{id}/points/{point_id}/video` | 動画の `GET`・`HEAD` とバイト範囲取得。クエリの署名と有効期限を照合 |
 
 | 操作 | 応答 |
 |---|---|
@@ -31,7 +32,9 @@ Next.js サーバーが 60 秒間有効な HMAC-SHA256 の Bearer トークン�
 
 試合、ポイント、映像情報の詳細 API は、対象への閲覧を許可した後で指標の世代を照合します。指標が失効している場合に `409 metrics_stale` を返します。
 
-映像情報や将来の配信用 URL には、閲覧アカウントと試合の組に対して確認した映像公開への同意が必要です。同意が未記録または撤回済みの場合は、ポイント内の `media.clipId` が `null` になり、映像情報の API は `404` を返します。打球の根拠には引き続き analytics のクリップ ID が含まれます。映像ファイルや配信用 URL の提供は #3568 で扱います。
+再生URLの発行にはアカウントと試合の組に対する公開同意が必要です。同意が未記録または撤回済みの場合は `media.clipId` が `null` になり、発行APIは `404` を返します。打球の根拠には引き続き analytics のクリップ ID が含まれます。公開同意があり映像未登録の場合は `videoAvailable: false` と `url: null` を返します。
+
+署名付きURLの有効期間は60秒です。配信時は署名、対象の試合とポイント、セッション、閲覧範囲、同意を確認します。各バイト範囲の新規リクエストにも同じ確認を適用し、失効したURLには `401` を返します。映像の配置と起動設定は [デプロイメント README](../deployment/README.md#ポイント映像を配置する) を参照してください。
 
 Web テーブルの版管理には `tennis_web.alembic_version` を使います。試合 API は読み取り専用接続の `REPEATABLE READ` で認可と取得を同じスナップショットに対して行います。申請とセッションの発行・失効には Web 専用の書き込みロールを使います。承認・停止・同意などの操作は `.venv/bin/python -m src.tennis_web.backend.admin` で実行します。[設定と操作手順](../deployment/README.md#ローカル-api)
 
@@ -64,11 +67,11 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 | `c16_point_unmatched`、`c16_opening_held`、`c16_team_alignment_unresolved` | C16 と保存済みの点または A/B の対応を確認できない |
 | `shot_geometry_missing`、`contact_coordinates_missing`、`landing_coordinates_missing`、S4 の着地欠測理由 | エンドは解決したが位置が保存されていない |
 
-打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`importedAt` は試合スコープを analytics DB に取り込んだ時刻（`match_contexts.created_at`）で、同じ入力の再取り込みでは変わりません。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。映像の利用可否は `false`、`insights` は空配列です。
+打点と着地点それぞれの `*MissingReason` に理由を返します。未解決の得点・ゲーム番号・役割・時刻範囲は `null` になります。V6 の試合日と会場は analytics の試合スコープに保存されていないため `null` です。`importedAt` は試合スコープを analytics DB に取り込んだ時刻（`match_contexts.created_at`）で、同じ入力の再取り込みでは変わりません。`players` と `pairs` は global player ID 由来で仮名フラグを持ちます。ペアへの A/B の割当が不明でも、分かっているメンバーは一覧に残ります。`insights` は空配列です。
 
 ### ショット別・エリア別
 
-`GET /v0/matches/{id}/shots` はサーブ以外の分析用ショットを ID 順で返します。`stroke=forehand&zone=baseline&side=A` のように、指定した条件をすべて満たすショットを選べます。`offset` の既定値は 0、`limit` の既定値と上限は 100 です。`total` は条件に該当した件数、`coverage` は絞り込み前の試合全体の件数と欠測理由です。`generation` で試合詳細と同じ指標世代かを確認できます。対応する点が見つかった行は `pointId` からポイント API を参照できます。
+`GET /v0/matches/{id}/shots` はサーブ以外の分析用ショットを ID 順で返します。`stroke=forehand&zone=baseline&side=A` では、指定した条件をすべて満たすショットを選べます。`offset` の既定値は0、`limit` の既定値は100、上限は500です。`total` は条件に該当した件数、`coverage` は絞り込み前の試合全体の件数と欠測理由です。`generation` で試合詳細と同じ指標世代かを確認できます。対応する点が見つかった行は `pointId` からポイント API を参照できます。
 
 試合 API の `metrics` に、得点側ごとの `shot.miss_rate`、`shot.net_error_rate`、`shot.out_long_rate`、`shot.out_wide_rate`、`shot.out_both_rate`、`shot.mean_speed`、`shot.mean_contact_height` が含まれます。条件キーは `stroke=forehand`、`zone=baseline`、`stroke=forehand&zone=baseline` の形式です。値と判定の根拠を保存済みのセルから返します。条件は `evidence.filters.bins`、エリアの版は `evidence.binVersion` にあります。 [区分と集計の定義](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)
 
@@ -113,7 +116,7 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 ## 契約と検証
 
-レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend` で [OpenAPI](openapi.json) を生成します。
+レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend` で [OpenAPI](openapi.json) を生成し、`frontend` で `npm run openapi:generate` を実行します。Pythonテストは API とOpenAPIを照合し、`npm test` は生成したTypeScript型の更新漏れを検出します。
 
 ```bash
 .venv/bin/python -m pytest -n 0 -m 'not postgres' src/tennis_web/tests

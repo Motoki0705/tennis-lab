@@ -1,7 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+
+import { BackendFeedback } from "./backend-feedback";
 
 const visible = "data-match-access-verified";
 const restoring = "data-match-history-check";
@@ -9,6 +11,7 @@ const restoring = "data-match-history-check";
 export function MatchHistoryGuard() {
   const pathname = usePathname();
   const check = useRef<{ path: string; history: boolean; controller: AbortController } | null>(null);
+  const [failure, setFailure] = useState<{ path: string; issue: "unavailable" | "failed" } | null>(null);
 
   const verify = useCallback((history: boolean) => {
     const path = window.location.pathname;
@@ -27,21 +30,28 @@ export function MatchHistoryGuard() {
     const controller = new AbortController();
     check.current = { path, history, controller };
     const isCurrent = () => !controller.signal.aborted && window.location.pathname === path;
+    const showFailure = (issue: "unavailable" | "failed") => {
+      root.removeAttribute(restoring);
+      setFailure({ path, issue });
+    };
     void fetch("/api/access/check", { cache: "no-store", redirect: "error", signal: controller.signal })
       .then((response) => {
         if (!isCurrent()) return;
-        if (response.status !== 204) {
+        if (response.status === 401 || response.status === 403) {
           window.location.replace(!history && response.status === 401 ? "/login" : "/access");
+        } else if (response.status !== 204) {
+          showFailure(response.status === 503 ? "unavailable" : "failed");
         } else if (history) {
           // Re-read the page under the current session and match scope.
           window.location.reload();
         } else {
           check.current = null;
+          setFailure(null);
           root.setAttribute(visible, "");
         }
       })
       .catch(() => {
-        if (isCurrent()) window.location.replace("/access");
+        if (isCurrent()) showFailure("unavailable");
       });
   }, []);
 
@@ -73,5 +83,5 @@ export function MatchHistoryGuard() {
     verify(false);
   }, [pathname, verify]);
 
-  return null;
+  return failure?.path === pathname ? <BackendFeedback issue={failure.issue} /> : null;
 }

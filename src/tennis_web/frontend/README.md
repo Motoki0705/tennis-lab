@@ -35,6 +35,8 @@ npm run test:e2e:auth
 
 試験用サーバーの起動定義は [tests/browser-auth/app-servers.ts](tests/browser-auth/app-servers.ts) にあり、公開ホームページのリンク確認（[site](../site/README.md#アプリへのリンク) の `npm run test:e2e:app`）も同じ定義でサーバーを起動します。
 
+実映像まで検証する場合は、まとめからたどれるポイントの映像を登録し、そのディレクトリを `TENNIS_WEB_BROWSER_MEDIA_ROOT` に指定します。まとめ・コート分析・ポイントからの再生と、閲覧範囲や同意に基づく拒否を確認します。停止シナリオでは Next.js が接続するローカルのTCP中継を閉じ、接続拒否時に画面の再試行で復帰することを確認します。実映像とスクリーンショットはローカルに保管します。 [ポイント映像の配置](../deployment/README.md#ポイント映像を配置する)
+
 ## データの読み先
 
 `TENNIS_WEB_DATA_SOURCE` と `TENNIS_WEB_AUTH_MODE` をビルド・実行時に指定する。サーバーは起動時に、未設定・不明な値・ビルド時と異なる値なら終了する。

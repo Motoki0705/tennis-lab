@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { renderMatch } from "@/components/match/render-match";
 import { PointsExplorer } from "@/components/points/points-explorer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadMatch } from "@/lib/data/load-match";
@@ -12,9 +13,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} ポイントと映像` };
 }
 
-export default async function PointsPage({ params }: PageProps<"/matches/[matchId]/points">) {
-  const match = await loadMatch(params);
-  return (
+export default function PointsPage({ params }: PageProps<"/matches/[matchId]/points">) {
+  return renderMatch(params, (match) => (
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-lg font-semibold">ポイントを1つずつ見る</h2>
@@ -23,8 +23,8 @@ export default async function PointsPage({ params }: PageProps<"/matches/[matchI
         </p>
       </div>
       <Suspense fallback={<Skeleton className="h-[36rem] w-full rounded-2xl" />}>
-        <PointsExplorer sides={match.sides} points={match.points} />
+        <PointsExplorer matchId={match.id} sides={match.sides} points={match.points} />
       </Suspense>
     </div>
-  );
+  ));
 }

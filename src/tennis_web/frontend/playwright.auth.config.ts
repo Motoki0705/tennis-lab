@@ -1,14 +1,22 @@
 import { defineConfig } from "@playwright/test";
 
-import { inviteOnlyAppServers, UI_ORIGIN } from "./tests/browser-auth/app-servers";
+import { API_ORIGIN, inviteOnlyAppServers, PROXY_CONTROL, PROXY_ORIGIN, UI_ORIGIN } from "./tests/browser-auth/app-servers";
 
-const webServer = inviteOnlyAppServers();
+const webServer = [
+  ...inviteOnlyAppServers(PROXY_ORIGIN),
+  {
+    command: "node tests/browser-auth/backend-proxy.mjs",
+    url: PROXY_CONTROL,
+    env: { API_ORIGIN, PROXY_ORIGIN, PROXY_CONTROL },
+  },
+];
 
 export default defineConfig({
   testDir: "./tests/browser-auth",
   outputDir: "./test-results/auth",
   workers: 1,
   timeout: 30_000,
+  expect: { timeout: 15_000 },
   use: {
     baseURL: UI_ORIGIN,
     browserName: "chromium",
