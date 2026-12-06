@@ -3,10 +3,10 @@
  * match. Everything is synthetic.
  */
 import type { MatchDetail } from "@/lib/contract/types";
-import { demoMatches } from "@/lib/demo/generate";
+import { demoMatches, demoServeAnalysis } from "@/lib/demo/generate";
 import { SLOT } from "@/lib/viz3d/palette";
 
-import { sideLabelsOf } from "../adapters";
+import { serveItemsByTeam, sideLabelsOf } from "../adapters";
 import type { MissingCount } from "../missing";
 import type { CourtSide } from "../side";
 import { pointLink } from "../point-link";
@@ -15,7 +15,6 @@ import type { TrajectoryItem } from "../trajectories";
 import { LAB_MATCH_ID } from "./lab-ids";
 import { syntheticPositions } from "./positions";
 import { syntheticSwing, withBallGap, withLostFrames, withOccludedJoints } from "./poses";
-import { syntheticServes } from "./serves";
 import { syntheticShotRows, toTrajectoryItems } from "./shots";
 
 export function labMatch(): MatchDetail {
@@ -41,12 +40,10 @@ export function labTrajectories(): Record<CourtSide | "unknown", { items: Trajec
 
 export function labServes() {
   const match = labMatch();
-  const serves = syntheticServes(match);
-  const servers = new Map(match.points.map((p) => [p.id, p.server?.side ?? null]));
-  return {
-    A: serves.filter((s) => servers.get(s.id.replace(/-serve\d$/, "")) === "A"),
-    B: serves.filter((s) => servers.get(s.id.replace(/-serve\d$/, "")) === "B"),
-  };
+  const analysis = demoServeAnalysis(match.id);
+  if (analysis === null) throw new Error(`Demo match ${match.id} has no serve analysis.`);
+  const { A, B } = serveItemsByTeam(analysis.serves, match.points);
+  return { A, B };
 }
 
 export function labPositions() {

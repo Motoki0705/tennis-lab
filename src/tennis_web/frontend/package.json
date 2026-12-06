@@ -12,7 +12,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "openapi:generate": "openapi-typescript ../backend/openapi.json -o src/lib/contract/openapi.generated.ts",
     "start:demo": "TENNIS_WEB_DATA_SOURCE=demo TENNIS_WEB_AUTH_MODE=open-demo next start",
-    "test": "npm run openapi:generate -- --check && tsx --test tests/source-kind.test.ts tests/demo-contract.test.ts tests/demo-analytics-rules.test.ts tests/format.test.ts tests/server-token.test.ts tests/navigation.test.tsx tests/shot-analysis.test.tsx tests/viz3d.test.ts tests/viz3d-render.test.tsx",
+    "test": "npm run openapi:generate -- --check && tsx --test tests/source-kind.test.ts tests/demo-contract.test.ts tests/demo-analytics-rules.test.ts tests/format.test.ts tests/server-token.test.ts tests/navigation.test.tsx tests/shot-analysis.test.tsx tests/serve-analysis.test.ts tests/viz3d.test.ts tests/viz3d-render.test.tsx",
     "test:startup": "tsx --test tests/startup.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:auth": "playwright test --config=playwright.auth.config.ts"

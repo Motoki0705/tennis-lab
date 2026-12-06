@@ -45,6 +45,24 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
 });
 
+test("an approved player sees V6 serve metrics and rows from the API", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const serveUrl = `${apiOrigin}/v0/matches/m-${matchId}/serves`;
+  const response = await page.request.get(serveUrl, { headers });
+  expect(response.status()).toBe(200);
+  const analysis: components["schemas"]["ServeAnalysis"] = await response.json();
+  const pairA = analysis.serves.filter(({ serverTeam }) => serverTeam === "A").length;
+  expect(pairA).toBeGreaterThan(0);
+
+  await page.goto(`${matchUrl}/serve`);
+  await expect(page.getByRole("heading", { name: "サーブ分析" })).toBeVisible();
+  const stats = page.getByRole("region", { name: "サイドと得失点で比べる" });
+  await expect(stats.getByRole("article")).toHaveCount(4);
+  await expect(page.getByText(`サーブ一覧（${pairA}本）`, { exact: true })).toBeVisible();
+});
+
 test("the selected point and its list row use one match response", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);

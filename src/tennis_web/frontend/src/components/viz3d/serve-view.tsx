@@ -59,7 +59,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const { panels, counts, problems, isolatedPoints } = useMemo(
+  const { panels, counts, missing, problems, isolatedPoints } = useMemo(
     () =>
       layoutServes(serves, {
         display: mode,
@@ -199,6 +199,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       <CoverageNote
         drawn={counts.drawn}
         unit="本"
+        missing={missing}
         invalid={problems}
         overLimit={counts.overLimit}
         hiddenByFilter={counts.hiddenByFilter}
@@ -208,6 +209,15 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
         ]}
         notes={isolatedPointsNote(isolatedPoints)}
       />
+      {shown.length > 0 && (
+        <button
+          type="button"
+          className="self-start rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+          onClick={() => setSelectedId(ids[0])}
+        >
+          最初の軌道を選ぶ
+        </button>
+      )}
       {selected ? (
         <SelectionCard
           title={selected.label}
@@ -218,9 +228,7 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
           onStep={(d) => setSelectedId(stepId(ids, selectedId, d))}
           position={`${ids.indexOf(selected.id) + 1} / ${ids.length}`}
         />
-      ) : (
-        <p className="text-xs text-muted-foreground">4つの枠は同じカメラで一緒に回ります。サーブをタップ（クリック）すると強調し、そのポイントのページ（映像があれば映像）へ移れます。</p>
-      )}
+      ) : null}
     </div>
   );
 }
