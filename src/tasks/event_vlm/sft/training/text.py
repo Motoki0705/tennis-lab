@@ -96,7 +96,7 @@ def encode_text(
     max_length: int,
 ) -> tuple[dict[str, Tensor], ChatTokens]:
     processor, tokenizer = inputs.processor, inputs.tokenizer
-    views = len(chat.plan.views)
+    views = chat.video_count
     if (
         grid.shape != (views, 3)
         or rendered.prompt.count(processor.video_token) != views

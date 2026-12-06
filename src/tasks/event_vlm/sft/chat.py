@@ -8,6 +8,12 @@ from typing import Any, Literal, Self
 
 from pydantic import model_validator
 
+from src.tasks.event_vlm.camera_layout import (
+    VideoLayout,
+    describe_camera_layout,
+    layout_for_camera_count,
+    video_item_count,
+)
 from src.tasks.event_vlm.inputs import (
     InputPlan,
     InputSettings,
@@ -121,13 +127,18 @@ class Chat:
     plan: InputPlan
     question: str
     assistant_text: str | None
+    layout: VideoLayout = "separate"
+
+    @property
+    def video_count(self) -> int:
+        return video_item_count(len(self.plan.views), self.layout)
 
     def messages(self) -> list[dict[str, Any]]:
         return [
             {
                 "role": "user",
                 "content": [
-                    *({"type": "video"} for _ in self.plan.views),
+                    *({"type": "video"} for _ in range(self.video_count)),
                     {"type": "text", "text": self.question},
                 ],
             }
@@ -141,6 +152,7 @@ def prepare_chat(
     for_training: bool,
     show_upstream_kind: bool = False,
     settings: InputSettings | None = None,
+    layout: VideoLayout | None = None,
 ) -> Chat:
     if variant not in ("a1", "a2"):
         raise ValueError(f"Unsupported SFT variant: {variant}")
@@ -151,6 +163,10 @@ def prepare_chat(
         settings = WEB_SETTINGS if example.sport == "tennis" else PILOT_SHARED
     if settings.context != "shared":
         raise ValueError("VLM chats require shared input settings")
+    resolved_layout = (
+        layout_for_camera_count(len(settings.camera_ids)) if layout is None else layout
+    )
+    video_item_count(len(settings.camera_ids), resolved_layout)
     plan = derive_input(example.window, settings)
     target_index = plan.source_frames.index(example.window.target_frame)
     seconds = -plan.relative_time(plan.source_frames[0])
@@ -159,7 +175,7 @@ def prepare_chat(
         f"Classify the contact in this {sport} clip at {float(seconds):.6f} s "
         f"from the first displayed frame (sample {target_index + 1} of "
         f"{len(plan.source_frames)}).",
-        f"The views are presented in this order ({', '.join(settings.camera_ids)}).",
+        describe_camera_layout(settings.camera_ids, resolved_layout),
         f"{_LABELS}.",
         "Return JSON with status, kind, and subtype. Use status resolved for a "
         "classified contact, no_event for absence of contact, or unresolved "
@@ -188,4 +204,4 @@ def prepare_chat(
             )
         answer.update(example.label.model_dump(mode="json"))
         assistant_text = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
-    return Chat(plan, " ".join(question), assistant_text)
+    return Chat(plan, " ".join(question), assistant_text, layout=resolved_layout)

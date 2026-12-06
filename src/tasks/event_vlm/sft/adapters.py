@@ -12,6 +12,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from src.tasks.event_vlm.camera_layout import compose_multiview_frame
 from src.tasks.event_vlm.inputs import iter_model_frames
 from src.tasks.event_vlm.schema import ContactLabel, PresentationClock
 from src.tasks.event_vlm.vlm_inputs import VideoFrames, VlmInputs, load_inputs
@@ -33,13 +34,16 @@ def video_payloads(chat: Chat, media_root: Path) -> tuple[VideoFrames, ...]:
     else:
         indices = tuple(frame - first for frame in plan.source_frames)
         rate = Fraction(*plan.window.original_fps)
+    composed_frames = [
+        compose_multiview_frame(frame.images, chat.layout) for frame in frames
+    ]
     return tuple(
         VideoFrames(
-            np.stack([np.asarray(frame.images[i], dtype=np.uint8) for frame in frames]),
+            np.stack([composed[i] for composed in composed_frames]),
             fps=float(rate),
             frame_indices=indices,
         )
-        for i in range(len(plan.views))
+        for i in range(chat.video_count)
     )
 
 
