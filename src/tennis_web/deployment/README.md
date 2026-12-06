@@ -37,7 +37,9 @@ docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
 set -a
 source src/tennis_web/deployment/.env.local
 set +a
+DATABASE_URL="$TENNIS_WEB_ADMIN_DATABASE_URL" .venv/bin/python -m src.tennis_scene.analytics db upgrade
 .venv/bin/python -m src.tennis_web.backend.admin db upgrade
+.venv/bin/python -m src.tennis_web.backend.admin publish-match-list
 docker exec -i "$TENNIS_WEB_DB_CONTAINER" \
   psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev \
   < src/tennis_web/deployment/init-auth.sql
@@ -51,9 +53,11 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
+一覧の公開には analytics の `0014_published_match_summaries` と、API と同じ C16 登録を使います。既存 DB は版を更新して `publish-match-list` を実行すると、保存済みの集計から一覧を作成できます。入力や集計を更新した試合だけを公開するときは、`.venv/bin/python -m src.tennis_web.backend.admin publish-match-list <match_contexts.id>` を実行します。
+
 ### C16 観測ファイルの登録
 
-構築時の `OUT` と `C16_PLAYER` を使い、起動前に観測ファイルを登録します。
+構築時の `OUT` と `C16_PLAYER` を使い、一覧の公開と API の起動の前に観測ファイルを登録します。
 
 ```bash
 export TENNIS_WEB_C16_DIR="$OUT/c16"
@@ -102,7 +106,7 @@ backendの `.env.local` で `TENNIS_WEB_MEDIA_ROOT`、`TENNIS_WEB_MEDIA_ORIGIN=h
 
 1. ログイン済みのブラウザで `/matches` からV6の試合を開き、まとめと「コート分析」を確認します。
 2. まとめの「試合の流れ」でポイントを選び、「映像を読み込む」を押します。開発者ツールのNetworkで、発行の応答はfrontendの `/api/matches/.../media`、映像の `200` または `206` は配信元の `/media/v0/.../video` から返ることを確認します。URLのクエリを除いて記録します。
-3. frontendを起動したままAPIを `Ctrl+C` で止め、試合画面を再読み込みします。「試合データに接続できません」が出たら、同じ設定でAPIを起動し直して「再試行」を押します。`409 metrics_stale` で「試合の集計を更新する必要があります」が出た場合は、保存した入力ポリシーで `metrics generate` を実行してから再試行します。
+3. frontendを起動したままAPIを `Ctrl+C` で止め、試合画面を再読み込みします。「試合データに接続できません」が出たら、同じ設定でAPIを起動し直して「再試行」を押します。`409 metrics_stale` で「試合の集計を更新する必要があります」が出た場合は、保存した入力ポリシーで `metrics generate` を実行し、`publish-match-list` で一覧を更新してから再試行します。
 4. 閲覧を終了する場合は、frontendとAPIを `Ctrl+C` で停止し、専用DBを `docker stop "$TENNIS_WEB_DB_CONTAINER"` で止めます。コンテナ作成時のボリュームを指定すると同じDBで再開できます。
 
 ## バックアップと復旧
@@ -137,7 +141,7 @@ docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 \
   -U tennis_web_builder -d tennis_web_dev < src/tennis_web/deployment/init-reader.sql
 ```
 
-`c16.tar` と `media.tar` があれば、設定した空のディレクトリにそれぞれ `tar -xf … -C …` で戻します。[ローカルAPI](#ローカル-api) の手順で Web migration、申請用ロールとパスワードを適用し、APIを起動します。`/healthz`、認証後の試合表示、同意済みポイントの映像を復旧先で確認します。
+`c16.tar` と `media.tar` があれば、設定した空のディレクトリにそれぞれ `tar -xf … -C …` で戻します。復旧先の行バージョンで一覧を公開するため、[ローカルAPI](#ローカル-api) の手順で `publish-match-list` を実行します。同じ手順で申請用ロールとパスワードを適用し、APIを起動します。`/healthz`、認証後の試合表示、同意済みポイントの映像を復旧先で確認します。
 
 ## V6 全セルの照合
 

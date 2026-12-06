@@ -11,9 +11,14 @@ from functools import cached_property
 from threading import Lock
 from uuid import UUID
 
-from sqlalchemy import Connection, Select, exists, select, text
+from sqlalchemy import Connection, Select, Text, cast, exists, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.tennis_scene.analytics.db.models import MatchContext, MetricSnapshot
+from src.tennis_scene.analytics.db.models import (
+    MatchContext,
+    MetricSnapshot,
+    PublishedMatchSummary,
+)
 from src.tennis_scene.analytics.db.models import Point as StoredPoint
 from src.tennis_scene.analytics.db.statistics import (
     read_statistics_tables,
@@ -45,6 +50,12 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
+from src.tennis_web.backend.match_list import (
+    input_fingerprints,
+    input_revision,
+    projection_is_current,
+    projection_version,
+)
 from src.tennis_web.backend.media import MediaFiles
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
@@ -123,12 +134,50 @@ _SHOT_VIEWS = {
     MatchDetailView.POSITIONS,
     MatchDetailView.POINTS,
 }
-_SNAPSHOT_SQL = text("SELECT pg_postmaster_start_time(), pg_current_snapshot()::text")
+_STARTED_AT = func.pg_postmaster_start_time().label("db_started_at")
+_VISIBILITY = cast(func.pg_current_snapshot(), Text).label("db_visibility")
+_SNAPSHOT_SQL = select(_STARTED_AT, _VISIBILITY)
 _Snapshot = tuple[datetime, str]
 
 
 class MetricsStaleError(Exception):
     """Saved statistics no longer match the current analytics input rows."""
+
+
+class MatchListUnavailableError(Exception):
+    """An authorized match requires initial publication of its list projection."""
+
+
+def _visibility_snapshot(connection: Connection) -> _Snapshot:
+    start, visibility = connection.execute(_SNAPSHOT_SQL).one()
+    return start, visibility
+
+
+class MatchListReads:
+    """Memoize compact revision checks for one visibility snapshot."""
+
+    def __init__(self, c16_documents: C16Documents) -> None:
+        self._version = projection_version(c16_documents.keys())
+        self._snapshot: _Snapshot | None = None
+        self._current: dict[int, bool] = {}
+        self._lock = Lock()
+
+    def is_current(
+        self, connection: Connection, snapshot: _Snapshot, match: Row, mode: str,
+    ) -> bool:
+        match_id = match["id"]
+        with self._lock:
+            if self._snapshot != snapshot:
+                self._snapshot = snapshot
+                self._current.clear()
+            known = self._current.get(match_id)
+        if known is not None:
+            return known
+        current = projection_is_current(connection, match, mode, self._version)
+        with self._lock:
+            if self._snapshot == snapshot and len(self._current) < 1024:
+                self._current[match_id] = current
+        return current
 
 
 class MatchReads:
@@ -141,18 +190,12 @@ class MatchReads:
         ] = OrderedDict()
         self._lock = Lock()
 
-    @staticmethod
-    def snapshot(connection: Connection) -> _Snapshot:
-        start, visibility = connection.execute(_SNAPSHOT_SQL).one()
-        return start, visibility
-
     def read(
-        self, connection: Connection, match: Row, snapshot: _Snapshot | None = None
+        self, connection: Connection, match: Row
     ) -> _MatchInputs:
         # Fresh authorization happens before this call. A different MVCC snapshot
         # can see input edits even when the latest saved generation ID is unchanged.
-        key = (snapshot if snapshot is not None else self.snapshot(connection),
-               match["owner_team_id"], match["id"])
+        key = (_visibility_snapshot(connection), match["owner_team_id"], match["id"])
         with self._lock:
             entry = self._entries.get(key)
             if entry is None:
@@ -177,7 +220,7 @@ class MatchReads:
         return inputs
 
 
-def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
+def _matches_with_metrics() -> Select[tuple[MatchContext]]:
     has_snapshots = exists().where(
         MetricSnapshot.match_context_id == MatchContext.id,
         MetricSnapshot.owner_team_id == MatchContext.owner_team_id,
@@ -186,18 +229,90 @@ def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
     return select(MatchContext).where(
         MatchContext.sport_type == "soft_tennis",
         has_snapshots,
-        visible_match(account_id),
     )
 
 
+def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
+    return _matches_with_metrics().where(visible_match(account_id))
+
+
 def list_matches(
-    connection: Connection, account_id: UUID, reads: MatchReads
+    connection: Connection, account_id: UUID, reads: MatchListReads
 ) -> list[MatchSummary]:
-    matches = connection.execute(
-        _published_matches(account_id).order_by(MatchContext.id)
-    ).mappings()
-    snapshot = reads.snapshot(connection)
-    return [reads.read(connection, dict(match), snapshot).projection.summary for match in matches]
+    published = PublishedMatchSummary.__table__
+    statement = (
+        _published_matches(account_id)
+        .with_only_columns(
+            MatchContext.id, MatchContext.owner_team_id, MatchContext.ingest_run_id,
+            MatchContext.dataset_id, MatchContext.video_id,
+            published.c.input_revision, published.c.input_fingerprints,
+            published.c.outcome_gt_sha256, published.c.summary,
+            _STARTED_AT, _VISIBILITY,
+        )
+        .outerjoin(published, (
+            (published.c.match_context_id == MatchContext.id)
+            & (published.c.owner_team_id == MatchContext.owner_team_id)
+        ))
+        .order_by(MatchContext.id)
+    )
+    rows = connection.execute(statement).mappings().all()
+    if not rows:
+        return []
+    snapshot = (rows[0]["db_started_at"], rows[0]["db_visibility"])
+    summaries = []
+    for row in rows:
+        match = dict(row)
+        if row["summary"] is None:
+            raise MatchListUnavailableError(
+                f"Publish the match list summary for match {row['id']} (publish-match-list)"
+            )
+        summary: MatchSummary = MatchSummary.model_validate(row["summary"])
+        if not reads.is_current(connection, snapshot, match, summary.source.input_policy):
+            summary = summary.model_copy(update={
+                "title": f"{row['dataset_id']} / {row['video_id']}",
+                "metrics_status": "stale",
+            })
+        summaries.append(summary)
+    return summaries
+
+
+def publish_match_list(
+    connection: Connection, c16_documents: C16Documents, match_id: int | None,
+) -> list[int]:
+    statement = _matches_with_metrics().order_by(MatchContext.id)
+    if match_id is not None:
+        statement = statement.where(MatchContext.id == match_id)
+    matches = connection.execute(statement).mappings().all()
+    if match_id is not None and not matches:
+        raise ValueError(f"Match {match_id} has no published statistics")
+    version = projection_version(c16_documents.keys())
+    summaries = []
+    for row in matches:
+        match = dict(row)
+        inputs = _read_match_inputs(connection, match, c16_documents)
+        summary = inputs.projection.summary
+        gt = inputs.generation.policy.outcome_gt
+        gt_sha256 = gt.gt_sha256 if gt is not None else None
+        revision = input_revision(
+            connection, match, summary.source.input_policy, gt_sha256, version,
+        )
+        fingerprints = input_fingerprints(
+            connection, match, summary.source.input_policy, gt_sha256, revision["tables"].keys(),
+        )
+        values = {
+            "owner_team_id": row["owner_team_id"],
+            "input_revision": revision,
+            "input_fingerprints": fingerprints,
+            "outcome_gt_sha256": gt_sha256,
+            "summary": summary.model_dump(mode="json"),
+        }
+        connection.execute(
+            pg_insert(PublishedMatchSummary)
+            .values(match_context_id=row["id"], **values)
+            .on_conflict_do_update(index_elements=[PublishedMatchSummary.match_context_id], set_=values)
+        )
+        summaries.append(row["id"])
+    return summaries
 
 
 def _visible_published_match(

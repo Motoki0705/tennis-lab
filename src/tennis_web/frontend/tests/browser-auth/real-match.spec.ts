@@ -63,6 +63,52 @@ test("an approved player sees V6 serve metrics and rows from the API", async ({ 
   await expect(page.getByText(`サーブ一覧（${pairA}本）`, { exact: true })).toBeVisible();
 });
 
+test("the header follows the detail when the summary endpoint has a different generation", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const matchPath = `/v0/matches/m-${matchId}`;
+  const summaryPath = `${apiOrigin}${matchPath}/summary`;
+  const current = await page.request.get(summaryPath, { headers });
+  expect(current.status()).toBe(200);
+  const summary: components["schemas"]["MatchSummary"] = await current.json();
+  const earlier = {
+    ...summary,
+    title: "旧世代の試合ヘッダー",
+    source: { ...summary.source, generation: "earlier-generation" },
+    result: { games: { A: 98765, B: 0 }, winner: "A", status: "confirmed" },
+  };
+  const setSummary = (data?: typeof earlier) => page.request.post(`${apiOrigin}/browser-fixture/match-summary`, {
+    params: { match_id: matchId }, data,
+  });
+  expect((await setSummary(earlier)).status()).toBe(200);
+  try {
+    const [oldResponse, newResponse] = await Promise.all([
+      page.request.get(summaryPath, { headers }),
+      page.request.get(`${apiOrigin}${matchPath}?view=overview`, { headers }),
+    ]);
+    expect(oldResponse.status()).toBe(200);
+    expect(newResponse.status()).toBe(200);
+    expect((await oldResponse.json()).source.generation).toBe(earlier.source.generation);
+    expect((await newResponse.json()).source.generation).toBe(summary.source.generation);
+
+    await page.goto(matchUrl);
+    await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+    const main = page.getByRole("main");
+    const title = main.getByText(summary.title, { exact: true }).filter({ visible: true });
+    await expect(title).toBeVisible();
+    await expect(main.getByText(earlier.title).filter({ visible: true })).toHaveCount(0);
+
+    await page.getByRole("navigation", { name: "試合の表示切り替え" })
+      .getByRole("link", { name: "コート分析" }).click();
+    await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
+    await expect(title).toBeVisible();
+    await expect(main.getByText("98765", { exact: true }).filter({ visible: true })).toHaveCount(0);
+  } finally {
+    expect((await setSummary()).status()).toBe(200);
+  }
+});
+
 test("positioning loads all V6 pages after switching from the summary", async ({ page }) => {
   await requestAccess(page);
   await page.goto(matchUrl);

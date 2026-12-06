@@ -76,7 +76,7 @@ _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
 _PREVIOUS_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v15"
-_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v16"
+PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v16"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -263,7 +263,7 @@ def statistics_generation_matches(
     if current_policy != saved_policy:
         return False
     if require_current_version:
-        return generation == _fingerprint(tables, saved_policy, version=_PRACTICAL_STATISTICS_VERSION)
+        return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION)
     versions: tuple[str, ...]
     if saved_policy.mode == REVIEWED_SEQUENCE:
         versions = (_REVIEWED_SEQUENCE_VERSION,)
@@ -273,7 +273,7 @@ def statistics_generation_matches(
         versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
-        for version in (_PRACTICAL_STATISTICS_VERSION, _PREVIOUS_PRACTICAL_STATISTICS_VERSION, *versions)
+        for version in (PRACTICAL_STATISTICS_VERSION, _PREVIOUS_PRACTICAL_STATISTICS_VERSION, *versions)
     )
 
 
@@ -906,7 +906,7 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    version = _PRACTICAL_STATISTICS_VERSION
+    version = PRACTICAL_STATISTICS_VERSION
     generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
         tables, generation=generation, input_policy=policy

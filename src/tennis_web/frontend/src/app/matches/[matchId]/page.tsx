@@ -6,12 +6,12 @@ import { renderMatch } from "@/components/match/render-match";
 import { GameFlow } from "@/components/summary/game-flow";
 import { Insights } from "@/components/summary/insights";
 import { PointEndings } from "@/components/summary/point-endings";
-import { loadMatchSummary } from "@/lib/data/load-match";
+import { loadMatch } from "@/lib/data/load-match";
 import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]">): Promise<Metadata> {
   if (authRequired()) return { title: "試合まとめ" };
-  const match = await loadMatchSummary(params);
+  const match = await loadMatch(params, "overview");
   return { title: `${match.title} まとめ` };
 }
 

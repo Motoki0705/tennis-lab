@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.db.models import (
     Organization,
     PlayerIdentityMap,
     Point,
+    PublishedMatchSummary,
     ServeAttempt,
     ShotGeometryFeature,
     ShotHitterEstimate,
@@ -384,6 +385,12 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             }
         ]
         assert client.get(f"{route}/summary").json() == client.get("/v0/matches").json()[0]
+        with postgres_db.begin() as connection:
+            connection.execute(PublishedMatchSummary.__table__.delete())
+        assert client.get("/v0/matches").status_code == 503
+        assert client.get(route).status_code == 200
+        assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
+        assert client.get("/v0/matches").json() == [client.get(f"{route}/summary").json()]
         assert client.get("/v0/matches/m-9999").status_code == 404
         assert client.get("/v0/matches/demo-001").status_code == 404
         assert detail["source"]["generation"] == report["generation"]
@@ -609,6 +616,13 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             postgres_db, match_context_id=match_id, owner_team_id=owner,
             manifest_sha256=fixture.manifest_sha256,
         )
+        [previous] = client.get("/v0/matches").raise_for_status().json()
+        assert previous["metricsStatus"] == "stale"
+        assert previous["source"]["generation"] == report["generation"]
+        assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
+        [published] = client.get("/v0/matches").raise_for_status().json()
+        assert published["metricsStatus"] == "current"
+        assert published["source"]["generation"] == updated["generation"]
         estimated = client.get(
             f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
         ).raise_for_status().json()

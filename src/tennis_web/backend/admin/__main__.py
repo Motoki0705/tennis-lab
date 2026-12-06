@@ -16,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.tennis_scene.analytics.db.connection import analytics_engine, database_url
 from src.tennis_scene.analytics.db.models import MatchContext
-from src.tennis_web.backend import access
+from src.tennis_web.backend import access, matches
 from src.tennis_web.backend.access_store import (
     WEB_SCHEMA,
     AccessRequest,
@@ -25,6 +25,7 @@ from src.tennis_web.backend.access_store import (
     MatchGrant,
     MediaConsent,
 )
+from src.tennis_web.backend.match_list import registered_c16
 from src.tennis_web.backend.migration import MIGRATION_DIRECTORY, migration_config
 from src.tennis_web.backend.sessions import revoke_account_sessions
 from src.utils.configuration.paths import (
@@ -59,6 +60,8 @@ def _parser() -> argparse.ArgumentParser:
     db = actions.add_parser("db", help="migrate the Web schema")
     db.add_argument("direction", choices=("upgrade", "downgrade"))
     db.add_argument("revision", nargs="?")
+    match_list = actions.add_parser("publish-match-list", help="refresh the stored Web match summaries")
+    match_list.add_argument("match_id", nargs="?", type=int)
     requests = actions.add_parser("requests", help="list access requests and decisions")
     requests.add_argument("--status", choices=("pending", "approved", "stopped"))
     players = actions.add_parser("players", help="list resolved player IDs for a match")
@@ -252,12 +255,18 @@ def main(
                 command.downgrade(config, args.revision or "base")
             return 0
         engine = analytics_engine(target)
+        result: object
         try:
-            with engine.begin() as connection:
-                connection = connection.execution_options(
-                    schema_translate_map={WEB_SCHEMA: schema}
-                )
-                result = _dispatch(connection, args)
+            with engine.connect().execution_options(schema_translate_map={WEB_SCHEMA: schema}) as connection:
+                if args.action == "publish-match-list":
+                    connection.execution_options(isolation_level="REPEATABLE READ")
+                    with connection.begin():
+                        result = {"match_ids": matches.publish_match_list(
+                            connection, registered_c16(), args.match_id,
+                        )}
+                else:
+                    with connection.begin():
+                        result = _dispatch(connection, args)
             print(json.dumps(result, default=str, ensure_ascii=False))
         finally:
             engine.dispose()

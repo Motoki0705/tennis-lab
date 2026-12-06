@@ -30,7 +30,7 @@ Record = dict[str, Any]
 DOMAIN_TABLES = {
     table.name: table
     for table in Base.metadata.tables.values()
-    if "owner_team_id" in table.c
+    if "owner_team_id" in table.c and table.name != "published_match_summaries"
 }
 OUTCOME_GT_TABLES = (
     "point_outcome_gt_releases",
@@ -144,6 +144,27 @@ def outcome_gt_records(
     gt_sha256: str | None = None,
     clip_ids: Sequence[int] | None = None,
 ) -> dict[str, list[Record]]:
+    scopes = outcome_gt_scopes(
+        owner_team_id=owner_team_id, ingest_run_id=ingest_run_id, point_ids=point_ids,
+        gt_sha256=gt_sha256, clip_ids=clip_ids,
+    )
+    return {
+        table.name: _rows(
+            connection, table,
+            select(table).where(table.c.owner_team_id == owner_team_id, scope).order_by(table.c.id),
+        )
+        for table, scope in scopes
+    }
+
+
+def outcome_gt_scopes(
+    *,
+    owner_team_id: int | ColumnElement[int],
+    ingest_run_id: int | ColumnElement[int],
+    point_ids: Sequence[int] | Select[tuple[int]],
+    gt_sha256: str | ColumnElement[str] | None = None,
+    clip_ids: Sequence[int] | Select[tuple[int]] | None = None,
+) -> tuple[tuple[Table, ColumnElement[bool]], ...]:
     releases, labels, attempts = (DOMAIN_TABLES[name] for name in OUTCOME_GT_TABLES)
     release_scope = releases.c.ingest_run_id == ingest_run_id
     if gt_sha256 is not None:
@@ -158,32 +179,21 @@ def outcome_gt_records(
     label_ids = select(labels.c.id).where(
         labels.c.owner_team_id == owner_team_id, label_scope
     )
-    return {
-        table.name: _rows(
-            connection, table,
-            select(table).where(table.c.owner_team_id == owner_team_id, scope).order_by(table.c.id),
-        )
-        for table, scope in (
-            (releases, release_scope), (labels, label_scope),
-            (attempts, attempts.c.label_id.in_(label_ids)),
-        )
-    }
+    return (
+        (releases, release_scope),
+        (labels, label_scope),
+        (attempts, attempts.c.label_id.in_(label_ids)),
+    )
 
 
-def export_records(
-    connection: Connection,
+def export_scopes(
     *,
-    ingest_run_id: int | None = None,
-    match_context_id: int | None = None,
-    owner_team_id: int | None = None,
-    include_metric_snapshots: bool = True,
-    mode: str | None = None,
-    include_outcome_gt: bool = True,
-) -> dict[str, list[Record]]:
-    """Fetch a scope and its evidence using the caller's database snapshot."""
-    if (ingest_run_id is None) == (match_context_id is None):
-        raise ValueError("Select exactly one ingest run or match context")
-
+    owner_team_id: int | ColumnElement[int],
+    ingest_run_id: int | ColumnElement[int] | None,
+    match_context_id: int | ColumnElement[int] | None,
+    cited_only: bool,
+) -> dict[str, ColumnElement[bool]]:
+    """Conditions for normalized input rows, before the owner and mode filters."""
     tables = DOMAIN_TABLES
     runs, matches, clips, points, events, arcs, geometry = (
         tables[name]
@@ -197,47 +207,28 @@ def export_records(
             "shot_geometry_features",
         )
     )
-
-    root = matches if match_context_id is not None else runs
-    root_id = match_context_id if match_context_id is not None else ingest_run_id
-    root_rows = query_records(
-        connection, root, owner_team_id=owner_team_id, row_id=root_id
-    )
-    if not root_rows:
-        raise ValueError(
-            f"No {root.name} record with ID {root_id} in the requested scope"
-        )
-
-    owner_team_id = root_rows[0]["owner_team_id"]
-    run_id = (
-        root_rows[0]["ingest_run_id"] if match_context_id is not None else ingest_run_id
-    )
-    ingest_rows = (
-        query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)
-        if root is matches else root_rows
-    )
-    ingest = ingest_rows[0]
-    if mode is not None:
-        validate_input_scope(ingest, mode)
-    auto_scope = ingest["summary_json"].get("input_mode") == "auto"
-    sequence_scope = ingest["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE
     match_scope = (
-        matches.c.ingest_run_id == run_id
+        matches.c.ingest_run_id == ingest_run_id
         if match_context_id is None
         else matches.c.id == match_context_id
     )
-    match_ids = select(matches.c.id).where(
+    match_cte = select(matches.c.id).where(
         matches.c.owner_team_id == owner_team_id, match_scope
-    )
-    clip_ids = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids))
-    point_ids = select(points.c.id).where(points.c.clip_id.in_(clip_ids))
+    ).cte("input_matches")
+    match_ids = select(match_cte.c.id)
+    clip_cte = select(clips.c.id).where(clips.c.match_context_id.in_(match_ids)).cte("input_clips")
+    clip_ids = select(clip_cte.c.id)
+    point_cte = select(points.c.id).where(points.c.clip_id.in_(clip_ids)).cte("input_points")
+    point_ids = select(point_cte.c.id)
     predictions = tables["point_outcome_predictions"]
     # A generation reads only the predictions that its point rows cite.
     cited_predictions = select(points.c.outcome_prediction_id).where(
         points.c.clip_id.in_(clip_ids), points.c.outcome_prediction_id.is_not(None)
     )
-    event_ids = select(events.c.id).where(events.c.clip_id.in_(clip_ids))
-    arc_ids = select(arcs.c.id).where(arcs.c.clip_id.in_(clip_ids))
+    event_cte = select(events.c.id).where(events.c.clip_id.in_(clip_ids)).cte("input_events")
+    event_ids = select(event_cte.c.id)
+    arc_cte = select(arcs.c.id).where(arcs.c.clip_id.in_(clip_ids)).cte("input_arcs")
+    arc_ids = select(arc_cte.c.id)
     crossings = tables["net_plane_crossings"]
     crossing_scope = crossings.c.flight_arc_id.in_(arc_ids)
     profile_ids = union_all(
@@ -246,14 +237,14 @@ def export_records(
         select(crossings.c.court_net_profile_id).where(crossing_scope),
     )
 
-    conditions: dict[str, ColumnElement[bool]] = {
+    return {
         "court_net_profiles": tables["court_net_profiles"].c.id.in_(profile_ids),
-        "ingest_runs": runs.c.id == run_id,
+        "ingest_runs": runs.c.id == ingest_run_id,
         "match_contexts": match_scope,
         "clips": clips.c.match_context_id.in_(match_ids),
         "points": points.c.clip_id.in_(clip_ids),
         "point_outcome_predictions": predictions.c.clip_id.in_(clip_ids)
-        if mode is None
+        if not cited_only
         else predictions.c.id.in_(cited_predictions),
         "point_score_predictions": tables["point_score_predictions"].c.clip_id.in_(
             clip_ids
@@ -279,6 +270,52 @@ def export_records(
             for name in MATCH_SEQUENCE_TABLES
         },
     }
+
+
+def export_records(
+    connection: Connection,
+    *,
+    ingest_run_id: int | None = None,
+    match_context_id: int | None = None,
+    owner_team_id: int | None = None,
+    include_metric_snapshots: bool = True,
+    mode: str | None = None,
+    include_outcome_gt: bool = True,
+) -> dict[str, list[Record]]:
+    """Fetch a scope and its evidence using the caller's database snapshot."""
+    if (ingest_run_id is None) == (match_context_id is None):
+        raise ValueError("Select exactly one ingest run or match context")
+
+    tables = DOMAIN_TABLES
+    runs, matches = tables["ingest_runs"], tables["match_contexts"]
+
+    root = matches if match_context_id is not None else runs
+    root_id = match_context_id if match_context_id is not None else ingest_run_id
+    root_rows = query_records(
+        connection, root, owner_team_id=owner_team_id, row_id=root_id
+    )
+    if not root_rows:
+        raise ValueError(
+            f"No {root.name} record with ID {root_id} in the requested scope"
+        )
+
+    owner_team_id = root_rows[0]["owner_team_id"]
+    run_id = (
+        root_rows[0]["ingest_run_id"] if match_context_id is not None else ingest_run_id
+    )
+    ingest_rows = (
+        query_records(connection, runs, owner_team_id=owner_team_id, row_id=run_id)
+        if root is matches else root_rows
+    )
+    ingest = ingest_rows[0]
+    if mode is not None:
+        validate_input_scope(ingest, mode)
+    auto_scope = ingest["summary_json"].get("input_mode") == "auto"
+    sequence_scope = ingest["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE
+    conditions = export_scopes(
+        owner_team_id=owner_team_id, ingest_run_id=run_id, match_context_id=match_context_id,
+        cited_only=mode is not None,
+    )
     records = {
         name: root_rows
         if name == root.name
@@ -298,9 +335,10 @@ def export_records(
         and (sequence_scope or name not in MATCH_SEQUENCE_TABLES)
     }
     if include_outcome_gt and not (auto_scope or sequence_scope):
+        points = tables["points"]
         records.update(outcome_gt_records(
             connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
-            point_ids=point_ids,
+            point_ids=select(points.c.id).where(conditions["points"]),
         ))
     if mode is None and any(
         row["assignment_version"] == ASSIGNMENT_VERSION

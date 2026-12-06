@@ -4,12 +4,12 @@ import { Suspense } from "react";
 import { renderMatch } from "@/components/match/render-match";
 import { PointsExplorer } from "@/components/points/points-explorer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadMatchSummary } from "@/lib/data/load-match";
+import { loadMatch } from "@/lib/data/load-match";
 import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/points">): Promise<Metadata> {
   if (authRequired()) return { title: "ポイントと映像" };
-  const match = await loadMatchSummary(params);
+  const match = await loadMatch(params, "points");
   return { title: `${match.title} ポイントと映像` };
 }
 

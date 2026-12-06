@@ -287,6 +287,24 @@ class MatchContext(_OwnedRecord, Base):
     time_conversion_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
+class PublishedMatchSummary(Base):
+    __tablename__ = "published_match_summaries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_team_id", "match_context_id"],
+            ["match_contexts.owner_team_id", "match_contexts.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    match_context_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    owner_team_id: Mapped[int] = mapped_column(BigInteger)
+    input_revision: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    input_fingerprints: Mapped[dict[str, str]] = mapped_column(_JSON)
+    outcome_gt_sha256: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 class Clip(_OwnedRecord, Base):
     __tablename__ = "clips"
     __table_args__ = (

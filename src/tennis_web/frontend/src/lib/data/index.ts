@@ -57,14 +57,6 @@ export const getMatch = cache(async (id: string, view: MatchDetailView): Promise
   return demoMatches().find((m) => m.id === id) ?? null;
 });
 
-export const getMatchSummary = cache(async (id: string): Promise<MatchSummary | null> => {
-  if (dataSourceKind() === "api") {
-    return readMatch(await (await matchBackend()).GET("/v0/matches/{id}/summary", { params: { path: { id } } }));
-  }
-  const match = await getMatch(id, "overview");
-  return match === null ? null : summarize(match);
-});
-
 export function buildMatchIds(): string[] {
   // Cache Components needs a sample parameter to validate the route at build time.
   return dataSourceKind() === "demo" ? demoMatches().map((m) => m.id) : ["__build_sample__"];

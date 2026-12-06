@@ -8,7 +8,7 @@
 | `/v0/account` | Google の `sub` に対応するアカウントの状態と役割。申請前は `404` |
 | `/v0/matches` | 未アーカイブの集計がある閲覧範囲内のソフトテニスの試合概要。それぞれに `metricsStatus` を含む |
 | `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。再集計が必要なら `409` と `{"detail":"metrics_stale"}` |
-| `/v0/matches/{id}/summary` | 試合ヘッダー用の概要。再集計が必要なら `409 metrics_stale` |
+| `/v0/matches/{id}/summary` | 1試合の概要。入力が保存世代と一致しなければ `409 metrics_stale` |
 | `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
 | `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
@@ -23,7 +23,9 @@
 
 試合 ID は `m-<match_contexts.id>` です。所有チーム、取り込みや推定条件が異なる同名試合を一意に参照でき、同じ開発用 DB 内で安定します。選手の対応付けと試合の個別許可は、取り込み先 DB のチーム ID、identity scope、試合 ID に基づきます。再構築や別 DB への移行時は対応を確認してください。
 
-各試合は未アーカイブの最大 snapshot ID が属する generation を参照します。所有チームと試合一致を条件に、その generation の全セルを取得します。ポイントとショットは同じトランザクションで、スナップショットの input policy を指定して analytics の scoped export と点・打球の根拠照会を使って取得します。すべての input policy で `metrics evidence` と同じ関数が generation の fingerprint を照合します。入力更新後は一覧の `metricsStatus` が `stale` になり、`coverage` は現在の入力を示します。一致する場合は `current` です。保存データと契約が食い違うときは `500` を返し、サーバーログに原因を記録します。
+各試合は未アーカイブの最大 snapshot ID が属する generation を参照します。詳細 API は所有チームと試合一致を条件に、その generation の全セルを取得します。ポイントとショットは同じトランザクションで、スナップショットの input policy を指定して analytics の scoped export と点・打球の根拠照会を使って取得します。すべての input policy で `metrics evidence` と同じ関数が generation の fingerprint を照合します。保存データと契約が食い違うときは `500` を返し、サーバーログに原因を記録します。
+
+一覧は管理コマンド `publish-match-list` で検証・保存した概要を読みます。認可済みの範囲で、分析行の ID と PostgreSQL の行バージョンを照合します。対象行の集合が同じで行バージョンだけが変わった場合は、変わったテーブルの内容を PostgreSQL 内で照合します。入力が公開時と異なる場合は、最後に公開した概要と `coverage` に `metricsStatus: "stale"` を付けます。詳細 API はその時点の入力の指紋で判定します。閲覧対象に概要が未作成の試合がある場合、一覧は `503` を返し、管理コマンドをサーバーログに示します。 [一覧を公開する手順](../deployment/README.md#ローカル-api) · [PostgreSQL のシステム列](https://www.postgresql.org/docs/17/ddl-system-columns.html)
 
 試合詳細の `view` は、画面に必要な指標とポイントの情報だけを返せます。省略時の `full` は全件です。各 view に共通する試合概要、ゲーム、失点内訳、ポイント ID と順序は同じです。
 

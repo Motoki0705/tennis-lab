@@ -14,7 +14,6 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import DirectoryPath, TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -22,11 +21,14 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from src.tennis_scene.analytics.db.connection import database_url
-from src.tennis_scene.analytics.db.models import MatchContext
-from src.tennis_scene.analytics.player_observations.court_ends import load_c16_documents
+from src.tennis_scene.analytics.db.models import MatchContext, PublishedMatchSummary
 from src.tennis_web.backend import access, matches, sessions
 from src.tennis_web.backend.access import AccountInfo, GoogleIdentity
 from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
+from src.tennis_web.backend.match_list import (
+    prepare_revision_queries,
+    registered_c16,
+)
 from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles, stored_point_id
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
@@ -55,8 +57,6 @@ from src.tennis_web.backend.tokens import (
 
 _DSN_ENV = "TENNIS_WEB_DATABASE_URL"
 _REQUEST_DSN_ENV = "TENNIS_WEB_REQUEST_DATABASE_URL"
-_C16_ENV = "TENNIS_WEB_C16_DIR"
-_C16_DIRECTORY = TypeAdapter(DirectoryPath)
 _LOGGER = logging.getLogger(__name__)
 _MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Resource not found"
@@ -239,13 +239,10 @@ def create_app(
             else os.environ.get(TOKEN_SECRET_ENV)
         )
         api.state.media_files = MediaFiles.from_environment()
-        c16 = os.environ.get(_C16_ENV)
-        c16_documents = (
-            load_c16_documents(_C16_DIRECTORY.validate_python(c16))
-            if c16 is not None
-            else {}
-        )
+        c16_documents = registered_c16()
+        prepare_revision_queries()
         api.state.match_reads = matches.MatchReads(c16_documents)
+        api.state.match_list_reads = matches.MatchListReads(c16_documents)
         mapping = {WEB_SCHEMA: web_schema}
         api.state.engine = engine = read_engine(configured)
         try:
@@ -295,9 +292,14 @@ def create_app(
     async def metrics_stale(_request: Request, _error: Exception) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": "metrics_stale"})
 
+    async def match_list_unavailable(_request: Request, error: Exception) -> JSONResponse:
+        _LOGGER.warning("%s", error)
+        return JSONResponse(status_code=503, content={"detail": "Match list requires publication"})
+
     def healthz(connection: Database) -> Health:
         """Check that both schemas can be reached by the reader."""
         connection.execute(select(MatchContext.id).limit(1))
+        connection.execute(select(PublishedMatchSummary.match_context_id).limit(1))
         connection.execute(select(Account.id).limit(1))
         connection.execute(select(WebSession.id).limit(1))
         return Health(status="ok")
@@ -335,7 +337,7 @@ def create_app(
     ) -> list[MatchSummary]:
         """List the approved account's matches with saved analytics statistics."""
         summaries: list[MatchSummary] = matches.list_matches(
-            connection, account_id, api.state.match_reads
+            connection, account_id, api.state.match_list_reads
         )
         return summaries
 
@@ -456,6 +458,7 @@ def create_app(
     api.add_exception_handler(ValueError, invalid_analytics)
     api.add_exception_handler(KeyError, invalid_analytics)
     api.add_exception_handler(matches.MetricsStaleError, metrics_stale)
+    api.add_exception_handler(matches.MatchListUnavailableError, match_list_unavailable)
     api.add_middleware(BaseHTTPMiddleware, dispatch=private_responses)
     api.add_middleware(_MatchCompression)
     errors: dict[int | str, dict[str, Any]] = {
