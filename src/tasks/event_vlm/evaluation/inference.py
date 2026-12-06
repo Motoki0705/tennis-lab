@@ -350,7 +350,7 @@ class TransformersBackend:
                 f"{model} Transformers inference is unverified; use the vLLM backend"
             )
         snapshot = model_snapshot(cache, model)
-        source = model_source(snapshot, checkpoint)
+        source = model_source(snapshot, checkpoint, model=model)
         from transformers import AutoModelForImageTextToText, GenerationConfig
 
         contact_tool = settings.answer_format == "tool_call"
@@ -549,7 +549,7 @@ class VllmBackend:
         if model not in VLLM_MODELS:
             raise ValueError(f"The pinned vLLM video backend does not support {model}")
         snapshot = model_snapshot(cache, model)
-        source = model_source(snapshot, checkpoint)
+        source = model_source(snapshot, checkpoint, model=model)
         from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
         from vllm.multimodal.video import (  # type: ignore[import-not-found]
             VIDEO_LOADER_REGISTRY,

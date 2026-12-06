@@ -741,3 +741,59 @@ def test_ssh_and_drive_status_keep_source_and_staleness_distinct(host: Host) -> 
     remote.write_text(json.dumps(value))
     code, result = _cli(host, "status", "--via", "drive", "--run-id", RUN)
     assert code == 0 and result["runs"][0]["state"] == "completed"
+
+
+def test_lsf_job_and_submit_switch_to_root_venv_when_host_python3_is_legacy(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    venv_python = root / "venv/bin/python"
+    venv_python.parent.mkdir(parents=True)
+    marker = tmp_path / "used.txt"
+    _script(
+        venv_python,
+        (
+            "import sys\n"
+            f"open({str(marker)!r}, 'w', encoding='utf-8').write('venv:' + sys.argv[2])\n"
+        ),
+    )
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    _script(
+        fake_bin / "python3",
+        "import sys; sys.stderr.write('legacy host python3\\n'); sys.exit(1)\n",
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "TENNIS_MEIJI_IA_ROOT": str(root),
+    }
+    env.pop("TENNIS_MEIJI_IA_SUPERVISOR_PYTHON", None)
+
+    for script_name, expected_target in (
+        ("lsf_job.sh", "lsf_job.py"),
+        ("submit.sh", "submission.py"),
+    ):
+        marker.unlink(missing_ok=True)
+        done = subprocess.run(
+            ["bash", str(REPO / REMOTE / script_name)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        assert marker.read_text(encoding="utf-8").endswith(expected_target)
+
+    # Without venv/bin/python, legacy python3 must fail explicitly with exit code 2.
+    venv_python.unlink()
+    for script_name in ("lsf_job.sh", "submit.sh"):
+        done = subprocess.run(
+            ["bash", str(REPO / REMOTE / script_name)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 2
+        assert "Python 3.10+" in done.stderr

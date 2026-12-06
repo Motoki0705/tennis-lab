@@ -152,6 +152,17 @@ def checkpoint(tmp_path: Path) -> Path:
     weights = tmp_path / "trained"
     weights.mkdir()
     (weights / "config.json").write_text(config, encoding="utf-8")
+    (weights / "merged_checkpoint.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "base_model": spec.repo_id,
+                "base_revision": spec.revision,
+                "checkpoint_sha256": "0" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
     (weights / "model.safetensors").write_bytes(b"original model weights")
     return weights
 
@@ -321,6 +332,36 @@ def test_cli_requires_merged_weights_for_a_peft_adapter(
                 *_args(dataset, sha, output),
                 "--engine",
                 engine,
+                "--checkpoint",
+                str(checkpoint),
+            ]
+        )
+    assert not output.exists()
+
+
+def test_cli_rejects_merged_checkpoint_from_another_model(
+    tmp_path: Path, release: tuple[Path, str], checkpoint: Path
+) -> None:
+    dataset, sha = release
+    other = MODEL_SPECS["M4"]
+    (checkpoint / "merged_checkpoint.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "base_model": other.repo_id,
+                "base_revision": other.revision,
+                "checkpoint_sha256": "0" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    output = tmp_path / "output"
+    with pytest.raises(ValueError, match="base model or revision differs"):
+        cli.main(
+            [
+                *_args(dataset, sha, output, model="M2"),
+                "--engine",
+                "vllm",
                 "--checkpoint",
                 str(checkpoint),
             ]

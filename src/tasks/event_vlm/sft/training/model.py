@@ -13,8 +13,12 @@ import torch
 from torch import nn
 
 from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
-from src.tasks.event_vlm.evaluation.model_files import model_snapshot
+from src.tasks.event_vlm.evaluation.model_files import (
+    MERGED_CHECKPOINT_METADATA,
+    model_snapshot,
+)
 from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.io import write_json_atomic
 
 from .checkpoint import ADAPTER_CONFIG, ADAPTER_WEIGHTS
 from .config import TrainingConfig, training_model_spec
@@ -177,6 +181,15 @@ def merge_adapter(
         ):
             if (snapshot / name).is_file():
                 copyfile(snapshot / name, stage / name)
+        write_json_atomic(
+            stage / MERGED_CHECKPOINT_METADATA,
+            {
+                "schema_version": 1,
+                "base_model": spec.repo_id,
+                "base_revision": spec.revision,
+                "checkpoint_sha256": checkpoint_sha256,
+            },
+        )
         stage.rename(output)
 
 

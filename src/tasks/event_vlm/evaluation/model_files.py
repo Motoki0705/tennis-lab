@@ -22,7 +22,25 @@ def model_snapshot(cache: Path, model: str) -> Path:
     return path
 
 
-def model_source(snapshot: Path, checkpoint: Path | None) -> Path:
+MERGED_CHECKPOINT_METADATA = "merged_checkpoint.json"
+
+
+def _expected_base_identity(snapshot: Path, model: str | None) -> tuple[str, str]:
+    if model is not None:
+        spec = EVALUATION_MODEL_SPECS[model]
+        return spec.repo_id, spec.revision
+    repo_dir = snapshot.parents[1].name
+    if snapshot.parent.name != "snapshots" or not repo_dir.startswith("models--"):
+        raise ValueError(
+            f"Cannot infer base model identity from snapshot path: {snapshot}"
+        )
+    repo_id = repo_dir.removeprefix("models--").replace("--", "/")
+    return repo_id, snapshot.name
+
+
+def model_source(
+    snapshot: Path, checkpoint: Path | None, *, model: str | None = None
+) -> Path:
     if checkpoint is None:
         return snapshot
     if (checkpoint / "adapter_config.json").is_file():
@@ -33,9 +51,27 @@ def model_source(snapshot: Path, checkpoint: Path | None) -> Path:
         raise ValueError(
             "A checkpoint must be a Hugging Face directory with config.json"
         )
-    model_type = json.loads((checkpoint / "config.json").read_bytes())["model_type"]
-    if model_type != json.loads((snapshot / "config.json").read_bytes())["model_type"]:
+    checkpoint_config = json.loads((checkpoint / "config.json").read_bytes())
+    snapshot_config = json.loads((snapshot / "config.json").read_bytes())
+    if checkpoint_config.get("model_type") != snapshot_config.get(
+        "model_type"
+    ) or checkpoint_config != snapshot_config:
         raise ValueError("Checkpoint architecture differs from the selected model")
+    metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
+    if not metadata_path.is_file():
+        raise ValueError(
+            f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA})"
+        )
+    metadata = json.loads(metadata_path.read_bytes())
+    expected_repo, expected_revision = _expected_base_identity(snapshot, model)
+    if (
+        metadata.get("schema_version") != 1
+        or (metadata.get("base_model"), metadata.get("base_revision"))
+        != (expected_repo, expected_revision)
+    ):
+        raise ValueError(
+            "Checkpoint base model or revision differs from the selected model"
+        )
     return checkpoint
 
 
@@ -73,7 +109,7 @@ def _file_digests(directory: Path, hub_blobs: Path | None = None) -> dict[str, s
 
 def model_files_sha256(cache: Path, model: str, checkpoint: Path | None) -> str:
     snapshot = model_snapshot(cache, model)
-    source = model_source(snapshot, checkpoint)
+    source = model_source(snapshot, checkpoint, model=model)
     # M5 hashes the bytes of all shards, including the CPU-offloaded Engram.
     hub_blobs = None if model == "M5" else (snapshot.parents[1] / "blobs").resolve()
     files = {"snapshot": _file_digests(snapshot, hub_blobs)}
