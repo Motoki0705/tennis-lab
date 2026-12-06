@@ -81,7 +81,7 @@ export function Segmented<T extends string>({
           type="button"
           {...radio(v)}
           className={cn(
-            "flex min-h-8 items-center gap-1.5 transition motion-reduce:transition-none",
+            "flex min-h-11 items-center gap-1.5 transition motion-reduce:transition-none sm:min-h-8",
             RADIO_FOCUS,
             compact
               ? cn(

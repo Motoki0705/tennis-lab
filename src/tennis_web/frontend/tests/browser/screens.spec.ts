@@ -292,16 +292,82 @@ for (const opener of OPENERS) {
   });
 }
 
-test("the summary displays one number and keeps its original interval behind a disclosure", async ({ page }) => {
+test("the summary displays one number and keeps its original interval behind a disclosure", async ({ page, isMobile }, info) => {
   await page.goto("/matches/demo-001");
   const board = page.locator("section[aria-labelledby=metrics-heading]");
   const interval = board.getByText(/^厳格な集計の範囲/).first();
   const details = interval.locator("xpath=ancestor::details");
   await expect(interval).toBeHidden();
-  await expect(details.locator("..").getByText(/^\d+%$/)).toBeVisible();
-  await details.locator("summary").click();
+  const row = details.locator("summary");
+  await expect(row.getByText(/^\d+%$/)).toHaveCount(2);
+  if (isMobile) {
+    await row.tap();
+  } else {
+    await row.scrollIntoViewIfNeeded();
+    await row.focus();
+    await expect(row).toBeFocused();
+    await page.keyboard.press("Enter");
+  }
   await expect(interval).toBeVisible();
-  await expect(details.getByText(/勝敗の推定/)).toBeVisible();
+  await expect(details.getByText(/勝敗の推定/).first()).toBeVisible();
+  await expect(details.getByText(/勝敗を集計できたポイント/)).toBeVisible();
+  await details.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-metric-details.png`), animations: "disabled" });
+});
+
+test("phone tabs, court filters and adjacent points can be reached with taps", async ({ page, isMobile }, info) => {
+  test.skip(!isMobile, "exercise touch controls at 390px");
+  const errors = collectErrors(page);
+  await page.goto("/matches/demo-001");
+  const pointTab = tab(page, "ポイントと映像");
+  await expect(pointTab).toBeInViewport({ ratio: 1 });
+  expect((await pointTab.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await tab(page, "コート分析").tap();
+  await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
+
+  const filters = page.getByRole("button", { name: /^絞り込み/ });
+  const rallies = page.getByRole("radiogroup", { name: "打球の種類" }).getByRole("radio", { name: "ラリー" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(rallies).toBeHidden();
+  await filters.tap();
+  await expect(rallies).toBeVisible();
+  await rallies.tap();
+  await expect(page).toHaveURL(/role=rally/);
+  await expect(rallies).toBeChecked();
+  await page.screenshot({ path: info.outputPath("sp-court-filters-open.png"), animations: "disabled" });
+  await filters.tap();
+  await expect(filters).toContainText("ラリー");
+  await expect(rallies).toBeHidden();
+
+  await pointTab.tap();
+  await expect(page.getByRole("heading", { name: "ポイントを1つずつ見る" })).toBeVisible();
+  const points = page.getByRole("list", { name: "ポイント一覧" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.tap();
+  const winner = page.getByRole("combobox", { name: "得点したペア" });
+  await winner.selectOption("A");
+  await expect(page).toHaveURL(/winner=A/);
+  await filters.tap();
+  await expect(winner).toBeHidden();
+  await points.getByRole("button").first().tap();
+  await expect(page).toHaveURL(/point=/);
+  const firstUrl = page.url();
+  const previous = page.getByRole("button", { name: "前のポイント" });
+  const next = page.getByRole("button", { name: "次のポイント" });
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeInViewport({ ratio: 1 });
+  expect((await next.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await next.tap();
+  await expect(page).not.toHaveURL(firstUrl);
+  await expect(page).toHaveURL(/winner=A.*point=/);
+  await expect(points.getByRole("button").nth(1)).toHaveAttribute("aria-current", "true");
+  const details = page.getByRole("heading", { name: /^ポイント \d+$/ });
+  await expect(details).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("sp-adjacent-point.png"), animations: "disabled" });
+  await previous.tap();
+  await expect(page).toHaveURL(firstUrl);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(errors).toEqual([]);
 });
 
 test("the loss chart includes inferred winners and discloses confirmed counts", async ({ page }) => {

@@ -3,9 +3,9 @@
  * on their own prop types; these functions are the one place that knows the
  * API shape (`contract/types.ts`).
  */
+import { reasonLabel } from "@/lib/contract/statistics-copy";
 import type { MatchDetail, PlayerPosition, Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
-import { formatValue, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
-import { positionReasonLabel } from "@/lib/position-labels";
+import { formatValue, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
 
 import { countByReason, type MissingCount } from "./missing";
 import { pointLink } from "./point-link";
@@ -46,7 +46,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
   const number = row.serveNumber === null ? "番号不明のサーブ" : `第${row.serveNumber}サーブ`;
   const result = row.result === null ? "結果不明" : SERVE_RESULT_LABEL[row.result];
   const reference = row.outcome.kind === "reference" ? "（参考）" : "";
-  const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : serveReasonLabel(reason));
+  const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : reasonLabel(reason));
   return {
     id: row.id,
     serveSide: row.serveSide,
@@ -57,7 +57,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     serveType: row.serveType,
     speedKmh: row.speedKmh,
     segments: row.trajectory === null ? [] : trajectorySegments(row.trajectory),
-    trajectoryMissingReason: row.trajectoryMissingReason === null ? null : serveReasonLabel(row.trajectoryMissingReason),
+    trajectoryMissingReason: row.trajectoryMissingReason === null ? null : reasonLabel(row.trajectoryMissingReason),
     bounce: bounceFromLanding(row.landing),
     point: point && pointLink(point),
     label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}`,
@@ -66,8 +66,8 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
       { label: "着地コース", value: withReason(row.practicalCourse && SERVE_COURSE_LABEL[row.practicalCourse], row.courseMissingReason) },
       { label: "球速", value: withReason(row.speedKmh === null ? null : `${formatValue(row.speedKmh, "kmh")} km/h`, row.speedMissingReason) },
       ...(row.trajectory ? [{ label: "軌道", value: TRAJECTORY_SOURCE_LABEL[row.trajectory.sourceKind] }] : []),
-      ...(row.serveSideMissingReason ? [{ label: "サイドの保留", value: serveReasonLabel(row.serveSideMissingReason) }] : []),
-      ...(row.pointOutcomeMissingReason ? [{ label: "勝敗の保留", value: serveReasonLabel(row.pointOutcomeMissingReason) }] : []),
+      ...(row.serveSideMissingReason ? [{ label: "サイドの保留", value: reasonLabel(row.serveSideMissingReason) }] : []),
+      ...(row.pointOutcomeMissingReason ? [{ label: "勝敗の保留", value: reasonLabel(row.pointOutcomeMissingReason) }] : []),
     ],
   };
 }
@@ -126,9 +126,9 @@ export function positionViewData(
   const missing: string[] = [];
   const outcomeMissing: string[] = [];
   for (const row of rows) {
-    if (row.outcomeMissingReason !== null) outcomeMissing.push(positionReasonLabel(row.outcomeMissingReason));
+    if (row.outcomeMissingReason !== null) outcomeMissing.push(reasonLabel(row.outcomeMissingReason));
     if (row.position === null || row.side === null) {
-      missing.push(positionReasonLabel(row.missingReason ?? row.outcomeMissingReason ?? "pair_side_unresolved"));
+      missing.push(reasonLabel(row.missingReason ?? row.outcomeMissingReason ?? "pair_side_unresolved"));
       continue;
     }
     const point = points.get(row.pointId);
