@@ -11,6 +11,17 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.paths import PROJECT_ROOT
+
 from .generator import (
     DEFAULT_CAMERAS,
     REQUIRED_SNAPSHOT_TABLES,
@@ -22,6 +33,54 @@ from .schema import RULE_VERSION, DbQaManifest, DbQaRecord
 from .scoring import score_predictions
 from .sft_bridge import sha256_file_stream
 from .video_design import DEFAULT_TOKEN_BUDGET_MAX
+
+# The configuration catalog reads these declarations directly from source.
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.db_qa",
+    fields=(
+        BoundaryPathField(
+            "snapshot",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "raw_video_dir",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "records",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "predictions",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.ANY,
+            required=False,
+            allow_role_root=True,
+        ),
+    ),
+)
 
 
 def _sha256_file(path: Path) -> str:
@@ -292,6 +351,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    resolver = PathResolver(RuntimePathRoots.from_project_root(PROJECT_ROOT))
+    raw_values = {
+        key: getattr(args, key, None)
+        for key in ("snapshot", "raw_video_dir", "records", "predictions", "output")
+    }
+    PATH_BOUNDARY.validate(raw_values, resolver)
     return int(args.func(args))
 
 
