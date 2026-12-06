@@ -10,8 +10,8 @@
 export DATA_ROOT="$PWD/data"
 export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
 export OUT="$PWD/outputs/tennis-web-v6"
-export TENNIS_WEB_DB_CONTAINER=tennis-web-3611-v6
-export TENNIS_WEB_DB_OWNER=issue-3611
+export TENNIS_WEB_DB_CONTAINER=tennis-web-v6-local
+export TENNIS_WEB_DB_OWNER=local-dev
 export TENNIS_WEB_DB_VOLUME="${TENNIS_WEB_DB_CONTAINER}-pgdata"
 export TENNIS_WEB_DB_PORT=55611
 owner_label="org.tennis-lab.tennis-web.v6-owner=$TENNIS_WEB_DB_OWNER"
@@ -44,10 +44,10 @@ docker exec -i "$TENNIS_WEB_DB_CONTAINER" \
 docker exec -it "$TENNIS_WEB_DB_CONTAINER" \
   psql -X -U tennis_web_builder -d tennis_web_dev -c '\password tennis_web_requester'
 env -u TENNIS_WEB_ADMIN_DATABASE_URL \
-  .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
+  .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-`\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールは、申請とアカウントの一部の列への記録・照会、およびセッションの発行・照会・削除に必要な権限を持ちます。
+`\password` に、申請用 URL 用に用意したパスワードを入力します。`curl --fail http://127.0.0.1:8000/healthz` が `{"status":"ok"}` を返すと両スキーマを読み取れます。申請用ロールは、申請とアカウントの一部の列への記録・照会、およびセッションの発行・照会・削除に必要な権限を持ちます。短期の再生URLはクエリに署名を含むため、APIと中継のアクセスログにはクエリを書き出さないよう設定します。
 
 Web の版は `tennis_web.alembic_version` に記録します。`0002_web_sessions` へ更新したら、上の `init-auth.sql` を再実行してセッション権限を適用し、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッションを削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
@@ -85,6 +85,59 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 同意を撤回する場合は `media-consent` の `grant` を `withdraw` に変更します。アカウントを停止する場合は `"${admin[@]}" stop "$ACCOUNT_ID" --by "$OPERATOR"` を実行します。`requests` は申請日時と承認・停止の記録を表示します。
 
 ログインで発行するセッションの有効期間は 30 日です。アクセス画面からログアウトすると、そのセッションと紐付く API トークンが失効します。管理者が停止すると、そのアカウントの全セッションが失効します。以後の API リクエストと画面遷移で閲覧を拒否します。
+
+### ポイント映像を配置する
+
+配信を許可できるポイントごとのMP4を、Git管理外の `TENNIS_WEB_MEDIA_ROOT/m-<試合ID>/p-<ポイントID>.mp4` に置きます。`/matches/m-…/points?point=p-…` が指す試合とポイントのIDを使います。管理用DBでは `points.clip_id` から `clips.id` を引き、`clips.clip_id` で元映像を確認できます。V6で1クリップに対象の1ポイントだけが収録されている場合は、リリースの `videos/<video>/clips/<clip>/media/cam0.mp4` をコピーできます。複数ポイントを含む素材は許可したポイントの範囲を切り出します。ブラウザで再生できるH.264のMP4を使います。
+
+```bash
+# MATCH_ID、POINT_ID は数字。POINT_MP4 は確認したローカル映像の絶対パス。
+install -d -m 700 "$TENNIS_WEB_MEDIA_ROOT/m-$MATCH_ID"
+install -m 600 "$POINT_MP4" "$TENNIS_WEB_MEDIA_ROOT/m-$MATCH_ID/p-$POINT_ID.mp4"
+```
+
+backendの `.env.local` で `TENNIS_WEB_MEDIA_ROOT`、`TENNIS_WEB_MEDIA_ORIGIN=http://127.0.0.1:8000`、`TENNIS_WEB_MEDIA_SECRET` を設定してAPIを起動します。`TENNIS_WEB_MEDIA_SECRET` はAPI署名とは別に `openssl rand -hex 32` などで生成します。映像配信を使わない場合は3変数の設定を省きます。映像用ディレクトリはAPIの実行ユーザーだけが読めるようにし、配信ファイルは通常ファイルとして配置します。DBを新しく取り込んでIDを振り直した場合は、映像と新しい試合・ポイントIDの対応を確認してから配置します。
+
+### ローカルの表示確認と停止
+
+1. ログイン済みのブラウザで `/matches` からV6の試合を開き、まとめと「コート分析」を確認します。
+2. まとめの「試合の流れ」でポイントを選び、「映像を読み込む」を押します。開発者ツールのNetworkで、発行の応答はfrontendの `/api/matches/.../media`、映像の `200` または `206` は配信元の `/media/v0/.../video` から返ることを確認します。URLのクエリを除いて記録します。
+3. frontendを起動したままAPIを `Ctrl+C` で止め、試合画面を再読み込みします。「試合データに接続できません」が出たら、同じ設定でAPIを起動し直して「再試行」を押します。`409 metrics_stale` で「試合の集計を更新する必要があります」が出た場合は、保存した入力ポリシーで `metrics generate` を実行してから再試行します。
+4. 閲覧を終了する場合は、frontendとAPIを `Ctrl+C` で停止し、専用DBを `docker stop "$TENNIS_WEB_DB_CONTAINER"` で止めます。コンテナ作成時のボリュームを指定すると同じDBで再開できます。
+
+## バックアップと復旧
+
+管理操作や再集計を止め、専用Web DBのダンプ、C16登録内容、ポイント映像をアクセス制限のあるストレージに保管します。Web専用スキーマのアカウント・承認・同意と、映像の対応を同じバックアップに含めます。環境変数の秘密は秘密管理先に保管します。
+
+```bash
+umask 077
+backup="${TENNIS_WEB_BACKUP_DIR:?}/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$backup"
+docker exec "$TENNIS_WEB_DB_CONTAINER" pg_dump -Fc --no-owner --no-privileges \
+  -U tennis_web_builder -d tennis_web_dev > "$backup/tennis_web_dev.dump"
+bundle=(tennis_web_dev.dump)
+if [[ -n "${TENNIS_WEB_C16_DIR:-}" ]]; then
+  tar --dereference -C "$TENNIS_WEB_C16_DIR" -cf "$backup/c16.tar" .
+  bundle+=(c16.tar)
+fi
+if [[ -n "${TENNIS_WEB_MEDIA_ROOT:-}" ]]; then
+  tar -C "$TENNIS_WEB_MEDIA_ROOT" -cf "$backup/media.tar" .
+  bundle+=(media.tar)
+fi
+(cd "$backup" && sha256sum "${bundle[@]}" > SHA256SUMS)
+```
+
+復旧時はチェックサムを照合し、分離した空のPostgreSQL 17コンテナとボリュームへロードします。`TENNIS_WEB_DB_CONTAINER` と各接続URLは復旧先を指定します。
+
+```bash
+(cd "$backup" && sha256sum -c SHA256SUMS)
+docker exec -i "$TENNIS_WEB_DB_CONTAINER" pg_restore --exit-on-error \
+  --no-owner --no-privileges -U tennis_web_builder -d tennis_web_dev < "$backup/tennis_web_dev.dump"
+docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 \
+  -U tennis_web_builder -d tennis_web_dev < src/tennis_web/deployment/init-reader.sql
+```
+
+`c16.tar` と `media.tar` があれば、設定した空のディレクトリにそれぞれ `tar -xf … -C …` で戻します。[ローカルAPI](#ローカル-api) の手順で Web migration、申請用ロールとパスワードを適用し、APIを起動します。`/healthz`、認証後の試合表示、同意済みポイントの映像を復旧先で確認します。
 
 ## V6 全セルの照合
 
@@ -135,10 +188,14 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 | `AUTH_URL` | frontend のオリジン。Google に登録するコールバック URI の基点 | `required` の frontend 実行時。ローカル・認証を有効にする Preview・Production |
 | `TENNIS_WEB_API_ORIGIN` | Next.js から FastAPI へ接続するオリジン | `required` の frontend 実行時。ローカル・Preview・Production |
 | `TENNIS_WEB_API_SECRET` | 短期トークンの共有秘密。32 バイト以上 | Next.js と対応する FastAPI の実行時で同じ値。ローカル・接続先がある Preview・Production |
+| `TENNIS_WEB_TUNNEL_CLIENT_ID` / `TENNIS_WEB_TUNNEL_CLIENT_SECRET` | Cloudflare Access のサービス認証を使う場合の資格情報。両方指定 | Preview・Production の Next.js 実行時 |
 | `TENNIS_WEB_DATABASE_URL` | analytics と Web を読む専用ロールの接続 URL | ローカルの FastAPI |
 | `TENNIS_WEB_REQUEST_DATABASE_URL` | Web の申請を記録しセッションを発行・失効する専用ロールの接続 URL | ローカルの FastAPI |
 | `TENNIS_WEB_ADMIN_DATABASE_URL` | Web の migration・承認・対応付け・同意用の管理ロール接続 URL | ローカルの管理 CLI |
 | `TENNIS_WEB_C16_DIR` | SHA-256 で登録した C16 観測ファイルのディレクトリ | ローカルの FastAPI。C16 の観測を使うとき指定 |
+| `TENNIS_WEB_MEDIA_ROOT` | 登録済みポイント映像のディレクトリ | ローカルの FastAPI |
+| `TENNIS_WEB_MEDIA_ORIGIN` | ブラウザが映像を取得するオリジン。ローカルはHTTPループバック、公開時はHTTPS | ローカルの FastAPI |
+| `TENNIS_WEB_MEDIA_SECRET` | 再生URLを署名・検証する秘密。32バイト以上 | ローカルの FastAPI |
 
 OAuth を有効にする Preview と Production では、使う各オリジンの `/api/auth/callback/google` を Google の承認済みリダイレクト URI に追加します。Web 用 PostgreSQL の接続情報はローカル側に設定します。
 
@@ -147,6 +204,28 @@ OAuth を有効にする Preview と Production では、使う各オリジン�
 - `demo` と `open-demo` を設定したときの入口は `/matches`。左のサイドバーに合成データの試合が並ぶ。
 - `/matches/demo-001`（まとめ）、`/matches/demo-001/court`（コート分析）、`/matches/demo-001/points`（ポイントと映像）を確認する。
 
-## 今後の項目
+### 公開ドメイン取得後の HTTPS トンネル
 
-公開用 HTTPS トンネル、映像配信、Vercel からの実データ疎通と公開は #3568 で扱います。
+Cloudflare Tunnel を使う場合、取得済みドメインにAPI用と映像用のサブドメインを用意します。Next.jsが呼ぶAPIホストをCloudflare AccessのSelf-hostedアプリとして保護し、Vercelのサービス用トークンを許可するService Authポリシーを作成します。Next.jsにはAPIホストを `TENNIS_WEB_API_ORIGIN` として設定します。映像ホストは署名付き配信パスだけを振り分け、FastAPIで視聴者のセッションと署名を確認します。両ホストでキャッシュをバイパスし、映像ホストの `Range` ヘッダーをFastAPIに転送します。 [Cloudflare Tunnel の設定](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/) · [Access サービストークン](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+
+`cloudflared` の設定には次の ingress を使えます。`example.test`、チーム名、AUDタグは取得した環境の値に置き換えます。
+
+```yaml
+ingress:
+  - hostname: api.example.test
+    path: '^/(healthz|v0/.*)$'
+    service: http://127.0.0.1:8000
+    originRequest:
+      access:
+        required: true
+        teamName: YOUR_TEAM
+        audTag: [YOUR_ACCESS_APPLICATION_AUD]
+  - hostname: media.example.test
+    path: '^/media/v0/matches/m-[0-9]+/points/p-[0-9]+/video$'
+    service: http://127.0.0.1:8000
+  - service: http_status:404
+```
+
+`cloudflared tunnel ingress validate` と `cloudflared tunnel ingress rule` で各ホストの `/healthz`、`/v0/matches` と映像パスの振り分けを確認します。各ホストを `cloudflared tunnel route dns <トンネル名> <ホスト名>` で関連付け、`cloudflared tunnel run <トンネル名>` で起動します。API 側の `TENNIS_WEB_MEDIA_ORIGIN` は映像用の `https://` オリジンに設定します。停止はトンネル、API、DBの順に行います。 [Access JWTの検証設定](https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access)
+
+Previewで、サービス認証付きの `GET https://api.<取得ドメイン>/healthz` に `200` が返ることと、サービス認証なしでは拒否されることを確認します。承認済みログインでPreviewの `/api/access/check` が `204` を返したら、まとめ・コート分析・ポイント映像を確認します。映像のホスト名と応答コード、APIを停止したときの再試行表示を記録します。公開ドメインでの実接続と Vercel Preview の確認はドメイン取得後に行います。

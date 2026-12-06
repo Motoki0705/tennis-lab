@@ -6,6 +6,7 @@ import base64
 import json
 import re
 import time
+from collections.abc import Mapping
 from hmac import compare_digest, digest
 from typing import Any
 
@@ -22,6 +23,15 @@ def api_secret(value: str | None) -> bytes:
     if len(secret) < 32:
         raise ValueError(f"Set {TOKEN_SECRET_ENV} to a secret of at least 32 bytes")
     return secret
+
+
+def sign_token(claims: Mapping[str, object], secret: bytes) -> tuple[str, int]:
+    issued = int(time.time())
+    expires = issued + _MAX_LIFETIME_SECONDS
+    payload = json.dumps({**claims, "iat": issued, "exp": expires}).encode()
+    signed = b"v1." + base64.urlsafe_b64encode(payload).rstrip(b"=")
+    signature = base64.urlsafe_b64encode(digest(secret, signed, "sha256")).rstrip(b"=")
+    return (signed + b"." + signature).decode("ascii"), expires
 
 
 def verify_token(

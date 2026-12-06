@@ -212,6 +212,7 @@ def test_openapi_matches_live_routes() -> None:
         "/v0/matches/{id}/positions": ["get"],
         "/v0/matches/{id}/points/{point_id}": ["get"],
         "/v0/matches/{id}/points/{point_id}/media": ["get"],
+        "/media/v0/matches/{id}/points/{point_id}/video": ["get", "head"],
     }
     assert "generation" in schema["components"]["schemas"]["PositionPage"]["required"]
     for path, methods in schema["paths"].items():

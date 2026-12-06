@@ -1,7 +1,8 @@
 /**
  * Tennis Web data contract, version 0. See backend/openapi.json.
  *
- * These types describe what the backend API returns to the frontend. The
+ * These types describe the data used by the UI and synthetic demo. The server
+ * client reads the generated OpenAPI types and checks assignability here. The
  * backend derives every value from the analytics store; the frontend never
  * recomputes a statistic. Fields that the pipeline cannot resolve stay `null`
  * or carry an explicit status instead of a placeholder value.
@@ -11,6 +12,8 @@
  * (positive to side A's right when facing the net). The backend applies the
  * end changes, so the frontend can draw every shot without knowing them.
  */
+
+import type { components } from "./openapi.generated";
 
 export const CONTRACT_VERSION = "tennis-web.v0" as const;
 
@@ -149,13 +152,11 @@ export interface MetricDefinition {
   definitionVersion: string;
 }
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-
 export interface MetricEvidence {
   snapshotId: string;
   subjectType: "team" | "pair" | "player" | "point";
   subjectId: string;
-  filters: Record<string, JsonValue>;
+  filters: components["schemas"]["MetricEvidence"]["filters"];
   binVersion: string | null;
   status: "complete" | "partial" | "unavailable";
   estimateKind: "exact" | "reference" | "bounds" | "unavailable";
@@ -460,16 +461,7 @@ export interface ShotAnalysisRow extends Shot {
   trajectoryMissingReason: string | null;
 }
 
-export interface ShotAnalysisCoverage {
-  analyzedShots: number;
-  byStroke: Record<AnalysisStroke, number>;
-  byZone: Record<ContactZone, number>;
-  zoneMissingByReason: Record<string, number>;
-  unknownStroke: number;
-  unknownStrokeByReason: Record<string, number>;
-  volleyCenter: number;
-  excludedByReason: Record<string, number>;
-}
+export type ShotAnalysisCoverage = components["schemas"]["ShotAnalysisCoverage"];
 
 export interface ShotQuery {
   stroke?: AnalysisStroke;

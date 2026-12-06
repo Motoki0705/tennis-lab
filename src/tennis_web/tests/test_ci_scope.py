@@ -19,6 +19,7 @@ SEED = (
     FRONTEND_JA,
     SITE_JA,
     "src/tennis_web/frontend/a.ts",
+    "src/tennis_web/backend/openapi.json",
     "src/tennis_web/site/b.ts",
     ".github/workflows/tennis-web.yml",
     ".github/scripts/tennis-web-scope.sh",
@@ -135,6 +136,7 @@ def test_a_name_with_quotes_and_spaces_still_matches(repo: Repo) -> None:
     ("paths", "expected"),
     [
         (("src/tennis_web/frontend/a.ts",), _apps(True, False)),
+        (("src/tennis_web/backend/openapi.json",), _apps(True, False)),
         (("src/tennis_web/site/b.ts",), _apps(False, True)),
         (
             ("src/tennis_web/frontend/a.ts", "src/tennis_web/site/b.ts"),

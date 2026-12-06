@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CircleHelp, Film, X } from "lucide-react";
+import { CircleHelp, X } from "lucide-react";
 
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
@@ -11,6 +11,7 @@ import { SideChip } from "@/components/match/side-chip";
 import type { MatchSide, Point, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL, WINNER_SOURCE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { PointVideo } from "./point-video";
 
 type WinnerFilter = "all" | SideId | "unknown";
 type CauseFilter = "all" | TerminalCause;
@@ -98,11 +99,13 @@ function RallyDiagram({ point, activeShot, onShot }: { point: Point; activeShot:
 }
 
 function PointDetail({
+  matchId,
   point,
   sides,
   initialShot,
   onClose,
 }: {
+  matchId: string;
   point: Point;
   sides: [MatchSide, MatchSide];
   /** Shot to highlight on arrival, e.g. from the stroke or zone screen. */
@@ -138,15 +141,7 @@ function PointDetail({
         </button>
       </div>
 
-      <div className="grid aspect-video place-items-center rounded-xl bg-neutral-900 text-center text-neutral-300">
-        <div className="flex flex-col items-center gap-2 px-6">
-          <Film className="size-7 opacity-70" aria-hidden />
-          <p className="text-sm">
-            {point.media.videoAvailable ? "映像を読み込んでいます" : "このポイントの映像はありません"}
-          </p>
-          <p className="text-xs text-neutral-400">映像の再生は、実データの接続後にここで使えるようになります。</p>
-        </div>
-      </div>
+      <PointVideo matchId={matchId} pointId={point.id} available={point.media.videoAvailable} />
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-xl bg-court-apron">
@@ -193,7 +188,9 @@ function PointDetail({
   );
 }
 
-export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide]; points: Point[] }) {
+export function PointsExplorer({ matchId, sides, points, selected }: {
+  matchId: string; sides: [MatchSide, MatchSide]; points: Point[]; selected: Point | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -221,7 +218,6 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
     if (cause !== "all" && p.terminalCause !== cause) return false;
     return true;
   });
-  const selected = selectedId ? (points.find((p) => p.id === selectedId) ?? null) : null;
 
   useEffect(() => {
     if (selected && window.matchMedia("(max-width: 1023px)").matches) {
@@ -316,6 +312,7 @@ export function PointsExplorer({ sides, points }: { sides: [MatchSide, MatchSide
           {selected ? (
             <PointDetail
               key={selected.id}
+              matchId={matchId}
               point={selected}
               sides={sides}
               initialShot={selected.shots.some((s) => s.id === linkedShot) ? linkedShot : null}

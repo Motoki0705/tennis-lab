@@ -13,8 +13,8 @@
 ## 接続の構成
 
 ブラウザ → Next.jsサーバー（Vercel）→ 認証付きHTTPSトンネル → ローカルPCのFastAPI → PostgreSQL・ローカルストレージ。
-トンネルの秘密とDB接続情報はブラウザに渡さない。動画などの大きなファイルは、Vercelを経由せず短期の署名付きURLで配信する予定。
+トンネルの秘密とDB接続情報はサーバーで管理します。ブラウザは短期の署名付きURLで映像を配信元から直接取得します。ローカルの起動と公開ドメイン取得後の設定は [デプロイメント README](deployment/README.md) を参照してください。
 
 ## データ契約
 
-[OpenAPI](backend/openapi.json) が `tennis-web.v0` の正本です。[TypeScript の型](frontend/src/lib/contract/types.ts) と合成デモもこの契約に合わせています。指標と座標の写像は [backend README](backend/README.md) を参照してください。
+[OpenAPI](backend/openapi.json) が `tennis-web.v0` の正本です。Next.js サーバーは OpenAPI から生成した型で API を呼びます。表示と合成デモが使う型は [types.ts](frontend/src/lib/contract/types.ts) を、指標と座標の写像は [backend README](backend/README.md) を参照してください。
