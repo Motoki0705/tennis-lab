@@ -1,19 +1,26 @@
-"""CLI for generating, sampling, auditing, and scoring DB-derived video QA datasets."""
+"""CLI for snapshotting analytics DB and generating/scoring DB-derived video QA datasets."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import subprocess
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .generator import DEFAULT_CAMERAS, generate_db_qa_records, load_snapshot
+from .generator import (
+    DEFAULT_CAMERAS,
+    REQUIRED_SNAPSHOT_TABLES,
+    generate_db_qa_records,
+    load_snapshot,
+)
 from .sampler import sample_balanced_rounds
 from .schema import RULE_VERSION, DbQaManifest, DbQaRecord
 from .scoring import score_predictions
+from .sft_bridge import sha256_file_stream
 from .video_design import DEFAULT_TOKEN_BUDGET_MAX
 
 
@@ -38,16 +45,92 @@ def _read_records(path: Path) -> list[DbQaRecord]:
     ]
 
 
+def _snapshot_sql(ingest_run_id: int) -> str:
+    """Build a single read-only transaction SQL exporting all required tables."""
+    # All tables are exported in deterministic primary-key order from one snapshot.
+    entries = [
+        f"'{table}', COALESCE((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM {table} t), '[]'::jsonb)"
+        for table in (*REQUIRED_SNAPSHOT_TABLES, "event_streams", "flight_arcs", "serve_attempts", "team_pair_assignments")
+    ]
+    return (
+        "BEGIN TRANSACTION READ ONLY;\n"
+        f"SELECT jsonb_build_object('schema_version', 'event_vlm.analytics_db_snapshot.v1', "
+        f"'ingest_run_id', {ingest_run_id}, "
+        + ", ".join(entries)
+        + ")::text;\n"
+        "COMMIT;\n"
+    )
+
+
+def _cmd_snapshot(args: argparse.Namespace) -> int:
+    sql = _snapshot_sql(args.ingest_run_id)
+    if args.docker_container:
+        cmd = [
+            "docker",
+            "exec",
+            args.docker_container,
+            "psql",
+            "-U",
+            args.db_user,
+            "-d",
+            args.db_name,
+            "-At",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            sql,
+        ]
+    elif args.database_url:
+        cmd = ["psql", args.database_url, "-At", "-v", "ON_ERROR_STOP=1", "-c", sql]
+    else:
+        raise ValueError("Provide either --docker-container or --database-url")
+
+    proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
+    json_lines = [line for line in proc.stdout.splitlines() if line.startswith("{")]
+    if len(json_lines) != 1:
+        raise RuntimeError(
+            f"Expected 1 JSON snapshot line from psql, got {len(json_lines)}"
+        )
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json_lines[0] + "\n", encoding="utf-8")
+    digest = _sha256_file(out_path)
+    print(
+        json.dumps(
+            {
+                "output": str(out_path),
+                "snapshot_sha256": digest,
+                "ingest_run_id": args.ingest_run_id,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def _cmd_generate(args: argparse.Namespace) -> int:
     snapshot, snapshot_sha256 = load_snapshot(Path(args.snapshot))
-    records = generate_db_qa_records(
+    cameras = tuple(args.cameras.split(","))
+    media_sha256_by_camera: dict[str, str] | None = None
+    if args.raw_video_dir:
+        raw_dir = Path(args.raw_video_dir)
+        media_sha256_by_camera = {}
+        for cam in cameras:
+            mp4 = raw_dir / f"{cam}.mp4"
+            if not mp4.is_file():
+                raise FileNotFoundError(f"Missing raw camera video for hashing: {mp4}")
+            media_sha256_by_camera[cam] = sha256_file_stream(mp4)
+
+    records, selected_gt_sha = generate_db_qa_records(
         snapshot,
         snapshot_sha256=snapshot_sha256,
         camera_seed=args.camera_seed,
         min_cameras=args.min_cameras,
         max_cameras=args.max_cameras,
-        available_cameras=tuple(args.cameras.split(",")),
+        available_cameras=cameras,
         token_budget_max=args.token_budget_max,
+        gt_release_sha256=args.gt_release_sha256,
+        media_sha256_by_camera=media_sha256_by_camera,
     )
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -69,6 +152,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         rounds=args.sample_rounds,
         max_per_bucket=args.max_per_bucket,
         max_per_question_type=args.max_per_question_type,
+        for_training=True,
     )
     sampled_rows = [
         {
@@ -115,6 +199,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         ingest_run_id=int(ingest["id"]),
         snapshot_sha256=snapshot_sha256,
         v4_manifest_sha256=str(ingest["v4_manifest_sha256"]),
+        gt_release_sha256=selected_gt_sha,
         camera_seed=args.camera_seed,
         min_cameras=args.min_cameras,
         max_cameras=args.max_cameras,
@@ -127,6 +212,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         token_budget_max=args.token_budget_max,
         max_estimated_video_tokens=max_est_tokens,
         split_isolation_verified=True,
+        physical_frame_isolation_verified=True,
         test_split_excluded=True,
         files_sha256=files_sha256,
     )
@@ -135,7 +221,10 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         json.dumps(manifest.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    print(json.dumps(manifest.model_dump(mode="json"), ensure_ascii=False, indent=2))
+    manifest_sha = _sha256_file(manifest_path)
+    out = manifest.model_dump(mode="json")
+    out["manifest_sha256"] = manifest_sha
+    print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -160,13 +249,27 @@ def _cmd_score(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.tasks.event_vlm.db_qa",
-        description="Deterministic analytics-DB video QA generation and scoring CLI.",
+        description="Deterministic analytics-DB video QA snapshot, generation, and scoring CLI.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    snap = sub.add_parser(
+        "snapshot",
+        help="Export all required analytics tables (incl. player_position_samples) in one read-only transaction.",
+    )
+    snap.add_argument("--ingest-run-id", type=int, default=1)
+    snap.add_argument("--docker-container", default=None)
+    snap.add_argument("--db-user", default="tennis_web_builder")
+    snap.add_argument("--db-name", default="tennis_web_dev")
+    snap.add_argument("--database-url", default=None)
+    snap.add_argument("--output", required=True)
+    snap.set_defaults(func=_cmd_snapshot)
 
     gen = sub.add_parser("generate", help="Generate train/val QA JSONL and balanced rounds.")
     gen.add_argument("--snapshot", required=True, help="Path to deterministic DB snapshot JSON.")
     gen.add_argument("--output", required=True, help="Output directory for dataset release.")
+    gen.add_argument("--raw-video-dir", default=None, help="Optional raw MP4 dir to pin media_sha256.")
+    gen.add_argument("--gt-release-sha256", default=None, help="Pin point_outcome_gt_releases.gt_sha256.")
     gen.add_argument("--camera-seed", type=int, default=3668)
     gen.add_argument("--min-cameras", type=int, default=2)
     gen.add_argument("--max-cameras", type=int, default=4)

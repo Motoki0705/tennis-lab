@@ -1,9 +1,9 @@
-"""Per-QA video input design, nonuniform sampling, overlap guards, and token budgets."""
+"""Per-QA video input design, nonuniform sampling, physical-frame guards, and token budgets."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from src.tasks.event_vlm.camera_layout import (
@@ -12,7 +12,7 @@ from src.tasks.event_vlm.camera_layout import (
     video_item_count,
 )
 
-from .schema import DbQaQuestionType, SamplingMode, VideoWindowSpec
+from .schema import CameraOriginSpec, DbQaQuestionType, SamplingMode, VideoWindowSpec
 
 # Qwen3.5-4B (M2) visual tokenizer parameters (patch=16, spatial_merge=2, temporal=2).
 QWEN35_SPATIAL_STRIDE = 32
@@ -175,7 +175,7 @@ VIDEO_DESIGN_BY_QUESTION_TYPE: dict[DbQaQuestionType, VideoInputDesign] = {
             "Fixed-horizon observation window [shot - 0.25s, shot + 0.75s] to verify "
             "whether the first bounce visibly occurs before the clip ends."
         ),
-        window_rule="[shot - 0.25s, shot + 0.75s] fixed window",
+        window_rule="[shot - 0.25s, shot + 0.75s] fixed window clamped to clip bounds",
         sampling_mode="uniform",
         primary_fps=8.0,
         background_fps=None,
@@ -190,7 +190,7 @@ VIDEO_DESIGN_BY_QUESTION_TYPE: dict[DbQaQuestionType, VideoInputDesign] = {
         question_type="interval_shot_count",
         visual_rationale=(
             "Full rally interval overview at moderate FPS to count every shot "
-            "including serve without exceeding the token budget on long rallies."
+            "including the final serve without exceeding the token budget on long rallies."
         ),
         window_rule="[interval_start - 0.5s, interval_end + 0.5s] clamped to clip bounds",
         sampling_mode="uniform",
@@ -227,8 +227,8 @@ VIDEO_DESIGN_BY_QUESTION_TYPE: dict[DbQaQuestionType, VideoInputDesign] = {
             "immediate post-point ball/player aftermath."
         ),
         window_rule=(
-            "[deciding_contact - 1.5s, terminal + 2.5s] extending past clip end up to "
-            "next_clip_start - 2.0s"
+            "[deciding_contact - 1.5s, terminal + 2.5s]; post-clip extension capped at "
+            "next_clip_start - 2.0s (never trims the clip itself)"
         ),
         sampling_mode="nonuniform",
         primary_fps=6.0,
@@ -248,8 +248,8 @@ VIDEO_DESIGN_BY_QUESTION_TYPE: dict[DbQaQuestionType, VideoInputDesign] = {
             "auxiliary cues grounded by DB winner label."
         ),
         window_rule=(
-            "[point_start, terminal + 4.0s] extending past clip end up to "
-            "next_clip_start - 2.0s"
+            "[point_start, terminal + 4.0s]; post-clip extension capped at "
+            "next_clip_start - 2.0s (never trims the clip itself)"
         ),
         sampling_mode="nonuniform",
         primary_fps=4.0,
@@ -317,12 +317,22 @@ def sample_window_frames(
     dense_intervals: Sequence[tuple[int, int]] = (),
     anchor_frames: Sequence[int] = (),
 ) -> tuple[int, ...]:
-    """Sample clip-local frame indices uniformly or nonuniformly within max_frames."""
+    """Sample clip-local frame indices uniformly or nonuniformly within max_frames.
+
+    Every anchor_frame must lie strictly inside [start_frame, stop_frame); out-of-range
+    anchors raise ValueError rather than silently clamping to the window edge.
+    """
     if stop_frame <= start_frame:
         raise ValueError(f"Empty frame window: [{start_frame}, {stop_frame})")
     last_frame = stop_frame - 1
-    candidates: list[int] = []
+    for anchor in anchor_frames:
+        if not (start_frame <= anchor <= last_frame):
+            raise ValueError(
+                f"Required anchor frame {anchor} falls outside window "
+                f"[{start_frame}, {stop_frame})"
+            )
 
+    candidates: list[int] = []
     if design.sampling_mode == "uniform" or not dense_intervals:
         step = max(1.0, fps / design.primary_fps)
         pos = float(start_frame)
@@ -350,12 +360,9 @@ def sample_window_frames(
                 candidates.append(min(clamped_hi, int(round(pos))))
                 pos += dense_step
 
-    clamped_anchors = [
-        max(start_frame, min(last_frame, frame)) for frame in anchor_frames
-    ]
-    candidates.extend(clamped_anchors)
+    candidates.extend(anchor_frames)
     return _dedupe_and_cap_frames(
-        candidates, anchor_frames=clamped_anchors, max_frames=design.max_frames
+        candidates, anchor_frames=anchor_frames, max_frames=design.max_frames
     )
 
 
@@ -370,27 +377,53 @@ def build_video_window_spec(
     next_clip_global_start_sec: float | None,
     question_type: DbQaQuestionType,
     camera_ids: Sequence[str],
+    camera_origins: Mapping[str, CameraOriginSpec],
+    next_clip_camera_starts: Mapping[str, int],
     layout: VideoLayout,
     dense_intervals: Sequence[tuple[int, int]] = (),
     anchor_frames: Sequence[int] = (),
     token_budget_max: int = DEFAULT_TOKEN_BUDGET_MAX,
 ) -> VideoWindowSpec:
-    """Build a validated VideoWindowSpec with split-overlap and token-budget guards."""
+    """Build a validated VideoWindowSpec with per-camera physical frame guards.
+
+    Normal windows stay within [0, clip_num_frames) and are never trimmed by
+    next_clip_guard_sec. Post-clip reaction extensions (stop_frame > clip_num_frames)
+    are capped both in global time (next_clip_start - 2.0s) and per-camera physical
+    frames (next_clip_physical_start - 2.0s * source_fps) so no split overlap can occur.
+    """
     design = VIDEO_DESIGN_BY_QUESTION_TYPE[question_type]
     start_frame = max(0, desired_start_frame)
+
+    selected_origins: dict[str, CameraOriginSpec] = {}
+    for cam in camera_ids:
+        if cam not in camera_origins:
+            raise ValueError(f"{clip_id} missing camera_origins metadata for {cam}")
+        selected_origins[cam] = camera_origins[cam]
 
     guard_sec: float | None = None
     if next_clip_global_start_sec is not None:
         guard_sec = next_clip_global_start_sec - INTER_CLIP_GUARD_MARGIN_SEC
 
-    if design.allow_post_clip_extension:
-        max_stop_frame = desired_stop_frame
+    if design.allow_post_clip_extension and desired_stop_frame > clip_num_frames:
+        # Start with desired extension, then cap ONLY the extension beyond clip_num_frames.
+        allowed_stop_frame = desired_stop_frame
         if guard_sec is not None:
-            guard_stop_frame = int(
+            global_guard_frame = int(
                 math.floor((guard_sec - clip_global_start_sec) * fps)
             )
-            max_stop_frame = min(max_stop_frame, max(clip_num_frames, guard_stop_frame))
-        stop_frame = max(start_frame + 1, max_stop_frame)
+            allowed_stop_frame = min(
+                allowed_stop_frame, max(clip_num_frames, global_guard_frame)
+            )
+        for cam, origin in selected_origins.items():
+            nxt_phys_start = next_clip_camera_starts.get(cam)
+            if nxt_phys_start is not None:
+                margin_frames = int(math.ceil(INTER_CLIP_GUARD_MARGIN_SEC * origin.source_fps))
+                max_phys_stop = nxt_phys_start - margin_frames
+                cam_guard_local = max_phys_stop - origin.source_frame_start
+                allowed_stop_frame = min(
+                    allowed_stop_frame, max(clip_num_frames, cam_guard_local)
+                )
+        stop_frame = max(start_frame + 1, allowed_stop_frame)
     else:
         stop_frame = max(start_frame + 1, min(clip_num_frames, desired_stop_frame))
 
@@ -398,14 +431,17 @@ def build_video_window_spec(
     stop_global_sec = clip_global_start_sec + stop_frame / fps
     extends_beyond_clip_end = stop_frame > clip_num_frames
 
-    if guard_sec is not None and stop_global_sec > guard_sec + 1e-6:
-        # Never allow a post-clip extension to approach the next clip.
-        stop_frame = max(
-            start_frame + 1,
-            min(clip_num_frames, int(math.floor((guard_sec - clip_global_start_sec) * fps))),
-        )
-        stop_global_sec = clip_global_start_sec + stop_frame / fps
-        extends_beyond_clip_end = stop_frame > clip_num_frames
+    phys_spans: dict[str, tuple[int, int]] = {}
+    for cam, origin in selected_origins.items():
+        phys_start = origin.source_frame_start + start_frame
+        phys_stop = origin.source_frame_start + stop_frame
+        nxt_phys_start = next_clip_camera_starts.get(cam)
+        if extends_beyond_clip_end and nxt_phys_start is not None and phys_stop > nxt_phys_start:
+            raise ValueError(
+                f"{clip_id}/{cam} extended physical span [{phys_start}, {phys_stop}) "
+                f"overlaps next clip physical start {nxt_phys_start}"
+            )
+        phys_spans[cam] = (phys_start, phys_stop)
 
     sample_frames = sample_window_frames(
         start_frame=start_frame,
@@ -444,6 +480,8 @@ def build_video_window_spec(
         sample_frames=sample_frames,
         sample_relative_sec=sample_relative_sec,
         camera_ids=tuple(camera_ids),
+        camera_origins=selected_origins,
+        camera_physical_frame_spans=phys_spans,
         layout=layout,
         cell_size=cell_size,
         composed_size=composed_size,

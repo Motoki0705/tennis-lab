@@ -43,12 +43,22 @@
 
 > **ポイント終了後リアクション窓の重複防止**: `point_terminal_cause` と `point_winner_side` は元録画からクリップ末尾を超えて延長できますが、全 split（`test` 含む）の隣接クリップ開始時刻に対して必ず `next_clip_start - 2.0s` を上限ガードとして適用し、別 split とのフレーム重複ゼロを機械的に保証します。リアクションは補助的な視覚根拠とし、正解ラベルは DB の確定情報のみを使用します。
 
-## CLI 実行例
+## CLI 実行例（スナップショット取得から初期版生成まで）
+
+標準の `analytics export --ingest-run` は `player_position_samples` を除外するため、本パイプラインの `snapshot` サブコマンドで全必須テーブルを単一の読み取り専用トランザクションから取得します。
 
 ```bash
+# 1. 固定 ingest から全必須テーブル（player_position_samples 含む）を決定論的スナップショット出力
+.venv/bin/python -m src.tasks.event_vlm.db_qa snapshot \
+  --ingest-run-id 1 --docker-container tennis-web-production-db \
+  --output outputs/event_vlm/db_qa/snapshot_meiji_v6.json
+
+# 2. スナップショットと元録画から全 12 種 QA・均衡 1 巡・manifest（SHA-256 固定）を生成
 .venv/bin/python -m src.tasks.event_vlm.db_qa generate \
   --snapshot outputs/event_vlm/db_qa/snapshot_meiji_v6.json \
-  --output outputs/event_vlm/db_qa/meiji-v6-db-qa-v1 \
+  --raw-video-dir data/tennis_multiview/raw/meiji_4cam/video_000 \
+  --gt-release-sha256 897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654 \
+  --output outputs/event_vlm/db_qa/meiji-v6-db-qa-v2 \
   --camera-seed 3668 --min-cameras 2 --max-cameras 4 \
   --sample-seed 3668 --sample-rounds 1 --max-per-bucket 20 --max-per-question-type 80
 ```

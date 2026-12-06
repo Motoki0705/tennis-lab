@@ -8,11 +8,14 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from .schema import AnswerSpec, DbQaRecord
 
-_NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+_INT_RE = re.compile(r"[-+]?\d+")
+_DECIMAL_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
+_MAX_SCORABLE_ABS_INT = 10**18
 
 
 @dataclass(frozen=True)
@@ -34,8 +37,55 @@ def _normalize_text(text: str) -> str:
     return text.strip().lower().strip("\"'`.,:;!?")
 
 
+def _parse_exact_int(raw: str) -> int | None:
+    if _INT_RE.fullmatch(raw) is not None:
+        try:
+            val = int(raw)
+        except ValueError:
+            return None
+        return val if abs(val) <= _MAX_SCORABLE_ABS_INT else None
+    if raw.startswith("{"):
+        try:
+            wrapped = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        if isinstance(wrapped, dict):
+            ans = wrapped.get("answer")
+            if isinstance(ans, int) and not isinstance(ans, bool):
+                return ans if abs(ans) <= _MAX_SCORABLE_ABS_INT else None
+    return None
+
+
+def _parse_finite_seconds(raw: str) -> float | None:
+    cleaned = raw.rstrip("sS").strip()
+    if _DECIMAL_RE.fullmatch(cleaned) is not None:
+        try:
+            dec = Decimal(cleaned)
+            val = float(dec)
+        except (InvalidOperation, OverflowError, ValueError):
+            return None
+        return val if math.isfinite(val) else None
+    if raw.startswith("{"):
+        try:
+            wrapped = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        if isinstance(wrapped, dict):
+            ans = wrapped.get("answer")
+            if isinstance(ans, (int, float)) and not isinstance(ans, bool):
+                try:
+                    val = float(ans)
+                except (OverflowError, ValueError):
+                    return None
+                return val if math.isfinite(val) else None
+    return None
+
+
 def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, float | None, Any]:
-    """Return (correct, parse_error, abs_error, parsed_value) for one prediction."""
+    """Return (correct, parse_error, abs_error, parsed_value) for one prediction.
+
+    Never raises on malformed or out-of-range model outputs; classifies them as parse_error.
+    """
     raw = prediction_text.strip()
     if not raw:
         return False, True, None, None
@@ -43,7 +93,7 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
     if spec.answer_type == "contact_a1":
         try:
             obj = json.loads(raw)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, ValueError):
             return False, True, None, None
         if not isinstance(obj, dict):
             return False, True, None, None
@@ -57,11 +107,10 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
     if spec.answer_type == "enum":
         norm = _normalize_text(raw)
         if spec.allowed_values is not None and norm not in spec.allowed_values:
-            # Also accept JSON wrapper {"answer": "..."} deterministically if valid.
             if raw.startswith("{"):
                 try:
                     wrapped = json.loads(raw)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, ValueError):
                     return False, True, None, norm
                 if isinstance(wrapped, dict) and isinstance(wrapped.get("answer"), str):
                     norm = _normalize_text(wrapped["answer"])
@@ -70,44 +119,15 @@ def score_answer(spec: AnswerSpec, prediction_text: str) -> tuple[bool, bool, fl
         return norm == _normalize_text(str(spec.value)), False, None, norm
 
     if spec.answer_type == "integer":
-        match = _NUMBER_RE.fullmatch(raw)
-        if match is None:
-            if raw.startswith("{"):
-                try:
-                    wrapped = json.loads(raw)
-                except json.JSONDecodeError:
-                    return False, True, None, None
-                if isinstance(wrapped, dict) and isinstance(wrapped.get("answer"), int) and not isinstance(wrapped.get("answer"), bool):
-                    val = int(wrapped["answer"])
-                    return val == int(spec.value), False, float(abs(val - int(spec.value))), val
+        int_val = _parse_exact_int(raw)
+        if int_val is None:
             return False, True, None, None
-        try:
-            val_float = float(match.group(0))
-            if not val_float.is_integer():
-                return False, True, None, None
-            val = int(val_float)
-        except ValueError:
-            return False, True, None, None
-        return val == int(spec.value), False, float(abs(val - int(spec.value))), val
+        expected_int = int(spec.value)
+        return int_val == expected_int, False, float(abs(int_val - expected_int)), int_val
 
     if spec.answer_type == "seconds":
-        cleaned = raw.rstrip("sS").strip()
-        match = _NUMBER_RE.fullmatch(cleaned)
-        if match is None:
-            if raw.startswith("{"):
-                try:
-                    wrapped = json.loads(raw)
-                except json.JSONDecodeError:
-                    return False, True, None, None
-                if isinstance(wrapped, dict) and isinstance(wrapped.get("answer"), (int, float)) and not isinstance(wrapped.get("answer"), bool):
-                    sec_val = float(wrapped["answer"])
-                else:
-                    return False, True, None, None
-            else:
-                return False, True, None, None
-        else:
-            sec_val = float(match.group(0))
-        if not math.isfinite(sec_val):
+        sec_val = _parse_finite_seconds(raw)
+        if sec_val is None:
             return False, True, None, None
         err = abs(sec_val - float(spec.value))
         tol = float(spec.tolerance or 0.125)

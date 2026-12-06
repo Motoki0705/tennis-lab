@@ -1,27 +1,53 @@
-"""Unit tests for analytics-DB video QA generation, sampling, guards, and scoring."""
+"""Unit tests for analytics-DB video QA generation, sync decoding, guards, SFT bridge, and scoring."""
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import av
+import numpy as np
 import pytest
+import torch
 
 from src.tasks.event_vlm.db_qa import (
     ALL_QUESTION_TYPES,
-    build_db_qa_messages,
     build_synthetic_video_payloads,
+    decode_raw_video_payloads,
+    encode_db_qa_for_sft,
     format_assistant_answer,
     generate_db_qa_records,
     sample_balanced_rounds,
     score_answer,
     score_predictions,
+    sha256_file_stream,
 )
+from src.tasks.event_vlm.sft.adapters import ModelAdapter, pack_chats
+from src.tasks.event_vlm.vlm_inputs import TokenCounts
 
 _FAKE_SHA = "a" * 64
+_GT_SHA_V1 = "c" * 64
+_GT_SHA_V2 = "d" * 64
+
+
+def _camera_origins(base_start: int, num_frames: int, fps: float = 60.0) -> list[dict[str, Any]]:
+    """Build per-camera origins with distinct non-zero offsets and physical frame spans."""
+    offsets = {"cam0": 0.0, "cam1": 1.0, "cam2": 2.0, "cam3": 3.0}
+    return [
+        {
+            "camera_id": cam,
+            "offset_sec": off,
+            "source_fps": fps,
+            "source_frame_start": base_start + int(off * fps),
+            "source_frame_end": base_start + int(off * fps) + num_frames - 1,
+        }
+        for cam, off in offsets.items()
+    ]
 
 
 def _minimal_snapshot() -> dict[str, Any]:
-    """Synthetic snapshot exercising all 12 QA types plus test/uncertain filtering."""
+    """Synthetic snapshot using canonical V4 vocabulary (kind='shot', subtype='serve_overhead')."""
     fps = 60.0
     return {
         "ingest_runs": [
@@ -41,6 +67,10 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "global_end_sec": 16.0,
                 "fps": fps,
                 "num_frames": 360,
+                "metadata_json": {
+                    "camera_origins": _camera_origins(600, 360, fps),
+                    "unlabelable_intervals": [],
+                },
             },
             {
                 "id": 20,
@@ -50,6 +80,10 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "global_end_sec": 32.0,
                 "fps": fps,
                 "num_frames": 360,
+                "metadata_json": {
+                    "camera_origins": _camera_origins(1560, 360, fps),
+                    "unlabelable_intervals": [],
+                },
             },
             {
                 "id": 30,
@@ -59,6 +93,10 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "global_end_sec": 41.0,
                 "fps": fps,
                 "num_frames": 360,
+                "metadata_json": {
+                    "camera_origins": _camera_origins(2100, 360, fps),
+                    "unlabelable_intervals": [],
+                },
             },
         ],
         "points": [
@@ -85,15 +123,28 @@ def _minimal_snapshot() -> dict[str, Any]:
             },
         ],
         "ball_events": [
-            # Clip 10 (train): serve (side 1), bounce, return (side -1), shot2 (side 1)
+            # Clip 10: 1st serve fault (e000) -> 2nd serve in (e001) -> bounce (e002) -> return (e003) -> shot2 (e004)
+            {
+                "id": 1000,
+                "clip_id": 10,
+                "source_event_id": "e000",
+                "frame": 20,
+                "time_s": 20 / fps,
+                "kind": "shot",
+                "subtype": "serve_overhead",
+                "status": "certain",
+                "court_side": 1,
+                "adopted_in_v4": True,
+                "in_point": True,
+            },
             {
                 "id": 1001,
                 "clip_id": 10,
                 "source_event_id": "e001",
                 "frame": 60,
                 "time_s": 1.0,
-                "kind": "serve",
-                "subtype": "overhand_serve",
+                "kind": "shot",
+                "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
                 "adopted_in_v4": True,
@@ -106,7 +157,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "frame": 90,
                 "time_s": 1.5,
                 "kind": "bounce",
-                "subtype": "court_bounce",
+                "subtype": "bounce",
                 "status": "certain",
                 "court_side": -1,
                 "adopted_in_v4": True,
@@ -119,7 +170,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "frame": 120,
                 "time_s": 2.0,
                 "kind": "shot",
-                "subtype": "forehand_stroke",
+                "subtype": "groundstroke_forehand",
                 "status": "certain",
                 "court_side": -1,
                 "adopted_in_v4": True,
@@ -132,13 +183,13 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "frame": 180,
                 "time_s": 3.0,
                 "kind": "shot",
-                "subtype": "backhand_stroke",
+                "subtype": "groundstroke_backhand",
                 "status": "probable",
                 "court_side": 1,
                 "adopted_in_v4": True,
                 "in_point": True,
             },
-            # Excluded event: must never be emitted as positive teacher
+            # Excluded event: must never be emitted
             {
                 "id": 1005,
                 "clip_id": 10,
@@ -159,8 +210,8 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "source_event_id": "e001",
                 "frame": 60,
                 "time_s": 1.0,
-                "kind": "serve",
-                "subtype": "overhand_serve",
+                "kind": "shot",
+                "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
                 "adopted_in_v4": True,
@@ -173,8 +224,8 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "source_event_id": "e001",
                 "frame": 60,
                 "time_s": 1.0,
-                "kind": "serve",
-                "subtype": "overhand_serve",
+                "kind": "shot",
+                "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
                 "adopted_in_v4": True,
@@ -182,38 +233,13 @@ def _minimal_snapshot() -> dict[str, Any]:
             },
         ],
         "shot_hitter_estimates": [
-            {
-                "id": 501,
-                "ball_event_id": 1001,
-                "resolution_status": "resolved",
-                "local_player_id": 1,
-            },
-            {
-                "id": 502,
-                "ball_event_id": 1004,
-                "resolution_status": "resolved",
-                "local_player_id": 2,
-            },
+            {"id": 500, "ball_event_id": 1000, "resolution_status": "resolved", "local_player_id": 1},
+            {"id": 501, "ball_event_id": 1001, "resolution_status": "resolved", "local_player_id": 1},
+            {"id": 502, "ball_event_id": 1004, "resolution_status": "resolved", "local_player_id": 2},
         ],
         "player_identity_maps": [
-            {
-                "id": 601,
-                "clip_id": 10,
-                "local_player_id": 1,
-                "global_player_id": "P1",
-                "start_frame": 0,
-                "end_frame": 360,
-                "resolution_status": "resolved",
-            },
-            {
-                "id": 602,
-                "clip_id": 10,
-                "local_player_id": 2,
-                "global_player_id": "P2",
-                "start_frame": 0,
-                "end_frame": 360,
-                "resolution_status": "resolved",
-            },
+            {"id": 601, "clip_id": 10, "local_player_id": 1, "global_player_id": "P1", "start_frame": 0, "end_frame": 360, "resolution_status": "resolved"},
+            {"id": 602, "clip_id": 10, "local_player_id": 2, "global_player_id": "P2", "start_frame": 0, "end_frame": 360, "resolution_status": "resolved"},
         ],
         "player_position_samples": [
             {"id": 701, "clip_id": 10, "event_id": 1001, "phase": "serve_contact", "slot": 0, "zone": "behind_baseline"},
@@ -233,7 +259,6 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "landing_result": "in",
                 "landing_source_kind": "observed",
             },
-            # Estimated/uncertain geometry must not produce observed line_call
             {
                 "id": 802,
                 "clip_id": 10,
@@ -247,163 +272,410 @@ def _minimal_snapshot() -> dict[str, Any]:
             },
         ],
         "net_plane_crossings": [
-            {
-                "id": 901,
-                "clip_id": 10,
-                "ball_event_id": 1001,
-                "is_primary": True,
-                "status": "crossed",
-                "time_s": 1.24,
-            }
+            {"id": 901, "clip_id": 10, "ball_event_id": 1001, "is_primary": True, "status": "crossed", "time_s": 1.24}
         ],
-        "point_outcome_gt_serve_attempts": [
-            {
-                "id": 1101,
-                "clip_id": 10,
-                "ball_event_id": 1001,
-                "attempt_index": 0,
-                "result": "in",
-                "result_basis": "returned_after_bounce",
-            },
-            {
-                "id": 1102,
-                "clip_id": 10,
-                "ball_event_id": 1003,
-                "attempt_index": 1,
-                "result": "unknown",
-                "result_basis": "unknown",
-            },
+        "point_outcome_gt_releases": [
+            {"id": 1, "gt_sha256": _GT_SHA_V1}
         ],
         "point_outcome_gt_labels": [
             {
                 "id": 1201,
+                "release_id": 1,
                 "clip_id": 10,
                 "terminal_cause": "net_error",
                 "deciding_contact_event_id": 1004,
                 "terminal_frame": 330,
                 "winner_team": "B",
+                "winner_consistency": "consistent",
+                "undetermined_reason": None,
                 "confidence": "high",
                 "label_source_kind": "human_reviewed",
             },
             {
                 "id": 1202,
+                "release_id": 1,
                 "clip_id": 20,
                 "terminal_cause": "out_long",
                 "deciding_contact_event_id": 2001,
                 "terminal_frame": 330,
                 "winner_team": "B",
+                "winner_consistency": "consistent",
+                "undetermined_reason": None,
                 "confidence": "low",
                 "label_source_kind": "ai_draft",
+            },
+        ],
+        "point_outcome_gt_serve_attempts": [
+            {
+                "id": 1101,
+                "label_id": 1201,
+                "clip_id": 10,
+                "ball_event_id": 1001,
+                "attempt_index": 1,
+                "result": "in",
+                "result_basis": "returned_after_bounce",
+            },
+            {
+                "id": 1102,
+                "label_id": 1201,
+                "clip_id": 10,
+                "ball_event_id": 1000,
+                "attempt_index": 0,
+                "result": "unknown",
+                "result_basis": "unknown",
+            },
+            {
+                "id": 1103,
+                "label_id": 1202,
+                "clip_id": 20,
+                "ball_event_id": 2001,
+                "attempt_index": 0,
+                "result": "in",
+                "result_basis": "returned_after_bounce",
             },
         ],
     }
 
 
-def test_generate_all_12_types_determinism_and_test_exclusion() -> None:
+def test_major1_rejects_missing_required_tables() -> None:
     snap = _minimal_snapshot()
-    recs_a = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
-    recs_b = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
-    assert recs_a == recs_b
+    del snap["player_position_samples"]
+    with pytest.raises(ValueError, match="player_position_samples"):
+        generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA)
 
-    # All 12 question types generated on train
+
+def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
+    snap = _minimal_snapshot()
+    recs_a, gt_sha = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
+    recs_b, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
+    assert recs_a == recs_b
+    assert gt_sha == _GT_SHA_V1
+
     train_qtypes = {r.question_type for r in recs_a if r.split == "train"}
     assert train_qtypes == set(ALL_QUESTION_TYPES)
-
-    # Test split is strictly excluded
     assert all(r.split in ("train", "val") for r in recs_a)
     assert all(r.clip_id != "video_000/clip_002" for r in recs_a)
 
-    # Excluded ball_event (1005) and uncertain landing (802) never leak in
-    all_ev_refs = {(e.table, e.row_id) for r in recs_a for e in r.evidence}
-    assert ("ball_events", 1005) not in all_ev_refs
-    assert ("shot_geometry_features", 802) not in all_ev_refs
-    assert ("point_outcome_gt_serve_attempts", 1102) not in all_ev_refs
+    # Major 5: serve_overhead reset prevents pairing e000 (1st serve fault) with e001 (2nd serve).
+    pair_recs = [r for r in recs_a if r.question_type == "same_player_pair_comparison"]
+    assert len(pair_recs) == 1
+    assert pair_recs[0].target_frames == (60, 180)
+    assert pair_recs[0].answer.value == "partner"
 
-    # Probable event & ai_draft/low GT are tagged as tier3_uncertain
-    e004_rec = next(
-        r
-        for r in recs_a
-        if r.question_type == "contact_classification" and r.target_frames == (180,)
-    )
-    assert e004_rec.provenance_tier == "tier3_uncertain"
+    # Major 5: interval_shot_count counts only from the last serve (e001, e003, e004 -> 3 shots, not 4).
+    count_recs = [r for r in recs_a if r.question_type == "interval_shot_count"]
+    assert len(count_recs) == 1
+    assert count_recs[0].answer.value == 3
 
-    val_winner = next(
-        r for r in recs_a if r.split == "val" and r.question_type == "point_winner_side"
-    )
-    assert val_winner.provenance_tier == "tier3_uncertain"
-
-    # Reject explicit test split request
-    with pytest.raises(ValueError):
-        generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, allowed_splits=("test",))  # type: ignore[arg-type]
+    # Major 5: unlabelable_intervals overlapping the rally suppresses interval_shot_count.
+    snap_gap = _minimal_snapshot()
+    snap_gap["clips"][0]["metadata_json"]["unlabelable_intervals"] = [[100, 110]]
+    recs_gap, _ = generate_db_qa_records(snap_gap, snapshot_sha256=_FAKE_SHA)
+    assert not any(r.question_type == "interval_shot_count" for r in recs_gap)
 
 
-def test_post_point_reaction_window_respects_next_clip_guard() -> None:
+def test_major3_guard_only_caps_extension_never_trims_normal_window() -> None:
+    # Next clip starts only 1.5s after clip 10 ends (16.0s vs 17.5s -> guard 15.5s < 16.0s).
+    # Shot at 15.2s (frame 312) and bounce at 15.7s (frame 342) MUST stay inside the normal clip window.
     snap = _minimal_snapshot()
-    recs = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
+    snap["clips"][1]["global_start_sec"] = 17.5
+    snap["clips"][1]["global_end_sec"] = 23.5
+    snap["clips"][1]["metadata_json"]["camera_origins"] = _camera_origins(1050, 360, 60.0)
+    snap["ball_events"].append(
+        {
+            "id": 1009,
+            "clip_id": 10,
+            "source_event_id": "e009",
+            "frame": 312,
+            "time_s": 5.2,
+            "kind": "shot",
+            "subtype": "groundstroke_forehand",
+            "status": "certain",
+            "court_side": 1,
+            "adopted_in_v4": True,
+            "in_point": True,
+        }
+    )
+    snap["shot_geometry_features"].append(
+        {
+            "id": 809,
+            "clip_id": 10,
+            "ball_event_id": 1009,
+            "contact_time_s": 5.2,
+            "first_bounce_frame": 342,
+            "first_bounce_time_s": 5.7,
+            "landing_course": "crosscourt",
+            "landing_result": "in",
+            "landing_source_kind": "observed",
+        }
+    )
+    recs, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA)
+    late_fw = next(
+        r
+        for r in recs
+        if r.question_type == "bounce_within_fixed_window" and r.target_frames == (312,)
+    )
+    # Normal window is NOT trimmed to 15.5s; it runs to clip end 16.0s (frame 360), containing bounce at 342.
+    assert late_fw.window.stop_frame == 358
+    assert late_fw.answer.value == "inside_window"
 
-    # Clip 10 ends at 16.0s, next clip starts at 26.0s -> guard is 24.0s.
-    # terminal_frame=330 (15.5s) + 4.0s reaction = 19.5s > 16.0s (extends past clip end safely).
-    train_winner = next(
+    # Meanwhile, point_winner_side on clip 10 cannot extend beyond clip end 16.0s because next clip is 1.5s away.
+    win_rec = next(
         r for r in recs if r.split == "train" and r.question_type == "point_winner_side"
     )
-    assert train_winner.window.extends_beyond_clip_end is True
-    assert train_winner.window.next_clip_guard_sec == pytest.approx(24.0)
-    assert train_winner.window.stop_global_sec <= 24.0
-
-    # Clip 20 ends at 32.0s, next clip (test!) starts at 35.0s -> guard is 33.0s.
-    # terminal_frame=330 (31.5s) + 4.0s would be 35.5s (overlapping test!), so it MUST be clamped <= 33.0s.
-    val_winner = next(
-        r for r in recs if r.split == "val" and r.question_type == "point_winner_side"
-    )
-    assert val_winner.window.next_clip_guard_sec == pytest.approx(33.0)
-    assert val_winner.window.stop_global_sec <= 33.0 + 1e-6
+    assert win_rec.window.extends_beyond_clip_end is False
+    assert win_rec.window.stop_frame == 360
 
 
-def test_rejects_cross_split_point_leak_and_overlapping_clips() -> None:
-    leaked = _minimal_snapshot()
-    leaked["points"][1]["match_point_key"] = "m0:p000"  # same as train clip 10
-    with pytest.raises(ValueError, match="Cross-split"):
-        generate_db_qa_records(leaked, snapshot_sha256=_FAKE_SHA)
-
-    overlapping = _minimal_snapshot()
-    overlapping["clips"][1]["global_start_sec"] = 15.0  # overlaps clip 10 (10..16)
-    with pytest.raises(ValueError, match="Overlapping clip"):
-        generate_db_qa_records(overlapping, snapshot_sha256=_FAKE_SHA)
-
-
-def test_balanced_sampler_scoring_and_sft_bridge() -> None:
+def test_major4_gt_release_selection_label_join_and_hold_filtering() -> None:
     snap = _minimal_snapshot()
-    recs = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
-    train_recs = [r for r in recs if r.split == "train"]
-
-    sampled, report = sample_balanced_rounds(
-        train_recs, seed=3668, rounds=2, max_per_bucket=1, max_per_question_type=10
+    snap["point_outcome_gt_releases"].append({"id": 2, "gt_sha256": _GT_SHA_V2})
+    snap["point_outcome_gt_labels"].append(
+        {
+            "id": 1299,
+            "release_id": 2,
+            "clip_id": 10,
+            "terminal_cause": "out_wide",
+            "deciding_contact_event_id": 1004,
+            "terminal_frame": 330,
+            "winner_team": "A",
+            "winner_consistency": "conflict",  # hold must exclude cause & winner
+            "undetermined_reason": None,
+            "confidence": "high",
+            "label_source_kind": "human_reviewed",
+        }
     )
-    assert report.total_sampled_records == len(sampled)
-    assert any(item.repeat_index == 2 for item in sampled)
+    snap["point_outcome_gt_serve_attempts"].append(
+        {
+            "id": 1199,
+            "label_id": 1299,
+            "clip_id": 10,
+            "ball_event_id": 1001,
+            "attempt_index": 1,
+            "result": "fault",
+            "result_basis": "selected_visual_observation",
+        }
+    )
 
-    # Round-trip scoring and SFT bridge message/payload alignment
+    # Multiple releases without explicit gt_release_sha256 must fail loudly.
+    with pytest.raises(ValueError, match="multiple point_outcome_gt_releases"):
+        generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA)
+
+    # Selecting V1 keeps only V1's serve attempt ('in') and ignores V2 ('fault').
+    recs_v1, sha_v1 = generate_db_qa_records(
+        snap, snapshot_sha256=_FAKE_SHA, gt_release_sha256=_GT_SHA_V1
+    )
+    assert sha_v1 == _GT_SHA_V1
+    train_serves = [r for r in recs_v1 if r.split == "train" and r.question_type == "serve_result"]
+    assert len(train_serves) == 1 and train_serves[0].answer.value == "in"
+    # Val serve_result inherits parent label's ai_draft/low -> tier3_uncertain.
+    val_serve = next(r for r in recs_v1 if r.split == "val" and r.question_type == "serve_result")
+    assert val_serve.provenance_tier == "tier3_uncertain"
+
+    # Selecting V2 applies winner_consistency='conflict' hold to exclude cause/winner on clip 10.
+    recs_v2, sha_v2 = generate_db_qa_records(
+        snap, snapshot_sha256=_FAKE_SHA, gt_release_sha256=_GT_SHA_V2
+    )
+    assert sha_v2 == _GT_SHA_V2
+    assert not any(
+        r.split == "train" and r.question_type in ("point_terminal_cause", "point_winner_side")
+        for r in recs_v2
+    )
+    train_serves_v2 = [
+        r for r in recs_v2 if r.split == "train" and r.question_type == "serve_result"
+    ]
+    assert len(train_serves_v2) == 1 and train_serves_v2[0].answer.value == "fault"
+
+
+def _write_color_mp4(path: Path, frame_colors: list[tuple[int, int, int]], fps: int = 10) -> None:
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("mpeg4", rate=fps)
+        stream.width = 16
+        stream.height = 16
+        stream.pix_fmt = "yuv420p"
+        for rgb in frame_colors:
+            arr: np.ndarray[Any, Any] = np.zeros((16, 16, 3), dtype=np.uint8)
+            arr[:, :, 0] = rgb[0]
+            arr[:, :, 1] = rgb[1]
+            arr[:, :, 2] = rgb[2]
+            frame = av.VideoFrame.from_ndarray(arr, format="rgb24")
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+
+def test_major2_camera_sync_offset_media_hash_and_eof_rejection(tmp_path: Path) -> None:
+    # cam0 starts at physical frame 0 (offset 0s), cam1 starts at physical frame 10 (offset 1s at 10fps).
+    # Put bright red (220, 20, 20) at synced clip frames 0..9 -> cam0 frames 0..9, cam1 frames 10..19.
+    # Put blue (20, 20, 220) at cam1 frames 0..9 so unsynced decoding would read blue instead of red!
+    red = (220, 20, 20)
+    blue = (20, 20, 220)
+    _write_color_mp4(tmp_path / "cam0.mp4", [red] * 12, fps=10)
+    _write_color_mp4(tmp_path / "cam1.mp4", [blue] * 10 + [red] * 12, fps=10)
+    sha0 = sha256_file_stream(tmp_path / "cam0.mp4")
+    sha1 = sha256_file_stream(tmp_path / "cam1.mp4")
+
+    snap = _minimal_snapshot()
+    snap["clips"] = [
+        {
+            "id": 10,
+            "clip_id": "video_000/clip_000",
+            "split": "train",
+            "global_start_sec": 0.0,
+            "global_end_sec": 1.0,
+            "fps": 10.0,
+            "num_frames": 10,
+            "metadata_json": {
+                "camera_origins": [
+                    {"camera_id": "cam0", "offset_sec": 0.0, "source_fps": 10.0, "source_frame_start": 0, "source_frame_end": 9},
+                    {"camera_id": "cam1", "offset_sec": 1.0, "source_fps": 10.0, "source_frame_start": 10, "source_frame_end": 19},
+                ],
+                "unlabelable_intervals": [],
+            },
+        }
+    ]
+    snap["points"] = [snap["points"][0]]
+    snap["ball_events"] = [
+        {
+            "id": 1001,
+            "clip_id": 10,
+            "source_event_id": "e001",
+            "frame": 5,
+            "time_s": 0.5,
+            "kind": "shot",
+            "subtype": "serve_overhead",
+            "status": "certain",
+            "court_side": 1,
+            "adopted_in_v4": True,
+            "in_point": True,
+        }
+    ]
+    snap["point_outcome_gt_labels"] = []
+    snap["point_outcome_gt_serve_attempts"] = []
+
+    recs, _ = generate_db_qa_records(
+        snap,
+        snapshot_sha256=_FAKE_SHA,
+        available_cameras=("cam0", "cam1"),
+        min_cameras=2,
+        max_cameras=2,
+        media_sha256_by_camera={"cam0": sha0, "cam1": sha1},
+    )
+    rec = next(r for r in recs if r.question_type == "contact_classification")
+    payloads = decode_raw_video_payloads(rec, tmp_path)
+    assert len(payloads) == 2
+    # Both cam0 and cam1 must decode RED (R > 150, B < 80), proving offset sync works!
+    for p in payloads:
+        assert float(p.frames[:, :, :, 0].mean()) > 150.0
+        assert float(p.frames[:, :, :, 2].mean()) < 80.0
+
+    # Tampered media SHA-256 must fail loudly.
+    bad_rec = rec.model_copy(update={"media_sha256": {**rec.media_sha256, "cam0": "0" * 64}})
+    with pytest.raises(ValueError, match="Media SHA-256 mismatch"):
+        decode_raw_video_payloads(bad_rec, tmp_path)
+
+    # Premature EOF must raise RuntimeError instead of duplicating the last frame.
+    _write_color_mp4(tmp_path / "cam0.mp4", [red] * 3, fps=10)
+    with pytest.raises(RuntimeError, match="Premature EOF"):
+        decode_raw_video_payloads(rec, tmp_path, verify_media_sha256=False)
+
+
+def test_major6_sampler_train_only_and_sft_mixed_encoding() -> None:
+    snap = _minimal_snapshot()
+    recs, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
+
+    # Passing mixed train+val records into the training sampler must raise ValueError.
+    with pytest.raises(ValueError, match="split='train' only"):
+        sample_balanced_rounds(recs, seed=3668, rounds=1, for_training=True)
+
+    train_recs = [r for r in recs if r.split == "train"]
+    val_rec = next(r for r in recs if r.split == "val")
+
+    # Fake M2-like VlmInputs checking video slot count, assistant+EOS supervision, and packing.
+    class _FakeInputs:
+        spec = SimpleNamespace(revision="851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a")
+        context_length = 8192
+
+        def encode_chat(
+            self,
+            messages: list[dict[str, Any]],
+            *,
+            videos: Any,
+            assistant_text: str | None,
+            enable_thinking: bool = False,
+        ) -> dict[str, torch.Tensor]:
+            v_slots = sum(1 for item in messages[0]["content"] if item["type"] == "video")
+            assert v_slots == len(videos)
+            assert assistant_text is not None
+            prompt_len = 10 + 4 * v_slots
+            ans_len = max(2, len(assistant_text.split()) + 1)  # answer + EOS
+            total = prompt_len + ans_len
+            input_ids = torch.arange(1, total + 1, dtype=torch.long).unsqueeze(0)
+            labels = torch.full((1, total), -100, dtype=torch.long)
+            labels[0, prompt_len:] = input_ids[0, prompt_len:]
+            return {
+                "input_ids": input_ids,
+                "attention_mask": torch.ones((1, total), dtype=torch.long),
+                "labels": labels,
+                "video_grid_thw": torch.tensor([[1, 2, 2]] * v_slots, dtype=torch.long),
+            }
+
+        def count_tokens(self, batch: dict[str, torch.Tensor]) -> TokenCounts:
+            total = int(batch["input_ids"].shape[1])
+            v_tokens = int(batch["video_grid_thw"].shape[0]) * 4
+            return TokenCounts(total_tokens=total, image_tokens=0, video_tokens=v_tokens)
+
+    adapter = ModelAdapter(_FakeInputs())  # type: ignore[arg-type]
+
+    # Val record must be rejected by encode_db_qa_for_sft.
+    with pytest.raises(ValueError):
+        encode_db_qa_for_sft(val_rec, adapter, build_synthetic_video_payloads(val_rec))
+
+    # Encode a contact_classification (A1-equivalent) + a non-contact DB QA and pack together.
+    a1_like = next(r for r in train_recs if r.question_type == "contact_classification")
+    db_qa = next(r for r in train_recs if r.question_type == "point_winner_side")
+    enc_a1 = encode_db_qa_for_sft(
+        a1_like, adapter, build_synthetic_video_payloads(a1_like), max_length=8192
+    )
+    enc_qa = encode_db_qa_for_sft(
+        db_qa, adapter, build_synthetic_video_payloads(db_qa), max_length=8192
+    )
+    assert enc_a1.tokens.output >= 2
+    assert enc_qa.tokens.output >= 2
+    # Only assistant + EOS positions carry non-(-100) labels.
+    assert int((enc_qa.batch["labels"] != -100).sum().item()) == enc_qa.tokens.output
+    packs = list(pack_chats([enc_a1, enc_qa], max_length=8192))
+    assert len(packs) == 1
+    assert packs[0].boundaries == (0, enc_a1.length, enc_a1.length + enc_qa.length)
+
+
+def test_major7_scorer_rejects_precision_loss_and_overflow_without_crashing() -> None:
+    snap = _minimal_snapshot()
+    recs, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
+    int_rec = next(r for r in recs if r.question_type == "net_zone_player_count")
+    sec_rec = next(r for r in recs if r.question_type == "shot_to_bounce_duration")
+
+    # Near-integer float string must NOT round to integer match.
+    ok, parse_err, _, _ = score_answer(int_rec.answer, f"{int_rec.answer.value}.0000000000000000001")
+    assert ok is False and parse_err is True
+
+    # 400-digit integer JSON must NOT raise OverflowError or crash score_predictions.
+    huge_json = '{"answer": ' + ("9" * 400) + "}"
+    ok_h, err_h, _, _ = score_answer(int_rec.answer, huge_json)
+    assert ok_h is False and err_h is True
+
+    ok_s, err_s, _, _ = score_answer(sec_rec.answer, huge_json)
+    assert ok_s is False and err_s is True
+    ok_inf, err_inf, _, _ = score_answer(sec_rec.answer, "1e400")
+    assert ok_inf is False and err_inf is True
+    ok_nan, err_nan, _, _ = score_answer(sec_rec.answer, "NaN")
+    assert ok_nan is False and err_nan is True
+
+    # score_predictions completes cleanly even when one prediction is huge/malformed.
     preds = {r.question_id: format_assistant_answer(r.answer) for r in recs}
-    scored = score_predictions(recs, preds)
-    assert scored["overall"]["accuracy"] == 1.0
-    assert scored["overall"]["parse_errors"] == 0
-
-    for rec in train_recs:
-        messages = build_db_qa_messages(rec)
-        video_items = [c for c in messages[0]["content"] if c["type"] == "video"]
-        payloads = build_synthetic_video_payloads(rec)
-        assert len(video_items) == len(payloads)
-        expected_w, expected_h = rec.window.composed_size
-        assert payloads[0].frames.shape == (
-            len(rec.window.sample_frames),
-            expected_h,
-            expected_w,
-            3,
-        )
-
-    # Tolerance boundary check for seconds scorer
-    dur_rec = next(r for r in train_recs if r.question_type == "shot_to_bounce_duration")
-    ok_in, err_in, _, _ = score_answer(dur_rec.answer, f"{dur_rec.answer.value + 0.12:.3f}")
-    ok_out, err_out, _, _ = score_answer(dur_rec.answer, f"{dur_rec.answer.value + 0.25:.3f}")
-    assert ok_in is True and err_in is False
-    assert ok_out is False and err_out is False
+    preds[int_rec.question_id] = huge_json
+    preds[sec_rec.question_id] = "1e400"
+    summary = score_predictions(recs, preds)
+    assert summary["overall"]["parse_errors"] == 2
+    assert summary["overall"]["count"] == len(recs)

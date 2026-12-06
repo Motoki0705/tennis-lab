@@ -60,16 +60,23 @@ def sample_balanced_rounds(
         "tier2_derived",
         "tier3_uncertain",
     ),
+    for_training: bool = True,
 ) -> tuple[list[SampledRecord], SamplingReport]:
     """Sample balanced rounds without replacement within each round.
 
-    Across multiple rounds, majority buckets draw distinct examples before repeating,
-    while rare buckets record both their source support and repeat count.
+    When for_training=True (default), rejects any non-train record to prevent
+    accidental val/test leakage into training mixtures.
     """
     if rounds < 1:
         raise ValueError(f"rounds must be >= 1, got {rounds}")
     if max_per_bucket < 1 or max_per_question_type < 1:
         raise ValueError("max_per_bucket and max_per_question_type must be >= 1")
+    if for_training:
+        non_train = sorted({r.split for r in records if r.split != "train"})
+        if non_train:
+            raise ValueError(
+                f"Training sampler requires split='train' only; found splits: {non_train}"
+            )
 
     tier_set = set(allowed_tiers)
     filtered = [r for r in records if r.provenance_tier in tier_set]

@@ -19,6 +19,7 @@ from src.tennis_scene.ball_event_labels import (
 from .schema import (
     RULE_VERSION,
     AnswerSpec,
+    CameraOriginSpec,
     DbQaQuestionType,
     DbQaRecord,
     EvidenceRef,
@@ -38,16 +39,40 @@ FIXED_BOUNCE_BOUNDARY_MARGIN_S = 0.125
 NET_SPLIT_EQUAL_MARGIN_S = 0.125
 DURATION_TOLERANCE_S = 0.125
 
+REQUIRED_SNAPSHOT_TABLES: tuple[str, ...] = (
+    "ingest_runs",
+    "clips",
+    "points",
+    "ball_events",
+    "shot_hitter_estimates",
+    "shot_geometry_features",
+    "net_plane_crossings",
+    "player_identity_maps",
+    "player_position_samples",
+    "point_outcome_gt_releases",
+    "point_outcome_gt_labels",
+    "point_outcome_gt_serve_attempts",
+)
+
+# Canonical V4 serve subtypes (in V4 DB, serves have kind='shot' and these subtypes).
+SERVE_SUBTYPES: frozenset[str] = frozenset({"serve_overhead", "serve_underhand"})
+
 _CONTACT_LABELS_PROMPT = ". ".join(
     f"{kind} allows " + ", ".join(EVENT_SUBTYPES_V4[idx] for idx in indices)
     for kind, indices in zip(EVENT_CLASSES_V4, EVENT_SUBTYPES_BY_KIND_V4, strict=True)
 )
 
-_SHOT_KINDS = frozenset({"serve", "shot"})
-
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _is_serve_event(ev: Mapping[str, Any]) -> bool:
+    return ev.get("kind") == "shot" and ev.get("subtype") in SERVE_SUBTYPES
+
+
+def _is_shot_event(ev: Mapping[str, Any]) -> bool:
+    return ev.get("kind") == "shot"
 
 
 def _question_id(
@@ -102,11 +127,60 @@ def _duration_bucket(seconds: float) -> str:
     return "ge_1.5s"
 
 
-def _verify_split_isolation(
+def _parse_camera_origins(
+    clip: Mapping[str, Any], required_cameras: Sequence[str]
+) -> dict[str, CameraOriginSpec]:
+    meta = clip.get("metadata_json") or {}
+    raw_origins = meta.get("camera_origins")
+    if not isinstance(raw_origins, list) or not raw_origins:
+        raise ValueError(
+            f"Clip {clip.get('clip_id')} is missing metadata_json.camera_origins"
+        )
+    origins: dict[str, CameraOriginSpec] = {}
+    for entry in raw_origins:
+        spec = CameraOriginSpec(
+            camera_id=str(entry["camera_id"]),
+            offset_sec=float(entry["offset_sec"]),
+            source_fps=float(entry["source_fps"]),
+            source_frame_start=int(entry["source_frame_start"]),
+            source_frame_end=int(entry["source_frame_end"]),
+        )
+        origins[spec.camera_id] = spec
+    missing = [cam for cam in required_cameras if cam not in origins]
+    if missing:
+        raise ValueError(
+            f"Clip {clip.get('clip_id')} missing camera_origins for: {missing}"
+        )
+    return origins
+
+
+def _unlabelable_intervals(clip: Mapping[str, Any]) -> list[tuple[int, int]]:
+    meta = clip.get("metadata_json") or {}
+    raw = meta.get("unlabelable_intervals") or []
+    intervals: list[tuple[int, int]] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            lo = item.get("start_frame")
+            hi = item.get("end_frame")
+            if lo is not None and hi is not None:
+                intervals.append((int(lo), int(hi)))
+        elif isinstance(item, (list, tuple)) and len(item) == 2:
+            intervals.append((int(item[0]), int(item[1])))
+    return intervals
+
+
+def _interval_overlaps_unlabelable(
+    lo: int, hi: int, unlabelable: Sequence[tuple[int, int]]
+) -> bool:
+    return any(not (hi < u_lo or lo > u_hi) for u_lo, u_hi in unlabelable)
+
+
+def _verify_split_and_physical_isolation(
     clips: Sequence[Mapping[str, Any]],
     points_by_clip: Mapping[int, Mapping[str, Any]],
+    origins_by_clip: Mapping[int, Mapping[str, CameraOriginSpec]],
 ) -> None:
-    """Reject duplicate/cross-split match_point_keys and overlapping clip intervals."""
+    """Reject cross-split match_point_keys, overlapping global intervals, and physical frame overlaps."""
     seen_point_splits: dict[str, set[str]] = defaultdict(set)
     for clip in clips:
         split = str(clip["split"])
@@ -130,6 +204,56 @@ def _verify_split_isolation(
                 f"({prev['global_start_sec']}..{prev['global_end_sec']}) vs "
                 f"{curr['clip_id']} ({curr['global_start_sec']}..{curr['global_end_sec']})"
             )
+
+    # Verify per-camera physical frame ranges do not overlap across any clips (incl. test).
+    spans_by_cam: dict[str, list[tuple[int, int, str, str]]] = defaultdict(list)
+    for clip in ordered:
+        cid = int(clip["id"])
+        for cam, origin in origins_by_clip[cid].items():
+            spans_by_cam[cam].append(
+                (
+                    origin.source_frame_start,
+                    origin.source_frame_end,
+                    str(clip["clip_id"]),
+                    str(clip["split"]),
+                )
+            )
+    for cam, spans in spans_by_cam.items():
+        spans.sort(key=lambda s: (s[0], s[1]))
+        for prev_s, curr_s in zip(spans, spans[1:], strict=False):
+            if curr_s[0] <= prev_s[1]:
+                raise ValueError(
+                    f"Overlapping physical frames on {cam}: "
+                    f"{prev_s[2]} ({prev_s[3]}, {prev_s[0]}..{prev_s[1]}) vs "
+                    f"{curr_s[2]} ({curr_s[3]}, {curr_s[0]}..{curr_s[1]})"
+                )
+
+
+def _select_gt_release(
+    releases: Sequence[Mapping[str, Any]],
+    gt_release_sha256: str | None,
+) -> tuple[int | None, str | None]:
+    if not releases:
+        if gt_release_sha256 is not None:
+            raise ValueError(
+                f"Requested gt_release_sha256={gt_release_sha256} but snapshot has no GT releases"
+            )
+        return None, None
+    if gt_release_sha256 is not None:
+        matches = [r for r in releases if r.get("gt_sha256") == gt_release_sha256]
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected exactly 1 GT release matching gt_sha256={gt_release_sha256}, "
+                f"found {len(matches)}"
+            )
+        return int(matches[0]["id"]), str(matches[0]["gt_sha256"])
+    if len(releases) > 1:
+        available = [str(r.get("gt_sha256")) for r in releases]
+        raise ValueError(
+            "Snapshot contains multiple point_outcome_gt_releases; pass "
+            f"gt_release_sha256 explicitly to select one (available: {available})"
+        )
+    return int(releases[0]["id"]), str(releases[0]["gt_sha256"])
 
 
 def _resolve_global_player(
@@ -159,8 +283,21 @@ def generate_db_qa_records(
     max_cameras: int = 4,
     available_cameras: Sequence[str] = DEFAULT_CAMERAS,
     token_budget_max: int = DEFAULT_TOKEN_BUDGET_MAX,
-) -> list[DbQaRecord]:
-    """Generate deterministic 12-type video QA records from a DB snapshot."""
+    gt_release_sha256: str | None = None,
+    media_sha256_by_camera: Mapping[str, str] | None = None,
+) -> tuple[list[DbQaRecord], str | None]:
+    """Generate deterministic 12-type video QA records from a DB snapshot.
+
+    Returns (records, selected_gt_release_sha256).
+    """
+    missing_tables = [t for t in REQUIRED_SNAPSHOT_TABLES if t not in snapshot]
+    if missing_tables:
+        raise ValueError(
+            "Snapshot is missing required analytics tables "
+            f"(note: standard `analytics export` omits player_position_samples; "
+            f"use `python -m src.tasks.event_vlm.db_qa snapshot`): {missing_tables}"
+        )
+
     for split in allowed_splits:
         if split not in ("train", "val"):
             raise ValueError(
@@ -168,7 +305,7 @@ def generate_db_qa_records(
             )
     allowed_split_set = set(allowed_splits)
 
-    ingest_runs = snapshot.get("ingest_runs", [])
+    ingest_runs = snapshot["ingest_runs"]
     if not ingest_runs:
         raise ValueError("Snapshot contains no ingest_runs")
     ingest = ingest_runs[0]
@@ -176,58 +313,88 @@ def generate_db_qa_records(
     video_id = str(ingest["video_id"])
     v4_manifest_sha256 = str(ingest["v4_manifest_sha256"])
 
-    clips = list(snapshot.get("clips", []))
+    selected_release_id, selected_gt_sha = _select_gt_release(
+        snapshot["point_outcome_gt_releases"], gt_release_sha256
+    )
+
+    clips = list(snapshot["clips"])
     points_by_clip: dict[int, Mapping[str, Any]] = {
-        int(p["clip_id"]): p for p in snapshot.get("points", [])
+        int(p["clip_id"]): p for p in snapshot["points"]
     }
-    _verify_split_isolation(clips, points_by_clip)
+    origins_by_clip: dict[int, dict[str, CameraOriginSpec]] = {
+        int(c["id"]): _parse_camera_origins(c, available_cameras) for c in clips
+    }
+    _verify_split_and_physical_isolation(clips, points_by_clip, origins_by_clip)
 
     ordered_clips = sorted(clips, key=lambda c: float(c["global_start_sec"]))
     next_clip_start_by_id: dict[int, float | None] = {}
+    next_clip_cam_starts_by_id: dict[int, dict[str, int]] = {}
     for idx, clip in enumerate(ordered_clips):
+        cid = int(clip["id"])
         nxt = ordered_clips[idx + 1] if idx + 1 < len(ordered_clips) else None
-        next_clip_start_by_id[int(clip["id"])] = (
-            float(nxt["global_start_sec"]) if nxt is not None else None
-        )
+        if nxt is None:
+            next_clip_start_by_id[cid] = None
+            next_clip_cam_starts_by_id[cid] = {}
+        else:
+            next_clip_start_by_id[cid] = float(nxt["global_start_sec"])
+            nxt_origins = origins_by_clip[int(nxt["id"])]
+            next_clip_cam_starts_by_id[cid] = {
+                cam: spec.source_frame_start for cam, spec in nxt_origins.items()
+            }
 
     events_by_clip: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
     event_by_id: dict[int, Mapping[str, Any]] = {}
-    for ev in snapshot.get("ball_events", []):
+    for ev in snapshot["ball_events"]:
         events_by_clip[int(ev["clip_id"])].append(ev)
         event_by_id[int(ev["id"])] = ev
     for ev_list in events_by_clip.values():
         ev_list.sort(key=lambda e: (int(e["frame"]), int(e["id"])))
 
     hitter_by_event: dict[int, Mapping[str, Any]] = {
-        int(h["ball_event_id"]): h for h in snapshot.get("shot_hitter_estimates", [])
+        int(h["ball_event_id"]): h for h in snapshot["shot_hitter_estimates"]
     }
     geom_by_event: dict[int, Mapping[str, Any]] = {
-        int(g["ball_event_id"]): g for g in snapshot.get("shot_geometry_features", [])
+        int(g["ball_event_id"]): g for g in snapshot["shot_geometry_features"]
     }
     primary_crossing_by_event: dict[int, Mapping[str, Any]] = {}
-    for cr in snapshot.get("net_plane_crossings", []):
+    for cr in snapshot["net_plane_crossings"]:
         if cr.get("is_primary") and cr.get("status") == "crossed":
             primary_crossing_by_event[int(cr["ball_event_id"])] = cr
 
     identities_by_clip: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
-    for row in snapshot.get("player_identity_maps", []):
+    for row in snapshot["player_identity_maps"]:
         identities_by_clip[int(row["clip_id"])].append(row)
 
     pos_by_event: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
-    for pos in snapshot.get("player_position_samples", []):
+    for pos in snapshot["player_position_samples"]:
         if pos.get("event_id") is not None and pos.get("phase") in (
             "shot_contact",
             "serve_contact",
         ):
             pos_by_event[int(pos["event_id"])].append(pos)
 
-    gt_label_by_clip: dict[int, Mapping[str, Any]] = {
-        int(g["clip_id"]): g for g in snapshot.get("point_outcome_gt_labels", [])
-    }
-    gt_serves_by_clip: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
-    for sa in snapshot.get("point_outcome_gt_serve_attempts", []):
-        gt_serves_by_clip[int(sa["clip_id"])].append(sa)
-    for sa_list in gt_serves_by_clip.values():
+    # Filter GT labels strictly to the selected release_id.
+    gt_label_by_clip: dict[int, Mapping[str, Any]] = {}
+    gt_label_by_id: dict[int, Mapping[str, Any]] = {}
+    for g in snapshot["point_outcome_gt_labels"]:
+        if selected_release_id is not None and g.get("release_id") != selected_release_id:
+            continue
+        cid = int(g["clip_id"])
+        if cid in gt_label_by_clip:
+            raise ValueError(
+                f"Duplicate GT label for clip_id={cid} within release_id={selected_release_id}"
+            )
+        gt_label_by_clip[cid] = g
+        gt_label_by_id[int(g["id"])] = g
+
+    # Join serve attempts strictly via label_id to the selected release's GT labels.
+    gt_serves_by_label: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
+    for sa in snapshot["point_outcome_gt_serve_attempts"]:
+        lid = sa.get("label_id")
+        if lid is None or int(lid) not in gt_label_by_id:
+            continue
+        gt_serves_by_label[int(lid)].append(sa)
+    for sa_list in gt_serves_by_label.values():
         sa_list.sort(key=lambda s: (int(s["attempt_index"]), int(s["id"])))
 
     records: list[DbQaRecord] = []
@@ -243,6 +410,9 @@ def generate_db_qa_records(
         num_frames = int(clip["num_frames"])
         clip_start_sec = float(clip["global_start_sec"])
         next_start_sec = next_clip_start_by_id[clip_db_id]
+        next_cam_starts = next_clip_cam_starts_by_id[clip_db_id]
+        clip_origins = origins_by_clip[clip_db_id]
+        unlabelable = _unlabelable_intervals(clip)
 
         point = points_by_clip.get(clip_db_id)
         if point is None or not point.get("match_point_key"):
@@ -259,7 +429,7 @@ def generate_db_qa_records(
             and ev.get("kind") is not None
             and ev.get("subtype") is not None
         ]
-        shots_in_point = [ev for ev in adopted_in_point if ev["kind"] in _SHOT_KINDS]
+        shots_in_point = [ev for ev in adopted_in_point if _is_shot_event(ev)]
 
         def _emit(
             *,
@@ -280,6 +450,8 @@ def generate_db_qa_records(
             _num_frames: int = num_frames,
             _fps: float = fps,
             _next_start_sec: float | None = next_start_sec,
+            _clip_origins: dict[str, CameraOriginSpec] = clip_origins,
+            _next_cam_starts: dict[str, int] = next_cam_starts,
         ) -> None:
             win_key = f"{max(0, desired_start_frame)}:{desired_stop_frame}"
             qid = _question_id(
@@ -302,6 +474,8 @@ def generate_db_qa_records(
                 next_clip_global_start_sec=_next_start_sec,
                 question_type=qtype,
                 camera_ids=cams,
+                camera_origins=_clip_origins,
+                next_clip_camera_starts=_next_cam_starts,
                 layout=layout,
                 dense_intervals=dense_intervals,
                 anchor_frames=target_frames,
@@ -309,6 +483,12 @@ def generate_db_qa_records(
             )
             full_question = f"{question_body} {describe_camera_layout(cams, layout)}"
             ordered_tags = tuple(sorted(set(tags)))
+            rec_media_sha: dict[str, str] = {}
+            if media_sha256_by_camera is not None:
+                for cam in cams:
+                    if cam not in media_sha256_by_camera:
+                        raise ValueError(f"Missing media_sha256 for camera {cam}")
+                    rec_media_sha[cam] = media_sha256_by_camera[cam]
             records.append(
                 DbQaRecord(
                     question_id=qid,
@@ -328,6 +508,8 @@ def generate_db_qa_records(
                     provenance_tags=ordered_tags,
                     snapshot_sha256=snapshot_sha256,
                     v4_manifest_sha256=v4_manifest_sha256,
+                    gt_release_sha256=selected_gt_sha,
+                    media_sha256=rec_media_sha,
                     rule_version=RULE_VERSION,
                 )
             )
@@ -337,9 +519,9 @@ def generate_db_qa_records(
             frame = int(ev["frame"])
             ev_id = int(ev["id"])
             status_tag = f"event_status:{ev['status']}"
-            start_f = frame - int(round(1.0 * fps))
-            stop_f = frame + int(round(1.0 * fps)) + 1
-            rel_s = (frame - max(0, start_f)) / fps
+            start_f = max(0, frame - int(round(1.0 * fps)))
+            stop_f = min(num_frames, frame + int(round(1.0 * fps)) + 1)
+            rel_s = (frame - start_f) / fps
             kind, subtype = str(ev["kind"]), str(ev["subtype"])
             _emit(
                 qtype="contact_classification",
@@ -369,10 +551,10 @@ def generate_db_qa_records(
                 tags=("table:ball_events", status_tag),
             )
 
-        # 2. same_player_pair_comparison (consecutive same-side shots; reset on serve)
+        # 2. same_player_pair_comparison (consecutive same-side shots; reset on serve subtype)
         last_by_side: dict[int, tuple[Mapping[str, Any], str, int, int]] = {}
         for ev in shots_in_point:
-            if ev["kind"] == "serve":
+            if _is_serve_event(ev):
                 last_by_side.clear()
             side = ev.get("court_side")
             if side is None:
@@ -400,10 +582,10 @@ def generate_db_qa_records(
                 prev_ev, prev_gid, prev_hitter_id, prev_map_id = prev_entry
                 f1, f2 = int(prev_ev["frame"]), frame
                 if f2 > f1:
-                    start_f = f1 - int(round(0.5 * fps))
-                    stop_f = f2 + int(round(0.5 * fps)) + 1
-                    t1 = (f1 - max(0, start_f)) / fps
-                    t2 = (f2 - max(0, start_f)) / fps
+                    start_f = max(0, f1 - int(round(0.5 * fps)))
+                    stop_f = min(num_frames, f2 + int(round(0.5 * fps)) + 1)
+                    t1 = (f1 - start_f) / fps
+                    t2 = (f2 - start_f) / fps
                     ans = "same_player" if gid == prev_gid else "partner"
                     _emit(
                         qtype="same_player_pair_comparison",
@@ -483,9 +665,9 @@ def generate_db_qa_records(
             if len(samples) != 4 or any(s.get("zone") is None for s in samples):
                 continue
             net_count = sum(1 for s in samples if s["zone"] == "net_to_service_line")
-            start_f = frame - int(round(0.5 * fps))
-            stop_f = frame + int(round(0.5 * fps)) + 1
-            rel_s = (frame - max(0, start_f)) / fps
+            start_f = max(0, frame - int(round(0.5 * fps)))
+            stop_f = min(num_frames, frame + int(round(0.5 * fps)) + 1)
+            rel_s = (frame - start_f) / fps
             _emit(
                 qtype="net_zone_player_count",
                 anchor_key=f"netzone:{ev['source_event_id']}",
@@ -557,9 +739,9 @@ def generate_db_qa_records(
             course = geom.get("landing_course")
             if course in ("crosscourt", "down_the_line"):
                 end_ref = bounce_f if bounce_f is not None else frame + int(round(1.5 * fps))
-                start_f = frame - int(round(0.3 * fps))
-                stop_f = max(frame + 1, end_ref + int(round(0.3 * fps)) + 1)
-                rel_s = (frame - max(0, start_f)) / fps
+                start_f = max(0, frame - int(round(0.3 * fps)))
+                stop_f = min(num_frames, max(frame + 1, end_ref + int(round(0.3 * fps)) + 1))
+                rel_s = (frame - start_f) / fps
                 _emit(
                     qtype="shot_course",
                     anchor_key=f"course:{ev['source_event_id']}",
@@ -599,11 +781,12 @@ def generate_db_qa_records(
             if (
                 landing_observed
                 and bounce_f is not None
+                and bounce_f < num_frames
                 and landing_result in ("in", "out_long", "out_wide")
             ):
-                start_f = frame - int(round(0.2 * fps))
-                stop_f = bounce_f + int(round(0.5 * fps)) + 1
-                rel_s = (frame - max(0, start_f)) / fps
+                start_f = max(0, frame - int(round(0.2 * fps)))
+                stop_f = min(num_frames, bounce_f + int(round(0.5 * fps)) + 1)
+                rel_s = (frame - start_f) / fps
                 _emit(
                     qtype="landing_line_call",
                     anchor_key=f"landing:{ev['source_event_id']}",
@@ -641,12 +824,17 @@ def generate_db_qa_records(
                 )
 
             # 6. shot_to_bounce_duration
-            if landing_observed and bounce_f is not None and bounce_t is not None:
+            if (
+                landing_observed
+                and bounce_f is not None
+                and bounce_f < num_frames
+                and bounce_t is not None
+            ):
                 dt = bounce_t - contact_t
                 if dt > 0.0:
-                    start_f = frame - int(round(0.3 * fps))
-                    stop_f = bounce_f + int(round(0.3 * fps)) + 1
-                    rel_s = (frame - max(0, start_f)) / fps
+                    start_f = max(0, frame - int(round(0.3 * fps)))
+                    stop_f = min(num_frames, bounce_f + int(round(0.3 * fps)) + 1)
+                    rel_s = (frame - start_f) / fps
                     _emit(
                         qtype="shot_to_bounce_duration",
                         anchor_key=f"dur:{ev['source_event_id']}",
@@ -687,6 +875,7 @@ def generate_db_qa_records(
             if (
                 landing_observed
                 and bounce_f is not None
+                and bounce_f < num_frames
                 and bounce_t is not None
                 and crossing is not None
                 and crossing.get("time_s") is not None
@@ -701,9 +890,9 @@ def generate_db_qa_records(
                         split_ans = "first_half_longer"
                     else:
                         split_ans = "second_half_longer"
-                    start_f = frame - int(round(0.2 * fps))
-                    stop_f = bounce_f + int(round(0.3 * fps)) + 1
-                    rel_s = (frame - max(0, start_f)) / fps
+                    start_f = max(0, frame - int(round(0.2 * fps)))
+                    stop_f = min(num_frames, bounce_f + int(round(0.3 * fps)) + 1)
+                    rel_s = (frame - start_f) / fps
                     _emit(
                         qtype="net_split_time_comparison",
                         anchor_key=f"netsplit:{ev['source_event_id']}",
@@ -755,15 +944,18 @@ def generate_db_qa_records(
                         ),
                     )
 
-            # 8. bounce_within_fixed_window
+            # 8. bounce_within_fixed_window (judged strictly against the actual displayed window)
             if landing_observed and bounce_f is not None and bounce_t is not None:
+                start_f = max(0, frame - int(round(FIXED_BOUNCE_WINDOW_BEFORE_S * fps)))
+                stop_f = min(
+                    num_frames, frame + int(round(FIXED_BOUNCE_WINDOW_AFTER_S * fps)) + 1
+                )
+                actual_window_end_rel_s = (stop_f - 1 - frame) / fps
                 dt = bounce_t - contact_t
-                if abs(dt - FIXED_BOUNCE_WINDOW_AFTER_S) > FIXED_BOUNCE_BOUNDARY_MARGIN_S:
-                    in_win = dt < FIXED_BOUNCE_WINDOW_AFTER_S
+                if abs(dt - actual_window_end_rel_s) > FIXED_BOUNCE_BOUNDARY_MARGIN_S:
+                    in_win = dt < actual_window_end_rel_s
                     ans = "inside_window" if in_win else "after_window"
-                    start_f = frame - int(round(FIXED_BOUNCE_WINDOW_BEFORE_S * fps))
-                    stop_f = frame + int(round(FIXED_BOUNCE_WINDOW_AFTER_S * fps)) + 1
-                    rel_s = (frame - max(0, start_f)) / fps
+                    rel_s = (frame - start_f) / fps
                     _emit(
                         qtype="bounce_within_fixed_window",
                         anchor_key=f"fixedwin:{ev['source_event_id']}",
@@ -799,231 +991,271 @@ def generate_db_qa_records(
                         tags=("table:ball_events", "table:shot_geometry_features", status_tag),
                     )
 
-        # 9. interval_shot_count (point-level shot count including serve)
-        if len(shots_in_point) >= 2:
-            first_f = int(shots_in_point[0]["frame"])
-            last_f = int(shots_in_point[-1]["frame"])
-            start_f = max(0, first_f - int(round(0.5 * fps)))
-            stop_f = min(num_frames, last_f + int(round(0.5 * fps)) + 1)
-            shot_count = len(shots_in_point)
-            _emit(
-                qtype="interval_shot_count",
-                anchor_key=f"count:{match_point_key}",
-                target_frames=(first_f, last_f),
-                desired_start_frame=start_f,
-                desired_stop_frame=stop_f,
-                dense_intervals=(),
-                question_body=(
-                    "How many shots (including serves) are hit during this marked "
-                    "rally interval? Answer with an integer."
-                ),
-                answer=AnswerSpec(
-                    answer_type="integer",
-                    value=shot_count,
-                    answer_bucket=f"{shot_count}_shots",
-                ),
-                evidence=tuple(
-                    EvidenceRef(
-                        table="ball_events",
-                        row_id=int(s["id"]),
-                        role=f"shot_{idx + 1}",
-                        provenance=f"event_status:{s['status']}",
-                    )
-                    for idx, s in enumerate(shots_in_point)
-                ),
-                tags=(
-                    "table:ball_events",
-                    *(f"event_status:{s['status']}" for s in shots_in_point),
-                ),
-            )
-
-        # 10. serve_result
-        for sa in gt_serves_by_clip[clip_db_id]:
-            result = sa.get("result")
-            if result not in ("in", "fault", "let"):
-                continue
-            serve_ev_id = sa.get("ball_event_id")
-            if serve_ev_id is None or int(serve_ev_id) not in event_by_id:
-                continue
-            serve_ev = event_by_id[int(serve_ev_id)]
-            serve_f = int(serve_ev["frame"])
-            evidence_end_f = serve_f + int(round(2.0 * fps))
-            for ev in adopted_in_point:
-                if int(ev["frame"]) > serve_f:
-                    evidence_end_f = max(evidence_end_f, int(ev["frame"]))
-                    if ev["kind"] in _SHOT_KINDS:
-                        break
-            start_f = serve_f - int(round(0.5 * fps))
-            stop_f = min(num_frames, evidence_end_f + int(round(1.0 * fps)) + 1)
-            rel_s = (serve_f - max(0, start_f)) / fps
-            _emit(
-                qtype="serve_result",
-                anchor_key=f"serve:{serve_ev['source_event_id']}:{sa['attempt_index']}",
-                target_frames=(serve_f,),
-                desired_start_frame=start_f,
-                desired_stop_frame=stop_f,
-                dense_intervals=((serve_f, min(stop_f - 1, evidence_end_f)),),
-                question_body=(
-                    f"What is the outcome of the serve hit at {rel_s:.3f} s? "
-                    "Answer with in, fault, or let."
-                ),
-                answer=AnswerSpec(
-                    answer_type="enum",
-                    value=str(result),
-                    answer_bucket=str(result),
-                    allowed_values=("in", "fault", "let"),
-                ),
-                evidence=(
-                    EvidenceRef(
-                        table="ball_events",
-                        row_id=int(serve_ev["id"]),
-                        role="serve_contact",
-                        provenance=f"event_status:{serve_ev['status']}",
+        # 9. interval_shot_count (last serve onwards, excluding any unlabelable coverage gaps)
+        last_serve_idx: int | None = None
+        for idx, ev in enumerate(shots_in_point):
+            if _is_serve_event(ev):
+                last_serve_idx = idx
+        rally_shots = (
+            shots_in_point[last_serve_idx:] if last_serve_idx is not None else shots_in_point
+        )
+        if len(rally_shots) >= 2:
+            first_f = int(rally_shots[0]["frame"])
+            last_f = int(rally_shots[-1]["frame"])
+            if not _interval_overlaps_unlabelable(first_f, last_f, unlabelable):
+                start_f = max(0, first_f - int(round(0.5 * fps)))
+                stop_f = min(num_frames, last_f + int(round(0.5 * fps)) + 1)
+                shot_count = len(rally_shots)
+                _emit(
+                    qtype="interval_shot_count",
+                    anchor_key=f"count:{match_point_key}:{rally_shots[0]['source_event_id']}",
+                    target_frames=(first_f, last_f),
+                    desired_start_frame=start_f,
+                    desired_stop_frame=stop_f,
+                    dense_intervals=(),
+                    question_body=(
+                        "How many shots (including the serve that started this rally) "
+                        "are hit during this marked rally interval? Answer with an integer."
                     ),
-                    EvidenceRef(
-                        table="point_outcome_gt_serve_attempts",
-                        row_id=int(sa["id"]),
-                        role="serve_result",
-                        provenance=f"basis:{sa.get('result_basis')}",
+                    answer=AnswerSpec(
+                        answer_type="integer",
+                        value=shot_count,
+                        answer_bucket=f"{shot_count}_shots",
                     ),
-                ),
-                tags=(
-                    "table:ball_events",
-                    "table:point_outcome_gt_serve_attempts",
-                    f"event_status:{serve_ev['status']}",
-                ),
-            )
+                    evidence=tuple(
+                        EvidenceRef(
+                            table="ball_events",
+                            row_id=int(s["id"]),
+                            role=f"shot_{idx + 1}",
+                            provenance=f"event_status:{s['status']}",
+                        )
+                        for idx, s in enumerate(rally_shots)
+                    ),
+                    tags=(
+                        "table:ball_events",
+                        *(f"event_status:{s['status']}" for s in rally_shots),
+                    ),
+                )
 
-        # 11. point_terminal_cause & 12. point_winner_side
+        # 10, 11, 12: Outcome-GT backed QA (selected release_id only, honoring holds)
         gt_label = gt_label_by_clip.get(clip_db_id)
         if gt_label is not None:
             gt_id = int(gt_label["id"])
             gt_source = str(gt_label.get("label_source_kind") or "unknown")
             gt_conf = str(gt_label.get("confidence") or "unknown")
-            term_frame = (
-                int(gt_label["terminal_frame"])
-                if gt_label.get("terminal_frame") is not None
-                else num_frames - 1
-            )
-            deciding_ev_id = gt_label.get("deciding_contact_event_id")
-            deciding_f = (
-                int(event_by_id[int(deciding_ev_id)]["frame"])
-                if deciding_ev_id is not None and int(deciding_ev_id) in event_by_id
-                else max(0, term_frame - int(round(1.5 * fps)))
+            winner_consistency = str(gt_label.get("winner_consistency") or "")
+            undetermined_reason = gt_label.get("undetermined_reason")
+            has_gt_hold = (
+                winner_consistency == "conflict"
+                or (isinstance(undetermined_reason, str) and bool(undetermined_reason.strip()))
             )
 
-            # 11. point_terminal_cause
-            term_cause = gt_label.get("terminal_cause")
-            if term_cause in (
-                "net_error",
-                "out_long",
-                "out_wide",
-                "unreturned",
-                "double_fault",
-            ):
-                design_11 = VIDEO_DESIGN_BY_QUESTION_TYPE["point_terminal_cause"]
-                start_f = max(0, deciding_f - int(round(1.5 * fps)))
-                stop_f = term_frame + int(round(design_11.post_terminal_reaction_sec * fps)) + 1
+            # 10. serve_result (joined via label_id; inherits parent GT provenance)
+            for sa in gt_serves_by_label.get(gt_id, []):
+                result = sa.get("result")
+                result_basis = str(sa.get("result_basis") or "unknown")
+                if result not in ("in", "fault", "let") or result_basis == "unknown":
+                    continue
+                serve_ev_id = sa.get("ball_event_id")
+                if serve_ev_id is None or int(serve_ev_id) not in event_by_id:
+                    continue
+                serve_ev = event_by_id[int(serve_ev_id)]
+                serve_f = int(serve_ev["frame"])
+                evidence_end_f = serve_f + int(round(2.0 * fps))
+                for ev in adopted_in_point:
+                    if int(ev["frame"]) > serve_f:
+                        evidence_end_f = max(evidence_end_f, int(ev["frame"]))
+                        if _is_shot_event(ev):
+                            break
+                start_f = max(0, serve_f - int(round(0.5 * fps)))
+                stop_f = min(num_frames, evidence_end_f + int(round(1.0 * fps)) + 1)
+                rel_s = (serve_f - start_f) / fps
                 _emit(
-                    qtype="point_terminal_cause",
-                    anchor_key=f"cause:{match_point_key}",
-                    target_frames=(deciding_f, term_frame),
+                    qtype="serve_result",
+                    anchor_key=f"serve:{serve_ev['source_event_id']}:{sa['attempt_index']}",
+                    target_frames=(serve_f,),
                     desired_start_frame=start_f,
                     desired_stop_frame=stop_f,
-                    dense_intervals=((deciding_f, term_frame + int(round(0.5 * fps))),),
+                    dense_intervals=((serve_f, min(stop_f - 1, evidence_end_f)),),
                     question_body=(
-                        "How did this point end? Answer with net_error, out_long, "
-                        "out_wide, unreturned, or double_fault."
+                        f"What is the outcome of the serve hit at {rel_s:.3f} s? "
+                        "Answer with in, fault, or let."
                     ),
                     answer=AnswerSpec(
                         answer_type="enum",
-                        value=str(term_cause),
-                        answer_bucket=str(term_cause),
-                        allowed_values=(
-                            "net_error",
-                            "out_long",
-                            "out_wide",
-                            "unreturned",
-                            "double_fault",
-                        ),
+                        value=str(result),
+                        answer_bucket=str(result),
+                        allowed_values=("in", "fault", "let"),
                     ),
                     evidence=(
                         EvidenceRef(
+                            table="ball_events",
+                            row_id=int(serve_ev["id"]),
+                            role="serve_contact",
+                            provenance=f"event_status:{serve_ev['status']}",
+                        ),
+                        EvidenceRef(
                             table="point_outcome_gt_labels",
                             row_id=gt_id,
-                            role="terminal_cause",
+                            role="parent_gt_label",
                             provenance=f"{gt_source}:{gt_conf}",
+                        ),
+                        EvidenceRef(
+                            table="point_outcome_gt_serve_attempts",
+                            row_id=int(sa["id"]),
+                            role="serve_result",
+                            provenance=f"basis:{result_basis}",
                         ),
                     ),
                     tags=(
+                        "table:ball_events",
                         "table:point_outcome_gt_labels",
+                        "table:point_outcome_gt_serve_attempts",
+                        f"event_status:{serve_ev['status']}",
                         f"gt_source:{gt_source}",
                         f"gt_confidence:{gt_conf}",
                     ),
                 )
 
-            # 12. point_winner_side (includes post-point reaction window)
-            winner_team = gt_label.get("winner_team")
-            server_team = point.get("server_team")
-            if winner_team in ("A", "B") and server_team in ("A", "B"):
-                winner_side_ans = (
-                    "serving_side" if winner_team == server_team else "receiving_side"
+            if not has_gt_hold:
+                term_frame = (
+                    int(gt_label["terminal_frame"])
+                    if gt_label.get("terminal_frame") is not None
+                    else num_frames - 1
                 )
-                design_12 = VIDEO_DESIGN_BY_QUESTION_TYPE["point_winner_side"]
-                start_f = 0
-                stop_f = term_frame + int(round(design_12.post_terminal_reaction_sec * fps)) + 1
-                first_serve_f = (
-                    int(shots_in_point[0]["frame"]) if shots_in_point else 0
+                term_frame = max(0, min(num_frames - 1, term_frame))
+                deciding_ev_id = gt_label.get("deciding_contact_event_id")
+                deciding_f = (
+                    int(event_by_id[int(deciding_ev_id)]["frame"])
+                    if deciding_ev_id is not None and int(deciding_ev_id) in event_by_id
+                    else max(0, term_frame - int(round(1.5 * fps)))
                 )
-                _emit(
-                    qtype="point_winner_side",
-                    anchor_key=f"winner:{match_point_key}",
-                    target_frames=(first_serve_f, term_frame),
-                    desired_start_frame=start_f,
-                    desired_stop_frame=stop_f,
-                    dense_intervals=(
-                        (start_f, min(num_frames - 1, first_serve_f + int(round(1.5 * fps)))),
-                        (deciding_f, term_frame + int(round(1.0 * fps))),
-                        (
-                            term_frame + int(round(1.0 * fps)),
-                            term_frame + int(round(design_12.post_terminal_reaction_sec * fps)),
+                deciding_f = max(0, min(num_frames - 1, deciding_f))
+
+                # 11. point_terminal_cause
+                term_cause = gt_label.get("terminal_cause")
+                if term_cause in (
+                    "net_error",
+                    "out_long",
+                    "out_wide",
+                    "unreturned",
+                    "double_fault",
+                ):
+                    design_11 = VIDEO_DESIGN_BY_QUESTION_TYPE["point_terminal_cause"]
+                    start_f = max(0, deciding_f - int(round(1.5 * fps)))
+                    stop_f = (
+                        term_frame
+                        + int(round(design_11.post_terminal_reaction_sec * fps))
+                        + 1
+                    )
+                    _emit(
+                        qtype="point_terminal_cause",
+                        anchor_key=f"cause:{match_point_key}",
+                        target_frames=(deciding_f, term_frame),
+                        desired_start_frame=start_f,
+                        desired_stop_frame=stop_f,
+                        dense_intervals=((deciding_f, term_frame + int(round(0.5 * fps))),),
+                        question_body=(
+                            "How did this point end? Answer with net_error, out_long, "
+                            "out_wide, unreturned, or double_fault."
                         ),
-                    ),
-                    question_body=(
-                        "Which side won this point, the serving_side or the "
-                        "receiving_side? Consider the rally outcome and post-point "
-                        "player reactions. Answer with serving_side or receiving_side."
-                    ),
-                    answer=AnswerSpec(
-                        answer_type="enum",
-                        value=winner_side_ans,
-                        answer_bucket=winner_side_ans,
-                        allowed_values=("serving_side", "receiving_side"),
-                    ),
-                    evidence=(
-                        EvidenceRef(
-                            table="points",
-                            row_id=int(point["id"]),
-                            role="server_team",
-                            provenance=f"score_status:{point.get('score_status')}",
+                        answer=AnswerSpec(
+                            answer_type="enum",
+                            value=str(term_cause),
+                            answer_bucket=str(term_cause),
+                            allowed_values=(
+                                "net_error",
+                                "out_long",
+                                "out_wide",
+                                "unreturned",
+                                "double_fault",
+                            ),
                         ),
-                        EvidenceRef(
-                            table="point_outcome_gt_labels",
-                            row_id=gt_id,
-                            role="winner_team",
-                            provenance=f"{gt_source}:{gt_conf}",
+                        evidence=(
+                            EvidenceRef(
+                                table="point_outcome_gt_labels",
+                                row_id=gt_id,
+                                role="terminal_cause",
+                                provenance=f"{gt_source}:{gt_conf}",
+                            ),
                         ),
-                    ),
-                    tags=(
-                        "table:points",
-                        "table:point_outcome_gt_labels",
-                        f"gt_source:{gt_source}",
-                        f"gt_confidence:{gt_conf}",
-                    ),
-                )
+                        tags=(
+                            "table:point_outcome_gt_labels",
+                            f"gt_source:{gt_source}",
+                            f"gt_confidence:{gt_conf}",
+                        ),
+                    )
+
+                # 12. point_winner_side (includes post-point reaction window)
+                winner_team = gt_label.get("winner_team")
+                server_team = point.get("server_team")
+                if winner_team in ("A", "B") and server_team in ("A", "B"):
+                    winner_side_ans = (
+                        "serving_side" if winner_team == server_team else "receiving_side"
+                    )
+                    design_12 = VIDEO_DESIGN_BY_QUESTION_TYPE["point_winner_side"]
+                    start_f = 0
+                    stop_f = (
+                        term_frame
+                        + int(round(design_12.post_terminal_reaction_sec * fps))
+                        + 1
+                    )
+                    first_serve_f = (
+                        int(shots_in_point[0]["frame"]) if shots_in_point else 0
+                    )
+                    _emit(
+                        qtype="point_winner_side",
+                        anchor_key=f"winner:{match_point_key}",
+                        target_frames=(first_serve_f, term_frame),
+                        desired_start_frame=start_f,
+                        desired_stop_frame=stop_f,
+                        dense_intervals=(
+                            (
+                                start_f,
+                                min(num_frames - 1, first_serve_f + int(round(1.5 * fps))),
+                            ),
+                            (deciding_f, term_frame + int(round(1.0 * fps))),
+                            (
+                                term_frame + int(round(1.0 * fps)),
+                                term_frame
+                                + int(round(design_12.post_terminal_reaction_sec * fps)),
+                            ),
+                        ),
+                        question_body=(
+                            "Which side won this point, the serving_side or the "
+                            "receiving_side? Consider the rally outcome and post-point "
+                            "player reactions. Answer with serving_side or receiving_side."
+                        ),
+                        answer=AnswerSpec(
+                            answer_type="enum",
+                            value=winner_side_ans,
+                            answer_bucket=winner_side_ans,
+                            allowed_values=("serving_side", "receiving_side"),
+                        ),
+                        evidence=(
+                            EvidenceRef(
+                                table="points",
+                                row_id=int(point["id"]),
+                                role="server_team",
+                                provenance=f"score_status:{point.get('score_status')}",
+                            ),
+                            EvidenceRef(
+                                table="point_outcome_gt_labels",
+                                row_id=gt_id,
+                                role="winner_team",
+                                provenance=f"{gt_source}:{gt_conf}",
+                            ),
+                        ),
+                        tags=(
+                            "table:points",
+                            "table:point_outcome_gt_labels",
+                            f"gt_source:{gt_source}",
+                            f"gt_confidence:{gt_conf}",
+                        ),
+                    )
 
     records.sort(key=lambda r: (r.split, r.clip_id, r.question_type, r.question_id))
-    return records
+    return records, selected_gt_sha
 
 
 def load_snapshot(path: Path) -> tuple[dict[str, Any], str]:

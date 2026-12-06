@@ -43,13 +43,32 @@ AnswerType = Literal["contact_a1", "enum", "integer", "seconds"]
 SamplingMode = Literal["uniform", "nonuniform"]
 SplitName = Literal["train", "val"]
 
-RULE_VERSION = "db_qa.v1"
+RULE_VERSION = "db_qa.v2"
 
 
 class StrictRecord(BaseModel):
     """Base model forbidding undeclared fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class CameraOriginSpec(StrictRecord):
+    """Per-camera physical frame origin and time offset from DB clip metadata."""
+
+    camera_id: str = Field(min_length=1)
+    offset_sec: float
+    source_fps: float = Field(gt=0.0)
+    source_frame_start: int = Field(ge=0)
+    source_frame_end: int = Field(ge=0)
+
+    @model_validator(mode="after")  # type: ignore[untyped-decorator]
+    def _validate_bounds(self) -> CameraOriginSpec:
+        if self.source_frame_end < self.source_frame_start:
+            raise ValueError(
+                f"Invalid camera origin frame bounds for {self.camera_id}: "
+                f"{self.source_frame_start}..{self.source_frame_end}"
+            )
+        return self
 
 
 class EvidenceRef(StrictRecord):
@@ -100,11 +119,11 @@ class AnswerSpec(StrictRecord):
 
 
 class VideoWindowSpec(StrictRecord):
-    """Per-QA video input specification with split-overlap guard metadata."""
+    """Per-QA video input specification with per-camera physical frame sync & guards."""
 
     clip_id: str = Field(min_length=1)
-    start_frame: int
-    stop_frame: int
+    start_frame: int = Field(ge=0)
+    stop_frame: int = Field(ge=1)
     start_global_sec: float
     stop_global_sec: float
     extends_beyond_clip_end: bool
@@ -114,6 +133,8 @@ class VideoWindowSpec(StrictRecord):
     sample_frames: tuple[int, ...] = Field(min_length=1)
     sample_relative_sec: tuple[float, ...] = Field(min_length=1)
     camera_ids: tuple[str, ...] = Field(min_length=1)
+    camera_origins: dict[str, CameraOriginSpec] = Field(default_factory=dict)
+    camera_physical_frame_spans: dict[str, tuple[int, int]] = Field(default_factory=dict)
     layout: VideoLayout
     cell_size: tuple[int, int]
     composed_size: tuple[int, int]
@@ -129,13 +150,20 @@ class VideoWindowSpec(StrictRecord):
             raise ValueError("sample_frames and sample_relative_sec length mismatch")
         if list(self.sample_frames) != sorted(self.sample_frames):
             raise ValueError("sample_frames must be sorted in ascending order")
-        if self.next_clip_guard_sec is not None and (
+        if self.sample_frames[0] < self.start_frame or self.sample_frames[-1] >= self.stop_frame:
+            raise ValueError("sample_frames must lie within [start_frame, stop_frame)")
+        if self.extends_beyond_clip_end and self.next_clip_guard_sec is not None and (
             self.stop_global_sec > self.next_clip_guard_sec + 1e-6
         ):
             raise ValueError(
-                f"Window stop {self.stop_global_sec:.3f}s exceeds next-clip guard "
+                f"Extended window stop {self.stop_global_sec:.3f}s exceeds next-clip guard "
                 f"{self.next_clip_guard_sec:.3f}s"
             )
+        for cam in self.camera_ids:
+            if cam not in self.camera_origins:
+                raise ValueError(f"Missing camera_origins entry for {cam}")
+            if cam not in self.camera_physical_frame_spans:
+                raise ValueError(f"Missing camera_physical_frame_spans entry for {cam}")
         video_item_count(len(self.camera_ids), self.layout)
         return self
 
@@ -143,7 +171,7 @@ class VideoWindowSpec(StrictRecord):
 class DbQaRecord(StrictRecord):
     """Single deterministic QA record grounded in an analytics DB snapshot."""
 
-    schema_version: Literal["event_vlm.db_qa_record.v1"] = "event_vlm.db_qa_record.v1"
+    schema_version: Literal["event_vlm.db_qa_record.v2"] = "event_vlm.db_qa_record.v2"
     question_id: str = Field(min_length=1)
     variant_id: str = Field(min_length=1)
     question_type: DbQaQuestionType
@@ -161,6 +189,7 @@ class DbQaRecord(StrictRecord):
     provenance_tags: tuple[str, ...] = Field(min_length=1)
     snapshot_sha256: str = Field(min_length=64, max_length=64)
     v4_manifest_sha256: str = Field(min_length=64, max_length=64)
+    gt_release_sha256: str | None = None
     media_sha256: dict[str, str] = Field(default_factory=dict)
     rule_version: str = RULE_VERSION
 
@@ -168,13 +197,14 @@ class DbQaRecord(StrictRecord):
 class DbQaManifest(StrictRecord):
     """Manifest pinning inputs, split isolation, and audit statistics."""
 
-    schema_version: Literal["event_vlm.db_qa_manifest.v1"] = "event_vlm.db_qa_manifest.v1"
+    schema_version: Literal["event_vlm.db_qa_manifest.v2"] = "event_vlm.db_qa_manifest.v2"
     rule_version: str = RULE_VERSION
     dataset_id: str
     video_id: str
     ingest_run_id: int
     snapshot_sha256: str
     v4_manifest_sha256: str
+    gt_release_sha256: str | None
     camera_seed: int
     min_cameras: int
     max_cameras: int
@@ -187,5 +217,6 @@ class DbQaManifest(StrictRecord):
     token_budget_max: int
     max_estimated_video_tokens: int
     split_isolation_verified: bool
+    physical_frame_isolation_verified: bool
     test_split_excluded: bool
     files_sha256: dict[str, str]
