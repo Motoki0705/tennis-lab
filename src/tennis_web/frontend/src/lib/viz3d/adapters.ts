@@ -3,12 +3,14 @@
  * on their own prop types; these functions are the one place that knows the
  * API shape (`contract/types.ts`).
  */
-import type { MatchDetail, PlayerPosition, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
+import type { MatchDetail, PlayerPosition, Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
+import { formatValue, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
 import { positionReasonLabel } from "@/lib/position-labels";
 
 import { countByReason, type MissingCount } from "./missing";
 import { pointLink } from "./point-link";
 import type { PositionQuality, PositionSample } from "./positions";
+import type { ServeItem } from "./serves";
 import type { CourtSide } from "./side";
 import type { BounceMark, TrajectorySample } from "./trajectories";
 
@@ -31,6 +33,54 @@ export function trajectorySegments(trajectory: ShotTrajectory): TrajectorySample
 /** The bounce mark from a shot row's `landing` (#3590 uses the same field for the bounce). */
 export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
   return landing ? { x: landing.x, y: landing.y, call: landing.call, source: landing.source } : null;
+}
+
+const SERVE_RESULT_LABEL = { in: "イン", fault: "フォルト", let: "レット" } as const;
+
+/** A drawable attempt and the facts used to find it from the match's statistics. */
+export type ServeAnalysisItem = ServeItem & Pick<ServeAnalysisRow, "result" | "course" | "serveType" | "speedKmh">;
+
+/** Keep every attempt linkable, even if the backend could not provide a trajectory. */
+export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
+  if ((point?.id ?? null) !== row.pointId) throw new Error(`Mismatched point for serve ${row.id}.`);
+  const number = row.serveNumber === null ? "番号不明のサーブ" : `第${row.serveNumber}サーブ`;
+  const result = row.result === null ? "結果不明" : SERVE_RESULT_LABEL[row.result];
+  const reference = row.outcome.kind === "reference" ? "（参考）" : "";
+  const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : serveReasonLabel(reason));
+  return {
+    id: row.id,
+    serveSide: row.serveSide,
+    outcome: row.pointOutcome,
+    serveNumber: row.serveNumber,
+    result: row.result,
+    course: row.course,
+    serveType: row.serveType,
+    speedKmh: row.speedKmh,
+    segments: row.trajectory === null ? [] : trajectorySegments(row.trajectory),
+    trajectoryMissingReason: row.trajectoryMissingReason === null ? null : serveReasonLabel(row.trajectoryMissingReason),
+    bounce: bounceFromLanding(row.landing),
+    point: point && pointLink(point),
+    label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}`,
+    details: [
+      { label: "打ち方", value: withReason(row.serveType && STROKE_LABEL[row.serveType], row.serveTypeMissingReason) },
+      { label: "着地コース", value: withReason(row.course && SERVE_COURSE_LABEL[row.course], row.courseMissingReason) },
+      { label: "球速", value: withReason(row.speedKmh === null ? null : `${formatValue(row.speedKmh, "kmh")} km/h`, row.speedMissingReason) },
+      ...(row.trajectory ? [{ label: "軌道", value: TRAJECTORY_SOURCE_LABEL[row.trajectory.sourceKind] }] : []),
+      ...(row.serveSideMissingReason ? [{ label: "サイドの保留", value: serveReasonLabel(row.serveSideMissingReason) }] : []),
+      ...(row.pointOutcomeMissingReason ? [{ label: "勝敗の保留", value: serveReasonLabel(row.pointOutcomeMissingReason) }] : []),
+    ],
+  };
+}
+
+/** Both serve screens use the same rows and point links, including unassigned attempts. */
+export function serveItemsByTeam(rows: readonly ServeAnalysisRow[], points: readonly Point[]) {
+  const pointById = new Map(points.map((point) => [point.id, point]));
+  const teams: Record<SideId | "unknown", ServeAnalysisItem[]> = { A: [], B: [], unknown: [] };
+  for (const row of rows) {
+    const point = row.pointId === null ? null : pointById.get(row.pointId) ?? null;
+    teams[row.serverTeam ?? "unknown"].push(serveItem(row, point));
+  }
+  return teams;
 }
 
 /** The parts' side for an API pair id (pair A is the end at y < 0 in both). */

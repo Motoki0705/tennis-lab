@@ -22,6 +22,10 @@ const SIDES = ["A", "B"] as const;
 
 export type PositionAnalysis = Pick<PositionPage, "generation" | "positions" | "coverage" | "unavailableReason">;
 
+export class PositionGenerationMismatch extends Error {
+  name = "PositionGenerationMismatch";
+}
+
 function tally(reasons: readonly (string | null)[]): Record<string, number> {
   const counts = new Map<string, number>();
   for (const reason of reasons) {
@@ -100,7 +104,7 @@ export async function loadPositionPages(
 
   function append(page: PositionPage, offset: number) {
     if (!nonemptyText(generation) || page.generation !== generation) {
-      throw new Error(`Position page at offset ${offset} differs from match generation ${generation} (received ${page.generation}).`);
+      throw new PositionGenerationMismatch(`Position page at offset ${offset} differs from match generation ${generation} (received ${page.generation}).`);
     }
     if (page.coordinateSystem !== POSITION_COORDINATES || page.unavailableReason !== unavailableReason
       || ![null, "reviewed_sequence_required", "positioning_requires_extraction"].includes(unavailableReason)) {

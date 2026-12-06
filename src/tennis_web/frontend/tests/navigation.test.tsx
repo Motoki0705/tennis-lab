@@ -40,7 +40,7 @@ test("registering one more analysis tab adds it after the existing tabs", () => 
   assert.deepEqual(links(summary).map((l) => l.current), ["page", ...ANALYSIS_TABS.slice(1).map(() => null)]);
 });
 
-test("the analysis screens are registered after the court map, with short labels", () => {
+test("the analysis screens have short labels and precede the point list", () => {
   assert.deepEqual(
     ANALYSIS_TABS.map((t) => [t.segment, t.label]),
     [
@@ -48,6 +48,7 @@ test("the analysis screens are registered after the court map, with short labels
       ["court", "コート分析"],
       ["strokes", "ショット別"],
       ["zones", "エリア別"],
+      ["serve", "サーブ分析"],
       ["positions", "ポジショニング"],
       ["points", "ポイントと映像"],
     ],
@@ -145,12 +146,13 @@ test("API matches without a date stack up newest import first, then by id", () =
     ["/matches/m-10", null],
     ["/matches/m-9", null],
     ["/matches/m-2", "true"],
+    ["/matches/m-2/serve", null],
     ["/matches/m-2/positions", null],
     ["/matches/m-1", null],
   ]);
 });
 
-test("the match list marks the open match and shows its positioning shortcut", () => {
+test("the match list shows both analysis shortcuts under the current match", () => {
   const groups = [{
     key: "2026-11",
     label: "2026年11月",
@@ -159,14 +161,21 @@ test("the match list marks the open match and shows its positioning shortcut", (
       { id: "ab", title: "試合AB", href: "/matches/ab", dateLabel: "11月27日(金)" },
     ],
   }];
-  const current = (pathname: string) => links(renderToStaticMarkup(<MatchNav groups={groups} pathname={pathname} />)).map((l) => l.current);
-  assert.deepEqual(current("/matches/a"), ["page", null, null]);
-  assert.deepEqual(current("/matches/a/court"), ["true", null, null]);
-  assert.deepEqual(current("/matches/ab/points"), [null, "true", null]);
-  assert.deepEqual(links(renderToStaticMarkup(<MatchNav groups={groups} pathname="/matches/a/positions" />)), [
+  const nav = (pathname: string) => links(renderToStaticMarkup(<MatchNav groups={groups} pathname={pathname} />));
+  assert.deepEqual(nav("/matches/a").map((l) => l.current), ["page", null, null, null]);
+  assert.deepEqual(nav("/matches/a/court").map((l) => l.current), ["true", null, null, null]);
+  assert.deepEqual(nav("/matches/ab/points").map((l) => l.current), [null, "true", null, null]);
+  assert.deepEqual(nav("/matches").map((l) => l.current), [null, null]);
+  assert.deepEqual(nav("/matches/ab/serve"), [
+    { href: "/matches/a", current: null },
+    { href: "/matches/ab", current: "true" },
+    { href: "/matches/ab/serve", current: "page" },
+    { href: "/matches/ab/positions", current: null },
+  ]);
+  assert.deepEqual(nav("/matches/a/positions"), [
     { href: "/matches/a", current: "true" },
+    { href: "/matches/a/serve", current: null },
     { href: "/matches/a/positions", current: "page" },
     { href: "/matches/ab", current: null },
   ]);
-  assert.deepEqual(current("/matches"), [null, null]);
 });

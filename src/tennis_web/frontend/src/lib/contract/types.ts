@@ -1,7 +1,8 @@
 /**
  * Tennis Web data contract, version 0. See backend/openapi.json.
  *
- * These types describe what the backend API returns to the frontend. The
+ * These types describe the data used by the UI and synthetic demo. The server
+ * client reads the generated OpenAPI types and checks assignability here. The
  * backend derives every value from the analytics store; the frontend never
  * recomputes a statistic. Fields that the pipeline cannot resolve stay `null`
  * or carry an explicit status instead of a placeholder value.
@@ -11,6 +12,8 @@
  * (positive to side A's right when facing the net). The backend applies the
  * end changes, so the frontend can draw every shot without knowing them.
  */
+
+import type { components, paths } from "./openapi.generated";
 
 export const CONTRACT_VERSION = "tennis-web.v0" as const;
 
@@ -149,13 +152,11 @@ export interface MetricDefinition {
   definitionVersion: string;
 }
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-
 export interface MetricEvidence {
   snapshotId: string;
   subjectType: "team" | "pair" | "player" | "point";
   subjectId: string;
-  filters: Record<string, JsonValue>;
+  filters: components["schemas"]["MetricEvidence"]["filters"];
   binVersion: string | null;
   status: "complete" | "partial" | "unavailable";
   estimateKind: "exact" | "reference" | "bounds" | "unavailable";
@@ -199,108 +200,20 @@ export interface CourtPoint {
   y: number;
 }
 
-export const POSITION_PHASES = ["serve_contact", "shot_contact", "point_end"] as const;
-export const POSITION_OUTCOMES = ["won", "lost"] as const;
-export const POSITION_ZONES = ["net_to_service_line", "service_line_to_baseline", "behind_baseline"] as const;
-export type PositionPhase = (typeof POSITION_PHASES)[number];
-export type PositionOutcome = (typeof POSITION_OUTCOMES)[number];
-export type PositionZone = (typeof POSITION_ZONES)[number];
-export type PositionUnavailableReason = "reviewed_sequence_required" | "positioning_requires_extraction";
+export type PositionPage = components["schemas"]["PositionPage"];
+export type PlayerPosition = components["schemas"]["PlayerPosition"];
+export type PositionCoverage = components["schemas"]["PositionCoverage"];
+export type PositionInput = components["schemas"]["PositionInput"];
+export type PositionSupport = components["schemas"]["PositionSupport"];
+export type PositionQuery = NonNullable<paths["/v0/matches/{id}/positions"]["get"]["parameters"]["query"]>;
+export type PositionUnavailableReason = NonNullable<PositionPage["unavailableReason"]>;
+export type PositionPhase = PlayerPosition["phase"];
+export type PositionOutcome = NonNullable<PlayerPosition["outcome"]>;
+export type PositionZone = NonNullable<PlayerPosition["zone"]>;
 
-export interface PositionQuery {
-  phase?: PositionPhase;
-  outcome?: PositionOutcome;
-  side?: SideId;
-  pointId?: string;
-  playerId?: string;
-  offset?: number;
-  limit?: number;
-}
-
-export interface PositionInput {
-  manifestSha256: string;
-  sceneSchemaVersion: number;
-  sceneSha256: string;
-  sceneIndexSha256: string;
-  positionVersion: "player_position.v1";
-  zoneVersion: "player_position_zone.v1";
-}
-
-export interface PositionSupport {
-  id: string;
-  version: string;
-  linksSha256: string;
-  startFrame: number;
-  /** Exclusive end of the evidence interval in clip frames. */
-  endFrame: number;
-  reason: string | null;
-}
-
-export interface PlayerPosition {
-  id: string;
-  phase: PositionPhase;
-  pointId: string;
-  shotId: string | null;
-  clipId: string;
-  frame: number | null;
-  timeSec: number | null;
-  /** Zero-based SceneResult P axis. */
-  slot: number;
-  localTrackId: number | null;
-  playerId: string | null;
-  side: SideId | null;
-  winnerSide: SideId | null;
-  outcome: PositionOutcome | null;
-  outcomeMissingReason: string | null;
-  position: CourtPoint | null;
-  missingReason: string | null;
-  zone: PositionZone | null;
-  zoneMissingReason: string | null;
-  quality: {
-    observed: boolean | null;
-    positionValid: boolean | null;
-    rejectionCode: number | null;
-    frameUncertainty: number | null;
-    timingSpreadM: number | null;
-    timingSpreadMissingReason: string | null;
-  };
-  input: PositionInput;
-  inputSha256: string;
-  evidence: {
-    sourceEventId: string | null;
-    eventStatus: string | null;
-    identity: PositionSupport | null;
-    pair: PositionSupport | null;
-    pairKey: string | null;
-    teamAssignmentIds: string[];
-    sourceCourtEndOfA: -1 | 1 | null;
-    winnerSource: "projects_json" | null;
-    projectsSha256: string | null;
-    outcomeLabelId: string | null;
-    sequencePointId: string | null;
-  };
-}
-
-export interface PositionCoverage {
-  rows: number;
-  withPosition: number;
-  withOutcome: number;
-  unassignedByReason: Record<string, number>;
-  missingByReason: Record<string, number>;
-  outcomeMissingByReason: Record<string, number>;
-  zoneMissingByReason: Record<string, number>;
-}
-
-export interface PositionPage {
-  generation: string;
-  coordinateSystem: "court_pair_a_negative_y";
-  unavailableReason: PositionUnavailableReason | null;
-  positions: PlayerPosition[];
-  coverage: PositionCoverage;
-  total: number;
-  offset: number;
-  limit: number;
-}
+export const POSITION_PHASES = ["serve_contact", "shot_contact", "point_end"] as const satisfies readonly PositionPhase[];
+export const POSITION_OUTCOMES = ["won", "lost"] as const satisfies readonly PositionOutcome[];
+export const POSITION_ZONES = ["net_to_service_line", "service_line_to_baseline", "behind_baseline"] as const satisfies readonly PositionZone[];
 
 export interface Shot {
   id: string;
@@ -453,6 +366,7 @@ export interface ServeAnalysisRow {
 export interface ServeAnalysis {
   matchId: string;
   generation: string;
+  /** `/serves` returns the whole match in one response. */
   serves: ServeAnalysisRow[];
   metrics: MetricCell[];
 }
@@ -466,16 +380,7 @@ export interface ShotAnalysisRow extends Shot {
   trajectoryMissingReason: string | null;
 }
 
-export interface ShotAnalysisCoverage {
-  analyzedShots: number;
-  byStroke: Record<AnalysisStroke, number>;
-  byZone: Record<ContactZone, number>;
-  zoneMissingByReason: Record<string, number>;
-  unknownStroke: number;
-  unknownStrokeByReason: Record<string, number>;
-  volleyCenter: number;
-  excludedByReason: Record<string, number>;
-}
+export type ShotAnalysisCoverage = components["schemas"]["ShotAnalysisCoverage"];
 
 export interface ShotQuery {
   stroke?: AnalysisStroke;

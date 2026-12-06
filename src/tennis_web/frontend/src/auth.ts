@@ -4,7 +4,7 @@ import NextAuth, { type Account, type Profile } from "next-auth";
 import Google from "next-auth/providers/google";
 
 import type { GoogleIdentity, GoogleSession } from "@/lib/auth/token";
-import { fetchBackend, readBackend } from "@/lib/data/backend";
+import { backend, readBackend } from "@/lib/data/backend";
 
 declare module "next-auth" {
   interface Session {
@@ -38,8 +38,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account) {
         const google = verifiedIdentity(account, profile);
         if (!google) return null;
-        const response = await fetchBackend("/v0/sessions", { aud: "tennis-web-google-login", sub: google.sub }, "POST");
-        const session = await readBackend<{ id: string }>(response);
+        const result = await backend({ aud: "tennis-web-google-login", sub: google.sub }).POST("/v0/sessions");
+        const session = readBackend(result);
         token.google = { ...google, sid: session.id };
       }
       return token;

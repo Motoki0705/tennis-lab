@@ -7,6 +7,8 @@ import { resolve } from "node:path";
 
 export const UI_ORIGIN = "http://127.0.0.1:3540";
 export const API_ORIGIN = "http://127.0.0.1:3541";
+export const PROXY_ORIGIN = "http://127.0.0.1:3542";
+export const PROXY_CONTROL = "http://127.0.0.1:3543";
 const FRONTEND = resolve(__dirname, "../..");
 const REPO = resolve(FRONTEND, "../../..");
 
@@ -14,7 +16,7 @@ const REPO = resolve(FRONTEND, "../../..");
  * Reads the fixture database settings, fixes the shared secrets in process.env (so the test
  * workers sign with the same values as the servers) and returns the two web servers.
  */
-export function inviteOnlyAppServers() {
+export function inviteOnlyAppServers(backendOrigin = API_ORIGIN) {
   const database = process.env.TENNIS_WEB_BROWSER_DATABASE_URL;
   const matchId = process.env.TENNIS_WEB_BROWSER_MATCH_ID;
   if (!database || !matchId || !/^[1-9][0-9]*$/.test(matchId)) {
@@ -27,11 +29,12 @@ export function inviteOnlyAppServers() {
     AUTH_GOOGLE_ID: "browser-fixture",
     AUTH_GOOGLE_SECRET: "browser-fixture",
     AUTH_SECRET: process.env.TENNIS_WEB_BROWSER_AUTH_SECRET ?? randomBytes(32).toString("hex"),
-    TENNIS_WEB_API_ORIGIN: API_ORIGIN,
+    TENNIS_WEB_API_ORIGIN: backendOrigin,
     TENNIS_WEB_API_SECRET: process.env.TENNIS_WEB_BROWSER_API_SECRET ?? randomBytes(32).toString("hex"),
     TENNIS_WEB_BROWSER_SCHEMA: process.env.TENNIS_WEB_BROWSER_SCHEMA ?? `tennis_web_browser_${randomUUID().replaceAll("-", "")}`,
     TENNIS_WEB_BROWSER_DATABASE_URL: database,
     TENNIS_WEB_BROWSER_MATCH_ID: matchId,
+    TENNIS_WEB_BROWSER_API_ORIGIN: API_ORIGIN,
     TENNIS_WEB_BROWSER_REPO: REPO,
   };
   Object.assign(process.env, env, {
@@ -43,7 +46,14 @@ export function inviteOnlyAppServers() {
       command: ".venv/bin/python -m scripts.tennis_web.browser_auth_fixture",
       cwd: REPO,
       url: `${API_ORIGIN}/healthz`,
-      env,
+      env: {
+        ...env,
+        ...(process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT ? {
+          TENNIS_WEB_MEDIA_ROOT: process.env.TENNIS_WEB_BROWSER_MEDIA_ROOT,
+          TENNIS_WEB_MEDIA_ORIGIN: API_ORIGIN,
+          TENNIS_WEB_MEDIA_SECRET: randomBytes(32).toString("hex"),
+        } : {}),
+      },
       gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5000 },
     },
     {

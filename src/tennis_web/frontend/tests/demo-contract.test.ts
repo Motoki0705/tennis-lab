@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { comparisonMetrics } from "../src/lib/contract/metric-comparison";
 import { POSITION_ZONE_METRIC } from "../src/lib/contract/position-analysis";
+import { SERVE_METRIC_UNITS } from "../src/lib/contract/serve-analysis";
 import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "../src/lib/contract/types";
 import { computePointEndings, demoMatches, isResolved } from "../src/lib/demo/generate";
 
@@ -41,8 +42,10 @@ test("estimated and unknown winners do not narrow the points-won interval", () =
 
 test("metric cells cover every definition for both sides with valid values", () => {
   for (const m of matches) {
-    // Shot and position analysis cells have conditions and live on their own screens.
-    const unconditioned = m.metricDefinitions.filter((d) => !d.id.startsWith("shot.") && d.id !== POSITION_ZONE_METRIC);
+    // The shot, serve and position analysis cells use their own conditioned screens.
+    const unconditioned = m.metricDefinitions.filter((d) =>
+      !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
+    );
     assert.equal(comparisonMetrics(m).length, unconditioned.length);
     for (const def of unconditioned) {
       for (const side of ["A", "B"] as const) {

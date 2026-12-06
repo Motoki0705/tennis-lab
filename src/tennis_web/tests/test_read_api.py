@@ -4,7 +4,9 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import pytest
@@ -45,6 +47,7 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_web.backend import tokens
 from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
 from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import read_engine
@@ -463,7 +466,14 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert client.get(f"{route}/shots", headers={"Authorization": ""}).status_code == 401
         assert client.get("/v0/matches/m-9999/shots").status_code == 404
 
-        unfiltered = client.get(f"{route}/shots").raise_for_status().json()["shots"]
+        wide_page = client.get(f"{route}/shots", params={"limit": 500}).raise_for_status().json()
+        assert wide_page["limit"] == 500 and wide_page["offset"] == 0
+        assert wide_page["generation"] == all_shots["generation"]
+        assert wide_page["coverage"] == all_shots["coverage"]
+        unfiltered = wide_page["shots"]
+        assert len(unfiltered) == wide_page["total"] == all_shots["total"]
+        assert unfiltered[:2] == all_shots["shots"] + second_page["shots"]
+        assert client.get(f"{route}/shots", params={"limit": 501}).status_code == 422
         forehand = next(shot for shot in unfiltered if shot["id"] == f"s-{shots['e006']}")
         assert forehand["hitter"] == {
             "side": None, "playerId": "test-a1", "status": "estimated",
@@ -680,9 +690,15 @@ def test_web_migration_rolls_back_independently(
 
 
 def test_invitation_and_scoped_point_and_media_access(
-    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture = make_ingest_fixture(tmp_path)
+    media_root = tmp_path / "point-videos"
+    media_root.mkdir()
+    monkeypatch.setenv("TENNIS_WEB_MEDIA_ROOT", str(media_root))
+    monkeypatch.setenv("TENNIS_WEB_MEDIA_ORIGIN", "https://media.example.test")
+    monkeypatch.setenv("TENNIS_WEB_MEDIA_SECRET", "fixture media signing key for tests")
 
     def publish(team_slug: str) -> tuple[int, int, int]:
         owner, match = _ingest_match(postgres_db, fixture, capsys, team_slug=team_slug)
@@ -810,12 +826,47 @@ def test_invitation_and_scoped_point_and_media_access(
         assert point["media"] == {"videoAvailable": False, "clipId": None}
         assert client.get(f"{point_route}/media").status_code == 404
         admin("media-consent", account_id, str(match), "grant", "--by", "test-approver")
-        media = client.get(f"{point_route}/media")
-        assert media.status_code == 200 and media.json()["clipId"]
-        assert client.get(point_route).json()["media"] == media.json()
+        media_route = f"{point_route}/media"
+        unavailable = client.get(media_route).raise_for_status().json()
+        assert unavailable["clipId"] and unavailable == {
+            "clipId": unavailable["clipId"], "videoAvailable": False, "url": None, "expiresAt": None,
+        }
+        media_path = f"/media/v0/matches/m-{match}/points/{point['id']}/video"
+        assert client.get(media_path).status_code == 401
+        point_file = media_root / f"m-{match}" / f"{point['id']}.mp4"
+        point_file.parent.mkdir()
+        outside = tmp_path / "other-video.mp4"
+        outside.write_bytes(b"0123456789")
+        point_file.symlink_to(outside)
+        assert not client.get(media_route).raise_for_status().json()["videoAvailable"]
+        point_file.unlink()
+        point_file.write_bytes(b"0123456789")
+
+        playback = client.get(media_route).raise_for_status()
+        assert playback.headers["Cache-Control"] == "private, no-store"
+        signed_url = playback.json()["url"]
+        assert urlsplit(signed_url).hostname == "media.example.test"
+        assert urlsplit(signed_url).path == media_path
+        assert client.get(point_route).json()["media"] == {"videoAvailable": True, "clipId": unavailable["clipId"]}
+        response = client.get(signed_url, headers={"Authorization": "", "Range": "bytes=2-5"})
+        assert response.status_code == 206 and response.content == b"2345"
+        assert response.headers["Content-Range"] == "bytes 2-5/10"
+        assert response.headers["Content-Type"] == "video/mp4"
+        assert response.headers["Cache-Control"] == "private, no-store"
+        head = client.head(signed_url)
+        assert head.status_code == 200 and head.headers["Content-Length"] == "10"
+        altered_scope = signed_url.replace(f"/m-{match}/", f"/m-{foreign}/")
+        assert client.get(altered_scope).status_code == 401
+        tampered_url = signed_url[:-1] + ("A" if signed_url[-1] != "A" else "B")
+        assert client.get(tampered_url).status_code == 401
+        expires = datetime.fromisoformat(playback.json()["expiresAt"]).timestamp()
+        with monkeypatch.context() as expired:
+            expired.setattr(tokens, "time", SimpleNamespace(time=lambda: expires))
+            assert client.get(signed_url).status_code == 401
         admin(
             "media-consent", account_id, str(match), "withdraw", "--by", "test-approver"
         )
+        assert client.get(signed_url).status_code == 404
         assert client.get(f"{point_route}/media").status_code == 404
         assert client.get(point_route).json()["media"]["clipId"] is None
 
@@ -1014,7 +1065,7 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
                 .values(contact_x_m=3.0)
             )
         _assert_stale_generation(postgres_db, client, route, owner, snapshot_id)
-        assert client.get(f"{route}/shots").status_code == 409
+        assert client.get(f"{route}/shots", params={"limit": 500}).status_code == 409
         assert client.get(f"{route}/serves").status_code == 409
 
 

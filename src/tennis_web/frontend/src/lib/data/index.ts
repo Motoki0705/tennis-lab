@@ -6,7 +6,7 @@ import { cache } from "react";
 import { requireApprovedAccount } from "@/lib/auth/access";
 import type { MatchDetail, MatchSummary } from "@/lib/contract/types";
 import { demoMatches } from "@/lib/demo/generate";
-import { fetchBackend, readBackend } from "./backend";
+import { backend, readBackend } from "./backend";
 import { authRequired, dataSourceKind } from "./settings";
 
 function summarize(match: MatchDetail): MatchSummary {
@@ -31,9 +31,9 @@ function summarize(match: MatchDetail): MatchSummary {
 
 export async function listMatches(): Promise<MatchSummary[]> {
   if (dataSourceKind() === "api") {
-    const response = await fetchBackend("/v0/matches", await requireApprovedAccount());
-    if (response.status === 401 || response.status === 403) redirect("/access");
-    return readBackend<MatchSummary[]>(response);
+    const result = await backend(await requireApprovedAccount()).GET("/v0/matches");
+    if (result.response.status === 401 || result.response.status === 403) redirect("/access");
+    return readBackend(result);
   }
   if (authRequired()) await requireApprovedAccount();
   return demoMatches().map(summarize);
@@ -41,9 +41,9 @@ export async function listMatches(): Promise<MatchSummary[]> {
 
 export const getMatch = cache(async (id: string): Promise<MatchDetail | null> => {
   if (dataSourceKind() === "api") {
-    const response = await fetchBackend(`/v0/matches/${encodeURIComponent(id)}`, await requireApprovedAccount());
-    if (response.status === 401 || response.status === 403) redirect("/access");
-    return response.status === 404 ? null : readBackend<MatchDetail>(response);
+    const result = await backend(await requireApprovedAccount()).GET("/v0/matches/{id}", { params: { path: { id } } });
+    if (result.response.status === 401 || result.response.status === 403) redirect("/access");
+    return result.response.status === 404 ? null : readBackend(result);
   }
   if (authRequired()) await requireApprovedAccount();
   return demoMatches().find((m) => m.id === id) ?? null;

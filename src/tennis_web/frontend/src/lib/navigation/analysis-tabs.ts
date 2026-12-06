@@ -8,7 +8,7 @@ export type AnalysisTab = {
   segment: string;
   label: string;
   /** Also show a shortcut under the selected match in the sidebar. */
-  inSidebar?: boolean;
+  showInSidebar?: boolean;
 };
 
 const SEGMENT = /^(?:[a-z][a-z0-9-]*)?$/;
@@ -31,7 +31,8 @@ export const ANALYSIS_TABS = defineAnalysisTabs([
   { segment: "court", label: "コート分析" },
   { segment: "strokes", label: "ショット別" },
   { segment: "zones", label: "エリア別" },
-  { segment: "positions", label: "ポジショニング", inSidebar: true },
+  { segment: "serve", label: "サーブ分析", showInSidebar: true },
+  { segment: "positions", label: "ポジショニング", showInSidebar: true },
   { segment: "points", label: "ポイントと映像" },
 ]);
 

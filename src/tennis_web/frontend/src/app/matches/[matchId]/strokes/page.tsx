@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { renderMatch } from "@/components/match/render-match";
 import { ShotScreenLoader } from "@/components/shots/shot-screen-loader";
 import { StrokeAnalysis } from "@/components/shots/stroke-analysis";
 import { loadMatch } from "@/lib/data/load-match";
@@ -11,9 +12,8 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} ショット別` };
 }
 
-export default async function StrokesPage({ params }: PageProps<"/matches/[matchId]/strokes">) {
-  const match = await loadMatch(params);
-  return (
+export default function StrokesPage({ params }: PageProps<"/matches/[matchId]/strokes">) {
+  return renderMatch(params, (match) => (
     <div className="flex flex-col gap-6">
       <div>
         <h2 className="text-lg font-semibold">ショットの種類で比べる</h2>
@@ -23,5 +23,5 @@ export default async function StrokesPage({ params }: PageProps<"/matches/[match
       </div>
       <ShotScreenLoader match={match} screen={StrokeAnalysis} />
     </div>
-  );
+  ));
 }

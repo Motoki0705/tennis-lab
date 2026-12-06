@@ -92,6 +92,8 @@ test("without WebGL the positioning tab can select an actual court mark and open
   await expect(views).toHaveCount(2);
   await expect(views.first().getByRole("img", { name: /得点したポイント/ })).toBeVisible();
   await expect(views.last().getByRole("img", { name: /失点したポイント/ })).toBeVisible();
+  await expect(page.getByTestId("viz-fallback").locator("figcaption")).toHaveText(["得点したポイント", "失点したポイント"]);
+  await expect(page.getByTestId("coverage-note")).toBeHidden();
   const display = page.getByRole("radiogroup", { name: "表示" });
   await display.getByRole("radio", { name: "密度", exact: true }).click();
   await expect(page.getByTestId("density-cells")).toHaveCount(2);
@@ -175,4 +177,48 @@ test("without WebGL each compared player keeps a back view of their own", async 
   await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: "重ねる（腰と向きをそろえる）" }).click();
   await expect(page.getByTestId("pose-back-view")).toHaveCount(1);
   await expect(page.getByTestId("pose-back-view").getByTestId("pose-figure")).toHaveCount(3);
+});
+
+test("serve analysis keyboard filters and selection work in 2D and open the selected serve's point", async ({ page }, info) => {
+  const match = "/matches/demo-001";
+  const frame = await fallback(page, `${match}/serve`);
+  await expect(frame.getByTestId("trajectory-top-view")).toHaveCount(4);
+  for (const label of ["デュース・得点", "デュース・失点", "アド・得点", "アド・失点"]) await expect(frame.locator("figcaption", { hasText: label })).toBeVisible();
+
+  const list = page.getByText(/^サーブ一覧（\d+本）$/);
+  await list.press("Enter");
+  const missing = page.getByRole("listitem").filter({ hasText: /軌道なし（/ }).first();
+  const missingPoint = (await missing.innerText()).match(/^ポイント (\d+)/)?.[1];
+  expect(missingPoint).toBeDefined();
+  await expect(missing.getByRole("link")).toHaveAttribute("href", `${match}/points?point=demo-001-p${missingPoint}`);
+  await list.press("Enter");
+
+  const pairs = page.getByRole("radiogroup", { name: "サーブしたペア" });
+  await pairs.getByRole("radio", { name: "デモペアA" }).press("ArrowRight");
+  const pairB = pairs.getByRole("radio", { name: "デモペアB" });
+  await expect(pairB).toBeFocused();
+  await expect(pairB).toHaveAttribute("aria-checked", "true");
+  await expect(frame).toHaveAttribute("aria-label", "デモペアBのサーブの軌道");
+
+  const layout = page.getByRole("radiogroup", { name: "並べ方" });
+  await layout.getByRole("radio", { name: "4つに並べる" }).press("ArrowRight");
+  await expect(layout.getByRole("radio", { name: "重ねる" })).toBeFocused();
+  await expect(frame.getByTestId("trajectory-top-view")).toHaveCount(1);
+  const number = page.getByRole("radiogroup", { name: "サーブ", exact: true });
+  await number.getByRole("radio", { name: "すべて" }).press("End");
+  const second = number.getByRole("radio", { name: "第2" });
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("coverage-note")).toContainText("絞り込みで非表示");
+
+  await page.getByRole("button", { name: "最初の軌道を選ぶ" }).press("Enter");
+  const card = page.getByTestId("selection-card");
+  const selected = card.getByText(/^ポイント \d+ · 第2サーブ/);
+  await expect(selected).toBeVisible();
+  const numberOfPoint = (await selected.innerText()).match(/^ポイント (\d+)/)?.[1];
+  expect(numberOfPoint).toBeDefined();
+  await page.screenshot({ path: info.outputPath(`${info.project.name}-serve-2d.png`), fullPage: true });
+  await card.getByRole("button", { name: "このポイントを開く" }).press("Enter");
+  await expect(page).toHaveURL(`${match}/points?point=demo-001-p${numberOfPoint}`);
+  await expect(page.getByRole("heading", { name: `ポイント ${numberOfPoint}`, exact: true })).toBeVisible();
 });

@@ -176,6 +176,7 @@ test("a direct link opens the match tab with the sidebar selection", async ({ pa
 test("the positioning tab compares all three phases and opens the exact point using the keyboard", async ({ page, isMobile }) => {
   await page.goto("/matches/demo-001");
   await openSidebar(page, isMobile);
+  await expect(sidebar(page).getByRole("link", { name: "サーブ分析", exact: true })).toHaveAttribute("href", "/matches/demo-001/serve");
   await sidebar(page).getByRole("link", { name: "ポジショニング", exact: true }).click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/matches\/demo-001\/positions$/);
@@ -187,8 +188,23 @@ test("the positioning tab compares all three phases and opens the exact point us
   await expect(tab(page, "ポジショニング")).toHaveAttribute("aria-current", "page");
   await expect(frame).toHaveAttribute("data-viz-phase", "ready", { timeout: 15_000 });
   const groups = page.getByTestId("position-panel-labels");
-  await expect(groups).toContainText("得点したポイント");
-  await expect(groups).toContainText("失点したポイント");
+  await expect(groups.getByText("得点したポイント", { exact: true })).toBeVisible();
+  await expect(groups.getByText("失点したポイント", { exact: true })).toBeVisible();
+  const distribution = page.getByRole("region", { name: "位置の分布" });
+  const summary = distribution.getByText("表示の内訳", { exact: true });
+  const coverage = distribution.getByTestId("coverage-note");
+  const qualityCounts = distribution.getByText(/観測した位置 \d+点/);
+  const densityNote = distribution.getByText(/^密度は位置の集まり具合/);
+  await expect(distribution.getByTestId("position-legend")).not.toContainText(/\d+点/);
+  await expect(coverage).toBeHidden();
+  await expect(qualityCounts).toBeHidden();
+  await expect(densityNote).toBeHidden();
+  await summary.press("Enter");
+  await expect(coverage).toBeVisible();
+  await expect(coverage).toContainText(/表示 \d+点／全 \d+点.*選手を観測できない/);
+  await expect(qualityCounts).toBeVisible();
+  await expect(qualityCounts).toContainText(/推定した位置 \d+点・観測か推定か不明 \d+点/);
+  await expect(densityNote).toBeVisible();
   const zones = page.getByRole("table", { name: "デモペアAのエリア別の位置割合" });
   await expect(zones.getByRole("cell").first()).toHaveText(/^\d+%$/);
   await expect(page.getByRole("table", { name: "デモペアBのエリア別の位置割合" })).toBeVisible();
@@ -207,7 +223,9 @@ test("the positioning tab compares all three phases and opens the exact point us
   await shot.press("End");
   await expect(end).toBeChecked();
   await expect(frame).toHaveAccessibleName("ポイント終了の選手位置");
-  await expect(page.getByTestId("coverage-note")).toContainText("ポイントの終了時刻が不明");
+  await expect(coverage).toContainText("ポイントの終了時刻が不明");
+  await summary.press("Enter");
+  await expect(coverage).toBeHidden();
   await page.getByText("集計の内訳", { exact: true }).first().click();
   await expect(page.getByText(/エリア判定済み/).filter({ visible: true })).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);

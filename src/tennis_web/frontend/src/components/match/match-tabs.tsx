@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
+import { useEffect, useRef } from "react";
 
 import { activeAnalysisTab, ANALYSIS_TABS, matchPath, type AnalysisTab } from "@/lib/navigation/analysis-tabs";
 import { cn } from "@/lib/utils";
@@ -10,8 +11,19 @@ import { cn } from "@/lib/utils";
 /** Registered analysis tabs of a match, with the one `pathname` shows selected. */
 export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly AnalysisTab[]; matchId: string; pathname: string }) {
   const active = activeAnalysisTab(tabs, matchId, pathname);
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // A sidebar or direct link may open a tab beyond the narrow viewport.
+    const nav = navRef.current;
+    const link = nav?.querySelector('a[aria-current="page"]');
+    if (!nav || !link) return;
+    const row = nav.getBoundingClientRect();
+    const tab = link.getBoundingClientRect();
+    if (tab.right > row.right) nav.scrollLeft += tab.right - row.right;
+    else if (tab.left < row.left) nav.scrollLeft += tab.left - row.left;
+  }, [active]);
   return (
-    <nav aria-label="試合の表示切り替え" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+    <nav ref={navRef} aria-label="試合の表示切り替え" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <ul className="flex w-fit gap-1 rounded-xl bg-muted p-1">
         {tabs.map((tab) => {
           const href = matchPath(matchId, tab.segment);

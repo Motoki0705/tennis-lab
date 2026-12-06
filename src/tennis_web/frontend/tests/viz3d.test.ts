@@ -26,7 +26,7 @@ import {
   preparePositions,
 } from "../src/lib/viz3d/positions";
 import { stepId } from "../src/lib/viz3d/selection";
-import { groupServes, layoutServes, type ServeItem } from "../src/lib/viz3d/serves";
+import { groupServes, layoutServes, serveToTrajectory, type ServeItem } from "../src/lib/viz3d/serves";
 import {
   advancePlayback,
   alignTo,
@@ -305,8 +305,9 @@ test("both serve displays apply the drawing limit and count every serve once", (
     serve(`s${i}`, sides[i % 3], outcomes[Math.floor(i / 3) % 3], i % 4 === 0 ? 2 : 1),
   );
   serves.push({ ...serve("bad", "deuce", "won"), segments: [] });
+  serves.push({ ...serve("missing", "deuce", "won"), segments: [], trajectoryMissingReason: "ボールを追えなかった" });
   const sum = (c: ReturnType<typeof layoutServes>["counts"]) =>
-    c.drawn + c.hiddenByFilter + c.sideUnknown + c.outcomeUnknown + c.invalid + c.overLimit;
+    c.drawn + c.hiddenByFilter + c.sideUnknown + c.outcomeUnknown + c.missing + c.invalid + c.overLimit;
   for (const display of ["grid", "overlay"] as const) {
     for (const limit of [5, 300]) {
       for (const serveNumber of ["all", 1] as const) {
@@ -318,12 +319,14 @@ test("both serve displays apply the drawing limit and count every serve once", (
         assert.equal(sum(layout.counts), serves.length, `${display} ${limit} ${serveNumber}: every serve counted once`);
         assert.equal(layout.counts.invalid, 1);
         assert.deepEqual(layout.problems, [{ reason: "点列がない", count: 1 }]);
+        assert.deepEqual(layout.missing, [{ reason: "ボールを追えなかった", count: 1 }]);
         assert.equal(new Set(drawnInPanels.map((i) => i.id)).size, drawnInPanels.length);
       }
     }
     const capped = layoutServes(serves, { display, serveNumber: "all", serveSide: "all", limit: 5 });
     assert.equal(capped.counts.drawn, 5);
-    assert.ok(capped.counts.overLimit > 0);
+    // Only 28 of the 60 drawable attempts have both a serve side and a confirmed winner.
+    assert.equal(capped.counts.overLimit, display === "grid" ? 23 : 55);
   }
   const grid = layoutServes(serves, { display: "grid", serveNumber: "all", serveSide: "all" });
   assert.equal(grid.panels.length, 4);
@@ -990,9 +993,14 @@ test("synthetic lab data is deterministic and valid for the parts", () => {
   for (const i of trajectories.A.items) assert.ok(i.segments[0][0][2] < 1.5, i.id);
 
   const serves = labServes();
-  for (const s of [...serves.A, ...serves.B]) assert.equal(trajectoryProblem({ ...s, category: "won" }), null);
+  for (const serve of [...serves.A, ...serves.B]) {
+    if (serve.trajectoryMissingReason) assert.equal(serve.segments.length, 0);
+    else assert.equal(trajectoryProblem(serveToTrajectory(serve)), null, serve.id);
+    assert.ok(serve.point && points.has(serve.point.pointId), serve.id);
+  }
+  assert.ok([...serves.A, ...serves.B].some((serve) => serve.trajectoryMissingReason));
   // Pair A faces +y, so its right (deuce) half is x > 0 and the serve goes across.
-  for (const s of serves.A.filter((s) => s.serveSide === "deuce" && s.bounce?.call === "in")) {
+  for (const s of serves.A.filter((s) => !s.trajectoryMissingReason && s.serveSide === "deuce" && s.bounce?.call === "in")) {
     const start = s.segments[0][0];
     assert.ok(start[1] > 0 && start[2] < -COURT.halfLength, s.id);
     assert.ok(s.bounce!.x < 0 && s.bounce!.y > 0 && s.bounce!.y < COURT.serviceLineFromNet, s.id);

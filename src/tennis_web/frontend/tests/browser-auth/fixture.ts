@@ -7,7 +7,7 @@ import { encode } from "next-auth/jwt";
 import { signServerToken, type ServerIdentity } from "../../src/lib/auth/token";
 
 /** Shared steps of the invite-only browser tests against the disposable Web schema. */
-export const apiOrigin = process.env.TENNIS_WEB_API_ORIGIN!;
+export const apiOrigin = process.env.TENNIS_WEB_BROWSER_API_ORIGIN!;
 export const uiOrigin = process.env.AUTH_URL!;
 export const matchId = process.env.TENNIS_WEB_BROWSER_MATCH_ID!;
 const repo = process.env.TENNIS_WEB_BROWSER_REPO!;

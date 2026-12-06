@@ -101,9 +101,9 @@ export function VizFrame({
   const coarsePointer = useCoarsePointer();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const mountedAt = useRef(0);
+  const checkedAttempt = useRef<number | null>(null);
   const [phase, setPhase] = useState<Phase>("checking");
   const [attempt, setAttempt] = useState(0);
-  const checkedAttempt = useRef<number | null>(null);
   const [view, setView] = useState<ViewPreset>(initialView);
   const [viewNonce, setViewNonce] = useState(0);
   const [touchOrbit, setTouchOrbit] = useState(false);
@@ -115,7 +115,7 @@ export function VizFrame({
   const [bench, setBench] = useState<BenchmarkSummary | null | "running">(null);
 
   useEffect(() => {
-    // Cache Components can restart effects when a visited tab is shown again.
+    // A cached route replays effects while retaining its renderer and phase.
     if (checkedAttempt.current === attempt) return;
     checkedAttempt.current = attempt;
     mountedAt.current = performance.now();

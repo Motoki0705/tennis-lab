@@ -67,9 +67,13 @@ test("positions reject stale generations even for an empty page", async () => {
   const unavailable = await loadPositionPages(GEN, () => empty);
   assert.equal(unavailable.unavailableReason, "positioning_requires_extraction");
   assert.equal(positionZoneTable({ metricDefinitions: [], metrics: [] }, unavailable), null);
-  await assert.rejects(loadPositionPages("other-generation", () => empty), /offset 0 differs from match generation/);
+  await assert.rejects(loadPositionPages("other-generation", () => empty), {
+    name: "PositionGenerationMismatch", message: /offset 0 differs from match generation/,
+  });
   await assert.rejects(loadPositionPages(null, () => empty), /offset 0 differs from match generation/);
-  await assert.rejects(loadPositionPages(GEN, (offset) => offset === 0 ? PAGE : { ...NEXT_PAGE, generation: "new" }), /offset 500 differs from match generation/);
+  await assert.rejects(loadPositionPages(GEN, (offset) => offset === 0 ? PAGE : { ...NEXT_PAGE, generation: "new" }), {
+    name: "PositionGenerationMismatch", message: /offset 500 differs from match generation/,
+  });
 });
 
 test("positions reject skipped, repeated or inconsistent page contents", async () => {
