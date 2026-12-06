@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import { checkServeAnalysis, serveConditionKey, serveMetricSpecs } from "../src/lib/contract/serve-analysis";
+import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
+import { serveSample } from "../src/lib/demo/analytics-rules";
+import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
+import { serveItem } from "../src/lib/viz3d/adapters";
+
+const [match] = demoMatches();
+const fixture = demoServeAnalysis(match.id);
+assert.ok(fixture);
+const response: ServeAnalysis = fixture;
+
+test("the wire response has no page parameters or metadata and the demo fills the required fields", () => {
+  const openapi = JSON.parse(readFileSync(new URL("../../backend/openapi.json", import.meta.url), "utf8"));
+  const endpoint = openapi.paths["/v0/matches/{id}/serves"].get;
+  assert.deepEqual(endpoint.parameters.map(({ name, in: location }: { name: string; in: string }) => [name, location]), [["id", "path"]]);
+  assert.equal(endpoint.responses["200"].content["application/json"].schema.$ref, "#/components/schemas/ServeAnalysis");
+  const schema = openapi.components.schemas;
+  const sameKeys = (obj: object, required: string[]) => assert.deepEqual(Object.keys(obj).sort(), [...required].sort());
+  sameKeys(response, schema.ServeAnalysis.required);
+  for (const row of response.serves) {
+    sameKeys(row, schema.ServeAnalysisRow.required);
+    sameKeys(row.outcome, schema.ServeAnalysisOutcome.required);
+    sameKeys(row.evidence, schema.ServeEvidence.required);
+  }
+  const [speed, t, body, wide, overhead, underhand] = serveMetricSpecs("ad", "lost").map(({ bins }) => serveConditionKey(bins));
+  assert.equal(speed, "serve_side=ad&point_outcome=lost");
+  assert.deepEqual([t, body, wide], ["t", "body", "wide"].map((course) => `${speed}&serve_course=${course}`));
+  assert.deepEqual([overhead, underhand], ["overhead", "underhand"].map((type) => `${speed}&serve_type=serve_${type}`));
+});
+
+test("demo serves cover the same attempts, points and generation as match details", () => {
+  for (const demo of demoMatches()) {
+    const analysis = demoServeAnalysis(demo.id);
+    assert.ok(analysis);
+    const table = checkServeAnalysis(demo, analysis);
+    assert.ok(table);
+    assert.equal(analysis.metrics.length, 48);
+    for (const side of ["A", "B"] as const) {
+      assert.equal(table[side].length, 4);
+      assert.ok(table[side].every((group) => group.breakdown.length === 5));
+    }
+    const expected = demo.points.flatMap((point) => point.shots.filter((shot) => shot.role === "serve")
+      .map((shot, i) => [point.id, shot.id, i + 1]));
+    assert.deepEqual(analysis.serves.map((row) => [row.pointId, row.shotId, row.serveNumber]), expected);
+    assert.ok(analysis.serves.some((row) => row.trajectory === null && row.trajectoryMissingReason));
+    const estimated = demo.points.find((point) => point.winner?.status === "estimated");
+    assert.ok(estimated);
+    const held = analysis.serves.find((row) => row.pointId === estimated.id);
+    assert.equal(held?.pointOutcome, null);
+    assert.equal(held?.pointOutcomeMissingReason, "human_winner_not_confirmed");
+  }
+  assert.equal(demoServeAnalysis("no-such-match"), null);
+});
+
+test("independently deserialized match and endpoint payloads agree, while stale and partial results fail", () => {
+  const received = JSON.parse(JSON.stringify(response)) as ServeAnalysis;
+  received.metrics.reverse();
+  assert.ok(checkServeAnalysis(match, received));
+  assert.throws(() => checkServeAnalysis(match, { ...received, matchId: "m-2" }), /does not match/);
+  assert.throws(() => checkServeAnalysis(match, { ...received, generation: "rotated" }), /does not match/);
+  const paged = { ...received, offset: 0, limit: 10, total: received.serves.length };
+  assert.throws(() => checkServeAnalysis(match, paged), /unpaginated/);
+  assert.throws(() => checkServeAnalysis(match, { ...received, serves: received.serves.slice(1) }), /candidates.*rows/);
+  assert.throws(() => checkServeAnalysis(match, { ...received, metrics: received.metrics.slice(1) }), /Missing serve metric/);
+  assert.throws(() => checkServeAnalysis(match, { ...received, metrics: [...received.metrics, received.metrics[0]] }), /duplicated/);
+  const [saved, ...rest] = received.metrics;
+  const changed = { ...saved, value: { kind: "reference", value: 0.43, numerator: 3, denominator: 7, unresolved: 1 } } as const;
+  assert.throws(() => checkServeAnalysis(match, { ...received, metrics: [changed, ...rest] }), /differs from match detail/);
+});
+
+test("an older generation may lack serve cells entirely, but partial definitions are an error", () => {
+  const ids = new Set(response.metrics.map((cell) => cell.metricId));
+  const old = { ...match, metrics: match.metrics.filter((cell) => !ids.has(cell.metricId)),
+    metricDefinitions: match.metricDefinitions.filter((def) => !ids.has(def.id)) };
+  assert.equal(checkServeAnalysis(old, { ...response, metrics: [] }), null);
+  assert.throws(() => checkServeAnalysis({ ...old, metricDefinitions: match.metricDefinitions }, { ...response, metrics: [] }), /Missing serve metric/);
+});
+
+test("point references, duplicate IDs and inconsistent missing reasons fail with the field named", () => {
+  const [row, ...rest] = response.serves;
+  const check = (patch: Partial<ServeAnalysisRow>) => checkServeAnalysis(match, { ...response, serves: [{ ...row, ...patch }, ...rest] });
+  assert.throws(() => check({ pointId: "no-such-point" }), /does not list/);
+  assert.throws(() => check({ id: rest[0].id }), /duplicate serve ID/);
+  assert.throws(() => check({ serveNumber: null, serveNumberMissingReason: null }), /serveNumber/);
+  assert.throws(() => check({ pointOutcome: null, pointOutcomeMissingReason: "" }), /pointOutcome/);
+  assert.throws(() => check({ trajectory: null, trajectoryMissingReason: null }), /trajectory/);
+  assert.throws(() => check({ course: "wide", courseMissingReason: "contact_x_missing" }), /course/);
+  assert.throws(() => check({ outcome: { result: null, kind: "confirmed", holdReason: null, source: null } }), /result confirmation/);
+});
+
+test("serve statistics exclude lets and known outsiders before holding missing facts, and keep both attempts", () => {
+  const [speed, ...breakdown] = serveMetricSpecs("deuce", "won");
+  const wide = breakdown.find((spec) => spec.id === "serve.course_share" && spec.bins.serve_course === "wide");
+  assert.ok(wide);
+  const row: ServeAnalysisRow = { ...response.serves[0], serverTeam: "A", serveSide: "deuce", serveSideMissingReason: null,
+    pointOutcome: "won", pointOutcomeMissingReason: null, result: "in", resultMissingReason: null, serveNumber: 2,
+    speedKmh: 108, speedMissingReason: null, course: "wide", courseMissingReason: null };
+  assert.deepEqual(serveSample(row, "A", speed), { kind: "counted", hit: true, measurement: 108, reference: true });
+  assert.deepEqual(serveSample({ ...row, serveNumber: 1, result: "fault", course: "body" }, "A", wide),
+    { kind: "counted", hit: false, measurement: null, reference: true });
+  assert.deepEqual(serveSample({ ...row, result: "let" }, "B", speed), { kind: "excluded", reason: "service_let" });
+  assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "B", speed),
+    { kind: "excluded", reason: "other_service_team" });
+  assert.deepEqual(serveSample({ ...row, serveSide: "ad", pointOutcome: null, pointOutcomeMissingReason: "human_winner_not_confirmed" }, "A", speed),
+    { kind: "excluded", reason: "outside_serve_condition" });
+  assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "A", speed),
+    { kind: "unknown", reason: "outgoing_speed_unavailable" });
+});
+
+test("the adapter keeps flight pieces, bounce evidence and the authorized point link; missing paths still link", () => {
+  const point: Point = { ...match.points[0], media: { ...match.points[0].media, videoAvailable: true } };
+  const row: ServeAnalysisRow = {
+    ...response.serves[0], pointId: point.id, serveSide: "ad", pointOutcome: "lost", serveNumber: 2,
+    result: "fault", outcome: { result: "fault", kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
+    landing: { x: 3.3, y: -6.8, call: "out", source: "observed" },
+    trajectory: { version: "shot_trajectory.v1", coordinateSystem: "court_pair_a_negative_y", sourceKind: "observed",
+      input: { sceneSchemaVersion: 4, sceneSha256: "scene", geometryVersion: "s4", observationSha256: null },
+      segments: [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]] },
+    trajectoryMissingReason: null,
+  };
+  const item = serveItem(row, point);
+  assert.deepEqual(item.segments, [[[0, -1, 12, 2.5]], [[0.2, 1, 2, 1.8], [0.7, 3.3, -6.8, 0.03]]]);
+  assert.deepEqual(item.bounce, { x: 3.3, y: -6.8, call: "out", source: "observed" });
+  assert.deepEqual([item.serveSide, item.outcome, item.serveNumber], ["ad", "lost", 2]);
+  assert.deepEqual(item.point, { pointId: point.id, hasVideo: true });
+  const held = serveItem({ ...row, trajectory: null, trajectoryMissingReason: "shot_geometry_missing" }, point);
+  assert.deepEqual(held.segments, []);
+  assert.equal(held.trajectoryMissingReason, "打球の計測データがない");
+  assert.deepEqual(held.point, item.point);
+  assert.equal(serveItem({ ...row, pointId: null }, null).point, null);
+  assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
+});

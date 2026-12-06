@@ -4,7 +4,7 @@
  * `pointOutcome` of PR #3632 for #3610); the view never derives them from the
  * coordinates or the score.
  */
-import type { MissingCount } from "./missing";
+import { countByReason, type MissingCount } from "./missing";
 import { OUTCOME_CATEGORIES } from "./outcome";
 import type { PointLink } from "./point-link";
 import {
@@ -31,6 +31,8 @@ export interface ServeItem {
   /** 1st or 2nd serve; `null` when unknown. */
   serveNumber: 1 | 2 | null;
   segments: readonly (readonly TrajectorySample[])[];
+  /** A missing path reported by the data source, separate from invalid samples. */
+  trajectoryMissingReason?: string | null;
   bounce: BounceMark | null;
   point: PointLink | null;
   label: string;
@@ -104,6 +106,7 @@ export interface ServeLayoutOptions {
 export interface ServeLayout {
   /** Four cells in `SERVE_GRID` order, or one overlay panel. */
   panels: { key: string; items: TrajectoryItem[] }[];
+  missing: MissingCount[];
   /** The serves not drawn because of their samples, by problem (their total is `counts.invalid`). */
   problems: MissingCount[];
   /** Single-sample pieces of the drawn serves, which have no line. */
@@ -117,6 +120,7 @@ export interface ServeLayout {
     /** Grid only: no court side, or no confirmed point result. */
     sideUnknown: number;
     outcomeUnknown: number;
+    missing: number;
     invalid: number;
     overLimit: number;
   };
@@ -135,7 +139,9 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
   );
   const grid = options.display === "grid" ? groupServes(shown) : null;
   const candidates = grid ? shown.filter((s) => s.serveSide !== null && s.outcome !== null) : shown;
-  const prepared = prepareTrajectories(candidates.map(serveToTrajectory), OUTCOME_CATEGORIES, options.limit ?? DEFAULT_TRAJECTORY_LIMIT);
+  const missing = candidates.flatMap((s) => s.trajectoryMissingReason ? [s.trajectoryMissingReason] : []);
+  const drawable = candidates.filter((s) => !s.trajectoryMissingReason);
+  const prepared = prepareTrajectories(drawable.map(serveToTrajectory), OUTCOME_CATEGORIES, options.limit ?? DEFAULT_TRAJECTORY_LIMIT);
   const cellOf = new Map(candidates.map((s) => [s.id, s.serveSide && s.outcome ? serveCellKey(s.serveSide, s.outcome) : null]));
   const panels = grid
     ? SERVE_GRID.map((c) => {
@@ -145,6 +151,7 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
     : [{ key: "overlay", items: prepared.drawn }];
   return {
     panels,
+    missing: countByReason(missing),
     problems: problemCounts(prepared.invalid),
     isolatedPoints: prepared.isolatedPoints,
     counts: {
@@ -153,6 +160,7 @@ export function layoutServes(serves: readonly ServeItem[], options: ServeLayoutO
       hiddenByFilter: serves.length - shown.length,
       sideUnknown: grid?.sideUnknown ?? 0,
       outcomeUnknown: grid?.outcomeUnknown ?? 0,
+      missing: missing.length,
       invalid: prepared.invalid.length,
       overLimit: prepared.overLimit,
     },

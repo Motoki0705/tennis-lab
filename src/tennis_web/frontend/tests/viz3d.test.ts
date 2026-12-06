@@ -305,8 +305,9 @@ test("both serve displays apply the drawing limit and count every serve once", (
     serve(`s${i}`, sides[i % 3], outcomes[Math.floor(i / 3) % 3], i % 4 === 0 ? 2 : 1),
   );
   serves.push({ ...serve("bad", "deuce", "won"), segments: [] });
+  serves.push({ ...serve("missing", "deuce", "won"), segments: [], trajectoryMissingReason: "ボールを追えなかった" });
   const sum = (c: ReturnType<typeof layoutServes>["counts"]) =>
-    c.drawn + c.hiddenByFilter + c.sideUnknown + c.outcomeUnknown + c.invalid + c.overLimit;
+    c.drawn + c.hiddenByFilter + c.sideUnknown + c.outcomeUnknown + c.missing + c.invalid + c.overLimit;
   for (const display of ["grid", "overlay"] as const) {
     for (const limit of [5, 300]) {
       for (const serveNumber of ["all", 1] as const) {
@@ -318,6 +319,7 @@ test("both serve displays apply the drawing limit and count every serve once", (
         assert.equal(sum(layout.counts), serves.length, `${display} ${limit} ${serveNumber}: every serve counted once`);
         assert.equal(layout.counts.invalid, 1);
         assert.deepEqual(layout.problems, [{ reason: "点列がない", count: 1 }]);
+        assert.deepEqual(layout.missing, [{ reason: "ボールを追えなかった", count: 1 }]);
         assert.equal(new Set(drawnInPanels.map((i) => i.id)).size, drawnInPanels.length);
       }
     }

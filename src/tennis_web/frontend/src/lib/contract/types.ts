@@ -447,6 +447,7 @@ export interface ServeAnalysisRow {
 export interface ServeAnalysis {
   matchId: string;
   generation: string;
+  /** `/serves` returns the whole match in one response. */
   serves: ServeAnalysisRow[];
   metrics: MetricCell[];
 }
