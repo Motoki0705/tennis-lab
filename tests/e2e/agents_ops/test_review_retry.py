@@ -110,8 +110,10 @@ def test_retry_recovers_latest_failure_after_same_round_capacity_deferral(
     assert len(calls.read_text().splitlines()) == 2
 
 
-@pytest.mark.parametrize("ci", ["SUCCESS", "FAILURE"])
-def test_retry_after_503_obeys_current_head_ci(parent_env: ParentEnv, ci: str) -> None:
+@pytest.mark.parametrize("mergeable", [True, False])
+def test_retry_after_503_obeys_current_head_gate(
+    parent_env: ParentEnv, mergeable: bool
+) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
     initial = request(
@@ -147,7 +149,7 @@ def test_retry_after_503_obeys_current_head_ci(parent_env: ParentEnv, ci: str) -
 
     remote = p.state()
     head = remote["prs"][0]["head"]["sha"]
-    remote["prs"][0]["statusCheckRollup"][0]["conclusion"] = ci
+    remote["prs"][0]["mergeable"] = mergeable
     p.save(remote)
     args = retry_args(p, initial)
     env = (
@@ -191,13 +193,13 @@ if 'review.merge_gate' in sys.orig_argv:
             REVIEW_EXPECTED_RUNNER=str(fake),
             REVIEW_HOOK_LOADED=str(p.root / "lock-check-loaded"),
         )
-        if ci == "SUCCESS"
+        if mergeable
         else None
     )
     result = json.loads(p.cli(*args, extra=env).stdout)
     join_controller(state_file)
     # The lock checks ran in the controller, not nowhere.
-    assert (p.root / "lock-check-loaded").is_file() == (ci == "SUCCESS")
+    assert (p.root / "lock-check-loaded").is_file() == mergeable
     assert result["review"]["round"] == 2
     assert "result" in result["review"], result["review"]
     assert result["review"]["result"]["reviewed_heads"] == {str(numbers[0]): head}
@@ -214,12 +216,12 @@ if 'review.merge_gate' in sys.orig_argv:
     ]
     assert runtime.read_bytes() == failed_record
     merges = [c for c in p.calls() if c[:2] == ["pr", "merge"]]
-    if ci == "SUCCESS":
+    if mergeable:
         assert result["status"] == "completed" and len(merges) == 1
         assert merges[0][merges[0].index("--match-head-commit") + 1] == head
     else:
         assert result["status"] == "parent_wait" and merges == []
-        assert result["prs"][0]["ci"]["status"] == "failure"
+        assert result["prs"][0]["attempts"][0]["details"]["reason"] == "conflict"
     assert p.cli(*retry_args(p, result, failed_round=2), ok=False).returncode == 2
     assert len(calls.read_text().splitlines()) == 2
 

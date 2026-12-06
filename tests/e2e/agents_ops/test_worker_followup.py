@@ -233,16 +233,6 @@ def local_result(root, job, **kwargs):
                 assert channel.recv(1) == b"C"
     return result
 worker_monitor.local_result = local_result
-original_ci = worker_monitor.ci_result
-def ci_result(backend, request, branch, *, root):
-    result = original_ci(backend, request, branch, root=root)
-    if result is None and (address := os.environ.pop("FAKE_CI_PENDING", None)):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
-            channel.connect(address)
-            channel.sendall(request["head"].encode())
-            assert channel.recv(1) == b"C"
-    return result
-worker_monitor.ci_result = ci_result
 original_run = manual_workers.run_worker
 def run_worker(*args, **kwargs):
     try:
@@ -359,34 +349,6 @@ def assert_same_worker(p: ParentEnv, count: int) -> None:
     assert len(sessions) == 1
 
 
-def set_ci(p: ParentEnv, conclusion: str) -> None:
-    state = p.state()
-    pr = p.pr(123, 10, head=HEAD, branch="codex/worker")
-    pr["statusCheckRollup"] = [
-        {
-            "__typename": "CheckRun",
-            "name": "Python",
-            "status": "COMPLETED",
-            "conclusion": conclusion,
-        }
-    ]
-    pr["labels"] = []
-    p.env["MANUAL_PR_AFTER_START"] = json.dumps(pr)
-    state["fake_ci_log_ids"] = ["456"]
-    state["failed_ci_jobs"] = {
-        "123": [
-            {
-                "id": 456,
-                "name": "CPU tests",
-                "html_url": "https://github.com/o/r/actions/runs/123/job/456",
-                "steps": [{"name": "Test", "conclusion": "failure"}],
-                "conclusion": "failure",
-            }
-        ]
-    }
-    p.save(state)
-
-
 def set_job(p: ParentEnv, job: str, status: str, *, code: int = 0) -> None:
     root = Path(p.env["TRAINING_QUEUE_DIR"])
     path = root / status / job
@@ -423,7 +385,12 @@ def set_job(p: ParentEnv, job: str, status: str, *, code: int = 0) -> None:
 
 
 @pytest.mark.parametrize(
-    "report", ["成果のみ", waiting("unknown", job_ids=["100_1_a.job"])]
+    "report",
+    [
+        "成果のみ",
+        waiting("unknown", job_ids=["100_1_a.job"]),
+        waiting("ci", pr=123, head=HEAD, resume_on_success=False),
+    ],
 )
 def test_run_worker_rejects_invalid_declaration(
     service: ParentEnv, report: str
@@ -442,129 +409,6 @@ def test_run_worker_rejects_invalid_declaration(
     result = joined(p, ok=False)
     assert result["wait_state"] == "followup_error"
     assert result["worker_result_id"] == notice["id"]
-
-
-@pytest.mark.parametrize(
-    ("conclusion", "follow_on"),
-    [("success", False), ("success", True), ("failure", False)],
-)
-def test_ci_resumes_only_for_failure_or_follow_on_work(
-    service: ParentEnv, conclusion: str, follow_on: bool
-) -> None:
-    p = service
-    set_ci(p, conclusion)
-    extra = {"next_step": "ドラフトを解除する。"} if follow_on else {}
-    launch(
-        p, waiting("ci", pr=123, head=HEAD, resume_on_success=follow_on, **extra), DONE
-    )
-    result = joined(p)
-    resumed = follow_on or conclusion == "failure"
-    assert result["wait_state"] == "ended"
-    assert result["followup"]["state"] == "done"
-    assert result["worker_results"]["pending"][0]["result"] == "done"
-    assert result["followup"]["auto_resumes"] == int(resumed)
-    assert result["followup"]["observation"]["head"] == HEAD
-    assert_same_worker(p, 1 + int(resumed))
-    assert result["final_file"] == str(latest(p) / "final.md")
-    if resumed:
-        prompt = (latest(p) / "prompt.md").read_text()
-        if follow_on:
-            assert "ドラフトを解除する。" in prompt
-        else:
-            for evidence in (
-                "CPU tests",
-                '"failed_steps"',
-                "ERROR: regression in fixture step",
-            ):
-                assert evidence in prompt
-    assert len((p.root / "service-starts.jsonl").read_text().splitlines()) == 1
-
-
-def test_ci_resumes_on_pr_conflict_and_finishes_after_new_head_passes(
-    service: ParentEnv,
-) -> None:
-    p = service
-    resolved_head = "d" * 40
-    pr = p.pr(123, 10, head=HEAD, branch="codex/worker")
-    pr.update(
-        mergeable=None,
-        mergeable_state="unknown",
-        statusCheckRollup=[],
-        labels=[],
-    )
-    p.env["MANUAL_PR_AFTER_START"] = json.dumps(pr)
-    p.env["MANUAL_PR_UPDATES_SEQUENCE"] = json.dumps(
-        {
-            "2": {
-                "number": 123,
-                "head": {**pr["head"], "sha": resolved_head},
-                "mergeable": True,
-                "mergeable_state": "clean",
-                "statusCheckRollup": [
-                    {
-                        "__typename": "CheckRun",
-                        "name": "Python",
-                        "status": "COMPLETED",
-                        "conclusion": "SUCCESS",
-                    }
-                ],
-            }
-        }
-    )
-    with tempfile.TemporaryDirectory(prefix="ci-conflict-") as short:
-        address = Path(short) / "pending.sock"
-        p.env["FAKE_CI_PENDING"] = str(address)
-        with listening(address) as server:
-            launch(
-                p,
-                waiting("ci", pr=123, head=HEAD, resume_on_success=False),
-                waiting("ci", pr=123, head=resolved_head, resume_on_success=False),
-            )
-            with connected(server) as gate:
-                assert gate.recv(1024).decode() == HEAD
-                assert len(runner_calls(p)) == 1
-                state = p.state()
-                state["prs"][0].update(mergeable=False, mergeable_state="dirty")
-                p.save(state)
-                gate.sendall(b"C")
-    result = joined(p)
-    assert result["wait_state"] == "ended"
-    assert result["followup"]["state"] == "done"
-    assert result["followup"]["auto_resumes"] == 1
-    assert result["followup"]["observation"] == {
-        "kind": "ci",
-        "pr": 123,
-        "head": resolved_head,
-        "status": "success",
-        "reasons": [],
-    }
-    assert_same_worker(p, 2)
-    prompt = (latest(p) / "prompt.md").read_text()
-    assert "merge conflict" in prompt
-    assert "最新のmain" in prompt
-    assert "PARENT_RESULT" in prompt
-    assert '"pr_conflict"' in prompt
-    assert '"dirty"' in prompt
-    assert HEAD in prompt
-    assert "CIが成功" not in prompt
-
-
-def test_ci_rejects_stale_head_and_shares_the_review_lease(service: ParentEnv) -> None:
-    p = service
-    set_ci(p, "success")
-    lease = importlib.import_module("lib.ops_review.review_locks").pr_lease
-    with lease(state_dir(p), "o/r", 123):
-        launch(p, waiting("ci", pr=123, head=HEAD, resume_on_success=False))
-        assert "active progression" in joined(p, ok=False)["followup"]["reason"]
-    run(
-        p,
-        "--resume",
-        MANUAL_FINAL_SEQUENCE=json.dumps(
-            [DONE, waiting("ci", pr=123, head="b" * 40, resume_on_success=False)]
-        ),
-    )
-    assert "reserved HEAD" in joined(p, ok=False)["followup"]["reason"]
-    assert not any("check-runs?" in " ".join(call) for call in p.calls())
 
 
 def test_queue_waits_for_every_job_and_duplicate_controller_cannot_resume(

@@ -1,4 +1,4 @@
-"""Detached controller for manual worker CI, queue, and local job follow-ups."""
+"""Detached controller for manual worker queue and local job follow-ups."""
 
 from __future__ import annotations
 
@@ -19,9 +19,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -31,9 +29,6 @@ if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
     require()
 
 from dispatcher.runtime import process_identity  # noqa: E402
-from lib.ops_review.progression import CI_TIMEOUT, RateWait  # noqa: E402
-from lib.ops_review.progression_backend import LiveBackend  # noqa: E402
-from lib.ops_review.review_locks import pr_lease  # noqa: E402
 from runtime.context import (  # noqa: E402
     GENERATION_FD_ENV,
     HOME_ENV,
@@ -48,7 +43,7 @@ from .local_jobs import LOCAL_JOB_ENV_VAR, notify_ready  # noqa: E402
 from .policy import digest  # noqa: E402
 from .snapshot import git  # noqa: E402
 from .state import Store  # noqa: E402
-from .worker_wait_sources import ci_result, local_result, queue_result  # noqa: E402
+from .worker_wait_sources import local_result, queue_result  # noqa: E402
 
 POLL_SECONDS = 10
 FORWARDED_ENV = (
@@ -209,19 +204,7 @@ class Monitor:
     ) -> dict[str, Any] | None:
         request = record["wait"]
         observe: Callable[[], dict[str, Any] | None]
-        lease: AbstractContextManager[object]
-        deadline: float | None
-        if request["kind"] == "ci":
-            backend = LiveBackend(
-                {"request": {"repo": self.repo, "parent_issue": self.parent}},
-                self.store,
-            )
-            lease = pr_lease(self.store.directory, self.repo, request["pr"])
-            observe = partial(
-                ci_result, backend, request, task["branch"], root=Path(task["worktree"])
-            )
-            deadline = time.monotonic() + CI_TIMEOUT
-        elif request["kind"] == "queue":
+        if request["kind"] == "queue":
             configured = os.environ.get("TRAINING_QUEUE_DIR")
             root = (
                 Path(configured)
@@ -238,7 +221,6 @@ class Monitor:
                 ).parent
                 / ".training_queue"
             )
-            lease = nullcontext()
             observe = _observe_jobs(
                 "queue",
                 request["job_ids"],
@@ -246,7 +228,6 @@ class Monitor:
                     root, job, now=now, missing_completion_since=missing
                 ),
             )
-            deadline = None
         elif request["kind"] == "local":
             configured = os.environ.get(LOCAL_JOB_ENV_VAR)
             if configured:
@@ -255,7 +236,6 @@ class Monitor:
                     raise ValueError(f"{LOCAL_JOB_ENV_VAR} must be absolute")
             else:
                 root = self.store.directory / "local-jobs"
-            lease = nullcontext()
             observe = _observe_jobs(
                 "local",
                 request["job_ids"],
@@ -263,28 +243,18 @@ class Monitor:
                     root, job, now=now, missing_completion_since=missing
                 ),
             )
-            deadline = None
         else:
             raise ValueError(f"unknown wait kind: {request['kind']}")
 
         next_check = time.monotonic()
-        with lease:
-            while self.pending() is not None:
-                now = time.monotonic()
-                if deadline is not None and now >= deadline:
-                    raise ValueError("CI follow-up timed out on the reserved HEAD")
-                if now >= next_check:
-                    try:
-                        result = observe()
-                    except RateWait as exc:
-                        next_check = now + max(
-                            POLL_SECONDS, exc.resume_at - time.time()
-                        )
-                    else:
-                        if result is not None:
-                            return result
-                        next_check = now + POLL_SECONDS
-                time.sleep(min(POLL_SECONDS, max(0.0, next_check - time.monotonic())))
+        while self.pending() is not None:
+            now = time.monotonic()
+            if now >= next_check:
+                result = observe()
+                if result is not None:
+                    return result
+                next_check = now + POLL_SECONDS
+            time.sleep(min(POLL_SECONDS, max(0.0, next_check - time.monotonic())))
         return None
 
     def accept(
@@ -303,21 +273,7 @@ class Monitor:
                 str(self.child)
             ].get("stopped"):
                 record.update(state="needs_parent", reason="worker_stopped")
-            elif (
-                request["kind"] == "ci"
-                and observed["status"] == "success"
-                and not request["resume_on_success"]
-            ):
-                record["state"] = "done"
             else:
-                if request["kind"] == "ci" and observed["status"] not in {
-                    "success",
-                    "failure",
-                    "conflict",
-                }:
-                    raise ValueError(
-                        f"unknown CI observation status: {observed['status']!r}"
-                    )
                 event = worker_followup.event_key(request)
                 if event in record["resumptions"]:
                     record.update(state="needs_parent", reason="event_already_consumed")
@@ -422,7 +378,6 @@ class Monitor:
 
 
 def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
-    workflow = result.get("workflow", "Python")
     if wait["kind"] == "queue":
         action = (
             "全jobが終端した。成果物を検証し、指定された記録を更新する。"
@@ -432,33 +387,10 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
         action = (
             "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認する。"
             "失敗・取消時の再試行は、委任時に許可された条件の範囲で行う。"
-            "後続の条件を満たしたら commit・push・CI待ち、または後続jobの登録へ進む。"
-        )
-    elif result["status"] == "conflict":
-        base = result.get("base_ref")
-        target = (
-            f"最新の{base.strip()}"
-            if isinstance(base, str) and base.strip()
-            else "最新のbase branch"
-        )
-        action = (
-            f"対象HEADのPR #{wait['pr']} にmerge conflictがあり、CIが起動していない。"
-            "委任の範囲内で対応できる場合は、"
-            f"同じbranchとPRで{target}を取り込んでコンフリクトを解消し、"
-            "検証してpushしたらPARENT_RESULTで新HEADを宣言する。"
-        )
-    elif result["status"] == "failure":
-        action = (
-            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照する。"
-            "委任の範囲内で修正できる場合は同じbranchとPRで対応する。修正をpushしたら新HEADを宣言する。"
-        )
-    elif result["status"] == "success":
-        action = (
-            f"対象HEADの{workflow} CIが成功した。宣言した後続作業を行う。\n"
-            + wait["next_step"]
+            "後続の条件を満たしたら commit・push・PR報告、または後続jobの登録へ進む。"
         )
     else:
-        raise ValueError(f"unknown CI observation status: {result.get('status')!r}")
+        raise ValueError(f"unknown wait kind: {wait.get('kind')!r}")
     return (
         "## parent CLI が確認した待機結果\n\n"
         "委任時に宣言された分岐・再試行上限・停止条件を優先する。"

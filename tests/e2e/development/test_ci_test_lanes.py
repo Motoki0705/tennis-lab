@@ -53,7 +53,6 @@ def _matches_actions_path(path: str, pattern: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push", "pull_request_target"])
 @pytest.mark.parametrize(
     "changes",
     [
@@ -70,28 +69,22 @@ def _matches_actions_path(path: str, pattern: str) -> bool:
         "mixed_memory_code",
     ],
 )
-def test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs(
-    event: str, changes: str
-) -> None:
+def test_ci_is_manual_dispatch_only_and_labeler_ignores_logs(changes: str) -> None:
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
     triggers = workflow.get("on", workflow.get(True))
-    assert triggers["push"]["branches"] == ["main"]
-    assert "workflow_dispatch" in triggers
-    if event == "pull_request_target":
-        labeler = yaml.safe_load(
-            (REPO_ROOT / ".github/workflows/pull-request-labeler.yml").read_text()
-        )
-        labeler_events = labeler.get("on", labeler.get(True))
-        assert "push" not in labeler_events
-        selected = labeler_events[event]
-        assert selected["types"] == [
-            "opened",
-            "synchronize",
-            "reopened",
-            "ready_for_review",
-        ]
-    else:
-        selected = triggers[event]
+    assert set(triggers) == {"workflow_dispatch"}
+    labeler = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/pull-request-labeler.yml").read_text()
+    )
+    labeler_events = labeler.get("on", labeler.get(True))
+    assert "push" not in labeler_events
+    selected = labeler_events["pull_request_target"]
+    assert selected["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+    ]
     assert "paths" not in selected
     ignored = selected["paths-ignore"]
     expected_ignored = {
@@ -109,9 +102,6 @@ def test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs(
     memory = ".agents/memory"
     layers = ("workflow", "decision", "environment", "gotcha")
     summary = f"{memory}/SUMMARY.md"
-    if event in {"push", "pull_request"}:
-        expected_ignored.add(summary)
-        expected_ignored.update(f"{memory}/{layer}/[a-z0-9]+.md" for layer in layers)
     assert set(ignored) == expected_ignored
 
     log = ".agents/logs/parents/parent-1/child-10/d-abc/0001-initial/"
@@ -144,8 +134,6 @@ def test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs(
         "logs": worker_logs,
         "decision_logs": decision_logs,
         "readmes": readmes,
-        # Path filters see neither status nor contents. These invalid publication
-        # diffs also skip CI; the ordinary merge gate must reject missing Python.
         "existing_event_edit": decision_logs,
         "handwritten_readme": [readmes[1]],
         "mixed_log_formats": [*worker_logs, *decision_logs, *readmes],
@@ -155,9 +143,13 @@ def test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs(
         "ops_report": [f"{memory}/ops-report/SUMMARY.md"],
         "mixed_memory_code": [*shared_memory, *code],
     }[changes]
-    should_run = changes in {"code", "mixed", "ops_report", "mixed_memory_code"} or (
-        event == "pull_request_target" and changes == "shared_memory"
-    )
+    should_run = changes in {
+        "code",
+        "mixed",
+        "ops_report",
+        "mixed_memory_code",
+        "shared_memory",
+    }
     assert (
         any(
             not any(_matches_actions_path(p, pattern) for pattern in ignored)
@@ -207,14 +199,7 @@ def test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff(
     tmp_path: Path, event: str, paths: list[str], exempt: bool
 ) -> None:
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
-    triggers = workflow.get("on", workflow.get(True))
-    ignored = triggers[event]["paths-ignore"]
     relative = [Path(os.path.normpath(f".agents/memory/{path}")) for path in paths]
-    # These cases must reach the scope job, including every disallowed filename.
-    assert any(
-        not any(_matches_actions_path(path.as_posix(), glob) for glob in ignored)
-        for path in relative
-    )
     repo = tmp_path / "source"
     repo.mkdir()
 
@@ -428,7 +413,7 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
         "scripts.ci_metrics.plan",
         "--output",
     ]
-    assert {"push", "pull_request", "workflow_dispatch"} == set(triggers)
+    assert {"workflow_dispatch"} == set(triggers)
     assert command[command.index("--lane-plan") + 1] == ".ci-plan/plan.json"
     plan_name = "cpu-lane-plan-${{ github.run_id }}"
     assert planning["steps"][-1]["with"]["name"] == plan_name

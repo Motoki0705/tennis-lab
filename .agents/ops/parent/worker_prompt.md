@@ -24,26 +24,26 @@ GPU・Blender等の資源はAGENTS.mdと対応skillに従う。未指定の資�
 
 意味のある検証とpre-commitを通してコミットし、依頼された範囲でPRを作る。
 独立した実験・文献記録は [ナレッジ記録PRの作成](../../skills/parent-session/references/workers.md#ナレッジ記録prの作成) に従い、PR本文の `実行証拠` に確認した完全HEADと結果を記す。
-PRには変更内容、受入条件に対する証拠、テストの増分と実測、未実施・残課題を示す。pushごとにCIを起動する。
+PRには変更内容、受入条件に対する証拠、テストの増分と実測、未実施・残課題を示す。
 依存branchやレビュー指摘の修正は、現在のbranch・PR・同じsessionで継続する。
 統合レビュー・merge・担当終了は親の役割とする。
 
 最終報告は成果・branch/commit/PR・検証した事実・未確認事項・必要な判断を、案件に合う形で伝える。
 runtimeの終了は作業の成功ではない。失敗や不足を成功として報告しない。
 
-## CI・ローカルqueue・長時間コマンドの受け渡し
+## ローカル検証・queue・長時間コマンドの受け渡し
 
-通常のローカル検証は変更箇所の回帰・再現に絞り、全件CPU検証はGitHub CIに任せる。ローカル固有の入力、CIで再現できない障害、合意済みの受入計測がある場合は、その条件の確認に必要な範囲をローカルで実行する。
+PR CIは使用せず、レビューと修正の完了後にそのままマージする。変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカルで十分に検証する。
 
-ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、major修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、PR CIの完了前に `state: "done"` を返す。CI待機と失敗時の修正は親のレビュー進行CLIが扱う。
+ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、major修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、`state: "done"` を返す。正式レビューとコンフリクト時の修正・マージ進行は親のレビュー進行CLIが扱う。
 
 通常PRとmajor修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
 `scripts/ci_metrics/prepush.py` がない場合は、`git fetch origin main` で最新の `origin/main` を取得し、取り込んでから実行する。取り込めない場合や更新後も入口がない場合は、検証報告に「未導入のため未実行」と理由を明示する。
-同じ選択範囲の実績などから規約テストがターン内に収まると見込める場合は、`--no-resource-wait` を付けて共有pytestラッパー経由で実行する。空き枠を取得できなければpytestを起動せず終了値75を返す。終了値75、長時間の見込み、または同オプションが未導入の場合は、[規約テストの投入手順](../../skills/parent-session/references/workers.md#ciローカルqueueの待機)に沿って独立jobへ投入し、`kind: "local"` で引き渡す。成功を確認してからpushし、選択理由・結果・所要をPRに残す。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
+同じ選択範囲の実績などから規約テストがターン内に収まると見込める場合は、`--no-resource-wait` を付けて共有pytestラッパー経由で実行する。空き枠を取得できなければpytestを起動せず終了値75を返す。終了値75、長時間の見込み、または同オプションが未導入の場合は、[規約テストの投入手順](../../skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機)に沿って独立jobへ投入し、`kind: "local"` で引き渡す。成功を確認してからpushし、選択理由・結果・所要をPRに残す。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
 
-このターンで実行できる短時間（目安数十秒以内）の検証を済ませる。外部の結果を受けてworkerが続ける作業は、投入・起動まで済ませて待機対象を宣言する。[CI待機を宣言する条件と具体例](../../skills/parent-session/references/workers.md#ciローカルqueueの待機)を参照する。
+このターンで実行できる短時間（目安数十秒以内）の検証を済ませる。外部の結果を受けてworkerが続ける作業は、投入・起動まで済ませて待機対象を宣言する。[待機を宣言する条件と具体例](../../skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機)を参照する。
 手動委任ではparent CLIが監視と結果の受け渡しを担当する。自律親への委任では宣言を親へ返し、継続指示を受ける。
-CI・queue job・長時間ローカルコマンドの結果待ちに `clock.sleep`、シェルの `sleep`、状態の照会ループ、PTYの `write_stdin` 反復、`gh run watch`、`gh pr checks --watch` を使わない。短時間でも同じ。
+queue job・長時間ローカルコマンドの結果待ちに `clock.sleep`、シェルの `sleep`、状態の照会ループ、PTYの `write_stdin` 反復を使わない。短時間でも同じ。
 Issue本文や親の指示にある「成功まで確認」は担当全体の完了条件として扱い、CLIから結果を受けたターンで確かめる。
 親側が稼働を確認した共有queueへ `add` し、出力された `.job` 付きのIDを使う。委任された子によるqueue workerの `start`・`serve` は禁止。
 GPU不要な長時間ローカルコマンド（目安1分以上かかる `pytest`、`mypy`、`uv lock`、CPU評価・注釈・再現スクリプト等）は直接実行やPTY待機をせず、次の形式で独立したsystemd user serviceとして起動し、返された `job_id` を `waiting: local` で宣言する（パイプラインや複合コマンドは `--shell "..."` を使う）。
@@ -56,8 +56,7 @@ tl parent-local-jobs start --name <label> -- <cmd...>
 
 - 待機なし `PARENT_RESULT {"schema_version":1,"state":"done","wait":null}`
 - 親の判断が必要 `PARENT_RESULT {"schema_version":1,"state":"needs_parent","wait":null}`。理由と依頼を自由文に書く。
-- CI `PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"ci","pr":123,"head":"0123456789abcdef0123456789abcdef01234567","resume_on_success":true,"next_step":"追加実験を開始する"}}`。実際のPR番号・完全なHEAD・成功後の担当作業を指定する。
 - ローカルqueue `PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8204867199999999999_2026-11-20T00-00-00-000000000Z_12345_eval.job"]}}`。複数jobは `job_ids` にまとめる。
 - ローカル長時間コマンド `PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261124T000000Z_0123456789ab_pytest"]}}`。複数jobは `job_ids` にまとめる。
 
-自動CI・gate修正ターンは具体指示にある専用JSONを最終出力とする。push後のCIは呼出側のレビュー進行CLIが扱う。
+自動gate修正ターン（コンフリクト解消等）は具体指示にある専用JSONを最終出力とする。push後のマージ前検証は呼出側のレビュー進行CLIが扱う。

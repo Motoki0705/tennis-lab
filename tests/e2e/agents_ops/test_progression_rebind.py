@@ -15,7 +15,6 @@ from tests.e2e.agents_ops.test_knowledge_merge import (
     execution_evidence,
     merge_request,
     pr_with_paths,
-    successful_run,
 )
 from tests.e2e.agents_ops.test_manual_worker_runs import latest, manual, run, store
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
@@ -155,7 +154,10 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     remote = p.state()
     fixed_head = remote["prs"][0]["head"]["sha"] = run_git(tree, "rev-parse", "HEAD")
     reviewed_head = spec["prs"][0]["head_sha"]
-    remote["prs"][0]["advance_base_after_python_checks"] = reviewed_head
+    remote["prs"][0]["advance_base_after_pull_reads"] = {
+        "sha": reviewed_head,
+        "remaining": 3,
+    }
     p.save(remote)
     blocked = json.loads(
         p.cli(
@@ -586,7 +588,6 @@ def test_knowledge_rebind_uses_current_acceptance(parent_env: ParentEnv) -> None
     remote = p.state()
     pr = pr_with_paths(p, 100, [RECORD])
     execution_evidence(pr)
-    successful_run(p, remote, pr)
     remote["prs"] = [pr]
     p.save(remote)
     initial = merge_request(p, pr, AGENT_AUTO_MERGE="0")
@@ -630,7 +631,6 @@ def test_knowledge_revocation_during_final_read_prevents_submission(
     remote = p.state()
     pr = pr_with_paths(p, 100, [RECORD])
     execution_evidence(pr)
-    successful_run(p, remote, pr)
     remote["prs"] = [pr]
     p.save(remote)
     initial = merge_request(p, pr, AGENT_AUTO_MERGE="0")
@@ -645,8 +645,8 @@ def test_knowledge_revocation_during_final_read_prevents_submission(
     use_repository(monkeypatch, p.repo)
     live = import_module("lib.ops_review.progression_backend")
     backend = live.LiveBackend(state, store(p))
-    ci = backend.knowledge_ci(pr)
-    assert ci["status"] == "success"
+    verification = backend.knowledge_verify(pr)
+    assert verification["status"] == "success"
     base_tip = live.knowledge_records.base_tip
     observations = []
     intents = []
@@ -664,7 +664,7 @@ def test_knowledge_revocation_during_final_read_prevents_submission(
         backend.merge_knowledge(
             state,
             state["targets"]["100"],
-            ci,
+            verification,
             lambda base, verified: intents.append((base, verified)),
         )
     assert len(observations) == 1

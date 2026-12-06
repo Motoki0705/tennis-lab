@@ -290,7 +290,7 @@ resume_commandはworkerログ、decision_resume_commandは判断ログの再開�
 
 unitは公開schema・無害化・追加専用policy、e2eはfake GitHubと使い捨て実gitで公開、並行再送、障害復旧を検証する。
 既存の手動・自律planningテストを拡張し、実際の送信原文、回答、追加指示、phase/modelの対応も確認する。
-通常gateのPython必須は既存 `test_python_ci_is_required_for_dependency_ordered_merges` を維持する。
+通常gateの自動merge・依存順判定は `tests/unit/agents_ops/test_merge_gate_policy.py` で維持する。
 
 実運用の受入確認はコードPRの通常merge後に親が指示する。それまでは未確認とする。
 

@@ -18,8 +18,6 @@ RESUME_LIMIT = 10
 
 def event_key(wait: dict[str, Any]) -> str:
     kind = wait["kind"]
-    if kind == "ci":
-        return str(digest(["ci", wait["pr"], wait["head"]]))
     if kind in ("queue", "local"):
         return str(digest([kind, sorted(wait["job_ids"])]))
     raise ValueError(f"unknown wait kind: {kind}")

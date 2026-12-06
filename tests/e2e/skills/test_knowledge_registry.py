@@ -407,13 +407,21 @@ def _workflow_watches(patterns: list[str], path: str) -> bool:
     return matched
 
 
-def test_ci_runs_when_a_tracked_config_or_source_changes() -> None:
+def test_knowledge_workflow_is_manual_and_local_sparse_paths_cover_tracked_configs() -> None:
     assert not _workflow_watches(["src/tennis_scene/configs/*"], "src/tennis_scene/configs/sub/pipeline.yaml")
     assert not _workflow_watches(["src/tennis_scene/configs/**", "!src/tennis_scene/configs/pipeline.yaml"], "src/tennis_scene/configs/pipeline.yaml")
     workflow = yaml.safe_load((ROOT / ".github/workflows/knowledge.yml").read_text())
     triggers = workflow.get("on", workflow.get(True))  # PyYAML reads the bare key `on` as True.
+    assert set(triggers) == {"workflow_dispatch"}
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(ROOT / ".agents/ops"))
+    records = importlib.import_module("lib.ops_review.knowledge_records")
+    sparse_globs = [
+        p.lstrip("/") + "/**" if not p.endswith(".md") else p.lstrip("/")
+        for p in records.SPARSE_PATHS
+    ]
     registry = yaml.safe_load((ROOT / "knowledge/registry/deployments.yaml").read_text())
     watched = set(registry["configs"]) | {e["source"] for e in registry["deployments"] if "source" in e}
-    for event in ("pull_request", "push"):
-        patterns = triggers[event]["paths"]
-        assert all(_workflow_watches(patterns, path) for path in watched), (event, watched)
+    assert all(_workflow_watches(sparse_globs, path) for path in watched), watched

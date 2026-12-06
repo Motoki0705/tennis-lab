@@ -455,13 +455,13 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
         )
         state["status"] = "parent_wait"
         for target in state["targets"].values():
-            target.update(stage="parent_wait", resume_stage="ci_wait")
+            target.update(stage="parent_wait", resume_stage="gate_wait")
         for serial in (1, 2, 3, 4, 5):
             event: dict[str, Any] = {
                 "id": serial,
                 "kind": "parent_wait",
                 "pr": 12 if serial == 5 else 11,
-                "reason": "ci_timeout",
+                "reason": "auto_merge_disabled",
                 "changes": {},
                 "delivered": serial < 4,
             }

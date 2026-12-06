@@ -1,27 +1,5 @@
 name: Knowledge library
 on:
-  pull_request:
-    paths: &knowledge_paths
-      - 'knowledge/**'
-      - '.agents/skills/knowledge-control/**'
-      - '.agents/skills/research-session/scripts/**'
-      - 'tests/e2e/skills/test_knowledge*.py'
-      - 'tests/unit/skills/test_knowledge_citation_schema.py'
-      - 'tests/unit/skills/test_citation_literature.py'
-      - 'tests/unit/skills/test_citation_openalex.py'
-      - 'tests/integration/skills/test_citation_explore.py'
-      - '.agents/ops/lib/agy_headless.py'
-      - '.agents/ops/lib/agents.conf'
-      - '.agents/ops/lib/knowledge_ci.py'
-      - 'tests/fixtures/knowledge/**'
-      - '.github/workflows/knowledge.yml'
-      - '.github/workflows/ci.yml'
-      # Configs tracked by knowledge/registry/deployments.yaml and its source documents.
-      - 'src/tennis_scene/configs/**'
-      - 'LICENSES.md'
-  push:
-    branches: [main]
-    paths: *knowledge_paths
   workflow_dispatch:
 permissions:
   contents: read

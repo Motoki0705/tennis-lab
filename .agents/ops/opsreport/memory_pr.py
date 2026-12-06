@@ -1,8 +1,8 @@
 """Publication journal and a narrow, non-blocking merge path for report memory.
 
 The caller holds schedule.lock (including triage). Only a published issue matching
-the prepared report and author authorizes git/PR writes. CI is inspected once per
-invocation; no agent or PR-review gate is invoked here.
+the prepared report and author authorizes git/PR writes. Mergeability is inspected
+once per invocation; no agent, CI, or PR-review gate is invoked here.
 """
 
 from __future__ import annotations
@@ -18,16 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
-from lib.ops_review.review_policy import CheckState, normalize_rollup
-from runtime.context import ops_root
 
 from . import memory, schedule, shell
 
 LOG = logging.getLogger("ops_report.memory")
-REQUIRED_CHECKS_FILE = ops_root() / "ops-report/required_checks.txt"
 PR_FIELDS = (
     "number,url,state,body,headRefName,headRefOid,baseRefName,baseRefOid,"
-    "isDraft,isCrossRepository,mergeable,statusCheckRollup"
+    "isDraft,isCrossRepository,mergeable"
 )
 TERMINAL = {"merged", "unchanged", "failed"}
 
@@ -274,7 +271,7 @@ class Store:
                 body_file = run_dir / f"memory-pr-{slot}.md"
                 body_file.write_text(
                     self._marker(slot, row) + f"\n\n{row['report_url']} の継続観察。\n"
-                    f"変更は `{memory.DIRECTORY}/` のみ。必須CI通過後に専用処理がHEADを照合してマージする。\n",
+                    f"変更は `{memory.DIRECTORY}/` のみ。競合がないことを確認したうえで専用処理がHEADを照合してマージする。\n",
                     encoding="utf-8",
                 )
                 pr_url = shell.gh(
@@ -297,8 +294,8 @@ class Store:
                 ):
                     raise ValueError("gh pr create printed no memory PR URL")
                 row["pr_url"] = pr_url
-            row["stage"] = "ci_wait"
-            return  # first publication never waits/polls for CI
+            row["stage"] = "merge_wait"
+            return  # first publication creates the PR without blocking on mergeability
         self._merge(slot, branch, row)
 
     @staticmethod
@@ -409,37 +406,12 @@ class Store:
         return pr
 
     @staticmethod
-    def _ci_ready(pr: dict[str, Any]) -> bool:
+    def _merge_ready(pr: dict[str, Any]) -> bool:
         if pr["mergeable"] not in {"MERGEABLE", "UNKNOWN", "CONFLICTING"}:
             raise ValueError(f"unknown memory PR mergeable state: {pr['mergeable']!r}")
-        required = [
-            line.split("#", 1)[0].strip()
-            for line in REQUIRED_CHECKS_FILE.read_text().splitlines()
-        ]
-        required = [name for name in required if name]
-        if not required:
-            raise ValueError("memory merge requires a non-empty required_checks.txt")
-        checks = normalize_rollup(pr["statusCheckRollup"] or ())
-        # Required CI must be an actual successful check run. Keep the existing
-        # latest-run normalization, including pessimism for unordered re-runs.
-        required_runs = normalize_rollup(
-            {**run, "conclusion": "FAILURE"}
-            if run.get("conclusion") in {"NEUTRAL", "SKIPPED"}
-            else run
-            for run in pr["statusCheckRollup"] or ()
-            if run.get("__typename") == "CheckRun" and run.get("name") in required
-        )
-        if any(
-            check.state == CheckState.FAILURE for check in (*checks, *required_runs)
-        ):
-            raise ValueError("memory PR CI failed; main memory was not changed")
-        return (
-            pr["mergeable"] == "MERGEABLE"
-            and set(required) <= {check.name for check in required_runs}
-            and all(
-                check.state == CheckState.SUCCESS for check in (*checks, *required_runs)
-            )
-        )
+        if pr["mergeable"] == "CONFLICTING":
+            raise ValueError("memory PR conflicts; main memory was not changed")
+        return pr["mergeable"] == "MERGEABLE"
 
     def _merge(self, slot: str, branch: str, row: dict[str, Any]) -> None:
         from .collect import pin_base
@@ -462,17 +434,15 @@ class Store:
             raise ObsoletePR(
                 "main memory advanced after observation; regenerate from its latest version"
             )
-        if pr["mergeable"] == "CONFLICTING":
-            raise ValueError("memory PR conflicts; main memory was not changed")
-        row["stage"] = "ci_wait"
-        if not self._ci_ready(pr):
+        row["stage"] = "merge_wait"
+        if not self._merge_ready(pr):
             return
-        # Fresh HEAD and CI immediately before the atomic --match-head merge.
+        # Fresh HEAD and mergeability immediately before the atomic --match-head merge.
         fresh = self._view(slot, branch, row)
         if (
             fresh["state"] != "OPEN"
             or fresh["baseRefOid"] != main.sha
-            or not self._ci_ready(fresh)
+            or not self._merge_ready(fresh)
         ):
             return
         shell.gh(

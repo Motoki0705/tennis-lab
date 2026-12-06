@@ -257,20 +257,19 @@ def test_partial_failures_preserve_last_main_and_recover(
     assert "検証した観察 1" in _main_files(ops)["ci-wait.md"]
 
 
-@pytest.mark.parametrize(
-    "ci", ["PENDING", "MISSING", "FAILURE", "CANCELLED", "SKIPPED", "NEUTRAL"]
-)
+@pytest.mark.parametrize("mergeable", ["UNKNOWN", "CONFLICTING"])
 def test_pending_or_failed_memory_is_disclosed_and_main_is_used(
-    memory_env: Any, ci: str
+    memory_env: Any, mergeable: str
 ) -> None:
     ops = memory_env
     original = _main_files(ops)
     assert ops.run("report").returncode == 0
+    state = ops.state
+    state["memory_prs"][0]["mergeable"] = mergeable
+    ops.write_state(state)
     _payload(ops, 2)
-    second = ops.run("report", "--now", "2026-10-15T08:00:00+09:00", FAKE_MEMORY_CI=ci)
-    assert second.returncode == (0 if ci in {"PENDING", "MISSING"} else 1), (
-        second.stderr
-    )
+    second = ops.run("report", "--now", "2026-10-15T08:00:00+09:00")
+    assert second.returncode == (0 if mergeable == "UNKNOWN" else 1), second.stderr
     assert _main_files(ops) == original
     data = _collected(ops, "2026-10-15")
     assert data["ops_memory"]["files"] == original
@@ -280,14 +279,13 @@ def test_pending_or_failed_memory_is_disclosed_and_main_is_used(
     assert _journal(ops)["records"]["20261012"]["state"] == "pending"
 
 
-def test_memory_required_ci_cannot_be_a_status_context() -> None:
-    pr = {
-        "mergeable": "MERGEABLE",
-        "statusCheckRollup": [
-            {"__typename": "StatusContext", "context": "Python", "state": "SUCCESS"}
-        ],
-    }
-    assert memory_pr.Store._ci_ready(pr) is False
+def test_memory_merge_ready_checks_only_mergeability() -> None:
+    assert memory_pr.Store._merge_ready({"mergeable": "MERGEABLE"}) is True
+    assert memory_pr.Store._merge_ready({"mergeable": "UNKNOWN"}) is False
+    with pytest.raises(ValueError, match="conflicts"):
+        memory_pr.Store._merge_ready({"mergeable": "CONFLICTING"})
+    with pytest.raises(ValueError, match="unknown memory PR mergeable state"):
+        memory_pr.Store._merge_ready({"mergeable": "BOGUS"})
 
 
 def test_changed_head_between_ci_and_merge_fails_closed(memory_env: Any) -> None:

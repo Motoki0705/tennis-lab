@@ -1,11 +1,10 @@
-"""Parent CLI with real Git comparisons and a fake GitHub Actions/PR boundary."""
+"""Parent CLI with real Git comparisons, local knowledge validation, and a fake PR boundary."""
 
 from __future__ import annotations
 
 import fcntl
 import importlib
 import json
-import zipfile
 from pathlib import Path
 from typing import Any, cast
 
@@ -22,14 +21,47 @@ SCRIPT = "knowledge/runs/trial/repro.sh"
 WORKER_LOG = ".agents/logs/parents/1/workers/worker-log.md"
 
 
+def seed_validators(p: ParentEnv) -> None:
+    scripts = p.repo / ".agents/skills/knowledge-control/scripts"
+    if (scripts / "kg_validate.py").is_file() and (
+        scripts / "kg_repro_paths.py"
+    ).is_file():
+        return
+    scripts.mkdir(parents=True, exist_ok=True)
+    (scripts / "kg_validate.py").write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "assert '--check-summary' in sys.argv and '--base-ref' in sys.argv\n"
+        "root = Path(__file__).resolve().parents[4] / 'knowledge'\n"
+        "if root.is_dir():\n"
+        "    for file in root.rglob('*'):\n"
+        "        if file.is_file() and 'INVALID_KNOWLEDGE_RECORD' in file.read_text(encoding='utf-8'):\n"
+        "            print(f'invalid record: {file.name}', file=sys.stderr)\n"
+        "            sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    (scripts / "kg_repro_paths.py").write_text(
+        "import sys\nsys.exit(0)\n",
+        encoding="utf-8",
+    )
+    run_git(p.repo, "add", ".agents/skills/knowledge-control/scripts")
+    run_git(p.repo, "commit", "-m", "Add fixture knowledge validators")
+
+
 def pr_with_paths(
-    p: ParentEnv, number: int, paths: list[str], *, message: str | None = None
+    p: ParentEnv,
+    number: int,
+    paths: list[str],
+    *,
+    message: str | None = None,
+    content: str | None = None,
 ) -> dict[str, Any]:
+    seed_validators(p)
     tree = p.worktree(f"knowledge-pr-{number}")
     for name in paths:
         file = tree / name
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(f"fixture for #{number}\n")
+        file.write_text(content if content is not None else f"fixture for #{number}\n")
     run_git(tree, "add", *paths)
     run_git(tree, "commit", "-m", message or f"fixture PR {number}")
     head = run_git(tree, "rev-parse", "HEAD")
@@ -82,64 +114,6 @@ def acceptance_evidence(pr: dict[str, Any], **changes: object) -> str:
         },
         ensure_ascii=False,
     )
-
-
-def successful_run(p: ParentEnv, state: dict[str, Any], pr: dict[str, Any]) -> None:
-    head = pr["head"]["sha"]
-    state["knowledge_runs"] = [
-        {
-            "id": 54,
-            "run_number": 18,
-            "run_attempt": 2,
-            "head_sha": head,
-            "head_branch": pr["head"]["ref"],
-            "pull_requests": [],
-            "path": ".github/workflows/knowledge.yml",
-            "event": "pull_request",
-            "status": "completed",
-            "conclusion": "success",
-        }
-    ]
-    archive = p.root / "artifact.zip"
-    with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr(
-            "knowledge-records.json",
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "scope": "records-only",
-                    "pr_number": pr["number"],
-                    "head_sha": head,
-                    "base_sha": pr["base"]["sha"],
-                    "merge_sha": pr["merge_commit_sha"],
-                    "run_id": 54,
-                    "run_attempt": 2,
-                    "conclusion": "success",
-                    "checks": {"kg_validate": "success", "kg_repro_paths": "success"},
-                }
-            ),
-        )
-    state["artifact_zips"] = {"88": str(archive)}
-    state["knowledge_artifacts"] = {
-        "54": [
-            {
-                "id": 88,
-                "name": "knowledge-records-54-2",
-                "expired": False,
-                "size_in_bytes": archive.stat().st_size,
-            }
-        ]
-    }
-    # A passing PR Python check would not prove a successful main push, even
-    # with a matching SHA. The fake API assigns this suite to the push on merge.
-    pr["statusCheckRollup"] = [
-        {
-            "__typename": "CheckRun",
-            "name": "Python",
-            "status": "COMPLETED",
-            "conclusion": "SUCCESS",
-        }
-    ]
 
 
 def merge_request(p: ParentEnv, pr: dict[str, Any], **extra: str) -> dict[str, Any]:
@@ -291,12 +265,11 @@ def test_public_knowledge_merge_and_acceptance(
     else:
         state["prs"] = [pr]
     execution_evidence(pr, executed=True)
-    successful_run(p, state, pr)
     checked_base = pr["base"]["sha"]
     checked_merge = pr["merge_commit_sha"]
     observed_main = merge_base = final_base = checked_base
     if purpose == "closing":
-        # The initial PR snapshot still points at the base used by CI.
+        # The initial PR snapshot still points at the base used by validation.
         observed_main = commit_base_change(p.repo, WORKER_LOG)
         merge_base = final_base = commit_base_change(
             p.worktree("base-update"), ".agents/logs/parents/1/decision.md"
@@ -307,7 +280,7 @@ def test_public_knowledge_merge_and_acceptance(
             "test_merge": updated_test_merge(p.repo, merge_base, pr["head"]["sha"]),
         }
     elif companion:
-        # GitHub has already regenerated the test merge since CI ran.
+        # GitHub has already regenerated the test merge before local validation runs.
         observed_main = merge_base = final_base = commit_base_change(
             p.repo, "src/unrelated.py"
         )
@@ -315,6 +288,8 @@ def test_public_knowledge_merge_and_acceptance(
         pr["merge_commit_sha"] = updated_test_merge(
             p.repo, observed_main, pr["head"]["sha"]
         )
+        checked_base = observed_main
+        checked_merge = pr["merge_commit_sha"]
     else:
         final_base = commit_base_change(p.worktree("base-update"), WORKER_LOG)
         state["knowledge_advance_on_merge"] = final_base
@@ -346,12 +321,13 @@ def test_public_knowledge_merge_and_acceptance(
     assert result["review"]["stage"] == "not_required"
     assert result["review_usage"]["confirmed_launches"] == 0
     target = result["prs"][0]
-    assert target["ci"]["run"]["run_attempt"] == 2
-    assert target["ci"]["verified_base_sha"] == target["verified_base"] == checked_base
-    assert target["ci"]["verified_merge_sha"] == checked_merge
-    assert target["ci"]["observed_main_sha"] == observed_main
-    assert target["ci"]["base_sha"] == pr["base"]["sha"]
-    assert target["ci"]["merge_sha"] == pr["merge_commit_sha"]
+    verification = target["knowledge_verification"]
+    assert verification["status"] == "success"
+    assert verification["verified_base_sha"] == target["verified_base"] == checked_base
+    assert verification["verified_merge_sha"] == checked_merge
+    assert verification["observed_main_sha"] == observed_main
+    assert verification["base_sha"] == pr["base"]["sha"]
+    assert verification["merge_sha"] == pr["merge_commit_sha"]
     assert target["merge_base"] == merge_base
     assert target["merge_commit"] == run_git(p.repo, "rev-parse", "main")
     assert run_git(
@@ -397,10 +373,10 @@ def test_public_knowledge_merge_and_acceptance(
         ("during_submit", "knowledge/reports/parallel.md"),
     ],
 )
-def test_knowledge_main_changes_merge_without_refreshing_ci(
+def test_knowledge_main_changes_merge_without_refreshing_validation(
     parent_env: ParentEnv, phase: str, path: str
 ) -> None:
-    # Without a conflict, main advancing after the Knowledge library run does
+    # Without a conflict, main advancing after local validation does
     # not require merging main into the PR or refreshing its evidence.
     p = parent_env
     prepared(p)
@@ -408,7 +384,6 @@ def test_knowledge_main_changes_merge_without_refreshing_ci(
     pr = pr_with_paths(p, 101, [RECORD])
     state["prs"] = [pr]
     execution_evidence(pr)
-    successful_run(p, state, pr)
     checked_base = pr["base"]["sha"]
     if phase == "observe":
         tip = commit_base_change(p.repo, path)
@@ -430,11 +405,31 @@ def test_knowledge_main_changes_merge_without_refreshing_ci(
     target = result["prs"][0]
     submitted = [call for call in p.calls() if "repos/o/r/pulls/101/merge" in call]
     assert len(submitted) == 1
-    assert target["ci"]["verified_base_sha"] == checked_base
+    assert target["knowledge_verification"]["verified_base_sha"] == checked_base
     assert run_git(
         p.repo, "show", "-s", "--format=%P", target["merge_commit"]
     ).split() == [tip, pr["head"]["sha"]]
     assert "main_ci" not in target
+
+
+def test_knowledge_merge_pauses_when_local_validation_fails(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    prepared(p)
+    state = p.state()
+    pr = pr_with_paths(p, 101, [RECORD], content="INVALID_KNOWLEDGE_RECORD\n")
+    state["prs"] = [pr]
+    execution_evidence(pr)
+    p.save(state)
+
+    result = merge_request(p, pr)
+
+    assert result["status"] == "parent_wait"
+    target = result["prs"][0]
+    assert target["reason"].startswith("knowledge_validation_failed:")
+    assert "invalid record" in target["reason"]
+    assert "knowledge_merges" not in p.state()
 
 
 @pytest.mark.parametrize(
@@ -456,7 +451,6 @@ def test_knowledge_merge_obeys_human_controls(
     pr = pr_with_paths(p, 101, [RECORD])
     state["prs"] = [pr]
     execution_evidence(pr)
-    successful_run(p, state, pr)
     if location in {"pr", "issue", "parent"}:
         row = {
             "pr": pr,
@@ -501,7 +495,6 @@ def test_parked_knowledge_merge_can_transfer_to_formal_review(
     old = pr_with_paths(p, 101, [RECORD])
     state["prs"] = [old]
     execution_evidence(old)
-    successful_run(p, state, old)
     p.save(state)
     initial = merge_request(p, old, AGENT_AUTO_MERGE="0")
     assert initial["prs"][0]["reason"] == "auto_merge_disabled"
@@ -511,7 +504,6 @@ def test_parked_knowledge_merge_can_transfer_to_formal_review(
     pr["head"]["sha"] = mixed["head"]["sha"]
     pr["merge_commit_sha"] = mixed["merge_commit_sha"]
     execution_evidence(pr)
-    successful_run(p, state, pr)
     p.save(state)
     result = p.cli(
         "merge-continue",
@@ -549,7 +541,6 @@ def test_knowledge_transfer_preserves_an_unsafe_reservation(
     pr = pr_with_paths(p, 101, [RECORD])
     state["prs"] = [pr]
     execution_evidence(pr)
-    successful_run(p, state, pr)
     p.save(state)
     initial = merge_request(
         p,
@@ -684,7 +675,6 @@ def test_knowledge_continuation_checks_attestation_and_pr_body_at_new_head(
     pr = state["prs"][0]
     pr["head"]["sha"] = updated["head"]["sha"]
     pr["merge_commit_sha"] = updated["merge_commit_sha"]
-    successful_run(p, state, pr)
     p.save(state)
     continuation = ("merge-continue", "--run-id", initial["review_run_id"])
     rejected = p.cli(
@@ -843,7 +833,6 @@ def test_merge_rechecks_pr_metadata_after_registration(
         else {"body": "PR body edited after attestation.\n\n" + pr["body"]}
     )
     state["prs"].append(pr)
-    successful_run(p, state, pr)
     p.save(state)
     result = merge_request(p, pr)
     assert result["status"] == "parent_wait"

@@ -22,7 +22,6 @@ from tests.e2e.agents_ops.test_parent_session import (
 )
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
-    complete_pending_python,
     join_controller,
     pending_python,
     prepared,
@@ -746,8 +745,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         "--wait",
         AGENT_AUTO_MERGE="1",
         ok=not changed_session,
-        runner=None,  # Named, so the hook's variables only reach the environment.
-        **complete_pending_python(p),
+        runner=None,
     )
     if changed_session:
         assert "session" in response.stderr
@@ -755,13 +753,9 @@ def test_manual_major_continuation_checks_ended_creator_session(
     else:
         result = json.loads(response.stdout)
         assert result["status"] == "completed", result
-        waiting = json.loads(path.with_name("pending-ci.json").read_text())
-        assert waiting["review"]["result"]["verdict"] == "major"
-        assert waiting["review"]["major_repaired"]
-        target = waiting["targets"]["42"]
-        assert target["stage"] == "ci_wait"
-        assert target["ci"]["status"] == "pending"
-        assert target["ci_head"] == fixed_head != target["head_sha"]
+        saved = json.loads(path.read_text())
+        assert saved["review"]["result"]["verdict"] == "major"
+        assert saved["review"]["major_repaired"]
         assert result["prs"][0]["merge_head"] == fixed_head
         assert (
             task(p)["preflight"]["accepted_turn_id"]

@@ -73,7 +73,7 @@ LOCAL_RULES = {
     ),
     "ci-workflow": Rule(
         (
-            f"{CI_LANES_FILE}::test_pr_pushes_run_ci_and_only_pr_runs_cancel_previous_runs",
+            f"{CI_LANES_FILE}::test_ci_is_manual_dispatch_only_and_labeler_ignores_logs",
             f"{CI_LANES_FILE}::test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate",
         ),
         (".github/workflows/**", "scripts/ci_metrics/**"),

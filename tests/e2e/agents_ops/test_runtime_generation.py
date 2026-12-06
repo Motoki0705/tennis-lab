@@ -1687,11 +1687,9 @@ def test_verifier_and_merge_controller_share_progression_contract(
         "targets": {
             "12": {
                 **pr,
-                "stage": "ci_wait",
+                "stage": "gate_wait",
                 "attempts": [],
                 "next_poll": 0,
-                "ci_since": None,
-                "ci_head": None,
             }
         },
     }

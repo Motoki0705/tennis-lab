@@ -396,7 +396,7 @@ def verify_continuation(
         if (
             not target.get("rebound_head")
             or (prs is not None and n not in prs)
-            or stage not in {"ci_wait", "dependency_wait"}
+            or stage not in {"gate_wait", "dependency_wait"}
         ):
             continue
         pr = backend.pr(n)
@@ -451,15 +451,14 @@ def update_state(
         target.update(
             entries[n],
             stage="parent_wait",
-            resume_stage="ci_wait",
+            resume_stage="gate_wait",
             next_poll=0,
-            ci_since=None,
-            ci_head=None,
+            observed_head=None,
             rebound_head=entry["head_sha"],
             reason="progression rebound; use merge-continue",
         )
         for key in (
-            "ci",
+            "knowledge_verification",
             "error",
             "transient_error",
             "rate_limit",

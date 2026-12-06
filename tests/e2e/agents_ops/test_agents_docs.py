@@ -206,7 +206,7 @@ def test_worker_wait_is_reachable_from_the_operational_entry_points() -> None:
     for doc in (AGENTS_MD, AGENTS_README):
         assert any(
             (doc.parent / target.partition("#")[0]).resolve() == workers
-            and target.endswith("#ciローカルqueueの待機")
+            and target.endswith("#ローカルqueue長時間コマンドの待機")
             for _, target, _ in _links(doc)
         )
     gotcha = "queue-worker-reaped-with-agent-exec-child.md"
@@ -222,7 +222,9 @@ def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> 
     }
     assert "親が完了イベントで再開" not in MEMORY_SUMMARY.read_text(encoding="utf-8")
     workers = ROOT / ".agents/skills/parent-session/references/workers.md"
-    assert {"ciローカルqueueの待機", "colabの長時間ジョブ"} <= _anchors(workers)
+    assert {"ローカルqueue長時間コマンドの待機", "colabの長時間ジョブ"} <= _anchors(
+        workers
+    )
     assert (
         ".agents/skills/parent-session/references/workers.md#colabの長時間ジョブ"
         in {target for _, target, _ in _links(AGENTS_MD)}

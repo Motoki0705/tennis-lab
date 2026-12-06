@@ -1,10 +1,10 @@
-"""Read CI, training-queue, and local job results for a manual follow-up."""
+"""Read training-queue and local job results for a manual follow-up."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from dispatcher.runtime import alive
 
@@ -16,123 +16,9 @@ from .local_jobs import (
     read_running,
     validate_job_id,
 )
-from .policy import object_value
-
-if TYPE_CHECKING:
-    from lib.ops_review.progression_backend import LiveBackend
 
 QUEUE_COMPLETION_GRACE = 60.0
 LOCAL_COMPLETION_GRACE = 10.0
-
-
-def require_ci_target(
-    pr: dict[str, Any], repo: str, branch: str, request: dict[str, Any]
-) -> None:
-    head = object_value(pr.get("head"))
-    if (
-        pr.get("number") != request["pr"]
-        or pr.get("state") != "open"
-        or head.get("ref") != branch
-        or str(object_value(head.get("repo")).get("full_name")).casefold()
-        != repo.casefold()
-        or head.get("sha") != request["head"]
-    ):
-        raise ValueError("CI target differs from the open PR on the reserved HEAD")
-
-
-def _conflict_result(
-    pr: int, head: str, ci: dict[str, Any], latest: dict[str, Any]
-) -> dict[str, Any]:
-    result: dict[str, Any] = {
-        "kind": "ci",
-        "pr": pr,
-        "head": head,
-        "status": "conflict",
-        "reasons": ["pr_conflict", *ci["reasons"]],
-    }
-    base = latest.get("base")
-    if base is not None:
-        base_ref = object_value(base).get("ref")
-        if isinstance(base_ref, str) and base_ref.strip():
-            result["base_ref"] = base_ref
-    mergeable_state = latest.get("mergeable_state")
-    if isinstance(mergeable_state, str) and mergeable_state.strip():
-        result["mergeable_state"] = mergeable_state
-    return result
-
-
-def ci_result(
-    backend: LiveBackend, request: dict[str, Any], branch: str, *, root: Path
-) -> dict[str, Any] | None:
-    pr, head = request["pr"], request["head"]
-    current = backend.pr(pr)
-    require_ci_target(current, backend.repo, branch, request)
-    ci = backend.ci(pr, head)
-    if "ci_python_head_mismatch" in ci["reasons"]:
-        raise ValueError("CI check was returned for a different HEAD")
-    python_missing = "ci_python_missing" in ci["reasons"]
-    if ci["reasons"] and set(ci["reasons"]) <= {
-        "ci_python_missing",
-        "ci_python_skipped",
-    }:
-        from lib.ops_review import knowledge_records
-
-        _, comparison = knowledge_records.assess(root, backend.repo, current)
-        if comparison is not None:
-            ci = knowledge_records.observe_ci(backend, current, comparison, root=root)
-    if ci["status"] == "pending":
-        if python_missing and current.get("mergeable") is False:
-            latest = backend.pr(pr)
-            require_ci_target(latest, backend.repo, branch, request)
-            if latest.get("mergeable") is False:
-                return _conflict_result(pr, head, ci, latest)
-        return None
-    result = {
-        "kind": "ci",
-        "pr": pr,
-        "head": head,
-        "status": ci["status"],
-        "reasons": ci["reasons"],
-    }
-    if "workflow" in ci:
-        result.update(
-            {
-                key: ci[key]
-                for key in (
-                    "workflow",
-                    "base_sha",
-                    "merge_sha",
-                    "run",
-                    "verified_base_sha",
-                    "verified_merge_sha",
-                    "observed_main_sha",
-                )
-                if key in ci
-            }
-        )
-    if ci["status"] == "failure":
-        failing = backend.failed_job_logs(ci)
-        result.update(
-            failed_jobs=[
-                {
-                    "name": job["name"],
-                    "run_id": run["id"],
-                    "attempt": run["run_attempt"],
-                    "url": job["html_url"],
-                    "failed_steps": [
-                        step["name"]
-                        for step in job.get("steps", [])
-                        if step.get("conclusion") == "failure"
-                    ],
-                    "log_excerpt": _log_excerpt(log.body),
-                    "log_unavailable_reason": log.reason,
-                }
-                for run, job, log in failing
-            ],
-            missing_details=backend.missing_failure_details(ci, failing),
-        )
-    require_ci_target(backend.pr(pr), backend.repo, branch, request)
-    return result
 
 
 def _log_excerpt(log: str | None) -> str | None:
