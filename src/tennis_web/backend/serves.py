@@ -54,6 +54,8 @@ def serve_row(
         ),
         course=serve.course.value,
         course_missing_reason=serve.course.missing_reason,
+        practical_course=serve.practical_course.value,
+        practical_course_sources=list(serve.practical_course_sources),
         speed_kmh=serve.speed_kmh.value,
         speed_missing_reason=serve.speed_kmh.missing_reason,
         landing=positions.landing if positions else None,

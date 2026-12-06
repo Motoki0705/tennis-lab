@@ -345,7 +345,9 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         "source": "outcome_gt", "gtVersion": 2, "reviewKind": "human_reviewed", "confidence": "high",
     }
     assert detail["pointEndings"]["excludedPoints"] == 0
-    assert next(row["lost"] for row in detail["pointEndings"]["causes"] if row["cause"] == "other") == {"A": 1, "B": 0}
+    other = next(row for row in detail["pointEndings"]["causes"] if row["cause"] == "other")
+    assert other["lost"] == {"A": 1, "B": None}
+    assert other["confirmedLost"] == {"A": 1, "B": 0}
 
     # Exercise the snapshot guard independently of the saved positions in this test schema.
     source_ids = select(MetricSnapshot.source_ids).where(MetricSnapshot.id == snapshot_id)

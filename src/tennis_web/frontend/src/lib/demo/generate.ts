@@ -19,6 +19,7 @@ import type {
   Point,
   PointEndings,
   PointScore,
+  PracticalMetricEvidence,
   PracticalSource,
   Shot,
   ShotPage,
@@ -661,20 +662,35 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
   return cells;
 }
 
-const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault", "unreturned", "winner"];
+const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "out_both", "double_fault", "unreturned", "winner", "other"];
 
-/** Points lost per side and cause, over points whose winner is confirmed and cause known. */
 export function computePointEndings(points: Point[]): PointEndings {
-  const counted = points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
+  const losses = points.filter((p) => p.winner && p.terminalCause !== "unknown");
+  const confirmed = losses.filter(isResolved);
+  function estimate(side: SideId, cause: TerminalCause): PracticalMetricEvidence {
+    const sample = losses.filter((p) => p.winner?.side !== side);
+    const estimatedCount = sample.filter((p) => p.winner?.status === "estimated").length;
+    const numerator = sample.filter((p) => p.terminalCause === cause).length;
+    return {
+      version: "practical.v1", value: sample.length > 0 ? numerator : null,
+      numerator, denominator: sample.length, candidateCount: points.length,
+      unknownCount: points.filter((p) => !p.winner || (p.winner.side !== side && p.terminalCause === "unknown")).length,
+      estimatedCount, bySource: estimatedCount ? { inferred_winner: estimatedCount } : {},
+      measurementSum: null,
+    };
+  }
+  const confirmedCount = (side: SideId, cause: TerminalCause) => confirmed.length > 0
+    ? confirmed.filter((p) => p.terminalCause === cause && p.winner.side !== side).length
+    : null;
   return {
-    causes: LOSS_CAUSES.map((cause) => ({
-      cause,
-      lost: {
-        A: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "B").length,
-        B: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "A").length,
-      },
-    })),
-    excludedPoints: points.length - counted.length,
+    causes: LOSS_CAUSES.map((cause) => {
+      const practical = { A: estimate("A", cause), B: estimate("B", cause) };
+      return {
+        cause, practical, lost: { A: practical.A.value, B: practical.B.value },
+        confirmedLost: { A: confirmedCount("A", cause), B: confirmedCount("B", cause) },
+      };
+    }),
+    excludedPoints: points.length - confirmed.length,
   };
 }
 

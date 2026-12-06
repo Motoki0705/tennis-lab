@@ -285,14 +285,23 @@ def _compare_point_outcomes(
         ):
             raise ValueError(f"{clip}: API outcome disagrees with the generation receipt")
     endings = detail["pointEndings"]
-    by_cause = {row["cause"]: row["lost"] for row in endings["causes"]}
+    by_cause = {row["cause"]: row["confirmedLost"] for row in endings["causes"]}
     if (
         endings["excludedPoints"] != len(rows) - losses.total()
         or any(cause not in by_cause for cause, _ in losses)
         or any(lost != {side: losses[cause, side] if losses else None for side in ("A", "B")}
                for cause, lost in by_cause.items())
     ):
-        raise ValueError("API loss breakdown differs from the reviewed outcomes")
+        raise ValueError("API confirmed loss breakdown differs from the reviewed outcomes")
+    practical = {
+        (cell["evidence"]["filters"]["terminal_cause"], cell["side"]): cell["evidence"]["practical"]
+        for cell in detail["metrics"] if cell["metricId"] == "point.terminal_cause_count"
+    }
+    for row in endings["causes"]:
+        for side in ("A", "B"):
+            estimate = practical[row["cause"], side]
+            if row["lost"][side] != estimate["value"] or row["practical"][side] != estimate:
+                raise ValueError("API loss chart differs from the saved practical counts")
     coverage = detail["coverage"]
     if coverage["pointsWithWinner"] != winner_sources.total() or coverage["pointsWithConfirmedWinner"] != winner_sources.total():
         raise ValueError("API winner coverage differs from the reviewed outcomes")
@@ -306,7 +315,8 @@ def _compare_point_outcomes(
         "terminal_cause_sources": cause_sources,
         "terminal_cause_holds": cause_holds,
         "losses_counted_points": losses.total(),
-        "losses_by_cause": by_cause,
+        "confirmed_losses_by_cause": by_cause,
+        "practical_losses_by_cause": {row["cause"]: row["lost"] for row in endings["causes"]},
     }
 
 
@@ -594,13 +604,25 @@ def _compare_serve_analysis(
             }
         ):
             raise ValueError(f"Serve cell {snapshot['id']} has different attempt evidence")
+        if metric == "serve.course_share":
+            adopted = [
+                row for row in rows if row["practicalCourse"] is not None
+                and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
+                and row["pointOutcome"] == bins["point_outcome"]
+            ]
+            estimate = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+            if (estimate["numerator"], estimate["denominator"], estimate["by_source"]) != (
+                sum(row["practicalCourse"] == bins["serve_course"] for row in adopted),
+                len(adopted), Counter(source for row in adopted for source in row["practicalCourseSources"]),
+            ):
+                raise ValueError(f"Serve cell {snapshot['id']} differs from the practical course inventory")
     return {
         "attempts": len(rows),
         "matching_cells": len(cells),
         "value_kinds": Counter(cell["value"]["kind"] for cell in cells),
         "observations": {
             field: Counter(str(row[field]) if row[field] is not None else "unavailable" for row in rows)
-            for field in ("serveSide", "serveType", "serveNumber", "result", "pointOutcome", "course")
+            for field in ("serveSide", "serveType", "serveNumber", "result", "pointOutcome", "course", "practicalCourse")
         },
         "by_side_and_outcome": Counter(
             f"{row['serveSide'] or 'unavailable'}/{row['pointOutcome'] or 'unavailable'}"

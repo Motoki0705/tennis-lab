@@ -482,17 +482,21 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     fixture.attribute_to(serve, "A")
     fixture.attribute_to(target, "B")
     fixture.event(point, 35, "bounce", kind="bounce")
-    detail = {
-        "bins_json": {
-            "contact_height": "1.0-1.5m",
-            "landing_lane": "right",
-            "landing_depth": "0-2m",
-        },
-        "landing_missing_reason": None,
-        "landing_result": "in",
+    bins = {
+        "contact_height": "1.0-1.5m",
+        "landing_lane": "right",
+        "landing_depth": "0-2m",
     }
-    fixture.geometry(serve, **detail, landing_source_kind="estimated")
-    fixture.geometry(target, **detail, landing_source_kind="observed")
+    fixture.geometry(
+        serve, bins_json={**bins, "landing_course": "crosscourt"},
+        landing_source_kind="estimated", landing_missing_reason=None, landing_result="in",
+        quality_json={"landing_region": "service_box"},
+    )
+    fixture.geometry(
+        target, bins_json={**bins, "landing_course": "down_the_line"},
+        landing_source_kind="observed", landing_missing_reason=None, landing_result="in",
+        quality_json={"landing_region": "opponent_half"},
+    )
     data, cells = fixture.aggregate()
     assert data.local_points[1].diagnostics == (
         {
@@ -511,14 +515,16 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
     assert rate.excluded_by_reason == {"estimated_landing": 1}
     for metric, expected in (
         ("conditional.landing_out_rate", 0.0),
+        ("conditional.landing_geometry_out_rate", 0.0),
         ("conditional.landing_point_win_rate", 1.0),
     ):
-        estimated = _metric(cells, metric, "A", bins={"landing_depth": "0-2m"})
-        assert estimated.denominator == 0
-        practical = estimated.practical_estimate
-        assert practical is not None
-        assert (practical.value, practical.denominator) == (expected, 1)
-        assert practical.by_source == {"estimated_landing": 1}
+        for condition in ({"landing_depth": "0-2m"}, {"landing_course": "crosscourt"}):
+            estimated = _metric(cells, metric, "A", bins=condition)
+            assert estimated.denominator == 0
+            practical = estimated.practical_estimate
+            assert practical is not None
+            assert (practical.value, practical.numerator, practical.denominator) == (expected, int(expected), 1)
+            assert practical.by_source == {"estimated_landing": 1}
     assert (
         _metric(
             cells,

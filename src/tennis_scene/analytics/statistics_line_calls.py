@@ -29,6 +29,13 @@ class GeometryLineCall:
     shot_geometry_ids: tuple[int, ...]
 
 
+def landing_region_matches(view: ShotFacts, row: Row) -> bool:
+    serve = view.event["subtype"] in SERVE_SUBTYPES
+    expected = "service_box" if serve else "opponent_half"
+    region: str | None = row["quality_json"].get("landing_region")
+    return region == expected and (view.role == "serve") == serve
+
+
 def geometry_line_evidence(
     views: Iterable[ShotFacts], geometry: Mapping[int, Row]
 ) -> tuple[GeometryLineCall | None, str | None]:
@@ -42,9 +49,7 @@ def geometry_line_evidence(
         if row is None or row["landing_source_kind"] != "observed":
             continue
         observed = True
-        serve_region = view.event["subtype"] in SERVE_SUBTYPES
-        expected = "service_box" if serve_region else "opponent_half"
-        if row["quality_json"].get("landing_region") != expected or (view.role == "serve") != serve_region:
+        if not landing_region_matches(view, row):
             holds.add("geometry_line_call_region_unverified")
             continue
         call = row["landing_result"]

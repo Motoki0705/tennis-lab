@@ -47,6 +47,7 @@ from src.tennis_scene.analytics.practical_estimates import (
 from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
+    SERVE_COURSE_SHARE,
     SERVE_MEAN_SPEED,
     SERVE_METRIC_AXES,
     SERVE_TYPE_SHARE,
@@ -62,6 +63,7 @@ from src.tennis_scene.analytics.shot_analysis import (
 )
 from src.tennis_scene.analytics.shot_outcomes import (
     practical_landing,
+    practical_serve_landing,
     practical_shot_outcome,
     shot_analysis_outcome,
 )
@@ -693,20 +695,27 @@ def _trace_geometry_numbering(sample: Sample, numbered: Iterable[tuple[Row, str]
 
 
 def _first_serve_reference(
-    metric_id: str, point: CanonicalPoint, side: Side, attempts: tuple[Row, ...]
+    metric_id: str, point: CanonicalPoint, side: Side, attempts: tuple[Row, ...], *,
+    practical: bool = False,
 ) -> Sample | None:
     calls = [
         (attempt["id"], shot)
         for shot in point.shots if shot.role == "serve"
-        and (shot.reference_line_call is not None or shot.reference_line_hold is not None)
+        and (practical or shot.reference_line_call is not None or shot.reference_line_hold is not None)
         and shot.eligibility_reason is None and len(shot.attempts) == 1
         for attempt in shot.attempts
     ]
     if not calls:
         return None
+    annotated_lets = {
+        attempt["id"] for shot in point.shots
+        if shot.exclusion == "service_let" and shot.immediate == "let"
+        for attempt in shot.attempts
+    } if practical else set()
     numbered = [
         (attempt, basis)
         for attempt in attempts if attempt["serve_number"] == 1 and attempt["result"] != "let"
+        and attempt["id"] not in annotated_lets
         for basis, hold in (serve_number_evidence(attempt),) if hold is None
     ]
     if len(numbered) != 1:
@@ -716,9 +725,13 @@ def _first_serve_reference(
     if len(linked) != 1:
         return None
     shot = linked[0]
-    call = shot.reference_line_call if shot.reference_line_hold is None else None
     existing = serve_outcome_route(attempt) if attempt["result"] in ("in", "fault") else None
     assert point.id is not None
+    if practical:
+        if existing is None and (landing := practical_serve_landing(shot, attempt)) is not None:
+            return _result(point.id, landing.result == "in", practical_sources=landing.sources)
+        return None
+    call = shot.reference_line_call if shot.reference_line_hold is None else None
     if call is None:
         if existing is not None or shot.reference_line_hold is None:
             return None
@@ -744,14 +757,17 @@ def _first_serve_reference(
 
 
 def _numbered_point(
-    metric_id: str, point: CanonicalPoint, side: Side, *, reference_below_high: bool
+    metric_id: str, point: CanonicalPoint, side: Side, *, reference_below_high: bool,
+    practical: bool = False,
 ) -> Sample:
     event_id = point.id
     assert event_id is not None
     second = metric_id == "serve.second_point_win_rate"
     route = None
     attempts = point.attempts
-    if not second and (reference := _first_serve_reference(metric_id, point, side, attempts)) is not None:
+    if not second and (reference := _first_serve_reference(
+        metric_id, point, side, attempts, practical=practical,
+    )) is not None:
         return reference
     evidence: list[tuple[Row, str, str | None, bool | None]] = []
     for attempt in attempts:
@@ -851,6 +867,7 @@ def _point_result(
     opportunities: dict[int, ScoreOpportunity],
     *,
     reference_below_high: bool,
+    practical: bool = False,
 ) -> Sample:
     if (hold := _point_base(point)) is not None:
         return hold
@@ -902,7 +919,9 @@ def _point_result(
 
     attempts = tuple(attempt["id"] for attempt in point.attempts)
     if metric_id in _NUMBERED_POINT_METRICS:
-        sample = _numbered_point(metric_id, point, side, reference_below_high=reference_below_high)
+        sample = _numbered_point(
+            metric_id, point, side, reference_below_high=reference_below_high, practical=practical,
+        )
         return replace(sample, pairs=pairs)
     if metric_id in (
         "serve.double_fault_count",
@@ -978,6 +997,7 @@ def _point_result(
                     route=CONFIRMATION_POLICIES[metric_id].choose(
                         view.cause_route for view in point.local if view.cause == cause
                     ),
+                    practical_sources=("inferred_winner",) if inferred else (),
                     shots=tuple(
                         sorted(
                             {
@@ -1011,6 +1031,7 @@ def _point_result(
 
 def _serve_analysis_sample(
     metric_id: str, subject: Subject, serve: Serve, bins: dict[str, str],
+    *, practical: bool = False,
 ) -> Sample:
     attempt_id = serve.attempt_id
     if serve.result.value == "let":
@@ -1022,7 +1043,9 @@ def _serve_analysis_sample(
         or (serve.point_outcome.value is not None and serve.point_outcome.value != bins["point_outcome"])
     ):
         return _excluded(attempt_id, "outside_serve_condition")
-    if hold := serve.result.missing_reason or serve.side.missing_reason or serve.point_outcome.missing_reason:
+    course = serve.practical_course if practical else serve.course
+    result_hold = course.missing_reason if practical else serve.result.missing_reason
+    if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason:
         return _unknown(attempt_id, hold)
     point, shot = serve.point, serve.shot
     assert attempt_id is not None and point is not None and point.id is not None and shot is not None
@@ -1038,11 +1061,14 @@ def _serve_analysis_sample(
             return _unknown(attempt_id, serve.speed_kmh.missing_reason)
         return _result(attempt_id, True, measurement=serve.speed_kmh.value, **evidence)
     axis = "serve_type" if metric_id == SERVE_TYPE_SHARE else "serve_course"
-    fact = serve.serve_type if metric_id == SERVE_TYPE_SHARE else serve.course
+    fact = serve.serve_type if metric_id == SERVE_TYPE_SHARE else course
     if fact.value is None:
         assert fact.missing_reason is not None
         return _unknown(attempt_id, fact.missing_reason)
-    return _result(attempt_id, fact.value == bins[axis], **evidence)
+    return _result(
+        attempt_id, fact.value == bins[axis], **evidence,
+        practical_sources=serve.practical_course_sources if practical else (),
+    )
 
 
 def _return_sample(subject: Subject, point: CanonicalPoint) -> Sample:
@@ -1232,19 +1258,11 @@ def _shot_population(
             return _unknown(shot.id, reason or "landing_missing")
         if source != "observed" and not (practical and source == "estimated"):
             return _excluded(shot.id, "estimated_landing")
-    actual = _shot_bins(shot)
     bins = filters.get("bins", {})
-    if practical and metric_id.startswith("conditional.landing_"):
-        landing_bins = dict(shot.nominal_landing_bins)
-        if shot.geometry is not None and shot.geometry["landing_source_kind"] == "estimated":
-            landing_bins.update({
-                axis: key for axis, key in shot.geometry["bins_json"].items()
-                if axis.startswith("landing_")
-            })
-        actual.update({
-            axis: key for axis, key in landing_bins.items()
-            if axis not in actual and axis not in shot.bin_reasons
-        })
+    actual = (
+        _practical_landing_bins(shot)
+        if practical and metric_id.startswith("conditional.landing_") else _shot_bins(shot)
+    )
     if analysis:
         if "stroke" in bins and shot.stroke not in ANALYSIS_STROKES:
             reason = "volley_center" if shot.stroke == "volley_center" else "shot_subtype_unknown"
@@ -1333,7 +1351,10 @@ def _shot_sample(
         sample = _with_outcome_gt(
             _shot_result(metric_id, shot, filters, attempts, policy), refs
         )
-        if practical and sample.numerator_ids is None:
+        if practical and (
+            sample.numerator_ids is None or sample.geometry_line_call is not None
+            or metric_id == "conditional.landing_geometry_out_rate"
+        ):
             sample = _practical_shot_result(metric_id, shot, filters, sample)
     if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and sample.numerator_ids is not None:
         sample = replace(sample, geometry_ids=shot.geometry_ids)
@@ -1343,6 +1364,22 @@ def _shot_sample(
     if refs := _shot_population_gt(shot, metric_id, filters):
         return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
     return sample
+
+
+def _practical_landing_bins(shot: Contact) -> dict[str, str]:
+    bins = _shot_bins(shot)
+    if practical_landing(shot) is None:
+        return bins
+    landing_bins = dict(shot.nominal_landing_bins)
+    geometry = shot.geometry
+    if geometry is not None and geometry["landing_source_kind"] == "estimated":
+        landing_bins.update({
+            axis: key for axis, key in geometry["bins_json"].items() if axis.startswith("landing_")
+        })
+    bins.update({
+        axis: key for axis, key in landing_bins.items() if axis not in bins and axis not in shot.bin_reasons
+    })
+    return bins
 
 
 def _practical_bin_sources(shot: Contact, filters: dict[str, Any]) -> tuple[PracticalSource, ...]:
@@ -1370,6 +1407,8 @@ def _practical_shot_result(
                 shot.id, call.result in OUT_CAUSES if requested is None else call.result == requested,
                 practical_sources=call.sources,
             )
+        if sample.numerator_ids is not None:
+            return _unknown(shot.id, "practical_landing_unresolved")
     elif (
         metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate")
         and shot.role != "serve"
@@ -1653,7 +1692,8 @@ def _filters(
             }
         )
         for shot in contacts:
-            for axis, key in _shot_bins(shot).items():
+            actual = _practical_landing_bins(shot) if metric_id.startswith("conditional.landing_") else _shot_bins(shot)
+            for axis, key in actual.items():
                 bins[axis].add(key)
             if shot.geometry:
                 bins["contact_height"].update(
@@ -1777,6 +1817,19 @@ def _mark_path(sample: Sample, point: CanonicalPoint, practical: CanonicalPoint)
     if practical is point or sample.numerator_ids is None:
         return sample
     return replace(sample, practical_sources=(*sample.practical_sources, "most_likely_path"))
+
+
+def _practical_service_on_path(
+    metric_id: str, subject: Subject, point: CanonicalPoint, unit: RateUnit,
+    path: SequenceRatePopulation, *, reference_below_high: bool,
+) -> Sample:
+    if metric_id != "serve.first_in_rate" or unit.hold_reason != "serve_number_or_result_unknown":
+        return _path_sample(unit)
+    practical = _path_point(point, path)
+    sample = _point_result(
+        metric_id, subject, practical, {}, {}, reference_below_high=reference_below_high, practical=True,
+    )
+    return _mark_path(sample, point, practical)
 
 
 def aggregate_cells(
@@ -1919,8 +1972,11 @@ def aggregate_cells(
                     )
                     if path_population is not None:
                         practical_samples = (
-                            _path_sample(unit)
-                            for _, unit in path_population.service_units(metric_id, subject.kind, subject.id)
+                            _practical_service_on_path(
+                                metric_id, subject, point, unit, path_population,
+                                reference_below_high=reference_below_high,
+                            )
+                            for point, unit in path_population.service_units(metric_id, subject.kind, subject.id)
                         )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
                     is_game = definition.unit == "game"
@@ -1966,6 +2022,11 @@ def aggregate_cells(
                         _serve_analysis_sample(metric_id, subject, serve, filters["bins"])
                         for serve in serves
                     )
+                    if metric_id == SERVE_COURSE_SHARE:
+                        practical_samples = (
+                            _serve_analysis_sample(metric_id, subject, serve, filters["bins"], practical=True)
+                            for serve in serves
+                        )
                 elif definition.unit == "serve_attempt":
                     samples = (
                         _trace_sequence(_return_sample(subject, point), point) for point in subject_points
@@ -2000,7 +2061,8 @@ def aggregate_cells(
                         ), point)
                         for point in subject_points
                     )
-                    if (
+                    practical_first_in = metric_id == "serve.first_in_rate"
+                    if practical_first_in or (
                         path_fills_points
                         and metric_id != "point.played_count"
                         and (subject.kind == "team" or not sequence)
@@ -2009,6 +2071,7 @@ def aggregate_cells(
                             _mark_path(_point_result(
                                 metric_id, subject, practical, filters, opportunities,
                                 reference_below_high=reference_below_high,
+                                practical=practical_first_in,
                             ), point, practical)
                             for point in subject_points
                             for practical in (practical_points.get(point.id, point) if point.id is not None else point,)

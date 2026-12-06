@@ -101,6 +101,8 @@ class Contact:
     shot_analysis_line_call: GeometryLineCall | None = None
     shot_analysis_line_hold: str | None = None
     nominal_landing_bins: dict[str, str] = field(default_factory=dict)
+    practical_line_hold: str | None = None
+    first_serve_has_second_opportunity: bool = False
 
     @property
     def practical_zone(self) -> ContactZone | None:
@@ -532,7 +534,7 @@ def _contact(
     nonserve = all(shot.role != "serve" for shot in group)
     line_reference, line_hold = (
         geometry_line_evidence(group, geometry)
-        if geometry_reference or (nonserve and geometry_allowed)
+        if geometry_reference or geometry_allowed
         else (None, None)
     )
     if len(set(confirmed)) > 1:
@@ -556,6 +558,7 @@ def _contact(
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
         nominal_landing_bins=_nominal_landing_bins(representative, profiles),
+        practical_line_hold=line_hold,
     )
 
 
@@ -570,13 +573,14 @@ def _nominal_landing_bins(row: Row | None, profiles: dict[int, CourtNetProfile])
         return {}
     contact = quality.get("contact_analysis_xyz_m")
     width = profile.singles_width_m if match_format == "singles" else profile.doubles_width_m
-    return representative_landing_bins(
+    bins: dict[str, str] = representative_landing_bins(
         landing[0],
         row["landing_depth_m"],
         half_width=width / 2,
         contact_x=contact[0] if contact is not None else None,
         radius=profile.ball_radius_m,
     )
+    return bins
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
     if (hold := local[0].row.get("evidence_json", {}).get(SEQUENCE_BINDING, {}).get("hold_reason")) is not None:
@@ -630,6 +634,21 @@ def _score_hold(point: PointFacts) -> str | None:
     return hold
 
 
+def _with_second_opportunity(contact: Contact, seconds: tuple[Row, ...]) -> Contact:
+    if contact.role != "serve" or not any(
+        attempt["serve_number"] == 1 and serve_number_evidence(attempt)[1] is None
+        for attempt in contact.attempts
+    ):
+        return contact
+    reference = contact.reference_line_call
+    if reference is not None and reference.result == "in":
+        return replace(
+            contact, first_serve_has_second_opportunity=True,
+            reference_line_hold=GEOMETRY_FIRST_SERVE_CONFLICT, reference_second_serves=seconds,
+        )
+    return replace(contact, first_serve_has_second_opportunity=True)
+
+
 def _canonical(
     local: list[PointFacts],
     key: MatchPointId | None,
@@ -660,25 +679,15 @@ def _canonical(
             key=lambda contact: _source_order(contact.views[0], clips),
         )
     )
-    if geometry_reference:
-        second_serves = {
-            attempt["id"]: attempt for point in local for attempt in point.attempts
-            if attempt["serve_number"] == 2 and serve_number_evidence(attempt)[1] is None
-        }
-        if second_serves:
-            confirmed_seconds = tuple(second_serves[key] for key in sorted(second_serves))
-            contacts = tuple(
-                replace(
-                    contact, reference_line_hold=GEOMETRY_FIRST_SERVE_CONFLICT,
-                    reference_second_serves=confirmed_seconds,
-                )
-                if contact.role == "serve" and contact.reference_line_call is not None
-                and contact.reference_line_call.result == "in"
-                and any(
-                    attempt["serve_number"] == 1 and serve_number_evidence(attempt)[1] is None
-                    for attempt in contact.attempts
-                ) else contact for contact in contacts
-            )
+    second_serves = {
+        attempt["id"]: attempt for point in local for attempt in point.attempts
+        if attempt["serve_number"] == 2 and serve_number_evidence(attempt)[1] is None
+    }
+    if second_serves:
+        confirmed_seconds = tuple(second_serves[key] for key in sorted(second_serves))
+        contacts = tuple(
+            _with_second_opportunity(contact, confirmed_seconds) for contact in contacts
+        )
     aliases = {shot.id: contact.id for contact in contacts for shot in contact.views}
     legal_by_id = {
         attempt["id"]: attempt

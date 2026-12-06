@@ -64,6 +64,7 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
     landing, speed, height = facts["landing"], facts["speed"], facts["height"]
     geometry = {
         "id": 100 + event_id,
+        "ball_event_id": event_id,
         "landing_source_kind": landing["source"] if landing else None,
         "landing_result": landing["result"] if landing else None,
         "contact_y_m": facts["contactY"],

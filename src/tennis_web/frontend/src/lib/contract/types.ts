@@ -462,6 +462,8 @@ export interface ServeAnalysisRow {
   faultCause: string | null;
   course: ServeCourse | null;
   courseMissingReason: string | null;
+  practicalCourse: ServeCourse | null;
+  practicalCourseSources: PracticalSource[];
   speedKmh: number | null;
   speedMissingReason: string | null;
   landing: Shot["landing"];
@@ -568,9 +570,14 @@ export interface Game {
   isFinalGame: boolean;
 }
 
-/** Points each side lost, over stored points with a confirmed winner and cause. */
+/** Practical losses by cause, with the confirmed subset and sample counts. */
 export interface PointEndings {
-  causes: { cause: TerminalCause; lost: Record<SideId, number | null> }[];
+  causes: {
+    cause: TerminalCause;
+    lost: Record<SideId, number | null>;
+    confirmedLost: Record<SideId, number | null>;
+    practical: Record<SideId, PracticalMetricEvidence>;
+  }[];
   /** Materialised points without both a confirmed winner and a confirmed cause. */
   excludedPoints: number;
 }

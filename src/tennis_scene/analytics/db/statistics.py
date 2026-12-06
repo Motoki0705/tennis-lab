@@ -75,7 +75,8 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
-_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v15"
+_PREVIOUS_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v15"
+_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v16"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -256,11 +257,13 @@ def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
 
 def statistics_generation_matches(
     tables: Tables, current_policy: InputPolicy, saved_policy: InputPolicy,
-    generation: str | None,
+    generation: str | None, *, require_current_version: bool = False,
 ) -> bool:
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
+    if require_current_version:
+        return generation == _fingerprint(tables, saved_policy, version=_PRACTICAL_STATISTICS_VERSION)
     versions: tuple[str, ...]
     if saved_policy.mode == REVIEWED_SEQUENCE:
         versions = (_REVIEWED_SEQUENCE_VERSION,)
@@ -270,7 +273,7 @@ def statistics_generation_matches(
         versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
     return any(
         generation == _fingerprint(tables, saved_policy, version=version)
-        for version in (_PRACTICAL_STATISTICS_VERSION, *versions)
+        for version in (_PRACTICAL_STATISTICS_VERSION, _PREVIOUS_PRACTICAL_STATISTICS_VERSION, *versions)
     )
 
 

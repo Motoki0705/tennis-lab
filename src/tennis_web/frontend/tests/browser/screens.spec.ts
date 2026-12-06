@@ -223,6 +223,21 @@ test("the summary displays one number and keeps its original interval behind a d
   await expect(details.getByText(/勝敗の推定/)).toBeVisible();
 });
 
+test("the loss chart includes inferred winners and discloses confirmed counts", async ({ page }) => {
+  await page.goto("/matches/demo-001");
+  const breakdown = page.getByRole("region", { name: "どうやって失点したか" });
+  const labels = breakdown.locator(".recharts-label-list text");
+  const table = breakdown.getByRole("table", { name: "確定した失点", includeHidden: true });
+  await expect(labels.first()).toBeVisible();
+  await expect(table).toBeHidden();
+  await breakdown.getByText("集計の詳細", { exact: true }).click();
+  await expect(table).toBeVisible();
+  await expect(breakdown.getByText(/勝敗の推定/).first()).toBeVisible();
+  const confirmed = (await table.getByRole("cell").allTextContents()).map(Number).reduce((sum, count) => sum + count, 0);
+  const practical = (await labels.allTextContents()).map(Number).reduce((sum, count) => sum + count, 0);
+  expect(practical).toBeGreaterThan(confirmed);
+});
+
 test("an insight links to its evidence on the court map", async ({ page }) => {
   await page.goto("/matches/demo-001");
   await page.getByRole("link", { name: "コートで確かめる" }).first().click();

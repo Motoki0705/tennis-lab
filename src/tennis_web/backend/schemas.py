@@ -527,6 +527,8 @@ class ServeAnalysisRow(ResponseModel):
     fault_cause: str | None
     course: ServeCourse | None
     course_missing_reason: str | None
+    practical_course: ServeCourse | None
+    practical_course_sources: list[PracticalSource]
     speed_kmh: float | None
     speed_missing_reason: str | None
     landing: LandingPosition | None
@@ -596,6 +598,8 @@ class Game(ResponseModel):
 class PointEnding(ResponseModel):
     cause: TerminalCause
     lost: LostCounts
+    confirmed_lost: LostCounts
+    practical: dict[Side, PracticalMetricEvidence]
 
 
 class PointEndings(ResponseModel):

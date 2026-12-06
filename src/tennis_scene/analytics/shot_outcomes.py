@@ -12,11 +12,19 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_CONFIRMATION,
     ConfirmationRoute,
 )
+from src.tennis_scene.analytics.statistics_line_calls import (
+    GeometryLineCall,
+    landing_region_matches,
+)
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_serves import (
+    serve_context_hold,
+    serve_number_evidence,
+)
 
 if TYPE_CHECKING:
+    from src.tennis_scene.analytics.statistics_attribution import Row
     from src.tennis_scene.analytics.statistics_inputs import Contact
-    from src.tennis_scene.analytics.statistics_line_calls import GeometryLineCall
 
 ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
 ShotOutcomeKind = Literal["confirmed", "reference", "unavailable"]
@@ -47,18 +55,18 @@ class PracticalLanding:
 
 
 def practical_landing(shot: Contact) -> PracticalLanding | None:
-    """Read a decisive landing or the line test at the representative bounce."""
+    """Read the line call for the representative bounce when its context agrees."""
     row = shot.geometry
-    if not shot.geometry_line_call_allowed or row is None:
+    if row is None or not shot.geometry_line_call_allowed or shot.eligibility_reason is not None:
         return None
-    holds = {shot.reference_line_hold, shot.shot_analysis_line_hold}
-    if holds & {"overlapping_geometry_line_call_conflict", "overlapping_reviewed_line_call_conflict"}:
+    holds = (shot.practical_line_hold, shot.reference_line_hold, shot.shot_analysis_line_hold)
+    if any(hold not in (None, GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain") for hold in holds):
         return None
-    observed = shot.reference_line_call or shot.shot_analysis_line_call
-    if observed is not None:
-        return PracticalLanding(cast(LandingResult, observed.result), ("observed_landing",))
     source = row.get("landing_source_kind")
     if source not in ("observed", "estimated"):
+        return None
+    view = next((view for view in shot.views if view.id == row["ball_event_id"]), None)
+    if view is None or view.event["status"] != "certain" or not landing_region_matches(view, row):
         return None
     result = row.get("landing_result")
     sources: tuple[PracticalSource, ...] = (
@@ -69,7 +77,40 @@ def practical_landing(shot: Contact) -> PracticalLanding | None:
         sources = (*sources, "nominal_line_call")
     if result not in ("in", *OUT_CAUSES):
         return None
+    if (result == "in" and shot.first_serve_has_second_opportunity) or (
+        shot.landing_call is not None and shot.landing_call != result
+    ):
+        return None
+    if any(
+        shot_view.excluded is None and (
+            (shot_view.immediate in ("legal", "in") and result != "in")
+            or (shot_view.immediate in OUT_CAUSES and result != shot_view.immediate)
+            or (shot_view.immediate == "fault" and result == "in")
+            or shot_view.immediate in ("let", "net_error")
+        )
+        for shot_view in shot.views
+    ):
+        return None
     return PracticalLanding(result, sources)
+
+
+def practical_serve_landing(
+    shot: Contact, attempt: Row, *, require_independent_number: bool = True,
+) -> PracticalLanding | None:
+    evidence = attempt["evidence_json"]
+    if (
+        shot.role != "serve" or serve_context_hold(attempt) is not None
+        or (require_independent_number and serve_number_evidence(attempt)[1] is not None)
+        or attempt["result"] == "let" or evidence.get("outcome_gt_conflict")
+        or evidence.get("overlapping_conflicts")
+    ):
+        return None
+    landing = practical_landing(shot)
+    if landing is not None and (
+        attempt["result"] == "unknown" or (attempt["result"] == "in") == (landing.result == "in")
+    ):
+        return landing
+    return None
 
 
 @dataclass(frozen=True)

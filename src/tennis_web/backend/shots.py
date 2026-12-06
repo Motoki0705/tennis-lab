@@ -319,6 +319,8 @@ def _landing_position(
     call = shot.landing_call
     practical = practical_landing(shot)
     practical_call = call if call in ("in", *OUT_CAUSES) else practical.result if practical else None
+    if practical_call == "in" and shot.first_serve_has_second_opportunity:
+        practical_call = None
     return LandingPosition(
         x=sign * x,
         y=sign * y,

@@ -45,6 +45,7 @@ from src.tennis_web.backend.schemas import (
     MatchResult,
     MatchSource,
     MatchSummary,
+    MetricCell,
     Point,
     PointEnding,
     PointEndings,
@@ -54,6 +55,7 @@ from src.tennis_web.backend.schemas import (
     PointWinner,
     PositionPage,
     PositionQuery,
+    PracticalMetricEvidence,
     ServeAnalysis,
     ShotAnalysisCoverage,
     ShotPage,
@@ -150,14 +152,15 @@ def get_match(
         require_current=True,
         include_media=has_media_consent(connection, account_id, match_id),
     )
+    metrics = metric_cells(data.generation)
     return MatchDetail(
         **data.summary.model_dump(),
         metric_definitions=metric_definitions(data.generation),
-        metrics=metric_cells(data.generation),
+        metrics=metrics,
         insights=[],
         games=data.games,
-        point_endings=data.point_endings,
-        points=data.points,
+        point_endings=_point_endings(data.point_rows, metrics),
+        points=[row.point for row in data.point_rows],
     )
 
 
@@ -295,7 +298,7 @@ class _MatchInputs:
             for row in generation.snapshots
         )
         current = practical and statistics_generation_matches(
-            self.tables, self.actual_policy, generation.policy, generation.id
+            self.tables, self.actual_policy, generation.policy, generation.id, require_current_version=True,
         )
         if required and not current:
             raise MetricsStaleError(f"Match {match_id} inputs have changed")
@@ -323,8 +326,7 @@ class _MatchProjection:
     summary: MatchSummary
     generation: SavedGeneration
     games: list[Game]
-    points: list[Point]
-    point_endings: PointEndings
+    point_rows: list[_PointProjection]
 
 
 def _project_match(
@@ -394,10 +396,7 @@ def _project_match(
         metrics_status="current" if is_current else "stale",
         is_demo=False,
     )
-    return _MatchProjection(
-        summary, generation, games, points,
-        _point_endings(point_rows),
-    )
+    return _MatchProjection(summary, generation, games, point_rows)
 
 
 def _score(point: CanonicalPoint, when: str) -> ScoreCount | None:
@@ -589,23 +588,40 @@ def _confirmed_loss(
     return cause, other_side(winner.side)
 
 
-def _point_endings(points: list[_PointProjection]) -> PointEndings:
+def _point_endings(points: list[_PointProjection], metrics: list[MetricCell]) -> PointEndings:
     losses = Counter(
         row.confirmed_loss for row in points if row.confirmed_loss is not None
     )
-    return PointEndings(
-        causes=[
-            PointEnding(
-                cause=cause,
-                lost=LostCounts(
-                    A=losses[cause, "A"] if losses else None,
-                    B=losses[cause, "B"] if losses else None,
-                ),
-            )
-            for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]
-        ],
-        excluded_points=len(points) - losses.total(),
-    )
+    estimates: dict[str, dict[Side, PracticalMetricEvidence]] = defaultdict(dict)
+    for cell in metrics:
+        if cell.metric_id != "point.terminal_cause_count" or cell.side is None:
+            continue
+        evidence = cell.evidence
+        if evidence is None or evidence.practical is None:
+            raise ValueError("Missing practical evidence for the saved loss breakdown")
+        cause = evidence.filters.get("terminal_cause")
+        if not isinstance(cause, str) or cause not in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
+            raise ValueError("Unexpected saved loss cause")
+        estimates[cause][cell.side] = evidence.practical
+
+    causes = []
+    for cause in TERMINAL_CAUSES_BY_SOURCE["manual_confirmed"]:
+        practical = estimates[cause]
+        if practical.keys() != {"A", "B"}:
+            raise ValueError(f"Missing saved loss counts for {cause}")
+        causes.append(PointEnding(
+            cause=cause,
+            lost=LostCounts(
+                A=practical["A"].numerator if practical["A"].value is not None else None,
+                B=practical["B"].numerator if practical["B"].value is not None else None,
+            ),
+            confirmed_lost=LostCounts(
+                A=losses[cause, "A"] if losses else None,
+                B=losses[cause, "B"] if losses else None,
+            ),
+            practical=practical,
+        ))
+    return PointEndings(causes=causes, excluded_points=len(points) - losses.total())
 
 
 def _sequence_games(point: CanonicalPoint, when: str) -> CountPair | None:

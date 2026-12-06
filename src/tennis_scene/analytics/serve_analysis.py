@@ -10,6 +10,7 @@ from typing import Generic, Literal, TypeVar, cast
 
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
+from src.tennis_scene.analytics.practical_estimates import PracticalSource
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_conditions import (
@@ -20,7 +21,10 @@ from src.tennis_scene.analytics.serve_conditions import (
     ServeSide,
     ServeType,
 )
-from src.tennis_scene.analytics.shot_outcomes import ShotOutcomeKind
+from src.tennis_scene.analytics.shot_outcomes import (
+    ShotOutcomeKind,
+    practical_serve_landing,
+)
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
@@ -96,6 +100,8 @@ class Serve:
     annotated_let_event_ids: tuple[int, ...]
     point_outcome: Fact[ServePointOutcome]
     course: Fact[ServeCourse]
+    practical_course: Fact[ServeCourse]
+    practical_course_sources: tuple[PracticalSource, ...]
     speed_kmh: Fact[float]
 
     @property
@@ -205,7 +211,7 @@ def _reconciled_side(
 
 def _course(
     geometry: Row | None, end: CourtEnd | None, side: Fact[ServeSide],
-    profile: CourtNetProfile | None,
+    profile: CourtNetProfile | None, *, representative: bool = False,
 ) -> Fact[ServeCourse]:
     if side.value is None:
         return Fact(None, side.missing_reason)
@@ -214,12 +220,12 @@ def _course(
         return Fact(None, "court_profile_missing")
     if geometry["landing_source_kind"] is None:
         return Fact(None, geometry["landing_missing_reason"])
-    if geometry["landing_source_kind"] != "observed":
+    if not representative and geometry["landing_source_kind"] != "observed":
         return Fact(None, "serve_landing_estimated")
     x, y = geometry.get("first_bounce_x_m"), geometry.get("first_bounce_y_m")
     if x is None or y is None:
         return Fact(None, "serve_landing_coordinates_missing")
-    if not geometry["quality_json"].get("landing_window_fully_observed"):
+    if not representative and not geometry["quality_json"].get("landing_window_fully_observed"):
         return Fact(None, "serve_landing_window_incomplete")
     across_box = end * x if side.value == "deuce" else -end * x
     if end * y >= 0 or across_box < -profile.ball_radius_m:
@@ -355,10 +361,23 @@ def _serve(
         attempt, hold or (SERVE_GT_CONFLICT if "result" in conflicts else None), let_events,
     )
     side = _reconciled_side(expected, measured, hold)
+    course = _course(geometry, end, side, profile)
+    observed_course = course.value is not None and result.value in ("in", "fault")
+    landing = (
+        practical_serve_landing(shot, attempt, require_independent_number=not observed_course)
+        if shot is not None and attempt is not None and not conflicts and result.value != "let" else None
+    )
+    practical_course = (
+        _course(geometry, end, side, profile, representative=True)
+        if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
+    )
+    course_sources = landing.sources if landing is not None and practical_course.value is not None and (
+        not observed_course or "nominal_line_call" in landing.sources
+    ) else ()
     return Serve(
         point, shot, attempts, conflicts, score, expected.value, measured.value, end, side,
         number, basis, restriction, serve_type, result, let_events, _point_outcome(score, context_hold),
-        _course(geometry, end, side, profile), _speed(geometry),
+        course, practical_course, course_sources, _speed(geometry),
     )
 
 

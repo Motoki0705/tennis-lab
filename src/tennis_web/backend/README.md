@@ -43,7 +43,7 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 セルは `(metricId, side, condition)` で一意です。得点側を対象とする定義は `scope: "side"` で、セルの `side` は `A` または `B` です。ペア、選手、点を対象とする定義は `scope: "match"` で、セルの `side` は `null` です。analytics の同じ指標 ID が両方の対象を持ちうるときは、Web の `match` 定義の ID に `:match` を付けます。`condition` は条件なしで `null` です。条件がある場合はフィルタ、bin 版、得点側以外の対象から作る安定した文字列です。内容の参照には `evidence` を使います。比較表には `scope: "side"` と `condition: null` を満たす A・B のセルを表示します。
 
-`pointEndings` は同一性・勝者・終了原因が確定した保存済みの点をペア別に数えます。analytics の `point.terminal_cause_count` は推定した終了原因も対象に含めるため、Web 用の内訳は canonical point の保存済み確定スコアと、レビュー済み、V4 の確かな記録、高信頼度の outcome GT のいずれかで裏付けられた原因から作ります。重複候補など点の同一性が未解決の行と、勝敗や原因が推定・不明の点は `excludedPoints` に数えます。対象になる点がゼロの試合では `lost` を `null` にします。
+`pointEndings.causes[].lost` は保存済みの `point.terminal_cause_count` の実用値を得点側別に返します。確定または推定した勝敗を使い、対象が空の側は `null` になります。`practical` に母数と推定根拠ごとの件数を返します。`confirmedLost` は従来の確定集計です。勝者と終了原因が確認でき、同一性が解決した点を数えます。`excludedPoints` は確定集計の保留数です。
 
 各点の `winner.source` は、採点台帳で人手確定した `projects_json` または推定値の `inferred` です。勝者を保留した点は `winner: null` を返し、照合で判明した理由を `winnerHoldReason` に示します。`terminalCauseEvidence` は終了原因の出典を示し、outcome GT を採った場合は版番号、レビュー種別、confidence を含みます。終了原因が保留された場合の理由は `terminalCauseHoldReason` にあります。`reviewed_sequence` の勝者と終了原因は、[指標生成と共通の取り込み結果](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)を使います。
 
@@ -81,6 +81,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `GET /v0/matches/{id}/serves` は、認可された試合のサーブ行と指標を返します。`serveSide` は `deuce` または `ad`、`pointOutcome` はサーバーから見た `won` または `lost` です。打点窓でサイドが一意に決まらない場合やスコアと食い違う場合は `serveSide` が `null` になり、`evidence` にスコアと打点の判定をそれぞれ残します。サーブ番号、種類、イン／フォルト／レット、コース、球速、軌道の欠測理由は該当する `*MissingReason` で確認できます。
 
 `outcome` はイン／フォルト／レットの結果と確度を `result`、`kind`、`source`、`holdReason` で返します。確かなレット注釈で結果が決まった場合、`source` は `annotated_service_let` で、`evidence.resultEventIds` から根拠にたどれます。
+
+`practicalCourse` は番号・判定領域・競合を確認した代表着地をコースに割り当てた値です。推定着地や代表値を使った根拠は `practicalCourseSources` に入ります。`course` と `courseMissingReason` に従来の厳格な観測を保持します。
 
 `trajectory` はショット分析と共通の `ShotTrajectory` です。`landing` は同じ座標系なので、着地の印に使えます。`metrics` は通常の試合 API と同じ世代の保存済みセルです。条件は `serve_side=deuce&point_outcome=won` の形式で、内訳では `&serve_type=serve_overhead` または `&serve_course=t` が続きます。`metrics` の `side` はサーバーのペア A/B を表します。 [集計と保留条件](../../tennis_scene/analytics/README.md#serve-analysis-by-court-side-and-point-result)
 
