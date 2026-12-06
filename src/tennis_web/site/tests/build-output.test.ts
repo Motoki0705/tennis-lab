@@ -73,3 +73,15 @@ test("the body points ship with their attribution and a credits page links it", 
   const home = readFileSync(join(OUT, "index.html"), "utf8");
   assert.ok(home.includes('href="/credits"'), "index.html links the credits page");
 });
+
+test("the homepage links the public service policies", () => {
+  const home = readFileSync(join(OUT, "index.html"), "utf8");
+  const privacy = readFileSync(join(OUT, "privacy.html"), "utf8");
+  const terms = readFileSync(join(OUT, "terms.html"), "utf8");
+  assert.ok(home.includes('href="/privacy"'));
+  assert.ok(home.includes('href="/terms"'));
+  assert.ok(privacy.includes("アカウント識別子"));
+  assert.ok(terms.includes('href="/privacy"'));
+  const contact = process.env.TENNIS_WEB_CONTACT_EMAIL?.trim();
+  if (contact) assert.ok(privacy.includes(`href="mailto:${contact}"`));
+});
