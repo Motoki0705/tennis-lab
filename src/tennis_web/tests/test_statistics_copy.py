@@ -4,16 +4,24 @@ import ast
 import json
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import get_args
 
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     _SCORE_STOP_BY_POINT_HOLD,
 )
+from src.tennis_scene.analytics.point_outcome.scoring import PointStatus
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import GT_POLICY_REASONS
+from src.tennis_scene.clip_studio.project import ScoreStatus
+from src.tennis_web.backend.snapshots import SavedGeneration, metric_cells
 from src.utils.paths import PROJECT_ROOT
+from tests.support.tennis_scene.analytics_statistics import MatchFixture
 
 WEB = PROJECT_ROOT / "src/tennis_web"
 ANALYTICS = PROJECT_ROOT / "src/tennis_scene/analytics"
@@ -101,6 +109,12 @@ def _produced_reason_codes() -> set[str]:
                 "sequence_outcomes.py",
                 "identity/attribution.py",
                 "identity/pairs.py",
+                "ingest/auto_store.py",
+                "point_outcome/auto_score.py",
+                "point_outcome/scoring.py",
+                "point_outcome/score_candidates.py",
+                "point_outcome/sequence/projection.py",
+                "point_outcome/sequence_settings.py",
             )
         ),
         WEB / "backend/snapshots.py",
@@ -121,6 +135,7 @@ def _produced_reason_codes() -> set[str]:
         *GT_POLICY_REASONS,
         *OUTCOME_DEPENDENT_EXCLUSIONS,
         *(code for code in _SCORE_STOP_BY_POINT_HOLD if code is not None),
+        *(status for status in get_args(PointStatus) if status != "point"),
         *(
             code
             for tree in trees
@@ -145,3 +160,75 @@ def test_every_known_statistics_reason_has_japanese_copy() -> None:
     reasons = json.loads(COPY.read_text(encoding="utf-8"))["reasons"]
     assert _produced_reason_codes() - reasons.keys() == set()
     assert all(JAPANESE.search(label) for label in reasons.values())
+
+
+def _unavailable_win_rate_reasons(
+    fixture: MatchFixture, policy: InputPolicy
+) -> set[str]:
+    generation_id = "a" * 64
+    _, cells = aggregate_statistics(
+        fixture.tables, generation=generation_id, input_policy=policy
+    )
+    generation = SavedGeneration(
+        generation_id,
+        datetime(2026, 12, 6, tzinfo=UTC),
+        policy,
+        None,
+        [
+            {"id": index, **cell.record.to_record()}
+            for index, cell in enumerate(cells, start=1)
+            if cell.record.metric_id == "point.win_rate"
+        ],
+    )
+    projected = metric_cells(generation)
+    assert len(projected) == 2
+    assert {cell.side for cell in projected} == {"A", "B"}
+    reasons = []
+    for cell in projected:
+        assert cell.condition is None
+        assert cell.value.kind == "unavailable"
+        reasons.append(set(cell.value.reason.split(", ")))
+    assert reasons[0] == reasons[1]
+    return reasons[0]
+
+
+def test_generated_clip_score_reasons_have_japanese_copy() -> None:
+    # Clips without a saved point project their Clip Studio score status into the API.
+    fixture = MatchFixture()
+    statuses = get_args(ScoreStatus)
+    for status in statuses:
+        fixture.clip(status=status)
+    fixture.clip()["metadata_json"]["clip_studio_score"] = None
+
+    codes = _unavailable_win_rate_reasons(fixture, InputPolicy.for_mode("gt"))
+    assert len(codes) == len(statuses) + 1
+    assert {"score_missing", "score_multiple_points", "score_not_point"} <= codes
+    reasons = json.loads(COPY.read_text(encoding="utf-8"))["reasons"]
+    assert codes - reasons.keys() == set()
+
+
+def test_projected_point_inference_reasons_have_japanese_copy() -> None:
+    fixture = MatchFixture()
+    for reason in (
+        "point_inference_requires_rule_stream",
+        "no_point_segment_detected",
+        None,
+    ):
+        metadata = fixture.clip()["metadata_json"]
+        del metadata["clip_studio_score"]
+        metadata.update(scene_assembly={}, point_inference={"missing_reason": reason})
+    metadata = fixture.clip()["metadata_json"]
+    del metadata["clip_studio_score"]
+    metadata["scene_assembly"] = {}
+
+    codes = _unavailable_win_rate_reasons(
+        fixture, InputPolicy.for_mode("auto", event_source="rule")
+    )
+    assert codes == {
+        "no_point_segment_detected",
+        "outside_inferred_points",
+        "point_inference_requires_rule_stream",
+        "point_inference_unavailable",
+    }
+    reasons = json.loads(COPY.read_text(encoding="utf-8"))["reasons"]
+    assert codes - reasons.keys() == set()

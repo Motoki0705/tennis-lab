@@ -81,7 +81,7 @@ test("serve analysis opens from both navigations and compares the same four grou
   await expect(wideDetails.getByRole("link", { name: /^ポイント 10 · 第2サーブ · 結果不明/ })).toBeVisible();
   const linkName = /^ポイント 19 · 第1サーブ/;
   const wideServe = adLost.getByRole("listitem").filter({ has: page.getByRole("link", { name: linkName }) });
-  await expect(wideServe.getByText(/ワイド ・ 軌道なし（球速を測れなかった）/)).toBeVisible();
+  await expect(wideServe.getByText(/ワイド ・ 軌道なし（打った直後の球速を測れなかった）/)).toBeVisible();
   const pointLink = wideServe.getByRole("link", { name: linkName });
   await expect(pointLink).toHaveAttribute("href", `${match}/points?point=demo-001-p19`);
   await pointLink.press("Enter");

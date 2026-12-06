@@ -446,8 +446,12 @@ test("the stroke screen displays scalar rates and opens their evidence on demand
   // counts the backhands whose zone is unresolved, which might belong to it.
   const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前/ });
   await expect(netFront.getByText("—")).toBeVisible();
+  const boundaryReason = netFront.getByText("打点がエリアの境目にかかっていた", { exact: true });
+  await expect(boundaryReason).toBeHidden();
   await netFront.locator("summary").click();
-  await expect(netFront.getByText("この条件で集計できる観測がありません。")).toBeVisible();
+  await expect(boundaryReason).toBeVisible();
+  await expect(netFront.getByText("打った瞬間の前後の記録が不足していた", { exact: true })).toBeVisible();
+  await expect(netFront).not.toContainText("理由の詳細を表示できません。");
   const items = page.getByRole("region", { name: "バックを詳しく見る" }).getByRole("list", { name: "打球の一覧" }).getByRole("listitem");
   await expect(items.first()).toBeVisible();
   for (const item of await items.all()) await expect(item.locator("[aria-description]")).toHaveCount(1);
