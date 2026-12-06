@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.db.models import (
     Organization,
     PlayerIdentityMap,
     Point,
+    PublishedMatchSummary,
     ServeAttempt,
     ShotGeometryFeature,
     ShotHitterEstimate,
@@ -350,7 +351,35 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         route = f"/v0/matches/m-{match_id}"
         response = client.get(route)
         assert response.status_code == 200, response.text
+        assert response.headers["content-encoding"] == "gzip"
+        assert "accept-encoding" in response.headers["vary"].lower()
         detail = response.json()
+        uncompressed = client.get(route, headers={"Accept-Encoding": "identity"})
+        assert "content-encoding" not in uncompressed.headers
+        assert uncompressed.json() == detail
+        overview = client.get(route, params={"view": "overview"}).raise_for_status().json()
+        assert overview["source"] == detail["source"]
+        assert overview["metrics"] == [
+            cell for cell in detail["metrics"]
+            if (cell["condition"] is None and cell["side"] is not None)
+            or (cell["playerId"] is not None and (
+                cell["condition"] is None or cell["metricId"] in ("point.terminal_cause_count", "shot.type_share")
+            ))
+        ]
+        assert overview["games"] == detail["games"]
+        assert overview["pointEndings"] == detail["pointEndings"]
+        assert all(not point["shots"] and point["media"]["clipId"] is None for point in overview["points"])
+        court = client.get(route, params={"view": "court"}).raise_for_status().json()
+        assert court["source"] == detail["source"]
+        assert court["metrics"] == [
+            cell for cell in detail["metrics"] if cell["metricId"].startswith("conditional.")
+            and (cell["side"] is not None or cell["playerId"] is not None)
+        ]
+        assert any(cell["playerId"] is not None for cell in court["metrics"])
+        point_view = client.get(route, params={"view": "points"}).raise_for_status().json()
+        assert point_view["points"] == detail["points"]
+        assert point_view["metricDefinitions"] == point_view["metrics"] == []
+        assert client.get(route, params={"view": "unknown"}).status_code == 422
         assert client.get("/v0/matches").json() == [
             {
                 key: value
@@ -366,6 +395,13 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
                 }
             }
         ]
+        assert client.get(f"{route}/summary").json() == client.get("/v0/matches").json()[0]
+        with postgres_db.begin() as connection:
+            connection.execute(PublishedMatchSummary.__table__.delete())
+        assert client.get("/v0/matches").status_code == 503
+        assert client.get(route).status_code == 200
+        assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
+        assert client.get("/v0/matches").json() == [client.get(f"{route}/summary").json()]
         assert client.get("/v0/matches/m-9999").status_code == 404
         assert client.get("/v0/matches/demo-001").status_code == 404
         assert detail["source"]["generation"] == report["generation"]
@@ -595,6 +631,13 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             postgres_db, match_context_id=match_id, owner_team_id=owner,
             manifest_sha256=fixture.manifest_sha256,
         )
+        [previous] = client.get("/v0/matches").raise_for_status().json()
+        assert previous["metricsStatus"] == "stale"
+        assert previous["source"]["generation"] == report["generation"]
+        assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
+        [published] = client.get("/v0/matches").raise_for_status().json()
+        assert published["metricsStatus"] == "current"
+        assert published["source"]["generation"] == updated["generation"]
         estimated = client.get(
             f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
         ).raise_for_status().json()
@@ -942,7 +985,8 @@ def test_invitation_and_scoped_point_and_media_access(
         point_file.symlink_to(outside)
         assert not client.get(media_route).raise_for_status().json()["videoAvailable"]
         point_file.unlink()
-        point_file.write_bytes(b"0123456789")
+        video = b"0123456789" * 512
+        point_file.write_bytes(video)
 
         playback = client.get(media_route).raise_for_status()
         assert playback.headers["Cache-Control"] == "private, no-store"
@@ -950,13 +994,14 @@ def test_invitation_and_scoped_point_and_media_access(
         assert urlsplit(signed_url).hostname == "media.example.test"
         assert urlsplit(signed_url).path == media_path
         assert client.get(point_route).json()["media"] == {"videoAvailable": True, "clipId": unavailable["clipId"]}
-        response = client.get(signed_url, headers={"Authorization": "", "Range": "bytes=2-5"})
-        assert response.status_code == 206 and response.content == b"2345"
-        assert response.headers["Content-Range"] == "bytes 2-5/10"
+        response = client.get(signed_url, headers={"Authorization": "", "Range": "bytes=2-2049"})
+        assert response.status_code == 206 and response.content == video[2:2050]
+        assert response.headers["Content-Range"] == "bytes 2-2049/5120"
+        assert "content-encoding" not in response.headers
         assert response.headers["Content-Type"] == "video/mp4"
         assert response.headers["Cache-Control"] == "private, no-store"
         head = client.head(signed_url)
-        assert head.status_code == 200 and head.headers["Content-Length"] == "10"
+        assert head.status_code == 200 and head.headers["Content-Length"] == str(len(video))
         altered_scope = signed_url.replace(f"/m-{match}/", f"/m-{foreign}/")
         assert client.get(altered_scope).status_code == 401
         tampered_url = signed_url[:-1] + ("A" if signed_url[-1] != "A" else "B")
@@ -971,6 +1016,8 @@ def test_invitation_and_scoped_point_and_media_access(
         assert client.get(signed_url).status_code == 404
         assert client.get(f"{point_route}/media").status_code == 404
         assert client.get(point_route).json()["media"]["clipId"] is None
+        points = client.get(route, params={"view": "points"}).raise_for_status().json()["points"]
+        assert next(row for row in points if row["id"] == point["id"])["media"] == point["media"]
 
         admin("grant-match", account_id, str(foreign))
         assert [row["id"] for row in client.get("/v0/matches").json()] == [
@@ -1156,17 +1203,30 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     route = f"/v0/matches/m-{match_id}"
     with web_client(postgres_db) as (client, schema):
         approve_for_matches(client, postgres_db, schema, [match_id])
-        assert client.get(route).json()["metricsStatus"] == "current"
-        with postgres_db.begin() as connection:
-            assert statistics_evidence(
-                connection, owner_team_id=owner, snapshot_id=snapshot_id
+        current = client.get(route).raise_for_status().json()
+        assert current["metricsStatus"] == "current"
+        with client.app.state.engine.connect() as reader:
+            match = dict(
+                reader.execute(select(MatchContext).where(MatchContext.id == match_id))
+                .mappings().one()
             )
-            connection.execute(
-                update(ShotGeometryFeature)
-                .where(ShotGeometryFeature.ball_event_id == shots["e004"])
-                .values(contact_x_m=3.0)
-            )
+            reads = client.app.state.match_reads
+            cached = reads.read(reader, match)
+            with postgres_db.begin() as connection:
+                assert statistics_evidence(
+                    connection, owner_team_id=owner, snapshot_id=snapshot_id
+                )
+                connection.execute(
+                    update(ShotGeometryFeature)
+                    .where(ShotGeometryFeature.ball_event_id == shots["e004"])
+                    .values(contact_x_m=3.0)
+                )
+            assert reads.read(reader, match) is cached and cached.metrics_current
         _assert_stale_generation(postgres_db, client, route, owner, snapshot_id)
+        [summary] = client.get("/v0/matches").raise_for_status().json()
+        assert summary["source"]["generation"] == current["source"]["generation"]
+        assert client.get(f"{route}/summary").status_code == 409
+        assert client.get(route, params={"view": "positions"}).status_code == 409
         assert client.get(f"{route}/shots", params={"limit": 500}).status_code == 409
         assert client.get(f"{route}/serves").status_code == 409
 

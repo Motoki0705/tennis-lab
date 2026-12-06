@@ -1,8 +1,9 @@
 import type { MatchDetail, MetricCell, MetricDefinition } from "@/lib/contract/types";
-import { metricConditionLabel, metricLabel } from "@/lib/contract/metric-labels";
+import { metricConditionLabel } from "@/lib/contract/metric-labels";
 import { playerSide } from "@/lib/contract/metric-subject";
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 
-import { MetricSideValue } from "./metric-value";
+import { MetricDetails, MetricSideValue } from "./metric-value";
 
 export function PlayerMetrics({ match }: { match: MatchDetail }) {
   const definitions = new Map(match.metricDefinitions.filter((def) => def.scope === "player").map((def) => [def.id, def]));
@@ -20,7 +21,7 @@ export function PlayerMetrics({ match }: { match: MatchDetail }) {
   if (!rows.size) return null;
   return (
     <details className="min-w-0 rounded-2xl border bg-card">
-      <summary className="cursor-pointer px-4 py-3 text-base font-semibold">選手別に比べる</summary>
+      <summary className="min-h-11 cursor-pointer px-4 py-3 text-base font-semibold">選手別に比べる</summary>
       <div className="overflow-x-auto">
         <table aria-label="選手別の統計" className="w-full text-left text-sm">
           <thead className="border-y bg-muted/40">
@@ -35,13 +36,18 @@ export function PlayerMetrics({ match }: { match: MatchDetail }) {
             {[...rows].map(([key, { definition, condition, cells }]) => (
               <tr key={key} className="border-b align-top last:border-b-0">
                 <th scope="row" className="min-w-32 px-4 py-3 font-medium">
-                  {metricLabel(definition.id, definition.label)}
+                  {metricPresentation(definition.id).label}
                   {condition && <span className="block text-xs font-normal text-muted-foreground">{condition}</span>}
                 </th>
                 {match.players.map(({ id }) => {
                   const cell = cells.get(id);
                   return <td key={id} className="px-3 py-3">
-                    {cell ? <MetricSideValue def={definition} cell={cell} side={playerSide(match.sides, id)} /> : "—"}
+                    {cell ? (
+                      <>
+                        <MetricSideValue def={definition} cell={cell} side={playerSide(match.sides, id)} />
+                        <MetricDetails unit={definition.unit} value={cell.value} evidence={cell.evidence} />
+                      </>
+                    ) : "—"}
                   </td>;
                 })}
               </tr>

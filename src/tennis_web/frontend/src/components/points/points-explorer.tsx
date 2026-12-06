@@ -2,12 +2,14 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { CircleHelp, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ChevronLeft, ChevronRight, CircleHelp, X } from "lucide-react";
 
+import { MobileFilters } from "@/components/controls/mobile-filters";
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { SideChip } from "@/components/match/side-chip";
+import { Button } from "@/components/ui/button";
 import type { MatchSide, Point, SideId, TerminalCause } from "@/lib/contract/types";
 import { CAUSE_LABEL, ERROR_CAUSES, pointCall, ROLE_LABEL, shotResultLabel, STROKE_LABEL, WINNER_SOURCE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -128,14 +130,14 @@ function PointDetail({
             <span className="text-muted-foreground">・{point.rallyLength ?? "?"}球</span>
           </div>
         </div>
-        <button onClick={onClose} aria-label="閉じる" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted lg:hidden">
+        <button onClick={onClose} aria-label="閉じる" className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted lg:hidden">
           <X className="size-4" />
         </button>
       </div>
 
       <PointVideo matchId={matchId} pointId={point.id} available={point.media.videoAvailable} />
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
         <div className="overflow-hidden rounded-xl bg-court-apron">
           <RallyDiagram point={point} activeShot={activeShot} onShot={(id) => setActiveShot(id === activeShot ? null : id)} />
         </div>
@@ -187,6 +189,8 @@ export function PointsExplorer({ matchId, sides, points }: {
   const pathname = usePathname();
   const params = useSearchParams();
   const detailRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
 
   const winner = parse<WinnerFilter>(params.get("winner"), ["all", "A", "B", "unknown"], "all");
   const cause = parse<CauseFilter>(params.get("cause"), ["all", ...CAUSES], "all");
@@ -203,6 +207,11 @@ export function PointsExplorer({ matchId, sides, points }: {
     }
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
+  const openPoint = (point: Point) => setParam({ point: point.id, shot: null });
+  const closePoint = () => {
+    setParam({ point: null, shot: null });
+    listRef.current?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
+  };
 
   const filtered = points.filter((p) => {
     if (winner === "unknown" && p.winner) return false;
@@ -214,48 +223,55 @@ export function PointsExplorer({ matchId, sides, points }: {
 
   useEffect(() => {
     if (selected && window.matchMedia("(max-width: 1023px)").matches) {
-      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      detailRef.current?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
     }
-  }, [selected]);
+  }, [selected, reduceMotion]);
 
+  const selectedIndex = selected ? filtered.findIndex(({ id }) => id === selected.id) : -1;
+  const previous = selectedIndex > 0 ? filtered[selectedIndex - 1] : undefined;
+  const next = selectedIndex >= 0 ? filtered[selectedIndex + 1] : undefined;
   const loserLabel = loser !== "all" ? sides.find((s) => s.id === loser)?.label : null;
+  const winnerLabel = winner === "unknown" ? "勝敗不明" : sides.find((side) => side.id === winner)?.label;
+  const filterSelection = [winnerLabel, cause === "all" ? null : CAUSE_LABEL[cause]].filter(Boolean).join("・");
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap gap-2">
-          <select
-            aria-label="得点したペア"
-            value={winner}
-            onChange={(e) => setParam({ winner: e.target.value === "all" ? null : e.target.value, loser: null })}
-            className="h-9 rounded-lg border bg-card px-3 text-sm"
-          >
-            <option value="all">得点: すべて</option>
-            {sides.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}の得点
-              </option>
-            ))}
-            <option value="unknown">勝敗不明</option>
-          </select>
-          <select
-            aria-label="終わり方"
-            value={cause}
-            onChange={(e) => setParam({ cause: e.target.value === "all" ? null : e.target.value })}
-            className="h-9 rounded-lg border bg-card px-3 text-sm"
-          >
-            <option value="all">終わり方: すべて</option>
-            {CAUSES.map((c) => (
-              <option key={c} value={c}>
-                {CAUSE_LABEL[c]}
-              </option>
-            ))}
-          </select>
-        </div>
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+      <div ref={listRef} className="flex scroll-mt-16 flex-col gap-3">
+        <MobileFilters selection={filterSelection || "すべてのポイント"}>
+          <div className="flex flex-wrap gap-2">
+            <select
+              aria-label="得点したペア"
+              value={winner}
+              onChange={(e) => setParam({ winner: e.target.value === "all" ? null : e.target.value, loser: null })}
+              className="min-h-11 max-w-full rounded-lg border bg-card px-3 text-base sm:min-h-9 sm:text-sm"
+            >
+              <option value="all">得点: すべて</option>
+              {sides.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}の得点
+                </option>
+              ))}
+              <option value="unknown">勝敗不明</option>
+            </select>
+            <select
+              aria-label="終わり方"
+              value={cause}
+              onChange={(e) => setParam({ cause: e.target.value === "all" ? null : e.target.value })}
+              className="min-h-11 max-w-full rounded-lg border bg-card px-3 text-base sm:min-h-9 sm:text-sm"
+            >
+              <option value="all">終わり方: すべて</option>
+              {CAUSES.map((c) => (
+                <option key={c} value={c}>
+                  {CAUSE_LABEL[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </MobileFilters>
         {loserLabel && (
           <button
             onClick={() => setParam({ loser: null })}
-            className="inline-flex w-fit items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs hover:bg-muted/70"
+            className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs hover:bg-muted/70"
           >
             {loserLabel}の失点だけ
             <X className="size-3" aria-label="解除" />
@@ -264,14 +280,14 @@ export function PointsExplorer({ matchId, sides, points }: {
         <p className="text-xs text-muted-foreground">
           {filtered.length} / {points.length} ポイント
         </p>
-        <ol className="flex max-h-[40rem] flex-col gap-1.5 overflow-y-auto pr-1">
+        <ol aria-label="ポイント一覧" className="flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-1 lg:max-h-[40rem]">
           {filtered.map((p) => {
             const isError = ERROR_CAUSES.includes(p.terminalCause);
             const isSelected = p.id === selected?.id;
             return (
               <li key={p.id}>
                 <button
-                  onClick={() => setParam({ point: p.id, shot: null })}
+                  onClick={() => openPoint(p)}
                   aria-current={isSelected ? "true" : undefined}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition hover:border-primary/30",
@@ -303,6 +319,16 @@ export function PointsExplorer({ matchId, sides, points }: {
         </ol>
       </div>
       <div ref={detailRef} className="scroll-mt-20">
+        {selectedIndex >= 0 && (
+          <nav aria-label="前後のポイント" className="mb-3 grid grid-cols-2 gap-2">
+            <Button variant="outline" className="min-h-11" disabled={!previous} onClick={() => previous && openPoint(previous)}>
+              <ChevronLeft aria-hidden /> 前のポイント
+            </Button>
+            <Button variant="outline" className="min-h-11" disabled={!next} onClick={() => next && openPoint(next)}>
+              次のポイント <ChevronRight aria-hidden />
+            </Button>
+          </nav>
+        )}
         <AnimatePresence mode="wait">
           {selected ? (
             <PointDetail
@@ -310,7 +336,7 @@ export function PointsExplorer({ matchId, sides, points }: {
               matchId={matchId}
               point={selected}
               initialShot={selected.shots.some((s) => s.id === linkedShot) ? linkedShot : null}
-              onClose={() => setParam({ point: null, shot: null })}
+              onClose={closePoint}
             />
           ) : (
             <motion.div

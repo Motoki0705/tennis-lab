@@ -1,16 +1,16 @@
 import { expect, test } from "@playwright/test";
 
 import type { MatchDetail, ServeAnalysis, ShotPage } from "../../src/lib/contract/types";
+import { metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { metricText } from "../../src/lib/format";
 import { adminCommands, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
 test("registered names select the same player's saved statistics across the V6 match", async ({ page }) => {
   test.setTimeout(120_000);
   const { id, sid } = await requestAccess(page);
-  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
   const route = `${apiOrigin}/v0/matches/m-${matchId}`;
   const get = async <T,>(url: string): Promise<T> => {
-    const response = await page.request.get(url, { headers });
+    const response = await page.request.get(url, { headers: authorization({ aud: "tennis-web-api", sub: id, sid }) });
     expect(response.status()).toBe(200);
     return response.json();
   };
@@ -31,15 +31,16 @@ test("registered names select the same player's saved statistics across the V6 m
     await main.getByText("選手別に比べる", { exact: true }).click();
     const comparison = main.getByRole("table", { name: "選手別の統計" });
     for (const displayName of names) await expect(comparison.getByRole("columnheader", { name: displayName })).toBeVisible();
-    for (const [metricId, label] of [
-      ["game.service_win_rate", "サービスゲーム獲得率"],
-      ["score.break_point_saved_rate", "ブレークポイントをしのいだ割合"],
-    ]) {
+    for (const metricId of ["game.service_win_rate", "score.break_point_saved_rate"]) {
+      const { label } = metricPresentation(metricId);
       const values = match.players.map(({ id }) => match.metrics.find((cell) => cell.metricId === metricId && cell.playerId === id));
       expect(values.every((cell) => cell !== undefined)).toBe(true);
       const cells = comparison.getByRole("row", { name: new RegExp(`^${label}`) }).getByRole("cell");
       await expect(cells).toHaveCount(names.length);
-      for (const [index, cell] of values.entries()) await expect(cells.nth(index)).toContainText(metricText(cell!.value, "ratio"));
+      for (const [index, cell] of values.entries()) {
+        const value = cell!.value;
+        await expect(cells.nth(index)).toContainText(value.kind === "unavailable" ? "算出不可" : metricText(value, "ratio"));
+      }
     }
     await expect(comparison.getByRole("row", { name: /原因別の失点数.*ダブルフォルト/ })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "サイドバー" }).locator(`a[href="${matchUrl}"]`)).toContainText(name);

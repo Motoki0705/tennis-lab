@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import type { components } from "../../src/lib/contract/openapi.generated";
+import copy from "../../src/lib/contract/statistics-ja.json";
+import { metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { PROXY_CONTROL, PROXY_ORIGIN } from "./app-servers";
 import { admin, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -45,6 +47,46 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
 });
 
+test("the V6 comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const response = await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers });
+  expect(response.status()).toBe(200);
+  const match: components["schemas"]["MatchDetail"] = await response.json();
+  const metrics = new Set(match.metricDefinitions.map(({ id }) => id.replace(/:match$/, "")));
+  const reasons = new Set<string>();
+  for (const { value, evidence } of match.metrics) {
+    for (const code of Object.keys(evidence?.unknownByReason ?? {})) reasons.add(code);
+    for (const code of Object.keys(evidence?.excludedByReason ?? {})) reasons.add(code);
+    for (const item of [value, evidence?.strictValue]) {
+      if (item?.kind !== "unavailable") continue;
+      for (const code of item.reason.split(",")) reasons.add(code.trim());
+    }
+  }
+  expect([...metrics].filter((metric) => !Object.hasOwn(copy.metrics, metric))).toEqual([]);
+  expect([...reasons].filter((reason) => !Object.hasOwn(copy.reasons, reason))).toEqual([]);
+
+  await page.goto(matchUrl);
+  const board = page.getByRole("region", { name: "数字で比べる" });
+  const summaries = board.locator("summary");
+  const sideMetrics = new Set(match.metrics.filter(({ side, condition }) => side !== null && condition === null).map(({ metricId }) => metricId));
+  await expect(summaries).toHaveCount(sideMetrics.size);
+  for (const metricId of sideMetrics) {
+    await expect(summaries.getByText(metricPresentation(metricId).label, { exact: true })).toHaveCount(1);
+  }
+  await expect(board).not.toContainText("Regular return games won.");
+  await expect(board).not.toContainText("Confirmed aces.");
+  await expect(board).toContainText("サービスエース数");
+  await expect(board).toContainText("サービスエース率");
+  const forced = summaries.filter({ hasText: /^フォーストエラー数/ });
+  await forced.click();
+  const detail = forced.locator("..");
+  await expect(detail.getByText("相手に追い込まれたミスか判定できなかった").first()).toBeVisible();
+  await expect(detail.getByText("得点したポイントは対象外").first()).toBeVisible();
+  await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
+});
+
 test("an approved player sees V6 serve metrics and rows from the API", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);
@@ -61,6 +103,69 @@ test("an approved player sees V6 serve metrics and rows from the API", async ({ 
   const stats = page.getByRole("region", { name: "サイドと得失点で比べる" });
   await expect(stats.getByRole("article")).toHaveCount(4);
   await expect(page.getByText(`サーブ一覧（${pairA}本）`, { exact: true })).toBeVisible();
+});
+
+test("the header follows the detail when the summary endpoint has a different generation", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const matchPath = `/v0/matches/m-${matchId}`;
+  const summaryPath = `${apiOrigin}${matchPath}/summary`;
+  const current = await page.request.get(summaryPath, { headers });
+  expect(current.status()).toBe(200);
+  const summary: components["schemas"]["MatchSummary"] = await current.json();
+  const earlier = {
+    ...summary,
+    title: "旧世代の試合ヘッダー",
+    source: { ...summary.source, generation: "earlier-generation" },
+    result: { games: { A: 98765, B: 0 }, winner: "A", status: "confirmed" },
+  };
+  const setSummary = (data?: typeof earlier) => page.request.post(`${apiOrigin}/browser-fixture/match-summary`, {
+    params: { match_id: matchId }, data,
+  });
+  expect((await setSummary(earlier)).status()).toBe(200);
+  try {
+    const [oldResponse, newResponse] = await Promise.all([
+      page.request.get(summaryPath, { headers }),
+      page.request.get(`${apiOrigin}${matchPath}?view=overview`, { headers }),
+    ]);
+    expect(oldResponse.status()).toBe(200);
+    expect(newResponse.status()).toBe(200);
+    expect((await oldResponse.json()).source.generation).toBe(earlier.source.generation);
+    expect((await newResponse.json()).source.generation).toBe(summary.source.generation);
+
+    await page.goto(matchUrl);
+    await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+    const main = page.getByRole("main");
+    const title = main.getByText(summary.title, { exact: true }).filter({ visible: true });
+    await expect(title).toBeVisible();
+    await expect(main.getByText(earlier.title).filter({ visible: true })).toHaveCount(0);
+
+    await page.getByRole("navigation", { name: "試合の表示切り替え" })
+      .getByRole("link", { name: "コート分析" }).click();
+    await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
+    await expect(title).toBeVisible();
+    await expect(main.getByText("98765", { exact: true }).filter({ visible: true })).toHaveCount(0);
+  } finally {
+    expect((await setSummary()).status()).toBe(200);
+  }
+});
+
+test("positioning loads all V6 pages after switching from the summary", async ({ page }) => {
+  await requestAccess(page);
+  await page.goto(matchUrl);
+  await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+
+  const path = `/v0/matches/m-${matchId}/positions`;
+  const countReads = async () => {
+    const response = await page.request.get(`${apiOrigin}/browser-fixture/match-requests`, { params: { path } });
+    return await response.json() as number;
+  };
+  const before = await countReads();
+  const tabs = page.getByRole("navigation", { name: "試合の表示切り替え" });
+  await tabs.getByRole("link", { name: "ポジショニング" }).click();
+  await expect(page.getByRole("heading", { name: "エリア別の位置割合" })).toBeVisible();
+  expect(await countReads() - before).toBeGreaterThan(1);
 });
 
 test("the selected point and its list row use one match response", async ({ page }) => {

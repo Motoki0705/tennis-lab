@@ -1,12 +1,13 @@
 "use client";
 
+import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
 import { shotSubject } from "@/lib/contract/metric-subject";
-import { practicalOutcomeGroup, reasonLabel, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import { practicalOutcomeGroup, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { MatchSide, PlayerRef, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
 

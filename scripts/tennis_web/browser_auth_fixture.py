@@ -14,6 +14,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
+from src.tennis_web.backend.schemas import MatchSummary
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:
@@ -36,6 +37,7 @@ def main() -> None:
         api = create_app(url, request_url=url, web_schema=schema)
         match_requests: Counter[str] = Counter()
         stale_path: str | None = None
+        summary_overrides: dict[str, MatchSummary] = {}
 
         @api.middleware("http")
         async def count_match_requests(
@@ -49,7 +51,13 @@ def main() -> None:
                     status_code=409, content={"detail": "metrics_stale"},
                     headers={"Cache-Control": "private, no-store"},
                 )
-            return await call_next(request)
+            response = await call_next(request)
+            if response.status_code == 200 and path in summary_overrides:
+                return JSONResponse(
+                    summary_overrides[path].model_dump(mode="json", by_alias=True),
+                    headers={"Cache-Control": "private, no-store"},
+                )
+            return response
 
         @api.get("/browser-fixture/match-requests")
         async def tally(path: str | None = None) -> int:
@@ -59,6 +67,14 @@ def main() -> None:
         async def simulate_stale(match_id: int, enabled: bool) -> None:
             nonlocal stale_path
             stale_path = f"/v0/matches/m-{match_id}" if enabled else None
+
+        @api.post("/browser-fixture/match-summary")
+        async def override_summary(match_id: int, summary: MatchSummary | None = None) -> None:
+            path = f"/v0/matches/m-{match_id}/summary"
+            if summary is None:
+                summary_overrides.pop(path, None)
+            else:
+                summary_overrides[path] = summary
 
         # uvicorn shuts down on SIGTERM and then re-raises it to the previous handler;
         # exiting through SystemExit (not the default handler) lets the schema be removed.

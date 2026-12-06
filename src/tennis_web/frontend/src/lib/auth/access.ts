@@ -53,6 +53,8 @@ export async function requireApprovedAccount() {
   return accountIdentity(await requireApprovedAccess());
 }
 
+export const matchBackend = cache(async () => backend(await requireApprovedAccount()));
+
 export async function revokeAndSignOut() {
   const google = await currentSession();
   if (google) {

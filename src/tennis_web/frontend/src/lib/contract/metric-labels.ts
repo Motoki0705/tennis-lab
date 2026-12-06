@@ -1,33 +1,6 @@
 import { CAUSE_LABEL, ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
 import type { MetricCell, StrokeType, TerminalCause } from "./types";
 
-const METRIC_LABELS: Record<string, string> = {
-  "serve.point_win_rate": "サーブ時の得点率",
-  "serve.first_in_rate": "第1サーブの成功率",
-  "serve.first_point_win_rate": "第1サーブが入った時の得点率",
-  "serve.second_point_win_rate": "第2サーブ時の得点率",
-  "serve.double_fault_count": "ダブルフォルト数",
-  "serve.double_fault_rate": "ダブルフォルト率",
-  "serve.ace_count": "サービスエース数",
-  "serve.ace_rate": "サービスエース率",
-  "game.service_win_rate": "サービスゲーム獲得率",
-  "score.break_point_saved_rate": "ブレークポイントをしのいだ割合",
-  "return.point_win_rate": "レシーブ時の得点率",
-  "return.in_play_rate": "レシーブ返球率",
-  "shot.count": "打球数",
-  "shot.type_share": "打球の種類の割合",
-  "shot.terminal_error_rate": "直後に失点した打球の割合",
-  "shot.unreturned_point_count": "相手が返せなかった打球による得点",
-  "point.terminal_cause_count": "原因別の失点数",
-  "point.forced_error_count": "相手に追い込まれたミスによる失点",
-  "point.unforced_error_count": "自分のミスによる失点",
-  "conditional.point_win_rate": "打球条件別の得点率",
-  "conditional.shot_error_rate": "打球条件別のミス率",
-  "conditional.landing_out_rate": "着地点別のアウト率",
-  "conditional.landing_geometry_out_rate": "着地点別のアウト率（座標判定）",
-  "conditional.landing_point_win_rate": "着地点別の得点率",
-};
-
 const AXIS_LABELS: Record<string, string> = {
   contact_height: "打点の高さ",
   contact_position: "打点の位置",
@@ -60,10 +33,6 @@ const BIN_LABELS: Record<string, string> = {
   slow: "遅い",
   fast: "速い",
 };
-
-export function metricLabel(id: string, label: string): string {
-  return METRIC_LABELS[id] ?? label;
-}
 
 export function metricConditionLabel(cell: MetricCell): string | null {
   const filters = cell.evidence?.filters;

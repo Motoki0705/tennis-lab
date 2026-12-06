@@ -8,6 +8,7 @@ from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import Base
 
 ACCESS_TABLES = {"organizations", "teams", "users", "team_memberships"}
+PUBLISHED_MATCH_SUMMARIES = "published_match_summaries"
 REFERENCES = {
     "court_net_profiles": set(),
     "ingest_runs": set(),
@@ -39,15 +40,15 @@ REFERENCES = {
 
 def test_analytics_migrations_link_shot_serve_and_positioning_under_one_head() -> None:
     script = ScriptDirectory.from_config(migration_config())
-    assert script.revision_map.heads == ("0013_positioning",)
+    assert script.revision_map.heads == ("0014_published_match_summaries",)
     assert [revision.revision for revision in script.walk_revisions(base="0010")] == [
-        "0013_positioning", "0012", "0011", "0010",
+        "0014_published_match_summaries", "0013_positioning", "0012", "0011", "0010",
     ]
 
 
 def test_access_tables_have_unique_external_and_membership_keys() -> None:
     tables = Base.metadata.tables
-    assert set(tables) == ACCESS_TABLES | set(REFERENCES)
+    assert set(tables) == ACCESS_TABLES | {*REFERENCES, PUBLISHED_MATCH_SUMMARIES}
     keys = {
         "organizations": ("slug",),
         "teams": ("organization_id", "slug"),

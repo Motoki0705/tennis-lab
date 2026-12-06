@@ -15,6 +15,8 @@ from sqlalchemy import Engine
 
 from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
+from src.tennis_web.backend.match_list import registered_c16
+from src.tennis_web.backend.matches import publish_match_list
 
 SECRET = "example integration-test signing key"
 GOOGLE_AUDIENCE = "tennis-web-google"
@@ -66,6 +68,11 @@ def web_client(postgres_db: Engine) -> Iterator[tuple[TestClient, str]]:
     schema = f"tennis_web_test_{uuid4().hex}"
     assert web_admin(["db", "upgrade"], url=postgres_db.url, schema=schema) == 0
     try:
+        with (
+            postgres_db.connect().execution_options(isolation_level="REPEATABLE READ") as connection,
+            connection.begin(),
+        ):
+            publish_match_list(connection, registered_c16(), None)
         with TestClient(
             create_app(
                 postgres_db.url,

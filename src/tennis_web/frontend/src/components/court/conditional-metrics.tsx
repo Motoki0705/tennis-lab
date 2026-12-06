@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 
-import { MetricSideValue } from "@/components/metrics/metric-value";
-import { metricConditionLabel, metricLabel } from "@/lib/contract/metric-labels";
+import { MetricDetails, MetricSideValue } from "@/components/metrics/metric-value";
+import { metricConditionLabel } from "@/lib/contract/metric-labels";
 import { metricSubject, type MetricSubject } from "@/lib/contract/metric-subject";
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 import type { MetricCell, MetricDefinition, SideId } from "@/lib/contract/types";
 
 export function CourtMetrics({ definitions, cells, subject, side }: {
@@ -26,14 +27,17 @@ export function CourtMetrics({ definitions, cells, subject, side }: {
         指標
         <select className="min-h-9 max-w-full rounded-lg border bg-card px-2 text-sm text-foreground"
           value={definition.id} onChange={(event) => setMetricId(event.target.value)}>
-          {available.map(({ id, label }) => <option key={id} value={id}>{metricLabel(id, label)}</option>)}
+          {available.map(({ id }) => <option key={id} value={id}>{metricPresentation(id).label}</option>)}
         </select>
       </label>
-      <ul className="mt-2 divide-y" aria-label={metricLabel(definition.id, definition.label)}>
+      <ul className="mt-2 divide-y" aria-label={metricPresentation(definition.id).label}>
         {shown.map((cell) => (
           <li key={cell.condition} className="grid grid-cols-2 items-start gap-2 py-2 text-xs">
             <span>{metricConditionLabel(cell)}</span>
-            <MetricSideValue def={definition} cell={cell} side={side} />
+            <div className="min-w-0">
+              <MetricSideValue def={definition} cell={cell} side={side} />
+              <MetricDetails unit={definition.unit} value={cell.value} evidence={cell.evidence} />
+            </div>
           </li>
         ))}
       </ul>

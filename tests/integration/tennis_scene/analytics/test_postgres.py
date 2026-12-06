@@ -516,7 +516,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert "player_position_samples" in inspect(postgres_db).get_table_names()
     positions = TABLES["player_position_samples"]
     with postgres_db.begin() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0013_positioning"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0014_published_match_summaries"
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
         position_id = _unresolved_position(connection, team, graph["match_contexts"], graph["clips"], graph["points"])
         position = _row(connection, positions, position_id)
@@ -524,7 +524,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0013_positioning"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0014_published_match_summaries"
         assert _row(connection, positions, position_id) == position
 
 
@@ -538,9 +538,10 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
     with migrated_db.begin() as connection:
         access = _access_rows(connection)
         ids = {**access, **_graph(connection, access["teams"], include_positioning=True)}
-        assert set(ids) == set(TABLES) - set(MATCH_SEQUENCE_TABLES)
+        derived = {*MATCH_SEQUENCE_TABLES, "published_match_summaries"}
+        assert set(ids) == set(TABLES) - derived
         for table in Base.metadata.sorted_tables:
-            if table.name in MATCH_SEQUENCE_TABLES:
+            if table.name in derived:
                 continue
             row_id = ids[table.name]
             row = _row(connection, table, row_id)

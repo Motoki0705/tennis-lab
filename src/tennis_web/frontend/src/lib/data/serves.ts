@@ -1,18 +1,18 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
-import { requireApprovedAccount } from "@/lib/auth/access";
-import { checkServeAnalysis } from "@/lib/contract/serve-analysis";
-import type { MatchDetail, ServeAnalysis } from "@/lib/contract/types";
+import { matchBackend, requireApprovedAccount } from "@/lib/auth/access";
+import type { ServeAnalysis } from "@/lib/contract/types";
 import { demoServeAnalysis } from "@/lib/demo/generate";
 
-import { backend, readBackend } from "./backend";
+import { readBackend } from "./backend";
 import { authRequired, dataSourceKind } from "./settings";
 
-async function readServes(matchId: string): Promise<ServeAnalysis> {
+export const getServeAnalysis = cache(async (matchId: string): Promise<ServeAnalysis> => {
   if (dataSourceKind() === "api") {
-    const result = await backend(await requireApprovedAccount()).GET("/v0/matches/{id}/serves", {
+    const result = await (await matchBackend()).GET("/v0/matches/{id}/serves", {
       params: { path: { id: matchId } },
     });
     if (result.response.status === 401 || result.response.status === 403) redirect("/access");
@@ -22,9 +22,4 @@ async function readServes(matchId: string): Promise<ServeAnalysis> {
   const analysis = demoServeAnalysis(matchId);
   if (analysis === null) throw new Error(`Demo match ${matchId} has no serve analysis.`);
   return analysis;
-}
-
-export async function loadServeAnalysis(match: MatchDetail) {
-  const analysis = await readServes(match.id);
-  return { rows: analysis.serves, metrics: checkServeAnalysis(match, analysis) };
-}
+});

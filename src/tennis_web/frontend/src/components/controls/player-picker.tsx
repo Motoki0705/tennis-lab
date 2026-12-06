@@ -11,7 +11,7 @@ export function PlayerPicker({ players, value, onChange }: {
     <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
       選手
       <select
-        className="min-h-9 max-w-full rounded-lg border bg-card px-2.5 text-sm font-medium text-foreground"
+        className="min-h-11 max-w-full rounded-lg border bg-card px-2.5 text-sm font-medium text-foreground"
         value={value === null ? "" : playerSubject(value)}
         onChange={(event) => onChange(players.find((player) => playerSubject(player.id) === event.target.value)?.id ?? null)}
       >

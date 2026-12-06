@@ -1,5 +1,6 @@
+import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
-import { outcomeSourceLabel, practicalOutcomeGroup, reasonLabel, SHOT_RESULT_LABEL } from "@/lib/contract/shot-analysis";
+import { outcomeSourceLabel, practicalOutcomeGroup, SHOT_RESULT_LABEL } from "@/lib/contract/shot-analysis";
 import type { ShotAnalysisRow } from "@/lib/contract/types";
 import { cn } from "@/lib/utils";
 

@@ -1,7 +1,8 @@
+import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { PRACTICAL_SOURCE_LABEL } from "@/components/metrics/metric-value";
 import type { ServeMetric, ServeMetricGroup } from "@/lib/contract/serve-analysis";
 import type { MetricUnit, PracticalSource } from "@/lib/contract/types";
-import { formatValue, metricText, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
+import { formatValue, metricText, SERVE_COURSE_LABEL, STROKE_LABEL } from "@/lib/format";
 import type { ServeAnalysisItem } from "@/lib/viz3d/adapters";
 import { groupServes, serveCellKey, SERVE_GRID, SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL } from "@/lib/viz3d/serves";
 
@@ -16,7 +17,7 @@ function MetricDetails({ label, metric, unit, sources, matchId }: {
 }) {
   const { value, evidence } = metric;
   const { denominator, numerator, unknownCount, bySource } = evidence.practical;
-  const reasons = Object.entries(evidence.unknownByReason).map(([reason, count]) => `${serveReasonLabel(reason)} ${count}本`);
+  const reasons = Object.entries(evidence.unknownByReason).map(([reason, count]) => `${reasonLabel(reason)} ${count}本`);
   const estimates = (Object.entries(bySource) as [PracticalSource, number][])
     .map(([source, count]) => `${PRACTICAL_SOURCE_LABEL[source]} ${count}本`);
   return (

@@ -17,6 +17,7 @@ function PointDot({ matchId, point }: { matchId: string; point: Point }) {
       <TooltipTrigger asChild>
         <Link
           href={`/matches/${matchId}/points?point=${point.id}`}
+          prefetch={false}
           aria-label={`ポイント${point.index}: ${label}`}
           className="grid size-6 place-items-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         >

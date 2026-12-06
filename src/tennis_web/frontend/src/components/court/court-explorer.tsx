@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, X } from "lucide-react";
 
+import { MobileFilters } from "@/components/controls/mobile-filters";
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
@@ -131,32 +132,40 @@ export function CourtExplorer({
   const clearances = filtered.map((s) => s.netClearanceM).filter((v): v is number => v !== null);
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const selectedShot = selected ? filtered.find((s) => s.id === selected) ?? null : null;
+  const filterSelection = [
+    label,
+    role === "all" ? null : ROLE_LABEL[role],
+    result === "all" ? null : RESULT_OPTIONS.find(([key]) => key === result)?.[1],
+    layer === "contact" ? "打った場所" : null,
+  ].filter(Boolean).join("・");
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-4">
-          <Segmented
-            label="打ったペア"
-            value={side}
-            options={sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
-            onChange={(v) => update("side", v, "A")}
-          />
-          <PlayerPicker players={players} value={player?.id ?? null} onChange={(id) => update("player", id ?? "", "")} />
-        </div>
-        <div className="flex flex-wrap gap-4">
-          <Segmented label="打球の種類" value={role} options={ROLE_OPTIONS} onChange={(v) => update("role", v, "all")} />
-          <Segmented label="結果" value={result} options={RESULT_OPTIONS} onChange={(v) => update("result", v, "all")} />
-          <Segmented
-            label="地図に出す位置"
-            value={layer}
-            options={[
-              ["landing", "落ちた場所"],
-              ["contact", "打った場所"],
-            ]}
-            onChange={(v) => update("layer", v, "landing")}
-          />
-        </div>
+        <MobileFilters selection={filterSelection}>
+          <div className="flex flex-wrap gap-4">
+            <Segmented
+              label="打ったペア"
+              value={side}
+              options={sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
+              onChange={(v) => update("side", v, "A")}
+            />
+            <PlayerPicker players={players} value={player?.id ?? null} onChange={(id) => update("player", id ?? "", "")} />
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <Segmented label="打球の種類" value={role} options={ROLE_OPTIONS} onChange={(v) => update("role", v, "all")} />
+            <Segmented label="結果" value={result} options={RESULT_OPTIONS} onChange={(v) => update("result", v, "all")} />
+            <Segmented
+              label="地図に出す位置"
+              value={layer}
+              options={[
+                ["landing", "落ちた場所"],
+                ["contact", "打った場所"],
+              ]}
+              onChange={(v) => update("layer", v, "landing")}
+            />
+          </div>
+        </MobileFilters>
 
         <div className="relative overflow-hidden rounded-2xl border bg-court-apron">
           <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 text-[11px] text-white backdrop-blur">
@@ -216,13 +225,13 @@ export function CourtExplorer({
                       {selectedShot.netClearanceM !== null && ` ・ ネット上 ${selectedShot.netClearanceM.toFixed(2)} m`}
                     </p>
                   </div>
-                  <button onClick={() => setSelected(null)} aria-label="閉じる" className="rounded-md p-1 text-muted-foreground hover:bg-muted">
+                  <button onClick={() => setSelected(null)} aria-label="閉じる" className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted">
                     <X className="size-4" />
                   </button>
                 </div>
                 <Link
                   href={`/matches/${matchId}/points?point=${selectedShot.pointId}`}
-                  className="mt-2 inline-flex text-sm font-medium text-primary hover:underline"
+                  className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
                 >
                   このポイントを見る →
                 </Link>

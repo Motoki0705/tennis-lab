@@ -1,3 +1,4 @@
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 import {
   POSITION_COORDINATES,
   POSITION_ZONE_METRIC,
@@ -29,8 +30,7 @@ import { createRng, type Rng } from "./random";
 export const DEMO_POSITION_DEFINITION: MetricDefinition = {
   id: POSITION_ZONE_METRIC,
   scope: "side",
-  label: "エリア別の位置割合",
-  description: "局面と得失点ごとに、エリアを判定できた選手位置に占める割合。",
+  ...metricPresentation(POSITION_ZONE_METRIC),
   group: "rally",
   unit: "ratio",
   higherIsBetter: null,

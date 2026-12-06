@@ -1,3 +1,4 @@
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 import {
   SERVE_ANALYSIS_VERSION, SERVE_COURSES, SERVE_METRIC_UNITS, SERVE_OUTCOMES, SERVE_SIDES,
   serveConditionKey, serveMetricSpecs,
@@ -9,16 +10,10 @@ import { simulateFlight } from "@/lib/viz3d/synthetic/flight";
 
 import { cellOf, serveSample } from "./analytics-rules";
 
-const METRIC_COPY = {
-  "serve.mean_speed": ["平均球速", "速度がわかったサーブの平均。"],
-  "serve.course_share": ["コースの割合", "着地コースがわかったサーブの内訳。"],
-  "serve.type_share": ["サーブの種類の割合", "打ち方がわかったサーブの内訳。"],
-} as const;
-
-export const SERVE_METRIC_DEFINITIONS: MetricDefinition[] = (Object.keys(METRIC_COPY) as (keyof typeof METRIC_COPY)[])
+export const SERVE_METRIC_DEFINITIONS: MetricDefinition[] = (Object.keys(SERVE_METRIC_UNITS) as (keyof typeof SERVE_METRIC_UNITS)[])
   .flatMap((id) => (["side", "player"] as const).map((scope) => ({
     id, scope, group: "serve", unit: SERVE_METRIC_UNITS[id], higherIsBetter: null, definitionVersion: "demo.v0",
-    label: METRIC_COPY[id][0], description: METRIC_COPY[id][1],
+    ...metricPresentation(id),
   })));
 
 function trajectoryOf({ contact, landing, netFault, speedKmh }: Shot): Pick<ServeAnalysisRow, "trajectory" | "trajectoryMissingReason"> {

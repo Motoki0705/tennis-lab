@@ -23,13 +23,13 @@ export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly An
     else if (tab.left < row.left) nav.scrollLeft += tab.left - row.left;
   }, [active]);
   return (
-    <nav ref={navRef} aria-label="試合の表示切り替え" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ul className="flex w-fit gap-1 rounded-xl bg-muted p-1">
+    <nav ref={navRef} aria-label="試合の表示切り替え" className="sm:overflow-x-auto">
+      <ul className="flex flex-wrap gap-1 rounded-xl bg-muted p-1 sm:w-fit sm:flex-nowrap">
         {tabs.map((tab) => {
           const href = matchPath(matchId, tab.segment);
           const selected = tab === active;
           return (
-            <li key={tab.segment} className="relative">
+            <li key={tab.segment} className="relative flex-auto sm:flex-none">
               {selected && (
                 <motion.span
                   layoutId="match-tab"
@@ -39,9 +39,10 @@ export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly An
               )}
               <Link
                 href={href}
+                prefetch="shell"
                 aria-current={selected ? "page" : undefined}
                 className={cn(
-                  "relative block rounded-lg px-4 py-2 text-sm whitespace-nowrap transition-colors",
+                  "relative flex min-h-11 items-center justify-center rounded-lg px-2 text-center text-xs whitespace-nowrap transition-colors motion-reduce:transition-none sm:px-4 sm:text-sm",
                   selected ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >

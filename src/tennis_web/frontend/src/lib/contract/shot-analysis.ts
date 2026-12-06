@@ -533,36 +533,3 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
 export function isAnalysisStroke(stroke: ShotAnalysisRow["stroke"]): stroke is AnalysisStroke {
   return stroke !== null && (ANALYSIS_STROKES as readonly string[]).includes(stroke);
 }
-
-/**
- * Plain-language reasons for shots left out of a stroke, a zone or a result.
- * Unknown codes are shown as they are.
- */
-const REASON_LABEL: Record<string, string> = {
-  // Shots left out of the analysis.
-  serve_attempt: "サーブ（別の画面で扱います）",
-  excluded_in_v4: "注釈で対象外",
-  // Zone.
-  contact_coordinates_missing: "打った位置がない",
-  contact_zone_boundary_spanned: "エリアの境目にかかる",
-  contact_zone_window_incomplete: "打った瞬間の前後が欠けている",
-  overlapping_contact_zones_conflict: "重なる記録でエリアが食い違う",
-  // Stroke.
-  shot_subtype_unknown: "打ち方の判定がない",
-  // Result.
-  contact_not_certain: "打った瞬間が確かでない",
-  overlapping_contact_conflict: "重なる記録で打球が食い違う",
-  shot_role_unknown: "打球の役割がわからない",
-  overlapping_shot_outcome_conflict: "重なる記録で結果が食い違う",
-  geometry_conflicts_with_shot_outcome: "着地判定とほかの記録が食い違う",
-  geometry_line_call_uncertain: "ラインぎわで判定できない",
-  geometry_landing_outcome_dependent_missing: "着地点が見えていない",
-  immediate_result_unknown: "結果の記録がない",
-  immediate_confirmation_unknown: "結果を確かめる根拠がない",
-  // Trajectory.
-  ball_track_missing: "ボールを追えていない",
-};
-
-export function reasonLabel(code: string): string {
-  return REASON_LABEL[code] ?? code;
-}

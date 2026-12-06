@@ -9,12 +9,12 @@ import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/court">): Promise<Metadata> {
   if (authRequired()) return { title: "コート分析" };
-  const match = await loadMatch(params);
+  const match = await loadMatch(params, "court");
   return { title: `${match.title} コート分析` };
 }
 
 export default function CourtPage({ params }: PageProps<"/matches/[matchId]/court">) {
-  return renderMatch(params, (match) => {
+  return renderMatch(params, "court", (match) => {
     const shots: ExplorerShot[] = match.points.flatMap((p) =>
       p.shots.map((s) => ({ ...s, pointId: p.id, pointIndex: p.index })),
     );
@@ -23,7 +23,7 @@ export default function CourtPage({ params }: PageProps<"/matches/[matchId]/cour
         <div>
           <h2 className="text-lg font-semibold">コートで見る配球</h2>
           <p className="text-sm text-muted-foreground">
-            ボールが落ちた場所と打った場所を、選んだペアが下から上へ打つ向きにそろえて表示します。印を押すと、そのポイントへ移動できます。
+            選んだペアや選手の着地点と打点を、打球の向きが下から上になるように表示します。印を押すと、そのポイントへ移動できます。
           </p>
         </div>
         <Suspense fallback={<Skeleton className="h-[36rem] w-full rounded-2xl" />}>
