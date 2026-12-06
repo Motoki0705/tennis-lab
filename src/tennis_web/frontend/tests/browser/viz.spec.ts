@@ -280,11 +280,14 @@ test("positions: the legend follows the display, and the missing count is the sh
   await expect(page.getByTestId("density-key")).toHaveCount(0);
 
   // Every phase has the same players in the same points, so drawn + not drawn must add up to the same total.
+  await page.getByText("表示の内訳", { exact: true }).click();
+  const coverage = page.getByTestId("coverage-note");
+  await expect(coverage).toBeVisible();
   const totals = new Set<string>();
   const missing: number[] = [];
   for (const phase of ["サーブの打点", "レシーブの打点", "ポイントの終わり"]) {
     await page.getByRole("radiogroup", { name: "局面" }).getByRole("radio", { name: phase }).click();
-    const text = (await page.getByTestId("coverage-note").textContent()) ?? "";
+    const text = (await coverage.textContent()) ?? "";
     totals.add(/全 (\d+)点/.exec(text)?.[1] ?? "none");
     missing.push(Number(/描けない (\d+)点/.exec(text)?.[1] ?? "0"));
   }

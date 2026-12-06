@@ -3,11 +3,13 @@
  * on their own prop types; these functions are the one place that knows the
  * API shape (`contract/types.ts`).
  */
-import type { Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
+import type { MatchDetail, PlayerPosition, Point, ServeAnalysisRow, Shot, ShotTrajectory, SideId } from "@/lib/contract/types";
 import { formatValue, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
+import { positionReasonLabel } from "@/lib/position-labels";
 
+import { countByReason, type MissingCount } from "./missing";
 import { pointLink } from "./point-link";
-import type { PositionQuality } from "./positions";
+import type { PositionQuality, PositionSample } from "./positions";
 import type { ServeItem } from "./serves";
 import type { CourtSide } from "./side";
 import type { BounceMark, TrajectorySample } from "./trajectories";
@@ -105,4 +107,45 @@ export function sideLabelsOf(sides: readonly { id: SideId; label: string }[]): R
 export function positionQuality(observed: boolean | null): PositionQuality {
   if (observed === null) return "unknown";
   return observed ? "observed" : "estimated";
+}
+
+export interface PositionViewData {
+  samples: PositionSample[];
+  missing: MissingCount[];
+  outcomeMissing: MissingCount[];
+}
+
+/** Adapt one phase. Missing coordinates and pair assignments have no mark. */
+export function positionViewData(
+  rows: readonly PlayerPosition[],
+  match: Pick<MatchDetail, "points" | "players">,
+): PositionViewData {
+  const points = new Map(match.points.map((point) => [point.id, point]));
+  const players = new Map(match.players.map((player) => [player.id, player.displayName]));
+  const samples: PositionSample[] = [];
+  const missing: string[] = [];
+  const outcomeMissing: string[] = [];
+  for (const row of rows) {
+    if (row.outcomeMissingReason !== null) outcomeMissing.push(positionReasonLabel(row.outcomeMissingReason));
+    if (row.position === null || row.side === null) {
+      missing.push(positionReasonLabel(row.missingReason ?? row.outcomeMissingReason ?? "pair_side_unresolved"));
+      continue;
+    }
+    const point = points.get(row.pointId);
+    if (!point) throw new Error(`Position ${row.id} refers to a point outside the match: ${row.pointId}.`);
+    const shot = row.shotId === null ? undefined : point.shots.find((candidate) => candidate.id === row.shotId);
+    const name = (row.playerId === null ? null : players.get(row.playerId)) ?? "選手不明";
+    samples.push({
+      id: row.id,
+      side: courtSide(row.side),
+      playerId: row.playerId,
+      x: row.position.x,
+      y: row.position.y,
+      quality: positionQuality(row.quality.observed),
+      group: row.outcome ?? "unresolved",
+      label: `第${point.index}ポイント ${shot ? `第${shot.index}打 ` : ""}${name}`,
+      point: pointLink(point),
+    });
+  }
+  return { samples, missing: countByReason(missing), outcomeMissing: countByReason(outcomeMissing) };
 }

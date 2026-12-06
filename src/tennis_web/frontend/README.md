@@ -89,11 +89,18 @@ npm run test:e2e:auth
 - 一覧の映像リンクは `/points?point=…&shot=…` で、ポイント画面がその打球を選んだ状態で開く。
 - デモの `shot.*` セルは [demo/shot-analysis.ts](src/lib/demo/shot-analysis.ts) が打球の事実（記録された結果と経路、S4の着地点、測定値）を作り、mainの規則で `evidence` 付きにする。規則の写しは [demo/analytics-rules.ts](src/lib/demo/analytics-rules.ts) の1か所だけに置く（結果の選び方 `shot_analysis_outcome`、着地点の判定は観測した着地点だけ、打球ごとの母数・保留・除外、`statistics._cell` と `metric_value`）。写しがmainからずれないよう、代表の入出力表 [demo-analytics-rules.json](../tests/demo-analytics-rules.json) を、TSは [demo-analytics-rules.test.ts](tests/demo-analytics-rules.test.ts) で写しに、Pythonは `test_demo_analytics_rules.py` でmainの関数に通す。表は打球の事実（ペア・種類・役割・エリア・確からしさ・記録された結果・着地点・測定値）を入力に、結果の選び方（`outcomes`）、条件への所属（`populations`: 所属・サーブの除外・他ペアや他エリアの除外・種類の除外・保留の理由）、セル（`cells`）を持つ。母数とセルはどちらも同じ入口（TSの `population`／`shotSample`、Pythonの `_shot_population`／`_shot_sample`）から通し、保留や除外を直接与えない。デモのサーブも同じ入口で除外する。デモの打球は試合と同じ乱数から作るため、固定のセルを置かず、画面と同じ照合を通す。一部の打球はコートの向きが決まらない（`team_end_unresolved`）として座標を外し、球速・打点高は平均に残す。
 
+### ポジショニング
+
+試合タブと、サイドバーで開いている試合の「ポジショニング」から `/matches/[matchId]/positions` を開ける。サーブ打点・打球打点・ポイント終了の3局面で、各ペアの選手位置を得点と失点に分けて同じ目盛りで比べる。`PositionView` で点・密度・点と密度を切り替えられ、WebGL が使えない場合は真上から見た図を出す。図の点や「位置を選ぶ」で選択すると、対応する `/matches/[matchId]/points?point=…` を開ける。
+
+- [位置ローダー](src/lib/data/positions.ts) は生成クライアントで `GET /v0/matches/{id}/positions` を最大500行ずつ読み、空ページを含む全ページを試合詳細の集計世代と照合する。[位置契約](src/lib/contract/position-analysis.ts) がページの範囲・件数・重複、座標系、欠測理由を確かめる。対応する集計がない試合は理由を示す。集計が古い場合や世代が食い違う場合は共通の集計更新案内を表示し、契約違反はエラーにする。デモの位置も [合成データ](src/lib/demo/positions.ts) を同じページ契約で読み込む。
+- 割合はペア別の `position.zone_share`（定義版2、エリア区分 `player_position_zone.v1`）の保存値を使う。得失点ごとの3エリアを小数点なしの参考値で表示し、算出できない場合は「—」で示す。「集計の内訳」には対象枠数、エリアを判定できた枠数、理由別の保留数がある。打点の時刻に幅がありエリアが確定しない位置は、図に描けても割合の分母には入らない。分布の「表示の内訳」を開くと、描画件数・観測品質・欠測理由・密度の読み方を確認できる。
+
 ## 構成
 
 | 場所 | 内容 |
 |---|---|
-| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「サーブ分析」「ポイントと映像」 |
+| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「サーブ分析」「ポジショニング」「ポイントと映像」 |
 | `src/app/(account)/` | ログインとアクセス状況（サイドバーなし） |
 | `src/lib/navigation/` | サイドバーの機能と分析タブの登録、試合一覧の並び |
 | `src/lib/contract/` | API契約の型 |
@@ -105,6 +112,7 @@ npm run test:e2e:auth
 | `src/app/dev/viz/` | 3D部品の確認ページ（デモ版のビルドだけ） |
 | `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧と判定の表示） |
 | `src/components/serves/` | サーブ分析の統計カード・軌道・ポイントへのリンク |
+| `src/components/positions/` | 局面切替、位置の分布、ペアと得失点ごとのエリア割合 |
 | `src/components/controls/` | 選択式の切り替えなど、画面をまたぐ操作部品 |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |

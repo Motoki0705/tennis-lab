@@ -18,6 +18,7 @@ import type {
   Point,
   PointEndings,
   PointScore,
+  PositionPage,
   ServeAnalysis,
   Shot,
   ShotPage,
@@ -26,6 +27,7 @@ import type {
   StrokeType,
   TerminalCause,
 } from "@/lib/contract/types";
+import { buildDemoPositionAnalysis, DEMO_POSITION_DEFINITION } from "./positions";
 import { createRng, type Rng } from "./random";
 import { buildDemoServeAnalysis, SERVE_METRIC_DEFINITIONS } from "./serve-analysis";
 import { buildDemoShotAnalysis } from "./shot-analysis";
@@ -451,8 +453,10 @@ function buildMatch(spec: DemoSpec): MatchDetail {
   const allShots = points.flatMap((p) => p.shots);
   const generation = `${spec.id}-demo`;
   const shotAnalysis = buildDemoShotAnalysis(spec.seed, generation, points);
-  shotPages.set(spec.id, shotAnalysis.page);
+  const positionAnalysis = buildDemoPositionAnalysis(spec.seed, generation, points, spec.sides);
   const serveAnalysis = buildDemoServeAnalysis(spec.id, generation, points);
+  shotPages.set(spec.id, shotAnalysis.page);
+  positionData.set(spec.id, positionAnalysis.data);
   serveAnalyses.set(spec.id, serveAnalysis);
   const detail: MatchDetail = {
     id: spec.id,
@@ -494,6 +498,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
       ...METRIC_DEFINITIONS.map((definition): MetricDefinition => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
       ...shotAnalysis.definitions,
       ...SERVE_METRIC_DEFINITIONS,
+      DEMO_POSITION_DEFINITION,
     ],
     metrics: [],
     insights: [],
@@ -501,7 +506,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     pointEndings: { causes: [], excludedPoints: 0 },
     points,
   };
-  detail.metrics = [...computeMetrics(detail), ...shotAnalysis.cells, ...serveAnalysis.metrics];
+  detail.metrics = [...computeMetrics(detail), ...shotAnalysis.cells, ...serveAnalysis.metrics, ...positionAnalysis.cells];
   detail.pointEndings = computePointEndings(detail.points);
   detail.insights = buildInsights(detail);
   return detail;
@@ -741,6 +746,7 @@ function buildInsights(match: MatchDetail): Insight[] {
 
 let cache: MatchDetail[] | null = null;
 const shotPages = new Map<string, ShotPage>();
+const positionData = new Map<string, Omit<PositionPage, "offset" | "limit">>();
 const serveAnalyses = new Map<string, ServeAnalysis>();
 
 export function demoMatches(): MatchDetail[] {
@@ -752,6 +758,12 @@ export function demoMatches(): MatchDetail[] {
 export function demoShotPage(matchId: string): ShotPage | null {
   demoMatches();
   return shotPages.get(matchId) ?? null;
+}
+
+export function demoPositionPage(matchId: string, offset: number, limit: number): PositionPage | null {
+  demoMatches();
+  const data = positionData.get(matchId);
+  return data ? { ...data, offset, limit, positions: data.positions.slice(offset, offset + limit) } : null;
 }
 
 export function demoServeAnalysis(matchId: string): ServeAnalysis | null {

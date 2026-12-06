@@ -86,6 +86,28 @@ test("without WebGL the position display switches between points and density", a
   await expect(page.getByTestId("density-key")).toHaveCount(0);
 });
 
+test("without WebGL the positioning tab can select an actual court mark and open its point", async ({ page }) => {
+  await fallback(page, "/matches/demo-001/positions");
+  const views = page.getByTestId("position-top-view");
+  await expect(views).toHaveCount(2);
+  await expect(views.first().getByRole("img", { name: /得点したポイント/ })).toBeVisible();
+  await expect(views.last().getByRole("img", { name: /失点したポイント/ })).toBeVisible();
+  await expect(page.getByTestId("viz-fallback").locator("figcaption")).toHaveText(["得点したポイント", "失点したポイント"]);
+  await expect(page.getByTestId("coverage-note")).toBeHidden();
+  const display = page.getByRole("radiogroup", { name: "表示" });
+  await display.getByRole("radio", { name: "密度", exact: true }).click();
+  await expect(page.getByTestId("density-cells")).toHaveCount(2);
+  await expect(page.getByTestId("position-marks")).toHaveCount(0);
+  await display.getByRole("radio", { name: "点", exact: true }).click();
+  await views.first().getByTestId("position-marks").locator(":scope > circle").last().click();
+  const card = page.getByTestId("selection-card");
+  await expect(card).toBeVisible();
+  const point = /第(\d+)ポイント/.exec(await card.innerText())?.[1];
+  expect(point).toBeTruthy();
+  await card.getByRole("button", { name: "このポイントを開く" }).click();
+  await expect(page).toHaveURL(`/matches/demo-001/points?point=demo-001-p${point}`);
+});
+
 test("without WebGL the landing marks follow the same rule as in 3D", async ({ page }) => {
   await fallback(page, "/dev/viz/trajectories");
   const view = page.getByTestId("trajectory-top-view");

@@ -7,6 +7,7 @@ export type AnalysisTab = {
   /** Path segment under `/matches/[matchId]`. The summary at the match root uses `""`. */
   segment: string;
   label: string;
+  /** Also show a shortcut under the selected match in the sidebar. */
   showInSidebar?: boolean;
 };
 
@@ -31,6 +32,7 @@ export const ANALYSIS_TABS = defineAnalysisTabs([
   { segment: "strokes", label: "ショット別" },
   { segment: "zones", label: "エリア別" },
   { segment: "serve", label: "サーブ分析", showInSidebar: true },
+  { segment: "positions", label: "ポジショニング", showInSidebar: true },
   { segment: "points", label: "ポイントと映像" },
 ]);
 
