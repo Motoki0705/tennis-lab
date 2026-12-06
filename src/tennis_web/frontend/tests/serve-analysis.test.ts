@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { checkServeAnalysis, serveConditionKey, serveMetricSpecs } from "../src/lib/contract/serve-analysis";
+import { playerSubject } from "../src/lib/contract/metric-subject";
+import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetricGroup } from "../src/lib/contract/serve-analysis";
 import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
@@ -39,7 +40,14 @@ test("demo serves cover the same attempts, points and generation as match detail
     assert.ok(analysis);
     const table = checkServeAnalysis(demo, analysis);
     assert.ok(table);
-    assert.equal(analysis.metrics.length, 48);
+    assert.equal(analysis.metrics.length, 24 * (2 + demo.players.length));
+    for (const player of demo.players) {
+      const group: ServeMetricGroup | undefined = table[playerSubject(player.id)].find(({ serveSide, outcome }) => serveSide === "deuce" && outcome === "won");
+      const measured: ServeAnalysisRow[] = analysis.serves.filter((row) => row.playerId === player.id && row.serveSide === "deuce"
+        && row.pointOutcome === "won" && (row.result === "in" || row.result === "fault") && row.speedKmh !== null);
+      assert.equal(group?.speed.evidence.practical.denominator, measured.length, player.id);
+      assert.ok(measured.every((row) => row.displayName === player.displayName));
+    }
     for (const side of ["A", "B"] as const) {
       assert.equal(table[side].length, 4);
       assert.ok(table[side].every((group) => group.breakdown.length === 5));
@@ -105,6 +113,7 @@ test("point references, duplicate IDs and inconsistent missing reasons fail with
   assert.throws(() => check({ id: rest[0].id }), /duplicate serve ID/);
   assert.throws(() => check({ serveNumber: null, serveNumberMissingReason: null }), /serveNumber/);
   assert.throws(() => check({ pointOutcome: null, pointOutcomeMissingReason: "" }), /pointOutcome/);
+  assert.throws(() => check({ playerId: null, playerMissingReason: null }), /playerId/);
   assert.throws(() => check({ trajectory: null, trajectoryMissingReason: null }), /trajectory/);
   assert.throws(() => check({ course: "wide", courseMissingReason: "contact_x_missing" }), /course/);
   assert.throws(() => check({ outcome: { result: null, kind: "confirmed", holdReason: null, source: null } }), /result confirmation/);
@@ -128,6 +137,13 @@ test("serve statistics exclude lets and known outsiders before holding missing f
   assert.deepEqual(serveSample(estimated, "A", wide), { kind: "unknown", reason: "serve_result_unresolved" });
   assert.deepEqual(serveSample(estimated, "A", wide, true),
     { kind: "counted", hit: true, measurement: null, reference: true, sources: ["estimated_landing"] });
+  for (const practical of [false, true]) {
+    const player = playerSubject("fixture-server");
+    assert.deepEqual(serveSample({ ...estimated, playerId: "other-server", playerMissingReason: null }, player, wide, practical),
+      { kind: "excluded", reason: "other_player" });
+    assert.deepEqual(serveSample({ ...estimated, playerId: null, playerMissingReason: "reviewed_server_player_conflict" }, player, wide, practical),
+      { kind: "unknown", reason: "reviewed_server_player_conflict" });
+  }
   assert.deepEqual(serveSample({ ...row, result: "let" }, "B", speed), { kind: "excluded", reason: "service_let" });
   assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "B", speed),
     { kind: "excluded", reason: "other_service_team" });

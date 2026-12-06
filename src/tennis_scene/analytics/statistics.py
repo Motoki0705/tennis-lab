@@ -103,9 +103,12 @@ from src.tennis_scene.analytics.statistics_score_candidates import (
     score_candidate_population,
 )
 from src.tennis_scene.analytics.statistics_scoring import (
+    GAME_SERVER_PLAYER_UNRESOLVED,
+    SERVER_PLAYER_UNKNOWN,
     Game,
     ScoreOpportunity,
     score_populations,
+    single_server_player,
 )
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
@@ -144,6 +147,9 @@ _NUMBERED_POINT_METRICS = {
     "serve.first_in_rate",
     "serve.first_point_win_rate",
     "serve.second_point_win_rate",
+}
+_PLAYER_LOSS_METRICS = {
+    "point.terminal_cause_count", "point.forced_error_count", "point.unforced_error_count",
 }
 
 
@@ -654,9 +660,10 @@ def _point_role_team(point: CanonicalPoint, role: str) -> Side | None:
 
 def _point_opportunity(
     point: CanonicalPoint,
-    side: Side,
+    side: Side | None,
     metric_id: str,
     score: ScoreOpportunity | None,
+    *, player: str | None = None,
 ) -> Sample:
     assert point.id is not None
     if score is None:
@@ -676,6 +683,12 @@ def _point_opportunity(
         eligible = side in opportunities
     if not eligible:
         return _excluded(point.id, "not_a_played_opportunity")
+    if player is not None:
+        identified, hold = point.server_identity
+        if identified is None:
+            return _unknown(point.id, hold or SERVER_PLAYER_UNKNOWN)
+        if identified != player:
+            return _excluded(point.id, "other_player")
     if point.winner is None:
         return _unknown(point.id, "winner_unknown")
     return _result(
@@ -859,6 +872,27 @@ def _gt_hold(point: CanonicalPoint) -> str | None:
     return hold
 
 
+def _loss_player(point: CanonicalPoint, winner: Side) -> str | None:
+    cause = only_known(view.cause for view in point.local)
+    if cause == "double_fault" and point.server == other_side(winner):
+        server, _ = point.server_identity
+        return server
+    terminal_ids = {view.terminal_shot_id for view in point.local}
+    terminal = [
+        shot for shot in point.shots
+        if any(view.id in terminal_ids for view in shot.views)
+    ]
+    if len(terminal) != 1 or terminal[0].identity_conflict:
+        return None
+    [shot] = terminal
+    if cause in SHOT_ERRORS and shot.team == other_side(winner):
+        return shot.player
+    if cause == "unreturned" and shot.role == "serve" and point.server == winner:
+        receiver: str | None = only_known(view.receiver_player for view in point.local)
+        return receiver
+    return None
+
+
 def _point_result(
     metric_id: str,
     subject: Subject,
@@ -873,6 +907,10 @@ def _point_result(
         return hold
     event_id = point.id
     assert event_id is not None
+    if subject.kind == "player" and metric_id == "score.break_point_saved_rate":
+        return _point_opportunity(
+            point, point.server, metric_id, opportunities.get(event_id), player=subject.id,
+        )
     role = _point_role(metric_id)
     side = _point_team(point, subject)
     if subject.kind == "pair" and subject.id not in point.pairs:
@@ -892,23 +930,25 @@ def _point_result(
         if role_team is None:
             return _unknown(event_id, "server_unknown")
         if subject.kind == "player":
-            player = only_known(
-                view.server_player if role == "serve" else view.receiver_player
-                for view in point.local
+            player, player_hold = point.server_identity if role == "serve" else (
+                only_known(view.receiver_player for view in point.local), "designated_receiver_unknown",
             )
             if player is None:
-                server_hold = only_known(view.server_player_hold for view in point.local)
-                return _unknown(
-                    event_id,
-                    (server_hold or "server_player_unknown")
-                    if role == "serve"
-                    else "designated_receiver_unknown",
-                )
+                return _unknown(event_id, player_hold or SERVER_PLAYER_UNKNOWN)
             if player != subject.id:
                 return _excluded(event_id, "other_player")
             side = role_team
         elif side is not None and side != role_team:
             return _excluded(event_id, "other_point_role")
+    if subject.kind == "player" and metric_id in _PLAYER_LOSS_METRICS:
+        if point.winner is None:
+            return _unknown(event_id, "winner_unknown")
+        player = _loss_player(point, point.winner)
+        if player is None:
+            return _unknown(event_id, "loss_player_unresolved")
+        if player != subject.id:
+            return _excluded(event_id, "other_player")
+        side = other_side(point.winner)
     if side is None:
         return _unknown(event_id, "scoring_team_unknown")
     if metric_id.startswith("score."):
@@ -1026,7 +1066,13 @@ def _point_result(
     if assessment is None:
         return _unknown(event_id, "error_assessment_undetermined")
     expected = "forced" if metric_id == "point.forced_error_count" else "unforced"
-    return _result(event_id, assessment == expected, pairs=pairs)
+    return _result(
+        event_id, assessment == expected, pairs=pairs,
+        shots=tuple(sorted({key for view in point.local for key in view.terminal_event_ids}))
+        if subject.kind == "player" else (),
+        attempts=tuple(sorted({key for view in point.local for key in view.terminal_attempt_ids}))
+        if subject.kind == "player" else (),
+    )
 
 
 def _serve_analysis_sample(
@@ -1036,16 +1082,24 @@ def _serve_analysis_sample(
     attempt_id = serve.attempt_id
     if serve.result.value == "let":
         return _excluded(attempt_id, "service_let")
-    if serve.score.server is not None and serve.score.server != subject.id:
+    if subject.kind == "team" and serve.score.server is not None and serve.score.server != subject.id:
         return _excluded(attempt_id, "other_service_team")
     if (
         (serve.side.value is not None and serve.side.value != bins["serve_side"])
         or (serve.point_outcome.value is not None and serve.point_outcome.value != bins["point_outcome"])
     ):
         return _excluded(attempt_id, "outside_serve_condition")
+    player_hold = None
+    if subject.kind == "player":
+        player = serve.player
+        if player.value is not None and player.value != subject.id:
+            return _excluded(attempt_id, "other_player")
+        player_hold = player.missing_reason
+        if player_hold not in (None, "server_player_unknown"):
+            return _unknown(attempt_id, player_hold)
     course = serve.practical_course if practical else serve.course
     result_hold = course.missing_reason if practical else serve.result.missing_reason
-    if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason:
+    if hold := result_hold or serve.side.missing_reason or serve.point_outcome.missing_reason or player_hold:
         return _unknown(attempt_id, hold)
     point, shot = serve.point, serve.shot
     assert attempt_id is not None and point is not None and point.id is not None and shot is not None
@@ -1133,15 +1187,21 @@ def _game_sample(
         return _unknown(event_id, game.reason)
     if game.server is None or game.winner is None or event_id is None:
         return _unknown(event_id, "game_server_or_winner_unknown")
-    sides = [_point_team(points[point_id], subject) for point_id in game.point_ids]
-    side = only_known(sides)
-    if side is None or None in sides:
-        return _unknown(event_id, "game_subject_unknown")
-    eligible = (
-        game.server if metric_id == "game.service_win_rate" else other_side(game.server)
-    )
-    if eligible != side:
-        return _excluded(event_id, "other_game_role")
+    if subject.kind == "player":
+        identified = single_server_player(points[point_id].server_identity[0] for point_id in game.point_ids)
+        if identified is None:
+            return _unknown(event_id, GAME_SERVER_PLAYER_UNRESOLVED)
+        if identified != subject.id:
+            return _excluded(event_id, "other_player")
+        side = game.server
+    else:
+        sides = [_point_team(points[point_id], subject) for point_id in game.point_ids]
+        side = only_known(sides)
+        if side is None or None in sides:
+            return _unknown(event_id, "game_subject_unknown")
+        eligible = game.server if metric_id == "game.service_win_rate" else other_side(game.server)
+        if eligible != side:
+            return _excluded(event_id, "other_game_role")
     return _result(
         event_id,
         game.winner == side,
@@ -1206,8 +1266,8 @@ def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | Non
         team = shot.team
         return team, team
     field = "pair" if subject.kind == "pair" else "player"
-    actor = only_known(
-        getattr(view.attribution, field) for view in shot.views if view.excluded is None
+    actor = shot.player if subject.kind == "player" else only_known(
+        view.attribution.pair for view in shot.views if view.excluded is None
     )
     # Team credit for a player's or pair's point requires consistent team
     # evidence among the copies in which that subject is attributed.
@@ -1762,7 +1822,30 @@ def _position_samples(
             yield _unknown(None, "player_side_unresolved")
 
 
-def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
+def _player_position_samples(
+    moments: Iterable[list[Row]], player: str, outcome: PositionOutcome, zone: PositionZone,
+) -> Iterable[Sample]:
+    for moment in moments:
+        winner = moment[0]["winner_side"]
+        if winner is None:
+            continue
+        side = winner if outcome == "won" else other_side(winner)
+        side_has_room = sum(row["side"] == side for row in moment) < 2
+        possible_slots = [row for row in moment if row["side"] == side or (row["side"] is None and side_has_room)]
+        selected = next((row for row in moment if row["player_id"] == player), None)
+        if selected is None:
+            if any(row["player_id"] is None for row in possible_slots):
+                yield _unknown(None, "position_player_unresolved")
+        elif selected["outcome"] is None and selected in possible_slots:
+            yield _unknown(selected["id"], selected["outcome_missing_reason"])
+        elif selected["outcome"] == outcome:
+            if selected["zone"] is None:
+                yield _unknown(selected["id"], selected["zone_missing_reason"])
+            else:
+                yield _result(selected["id"], selected["zone"] == zone)
+
+
+def _position_cells(rows: list[Row], scope: Row, players: tuple[str, ...]) -> Iterable[Cell]:
     definition = METRIC_DEFINITIONS[POSITION_METRIC]
     by_phase = group_rows(rows, "phase")
     for phase in get_args(PositionPhase):
@@ -1772,6 +1855,9 @@ def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
         for moment in moments.values():
             if len(moment) != 4 or len({row["winner_side"] for row in moment}) != 1:
                 raise ValueError("Positioning requires four rows with the same winner per moment")
+            known = [row["player_id"] for row in moment if row["player_id"] is not None]
+            if len(known) != len(set(known)):
+                raise ValueError("A player has multiple positions in one moment")
         for side in get_args(Side):
             for outcome in get_args(PositionOutcome):
                 winner = side if outcome == "won" else other_side(side)
@@ -1783,6 +1869,16 @@ def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
                         {**scope, "phase": phase, "outcome": outcome, "zone": zone},
                         reference=True,
                     )
+        for player in players:
+            for outcome in get_args(PositionOutcome):
+                for zone in get_args(PositionZone):
+                    yield _cell(
+                        definition,
+                        Subject("player", player),
+                        _player_position_samples(moments.values(), player, outcome, zone),
+                        {**scope, "phase": phase, "outcome": outcome, "zone": zone},
+                        reference=True,
+                    )
 
 
 def _path_sample(unit: RateUnit) -> Sample:
@@ -1791,6 +1887,21 @@ def _path_sample(unit: RateUnit) -> Sample:
     if unit.outcomes in ({"won"}, {"lost"}) and unit.point_id is not None:
         return _result(unit.point_id, "won" in unit.outcomes, practical_sources=("most_likely_path",))
     return _unknown(unit.point_id, unit.hold_reason or "selected_path_outcome_unknown")
+
+
+def _score_identity_holds(units: Iterable[RateUnit]) -> dict[int | None, str]:
+    return {
+        unit.point_id: unit.hold_reason for unit in units
+        if unit.hold_reason is not None
+        and unit.hold_reason in (GAME_SERVER_PLAYER_UNRESOLVED, SERVER_PLAYER_UNKNOWN)
+    }
+
+
+def _score_path_sample(unit: RateUnit, identity_holds: dict[int | None, str]) -> Sample:
+    # Selecting a score path cannot establish which player served.
+    if (hold := identity_holds.get(unit.point_id)) is not None:
+        return _unknown(unit.point_id, hold)
+    return _path_sample(unit)
 
 
 def _path_point(
@@ -1923,7 +2034,7 @@ def aggregate_cells(
                 if clip_subset is None or row["clip_id"] in clip_subset
             ]
             if rows and scope.get("mode") == REVIEWED_SEQUENCE:
-                cells.extend(_position_cells(rows, scope))
+                cells.extend(_position_cells(rows, scope, data.players))
             continue
         if metric_id.startswith("rally."):
             for point_id, point in points.items():
@@ -1954,15 +2065,28 @@ def aggregate_cells(
                     continue
                 samples: Iterable[Sample]
                 practical_samples: Iterable[Sample] | None = None
-                subject_points = data.points if subject.kind == "team" else pair_points
+                subject_points = (
+                    data.points
+                    if subject.kind == "team" or (
+                        subject.kind == "player" and metric_id in _PLAYER_LOSS_METRICS
+                    )
+                    else pair_points
+                )
                 if sequence_population is not None and metric_id in SCORE_METRICS:
+                    sequence_units: Iterable[tuple[CanonicalPoint, RateUnit]] = sequence_population.units(
+                        metric_id, subject.kind, subject.id,
+                    )
+                    identity_holds = {}
+                    if subject.kind == "player" and path_population is not None:
+                        sequence_units = tuple(sequence_units)
+                        identity_holds = _score_identity_holds(unit for _, unit in sequence_units)
                     samples = (
                         _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point)
-                        for point, unit in sequence_population.units(metric_id, subject.kind, subject.id)
+                        for point, unit in sequence_units
                     )
                     if path_population is not None:
                         practical_samples = (
-                            _path_sample(unit)
+                            _score_path_sample(unit, identity_holds)
                             for _, unit in path_population.units(metric_id, subject.kind, subject.id)
                         )
                 elif sequence_population is not None and (route := SEQUENCE_SERVICE_RATE_ROUTES.get(metric_id)) is not None:
@@ -1980,7 +2104,7 @@ def aggregate_cells(
                         )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
                     is_game = definition.unit == "game"
-                    units = candidate_population.units(metric_id, subject.kind, subject.id)
+                    units: Iterable[RateUnit] = candidate_population.units(metric_id, subject.kind, subject.id)
                     if clip_subset is not None:
                         if is_game:
                             units = (
@@ -1989,12 +2113,16 @@ def aggregate_cells(
                             )
                         else:
                             units = (unit for unit in units if unit.point_id in points)
+                    identity_holds = {}
+                    if subject.kind == "player":
+                        units = tuple(units)
+                        identity_holds = _score_identity_holds(units)
                     samples = (
                         _candidate_sample(unit, game=is_game) for unit in units
                     )
                     assert candidate_path is not None
                     practical_samples = (
-                        _path_sample(unit)
+                        _score_path_sample(unit, identity_holds)
                         for unit in candidate_path.units(metric_id, subject.kind, subject.id)
                         if clip_subset is None or (
                             all(key in points for key in unit.point_ids) and bool(unit.point_ids)

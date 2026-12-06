@@ -118,6 +118,30 @@ class Serve:
         return tuple(sorted(view.id for view in self.shot.views)) if self.shot else ()
 
     @property
+    def player(self) -> Fact[str]:
+        point_player, hold = self.point.server_identity if self.point is not None else (None, None)
+        if hold is not None:
+            return Fact(None, hold)
+        if self.shot is not None and self.shot.identity_conflict:
+            return Fact(None, "server_player_conflict")
+        contacts = [
+            view.attribution for view in self.shot.views
+            if view.excluded in (None, "service_let")
+        ] if self.shot is not None else []
+        if self.score.server is not None and any(
+            actor.team not in (None, self.score.server) for actor in contacts
+        ):
+            return Fact(None, "server_contact_team_conflict")
+        players = {player for player in (point_player, *(actor.player for actor in contacts)) if player is not None}
+        if len(players) > 1:
+            return Fact(None, "server_player_conflict")
+        return Fact(next(iter(players))) if players else Fact(None, "server_player_unknown")
+
+    @property
+    def player_id(self) -> str | None:
+        return self.player.value
+
+    @property
     def outcome(self) -> ServeOutcome:
         result = self.result.value
         if result is None:

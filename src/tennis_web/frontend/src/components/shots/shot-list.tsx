@@ -28,7 +28,6 @@ export function ShotList({
   matchId,
   shots,
   pointIndex,
-  playerNames,
   selectedId,
   onSelect,
   color,
@@ -36,7 +35,6 @@ export function ShotList({
   matchId: string;
   shots: ShotAnalysisRow[];
   pointIndex: Record<string, number>;
-  playerNames: Record<string, string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   color: string;
@@ -72,7 +70,7 @@ export function ShotList({
                     <span className="text-muted-foreground"> ・ {row.practicalZone ? ZONE_LABEL[row.practicalZone] : "エリア不明"}</span>
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    {(row.hitter.playerId && playerNames[row.hitter.playerId]) ?? "打った人は不明"}
+                    {row.hitter.displayName ?? "打った人は不明"}
                     {" ・ "}
                     {row.speedKmh !== null ? `${Math.round(row.speedKmh)} km/h` : "速さ —"}
                     {" ・ "}

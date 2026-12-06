@@ -38,7 +38,9 @@ export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
 const SERVE_RESULT_LABEL = { in: "イン", fault: "フォルト", let: "レット" } as const;
 
 /** A drawable attempt and the facts used to find it from the match's statistics. */
-export type ServeAnalysisItem = ServeItem & Pick<ServeAnalysisRow, "result" | "practicalCourse" | "serveType" | "speedKmh">;
+export type ServeAnalysisItem = ServeItem & Pick<
+  ServeAnalysisRow, "result" | "practicalCourse" | "serveType" | "speedKmh" | "playerId"
+>;
 
 /** Keep every attempt linkable, even if the backend could not provide a trajectory. */
 export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
@@ -49,6 +51,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
   const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : reasonLabel(reason));
   return {
     id: row.id,
+    playerId: row.playerId,
     serveSide: row.serveSide,
     outcome: row.pointOutcome,
     serveNumber: row.serveNumber,
@@ -60,8 +63,9 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     trajectoryMissingReason: row.trajectoryMissingReason === null ? null : reasonLabel(row.trajectoryMissingReason),
     bounce: bounceFromLanding(row.landing),
     point: point && pointLink(point),
-    label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}`,
+    label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}${row.displayName ? ` · ${row.displayName}` : ""}`,
     details: [
+      ...(row.playerMissingReason ? [{ label: "選手の保留", value: reasonLabel(row.playerMissingReason) }] : []),
       { label: "打ち方", value: withReason(row.serveType && STROKE_LABEL[row.serveType], row.serveTypeMissingReason) },
       { label: "着地コース", value: withReason(row.practicalCourse && SERVE_COURSE_LABEL[row.practicalCourse], row.courseMissingReason) },
       { label: "球速", value: withReason(row.speedKmh === null ? null : `${formatValue(row.speedKmh, "kmh")} km/h`, row.speedMissingReason) },
@@ -118,10 +122,9 @@ export interface PositionViewData {
 /** Adapt one phase. Missing coordinates and pair assignments have no mark. */
 export function positionViewData(
   rows: readonly PlayerPosition[],
-  match: Pick<MatchDetail, "points" | "players">,
+  match: Pick<MatchDetail, "points">,
 ): PositionViewData {
   const points = new Map(match.points.map((point) => [point.id, point]));
-  const players = new Map(match.players.map((player) => [player.id, player.displayName]));
   const samples: PositionSample[] = [];
   const missing: string[] = [];
   const outcomeMissing: string[] = [];
@@ -134,7 +137,7 @@ export function positionViewData(
     const point = points.get(row.pointId);
     if (!point) throw new Error(`Position ${row.id} refers to a point outside the match: ${row.pointId}.`);
     const shot = row.shotId === null ? undefined : point.shots.find((candidate) => candidate.id === row.shotId);
-    const name = (row.playerId === null ? null : players.get(row.playerId)) ?? "選手不明";
+    const name = row.displayName ?? "選手不明";
     samples.push({
       id: row.id,
       side: courtSide(row.side),

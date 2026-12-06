@@ -95,6 +95,18 @@ class AccountPlayer(_AccountScope, WebBase):
     global_player_id: Mapped[str] = mapped_column(Text, primary_key=True)
 
 
+class PlayerProfile(WebBase):
+    __tablename__ = "player_profiles"
+    __table_args__ = (
+        CheckConstraint("length(btrim(display_name)) > 0", name="player_display_name"),
+    )
+
+    owner_team_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    identity_scope: Mapped[str] = mapped_column(Text, primary_key=True)
+    global_player_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    display_name: Mapped[str] = mapped_column(Text)
+
+
 class _MatchScope(_AccountScope):
     match_context_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
 

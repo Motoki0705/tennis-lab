@@ -23,11 +23,13 @@ export default function CourtPage({ params }: PageProps<"/matches/[matchId]/cour
         <div>
           <h2 className="text-lg font-semibold">コートで見る配球</h2>
           <p className="text-sm text-muted-foreground">
-            ボールが落ちた場所と打った場所を、選んだペアが下から上へ打つ向きにそろえて表示します。印を押すと、そのポイントへ移動できます。
+            選んだペアや選手の着地点と打点を、打球の向きが下から上になるように表示します。印を押すと、そのポイントへ移動できます。
           </p>
         </div>
         <Suspense fallback={<Skeleton className="h-[36rem] w-full rounded-2xl" />}>
-          <CourtExplorer matchId={match.id} sides={match.sides} shots={shots} />
+          <CourtExplorer matchId={match.id} sides={match.sides} players={match.players} shots={shots}
+            metricDefinitions={match.metricDefinitions.filter(({ id, scope }) => id.startsWith("conditional.") && scope !== "match")}
+            metrics={match.metrics.filter(({ metricId, side, playerId }) => metricId.startsWith("conditional.") && (side !== null || playerId !== null))} />
         </Suspense>
       </div>
     );

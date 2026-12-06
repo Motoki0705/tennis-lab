@@ -501,7 +501,7 @@ export interface components {
             metricDefinitions: components["schemas"]["MetricDefinition"][];
             /**
              * Metrics
-             * @description Unique by (metricId, side, condition). The side comparison uses unconditioned cells.
+             * @description Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells.
              */
             metrics: components["schemas"]["MetricCell"][];
             /**
@@ -661,8 +661,13 @@ export interface components {
             /** Metricid */
             metricId: string;
             /**
+             * Playerid
+             * @description Global player ID for an individual cell.
+             */
+            playerId: string | null;
+            /**
              * Side
-             * @description Scoring side, or null for a match-scoped definition.
+             * @description Scoring side for a team cell.
              */
             side: ("A" | "B") | null;
             /** Value */
@@ -690,7 +695,7 @@ export interface components {
              * @description Side scope uses scoring sides A and B. Match scope covers subjects without a scoring-side key.
              * @enum {string}
              */
-            scope: "side" | "match";
+            scope: "side" | "player" | "match";
             /**
              * Unit
              * @enum {string}
@@ -750,6 +755,8 @@ export interface components {
         PlayerPosition: {
             /** Clipid */
             clipId: string;
+            /** Displayname */
+            displayName: string | null;
             evidence: components["schemas"]["PositionEvidence"];
             /** Frame */
             frame: number | null;
@@ -879,6 +886,8 @@ export interface components {
         };
         /** PointServer */
         PointServer: {
+            /** Displayname */
+            displayName: string | null;
             /** Playerholdreason */
             playerHoldReason: string | null;
             /** Playerid */
@@ -1117,6 +1126,8 @@ export interface components {
             course: ("t" | "body" | "wide") | null;
             /** Coursemissingreason */
             courseMissingReason: string | null;
+            /** Displayname */
+            displayName: string | null;
             evidence: components["schemas"]["ServeEvidence"];
             /** Faultcause */
             faultCause: string | null;
@@ -1126,6 +1137,10 @@ export interface components {
             /** Landingmissingreason */
             landingMissingReason: string | null;
             outcome: components["schemas"]["ServeAnalysisOutcome"];
+            /** Playerid */
+            playerId: string | null;
+            /** Playermissingreason */
+            playerMissingReason: string | null;
             /** Pointid */
             pointId: string | null;
             /** Pointoutcome */
@@ -1351,6 +1366,8 @@ export interface components {
         };
         /** ShotHitter */
         ShotHitter: {
+            /** Displayname */
+            displayName: string | null;
             /** Playerid */
             playerId: string | null;
             /** Side */
@@ -2290,6 +2307,7 @@ export interface operations {
                 stroke?: ("forehand" | "backhand" | "volley_forehand" | "volley_backhand" | "smash") | null;
                 zone?: ("net_front" | "service_line" | "midcourt" | "baseline" | "behind_baseline") | null;
                 side?: ("A" | "B") | null;
+                playerId?: string | null;
                 offset?: number;
                 limit?: number;
             };

@@ -57,6 +57,8 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 
 ## 指標の値
 
+`metrics` にはペアの `side` または個人の `playerId` が入ります。選手別セルは対応するペアのセルと同じ `metricId` と条件キーを持ちます。定義は `(id, scope)`、セルは `(metricId, side, playerId, condition)` で識別します。メンバーや観測の `displayName` は、試合の識別スコープに対応する表示名を返し、未登録なら選手IDを返します。 [表示名の管理](../deployment/README.md#選手表示名を管理する)
+
 `MetricCell.value` は集計済みの単一数値を `confirmed` または `reference` で返します。実用集計の分母が空なら `unavailable` と理由を返します。推定を含む値や部分的な集計は `reference` になります。
 
 `evidence.practical` に実用集計の版、分子・分母、保留数、推定に使った根拠の種類別件数が入ります。`evidence.strictValue` に従来の値や区間を保持し、`evidence` の `numerator`、`denominator`、`unknownByReason`、`excludedByReason` には厳格な集計の件数が入ります。`snapshotId` は `metrics evidence --id` で照会できます。実用集計が保存される前の世代は `metrics_stale` になり、元の入力を指定して `metrics generate` を再実行すると閲覧できます。 [集計の規則](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell)

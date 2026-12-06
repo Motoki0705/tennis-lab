@@ -1,7 +1,7 @@
 "use client";
 
 import { useRovingRadios } from "@/components/controls/segmented";
-import { CourtSvg } from "@/components/court/court-svg";
+import { CourtOrientationNotice, CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
 import { CONTACT_ZONES, practicalOutcomeGroup, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { ContactZone, ShotAnalysisRow, SideId } from "@/lib/contract/types";
@@ -139,13 +139,11 @@ function Trajectory({ row, side, color, emphasis }: { row: ShotAnalysisRow; side
 const MARK: Record<ShotOutcomeGroup, "in" | "out" | "unknown"> = { legal: "in", miss: "out", unresolved: "unknown" };
 
 /**
- * Court view of analysed shots from one side, turned so that side hits up the
- * screen: 2D flight paths, landing marks and contact marks. The marks show the
- * outcome the miss rates use, not the raw line call. With `zones`, the contact
+ * Each shot is turned to face up the screen using its own hitting side.
+ * The marks use the outcomes adopted by the miss rates. With `zones`, the contact
  * zones of the hitting half can be chosen on the court, by radios laid over it.
  */
 export function ShotCourt({
-  side,
   shots,
   color,
   title,
@@ -155,7 +153,6 @@ export function ShotCourt({
   onSelect,
   zones,
 }: {
-  side: SideId;
   shots: ShotAnalysisRow[];
   color: string;
   title: string;
@@ -168,11 +165,12 @@ export function ShotCourt({
   if (zones && half !== "full") throw new Error("Contact zones can only be chosen on the full court.");
   const emphasis = (row: ShotAnalysisRow) => (selectedId === null ? "normal" : row.id === selectedId ? "selected" : "dimmed");
   const ordered = selectedId === null ? shots : [...shots.filter((s) => s.id !== selectedId), ...shots.filter((s) => s.id === selectedId)];
+  const placed = ordered.flatMap((row) => row.hitter.side === null ? [] : [{ row, side: row.hitter.side }]);
   const court = (
     <CourtSvg title={title} half={half}>
       {zones && <ZoneBands selected={zones.selected} onSelect={zones.onSelect} color={color} />}
-      {show.trajectory && ordered.map((row) => <Trajectory key={row.id} row={row} side={side} color={color} emphasis={emphasis(row)} />)}
-      {ordered.map((row) => {
+      {show.trajectory && placed.map(({ row, side }) => <Trajectory key={row.id} row={row} side={side} color={color} emphasis={emphasis(row)} />)}
+      {placed.map(({ row, side }) => {
         const state = emphasis(row);
         const landing = row.landing && facingUp(side, row.landing.x, row.landing.y);
         const contact = show.contact && row.contact ? facingUp(side, row.contact.x, row.contact.y) : null;
@@ -212,11 +210,10 @@ export function ShotCourt({
       })}
     </CourtSvg>
   );
-  if (!zones) return court;
   return (
-    <div className="relative">
-      {court}
-      <ZoneRadios {...zones} />
-    </div>
+    <>
+      {zones ? <div className="relative">{court}<ZoneRadios {...zones} /></div> : court}
+      <CourtOrientationNotice count={ordered.length - placed.length} />
+    </>
   );
 }

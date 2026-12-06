@@ -110,12 +110,13 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if evidence["filters"] != filters:
         raise ValueError(f"Snapshot {key} disagrees on filters")
     team = raw["subject_type"] == "team"
+    player = raw["subject_type"] == "player"
     expected_condition = {}
     if filters:
         expected_condition["filters"] = filters
     if raw["bin_version"] is not None:
         expected_condition["binVersion"] = raw["bin_version"]
-    if not team:
+    if not team and not player:
         expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
     condition = cell["condition"]
     if raw["metric_id"] == POSITION_METRIC:
@@ -137,8 +138,12 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
         condition_matches = condition == expected_key
     else:
         condition_matches = (json.loads(condition) if condition is not None else None) == (expected_condition or None)
-    if cell["side"] != (raw["subject_id"] if team else None) or not condition_matches:
-        raise ValueError(f"Snapshot {key} disagrees on scoring side or condition")
+    if (
+        cell["side"] != (raw["subject_id"] if team else None)
+        or cell["playerId"] != (raw["subject_id"] if player else None)
+        or not condition_matches
+    ):
+        raise ValueError(f"Snapshot {key} disagrees on its subject or condition")
     kind = _KINDS[raw["status"], raw["estimate_kind"]]
     unresolved = raw["unknown_count"] + sum(
         raw["excluded_by_reason"].get(reason, 0)
@@ -239,6 +244,7 @@ def _compare_point_outcomes(
     cause_holds: Counter[str] = Counter()
     causes: Counter[str] = Counter()
     losses: Counter[tuple[str, str]] = Counter()
+    names = {player["id"]: player["displayName"] for player in detail["players"]}
     for ref in reference.points:
         clip = ref.clip_id
         row = rows[clip]
@@ -277,6 +283,7 @@ def _compare_point_outcomes(
             point["winner"] != expected_winner or point["winnerHoldReason"] != row["winner_hold"]
             or point["server"] != {
                 "side": row["server_team"], "playerId": row["server_player"],
+                "displayName": names.get(row["server_player"], row["server_player"]),
                 "playerHoldReason": row["server_player_hold"],
             }
             or point["scoreAfter"] != score_after or point["terminalCause"] != (cause or "unknown")
@@ -295,7 +302,7 @@ def _compare_point_outcomes(
         raise ValueError("API confirmed loss breakdown differs from the reviewed outcomes")
     practical = {
         (cell["evidence"]["filters"]["terminal_cause"], cell["side"]): cell["evidence"]["practical"]
-        for cell in detail["metrics"] if cell["metricId"] == "point.terminal_cause_count"
+        for cell in detail["metrics"] if cell["metricId"] == "point.terminal_cause_count" and cell["side"] is not None
     }
     for row in endings["causes"]:
         for side in ("A", "B"):
@@ -353,11 +360,12 @@ def _compare_miss_numerators(
         if metric_id not in SHOT_MISS_RESULTS:
             continue
         target = SHOT_MISS_RESULTS[metric_id]
+        hitter_field = "side" if snapshot["subject_type"] == "team" else "playerId"
         numerator = set()
         for event_id in snapshot["source_ids"].get("denominator_ball_event_ids", ()):
             shot = by_id.get(event_id)
-            if shot is None or shot["hitter"]["side"] != snapshot["subject_id"]:
-                raise ValueError(f"Miss rate side or shot row differs for s-{event_id}")
+            if shot is None or shot["hitter"][hitter_field] != snapshot["subject_id"]:
+                raise ValueError(f"Miss rate subject or shot row differs for s-{event_id}")
             outcome = shot["outcome"]
             result = outcome["result"]
             if result not in ("legal", *SHOT_ERRORS) or outcome["holdReason"] is not None:
@@ -382,10 +390,11 @@ def _compare_practical_miss_rates(
             continue
         filters = snapshot["filters"]
         bins = filters["bins"]
+        hitter_field = "side" if snapshot["subject_type"] == "team" else "playerId"
         adopted = [
             shot["practicalOutcome"]["result"]
             for shot in shots
-            if shot["hitter"]["side"] == snapshot["subject_id"]
+            if shot["hitter"][hitter_field] == snapshot["subject_id"]
             and all(shot["practicalZone" if axis == "zone" else axis] == member for axis, member in bins.items())
             and shot["practicalOutcome"] is not None
         ]
@@ -462,23 +471,24 @@ def _compare_shot_analysis(
         if page["total"] != len(cohort) or page["shots"] != cohort[:2]:
             raise ValueError(f"Shot filter differs from the unfiltered observations for {filters!r}")
 
-    side_cells = [cell for cell in detail["metrics"] if cell["metricId"] in SHOT_ANALYSIS_METRICS]
+    cells = [cell for cell in detail["metrics"] if cell["metricId"] in SHOT_ANALYSIS_METRICS]
     conditions = {
         *(f"stroke={stroke}" for stroke in ANALYSIS_STROKES),
         *(f"zone={zone}" for zone in CONTACT_ZONES),
         *(f"stroke={stroke}&zone={zone}" for stroke in ANALYSIS_STROKES for zone in CONTACT_ZONES),
     }
-    if {(cell["metricId"], cell["side"], cell["condition"]) for cell in side_cells} != {
-        (metric, side, condition)
-        for metric in SHOT_ANALYSIS_METRICS for side in ("A", "B") for condition in conditions
+    subjects = [("A", None), ("B", None), *((None, player["id"]) for player in detail["players"])]
+    if {(cell["metricId"], cell["side"], cell["playerId"], cell["condition"]) for cell in cells} != {
+        (metric, side, player_id, condition)
+        for metric in SHOT_ANALYSIS_METRICS for side, player_id in subjects for condition in conditions
     }:
         raise ValueError("Some stroke and contact-zone metric cells are missing")
     _compare_practical_miss_rates(shots, report["metric_snapshots"])
     return {
         **report["shot_analysis"],
         **_compare_miss_numerators(shots, report["metric_snapshots"]),
-        "matching_cells": len(side_cells),
-        "value_kinds": Counter(cell["value"]["kind"] for cell in side_cells),
+        "matching_cells": len(cells),
+        "value_kinds": Counter(cell["value"]["kind"] for cell in cells),
         "trajectories_saved": sum(row["trajectory_saved"] for row in expected.values()),
         "trajectories_served": trajectories_served,
         "trajectory_missing_by_reason": trajectory_holds,
@@ -528,7 +538,7 @@ def _compare_serve_analysis(
     cells = [cell for cell in detail["metrics"] if cell["metricId"] in SERVE_METRIC_AXES]
     if (
         analysis["matchId"] != detail["id"] or analysis["generation"] != report["generation"]
-        or analysis["metrics"] != cells or len(cells) != 48
+        or analysis["metrics"] != cells or len(cells) != 24 * (2 + len(detail["players"]))
     ):
         raise ValueError("Serve analysis metrics differ from the published match generation")
     rows = analysis["serves"]
@@ -542,6 +552,7 @@ def _compare_serve_analysis(
         for clip in read_pinned_json(manifest, report["manifest_sha256"])["clips"]
     }
     reasons = {
+        "playerId": "playerMissingReason",
         "serveSide": "serveSideMissingReason",
         "serveNumber": "serveNumberMissingReason",
         "serveType": "serveTypeMissingReason",
@@ -560,6 +571,10 @@ def _compare_serve_analysis(
         ):
             raise ValueError(f"{row['id']}: serve outcome and result disagree")
         point = points.get(row["pointId"])
+        if point is not None and point["server"] is not None:
+            hold = point["server"]["playerHoldReason"]
+            if hold is not None and (row["playerId"] is not None or row["playerMissingReason"] != hold):
+                raise ValueError(f"{row['id']}: serve does not preserve the scored point's server hold")
         if row["pointOutcome"] is not None:
             if point is None or point["winner"] is None or point["server"] is None:
                 raise ValueError(f"{row['id']}: serve has no matching scored point")
@@ -584,6 +599,7 @@ def _compare_serve_analysis(
         if metric not in SERVE_METRIC_AXES:
             continue
         bins = snapshot["filters"]["bins"]
+        server_field = "serverTeam" if snapshot["subject_type"] == "team" else "playerId"
         field, axis = {
             "serve.type_share": ("serveType", "serve_type"),
             "serve.course_share": ("course", "serve_course"),
@@ -593,7 +609,7 @@ def _compare_serve_analysis(
             row["evidence"]["serveAttemptIds"][0]: row[field]
             for row in rows
             if len(row["evidence"]["serveAttemptIds"]) == 1 and row["result"] in ("in", "fault")
-            and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
+            and row[server_field] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
             and row["pointOutcome"] == bins["point_outcome"] and row[field] is not None
         }
         sources = snapshot["source_ids"]
@@ -607,7 +623,7 @@ def _compare_serve_analysis(
         if metric == "serve.course_share":
             adopted = [
                 row for row in rows if row["practicalCourse"] is not None
-                and row["serverTeam"] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
+                and row[server_field] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
                 and row["pointOutcome"] == bins["point_outcome"]
             ]
             estimate = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
@@ -637,7 +653,7 @@ def _compare_serve_analysis(
 
 
 def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
-    position_cells = [cell for cell in detail["metrics"] if cell["metricId"] == POSITION_METRIC]
+    position_cells = [cell for cell in detail["metrics"] if cell["metricId"] == POSITION_METRIC and cell["side"] is not None]
     expected = set(product(("A", "B"), get_args(PositionPhase), get_args(PositionOutcome), get_args(PositionZone)))
     observed = {
         (cell["side"], filters["phase"], filters["outcome"], filters["zone"])
@@ -646,6 +662,19 @@ def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
     }
     if len(position_cells) != _V6_POSITION_CELL_COUNT or observed != expected:
         raise ValueError("Expected all 36 V6 position zone cells by phase, side, outcome and zone")
+    expected_players = set(product(
+        (player["id"] for player in detail["players"]), get_args(PositionPhase),
+        get_args(PositionOutcome), get_args(PositionZone),
+    ))
+    player_cells = [
+        cell for cell in detail["metrics"] if cell["metricId"] == POSITION_METRIC and cell["playerId"] is not None
+    ]
+    observed_players = {
+        (cell["playerId"], filters["phase"], filters["outcome"], filters["zone"])
+        for cell in player_cells for filters in (cell["evidence"]["filters"],)
+    }
+    if len(player_cells) != len(expected_players) or observed_players != expected_players:
+        raise ValueError("Missing V6 position zone cells for an individual player")
     wins = Counter(
         point["winner"]["side"]
         for point in detail["points"]
@@ -712,8 +741,9 @@ def main() -> None:
         position_analysis = compare_position_pages(
             client, f"/v0/matches/{match_id}/positions", generation=detail["source"]["generation"],
             saved=saved_positions, receipt=positioning,
+            names={player["id"]: player["displayName"] for player in detail["players"]},
         )
-        position_analysis["matching_cells"] = _V6_POSITION_CELL_COUNT
+        position_analysis["matching_cells"] = sum(cell["metricId"] == POSITION_METRIC for cell in detail["metrics"])
         serve_analysis = _compare_serve_analysis(
             client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
             report, detail, args.data_root.resolve(), stored_attempts,
@@ -735,30 +765,27 @@ def main() -> None:
     }:
         raise ValueError("API snapshot IDs are duplicated or differ from the receipt")
     definitions = {
-        item["id"]: (item["scope"], item["definitionVersion"])
+        (item["id"], item["scope"]): item["definitionVersion"]
         for item in detail["metricDefinitions"]
     }
     keys = {
-        (cell["metricId"], cell["side"], cell["condition"]) for cell in cells.values()
+        (cell["metricId"], cell["side"], cell["playerId"], cell["condition"]) for cell in cells.values()
     }
     if len(keys) != len(cells):
         raise ValueError("API metric cell keys are duplicated")
     for row in snapshots:
         cell = cells[str(row["id"])]
         metric_id = row["metric_id"]
-        scope = "side" if row["subject_type"] == "team" else "match"
+        scope = {"team": "side", "player": "player"}.get(row["subject_type"], "match")
         if scope == "match" and "team" in METRIC_DEFINITIONS[metric_id].subject_types:
             metric_id += ":match"
-        if cell["metricId"] != metric_id or definitions.get(metric_id) != (
-            scope,
-            row["definition_version"],
-        ):
+        if cell["metricId"] != metric_id or definitions.get((metric_id, scope)) != row["definition_version"]:
             raise ValueError(f"Unexpected metric definition for snapshot {row['id']}")
         _compare(cell, row)
     if any(
-        (metric, "A", None) not in keys or (metric, "B", None) not in keys
-        for metric, _, condition in keys
-        if definitions[metric][0] == "side" and condition is None
+        (metric, "A", None, None) not in keys or (metric, "B", None, None) not in keys
+        for metric, side, _, condition in keys
+        if side is not None and condition is None
     ):
         raise ValueError("A V6 comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]

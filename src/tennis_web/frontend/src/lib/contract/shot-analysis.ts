@@ -4,6 +4,7 @@
  * condition keys. The screens look cells up here and never compute a rate.
  */
 import { COURT } from "@/lib/court/geometry";
+import { matchesSubject, metricSubject, playerSubject, subjectPlayer, TEAM_SUBJECTS, type MetricSubject } from "./metric-subject";
 import type {
   AnalysisStroke,
   ContactZone,
@@ -18,7 +19,6 @@ import type {
   ShotAnalysisRow,
   ShotCondition,
   ShotPage,
-  SideId,
 } from "./types";
 
 export const ANALYSIS_STROKES: readonly AnalysisStroke[] = ["forehand", "backhand", "volley_forehand", "volley_backhand", "smash"];
@@ -113,7 +113,7 @@ export interface ShotCellSet {
 }
 
 /** `shot.*` cells by side and condition key. */
-export type ShotMetricTable = Record<SideId, Record<ShotCondition, ShotCellSet>>;
+export type ShotMetricTable = Record<MetricSubject, Record<ShotCondition, ShotCellSet>>;
 
 /** Shots the evidence leaves out because only one of their outcomes could be confirmed. */
 export function dependentExclusions(evidence: MetricEvidence): number {
@@ -171,47 +171,55 @@ function checkCell(id: string, rate: boolean, cell: ShotCell): void {
  * no shot analysis at all, and throws when it has some but not every cell the
  * contract promises, so a gap never shows up as an empty chart.
  */
-export function shotMetricTable({ metricDefinitions, metrics }: Pick<MatchDetail, "metricDefinitions" | "metrics">): ShotMetricTable | null {
+export function shotMetricTable({ metricDefinitions, metrics, players }: Pick<MatchDetail, "metricDefinitions" | "metrics" | "players">): ShotMetricTable | null {
   const ids = Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[];
   const defined = metricDefinitions.filter((d) => isShotMetric(d.id));
   if (defined.length === 0) return null;
-  for (const id of ids) {
-    const definition = defined.find((d) => d.id === id);
-    if (!definition) throw new Error(`Shot analysis is missing the definition ${id}.`);
-    if (definition.scope !== "side" || definition.unit !== SHOT_METRIC_UNITS[id]) {
-      throw new Error(`Shot analysis definition ${id} must be side-scoped in ${SHOT_METRIC_UNITS[id]}.`);
+  const scopes = players.length ? (["side", "player"] as const) : (["side"] as const);
+  for (const scope of scopes) {
+    for (const id of ids) {
+      const definition = defined.find((d) => d.id === id && d.scope === scope);
+      if (!definition) throw new Error(`Shot analysis is missing the definition ${id} for ${scope}.`);
+      if (definition.unit !== SHOT_METRIC_UNITS[id]) throw new Error(`Invalid shot analysis unit for ${id}.`);
     }
   }
 
+  const subjects = [...TEAM_SUBJECTS, ...players.map(({ id }) => playerSubject(id))];
   const known = new Set<string>(shotConditions().map(shotConditionKey));
   const cells = new Map<string, ShotCell>();
   for (const cell of metrics) {
     if (!isShotMetric(cell.metricId)) continue;
-    if (cell.side === null || cell.condition === null || !known.has(cell.condition)) {
+    const subject = metricSubject(cell);
+    if (subject === null || !subjects.includes(subject) || cell.condition === null || !known.has(cell.condition)) {
       throw new Error(`Unexpected shot analysis cell ${cell.metricId} side=${cell.side} condition=${cell.condition}.`);
     }
-    const key = JSON.stringify([cell.metricId, cell.side, cell.condition]);
+    const key = JSON.stringify([cell.metricId, subject, cell.condition]);
     if (cells.has(key)) throw new Error(`Duplicate shot analysis cell ${key}.`);
     const evidence = cell.evidence;
     if (evidence?.practical == null) throw new Error(`Shot analysis cell ${key} has no practical evidence.`);
+    const player = subjectPlayer(subject);
+    if (evidence.subjectType !== (player === null ? "team" : "player") || evidence.subjectId !== (player ?? subject)) {
+      throw new Error(`Shot analysis cell ${key} has evidence for a different subject.`);
+    }
     const shotCell = { value: cell.value, evidence: { ...evidence, practical: evidence.practical } };
     checkCell(key, SHOT_METRIC_UNITS[cell.metricId] === "ratio", shotCell);
     cells.set(key, shotCell);
   }
-  const get = (metricId: ShotAnalysisMetricId, side: SideId, condition: ShotCondition): ShotCell => {
-    const cell = cells.get(JSON.stringify([metricId, side, condition]));
-    if (!cell) throw new Error(`Shot analysis cell ${metricId} side=${side} condition=${condition} is missing.`);
+  const get = (metricId: ShotAnalysisMetricId, subject: MetricSubject, condition: ShotCondition): ShotCell => {
+    const cell = cells.get(JSON.stringify([metricId, subject, condition]));
+    if (!cell) throw new Error(`Shot analysis cell ${metricId} subject=${subject} condition=${condition} is missing.`);
     return cell;
   };
 
-  const table = { A: {}, B: {} } as ShotMetricTable;
-  for (const side of ["A", "B"] as const) {
+  const table = {} as ShotMetricTable;
+  for (const subject of subjects) {
+    table[subject] = {} as ShotMetricTable[MetricSubject];
     for (const condition of shotConditions().map(shotConditionKey)) {
-      table[side][condition] = {
-        miss: get("shot.miss_rate", side, condition),
-        errors: Object.fromEntries(SHOT_ERRORS.map((e) => [e, get(ERROR_METRIC[e], side, condition)])) as Record<ShotError, ShotCell>,
-        speed: get("shot.mean_speed", side, condition),
-        height: get("shot.mean_contact_height", side, condition),
+      table[subject][condition] = {
+        miss: get("shot.miss_rate", subject, condition),
+        errors: Object.fromEntries(SHOT_ERRORS.map((e) => [e, get(ERROR_METRIC[e], subject, condition)])) as Record<ShotError, ShotCell>,
+        speed: get("shot.mean_speed", subject, condition),
+        height: get("shot.mean_contact_height", subject, condition),
       };
     }
   }
@@ -346,8 +354,9 @@ export function outcomeSourceLabel(source: string): string {
 }
 
 /** Rows of one side under one condition, as `/shots` filters them: the side is the shot's own attribution. */
-export function rowsUnder(rows: ShotAnalysisRow[], side: SideId, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
-  return rows.filter((r) => r.hitter.side === side && (!stroke || r.stroke === stroke) && (!zone || r.practicalZone === zone));
+export function rowsUnder(rows: ShotAnalysisRow[], subject: MetricSubject, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
+  return rows.filter((r) => matchesSubject(subject, r.hitter.side, r.hitter.playerId)
+    && (!stroke || r.stroke === stroke) && (!zone || r.practicalZone === zone));
 }
 
 const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
@@ -493,7 +502,7 @@ function checkPracticalRate(
  * coordinates hides its contact height.
  */
 export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysisRow[]): void {
-  for (const side of ["A", "B"] as const) {
+  for (const side of Object.keys(table) as MetricSubject[]) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       const under = rowsUnder(rows, side, condition);

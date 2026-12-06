@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import openapi from "../../backend/openapi.json";
-import { loadPositionPages, positionZoneTable } from "../src/lib/contract/position-analysis";
+import { playerSubject } from "../src/lib/contract/metric-subject";
+import { loadPositionPages, positionZonePopulation, positionZoneTable, type PositionZoneSubject } from "../src/lib/contract/position-analysis";
 import {
   POSITION_OUTCOMES, POSITION_PHASES, POSITION_ZONES,
   type MetricCell, type MetricDefinition, type PlayerPosition, type PositionPage,
@@ -13,7 +14,7 @@ import { positionViewData } from "../src/lib/viz3d/adapters";
 const GEN = "api-generation";
 const API_ROW: PlayerPosition = {
   id: "1", phase: "serve_contact", pointId: "p-5", shotId: "s-23", clipId: "clip_008",
-  frame: 30, timeSec: 1, slot: 0, localTrackId: 5, playerId: "a1", side: "A", winnerSide: "B", outcome: "lost",
+  frame: 30, timeSec: 1, slot: 0, localTrackId: 5, playerId: "a1", displayName: "選手甲", side: "A", winnerSide: "B", outcome: "lost",
   position: { x: -1, y: -2 }, zone: "net_to_service_line",
   missingReason: null, outcomeMissingReason: null, zoneMissingReason: null,
   quality: { observed: true, positionValid: true, rejectionCode: 0, frameUncertainty: 1, timingSpreadM: 0.1, timingSpreadMissingReason: null },
@@ -88,7 +89,7 @@ test("positions reject stale generations even for an empty page", async () => {
   };
   const unavailable = await loadPositionPages(GEN, () => empty);
   assert.equal(unavailable.unavailableReason, "positioning_requires_extraction");
-  assert.equal(positionZoneTable({ metricDefinitions: [], metrics: [] }, unavailable), null);
+  assert.equal(positionZoneTable({ metricDefinitions: [], metrics: [], players: [] }, unavailable), null);
   await assert.rejects(loadPositionPages("other-generation", () => empty), {
     name: "PositionGenerationMismatch", message: /offset 0 differs from match generation/,
   });
@@ -130,6 +131,19 @@ const SMALL_PAGE: PositionPage = {
   },
 };
 
+test("an unassigned slot can hold only the outcome of a pair with space remaining", () => {
+  const moment = ROWS.slice(0, 4).map((row) => row.playerId === "a2" ? {
+    ...row, playerId: null, displayName: null, side: null, outcome: null, outcomeMissingReason: "pair_assignment_unresolved",
+  } : row);
+  const player = playerSubject("a2");
+  assert.deepEqual(positionZonePopulation(moment, "serve_contact", player, "lost"), {
+    candidateCount: 1, zones: [], unknownByReason: { position_player_unresolved: 1 },
+  });
+  assert.deepEqual(positionZonePopulation(moment, "serve_contact", player, "won"), {
+    candidateCount: 0, zones: [], unknownByReason: {},
+  });
+});
+
 const DEFINITION: MetricDefinition = {
   id: "position.zone_share", definitionVersion: "2", label: "Fixture", description: "Fixture", group: "rally",
   scope: "side", unit: "ratio", higherIsBetter: null,
@@ -155,7 +169,7 @@ function snapshotFixture() {
         ? { kind: "reference", value: n / d, numerator: n, denominator: d, unresolved: missing }
         : { kind: "unavailable", reason: missing ? reason : "no_resolved_observations" };
       metrics.push({
-        metricId: "position.zone_share", side, condition, value,
+        metricId: "position.zone_share", side, playerId: null, condition, value,
         evidence: {
           snapshotId: String(metrics.length), subjectType: "team", subjectId: side,
           filters: { phase, outcome, zone }, binVersion: "player_position_zone.v1",
@@ -172,7 +186,7 @@ function snapshotFixture() {
       });
     }
   }
-  return { metricDefinitions: [DEFINITION], metrics };
+  return { metricDefinitions: [DEFINITION], metrics, players: [] };
 }
 
 test("paired slot counts, saved zone rates and reasons remain distinct from drawable positions", async () => {
@@ -233,7 +247,15 @@ test("demo match detail and position pages agree across the 500-row boundary", a
     assert.equal(analysis.positions.length, 4 * match.points.reduce((n, p) => n + p.shots.length + 1, 0));
     assert.ok(analysis.coverage.missingByReason.player_not_observed > 0);
     assert.ok(analysis.coverage.outcomeMissingByReason.confirmed_winner_unavailable > 0);
-    assert.ok(positionZoneTable(match, analysis)?.shot_contact.length === 2);
+    const table = positionZoneTable(match, analysis);
+    assert.equal(table?.shot_contact.length, 2 + match.players.length);
+    for (const player of match.players) {
+      const group: PositionZoneSubject | undefined = table?.shot_contact.find(({ subject }) => subject === playerSubject(player.id));
+      const rows = analysis.positions.filter((row) => row.playerId === player.id && row.phase === "shot_contact"
+        && row.outcome === "won" && row.zone !== null);
+      assert.equal(group?.won.denominator, rows.length);
+      assert.ok(rows.every((row) => row.displayName === player.displayName));
+    }
     const estimated = match.points.find((point) => point.winner?.status === "estimated");
     assert.ok(estimated);
     assert.ok(analysis.positions.filter((row) => row.pointId === estimated.id).every((row) => row.outcome === null && row.winnerSide === null));

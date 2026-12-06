@@ -49,7 +49,7 @@ test("metric cells cover every definition for both sides with valid values", () 
   for (const m of matches) {
     // The shot, serve and position analysis cells use their own conditioned screens.
     const unconditioned = m.metricDefinitions.filter((d) =>
-      !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
+      d.scope === "side" && !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
     );
     assert.equal(comparisonMetrics(m).length, unconditioned.length);
     for (const def of unconditioned) {
@@ -59,6 +59,26 @@ test("metric cells cover every definition for both sides with valid values", () 
         if (v.kind === "reference") assert.ok(v.unresolved >= 0 && v.denominator >= 0);
         if (v.kind === "unavailable") assert.ok(v.reason.length > 0);
       }
+    }
+  }
+});
+
+test("the demo holds shared service games and counts break points by their server", () => {
+  for (const match of matches) for (const { id: side, players } of match.sides) {
+    const regular = match.games.filter(({ isFinalGame }) => !isFinalGame);
+    const receiving = side === "A" ? "B" : "A";
+    for (const { id } of players) {
+      const game = match.metrics.find(({ metricId, playerId }) => metricId === "game.service_win_rate" && playerId === id);
+      assert.ok(game?.evidence?.practical);
+      assert.equal(game.value.kind, "unavailable");
+      assert.equal(game.evidence.unknownByReason.game_server_player_unresolved, regular.filter(({ server }) => server === side).length);
+      const saved = match.metrics.find(({ metricId, playerId }) => metricId === "score.break_point_saved_rate" && playerId === id);
+      assert.ok(saved?.evidence?.practical);
+      const chances = match.points.filter(({ gameIndex, server, scoreBefore, winner }) =>
+        regular.some(({ index }) => index === gameIndex) && server?.playerId === id && winner !== null && scoreBefore !== null
+        && scoreBefore.points[receiving] >= 3 && scoreBefore.points[receiving] > scoreBefore.points[side]);
+      assert.equal(saved.evidence.practical.denominator, chances.length);
+      assert.equal(saved.evidence.practical.numerator, chances.filter(({ winner }) => winner?.side === side).length);
     }
   }
 });
@@ -74,7 +94,7 @@ const metricDefinitions: MetricDefinition[] = [
 ];
 
 function fixedCell(metricId: string, side: SideId | null, condition: string | null, value: number): MetricCell {
-  return { metricId, side, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
+  return { metricId, side, playerId: null, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
 }
 
 const a = fixedCell("point.win_rate", "A", null, 0.6);
@@ -90,7 +110,11 @@ const metrics = [
 ];
 
 test("comparison uses only the unconditioned cells for both sides", () => {
-  assert.deepEqual(comparisonMetrics({ metricDefinitions, metrics }), [
+  const playerMetric = { ...a, side: null, playerId: "a1" };
+  assert.deepEqual(comparisonMetrics({
+    metricDefinitions: [...metricDefinitions, { ...comparisonDefinition, scope: "player" }],
+    metrics: [...metrics, playerMetric],
+  }), [
     { definition: comparisonDefinition, cells: { A: a, B: b } },
   ]);
 });

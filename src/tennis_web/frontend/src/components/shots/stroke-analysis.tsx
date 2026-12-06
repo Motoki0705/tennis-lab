@@ -11,8 +11,8 @@ import {
   ZONE_LABEL,
   type ShotCellSet,
 } from "@/lib/contract/shot-analysis";
-import type { AnalysisStroke, ShotAnalysisRow, SideId } from "@/lib/contract/types";
-import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
+import type { AnalysisStroke, ShotAnalysisRow } from "@/lib/contract/types";
+import { metricText, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains, type MeasureDomain } from "./measure-strip";
 import { MissSummary, ShotRateDetails } from "./miss-summary";
@@ -25,7 +25,7 @@ import {
   readResultFilter,
   ResultPicker,
   ShotCourtLegend,
-  SidePicker,
+  ShotSubjectPicker,
   unattributedShots,
   unplacedShots,
   useShotParams,
@@ -49,7 +49,7 @@ function landingCounts(rows: ShotAnalysisRow[]) {
 
 function StrokeCard({
   stroke,
-  side,
+  color,
   cells,
   rows,
   selected,
@@ -57,14 +57,13 @@ function StrokeCard({
   domains,
 }: {
   stroke: AnalysisStroke;
-  side: SideId;
+  color: string;
   cells: ShotCellSet;
   rows: ShotAnalysisRow[];
   selected: boolean;
   onSelect: () => void;
   domains: { speed: MeasureDomain | null; height: MeasureDomain | null };
 }) {
-  const color = SIDE_COLOR[side];
   const counts = landingCounts(rows);
   return (
     <article
@@ -90,7 +89,6 @@ function StrokeCard({
         <figure className="flex flex-col gap-1">
           <div className="overflow-hidden rounded-lg bg-court-apron">
             <ShotCourt
-              side={side}
               shots={rows}
               color={color}
               title={`${STROKE_LABEL[stroke]}の着地点`}
@@ -127,13 +125,15 @@ function StrokeCard({
 }
 
 /** Stroke type by contact zone, for the chosen stroke. */
-function ZoneSplit({ side, stroke, data, rows }: { side: SideId; stroke: AnalysisStroke; data: ShotScreenData; rows: ShotAnalysisRow[] }) {
+function ZoneSplit({ stroke, cells, rows }: {
+  stroke: AnalysisStroke; cells: ReturnType<typeof useShotParams>["cells"]; rows: ShotAnalysisRow[];
+}) {
   return (
     <div className="flex flex-col gap-2 rounded-2xl border bg-card p-4">
       <p className="text-sm font-medium">打った場所ごとのミス率</p>
       <ul className="flex flex-col divide-y text-sm">
         {CONTACT_ZONES.map((zone) => {
-          const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
+          const miss = cells[shotConditionKey({ stroke, zone })].miss;
           return (
             <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1.5">
               <span className="min-w-0 truncate">{ZONE_LABEL[zone]}</span>
@@ -152,22 +152,20 @@ function ZoneSplit({ side, stroke, data, rows }: { side: SideId; stroke: Analysi
 }
 
 export function StrokeAnalysis(data: ShotScreenData) {
-  const { params, side, set } = useShotParams();
+  const selection = useShotParams(data);
+  const { params, side, set, subject, label, rows: sideRows, cells } = selection;
   const stroke = parseParam<AnalysisStroke>(params.get("stroke"), ANALYSIS_STROKES, "forehand");
   const selectedShot = params.get("shot");
-  const color = SIDE_COLOR[side];
-  const team = sideOf(data, side);
-
-  const sideRows = data.shots.filter((r) => r.hitter.side === side);
+  const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
   const byStroke = (s: AnalysisStroke) => sideRows.filter((r) => r.stroke === s);
   const classified = sideRows.filter((r) => isAnalysisStroke(r.stroke)).length;
   const unknown = sideRows.filter((r) => r.stroke === null).length;
   const center = sideRows.filter((r) => r.stroke === "volley_center").length;
   const unattributed = unattributedShots(data.shots);
-  // One axis per measure for both sides, so switching the pair keeps the scale; it holds the cards' stored means too.
+  // Keep the scale fixed when switching the subject, including saved means without a drawable row.
   const domains = measureDomains(
     data.shots,
-    (["A", "B"] as const).flatMap((s) => ANALYSIS_STROKES.map((st) => data.table[s][shotConditionKey({ stroke: st })])),
+    Object.values(data.table).flatMap((values) => ANALYSIS_STROKES.map((st) => values[shotConditionKey({ stroke: st })])),
   );
   const detailRows = byStroke(stroke);
   const result = readResultFilter(params);
@@ -177,12 +175,12 @@ export function StrokeAnalysis(data: ShotScreenData) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
+        <ShotSubjectPicker data={data} selection={selection} />
       </div>
 
       <div className="flex flex-col gap-2">
         <MatchCoverage coverage={data.coverage} unattributed={unattributed}>
-          <p className="mt-2">{team.label}は5種類に分類 {classified}本、種類不明 {unknown}本、センターボレー {center}本。</p>
+          <p className="mt-2">{label}は5種類に分類 {classified}本、種類不明 {unknown}本、センターボレー {center}本。</p>
         </MatchCoverage>
       </div>
 
@@ -191,8 +189,8 @@ export function StrokeAnalysis(data: ShotScreenData) {
           <StrokeCard
             key={s}
             stroke={s}
-            side={side}
-            cells={data.table[side][shotConditionKey({ stroke: s })]}
+            color={color}
+            cells={cells[shotConditionKey({ stroke: s })]}
             rows={byStroke(s)}
             selected={s === stroke}
             onSelect={() => set({ stroke: s === "forehand" ? null : s, shot: null })}
@@ -223,10 +221,9 @@ export function StrokeAnalysis(data: ShotScreenData) {
           <div className="flex flex-col gap-2">
             <div className="mx-auto w-full max-w-[18rem] overflow-hidden rounded-2xl bg-court-apron lg:max-w-none">
               <ShotCourt
-                side={side}
                 shots={shown}
                 color={color}
-                title={`${team.label}の${STROKE_LABEL[stroke]}の打った場所・通り道・着地点`}
+                title={`${label}の${STROKE_LABEL[stroke]}の打った場所・通り道・着地点`}
                 show={{ trajectory: true, contact: true }}
                 selectedId={selectedRow}
                 onSelect={(id) => set({ shot: id === selectedRow ? null : id })}
@@ -239,13 +236,12 @@ export function StrokeAnalysis(data: ShotScreenData) {
             </details>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <ZoneSplit side={side} stroke={stroke} data={data} rows={detailRows} />
+            <ZoneSplit stroke={stroke} cells={cells} rows={detailRows} />
             <ShotList
-              key={`${side}-${stroke}-${result}`}
+              key={`${subject}-${stroke}-${result}`}
               matchId={data.matchId}
               shots={shown}
               pointIndex={data.pointIndex}
-              playerNames={data.playerNames}
               selectedId={selectedRow}
               onSelect={(id) => set({ shot: id })}
               color={color}

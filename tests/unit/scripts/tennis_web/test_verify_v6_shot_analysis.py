@@ -90,6 +90,7 @@ def test_compare_miss_numerators_checks_the_result_exposed_for_the_shot_id() -> 
     snapshot = {
         "id": 7,
         "metric_id": "shot.out_long_rate",
+        "subject_type": "team",
         "subject_id": "B",
         "source_ids": {
             "denominator_ball_event_ids": [50],

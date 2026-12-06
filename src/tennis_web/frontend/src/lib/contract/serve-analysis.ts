@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
+import { metricCellKey, playerSubject, subjectPlayer, type MetricSubject } from "./metric-subject";
 
 import type {
   MatchDetail, MetricCell, MetricEvidence, MetricUnit, PracticalMetricEvidence, ServeAnalysis, ServeAnalysisCondition,
-  ServeAnalysisMetricId, ServeAnalysisRow, ServeCourse, ServePointOutcome, ServeSide, ServeType, SideId,
+  ServeAnalysisMetricId, ServeAnalysisRow, ServeCourse, ServePointOutcome, ServeSide, ServeType,
 } from "./types";
 
 export const SERVE_ANALYSIS_VERSION = "serve_analysis.v1";
@@ -49,7 +50,7 @@ export type ServeMetricGroup = {
   speed: ServeMetric;
   breakdown: ServeMetricBreakdown[];
 };
-export type ServeMetricTable = Record<SideId, ServeMetricGroup[]>;
+export type ServeMetricTable = Record<MetricSubject, ServeMetricGroup[]>;
 
 const METRIC_IDS = Object.keys(SERVE_METRIC_UNITS);
 const TEAM_IDS = ["A", "B"] as const;
@@ -83,6 +84,7 @@ function checkRows(analysis: ServeAnalysis, points: MatchDetail["points"]) {
     if ([row.serverTeam, row.pointWinnerTeam].some((side) => side !== null && !TEAM_IDS.includes(side))) {
       throw new Error(`Serve ${row.id} has an invalid team.`);
     }
+    checkFact(row, "playerId", row.playerId, row.playerMissingReason, nonempty(row.playerId));
     checkFact(row, "serveSide", row.serveSide, row.serveSideMissingReason, SERVE_SIDES.some((side) => side === row.serveSide));
     checkFact(row, "pointOutcome", row.pointOutcome, row.pointOutcomeMissingReason, SERVE_OUTCOMES.some((outcome) => outcome === row.pointOutcome));
     if (row.pointOutcome !== null && (row.serverTeam === null || row.pointWinnerTeam === null ||
@@ -104,10 +106,6 @@ function checkRows(analysis: ServeAnalysis, points: MatchDetail["points"]) {
   }
 }
 
-function cellKey(id: string, side: SideId | null, condition: string | null) {
-  return `${id}/${side}/${condition}`;
-}
-
 /** Checks the unpaginated endpoint against the match detail before exposing any cells or point links. */
 export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis): ServeMetricTable | null {
   if (analysis.matchId !== match.id || !nonempty(analysis.generation) || analysis.generation !== match.source.generation) {
@@ -121,28 +119,31 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
   const definitions = match.metricDefinitions.filter((def) => METRIC_IDS.includes(def.id));
   const matchCells = match.metrics.filter((cell) => METRIC_IDS.includes(cell.metricId));
   if (!definitions.length && !matchCells.length && !analysis.metrics.length) return null;
+  const scopes = match.players.length ? ["side", "player"] : ["side"];
   for (const [id, unit] of Object.entries(SERVE_METRIC_UNITS)) {
     const found = definitions.filter((def) => def.id === id);
-    if (found.length !== 1 || found[0].scope !== "side" || found[0].unit !== unit) {
+    if (found.length !== scopes.length || scopes.some((scope) => !found.some((def) => def.scope === scope && def.unit === unit))) {
       throw new Error(`Invalid or missing serve metric definition ${id}.`);
     }
   }
-  const saved = new Map(matchCells.map((cell) => [cellKey(cell.metricId, cell.side, cell.condition), cell]));
+  const saved = new Map(matchCells.map((cell) => [metricCellKey(cell), cell]));
   const cells = new Map<string, MetricCell>();
   for (const cell of analysis.metrics) {
-    const key = cellKey(cell.metricId, cell.side, cell.condition);
+    const key = metricCellKey(cell);
     if (cells.has(key) || !isDeepStrictEqual(cell, saved.get(key))) {
       throw new Error(`Serve metric ${key} is duplicated or differs from match detail.`);
     }
     cells.set(key, cell);
   }
 
-  function read(side: SideId, spec: ServeMetricSpec): ServeMetric {
-    const key = cellKey(spec.id, side, serveConditionKey(spec.bins));
+  function read(subject: MetricSubject, spec: ServeMetricSpec): ServeMetric {
+    const player = subjectPlayer(subject);
+    const key = JSON.stringify([spec.id, player === null ? subject : null, player, serveConditionKey(spec.bins)]);
     const cell = cells.get(key);
     if (!cell) throw new Error(`Missing serve metric ${key}.`);
     const { value, evidence } = cell;
-    if (evidence?.binVersion !== SERVE_ANALYSIS_VERSION || !evidence.practical || evidence.subjectType !== "team" || evidence.subjectId !== side ||
+    if (evidence?.binVersion !== SERVE_ANALYSIS_VERSION || !evidence.practical ||
+        evidence.subjectType !== (player === null ? "team" : "player") || evidence.subjectId !== (player ?? subject) ||
         !isDeepStrictEqual(evidence.filters.bins, spec.bins)) {
       throw new Error(`Invalid evidence for serve metric ${key}.`);
     }
@@ -154,19 +155,20 @@ export function checkServeAnalysis(match: MatchDetail, analysis: ServeAnalysis):
     return { value, evidence: { ...evidence, practical: evidence.practical } };
   }
 
-  const groups = (side: SideId): ServeMetricGroup[] => SERVE_SIDES.flatMap((serveSide) => SERVE_OUTCOMES.map((outcome) => {
+  const groups = (subject: MetricSubject): ServeMetricGroup[] => SERVE_SIDES.flatMap((serveSide) => SERVE_OUTCOMES.map((outcome) => {
     const [speed, ...breakdown] = serveMetricSpecs(serveSide, outcome);
     return {
-      serveSide, outcome, speed: read(side, speed),
+      serveSide, outcome, speed: read(subject, speed),
       breakdown: breakdown.map((spec) => {
-        const metric = read(side, spec);
+        const metric = read(subject, spec);
         if (spec.id === "serve.course_share") return { course: spec.bins.serve_course, metric };
         if (spec.id === "serve.type_share") return { type: spec.bins.serve_type, metric };
         throw new Error("An average speed cell cannot be used as a serve breakdown.");
       }),
     };
   }));
-  const table = { A: groups("A"), B: groups("B") };
+  const subjects = [...TEAM_IDS, ...match.players.map(({ id }) => playerSubject(id))];
+  const table = Object.fromEntries(subjects.map((subject) => [subject, groups(subject)])) as ServeMetricTable;
   if (cells.size || saved.size !== analysis.metrics.length || saved.size !== matchCells.length) {
     throw new Error("Unexpected serve metric cells.");
   }

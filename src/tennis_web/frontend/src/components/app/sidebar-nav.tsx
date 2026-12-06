@@ -65,6 +65,7 @@ export function MatchNav({ groups, pathname }: { groups: readonly SidebarMatchGr
                 <li key={match.id}>
                   <Link href={match.href} aria-current={current} className={cn(itemClass(current !== undefined), "flex-col")}>
                     <span className="truncate">{match.title}</span>
+                    {match.roster && <span className="truncate text-xs font-normal text-muted-foreground" title={match.roster}>{match.roster}</span>}
                     <span className="truncate text-xs font-normal text-muted-foreground">{match.dateLabel}</span>
                   </Link>
                   {current && SIDEBAR_TABS.length > 0 && (

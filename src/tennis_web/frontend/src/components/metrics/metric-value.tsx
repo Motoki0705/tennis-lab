@@ -96,22 +96,26 @@ export function MetricEvidenceDetails({
       {strict?.kind === "interval" && (
         <p>厳格な集計の範囲 {formatValue(strict.low, unit)}–{formatValue(strict.high, unit)}{UNIT_SUFFIX[unit]}（採用 {strict.denominator}件）</p>
       )}
+      {strict && practical && strict.kind !== "interval" && (
+        <p>厳格な集計 {strict.kind === "unavailable" ? "算出不可" :
+          `${formatValue(strict.value, unit)}${UNIT_SUFFIX[unit]}（採用 ${strict.denominator ?? 0}件）`}</p>
+      )}
       {children}
     </div>
   );
 }
 
-export function MetricSideValue({ def, cell, side }: { def: MetricDefinition; cell: MetricCell; side: SideId }) {
+export function MetricSideValue({ def, cell, side }: { def: MetricDefinition; cell: MetricCell; side: SideId | null }) {
   const { value } = cell;
   return (
     <span className="flex min-w-0 flex-col gap-1.5">
       <span className="flex min-h-7 flex-wrap items-baseline gap-x-2">
-        <SideChip side={side} className="size-4 self-center text-[10px] sm:hidden" />
-        <span className="sr-only">ペア{side}</span>
+        {side !== null && <SideChip side={side} className="size-4 self-center text-[10px] sm:hidden" />}
+        {side !== null && <span className="sr-only">ペア{side}</span>}
         <MetricNumber unit={def.unit} value={value} />
         {value.kind === "reference" && <span className="text-xs text-muted-foreground">参考</span>}
       </span>
-      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} color={SIDE_COLOR[side]} />}
+      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} color={side === null ? "var(--primary)" : SIDE_COLOR[side]} />}
     </span>
   );
 }

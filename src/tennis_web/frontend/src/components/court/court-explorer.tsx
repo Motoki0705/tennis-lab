@@ -8,11 +8,14 @@ import { ArrowUp, X } from "lucide-react";
 
 import { MobileFilters } from "@/components/controls/mobile-filters";
 import { parseParam, Segmented } from "@/components/controls/segmented";
+import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
-import type { MatchSide, Shot, ShotRole, SideId } from "@/lib/contract/types";
+import { matchesSubject, shotSubject } from "@/lib/contract/metric-subject";
+import type { MatchSide, MetricCell, MetricDefinition, PlayerRef, Shot, ShotRole, SideId } from "@/lib/contract/types";
 import { DEPTH_LABEL, depthZone, facingUp, type DepthZone } from "@/lib/court/geometry";
-import { ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
-import { CourtSvg } from "./court-svg";
+import { ROLE_LABEL, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
+import { CourtOrientationNotice, CourtSvg } from "./court-svg";
+import { CourtMetrics } from "./conditional-metrics";
 import { ShotMark } from "./shot-mark";
 
 export interface ExplorerShot extends Shot {
@@ -63,24 +66,30 @@ function Share({ label, count, total, color }: { label: string; count: number; t
 export function CourtExplorer({
   matchId,
   sides,
+  players,
   shots,
+  metricDefinitions,
+  metrics,
 }: {
   matchId: string;
   sides: [MatchSide, MatchSide];
+  players: PlayerRef[];
   shots: ExplorerShot[];
+  metricDefinitions: MetricDefinition[];
+  metrics: MetricCell[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
-  const side = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const teamSide = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const { player, side, subject } = shotSubject(sides, players, params.get("player"), teamSide);
   const role = parseParam<RoleFilter>(params.get("role"), ["all", "serve", "return", "rally"], "all");
   const result = parseParam<ResultFilter>(params.get("result"), ["all", "in", "out", "net"], "all");
   const layer = parseParam<Layer>(params.get("layer"), ["landing", "contact"], "landing");
-  const team = sides.find((s) => s.id === side);
-  if (!team) throw new Error(`side ${side} is missing`);
-  const playerIds = team.players.map((p) => p.id);
-  const player = parseParam<string>(params.get("player"), ["all", ...playerIds], "all");
+  const team = sides.find((s) => s.id === teamSide);
+  if (!team) throw new Error(`side ${teamSide} is missing`);
+  const label = player?.displayName ?? team.label;
 
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -93,21 +102,25 @@ export function CourtExplorer({
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
 
-  const color = side === "A" ? "var(--side-a)" : "var(--side-b)";
+  const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
 
   const filtered = shots.filter((s) => {
-        if (s.hitter.side !== side) return false;
+        if (!matchesSubject(subject, s.hitter.side, s.hitter.playerId)) return false;
         if (role !== "all" && s.role !== role) return false;
-        if (player !== "all" && s.hitter.playerId !== player) return false;
         if (result === "net" && !s.netFault) return false;
         if (result === "in" && s.landing?.practicalCall !== "in") return false;
         if (result === "out" && s.landing?.practicalCall !== "out") return false;
     return true;
   });
 
-  const drawable = filtered.filter((s) => (layer === "landing" ? s.landing : s.contact));
+  const drawable = filtered.flatMap((shot) => {
+    const position = layer === "landing" ? shot.landing : shot.contact;
+    const rowSide = shot.hitter.side;
+    return rowSide === null || position === null ? [] : [{ shot, position: facingUp(rowSide, position.x, position.y) }];
+  });
+  const orientationHolds = filtered.filter((s) => s.hitter.side === null).length;
   const netCount = filtered.filter((s) => s.netFault).length;
-  const hiddenCount = filtered.length - drawable.length;
+  const hiddenCount = filtered.length - drawable.length - orientationHolds;
   const ins = filtered.filter((s) => s.landing?.practicalCall === "in");
   const outs = filtered.filter((s) => s.landing?.practicalCall === "out");
   const estimatedLandings = filtered.filter((s) =>
@@ -120,8 +133,7 @@ export function CourtExplorer({
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const selectedShot = selected ? filtered.find((s) => s.id === selected) ?? null : null;
   const filterSelection = [
-    team.label,
-    team.players.find((item) => item.id === player)?.displayName,
+    label,
     role === "all" ? null : ROLE_LABEL[role],
     result === "all" ? null : RESULT_OPTIONS.find(([key]) => key === result)?.[1],
     layer === "contact" ? "打った場所" : null,
@@ -138,12 +150,7 @@ export function CourtExplorer({
               options={sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
               onChange={(v) => update("side", v, "A")}
             />
-            <Segmented
-              label="打った人"
-              value={player}
-              options={[["all", "2人とも"], ...team.players.map((p): [string, string] => [p.id, p.displayName])]}
-              onChange={(v) => update("player", v, "all")}
-            />
+            <PlayerPicker players={players} value={player?.id ?? null} onChange={(id) => update("player", id ?? "", "")} />
           </div>
           <div className="flex flex-wrap gap-4">
             <Segmented label="打球の種類" value={role} options={ROLE_OPTIONS} onChange={(v) => update("role", v, "all")} />
@@ -163,15 +170,12 @@ export function CourtExplorer({
         <div className="relative overflow-hidden rounded-2xl border bg-court-apron">
           <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 text-[11px] text-white backdrop-blur">
             <ArrowUp className="size-3" aria-hidden />
-            {team.label}の打つ方向
+            {label}の打つ方向
           </div>
           <div className="mx-auto max-w-[30rem] pt-10">
-            <CourtSvg title={`${team.label}の${layer === "landing" ? "着地点" : "打点"}`} half={layer === "landing" ? "far" : "full"}>
+            <CourtSvg title={`${label}の${layer === "landing" ? "着地点" : "打点"}`} half={layer === "landing" ? "far" : "full"}>
               <AnimatePresence initial={false}>
-                {drawable.map((s) => {
-                  const pos = layer === "landing" ? s.landing : s.contact;
-                  if (!pos) return null;
-                  const p = facingUp(side, pos.x, pos.y);
+                {drawable.map(({ shot: s, position: p }) => {
                   const estimated = layer === "landing" ? s.landing?.source === "estimated" : s.hitter.status !== "confirmed";
                   return (
                     <motion.g
@@ -216,6 +220,7 @@ export function CourtExplorer({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {selectedShot.stroke ? STROKE_LABEL[selectedShot.stroke] : "打ち方不明"}
+                      {selectedShot.hitter.displayName && ` ・ ${selectedShot.hitter.displayName}`}
                       {selectedShot.speedKmh !== null && ` ・ ${Math.round(selectedShot.speedKmh)} km/h`}
                       {selectedShot.netClearanceM !== null && ` ・ ネット上 ${selectedShot.netClearanceM.toFixed(2)} m`}
                     </p>
@@ -234,6 +239,7 @@ export function CourtExplorer({
             )}
           </AnimatePresence>
         </div>
+        <CourtOrientationNotice count={orientationHolds} />
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <svg viewBox="-1 -1 2 2" className="size-3.5"><ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated={false} /></svg>
@@ -314,6 +320,7 @@ export function CourtExplorer({
             </details>
           </div>
         </div>
+        <CourtMetrics definitions={metricDefinitions} cells={metrics} subject={subject} side={side} />
       </aside>
     </div>
   );

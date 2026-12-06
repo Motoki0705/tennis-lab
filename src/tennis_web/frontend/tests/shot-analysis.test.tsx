@@ -4,10 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { measureDomain, measureDomains, measureFootnote, MeasureStrip } from "../src/components/shots/measure-strip";
 import { MissSummary } from "../src/components/shots/miss-summary";
+import { ShotCourt } from "../src/components/shots/shot-court";
 import { shotPointHref } from "../src/components/shots/shot-list";
 import { OutcomeResult } from "../src/components/shots/shot-outcome";
 import { filterByResult, unattributedShots, unplacedShots } from "../src/components/shots/shot-screen";
 import { TooltipProvider } from "../src/components/ui/tooltip";
+import { playerSubject, shotSubject } from "../src/lib/contract/metric-subject";
 import {
   ANALYSIS_STROKES,
   checkOutcome,
@@ -28,6 +30,7 @@ import {
   type ShotCell,
   type ShotCellSet,
   type ShotError,
+  type ShotMetricTable,
 } from "../src/lib/contract/shot-analysis";
 import type {
   MatchDetail,
@@ -66,6 +69,7 @@ test("contact zones follow contact_zone.v1: service line and baseline zones reac
 
 test("the metric table is absent for a generation without shot analysis", () => {
   const withoutShots = {
+    players: match.players,
     metricDefinitions: match.metricDefinitions.filter((d) => !d.id.startsWith("shot.")),
     metrics: match.metrics.filter((c) => !c.metricId.startsWith("shot.")),
   };
@@ -78,6 +82,42 @@ test("the metric table holds every side and condition of the demo", () => {
   for (const side of ["A", "B"] as const) {
     assert.equal(Object.keys(table[side]).length, shotConditions().length);
   }
+  for (const { id } of match.players) {
+    const cells: ShotMetricTable["A"] = table[playerSubject(id)];
+    assert.equal(Object.keys(cells).length, shotConditions().length);
+    assert.equal(cells["stroke=forehand"].speed.evidence.subjectId, id);
+    assert.equal(cells["stroke=forehand"].speed.evidence.subjectType, "player");
+  }
+});
+
+test("a player without a roster side uses the side of each shot on the court", () => {
+  const [player] = match.players;
+  const sides = match.sides.map((side) => ({ ...side, players: side.players.filter(({ id }) => id !== player.id) }));
+  const fromA = shotSubject(sides, match.players, player.id, "A");
+  const fromB = shotSubject(sides, match.players, player.id, "B");
+  assert.deepEqual(fromA, { player, side: null, subject: playerSubject(player.id) });
+  assert.deepEqual(fromB, fromA);
+
+  const base = page.shots.find((row) => row.landing && row.trajectory && row.contact);
+  assert.ok(base?.landing && base.trajectory && base.contact);
+  const makeRow = (side: "A" | "B" | null, x: number, y: number): ShotAnalysisRow => ({
+    ...base, id: `test-shot-${side}`, hitter: { ...base.hitter, side, playerId: player.id },
+    landing: { ...base.landing!, x, y },
+    contact: { ...base.contact!, x: x + 1, y: -y },
+    trajectory: { ...base.trajectory!, segments: [[[0, x + 1, -y, 1], [1, x, y, 0]]] },
+  });
+  const rows = [makeRow("A", 2, 7), makeRow("B", 3, -8), makeRow(null, 4, 9)];
+  const render = (subject: typeof fromA) => renderToStaticMarkup(<ShotCourt
+    shots={rowsUnder(rows, subject.subject, {})} title="テストコート" color="var(--primary)" show={{ trajectory: true, contact: true }}
+  />);
+  const markup = render(fromA);
+  assert.equal(render(fromB), markup);
+  assert.match(markup, /cx="2" cy="7"/);
+  assert.match(markup, /cx="-3" cy="8"/);
+  assert.match(markup, /points="3,-7 2,7"/);
+  assert.match(markup, /points="-4,-8 -3,8"/);
+  assert.doesNotMatch(markup, /cx="4" cy="9"|points="5,-9 4,9"/);
+  assert.match(markup, /打った向きが不明なため、図に表示できない打球が1本/);
 });
 
 test("a partial shot analysis fails instead of drawing empty charts", () => {
@@ -432,8 +472,8 @@ test("the result filter groups shots as the miss rate counts them", () => {
 });
 
 /** The demo cells with one cell replaced. */
-function withCell(cell: MetricCell, replacement: MetricCell): Pick<MatchDetail, "metricDefinitions" | "metrics"> {
-  return { metricDefinitions: match.metricDefinitions, metrics: match.metrics.map((c) => (c === cell ? replacement : c)) };
+function withCell(cell: MetricCell, replacement: MetricCell): Pick<MatchDetail, "metricDefinitions" | "metrics" | "players"> {
+  return { ...match, metrics: match.metrics.map((c) => (c === cell ? replacement : c)) };
 }
 
 const RATE_IDS = [

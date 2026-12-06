@@ -86,11 +86,13 @@ def _scene_archive(path: Path, frames: int, fps: float) -> FileRef:
     return FileRef(path, digest(path))
 
 
-@pytest.mark.parametrize("ambiguous", [False, True], ids=["linked_point", "two_openings_one_hold"])
+@pytest.mark.parametrize("case", ["linked_point", "two_openings_one_hold", "server_conflict"])
 def test_reviewed_sequence_serves_the_same_point_as_analytics(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str], ambiguous: bool,
+    capsys: pytest.CaptureFixture[str], case: str,
 ) -> None:
+    ambiguous = case == "two_openings_one_hold"
+    server_conflict = case == "server_conflict"
     assert main(["db", "upgrade"]) == 0
     observed = _observations(tmp_path)
     [view] = observed.match.clips
@@ -143,6 +145,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
                 "member_source_event_ids": [], "option_indices": [],
             },
         } for event in clip_events))
+    elif server_conflict:
+        [candidate] = projection.points
+        facts = candidate["facts"]
+        projection = replace(projection, points=({
+            **candidate,
+            "facts": {**facts, "server_player": {**facts["server_player"], "confirmed": "a2"}},
+        },))
     monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
     monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
     with postgres_db.begin() as connection:
@@ -224,7 +233,11 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         page = client.get(positions_url).raise_for_status().json()
         assert page["positions"] == [] and page["unavailableReason"] == "positioning_requires_extraction"
         assert page["generation"] == report["generation"]
-        if not ambiguous:
+        if not ambiguous and not server_conflict:
+            assert web_admin(
+                ["set-player-name", "a1", "選手甲", "--match-id", str(match_id)],
+                url=postgres_db.url, schema=schema,
+            ) == 0
             args = dict(owner_team_id=owner, match_context_id=match_id, manifest_sha256=benchmark_pin, outcome_gt=policy)
             extracted = store_positioning(postgres_db, tmp_path, **args)
             assert store_positioning(postgres_db, tmp_path, **args) == extracted
@@ -244,6 +257,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             [a1] = lost["positions"]
             assert lost["total"] == 2 and a1["outcome"] == "lost"
             assert a1["playerId"] == "a1" and a1["position"] == {"x": -1, "y": -2}
+            assert a1["displayName"] == "選手甲"
             assert a1["evidence"]["winnerSource"] == "projects_json"
             assert a1["evidence"]["identity"]["version"] == MAPPING_VERSION
             assert a1["evidence"]["pair"]["version"] == ASSIGNMENT_VERSION
@@ -262,7 +276,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             url=postgres_db.url, schema=schema,
         ) == 0
         detail = client.get(match_url).raise_for_status().json()
-        if not ambiguous:
+        if not ambiguous and not server_conflict:
             second = client.get(positions_url, params={**lost_filters, "offset": 1}).raise_for_status().json()
             empty = client.get(positions_url, params={**lost_filters, "offset": 2}).raise_for_status().json()
             expected = [
@@ -301,9 +315,24 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert len(played["source_ids"]["support_match_sequence_point_ids"]) == 2
         return
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
-    assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
-    assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    assert {
+        (cell["metricId"], cell["playerId"]) for cell in detail["metrics"]
+        if cell["side"] is None and cell["metricId"] in ("game.service_win_rate", "score.break_point_saved_rate")
+    } == {
+        (metric, player) for metric in ("game.service_win_rate", "score.break_point_saved_rate")
+        for player in ("a1", "a2", "b3", "b4")
+    }
     [serve_analysis] = serves
+    if server_conflict:
+        reason = "reviewed_server_player_conflict"
+        assert point["server"] == {"side": "A", "playerId": None, "displayName": None, "playerHoldReason": reason}
+        assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == (None, None, reason)
+        assert serve_analysis["serverTeam"] == "A"
+        return
+    assert point["server"] == {"side": "A", "playerId": "a1", "displayName": "選手甲", "playerHoldReason": None}
+    assert point["shots"][0]["hitter"]["displayName"] == "選手甲"
+    assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == ("a1", "選手甲", None)
     assert (
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
@@ -318,9 +347,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     ]
     assert zone["value"] == {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 0}
     assert zone["evidence"]["binVersion"] == "player_position_zone.v1"
+    [player_zone] = [
+        cell for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        and cell["condition"] == condition and cell["playerId"] == "a1"
+    ]
+    assert player_zone["value"] == {"kind": "reference", "value": 1.0, "numerator": 1, "denominator": 1, "unresolved": 0}
     end_zones = {
         (cell["side"], cell["evidence"]["filters"]["outcome"]): cell["evidence"]
-        for cell in detail["metrics"] if cell["metricId"] == "position.zone_share"
+        for cell in detail["metrics"] if cell["metricId"] == "position.zone_share" and cell["side"] is not None
         and cell["evidence"]["filters"]["phase"] == "point_end"
         and cell["evidence"]["filters"]["zone"] == "net_to_service_line"
     }

@@ -47,6 +47,8 @@ import type {
   StrictMetricValue,
 } from "@/lib/contract/types";
 
+import { subjectPlayer, type MetricSubject } from "@/lib/contract/metric-subject";
+
 type Result = NonNullable<ShotAnalysisOutcome["result"]>;
 
 export const CONTACT_NOT_CERTAIN = "contact_not_certain";
@@ -73,6 +75,7 @@ export interface ContactFacts {
   /** `Contact.team`: the pair the contact is attributed to, and why it is missing. */
   team: SideId | null;
   teamMissingReason: string | null;
+  playerId?: string | null;
   /** `Contact.stroke` and `Contact.role`. */
   stroke: StrokeType | null;
   role: ShotRole | null;
@@ -170,19 +173,21 @@ export const excludedSample = (reason: string): Sample => ({ kind: "excluded", r
  * shot that might belong (not eligible, role unknown, zone or pair unresolved)
  * is unknown. Returns null for a shot that belongs.
  */
-export function population(shot: ContactFacts, side: SideId, { stroke, zone }: ShotConditionParts, practical = false): Sample | null {
+export function population(shot: ContactFacts, subject: MetricSubject, { stroke, zone }: ShotConditionParts, practical = false): Sample | null {
   const actualZone = practical ? practicalZone(shot) : shot.zone;
+  const player = subjectPlayer(subject);
+  const actor = player === null ? shot.team : shot.playerId ?? null;
   if (shot.role === "serve" || SERVE_STROKES.includes(shot.stroke)) return excludedSample(SERVE_ATTEMPT);
   if (stroke !== undefined && !isAnalysisStroke(shot.stroke)) return excludedSample(shot.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
   if ((stroke !== undefined && shot.stroke !== stroke) || (zone !== undefined && actualZone !== null && actualZone !== zone)) return excludedSample("other_bin");
-  if (shot.team !== null && shot.team !== side) return excludedSample("other_shot_subject");
+  if (actor !== null && actor !== (player ?? subject)) return excludedSample("other_shot_subject");
   if (shot.eligibility !== null) return unknownSample(shot.eligibility);
   if (shot.role === null && shot.stroke === null) return unknownSample("shot_role_unknown");
   if (zone !== undefined && actualZone === null) {
     if (shot.zoneMissingReason === null) throw new Error("A contact without a zone needs the reason.");
     return unknownSample(shot.zoneMissingReason);
   }
-  if (shot.team === null) return unknownSample(shot.teamMissingReason ?? "shot_team_unknown");
+  if (actor === null) return unknownSample(player === null ? shot.teamMissingReason ?? "shot_team_unknown" : "shot_player_unknown");
   return null;
 }
 
@@ -218,8 +223,8 @@ export function meanSample(metricId: ShotMeanId, shot: ContactFacts): Sample {
 }
 
 /** `_shot_sample`: the sample of one contact in one cell, the population first. */
-export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, side: SideId, condition: ShotConditionParts, practical = false): Sample {
-  const held = population(shot, side, condition, practical);
+export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, subject: MetricSubject, condition: ShotConditionParts, practical = false): Sample {
+  const held = population(shot, subject, condition, practical);
   if (held !== null) return held;
   const zoneSources: PracticalSource[] = practical && condition.zone !== undefined && shot.zone === null ? ["nearest_bin"] : [];
   if (isRateId(metricId)) {
@@ -238,25 +243,27 @@ export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, s
 }
 
 /** `_serve_analysis_sample`: lets and known outsiders are excluded before holding unresolved facts. */
-export function serveSample(serve: ServeAnalysisRow, side: SideId, spec: ServeMetricSpec, practical = false): Sample {
+export function serveSample(serve: ServeAnalysisRow, subject: MetricSubject, spec: ServeMetricSpec, practical = false): Sample {
+  const player = subjectPlayer(subject);
   if (serve.result === "let") return excludedSample("service_let");
-  if (serve.serverTeam !== null && serve.serverTeam !== side) return excludedSample("other_service_team");
+  if (player === null && serve.serverTeam !== null && serve.serverTeam !== subject) return excludedSample("other_service_team");
   if ((serve.serveSide !== null && serve.serveSide !== spec.bins.serve_side) ||
       (serve.pointOutcome !== null && serve.pointOutcome !== spec.bins.point_outcome)) {
     return excludedSample("outside_serve_condition");
   }
+  const playerHold = player === null ? null : serve.playerMissingReason;
+  if (player !== null && serve.playerId !== null && serve.playerId !== player) return excludedSample("other_player");
+  if (playerHold !== null && playerHold !== "server_player_unknown") return unknownSample(playerHold);
   const practicalCourse = practical && spec.id === "serve.course_share";
-  const hold = serve.serveSideMissingReason ?? serve.pointOutcomeMissingReason;
+  const hold = (practicalCourse ? serve.practicalCourse === null ? "practical_serve_landing_unresolved" : null : serve.resultMissingReason)
+    ?? serve.serveSideMissingReason ?? serve.pointOutcomeMissingReason ?? playerHold;
+  if (hold !== null) return unknownSample(hold);
   if (practicalCourse) {
-    if (serve.practicalCourse === null) return unknownSample("practical_serve_landing_unresolved");
-    if (hold !== null) return unknownSample(hold);
     return {
       kind: "counted", hit: serve.practicalCourse === spec.bins.serve_course,
       measurement: null, reference: true, sources: serve.practicalCourseSources,
     };
   }
-  if (serve.resultMissingReason !== null) return unknownSample(serve.resultMissingReason);
-  if (hold !== null) return unknownSample(hold);
   switch (spec.id) {
     case "serve.mean_speed":
       return serve.speedKmh === null

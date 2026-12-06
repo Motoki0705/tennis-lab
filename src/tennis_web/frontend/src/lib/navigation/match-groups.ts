@@ -6,7 +6,7 @@ type OrderedMatch = Pick<MatchSummary, "id" | "playedOn" | "importedAt">;
 
 export type MatchGroup<T> = { key: string; label: string; matches: T[] };
 
-export type SidebarMatchItem = { id: string; title: string; href: string; dateLabel: string };
+export type SidebarMatchItem = { id: string; title: string; href: string; dateLabel: string; roster?: string };
 export type SidebarMatchGroup = MatchGroup<SidebarMatchItem>;
 
 const PLAYED_ON = /^(\d{4})-(\d{2})-\d{2}$/;
@@ -57,7 +57,8 @@ export function groupMatchesByMonth<T extends OrderedMatch>(matches: readonly T[
 }
 
 /** Sidebar entries: the day played, or the day it was added when that is unknown. */
-export function sidebarMatchGroups(matches: readonly Pick<MatchSummary, "id" | "title" | "playedOn" | "importedAt">[]): SidebarMatchGroup[] {
+export function sidebarMatchGroups(matches: readonly (Pick<MatchSummary, "id" | "title" | "playedOn" | "importedAt"> &
+  Partial<Pick<MatchSummary, "players">>)[]): SidebarMatchGroup[] {
   return groupMatchesByMonth(matches).map((group) => ({
     key: group.key,
     label: group.label,
@@ -65,6 +66,7 @@ export function sidebarMatchGroups(matches: readonly Pick<MatchSummary, "id" | "
       id: m.id,
       title: m.title,
       href: matchPath(m.id),
+      roster: m.players?.map((player) => player.displayName).join("・"),
       dateLabel: m.playedOn === null ? formatImportedOn(m.importedAt) : formatMonthDay(m.playedOn),
     })),
   }));

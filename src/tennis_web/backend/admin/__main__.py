@@ -6,11 +6,12 @@ import argparse
 import json
 import os
 import sys
+from getpass import getpass
 from typing import Any
 from uuid import UUID
 
 from alembic import command
-from sqlalchemy import URL, Connection, func, select, update
+from sqlalchemy import URL, Connection, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -24,6 +25,7 @@ from src.tennis_web.backend.access_store import (
     AccountPlayer,
     MatchGrant,
     MediaConsent,
+    PlayerProfile,
 )
 from src.tennis_web.backend.match_list import registered_c16
 from src.tennis_web.backend.migration import MIGRATION_DIRECTORY, migration_config
@@ -66,6 +68,13 @@ def _parser() -> argparse.ArgumentParser:
     requests.add_argument("--status", choices=("pending", "approved", "stopped"))
     players = actions.add_parser("players", help="list resolved player IDs for a match")
     players.add_argument("match_id", type=int)
+    set_name = actions.add_parser("set-player-name", help="set a local player display name")
+    delete_name = actions.add_parser("delete-player-name", help="remove a local player display name")
+    for action in (set_name, delete_name):
+        action.add_argument("global_player_id")
+        action.add_argument("--match-id", type=int, required=True)
+    set_name.add_argument("display_name", nargs="?", help="omit to enter the name at a private prompt")
+    actions.add_parser("list-player-names", help="list local player display names and their scopes")
     approve = actions.add_parser("approve", help="approve a pending account")
     approve.add_argument("account_id", type=UUID)
     approve.add_argument("--role", choices=("player", "admin"), default="player")
@@ -118,6 +127,14 @@ def _dispatch(connection: Connection, args: argparse.Namespace) -> object:
         return _requests(connection, args.status)
     if args.action == "players":
         return [dict(row) for row in access.scoped_players(connection, args.match_id)]
+    if args.action == "list-player-names":
+        profile = PlayerProfile
+        query = select(profile.__table__).order_by(
+            profile.owner_team_id, profile.identity_scope, profile.global_player_id,
+        )
+        return [dict(row) for row in connection.execute(query).mappings()]
+    if args.action in {"set-player-name", "delete-player-name"}:
+        return _change_player_name(connection, args)
     account_id = args.account_id
     account = connection.execute(
         select(Account.status, Account.role, Account.google_sub)
@@ -146,6 +163,34 @@ def _dispatch(connection: Connection, args: argparse.Namespace) -> object:
     else:
         _set_match_scope(connection, args)
     return {"account_id": account_id, "operation": args.action}
+
+
+def _change_player_name(connection: Connection, args: argparse.Namespace) -> dict[str, Any]:
+    matches = [
+        row for row in access.scoped_players(connection, args.match_id)
+        if row["global_player_id"] == args.global_player_id
+    ]
+    if len(matches) != 1:
+        raise ValueError("Player ID must identify one resolved player in this match")
+    [player] = matches
+    profile = PlayerProfile
+    keys = {
+        key: player[key] for key in ("owner_team_id", "identity_scope", "global_player_id")
+    }
+    if args.action == "set-player-name":
+        provided = args.display_name if args.display_name is not None else getpass("Display name: ")
+        name = provided.strip()
+        if not name or "\x00" in name:
+            raise ValueError("Display name must be nonempty and contain no null characters")
+        connection.execute(
+            pg_insert(profile).values(**keys, display_name=name).on_conflict_do_update(
+                index_elements=[profile.owner_team_id, profile.identity_scope, profile.global_player_id],
+                set_={"display_name": name},
+            )
+        )
+    else:
+        connection.execute(delete(profile).filter_by(**keys))
+    return {**keys, "operation": args.action}
 
 
 def _decide(

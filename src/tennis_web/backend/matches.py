@@ -57,6 +57,12 @@ from src.tennis_web.backend.match_list import (
     projection_version,
 )
 from src.tennis_web.backend.media import MediaFiles
+from src.tennis_web.backend.player_names import (
+    display_name,
+    read_display_names,
+    read_summary_display_names,
+    summary_with_display_names,
+)
 from src.tennis_web.backend.positioning import position_page
 from src.tennis_web.backend.schemas import (
     Game,
@@ -122,6 +128,7 @@ _VIEW_METRIC_IDS = {
     MatchDetailView.SERVES: SERVE_METRIC_AXES.keys(),
     MatchDetailView.POSITIONS: {POSITION_METRIC},
 }
+_OVERVIEW_PLAYER_BREAKDOWNS = {"point.terminal_cause_count", "shot.type_share"}
 _MEDIA_VIEWS = {
     MatchDetailView.FULL,
     MatchDetailView.SERVES,
@@ -173,7 +180,7 @@ class MatchListReads:
             known = self._current.get(match_id)
         if known is not None:
             return known
-        current = projection_is_current(connection, match, mode, self._version)
+        current: bool = projection_is_current(connection, match, mode, self._version)
         with self._lock:
             if self._snapshot == snapshot and len(self._current) < 1024:
                 self._current[match_id] = current
@@ -259,7 +266,7 @@ def list_matches(
     if not rows:
         return []
     snapshot = (rows[0]["db_started_at"], rows[0]["db_visibility"])
-    summaries = []
+    summaries: list[tuple[Row, MatchSummary]] = []
     for row in rows:
         match = dict(row)
         if row["summary"] is None:
@@ -272,8 +279,11 @@ def list_matches(
                 "title": f"{row['dataset_id']} / {row['video_id']}",
                 "metrics_status": "stale",
             })
-        summaries.append(summary)
-    return summaries
+        summaries.append((match, summary))
+    names = read_summary_display_names(connection, [
+        (match["owner_team_id"], match["id"]) for match, summary in summaries if summary.players
+    ])
+    return [summary_with_display_names(summary, names.get(match["id"], {})) for match, summary in summaries]
 
 
 def publish_match_list(
@@ -290,7 +300,7 @@ def publish_match_list(
     for row in matches:
         match = dict(row)
         inputs = _read_match_inputs(connection, match, c16_documents)
-        summary = inputs.projection.summary
+        summary = summary_with_display_names(inputs.projection.summary, {})
         gt = inputs.generation.policy.outcome_gt
         gt_sha256 = gt.gt_sha256 if gt is not None else None
         revision = input_revision(
@@ -430,7 +440,8 @@ def get_positions(
     inputs = reads.read(connection, match)
     inputs.require_current()
     page: PositionPage = position_page(
-        inputs.tables, inputs.actual_policy.mode, query, generation=inputs.generation.id,
+        inputs.tables, inputs.actual_policy.mode, query,
+        generation=inputs.generation.id, names=inputs.display_names,
     )
     return page
 
@@ -467,6 +478,7 @@ def get_shots(
         and (query.stroke is None or shot.stroke == query.stroke)
         and (query.zone is None or shot.practical_zone == query.zone)
         and (query.side is None or shot.team == query.side)
+        and (query.player_id is None or shot.player == query.player_id)
     ]
     links = {
         shot.id: (index, _point_id(point))
@@ -498,6 +510,7 @@ class _MatchInputs:
     tables: Tables
     actual_policy: InputPolicy
     c16_documents: C16Documents
+    display_names: dict[str, str]
 
     @cached_property
     def gt_version(self) -> int | None:
@@ -531,7 +544,7 @@ class _MatchInputs:
 
     @cached_property
     def shots(self) -> ShotProjection:
-        return ShotProjection(self.tables, self.c16_documents)
+        return ShotProjection(self.tables, self.c16_documents, display_names=self.display_names)
 
     @cached_property
     def shot_coverage(self) -> ShotAnalysisCoverage:
@@ -554,7 +567,18 @@ class _MatchInputs:
         if view == MatchDetailView.FULL:
             return self.metrics
         if view == MatchDetailView.OVERVIEW:
-            return [cell for cell in self.metrics if cell.side is not None and cell.condition is None]
+            return [
+                cell for cell in self.metrics
+                if (cell.side is not None and cell.condition is None)
+                or (cell.player_id is not None and (
+                    cell.condition is None or cell.metric_id in _OVERVIEW_PLAYER_BREAKDOWNS
+                ))
+            ]
+        if view == MatchDetailView.COURT:
+            return [
+                cell for cell in self.metrics if cell.metric_id.startswith("conditional.")
+                and (cell.side is not None or cell.player_id is not None)
+            ]
         ids = _VIEW_METRIC_IDS.get(view, ())
         return [cell for cell in self.metrics if cell.metric_id in ids] if ids else []
 
@@ -609,7 +633,8 @@ def _read_match_inputs(
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=generation.comparison_estimator,
     )
-    return _MatchInputs(match, generation, tables, actual_policy, c16_documents)
+    names = read_display_names(connection, match["owner_team_id"], tables["player_identity_maps"])
+    return _MatchInputs(match, generation, tables, actual_policy, c16_documents, names)
 
 
 @dataclass(frozen=True)
@@ -778,7 +803,7 @@ def _project_point(
     confirmed = not inferred_sequence and any(
         view.confirmed_outcome and view.winner == winner for view in point.local
     )
-    player = only_known(view.server_player for view in point.local)
+    player, player_hold = point.server_identity
     ordered_shots = (shot for shot in point.shots if shot.exclusion is None)
     start, end = row["start_frame"], row["end_frame"]
     observed_cause = only_known(view.cause for view in point.local)
@@ -805,7 +830,8 @@ def _project_point(
             if after is not None else None,
             server=PointServer(
                 side=server, player_id=player,
-                player_hold_reason=only_known(view.server_player_hold for view in point.local) if player is None else None,
+                display_name=display_name(projection.display_names, player),
+                player_hold_reason=player_hold,
             )
             if server is not None
             else None,

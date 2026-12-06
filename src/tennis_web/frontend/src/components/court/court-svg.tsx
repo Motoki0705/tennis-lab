@@ -5,6 +5,12 @@ import { type GroundRect, STAGE_GROUND } from "@/lib/viz3d/coords";
 /** How far below the net the far-half crop reaches (metres), so marks on the net stay whole. */
 const FAR_HALF_FROM_M = -1.2;
 
+export function CourtOrientationNotice({ count }: { count: number }) {
+  return count > 0 ? (
+    <p className="rounded bg-card px-2 py-1 text-xs text-muted-foreground">打った向きが不明なため、図に表示できない打球が{count}本あります。</p>
+  ) : null;
+}
+
 /**
  * Top view of a soft tennis court in metres. Children are drawn in court
  * coordinates with y pointing up the screen (towards the far end).

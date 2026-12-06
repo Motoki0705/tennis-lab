@@ -578,7 +578,7 @@
             "type": "array"
           },
           "metrics": {
-            "description": "Unique by (metricId, side, condition). The side comparison uses unconditioned cells.",
+            "description": "Unique by (metricId, side, playerId, condition). The side comparison uses unconditioned cells.",
             "items": {
               "$ref": "#/components/schemas/MetricCell"
             },
@@ -1090,6 +1090,18 @@
             "title": "Metricid",
             "type": "string"
           },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Global player ID for an individual cell.",
+            "title": "Playerid"
+          },
           "side": {
             "anyOf": [
               {
@@ -1103,7 +1115,7 @@
                 "type": "null"
               }
             ],
-            "description": "Scoring side, or null for a match-scoped definition.",
+            "description": "Scoring side for a team cell.",
             "title": "Side"
           },
           "value": {
@@ -1132,6 +1144,7 @@
         "required": [
           "metricId",
           "side",
+          "playerId",
           "condition",
           "value",
           "evidence"
@@ -1183,6 +1196,7 @@
             "description": "Side scope uses scoring sides A and B. Match scope covers subjects without a scoring-side key.",
             "enum": [
               "side",
+              "player",
               "match"
             ],
             "title": "Scope",
@@ -1377,6 +1391,17 @@
           "clipId": {
             "title": "Clipid",
             "type": "string"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
           },
           "evidence": {
             "$ref": "#/components/schemas/PositionEvidence"
@@ -1584,6 +1609,7 @@
           "slot",
           "localTrackId",
           "playerId",
+          "displayName",
           "side",
           "winnerSide",
           "outcome",
@@ -1958,6 +1984,17 @@
       "PointServer": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
           "playerHoldReason": {
             "anyOf": [
               {
@@ -1992,6 +2029,7 @@
         "required": [
           "side",
           "playerId",
+          "displayName",
           "playerHoldReason"
         ],
         "title": "PointServer",
@@ -2755,6 +2793,17 @@
             ],
             "title": "Coursemissingreason"
           },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
           "evidence": {
             "$ref": "#/components/schemas/ServeEvidence"
           },
@@ -2796,6 +2845,28 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/ServeAnalysisOutcome"
+          },
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "playerMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playermissingreason"
           },
           "pointId": {
             "anyOf": [
@@ -3062,6 +3133,9 @@
           "pointId",
           "shotId",
           "serverTeam",
+          "playerId",
+          "displayName",
+          "playerMissingReason",
           "pointWinnerTeam",
           "pointOutcome",
           "pointOutcomeMissingReason",
@@ -3974,6 +4048,17 @@
       "ShotHitter": {
         "additionalProperties": false,
         "properties": {
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
+          },
           "playerId": {
             "anyOf": [
               {
@@ -4020,6 +4105,7 @@
         "required": [
           "side",
           "playerId",
+          "displayName",
           "status"
         ],
         "title": "ShotHitter",
@@ -5548,6 +5634,22 @@
                 }
               ],
               "title": "Side"
+            }
+          },
+          {
+            "in": "query",
+            "name": "playerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Playerid"
             }
           },
           {

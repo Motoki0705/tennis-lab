@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { renderMatchAnalysis } from "@/components/match/render-match";
 import { PositionScreen } from "@/components/positions/position-screen";
 import { Skeleton } from "@/components/ui/skeleton";
+import { matchesSubject, playerSubject, TEAM_SUBJECTS, type MetricSubject } from "@/lib/contract/metric-subject";
 import { positionZoneTable, type PositionAnalysis } from "@/lib/contract/position-analysis";
 import { POSITION_PHASES, type MatchDetail, type PositionPhase } from "@/lib/contract/types";
 import { loadMatch } from "@/lib/data/load-match";
@@ -42,8 +43,15 @@ function PositionsContent({ match, analysis }: { match: MatchDetail; analysis: P
       </p>
     );
   }
-  const phases = Object.fromEntries(POSITION_PHASES.map((phase) => [
-    phase, positionViewData(analysis.positions.filter((row) => row.phase === phase), match),
-  ])) as Record<PositionPhase, PositionViewData>;
-  return <PositionScreen matchId={match.id} phases={phases} zoneTable={zones} sideLabels={sideLabelsOf(match.sides)} />;
+  const subjects = [...TEAM_SUBJECTS, ...match.players.map(({ id }) => playerSubject(id))];
+  const views = Object.fromEntries((["all", ...subjects] as const).map((subject) => [
+    subject,
+    Object.fromEntries(POSITION_PHASES.map((phase) => [
+      phase,
+      positionViewData(analysis.positions.filter((row) =>
+        row.phase === phase && (subject === "all" || matchesSubject(subject, row.side, row.playerId))), match),
+    ])),
+  ])) as Record<"all" | MetricSubject, Record<PositionPhase, PositionViewData>>;
+  return <PositionScreen matchId={match.id} views={views} zoneTable={zones}
+    sideLabels={sideLabelsOf(match.sides)} players={match.players} />;
 }

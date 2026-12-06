@@ -3,6 +3,7 @@ import {
   SERVE_ANALYSIS_VERSION, SERVE_COURSES, SERVE_METRIC_UNITS, SERVE_OUTCOMES, SERVE_SIDES,
   serveConditionKey, serveMetricSpecs,
 } from "@/lib/contract/serve-analysis";
+import { playerSubject, subjectPlayer, TEAM_SUBJECTS } from "@/lib/contract/metric-subject";
 import type { MetricDefinition, Point, ServeAnalysis, ServeAnalysisRow, Shot, TrajectoryPoint } from "@/lib/contract/types";
 import { COURT } from "@/lib/court/geometry";
 import { simulateFlight } from "@/lib/viz3d/synthetic/flight";
@@ -10,10 +11,10 @@ import { simulateFlight } from "@/lib/viz3d/synthetic/flight";
 import { cellOf, serveSample } from "./analytics-rules";
 
 export const SERVE_METRIC_DEFINITIONS: MetricDefinition[] = (Object.keys(SERVE_METRIC_UNITS) as (keyof typeof SERVE_METRIC_UNITS)[])
-  .map((id) => ({
-    id, scope: "side", group: "serve", unit: SERVE_METRIC_UNITS[id], higherIsBetter: null, definitionVersion: "demo.v0",
+  .flatMap((id) => (["side", "player"] as const).map((scope) => ({
+    id, scope, group: "serve", unit: SERVE_METRIC_UNITS[id], higherIsBetter: null, definitionVersion: "demo.v0",
     ...metricPresentation(id),
-  }));
+  })));
 
 function trajectoryOf({ contact, landing, netFault, speedKmh }: Shot): Pick<ServeAnalysisRow, "trajectory" | "trajectoryMissingReason"> {
   if (contact === null || contact.heightM === null) return { trajectory: null, trajectoryMissingReason: "contact_coordinates_missing" };
@@ -34,6 +35,7 @@ function trajectoryOf({ contact, landing, netFault, speedKmh }: Shot): Pick<Serv
 /** Use the synthetic match's own attempts, geometry and point IDs. */
 function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRow {
   const serverTeam = point.server?.side ?? null;
+  const playerId = point.server?.playerId ?? null;
   const pointWinnerTeam = point.winner?.status === "confirmed" ? point.winner.side : null;
   const pointOutcome = serverTeam === null || pointWinnerTeam === null ? null : serverTeam === pointWinnerTeam ? "won" : "lost";
   const score = point.scoreBefore;
@@ -55,6 +57,8 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
   const practicalCourse = practicalAcross === null ? null : SERVE_COURSES[practicalAcross < third ? 0 : practicalAcross < 2 * third ? 1 : 2];
   return {
     id: `sv-${shot.id}`, pointId: point.id, shotId: shot.id, serverTeam, pointWinnerTeam, pointOutcome,
+    playerId, displayName: point.server?.displayName ?? null,
+    playerMissingReason: playerId === null ? point.server?.playerHoldReason ?? "server_player_unknown" : null,
     pointOutcomeMissingReason: pointOutcome === null ? "human_winner_not_confirmed" : null,
     serveSide, serveSideMissingReason, serveNumber, serveNumberMissingReason: null,
     serveType, serveTypeMissingReason: serveType === null ? "serve_type_unavailable" : null,
@@ -79,20 +83,23 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
   };
 }
 
-export function buildDemoServeAnalysis(matchId: string, generation: string, points: Point[]): ServeAnalysis {
+export function buildDemoServeAnalysis(matchId: string, generation: string, points: Point[], playerIds: readonly string[]): ServeAnalysis {
   const serves = points.flatMap((point) => point.shots.filter((shot) => shot.role === "serve").map((shot, i) => {
     if (i > 1) throw new Error(`Demo point ${point.id} has more than two serve attempts.`);
     return serveRow(point, shot, i === 0 ? 1 : 2);
   }));
-  const metrics = (["A", "B"] as const).flatMap((side) => SERVE_SIDES.flatMap((serveSide) => SERVE_OUTCOMES.flatMap((outcome) =>
+  const metrics = [...TEAM_SUBJECTS, ...playerIds.map(playerSubject)].flatMap((subject) => SERVE_SIDES.flatMap((serveSide) => SERVE_OUTCOMES.flatMap((outcome) =>
     serveMetricSpecs(serveSide, outcome).map((spec) => {
+      const playerId = subjectPlayer(subject);
+      const side = subject === "A" || subject === "B" ? subject : null;
       const condition = serveConditionKey(spec.bins);
-      const samples = serves.map((serve) => serveSample(serve, side, spec));
-      const practical = spec.id === "serve.course_share" ? serves.map((serve) => serveSample(serve, side, spec, true)) : samples;
+      const samples = serves.map((serve) => serveSample(serve, subject, spec));
+      const practical = spec.id === "serve.course_share" ? serves.map((serve) => serveSample(serve, subject, spec, true)) : samples;
       return {
-        metricId: spec.id, side, condition,
+        metricId: spec.id, side, playerId, condition,
         ...cellOf(samples, spec.id !== "serve.mean_speed", {
-          snapshotId: `demo:${matchId}:${spec.id}:${side}:${condition}`, subjectType: "team", subjectId: side,
+          snapshotId: `demo:${matchId}:${spec.id}:${subject}:${condition}`,
+          subjectType: playerId === null ? "team" : "player", subjectId: playerId ?? subject,
           filters: { bins: spec.bins }, binVersion: SERVE_ANALYSIS_VERSION, candidateCount: serves.length, winnerSource: null,
         }, practical),
       };
