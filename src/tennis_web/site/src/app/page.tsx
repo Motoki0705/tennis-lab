@@ -53,7 +53,7 @@ export default function Home() {
           <wbr />
           試合を3Dで読み解く。
         </h1>
-        <div className="intro intro-3 flex items-center gap-4 font-mono text-[11px] tracking-[0.04em]">
+        <div className="intro intro-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[11px] tracking-[0.04em]">
           <p className="flex items-center gap-2 text-white/50">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-[var(--ball)]" />
             実際のラリーを、4台のカメラから3Dで再構成
@@ -63,6 +63,12 @@ export default function Home() {
             className="text-white/35 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ball)]"
           >
             Credits
+          </Link>
+          <Link href="/privacy" className="text-white/55 underline underline-offset-4 hover:text-white/80">
+            プライバシー
+          </Link>
+          <Link href="/terms" className="text-white/55 underline underline-offset-4 hover:text-white/80">
+            利用条件
           </Link>
         </div>
       </div>

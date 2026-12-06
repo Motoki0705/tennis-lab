@@ -26,6 +26,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         }}>
           <Button type="submit">Google でログイン</Button>
         </form>
+        <p className="mt-4 text-sm text-muted-foreground">
+          <a className="underline underline-offset-4" href="https://tennis-lab.net/privacy">プライバシーポリシー</a>
+        </p>
       </CardContent>
     </Card>
   );
