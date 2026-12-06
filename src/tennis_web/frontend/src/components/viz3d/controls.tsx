@@ -7,12 +7,12 @@ import { type MissingCount, totalMissing } from "@/lib/viz3d/missing";
 import { NEUTRAL } from "@/lib/viz3d/palette";
 import type { PointLink } from "@/lib/viz3d/point-link";
 
-/** A legend entry: swatch, label and count. Toggleable when `onToggle` is given. */
+/** A legend entry with an optional count. Toggleable when `onToggle` is given. */
 export function LegendChip({
   color,
   label,
   count,
-  unit,
+  unit = "",
   dashed = false,
   shape = "line",
   hidden = false,
@@ -20,8 +20,8 @@ export function LegendChip({
 }: {
   color: string;
   label: string;
-  count: number;
-  unit: string;
+  count?: number;
+  unit?: string;
   dashed?: boolean;
   /** `ring-core`: a ring with a grey centre (quality unknown). */
   shape?: "line" | "dot" | "ring" | "ring-core";
@@ -49,10 +49,7 @@ export function LegendChip({
     <>
       {swatch}
       <span>{label}</span>
-      <span className="tabular-nums text-muted-foreground">
-        {count}
-        {unit}
-      </span>
+      {count !== undefined && <span className="tabular-nums text-muted-foreground">{count}{unit}</span>}
     </>
   );
   if (!onToggle) return <span className="inline-flex items-center gap-1.5 text-xs">{body}</span>;

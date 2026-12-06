@@ -84,11 +84,18 @@ npm run test:e2e:auth
 - コート図のエリア名と比較一覧はラジオグループ。Tabで入り、矢印キー・Home・Endで選択とフォーカスを移動する。帯のクリックでも選択できる。軌道は `ShotTrajectory` の連続区間ごとに描く。映像へのリンクは `/points?point=…&shot=…` で対象の打球を選ぶ。
 - デモの [analytics-rules.ts](src/lib/demo/analytics-rules.ts) は同じ集計規則を実装する。[対照表](../tests/demo-analytics-rules.json) を [TypeScript テスト](tests/demo-analytics-rules.test.ts) と [Python テスト](../tests/test_demo_analytics_rules.py) で読み、厳格な判定、実用値、件数、推定の内訳を照合する。
 
+### ポジショニング
+
+試合タブと、サイドバーで開いている試合の「ポジショニング」から `/matches/[matchId]/positions` を開ける。サーブ打点・打球打点・ポイント終了の3局面で、各ペアの選手位置を得点と失点に分けて同じ目盛りで比べる。`PositionView` で点・密度・点と密度を切り替えられ、WebGL が使えない場合は真上から見た図を出す。図の点や「位置を選ぶ」で選択すると、対応する `/matches/[matchId]/points?point=…` を開ける。
+
+- [位置ローダー](src/lib/data/positions.ts) は生成クライアントで `GET /v0/matches/{id}/positions` を最大500行ずつ読み、空ページを含む全ページを試合詳細の集計世代と照合する。[位置契約](src/lib/contract/position-analysis.ts) がページの範囲・件数・重複、座標系、欠測理由を確かめる。対応する集計がない試合は理由を示す。集計が古い場合や世代が食い違う場合は共通の集計更新案内を表示し、契約違反はエラーにする。デモの位置も [合成データ](src/lib/demo/positions.ts) を同じページ契約で読み込む。
+- 割合はペア別の `position.zone_share`（定義版2、エリア区分 `player_position_zone.v1`）の保存値を使う。得失点ごとの3エリアを小数点なしの参考値で表示し、算出できない場合は「—」で示す。「集計の内訳」には対象枠数、エリアを判定できた枠数、理由別の保留数がある。打点の時刻に幅がありエリアが確定しない位置は、図に描けても割合の分母には入らない。分布の「表示の内訳」を開くと、描画件数・観測品質・欠測理由・密度の読み方を確認できる。
+
 ## 構成
 
 | 場所 | 内容 |
 |---|---|
-| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「サーブ分析」「ポイントと映像」 |
+| `src/app/matches/` | サイドバー付きの画面枠、試合を選ぶ前の表示、試合ごとの「まとめ」「コート分析」「ショット別」「エリア別」「サーブ分析」「ポジショニング」「ポイントと映像」 |
 | `src/app/(account)/` | ログインとアクセス状況（サイドバーなし） |
 | `src/lib/navigation/` | サイドバーの機能と分析タブの登録、試合一覧の並び |
 | `src/lib/contract/` | API契約の型 |
@@ -100,6 +107,7 @@ npm run test:e2e:auth
 | `src/app/dev/viz/` | 3D部品の確認ページ（デモ版のビルドだけ） |
 | `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧と判定の表示） |
 | `src/components/serves/` | サーブ分析の統計カード・軌道・ポイントへのリンク |
+| `src/components/positions/` | 局面切替、位置の分布、ペアと得失点ごとのエリア割合 |
 | `src/components/controls/` | 選択式の切り替えなど、画面をまたぐ操作部品 |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |

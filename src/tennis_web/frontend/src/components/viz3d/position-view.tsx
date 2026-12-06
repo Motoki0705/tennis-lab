@@ -52,6 +52,12 @@ export interface PositionViewProps {
 
 export type PositionDisplay = "both" | "points" | "density";
 
+const QUALITY_MARKS = [
+  { quality: "observed", label: "観測した位置", shape: "dot" },
+  { quality: "estimated", label: "推定した位置", shape: "ring" },
+  { quality: "unknown", label: "観測か推定か不明", shape: "ring-core" },
+] as const;
+
 /**
  * Where the players stood: discs per position and a density surface, with
  * the groups (e.g. won/lost) in synchronised panels sharing one colour scale.
@@ -104,10 +110,7 @@ export function PositionView({
       {panels.map((p) => (
         <div key={p.key} className="relative rounded-lg ring-1 ring-white/10">
           <span className="absolute top-1.5 left-2 rounded-md bg-black/50 px-2 py-0.5 text-[11px] font-medium" style={{ color: STAGE.ink }}>
-            {p.label}{" "}
-            <span className="tabular-nums" style={{ color: STAGE.inkSecondary }}>
-              {p.samples.length}点
-            </span>
+            {p.label}
           </span>
         </div>
       ))}
@@ -143,15 +146,11 @@ export function PositionView({
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="position-legend">
         {shownSides.map((side) => (
-          <LegendChip key={side} color={SIDE_COLOR[side]} shape="dot" label={sideLabels[side]} count={shown.filter((s) => s.side === side).length} unit="点" />
+          <LegendChip key={side} color={SIDE_COLOR[side]} shape="dot" label={sideLabels[side]} />
         ))}
-        {display !== "density" && (
-          <>
-            <LegendChip color="#6b7280" shape="dot" label="観測した位置" count={quality.observed} unit="点" />
-            <LegendChip color="#6b7280" shape="ring" label="推定した位置" count={quality.estimated} unit="点" />
-            <LegendChip color="#6b7280" shape="ring-core" label="観測か推定か不明" count={quality.unknown} unit="点" />
-          </>
-        )}
+        {display !== "density" && QUALITY_MARKS.map(({ quality, label, shape }) => (
+          <LegendChip key={quality} color="#6b7280" shape={shape} label={label} />
+        ))}
         {display !== "points" && <DensityKey sides={shownSides} />}
       </div>
       <VizFrame
@@ -168,7 +167,7 @@ export function PositionView({
             {panels.map((p) => (
               <figure key={p.key} className="flex flex-col gap-1">
                 <figcaption className="text-xs font-medium">
-                  {p.label} {p.samples.length}点
+                  {p.label}
                 </figcaption>
                 <PositionTopView
                   title={`${title}（${p.label}）`}
@@ -200,22 +199,53 @@ export function PositionView({
           />
         )}
       </VizFrame>
-      <CoverageNote
-        drawn={prepared.counts.drawn}
-        unit="点"
-        missing={missing}
-        overLimit={prepared.counts.overLimit}
-        hiddenByFilter={prepared.counts.hiddenBySide}
-        others={[
-          { label: "範囲外（コートから遠すぎる位置）", count: prepared.counts.outOfRange },
-          { label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups },
-          { label: "上限を超えた組の位置", count: prepared.counts.overGroupLimit },
-        ]}
-        notes={hiddenGroupsNote(prepared.hiddenGroups)}
-      />
-      <p className="text-xs text-muted-foreground">
-        密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。
-      </p>
+      <details className="rounded-lg border px-3 py-2">
+        <summary className="cursor-pointer text-xs font-medium">表示の内訳</summary>
+        <div className="space-y-1.5 pt-2 text-xs text-muted-foreground">
+          <CoverageNote
+            drawn={prepared.counts.drawn}
+            unit="点"
+            missing={missing}
+            overLimit={prepared.counts.overLimit}
+            hiddenByFilter={prepared.counts.hiddenBySide}
+            others={[
+              { label: "範囲外（コートから遠すぎる位置）", count: prepared.counts.outOfRange },
+              { label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups },
+              { label: "上限を超えた組の位置", count: prepared.counts.overGroupLimit },
+            ]}
+            notes={hiddenGroupsNote(prepared.hiddenGroups)}
+          />
+          <p className="tabular-nums">
+            {panels.map((panel) => `${panel.label} ${panel.samples.length}点`).join("・")}
+          </p>
+          <p className="tabular-nums">
+            {shownSides.map((side) => `${sideLabels[side]} ${shown.filter((sample) => sample.side === side).length}点`).join("・")}
+          </p>
+          <p className="tabular-nums">
+            {QUALITY_MARKS.map((mark) => `${mark.label} ${quality[mark.quality]}点`).join("・")}
+          </p>
+          {display !== "points" && (
+            <p>密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。</p>
+          )}
+        </div>
+      </details>
+      {onOpenPoint && shown.length > 0 && display !== "density" && (
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
+          位置を選ぶ
+          <select
+            className="h-9 w-full max-w-sm rounded-lg border bg-card px-2 text-sm font-normal focus-visible:outline-2 focus-visible:outline-ring"
+            value={selected?.id ?? ""}
+            onChange={(event) => setSelectedId(event.currentTarget.value || null)}
+          >
+            <option value="">位置を選択してください</option>
+            {panels.filter((panel) => panel.samples.length > 0).map((panel) => (
+              <optgroup key={panel.key} label={panel.label}>
+                {panel.samples.map((sample) => <option key={sample.id} value={sample.id}>{sample.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
       {selected && (
         <SelectionCard
           title={selected.label}

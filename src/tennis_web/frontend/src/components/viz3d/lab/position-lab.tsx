@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 
+import type { PositionPhase } from "@/lib/contract/types";
 import type { CourtSide } from "@/lib/viz3d/side";
 import type { SyntheticPositions } from "@/lib/viz3d/synthetic/positions";
-import { POSITION_PHASES, type PositionPhase } from "@/lib/viz3d/synthetic/positions";
+import { POSITION_PHASES } from "@/lib/viz3d/synthetic/positions";
 
 import { Segmented } from "@/components/controls/segmented";
 import { PositionView } from "../position-view";

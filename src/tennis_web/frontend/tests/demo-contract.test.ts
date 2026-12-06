@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { comparisonMetrics } from "../src/lib/contract/metric-comparison";
+import { POSITION_ZONE_METRIC } from "../src/lib/contract/position-analysis";
+import { SERVE_METRIC_UNITS } from "../src/lib/contract/serve-analysis";
 import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "../src/lib/contract/types";
 import { computePointEndings, demoMatches, isResolved } from "../src/lib/demo/generate";
 
@@ -45,8 +47,10 @@ test("the points-won display uses estimated winners and preserves the strict int
 
 test("metric cells cover every definition for both sides with valid values", () => {
   for (const m of matches) {
-    // Shot and serve analysis cells are all conditioned, so the side comparison leaves them out.
-    const unconditioned = m.metricDefinitions.filter((d) => !d.id.startsWith("shot.") && !["serve.mean_speed", "serve.course_share", "serve.type_share"].includes(d.id));
+    // The shot, serve and position analysis cells use their own conditioned screens.
+    const unconditioned = m.metricDefinitions.filter((d) =>
+      !d.id.startsWith("shot.") && !Object.hasOwn(SERVE_METRIC_UNITS, d.id) && d.id !== POSITION_ZONE_METRIC,
+    );
     assert.equal(comparisonMetrics(m).length, unconditioned.length);
     for (const def of unconditioned) {
       for (const side of ["A", "B"] as const) {
