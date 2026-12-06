@@ -518,6 +518,7 @@ class ServeAnalysisRow(ResponseModel):
     server_team: Side | None
     player_id: str | None
     display_name: str | None
+    player_missing_reason: str | None
     point_winner_team: Side | None
     point_outcome: ServePointOutcome | None
     point_outcome_missing_reason: str | None

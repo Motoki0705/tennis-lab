@@ -28,14 +28,15 @@ def serve_row(
     gt_reference = gt or attempt_evidence.get("outcome_gt_conflict", {})
     before = score.before
     outcome = serve.outcome
-    player = serve.player_id
+    player = serve.player
     return ServeAnalysisRow(
         id=f"sv-{id_suffix}",
         point_id=point_id,
         shot_id=positions.id if positions else None,
         server_team=score.server,
-        player_id=player,
-        display_name=display_name(projection.display_names, player),
+        player_id=player.value,
+        display_name=display_name(projection.display_names, player.value),
+        player_missing_reason=player.missing_reason,
         point_winner_team=score.winner,
         point_outcome=serve.point_outcome.value,
         point_outcome_missing_reason=serve.point_outcome.missing_reason,

@@ -9,11 +9,11 @@ import { ArrowUp, X } from "lucide-react";
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
-import { matchesSubject, playerSide, playerSubject } from "@/lib/contract/metric-subject";
+import { matchesSubject, shotSubject } from "@/lib/contract/metric-subject";
 import type { MatchSide, MetricCell, MetricDefinition, PlayerRef, Shot, ShotRole, SideId } from "@/lib/contract/types";
 import { DEPTH_LABEL, depthZone, facingUp, type DepthZone } from "@/lib/court/geometry";
-import { ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
-import { CourtSvg } from "./court-svg";
+import { ROLE_LABEL, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
+import { CourtOrientationNotice, CourtSvg } from "./court-svg";
 import { CourtMetrics } from "./conditional-metrics";
 import { ShotMark } from "./shot-mark";
 
@@ -81,25 +81,19 @@ export function CourtExplorer({
   const pathname = usePathname();
   const params = useSearchParams();
 
-  const player = players.find(({ id }) => id === params.get("player"));
-  const side = playerSide(sides, player?.id ?? null) ?? parseParam<SideId>(params.get("side"), ["A", "B"], "A");
-  const subject = player ? playerSubject(player.id) : side;
+  const teamSide = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const { player, side, subject } = shotSubject(sides, players, params.get("player"), teamSide);
   const role = parseParam<RoleFilter>(params.get("role"), ["all", "serve", "return", "rally"], "all");
   const result = parseParam<ResultFilter>(params.get("result"), ["all", "in", "out", "net"], "all");
   const layer = parseParam<Layer>(params.get("layer"), ["landing", "contact"], "landing");
-  const team = sides.find((s) => s.id === side);
-  if (!team) throw new Error(`side ${side} is missing`);
+  const team = sides.find((s) => s.id === teamSide);
+  if (!team) throw new Error(`side ${teamSide} is missing`);
   const label = player?.displayName ?? team.label;
 
   const [selected, setSelected] = useState<string | null>(null);
 
   const update = (key: string, value: string, defaults: string) => {
     const next = new URLSearchParams(params);
-    if (key === "player") {
-      const nextSide = playerSide(sides, value) ?? side;
-      if (nextSide === "A") next.delete("side");
-      else next.set("side", nextSide);
-    }
     if (value === defaults) next.delete(key);
     else next.set(key, value);
     if (key === "side") next.delete("player");
@@ -107,7 +101,7 @@ export function CourtExplorer({
     router.replace(`${pathname}?${next}`, { scroll: false });
   };
 
-  const color = side === "A" ? "var(--side-a)" : "var(--side-b)";
+  const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
 
   const filtered = shots.filter((s) => {
         if (!matchesSubject(subject, s.hitter.side, s.hitter.playerId)) return false;
@@ -118,9 +112,14 @@ export function CourtExplorer({
     return true;
   });
 
-  const drawable = filtered.filter((s) => (layer === "landing" ? s.landing : s.contact));
+  const drawable = filtered.flatMap((shot) => {
+    const position = layer === "landing" ? shot.landing : shot.contact;
+    const rowSide = shot.hitter.side;
+    return rowSide === null || position === null ? [] : [{ shot, position: facingUp(rowSide, position.x, position.y) }];
+  });
+  const orientationHolds = filtered.filter((s) => s.hitter.side === null).length;
   const netCount = filtered.filter((s) => s.netFault).length;
-  const hiddenCount = filtered.length - drawable.length;
+  const hiddenCount = filtered.length - drawable.length - orientationHolds;
   const ins = filtered.filter((s) => s.landing?.practicalCall === "in");
   const outs = filtered.filter((s) => s.landing?.practicalCall === "out");
   const estimatedLandings = filtered.filter((s) =>
@@ -167,10 +166,7 @@ export function CourtExplorer({
           <div className="mx-auto max-w-[30rem] pt-10">
             <CourtSvg title={`${label}の${layer === "landing" ? "着地点" : "打点"}`} half={layer === "landing" ? "far" : "full"}>
               <AnimatePresence initial={false}>
-                {drawable.map((s) => {
-                  const pos = layer === "landing" ? s.landing : s.contact;
-                  if (!pos) return null;
-                  const p = facingUp(side, pos.x, pos.y);
+                {drawable.map(({ shot: s, position: p }) => {
                   const estimated = layer === "landing" ? s.landing?.source === "estimated" : s.hitter.status !== "confirmed";
                   return (
                     <motion.g
@@ -234,6 +230,7 @@ export function CourtExplorer({
             )}
           </AnimatePresence>
         </div>
+        <CourtOrientationNotice count={orientationHolds} />
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <svg viewBox="-1 -1 2 2" className="size-3.5"><ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated={false} /></svg>

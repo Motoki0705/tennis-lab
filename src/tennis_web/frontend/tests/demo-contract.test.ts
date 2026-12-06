@@ -63,6 +63,26 @@ test("metric cells cover every definition for both sides with valid values", () 
   }
 });
 
+test("the demo holds shared service games and counts break points by their server", () => {
+  for (const match of matches) for (const { id: side, players } of match.sides) {
+    const regular = match.games.filter(({ isFinalGame }) => !isFinalGame);
+    const receiving = side === "A" ? "B" : "A";
+    for (const { id } of players) {
+      const game = match.metrics.find(({ metricId, playerId }) => metricId === "game.service_win_rate" && playerId === id);
+      assert.ok(game?.evidence?.practical);
+      assert.equal(game.value.kind, "unavailable");
+      assert.equal(game.evidence.unknownByReason.game_server_player_unresolved, regular.filter(({ server }) => server === side).length);
+      const saved = match.metrics.find(({ metricId, playerId }) => metricId === "score.break_point_saved_rate" && playerId === id);
+      assert.ok(saved?.evidence?.practical);
+      const chances = match.points.filter(({ gameIndex, server, scoreBefore, winner }) =>
+        regular.some(({ index }) => index === gameIndex) && server?.playerId === id && winner !== null && scoreBefore !== null
+        && scoreBefore.points[receiving] >= 3 && scoreBefore.points[receiving] > scoreBefore.points[side]);
+      assert.equal(saved.evidence.practical.denominator, chances.length);
+      assert.equal(saved.evidence.practical.numerator, chances.filter(({ winner }) => winner?.side === side).length);
+    }
+  }
+});
+
 const comparisonDefinition: MetricDefinition = {
   id: "point.win_rate", scope: "side", label: "得点率", description: "得点の割合", group: "scoring",
   unit: "ratio", higherIsBetter: true, definitionVersion: "fixture.v0",

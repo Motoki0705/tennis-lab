@@ -75,8 +75,8 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
-_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = ("analytics_statistics.v16", "analytics_statistics.v15")
-_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v17"
+_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = ("analytics_statistics.v17", "analytics_statistics.v16", "analytics_statistics.v15")
+_PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v18"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -15,8 +15,11 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
 from src.tennis_scene.analytics.statistics_attribution import only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_scoring import (
+    GAME_SERVER_PLAYER_UNRESOLVED,
+    SERVER_PLAYER_UNKNOWN,
     ScoreOpportunity,
     opportunities_at,
+    single_server_player,
 )
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
@@ -35,6 +38,27 @@ class RateUnit:
     outcomes: frozenset[ScoreRateOutcome] = frozenset()
     hold_reason: str | None = None
     point_ids: tuple[int, ...] = ()
+
+
+def player_score_unit(
+    point_id: int | None,
+    subject_id: str,
+    outcomes: set[ScoreRateOutcome],
+    player_choices: Sequence[tuple[str | None, ScoreRateOutcome]],
+    *,
+    point_ids: tuple[int, ...] = (),
+    game: bool = False,
+) -> RateUnit:
+    if player_choices:
+        player = single_server_player(actor for actor, _ in player_choices)
+        if player is None:
+            hold = GAME_SERVER_PLAYER_UNRESOLVED if game else SERVER_PLAYER_UNKNOWN
+            return RateUnit(point_id, hold_reason=hold, point_ids=point_ids)
+        if player == subject_id:
+            outcomes = outcomes.union(result for _, result in player_choices)
+        else:
+            outcomes = {"outside"}
+    return RateUnit(point_id, frozenset(outcomes), point_ids=point_ids)
 
 
 @dataclass(frozen=True)
@@ -75,7 +99,10 @@ class CandidateRatePopulation:
         if metric_id.startswith("game."):
             for index, point in enumerate(self.points):
                 if any(point.games):
-                    yield self._game_unit(metric_id, index, sides)
+                    yield self._game_unit(
+                        metric_id, index, sides,
+                        player=subject_id if subject_type == "player" else None,
+                    )
             if self.game_tail_reason is not None:
                 yield RateUnit(None, hold_reason=self.game_tail_reason)
         else:
@@ -83,6 +110,8 @@ class CandidateRatePopulation:
                 event_id = item.point.id
                 if item.point.score_hold_reason is not None:
                     yield RateUnit(event_id, hold_reason=item.point.score_hold_reason)
+                elif subject_type == "player":
+                    yield self._player_break_point_unit(item, subject_id)
                 elif side is None:
                     yield RateUnit(event_id, hold_reason="pair_participation_unknown")
                 else:
@@ -94,15 +123,32 @@ class CandidateRatePopulation:
                     )
                     yield RateUnit(event_id, outcomes)
 
+    @staticmethod
+    def _player_break_point_unit(item: CandidatePoint, player: str) -> RateUnit:
+        outcomes: set[ScoreRateOutcome] = set()
+        choices: list[tuple[str | None, ScoreRateOutcome]] = []
+        identified, _ = item.point.server_identity
+        for edge, opportunity in zip(item.transitions, item.opportunities, strict=True):
+            if opportunity.break_point is None:
+                outcomes.add("outside")
+            else:
+                choices.append((
+                    identified if item.point.server in (None, edge.server) else None,
+                    _played_outcome(edge.server, edge.winner),
+                ))
+        return player_score_unit(item.point.id, player, outcomes, choices)
+
     def _game_unit(
         self,
         metric_id: str,
         index: int,
         sides: list[Side | None],
+        *, player: str | None,
     ) -> RateUnit:
         item = self.points[index]
         event_id = item.point.id
         outcomes: set[ScoreRateOutcome] = set()
+        choices: list[tuple[str | None, ScoreRateOutcome]] = []
         regular_games = tuple(game for game in item.games if game is not None and game.regular)
         opening = min((game.start for game in regular_games), default=index)
         # Only games with a known opening can be scoped to a subset of the ledger.
@@ -121,6 +167,13 @@ class CandidateRatePopulation:
                 continue
             if not game.complete:
                 return RateUnit(event_id, hold_reason="game_boundaries_unresolved")
+            if player is not None:
+                identified = single_server_player(
+                    row.point.server_identity[0] if row.point.server in (None, game.server) else None
+                    for row in self.points[game.start : index + 1]
+                )
+                choices.append((identified, _played_outcome(game.server, game.winner)))
+                continue
             game_sides = set(sides[game.start : index + 1])
             side = only_known(game_sides)
             if side is None or None in game_sides:
@@ -135,6 +188,8 @@ class CandidateRatePopulation:
             outcomes.add(
                 _played_outcome(side, game.winner) if side == role else "outside"
             )
+        if player is not None:
+            return player_score_unit(event_id, player, outcomes, choices, point_ids=support, game=True)
         return RateUnit(event_id, frozenset(outcomes), point_ids=support)
 
 

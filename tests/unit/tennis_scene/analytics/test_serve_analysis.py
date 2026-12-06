@@ -20,7 +20,7 @@ from src.tennis_scene.analytics.metrics import (
     MatchPointId,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
-from src.tennis_scene.analytics.serve_analysis import observe_serves
+from src.tennis_scene.analytics.serve_analysis import Fact, observe_serves
 from src.tennis_scene.analytics.statistics import (
     Cell,
     Subject,
@@ -450,3 +450,41 @@ def test_serve_metrics_keep_attempts_and_feature_coverage_separate() -> None:
     assert (underhand.value, underhand.numerator, underhand.denominator) == (0, 0, 3)
     with pytest.raises(ValueError, match="Invalid serve analysis conditions"):
         replace(underhand, filters={"bins": condition})
+
+
+def test_serve_player_cells_keep_reviewed_server_conflicts_out_of_both_estimates() -> None:
+    point, geometry = _example(player="p1")
+    conflicted = replace(point, local=(replace(
+        point.local[0], server_player_hold="reviewed_server_player_conflict",
+    ),))
+    [serve] = observe_serves(*_input((conflicted, geometry)))
+    assert serve.player == Fact(None, "reviewed_server_player_conflict")
+    assert serve.player_id is None
+    assert serve.shot is not None and serve.shot.player == "p1"
+    metric = "serve.course_share"
+    bins = {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}
+    subject = Subject("player", "p1")
+    cell = _cell(
+        METRIC_DEFINITIONS[metric], subject, [_serve_analysis_sample(metric, subject, serve, bins)],
+        {"bins": bins}, practical_samples=[_serve_analysis_sample(metric, subject, serve, bins, practical=True)],
+    )
+    assert cell.record.denominator == 0
+    assert cell.unknown_by_reason == {"reviewed_server_player_conflict": 1}
+    practical = cell.record.practical_estimate
+    assert practical is not None and (practical.value, practical.unknown_count) == (None, 1)
+    team = _serve_analysis_sample(metric, Subject("team", "A"), serve, bins)
+    assert team.numerator_ids is not None
+
+
+def test_serve_cells_exclude_a_known_other_player_before_holding_the_result() -> None:
+    [serve] = observe_serves(*_input(_example(player="p2", result="unknown")))
+    assert serve.result.value is None and serve.player_id == "p2"
+    # This attempt has no usable landing for practical.v1 either.
+    serve = replace(serve, practical_course=Fact(None, "practical_serve_landing_unresolved"))
+    bins = {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}
+    for practical in (False, True):
+        other = _serve_analysis_sample("serve.course_share", Subject("player", "p1"), serve, bins, practical=practical)
+        assert other.excluded and other.reason == "other_player"
+        own = _serve_analysis_sample("serve.course_share", Subject("player", "p2"), serve, bins, practical=practical)
+        fact = serve.practical_course if practical else serve.result
+        assert not own.excluded and own.reason == fact.missing_reason

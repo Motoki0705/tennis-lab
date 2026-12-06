@@ -328,6 +328,16 @@ class CanonicalPoint:
         return only_known(point.server for point in self.local)
 
     @property
+    def server_identity(self) -> tuple[str | None, str | None]:
+        holds = {view.server_player_hold for view in self.local if view.server_player_hold is not None}
+        if holds:
+            return None, next(iter(holds)) if len(holds) == 1 else "server_attribution_holds_conflict"
+        players = {view.server_player for view in self.local if view.server_player is not None}
+        if len(players) > 1:
+            return None, "server_player_conflict"
+        return next(iter(players), None), None
+
+    @property
     def pairs(self) -> dict[str, Side | None]:
         return {
             pair: only_known(point.pairs.get(pair) for point in self.local)

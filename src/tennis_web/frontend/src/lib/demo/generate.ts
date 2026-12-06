@@ -30,6 +30,7 @@ import type {
   StrokeType,
   TerminalCause,
 } from "@/lib/contract/types";
+import { cellOf, excludedSample, unknownSample, type Sample } from "./analytics-rules";
 import { buildDemoPositionAnalysis, DEMO_POSITION_DEFINITION } from "./positions";
 import { createRng, type Rng } from "./random";
 import { buildDemoServeAnalysis, SERVE_METRIC_DEFINITIONS } from "./serve-analysis";
@@ -39,6 +40,22 @@ const GAMES_TO_WIN = 5;
 const GAMES_TO_PLAY = 9;
 
 const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope">[] = [
+  {
+    id: "game.service_win_rate",
+    label: "サービスゲーム獲得率",
+    description: "通常ゲームをサーブして獲得した割合。選手別では全ポイントを同じ選手がサーブしたゲームを集計。",
+    group: "serve",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
+  {
+    id: "score.break_point_saved_rate",
+    label: "ブレークポイントをしのいだ割合",
+    description: "レシーブ側が次のポイントで通常ゲームを取れる場面で、サーブ側が得点した割合。",
+    group: "serve",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
   {
     id: "points_won_rate",
     label: "得点率",
@@ -595,6 +612,31 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
     pushPointRate("points_won_rate", match.points);
     const servePoints = match.points.filter((p) => p.server?.side === s && (playerId === null || p.server.playerId === playerId));
     pushPointRate("service_points_won_rate", servePoints);
+    pushPointRate("score.break_point_saved_rate", servePoints.filter((point) => {
+      const game = match.games.find(({ index }) => index === point.gameIndex);
+      if (!point.scoreBefore || game?.isFinalGame !== false) return false;
+      const receiver = other(s);
+      const points = { ...point.scoreBefore.points };
+      points[receiver] += 1;
+      return gameWinner(points, false) === receiver;
+    }));
+    const gameSamples = match.games.map((game): Sample => {
+      if (game.isFinalGame) return excludedSample("final_game_or_tiebreak");
+      if (game.server !== s) return excludedSample("other_game_role");
+      if (playerId !== null) {
+        const servers = new Set(match.points.filter((point) => point.gameIndex === game.index).map((point) => point.server?.playerId));
+        const [server] = servers;
+        if (servers.size !== 1 || server == null) return unknownSample("game_server_player_unresolved");
+        if (server !== playerId) return excludedSample("other_player");
+      }
+      return { kind: "counted", hit: game.winner === s, measurement: null, reference: false };
+    });
+    const serviceGames = cellOf(gameSamples, true, {
+      snapshotId: `demo:game.service_win_rate:${playerId ?? s}`,
+      subjectType: playerId === null ? "team" : "player", subjectId: playerId ?? s,
+      filters: {}, binVersion: null, candidateCount: gameSamples.length, winnerSource: null,
+    }, gameSamples);
+    push("game.service_win_rate", serviceGames.value, serviceGames.evidence);
     // A first serve is in when the point continues without a second serve.
     const firstServes = servePoints.filter((p) => p.shots[0]?.role === "serve");
     const firstIn = firstServes.filter((p) => p.shots[1]?.role !== "serve").length;

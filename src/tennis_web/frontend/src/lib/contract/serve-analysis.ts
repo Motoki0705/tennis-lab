@@ -84,6 +84,7 @@ function checkRows(analysis: ServeAnalysis, points: MatchDetail["points"]) {
     if ([row.serverTeam, row.pointWinnerTeam].some((side) => side !== null && !TEAM_IDS.includes(side))) {
       throw new Error(`Serve ${row.id} has an invalid team.`);
     }
+    checkFact(row, "playerId", row.playerId, row.playerMissingReason, nonempty(row.playerId));
     checkFact(row, "serveSide", row.serveSide, row.serveSideMissingReason, SERVE_SIDES.some((side) => side === row.serveSide));
     checkFact(row, "pointOutcome", row.pointOutcome, row.pointOutcomeMissingReason, SERVE_OUTCOMES.some((outcome) => outcome === row.pointOutcome));
     if (row.pointOutcome !== null && (row.serverTeam === null || row.pointWinnerTeam === null ||

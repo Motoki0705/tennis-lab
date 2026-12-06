@@ -19,7 +19,7 @@ const STEP: Record<string, "previous" | "next" | "first" | "last"> = {
  * is in the tab order, and arrow keys (wrapping), Home and End move the choice
  * and the focus together. Returns the props for the radio of each value.
  */
-export function useRovingRadios<T extends string>(values: readonly T[], value: T, onChange: (v: T) => void) {
+export function useRovingRadios<T extends string>(values: readonly T[], value: T | null, onChange: (v: T) => void) {
   const radios = useRef(new Map<T, HTMLElement>());
   const onKeyDown = (current: T) => (event: KeyboardEvent<HTMLElement>) => {
     const step = STEP[event.key];
@@ -34,7 +34,7 @@ export function useRovingRadios<T extends string>(values: readonly T[], value: T
   return (v: T) => ({
     role: "radio" as const,
     "aria-checked": v === value,
-    tabIndex: v === value ? 0 : -1,
+    tabIndex: v === (value ?? values[0]) ? 0 : -1,
     onClick: () => onChange(v),
     onKeyDown: onKeyDown(v),
     ref: (el: HTMLElement | null) => {
@@ -56,7 +56,7 @@ export function Segmented<T extends string>({
   compact = false,
 }: {
   label: string;
-  value: T;
+  value: T | null;
   options: readonly (readonly [T, React.ReactNode])[];
   onChange: (v: T) => void;
   compact?: boolean;

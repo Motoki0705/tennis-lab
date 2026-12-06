@@ -11,7 +11,7 @@ export function CourtMetrics({ definitions, cells, subject, side }: {
   definitions: MetricDefinition[];
   cells: MetricCell[];
   subject: MetricSubject;
-  side: SideId;
+  side: SideId | null;
 }) {
   const [metricId, setMetricId] = useState<string | null>(null);
   const scope = subject === "A" || subject === "B" ? "side" : "player";

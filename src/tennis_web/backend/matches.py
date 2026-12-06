@@ -528,7 +528,7 @@ def _project_point(
     confirmed = not inferred_sequence and any(
         view.confirmed_outcome and view.winner == winner for view in point.local
     )
-    player = only_known(view.server_player for view in point.local)
+    player, player_hold = point.server_identity
     ordered_shots = (shot for shot in point.shots if shot.exclusion is None)
     start, end = row["start_frame"], row["end_frame"]
     observed_cause = only_known(view.cause for view in point.local)
@@ -556,7 +556,7 @@ def _project_point(
             server=PointServer(
                 side=server, player_id=player,
                 display_name=display_name(projection.display_names, player),
-                player_hold_reason=only_known(view.server_player_hold for view in point.local) if player is None else None,
+                player_hold_reason=player_hold,
             )
             if server is not None
             else None,

@@ -251,14 +251,13 @@ export function serveSample(serve: ServeAnalysisRow, subject: MetricSubject, spe
       (serve.pointOutcome !== null && serve.pointOutcome !== spec.bins.point_outcome)) {
     return excludedSample("outside_serve_condition");
   }
+  const playerHold = player === null ? null : serve.playerMissingReason;
+  if (player !== null && serve.playerId !== null && serve.playerId !== player) return excludedSample("other_player");
+  if (playerHold !== null && playerHold !== "server_player_unknown") return unknownSample(playerHold);
   const practicalCourse = practical && spec.id === "serve.course_share";
   const hold = (practicalCourse ? serve.practicalCourse === null ? "practical_serve_landing_unresolved" : null : serve.resultMissingReason)
-    ?? serve.serveSideMissingReason ?? serve.pointOutcomeMissingReason;
+    ?? serve.serveSideMissingReason ?? serve.pointOutcomeMissingReason ?? playerHold;
   if (hold !== null) return unknownSample(hold);
-  if (player !== null) {
-    if (serve.playerId === null) return unknownSample("server_player_unknown");
-    if (serve.playerId !== player) return excludedSample("other_player");
-  }
   if (practicalCourse) {
     return {
       kind: "counted", hit: serve.practicalCourse === spec.bins.serve_course,

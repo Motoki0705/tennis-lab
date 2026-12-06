@@ -191,6 +191,19 @@ def test_position_zone_share_counts_unresolved_slots_without_assigning_the_rows(
     assert cells["b2", "lost"].record.source_ids["denominator_player_position_ids"] == [7]
     assert cells["a2", "won"].record.value is None
     assert cells["a2", "won"].unknown_by_reason == {"position_player_unresolved": 2}
+    asymmetric = {
+        cell.record.filters["outcome"]: cell
+        for cell in _position_cells(second, {"mode": REVIEWED_SEQUENCE}, ("a2",))
+        if cell.record.subject_id == "a2" and cell.record.filters["phase"] == "point_end"
+        and cell.record.filters["zone"] == "net_to_service_line"
+    }
+    assert asymmetric["won"].unknown_by_reason == {"position_player_unresolved": 1}
+    assert asymmetric["lost"].unknown_by_reason == {}
+    for outcome, candidates in (("won", 1), ("lost", 0)):
+        record = asymmetric[outcome].record
+        assert (record.candidate_count, record.unknown_count) == (candidates, candidates)
+        practical = record.practical_estimate
+        assert practical is not None and (practical.candidate_count, practical.unknown_count) == (candidates, candidates)
     assert position_coverage(rows)["unassigned_by_reason"] == {
         "pair_assignment_unresolved": 2, "point_end_unresolved": 4,
     }

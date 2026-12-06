@@ -174,14 +174,16 @@ function playerPositionPopulation(rows: readonly PlayerPosition[], phase: Positi
   const zones: PositionZone[] = [];
   const holds: (string | null)[] = [];
   for (const moment of moments.values()) {
+    const winner = moment[0].winnerSide!;
+    const side = outcome === "won" ? winner : winner === "A" ? "B" : "A";
+    const sideHasRoom = moment.filter((row) => row.side === side).length < 2;
+    const possibleSlots = moment.filter((row) => row.side === side || (row.side === null && sideHasRoom));
     const selected = moment.find((row) => row.playerId === player);
     if (selected === undefined) {
-      const winner = moment[0].winnerSide;
-      if (moment.some((row) => row.playerId === null &&
-        (row.side === null || (row.side === winner) === (outcome === "won")))) {
+      if (possibleSlots.some((row) => row.playerId === null)) {
         holds.push("position_player_unresolved");
       }
-    } else if (selected.outcome === null) {
+    } else if (selected.outcome === null && possibleSlots.includes(selected)) {
       holds.push(selected.outcomeMissingReason);
     } else if (selected.outcome === outcome) {
       if (selected.zone === null) holds.push(selected.zoneMissingReason);

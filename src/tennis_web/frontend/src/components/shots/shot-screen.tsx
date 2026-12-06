@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
-import { playerSide, playerSubject } from "@/lib/contract/metric-subject";
+import { shotSubject } from "@/lib/contract/metric-subject";
 import { practicalOutcomeGroup, reasonLabel, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { MatchSide, PlayerRef, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
@@ -27,10 +27,9 @@ export function useShotParams(data: ShotScreenData) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const player = data.players.find(({ id }) => id === params.get("player"));
-  const side = playerSide(data.sides, player?.id ?? null) ?? parseParam<SideId>(params.get("side"), ["A", "B"], "A");
-  const subject = player ? playerSubject(player.id) : side;
-  const label = player?.displayName ?? data.sides.find(({ id }) => id === side)?.label ?? side;
+  const team = parseParam<SideId>(params.get("side"), ["A", "B"], "A");
+  const { player, side, subject } = shotSubject(data.sides, data.players, params.get("player"), team);
+  const label = player?.displayName ?? data.sides.find(({ id }) => id === team)?.label ?? team;
   const set = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(updates)) {
@@ -53,10 +52,7 @@ export function ShotSubjectPicker({ data, selection }: { data: ShotScreenData; s
         options={data.sides.map((s) => [s.id, <><SideChip side={s.id} className="size-4 text-[10px]" />{s.label}</>])}
         onChange={(value) => set({ side: value === "A" ? null : value, player: null, shot: null })}
       />
-      <PlayerPicker players={data.players} value={player?.id ?? null} onChange={(playerId) => {
-        const nextSide = playerSide(data.sides, playerId) ?? side;
-        set({ side: nextSide === "A" ? null : nextSide, player: playerId, shot: null });
-      }} />
+      <PlayerPicker players={data.players} value={player?.id ?? null} onChange={(playerId) => set({ player: playerId, shot: null })} />
     </div>
   );
 }

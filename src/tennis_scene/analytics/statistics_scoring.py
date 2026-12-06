@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
@@ -22,6 +23,14 @@ from src.utils.tennis_scoring import (
 )
 
 GameKey = tuple[tuple[int, int] | None, tuple[int, int]]
+GAME_SERVER_PLAYER_UNRESOLVED = "game_server_player_unresolved"
+SERVER_PLAYER_UNKNOWN = "server_player_unknown"
+
+
+def single_server_player(players: Iterable[str | None]) -> str | None:
+    """Every applicable point or transition must identify the same server."""
+    candidates = set(players)
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 @dataclass(frozen=True)

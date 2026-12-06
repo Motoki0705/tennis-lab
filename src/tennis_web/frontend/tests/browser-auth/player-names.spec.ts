@@ -31,6 +31,16 @@ test("registered names select the same player's saved statistics across the V6 m
     await main.getByText("選手別に比べる", { exact: true }).click();
     const comparison = main.getByRole("table", { name: "選手別の統計" });
     for (const displayName of names) await expect(comparison.getByRole("columnheader", { name: displayName })).toBeVisible();
+    for (const [metricId, label] of [
+      ["game.service_win_rate", "サービスゲーム獲得率"],
+      ["score.break_point_saved_rate", "ブレークポイントをしのいだ割合"],
+    ]) {
+      const values = match.players.map(({ id }) => match.metrics.find((cell) => cell.metricId === metricId && cell.playerId === id));
+      expect(values.every((cell) => cell !== undefined)).toBe(true);
+      const cells = comparison.getByRole("row", { name: new RegExp(`^${label}`) }).getByRole("cell");
+      await expect(cells).toHaveCount(names.length);
+      for (const [index, cell] of values.entries()) await expect(cells.nth(index)).toContainText(metricText(cell!.value, "ratio"));
+    }
     await expect(comparison.getByRole("row", { name: /原因別の失点数.*ダブルフォルト/ })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "サイドバー" }).locator(`a[href="${matchUrl}"]`)).toContainText(name);
 

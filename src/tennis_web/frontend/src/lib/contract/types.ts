@@ -365,6 +365,7 @@ export interface ServeAnalysisRow {
   serverTeam: SideId | null;
   playerId: string | null;
   displayName: string | null;
+  playerMissingReason: string | null;
   pointWinnerTeam: SideId | null;
   /** The human-confirmed point result from the server's perspective. */
   pointOutcome: ServePointOutcome | null;

@@ -40,6 +40,7 @@ function trajectoryOf({ contact, landing, netFault, speedKmh }: Shot): Pick<Serv
 /** Use the synthetic match's own attempts, geometry and point IDs. */
 function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRow {
   const serverTeam = point.server?.side ?? null;
+  const playerId = point.server?.playerId ?? null;
   const pointWinnerTeam = point.winner?.status === "confirmed" ? point.winner.side : null;
   const pointOutcome = serverTeam === null || pointWinnerTeam === null ? null : serverTeam === pointWinnerTeam ? "won" : "lost";
   const score = point.scoreBefore;
@@ -61,7 +62,8 @@ function serveRow(point: Point, shot: Shot, serveNumber: 1 | 2): ServeAnalysisRo
   const practicalCourse = practicalAcross === null ? null : SERVE_COURSES[practicalAcross < third ? 0 : practicalAcross < 2 * third ? 1 : 2];
   return {
     id: `sv-${shot.id}`, pointId: point.id, shotId: shot.id, serverTeam, pointWinnerTeam, pointOutcome,
-    playerId: point.server?.playerId ?? null, displayName: point.server?.displayName ?? null,
+    playerId, displayName: point.server?.displayName ?? null,
+    playerMissingReason: playerId === null ? point.server?.playerHoldReason ?? "server_player_unknown" : null,
     pointOutcomeMissingReason: pointOutcome === null ? "human_winner_not_confirmed" : null,
     serveSide, serveSideMissingReason, serveNumber, serveNumberMissingReason: null,
     serveType, serveTypeMissingReason: serveType === null ? "serve_type_unavailable" : null,

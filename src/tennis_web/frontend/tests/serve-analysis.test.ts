@@ -113,6 +113,7 @@ test("point references, duplicate IDs and inconsistent missing reasons fail with
   assert.throws(() => check({ id: rest[0].id }), /duplicate serve ID/);
   assert.throws(() => check({ serveNumber: null, serveNumberMissingReason: null }), /serveNumber/);
   assert.throws(() => check({ pointOutcome: null, pointOutcomeMissingReason: "" }), /pointOutcome/);
+  assert.throws(() => check({ playerId: null, playerMissingReason: null }), /playerId/);
   assert.throws(() => check({ trajectory: null, trajectoryMissingReason: null }), /trajectory/);
   assert.throws(() => check({ course: "wide", courseMissingReason: "contact_x_missing" }), /course/);
   assert.throws(() => check({ outcome: { result: null, kind: "confirmed", holdReason: null, source: null } }), /result confirmation/);
@@ -136,6 +137,13 @@ test("serve statistics exclude lets and known outsiders before holding missing f
   assert.deepEqual(serveSample(estimated, "A", wide), { kind: "unknown", reason: "serve_result_unresolved" });
   assert.deepEqual(serveSample(estimated, "A", wide, true),
     { kind: "counted", hit: true, measurement: null, reference: true, sources: ["estimated_landing"] });
+  for (const practical of [false, true]) {
+    const player = playerSubject("fixture-server");
+    assert.deepEqual(serveSample({ ...estimated, playerId: "other-server", playerMissingReason: null }, player, wide, practical),
+      { kind: "excluded", reason: "other_player" });
+    assert.deepEqual(serveSample({ ...estimated, playerId: null, playerMissingReason: "reviewed_server_player_conflict" }, player, wide, practical),
+      { kind: "unknown", reason: "reviewed_server_player_conflict" });
+  }
   assert.deepEqual(serveSample({ ...row, result: "let" }, "B", speed), { kind: "excluded", reason: "service_let" });
   assert.deepEqual(serveSample({ ...row, speedKmh: null, speedMissingReason: "outgoing_speed_unavailable" }, "B", speed),
     { kind: "excluded", reason: "other_service_team" });

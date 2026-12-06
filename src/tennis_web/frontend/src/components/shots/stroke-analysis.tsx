@@ -11,7 +11,7 @@ import {
   ZONE_LABEL,
   type ShotCellSet,
 } from "@/lib/contract/shot-analysis";
-import type { AnalysisStroke, ShotAnalysisRow, SideId } from "@/lib/contract/types";
+import type { AnalysisStroke, ShotAnalysisRow } from "@/lib/contract/types";
 import { metricText, SIDE_COLOR, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomains, type MeasureDomain } from "./measure-strip";
@@ -49,7 +49,7 @@ function landingCounts(rows: ShotAnalysisRow[]) {
 
 function StrokeCard({
   stroke,
-  side,
+  color,
   cells,
   rows,
   selected,
@@ -57,14 +57,13 @@ function StrokeCard({
   domains,
 }: {
   stroke: AnalysisStroke;
-  side: SideId;
+  color: string;
   cells: ShotCellSet;
   rows: ShotAnalysisRow[];
   selected: boolean;
   onSelect: () => void;
   domains: { speed: MeasureDomain | null; height: MeasureDomain | null };
 }) {
-  const color = SIDE_COLOR[side];
   const counts = landingCounts(rows);
   return (
     <article
@@ -90,7 +89,6 @@ function StrokeCard({
         <figure className="flex flex-col gap-1">
           <div className="overflow-hidden rounded-lg bg-court-apron">
             <ShotCourt
-              side={side}
               shots={rows}
               color={color}
               title={`${STROKE_LABEL[stroke]}の着地点`}
@@ -158,7 +156,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
   const { params, side, set, subject, label, rows: sideRows, cells } = selection;
   const stroke = parseParam<AnalysisStroke>(params.get("stroke"), ANALYSIS_STROKES, "forehand");
   const selectedShot = params.get("shot");
-  const color = SIDE_COLOR[side];
+  const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
   const byStroke = (s: AnalysisStroke) => sideRows.filter((r) => r.stroke === s);
   const classified = sideRows.filter((r) => isAnalysisStroke(r.stroke)).length;
   const unknown = sideRows.filter((r) => r.stroke === null).length;
@@ -191,7 +189,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
           <StrokeCard
             key={s}
             stroke={s}
-            side={side}
+            color={color}
             cells={cells[shotConditionKey({ stroke: s })]}
             rows={byStroke(s)}
             selected={s === stroke}
@@ -223,7 +221,6 @@ export function StrokeAnalysis(data: ShotScreenData) {
           <div className="flex flex-col gap-2">
             <div className="mx-auto w-full max-w-[18rem] overflow-hidden rounded-2xl bg-court-apron lg:max-w-none">
               <ShotCourt
-                side={side}
                 shots={shown}
                 color={color}
                 title={`${label}の${STROKE_LABEL[stroke]}の打った場所・通り道・着地点`}

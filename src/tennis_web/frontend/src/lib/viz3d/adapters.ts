@@ -65,6 +65,7 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnal
     point: point && pointLink(point),
     label: `${point ? `ポイント ${point.index} · ` : ""}${number} · ${result}${reference}${row.displayName ? ` · ${row.displayName}` : ""}`,
     details: [
+      ...(row.playerMissingReason ? [{ label: "選手の保留", value: serveReasonLabel(row.playerMissingReason) }] : []),
       { label: "打ち方", value: withReason(row.serveType && STROKE_LABEL[row.serveType], row.serveTypeMissingReason) },
       { label: "着地コース", value: withReason(row.practicalCourse && SERVE_COURSE_LABEL[row.practicalCourse], row.courseMissingReason) },
       { label: "球速", value: withReason(row.speedKmh === null ? null : `${formatValue(row.speedKmh, "kmh")} km/h`, row.speedMissingReason) },

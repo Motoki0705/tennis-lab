@@ -549,9 +549,9 @@ _DEFINITIONS = (
     MetricDefinition(
         "game.service_win_rate",
         "Regular service games won.",
-        "Completed regular service games with a known server and winner.",
+        "Completed regular service games with a known server and winner. Player rates require the same identified server throughout the game.",
         "game",
-        _TEAM,
+        _PLAYER_TEAM,
         rules=("score",),
         definition_version="2",
     ),
@@ -576,9 +576,9 @@ _DEFINITIONS = (
     MetricDefinition(
         "score.break_point_saved_rate",
         "Points won by the service side when the return side could win the regular game with the next point.",
-        "Played break-point opportunities with a known winner.",
+        "Played break-point opportunities with a known winner. Player rates require an identified server for the point.",
         "point",
-        _TEAM,
+        _PLAYER_TEAM,
         rules=("point", "score"),
         definition_version="2",
     ),

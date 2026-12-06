@@ -2844,6 +2844,17 @@
             ],
             "title": "Playerid"
           },
+          "playerMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playermissingreason"
+          },
           "pointId": {
             "anyOf": [
               {
@@ -3111,6 +3122,7 @@
           "serverTeam",
           "playerId",
           "displayName",
+          "playerMissingReason",
           "pointWinnerTeam",
           "pointOutcome",
           "pointOutcomeMissingReason",

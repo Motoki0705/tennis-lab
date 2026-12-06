@@ -86,11 +86,13 @@ def _scene_archive(path: Path, frames: int, fps: float) -> FileRef:
     return FileRef(path, digest(path))
 
 
-@pytest.mark.parametrize("ambiguous", [False, True], ids=["linked_point", "two_openings_one_hold"])
+@pytest.mark.parametrize("case", ["linked_point", "two_openings_one_hold", "server_conflict"])
 def test_reviewed_sequence_serves_the_same_point_as_analytics(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str], ambiguous: bool,
+    capsys: pytest.CaptureFixture[str], case: str,
 ) -> None:
+    ambiguous = case == "two_openings_one_hold"
+    server_conflict = case == "server_conflict"
     assert main(["db", "upgrade"]) == 0
     observed = _observations(tmp_path)
     [view] = observed.match.clips
@@ -143,6 +145,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
                 "member_source_event_ids": [], "option_indices": [],
             },
         } for event in clip_events))
+    elif server_conflict:
+        [candidate] = projection.points
+        facts = candidate["facts"]
+        projection = replace(projection, points=({
+            **candidate,
+            "facts": {**facts, "server_player": {**facts["server_player"], "confirmed": "a2"}},
+        },))
     monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
     monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
     with postgres_db.begin() as connection:
@@ -224,7 +233,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         page = client.get(positions_url).raise_for_status().json()
         assert page["positions"] == [] and page["unavailableReason"] == "positioning_requires_extraction"
         assert page["generation"] == report["generation"]
-        if not ambiguous:
+        if not ambiguous and not server_conflict:
             assert web_admin(
                 ["set-player-name", "a1", "選手甲", "--match-id", str(match_id)],
                 url=postgres_db.url, schema=schema,
@@ -267,7 +276,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             url=postgres_db.url, schema=schema,
         ) == 0
         detail = client.get(match_url).raise_for_status().json()
-        if not ambiguous:
+        if not ambiguous and not server_conflict:
             second = client.get(positions_url, params={**lost_filters, "offset": 1}).raise_for_status().json()
             empty = client.get(positions_url, params={**lost_filters, "offset": 2}).raise_for_status().json()
             expected = [
@@ -306,11 +315,24 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         assert len(played["source_ids"]["support_match_sequence_point_ids"]) == 2
         return
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
+    assert {
+        (cell["metricId"], cell["playerId"]) for cell in detail["metrics"]
+        if cell["side"] is None and cell["metricId"] in ("game.service_win_rate", "score.break_point_saved_rate")
+    } == {
+        (metric, player) for metric in ("game.service_win_rate", "score.break_point_saved_rate")
+        for player in ("a1", "a2", "b3", "b4")
+    }
+    [serve_analysis] = serves
+    if server_conflict:
+        reason = "reviewed_server_player_conflict"
+        assert point["server"] == {"side": "A", "playerId": None, "displayName": None, "playerHoldReason": reason}
+        assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == (None, None, reason)
+        assert serve_analysis["serverTeam"] == "A"
+        return
     assert point["server"] == {"side": "A", "playerId": "a1", "displayName": "選手甲", "playerHoldReason": None}
     assert point["shots"][0]["hitter"]["displayName"] == "選手甲"
     assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
-    [serve_analysis] = serves
-    assert (serve_analysis["playerId"], serve_analysis["displayName"]) == ("a1", "選手甲")
+    assert (serve_analysis["playerId"], serve_analysis["displayName"], serve_analysis["playerMissingReason"]) == ("a1", "選手甲", None)
     assert (
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import openapi from "../../backend/openapi.json";
 import { playerSubject } from "../src/lib/contract/metric-subject";
-import { loadPositionPages, positionZoneTable, type PositionZoneSubject } from "../src/lib/contract/position-analysis";
+import { loadPositionPages, positionZonePopulation, positionZoneTable, type PositionZoneSubject } from "../src/lib/contract/position-analysis";
 import {
   POSITION_OUTCOMES, POSITION_PHASES, POSITION_ZONES,
   type MetricCell, type MetricDefinition, type PlayerPosition, type PositionPage,
@@ -108,6 +108,19 @@ const SMALL_PAGE: PositionPage = {
     outcomeMissingByReason: { [END_HOLD]: 4 }, zoneMissingByReason: { [END_HOLD]: 4, timing_window_crosses_zone: 1 },
   },
 };
+
+test("an unassigned slot can hold only the outcome of a pair with space remaining", () => {
+  const moment = ROWS.slice(0, 4).map((row) => row.playerId === "a2" ? {
+    ...row, playerId: null, displayName: null, side: null, outcome: null, outcomeMissingReason: "pair_assignment_unresolved",
+  } : row);
+  const player = playerSubject("a2");
+  assert.deepEqual(positionZonePopulation(moment, "serve_contact", player, "lost"), {
+    candidateCount: 1, zones: [], unknownByReason: { position_player_unresolved: 1 },
+  });
+  assert.deepEqual(positionZonePopulation(moment, "serve_contact", player, "won"), {
+    candidateCount: 0, zones: [], unknownByReason: {},
+  });
+});
 
 const DEFINITION: MetricDefinition = {
   id: "position.zone_share", definitionVersion: "2", label: "Fixture", description: "Fixture", group: "rally",

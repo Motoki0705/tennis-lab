@@ -552,6 +552,7 @@ def _compare_serve_analysis(
         for clip in read_pinned_json(manifest, report["manifest_sha256"])["clips"]
     }
     reasons = {
+        "playerId": "playerMissingReason",
         "serveSide": "serveSideMissingReason",
         "serveNumber": "serveNumberMissingReason",
         "serveType": "serveTypeMissingReason",
@@ -570,6 +571,10 @@ def _compare_serve_analysis(
         ):
             raise ValueError(f"{row['id']}: serve outcome and result disagree")
         point = points.get(row["pointId"])
+        if point is not None and point["server"] is not None:
+            hold = point["server"]["playerHoldReason"]
+            if hold is not None and (row["playerId"] is not None or row["playerMissingReason"] != hold):
+                raise ValueError(f"{row['id']}: serve does not preserve the scored point's server hold")
         if row["pointOutcome"] is not None:
             if point is None or point["winner"] is None or point["server"] is None:
                 raise ValueError(f"{row['id']}: serve has no matching scored point")

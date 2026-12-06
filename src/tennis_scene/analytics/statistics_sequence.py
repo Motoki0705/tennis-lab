@@ -19,8 +19,12 @@ from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_score_candidates import (
     RateUnit,
     opportunity_outcome,
+    player_score_unit,
 )
-from src.tennis_scene.analytics.statistics_scoring import opportunities_at
+from src.tennis_scene.analytics.statistics_scoring import (
+    opportunities_at,
+    single_server_player,
+)
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ZERO, Side, other_side, require_side
@@ -320,6 +324,7 @@ class SequenceRatePopulation:
             return RateUnit(point.id, hold_reason="sequence_transitions_unavailable")
         outcomes: set[ScoreRateOutcome] = set()
         support: set[int] = set()
+        choices: list[tuple[str | None, ScoreRateOutcome]] = []
         for edge in edges:
             facts = edge["facts"]
             server = require_side(facts["server_team"], "sequence server")
@@ -330,7 +335,12 @@ class SequenceRatePopulation:
             if game and (not facts["game_boundary"] or not opportunity.regular_game):
                 outcomes.add("outside")
                 continue
-            if subject_type == "team":
+            if subject_type == "player":
+                if not game and opportunity.break_point is None:
+                    outcomes.add("outside")
+                    continue
+                side = server
+            elif subject_type == "team":
                 side = require_side(subject, "statistics team")
             elif (
                 len(point.pairs) == 2
@@ -341,7 +351,8 @@ class SequenceRatePopulation:
             else:
                 return RateUnit(point.id, hold_reason="pair_participation_unknown")
             if game:
-                game_points = self._path_game_points(game_edges[edge["id"]])
+                path = game_edges[edge["id"]]
+                game_points = self._path_game_points(path)
                 if not game_points or (
                     subject_type == "pair"
                     and any(subject not in item.pairs for item in game_points)
@@ -351,11 +362,19 @@ class SequenceRatePopulation:
                 role = (
                     server if metric == "game.service_win_rate" else other_side(server)
                 )
-                outcomes.add(
-                    "outside" if side != role else "won" if side == winner else "lost"
-                )
+                result: ScoreRateOutcome = "outside" if side != role else "won" if side == winner else "lost"
             else:
-                outcomes.add(
-                    opportunity_outcome(metric, side, server, winner, opportunity)
-                )
-        return RateUnit(point.id, frozenset(outcomes), point_ids=tuple(sorted(support)))
+                result = opportunity_outcome(metric, side, server, winner, opportunity)
+            if subject_type == "player":
+                identified = single_server_player(
+                    step["facts"].get("server_player") for step in path
+                ) if game else facts.get("server_player")
+                choices.append((identified, result))
+            else:
+                outcomes.add(result)
+        point_ids = tuple(sorted(support))
+        if subject_type == "player":
+            return player_score_unit(
+                point.id, subject, outcomes, choices, point_ids=point_ids, game=game,
+            )
+        return RateUnit(point.id, frozenset(outcomes), point_ids=point_ids)

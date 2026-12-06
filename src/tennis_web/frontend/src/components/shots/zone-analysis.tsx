@@ -42,7 +42,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const zone = parseParam<ContactZone>(params.get("zone"), CONTACT_ZONES, DEFAULT_ZONE);
   const stroke = parseParam<AnalysisStroke | "all">(params.get("stroke"), ["all", ...ANALYSIS_STROKES], "all");
   const selectedShot = params.get("shot");
-  const color = SIDE_COLOR[side];
+  const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
   const inZone = (z: ContactZone) => sideRows.filter((r) => r.practicalZone === z);
   const unzoned = sideRows.filter((r) => r.practicalZone === null).length;
   const estimatedZones = sideRows.filter((r) => r.zone === null && r.practicalZone !== null).length;
@@ -90,7 +90,6 @@ export function ZoneAnalysis(data: ShotScreenData) {
         <div className="flex flex-col gap-2">
           <div className="mx-auto w-full max-w-[18rem] overflow-hidden rounded-2xl bg-court-apron lg:max-w-none">
             <ShotCourt
-              side={side}
               shots={shown}
               color={color}
               title={`${label}が${ZONE_LABEL[zone]}から打ったボールの通り道と着地点`}

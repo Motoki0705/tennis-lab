@@ -10,6 +10,8 @@ const METRIC_LABELS: Record<string, string> = {
   "serve.double_fault_rate": "ダブルフォルト率",
   "serve.ace_count": "サービスエース数",
   "serve.ace_rate": "サービスエース率",
+  "game.service_win_rate": "サービスゲーム獲得率",
+  "score.break_point_saved_rate": "ブレークポイントをしのいだ割合",
   "return.point_win_rate": "レシーブ時の得点率",
   "return.in_play_rate": "レシーブ返球率",
   "shot.count": "打球数",

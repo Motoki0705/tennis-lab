@@ -1114,6 +1114,8 @@ export interface components {
             outcome: components["schemas"]["ServeAnalysisOutcome"];
             /** Playerid */
             playerId: string | null;
+            /** Playermissingreason */
+            playerMissingReason: string | null;
             /** Pointid */
             pointId: string | null;
             /** Pointoutcome */
