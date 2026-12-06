@@ -104,8 +104,6 @@ export interface MatchSummary {
  * - `confirmed`: the store provides an exact value with complete coverage.
  * - `reference`: the store provides a value with partial coverage or an
  *   estimate derived from reference inputs.
- * - `interval`: the store provides bounds. `unresolved` includes unknown
- *   observations and cases excluded because confirmation depends on the outcome.
  * - `unavailable`: the store cannot compute it; `reason` says why.
  */
 export type MetricValue =
@@ -122,6 +120,10 @@ export type MetricValue =
       denominator: number;
       unresolved: number;
     }
+  | { kind: "unavailable"; reason: string };
+
+export type StrictMetricValue =
+  | MetricValue
   | {
       kind: "interval";
       low: number;
@@ -129,8 +131,7 @@ export type MetricValue =
       reference: number | null;
       denominator: number;
       unresolved: number;
-    }
-  | { kind: "unavailable"; reason: string };
+    };
 
 export type MetricUnit = "ratio" | "count" | "shots" | "kmh" | "m";
 
@@ -151,6 +152,28 @@ export interface MetricDefinition {
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
+export type PracticalSource =
+  | "outcome_dependent"
+  | "inferred_winner"
+  | "most_likely_path"
+  | "observed_landing"
+  | "estimated_landing"
+  | "nominal_line_call"
+  | "nearest_bin"
+  | "estimated_measurement";
+
+export interface PracticalMetricEvidence {
+  version: "practical.v1";
+  value: number | null;
+  numerator: number;
+  denominator: number;
+  candidateCount: number;
+  unknownCount: number;
+  estimatedCount: number;
+  bySource: Partial<Record<PracticalSource, number>>;
+  measurementSum: number | null;
+}
+
 export interface MetricEvidence {
   snapshotId: string;
   subjectType: "team" | "pair" | "player" | "point";
@@ -166,6 +189,8 @@ export interface MetricEvidence {
   unknownByReason: Record<string, number>;
   excludedByReason: Record<string, number>;
   winnerSource: "projects_json" | null;
+  strictValue: StrictMetricValue;
+  practical: PracticalMetricEvidence | null;
 }
 
 export interface MetricCell {
@@ -318,6 +343,8 @@ export interface Shot {
     | (CourtPoint & {
         source: "observed" | "estimated";
         call: LandingCall;
+        practicalCall: LandingCall;
+        practicalSources: PracticalSource[];
       })
     | null;
   landingMissingReason: string | null;
@@ -455,7 +482,9 @@ export interface ShotAnalysisRow extends Shot {
   pointId: string | null;
   zone: ContactZone | null;
   zoneMissingReason: string | null;
+  practicalZone: ContactZone | null;
   outcome: ShotAnalysisOutcome;
+  practicalOutcome: { result: NonNullable<ShotAnalysisOutcome["result"]>; sources: PracticalSource[] } | null;
   trajectory: ShotTrajectory | null;
   trajectoryMissingReason: string | null;
 }

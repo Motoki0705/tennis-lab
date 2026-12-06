@@ -6,6 +6,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
+from math import isfinite
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from src.utils.schema.court import HALF_LENGTH, SERVICE_LINE_DISTANCE
@@ -61,6 +62,18 @@ def stroke_type(subtype: str | None) -> StrokeType | None:
 class ContactZoneEvidence:
     zone: ContactZone | None
     missing_reason: str | None
+
+
+def nearest_contact_zone(evidence: ContactZoneEvidence, y: float | None) -> ContactZone | None:
+    """Assign a held boundary window by its representative contact coordinate."""
+    if evidence.zone is not None:
+        return evidence.zone
+    if (
+        evidence.missing_reason in ("contact_zone_boundary_spanned", "contact_zone_window_incomplete")
+        and y is not None and isfinite(y)
+    ):
+        return cast(ContactZone, CONTACT_ZONES[bisect_right(_ZONE_EDGES_M, abs(y))])
+    return None
 
 
 def contact_zone(

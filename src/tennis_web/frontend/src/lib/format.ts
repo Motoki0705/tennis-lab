@@ -112,16 +112,9 @@ export const UNIT_SUFFIX: Record<MetricUnit, string> = {
   m: "m",
 };
 
-/** A metric value in one short string: "18%", "12–25%" or "—" when it cannot be given. */
+/** A metric value with its display unit. */
 export function metricText(value: MetricValue, unit: MetricUnit): string {
-  switch (value.kind) {
-    case "unavailable":
-      return "—";
-    case "interval":
-      return `${formatValue(value.low, unit)}–${formatValue(value.high, unit)}${UNIT_SUFFIX[unit]}`;
-    default:
-      return `${formatValue(value.value, unit)}${UNIT_SUFFIX[unit]}`;
-  }
+  return value.kind === "unavailable" ? "—" : `${formatValue(value.value, unit)}${UNIT_SUFFIX[unit]}`;
 }
 
 const POINT_CALL = ["0", "1", "2", "3"];

@@ -8,10 +8,12 @@ here until the table, and with it the copy, is updated.
 """
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic.alias_generators import to_camel
 
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.shot_analysis import ContactZoneEvidence
@@ -27,7 +29,7 @@ from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_line_calls import geometry_line_evidence
 from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
-from src.tennis_web.backend.snapshots import metric_value
+from src.tennis_web.backend.snapshots import metric_value, practical_metric_value
 
 pytestmark = pytest.mark.unit
 
@@ -64,10 +66,12 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
         "id": 100 + event_id,
         "landing_source_kind": landing["source"] if landing else None,
         "landing_result": landing["result"] if landing else None,
+        "contact_y_m": facts["contactY"],
         "outgoing_speed_mps": speed["value"] / 3.6 if speed else None,
         "contact_height_m": height["value"] if height else None,
         "quality_json": {
             "landing_region": "opponent_half",
+            "line_call_nominal": landing.get("nominalResult") if landing else None,
             "speed_source_kind": {"outgoing": speed["source"] if speed else None},
             "contact": {"position_source_kind": height["source"] if height else None},
         },
@@ -115,11 +119,12 @@ def population_of(case: dict[str, Any]) -> dict[str, str] | None:
 def cell_of(case: dict[str, Any]) -> dict[str, Any]:
     condition, metric_id = case["condition"], case["metric"]
     subject, filters = Subject("team", condition["side"]), _filters(condition)
-    samples = [
-        _shot_sample(metric_id, subject, build_contact(i + 1, overrides), filters)
-        for i, overrides in enumerate(case["contacts"])
-    ]
-    cell = _cell(METRIC_DEFINITIONS[metric_id], subject, samples, filters)
+    contacts = [build_contact(i + 1, overrides) for i, overrides in enumerate(case["contacts"])]
+    cell = _cell(
+        METRIC_DEFINITIONS[metric_id], subject,
+        (_shot_sample(metric_id, subject, shot, filters) for shot in contacts), filters,
+        practical_samples=(_shot_sample(metric_id, subject, shot, filters, practical=True) for shot in contacts),
+    )
     record = cell.record
     snapshot = {
         "status": record.status,
@@ -132,8 +137,13 @@ def cell_of(case: dict[str, Any]) -> dict[str, Any]:
         "lower_bound": record.lower_bound,
         "upper_bound": record.upper_bound,
     }
+    strict = metric_value(snapshot, cell.unknown_by_reason)
+    practical = record.practical_estimate
+    assert practical is not None
     return {
-        "value": metric_value(snapshot, cell.unknown_by_reason).model_dump(by_alias=True, mode="json"),
+        "value": practical_metric_value(strict, practical).model_dump(by_alias=True, mode="json"),
+        "strictValue": strict.model_dump(by_alias=True, mode="json"),
+        "practical": {to_camel(key): value for key, value in asdict(practical).items()},
         "evidence": {
             "status": record.status,
             "estimateKind": record.estimate_kind,
@@ -158,4 +168,4 @@ def test_population_matches_the_table(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", TABLE["cells"], ids=lambda case: case["name"])
 def test_cell_matches_the_table(case: dict[str, Any]) -> None:
-    assert cell_of(case) == {"value": case["value"], "evidence": case["evidence"]}
+    assert cell_of(case) == {key: case[key] for key in ("value", "strictValue", "practical", "evidence")}

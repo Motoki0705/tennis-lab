@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { SHOT_METRIC_UNITS, type ShotConditionParts } from "../src/lib/contract/shot-analysis";
-import type { MetricEvidence, MetricValue, ShotAnalysisMetricId, ShotAnalysisOutcome, SideId } from "../src/lib/contract/types";
+import type { MetricEvidence, MetricValue, PracticalMetricEvidence, ShotAnalysisMetricId, ShotAnalysisOutcome, SideId, StrictMetricValue } from "../src/lib/contract/types";
 import {
   adoptOutcome,
   cellOf,
@@ -32,6 +32,8 @@ const TABLE = JSON.parse(readFileSync(new URL("../../tests/demo-analytics-rules.
     condition: Condition;
     contacts: Partial<ContactFacts>[];
     value: MetricValue;
+    strictValue: StrictMetricValue;
+    practical: PracticalMetricEvidence;
     evidence: Pick<MetricEvidence, "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason">;
   }[];
 };
@@ -50,8 +52,8 @@ const BASE: EvidenceBase = {
 
 /** The part of a cell the table fixes: the value and the evidence counted from the samples. */
 function counted({ value, evidence }: ReturnType<typeof cellOf>) {
-  const { status, estimateKind, numerator, denominator, unknownCount, unknownByReason, excludedByReason } = evidence;
-  return { value, evidence: { status, estimateKind, numerator, denominator, unknownCount, unknownByReason, excludedByReason } };
+  const { status, estimateKind, numerator, denominator, unknownCount, unknownByReason, excludedByReason, strictValue, practical } = evidence;
+  return { value, strictValue, practical, evidence: { status, estimateKind, numerator, denominator, unknownCount, unknownByReason, excludedByReason } };
 }
 
 test("the table covers the rules the demo copies", () => {
@@ -74,7 +76,8 @@ test("the table covers the rules the demo copies", () => {
     assert.ok(samples.has(branch), branch);
   }
   const kinds = new Set(TABLE.cells.map(({ value }) => value.kind));
-  assert.deepEqual([...kinds].sort(), ["confirmed", "interval", "reference", "unavailable"]);
+  assert.deepEqual([...kinds].sort(), ["confirmed", "reference", "unavailable"]);
+  assert.ok(TABLE.cells.some(({ strictValue }) => strictValue.kind === "interval"));
   // Cells run contacts the population excludes or holds, not only contacts of the condition.
   for (const reason of ["serve_attempt", "other_shot_subject"]) {
     assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.excludedByReason).includes(reason)), reason);
@@ -95,10 +98,14 @@ for (const { name, contact, condition, sample } of TABLE.populations) {
   });
 }
 
-for (const { name, metric, condition, contacts, value, evidence } of TABLE.cells) {
+for (const { name, metric, condition, contacts, value, strictValue, practical, evidence } of TABLE.cells) {
   test(`cell: ${name}`, () => {
     const { side, ...parts } = condition;
     const samples = contacts.map((c) => shotSample(metric, contactOf(c), side, parts));
-    assert.deepEqual(counted(cellOf(samples, SHOT_METRIC_UNITS[metric] === "ratio", BASE)), { value, evidence });
+    const estimates = contacts.map((c) => shotSample(metric, contactOf(c), side, parts, true));
+    assert.deepEqual(
+      counted(cellOf(samples, SHOT_METRIC_UNITS[metric] === "ratio", { ...BASE, candidateCount: contacts.length }, estimates)),
+      { value, strictValue, practical, evidence },
+    );
   });
 }

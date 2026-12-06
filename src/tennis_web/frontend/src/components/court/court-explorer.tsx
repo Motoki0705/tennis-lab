@@ -9,7 +9,7 @@ import { ArrowUp, X } from "lucide-react";
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
 import type { MatchSide, Shot, ShotRole, SideId } from "@/lib/contract/types";
-import { COURT, DEPTH_LABEL, depthZone, facingUp, type DepthZone } from "@/lib/court/geometry";
+import { DEPTH_LABEL, depthZone, facingUp, type DepthZone } from "@/lib/court/geometry";
 import { ROLE_LABEL, STROKE_LABEL } from "@/lib/format";
 import { CourtSvg } from "./court-svg";
 import { ShotMark } from "./shot-mark";
@@ -37,14 +37,13 @@ const RESULT_OPTIONS: [ResultFilter, string][] = [
 ];
 
 function Share({ label, count, total, color }: { label: string; count: number; total: number; color: string }) {
-  const share = total > 0 ? count / total : 0;
+  const share = count / total;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between text-sm">
         <span>{label}</span>
         <span className="font-numeric text-muted-foreground">
           <span className="font-semibold text-foreground">{Math.round(share * 100)}%</span>
-          <span className="ml-1.5 text-xs">{count}本</span>
         </span>
       </div>
       <div className="h-2 rounded-full bg-muted">
@@ -100,16 +99,19 @@ export function CourtExplorer({
         if (role !== "all" && s.role !== role) return false;
         if (player !== "all" && s.hitter.playerId !== player) return false;
         if (result === "net" && !s.netFault) return false;
-        if (result === "in" && s.landing?.call !== "in") return false;
-        if (result === "out" && s.landing?.call !== "out") return false;
+        if (result === "in" && s.landing?.practicalCall !== "in") return false;
+        if (result === "out" && s.landing?.practicalCall !== "out") return false;
     return true;
   });
 
   const drawable = filtered.filter((s) => (layer === "landing" ? s.landing : s.contact));
   const netCount = filtered.filter((s) => s.netFault).length;
-  const hiddenCount = filtered.length - drawable.length - (layer === "landing" ? netCount : 0);
-  const ins = filtered.filter((s) => s.landing?.call === "in");
-  const outs = filtered.filter((s) => s.landing?.call === "out");
+  const hiddenCount = filtered.length - drawable.length;
+  const ins = filtered.filter((s) => s.landing?.practicalCall === "in");
+  const outs = filtered.filter((s) => s.landing?.practicalCall === "out");
+  const estimatedLandings = filtered.filter((s) =>
+    s.landing?.practicalSources.some((source) => source === "estimated_landing" || source === "nominal_line_call"),
+  ).length;
   const depth: Record<DepthZone, number> = { short: 0, middle: 0, deep: 0 };
   for (const s of ins) if (s.landing) depth[depthZone(Math.abs(s.landing.y))] += 1;
   const speeds = filtered.map((s) => s.speedKmh).filter((v): v is number => v !== null);
@@ -178,7 +180,7 @@ export function CourtExplorer({
                         x={p.x}
                         y={p.y}
                         color={color}
-                        call={layer === "landing" ? (s.landing?.call ?? "unknown") : "contact"}
+                        call={layer === "landing" ? (s.landing?.practicalCall ?? "unknown") : "contact"}
                         estimated={estimated}
                         dimmed={selected !== null && selected !== s.id}
                         r={selected === s.id ? 0.34 : 0.24}
@@ -255,25 +257,12 @@ export function CourtExplorer({
             {filtered.length}
             <span className="ml-1 text-sm font-normal text-muted-foreground">本</span>
           </p>
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-lg bg-muted/60 py-2">
-              <dt className="text-muted-foreground">イン</dt>
-              <dd className="font-numeric text-base font-semibold">{ins.length}</dd>
-            </div>
-            <div className="rounded-lg bg-muted/60 py-2">
-              <dt className="text-muted-foreground">アウト</dt>
-              <dd className="font-numeric text-base font-semibold">{outs.length}</dd>
-            </div>
-            <div className="rounded-lg bg-muted/60 py-2">
-              <dt className="text-muted-foreground">ネット</dt>
-              <dd className="font-numeric text-base font-semibold">{netCount}</dd>
-            </div>
-          </dl>
-          {hiddenCount > 0 && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              {layer === "landing" ? "落ちた場所" : "打った場所"}を読み取れなかった{hiddenCount}本は地図に出ていません。
-            </p>
-          )}
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">打球の内訳</summary>
+            <p className="mt-1">イン {ins.length}本、アウト {outs.length}本、ネット {netCount}本。</p>
+            {estimatedLandings > 0 && <p>着地やライン判定に推定を含む打球 {estimatedLandings}本。</p>}
+            {hiddenCount > 0 && <p>図に出せる座標がない打球 {hiddenCount}本。</p>}
+          </details>
         </div>
 
         <div className="flex flex-col gap-3 rounded-2xl border bg-card p-5">
@@ -285,9 +274,10 @@ export function CourtExplorer({
               <Share key={z} label={DEPTH_LABEL[z]} count={depth[z]} total={ins.length} color={color} />
             ))
           )}
-          <p className="text-[11px] text-muted-foreground">
-            ネットから相手のベースラインまで（{COURT.halfLength.toFixed(1)} m）を3等分しています。
-          </p>
+          <details className="text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer">集計の詳細</summary>
+            <p>インと判定できた {ins.length}本を、ネットから相手のベースラインまでの3区分で集計。</p>
+          </details>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -297,7 +287,10 @@ export function CourtExplorer({
               {speeds.length ? Math.round(avg(speeds)) : "—"}
               {speeds.length > 0 && <span className="ml-0.5 text-xs font-normal text-muted-foreground">km/h</span>}
             </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{speeds.length}/{filtered.length}本で計測</p>
+            <details className="mt-1 text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer">集計の詳細</summary>
+              <p>{speeds.length}/{filtered.length}本で計測</p>
+            </details>
           </div>
           <div className="rounded-2xl border bg-card p-4">
             <p className="text-xs text-muted-foreground">ネット上の高さ</p>
@@ -305,7 +298,10 @@ export function CourtExplorer({
               {clearances.length ? avg(clearances).toFixed(2) : "—"}
               {clearances.length > 0 && <span className="ml-0.5 text-xs font-normal text-muted-foreground">m</span>}
             </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{clearances.length}/{filtered.length}本で計測</p>
+            <details className="mt-1 text-[11px] text-muted-foreground">
+              <summary className="cursor-pointer">集計の詳細</summary>
+              <p>{clearances.length}/{filtered.length}本で計測</p>
+            </details>
           </div>
         </div>
       </aside>

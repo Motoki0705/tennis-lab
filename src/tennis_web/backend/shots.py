@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import asdict
 from typing import Any, get_args
 
 from src.tennis_scene.analytics.player_observations.court_ends import (
@@ -11,7 +12,11 @@ from src.tennis_scene.analytics.player_observations.court_ends import (
     read_c16_court_ends,
 )
 from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
-from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
+from src.tennis_scene.analytics.shot_outcomes import (
+    practical_landing,
+    practical_shot_outcome,
+    shot_analysis_outcome,
+)
 from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     Tables,
@@ -27,6 +32,7 @@ from src.tennis_web.backend.schemas import (
     MatchPair,
     MatchSide,
     PlayerRef,
+    PracticalShotResult,
     Shot,
     ShotAnalysisOutcome,
     ShotAnalysisRow,
@@ -212,12 +218,16 @@ class ShotProjection:
         end, source, reason = self._shot_end(shot)
         row = self._shot(shot, index, end, source, reason)
         trajectory, trajectory_reason = self._trajectory(shot, end, reason)
+        outcome = shot_analysis_outcome(shot)
+        practical = practical_shot_outcome(shot, strict=outcome)
         return ShotAnalysisRow(
             **row.model_dump(),
             point_id=point_id,
             zone=shot.zone.zone,
             zone_missing_reason=shot.zone.missing_reason,
-            outcome=ShotAnalysisOutcome.model_validate(shot_analysis_outcome(shot).to_record()),
+            practical_zone=shot.practical_zone,
+            outcome=ShotAnalysisOutcome.model_validate(outcome.to_record()),
+            practical_outcome=PracticalShotResult.model_validate(asdict(practical)) if practical else None,
             trajectory=trajectory,
             trajectory_missing_reason=trajectory_reason,
         )
@@ -307,11 +317,15 @@ def _landing_position(
     if x is None or y is None:
         return None, "landing_coordinates_missing"
     call = shot.landing_call
+    practical = practical_landing(shot)
+    practical_call = call if call in ("in", *OUT_CAUSES) else practical.result if practical else None
     return LandingPosition(
         x=sign * x,
         y=sign * y,
         source=source,
         call="in" if call == "in" else "out" if call in OUT_CAUSES else "unknown",
+        practical_call="in" if practical_call == "in" else "out" if practical_call in OUT_CAUSES else "unknown",
+        practical_sources=list(practical.sources) if practical is not None and practical_call == practical.result else [],
     ), None
 
 

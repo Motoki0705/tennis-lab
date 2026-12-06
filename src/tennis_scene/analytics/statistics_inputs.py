@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     READABLE_DEFINITION_VERSIONS,
     SERVE_SUBTYPES,
+    representative_landing_bins,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -19,6 +20,7 @@ from src.tennis_scene.analytics.metrics import (
     MatchPointId,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
+from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     reviewed_score_row,
@@ -26,9 +28,11 @@ from src.tennis_scene.analytics.sequence_outcomes import (
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONES,
+    ContactZone,
     ContactZoneEvidence,
     StrokeType,
     merged_contact_zone,
+    nearest_contact_zone,
     stroke_type,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -96,6 +100,13 @@ class Contact:
     zone: ContactZoneEvidence = ContactZoneEvidence(None, "shot_geometry_missing")
     shot_analysis_line_call: GeometryLineCall | None = None
     shot_analysis_line_hold: str | None = None
+    nominal_landing_bins: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def practical_zone(self) -> ContactZone | None:
+        return nearest_contact_zone(
+            self.zone, self.geometry.get("contact_y_m") if self.geometry is not None else None
+        )
 
     @property
     def id(self) -> int:
@@ -465,6 +476,7 @@ def _contact(
     reason: str | None,
     line_sources: tuple[str, ...] | None,
     geometry_reference: bool,
+    profiles: dict[int, CourtNetProfile],
 ) -> Contact:
     group.sort(
         key=lambda shot: (
@@ -525,11 +537,12 @@ def _contact(
     )
     if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
+    representative = measured[0] if measured else None
     return Contact(
         tuple(group),
         point_id,
         reason,
-        measured[0] if measured else None,
+        representative,
         tuple(sorted(row["id"] for row in measured)),
         identity_conflict,
         bins,
@@ -542,8 +555,28 @@ def _contact(
         zone=merged_contact_zone(measured),
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
+        nominal_landing_bins=_nominal_landing_bins(representative, profiles),
     )
 
+
+def _nominal_landing_bins(row: Row | None, profiles: dict[int, CourtNetProfile]) -> dict[str, str]:
+    if row is None or row.get("landing_depth_m") is None:
+        return {}
+    quality = row["quality_json"]
+    landing = quality.get("landing_analysis_xyz_m")
+    profile = profiles.get(row["profile_id"]) if "profile_id" in row else None
+    match_format = quality.get("match_format")
+    if landing is None or profile is None or match_format not in ("singles", "doubles"):
+        return {}
+    contact = quality.get("contact_analysis_xyz_m")
+    width = profile.singles_width_m if match_format == "singles" else profile.doubles_width_m
+    return representative_landing_bins(
+        landing[0],
+        row["landing_depth_m"],
+        half_width=width / 2,
+        contact_x=contact[0] if contact is not None else None,
+        radius=profile.ball_radius_m,
+    )
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
     if (hold := local[0].row.get("evidence_json", {}).get(SEQUENCE_BINDING, {}).get("hold_reason")) is not None:
@@ -604,6 +637,7 @@ def _canonical(
     geometry: dict[int, Row],
     line_sources: tuple[str, ...] | None,
     geometry_reference: bool,
+    profiles: dict[int, CourtNetProfile],
     sequence: Row | None = None,
 ) -> CanonicalPoint:
     local.sort(
@@ -618,7 +652,7 @@ def _canonical(
     contacts = tuple(
         sorted(
             (
-                _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference)
+                _contact(group, clips, geometry, root.id, reason, line_sources, geometry_reference, profiles)
                 for group in _physical_contacts(
                     (shot for point in local for shot in point.shots), clips
                 )
@@ -720,6 +754,10 @@ def statistics_input(
     clips = {row["id"]: row for row in tables["clips"]}
     reader = AttributionReader(tables)
     geometry = shot_geometry_by_event(tables)
+    profiles = {
+        row["id"]: CourtNetProfile.from_record(row)
+        for row in tables.get("court_net_profiles", ())
+    }
     events = group_rows(tables["ball_events"], "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:
@@ -829,7 +867,7 @@ def statistics_input(
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
-            clips, geometry, line_sources, geometry_reference, sequence_by_point.get(local[0].id),
+            clips, geometry, line_sources, geometry_reference, profiles, sequence_by_point.get(local[0].id),
         )
         for key, local in groups.items()
     ]
@@ -873,6 +911,7 @@ def statistics_input(
                 else "point_assignment_unknown",
                 line_sources,
                 geometry_reference,
+                profiles,
             )
             contacts.append(contact)
             orphans.setdefault(event["clip_id"], []).append(contact)

@@ -3,7 +3,7 @@
 import { useRovingRadios } from "@/components/controls/segmented";
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
-import { CONTACT_ZONES, shotOutcomeGroup, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import { CONTACT_ZONES, practicalOutcomeGroup, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { ContactZone, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { COURT, facingUp } from "@/lib/court/geometry";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ export const ZONE_SHORT_LABEL: Record<ContactZone, string> = {
   behind_baseline: "後方",
 };
 
-type ZoneChoice = { counts: Record<ContactZone, number>; selected: ContactZone; onSelect: (zone: ContactZone) => void };
+type ZoneChoice = { selected: ContactZone; onSelect: (zone: ContactZone) => void };
 
 /** Distance from the net to the far edge of a zone's band, clipped to the drawn apron. */
 function bandEnd(zone: ContactZone): number {
@@ -31,7 +31,7 @@ function bandEnd(zone: ContactZone): number {
  * picture: the chosen band is filled, and a click on a band is a shortcut for
  * the zone radios laid over the court.
  */
-function ZoneBands({ selected, onSelect, color }: Omit<ZoneChoice, "counts"> & { color: string }) {
+function ZoneBands({ selected, onSelect, color }: ZoneChoice & { color: string }) {
   return (
     <g aria-hidden>
       {CONTACT_ZONES.map((zone) => {
@@ -85,7 +85,7 @@ function ZoneBands({ selected, onSelect, color }: Omit<ZoneChoice, "counts"> & {
  * the full court's view box. The chosen zone is a white pill; the keyboard
  * focus is a separate amber outline.
  */
-function ZoneRadios({ counts, selected, onSelect }: ZoneChoice) {
+function ZoneRadios({ selected, onSelect }: ZoneChoice) {
   const radio = useRovingRadios(CONTACT_ZONES, selected, onSelect);
   return (
     <div role="radiogroup" aria-label="打った場所のエリア" className="pointer-events-none absolute inset-0">
@@ -103,7 +103,7 @@ function ZoneRadios({ counts, selected, onSelect }: ZoneChoice) {
               active ? "bg-white font-semibold text-foreground shadow" : "bg-black/45 text-white hover:bg-black/65",
             )}
           >
-            {ZONE_SHORT_LABEL[zone]} <span className="font-numeric">{counts[zone]}本</span>
+            {ZONE_SHORT_LABEL[zone]}
           </button>
         );
       })}
@@ -182,7 +182,7 @@ export function ShotCourt({
         const netEnd = !landing && row.outcome.result === "net_error" && lastPoint ? facingUp(side, lastPoint[1], lastPoint[2]) : null;
         const target = landing ?? netEnd ?? contact;
         if (!target) return null;
-        const call = MARK[shotOutcomeGroup(row.outcome)];
+        const call = MARK[practicalOutcomeGroup(row.practicalOutcome)];
         const r = half === "far" ? 0.3 : state === "selected" ? 0.32 : 0.22;
         return (
           <g

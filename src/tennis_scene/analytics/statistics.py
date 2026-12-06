@@ -38,6 +38,12 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionPhase,
     PositionZone,
 )
+from src.tennis_scene.analytics.practical_estimates import (
+    PRACTICAL_VERSION,
+    PracticalEstimate,
+    PracticalSource,
+    practical_value,
+)
 from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
@@ -54,7 +60,11 @@ from src.tennis_scene.analytics.shot_analysis import (
     SHOT_MISS_RESULTS,
     shot_conditions,
 )
-from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
+from src.tennis_scene.analytics.shot_outcomes import (
+    practical_landing,
+    practical_shot_outcome,
+    shot_analysis_outcome,
+)
 from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     Tables,
@@ -97,6 +107,7 @@ from src.tennis_scene.analytics.statistics_scoring import (
 )
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
+    most_likely_transitions,
     pair_point,
 )
 from src.tennis_scene.analytics.statistics_serves import (
@@ -154,6 +165,7 @@ class Sample:
     geometry_ids: tuple[int, ...] = ()
     measurement: float | None = None
     estimated_measurement: bool = False
+    practical_sources: tuple[PracticalSource, ...] = ()
 
 
 _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
@@ -324,6 +336,43 @@ class Cell:
     unknown_by_reason: dict[str, int]
 
 
+def _practical_estimate(
+    definition: MetricDefinition, samples: Iterable[Sample], policy: ConfirmationPolicy
+) -> PracticalEstimate:
+    resolved = []
+    candidates = unknown = estimated = 0
+    counts: Counter[PracticalSource] = Counter()
+    for sample in samples:
+        candidates += 1
+        if sample.numerator_ids is None:
+            unknown += not sample.excluded or sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS
+            continue
+        resolved.append(sample)
+        sources = set(sample.practical_sources)
+        if sample.route in policy.outcome_dependent:
+            sources.add("outcome_dependent")
+        if sample.route == ConfirmationRoute.RULE_WINNER:
+            sources.add("inferred_winner")
+        if sample.geometry_line_call is not None:
+            sources.add("observed_landing")
+        if sample.estimated_measurement:
+            sources.add("estimated_measurement")
+        counts.update(sources)
+        estimated += bool(sources)
+    n = len({item for sample in resolved for item in sample.numerator_ids or ()})
+    d = len(resolved)
+    total = None
+    if d and definition.value_kind == "mean":
+        measurements = [sample.measurement for sample in resolved if sample.measurement is not None]
+        if len(measurements) != d:
+            raise ValueError(f"Missing measurement in practical {definition.metric_id} samples")
+        total = fsum(measurements)
+    return PracticalEstimate(
+        PRACTICAL_VERSION, practical_value(definition.value_kind, n, d, total),
+        n, d, candidates, unknown, estimated, dict(sorted(counts.items())), total,
+    )
+
+
 def _cell(
     definition: MetricDefinition,
     subject: Subject,
@@ -333,13 +382,18 @@ def _cell(
     reference: bool = False,
     reference_below_high: bool = False,
     predicted_contact_coverage: dict[str, Any] | None = None,
+    practical_samples: Iterable[Sample] | None = None,
 ) -> Cell:
     policy = (
         PREDICTED_CONTACT_POLICIES[definition.metric_id]
         if predicted_contact_coverage is not None
         else CONFIRMATION_POLICIES[definition.metric_id]
     )
-    population = tuple(_apply_confirmation(sample, policy) for sample in samples)
+    raw = tuple(samples)
+    population = tuple(_apply_confirmation(sample, policy) for sample in raw)
+    practical = _practical_estimate(
+        definition, raw if practical_samples is None else practical_samples, policy
+    )
     resolved = [sample for sample in population if sample.numerator_ids is not None]
     numerator = sorted(
         {item for sample in resolved for item in sample.numerator_ids or ()}
@@ -545,7 +599,10 @@ def _cell(
             definition.definition_version,
             subject.kind,
             subject.id,
-            {**filters, "confirmation_evidence": confirmation},
+            {
+                **filters,
+                "confirmation_evidence": {**confirmation, "practical_estimate": asdict(practical)},
+            },
             bin_version,
             n,
             d,
@@ -1141,7 +1198,8 @@ def _shot_owner(shot: Contact, subject: Subject) -> tuple[str | None, Side | Non
 
 
 def _shot_population(
-    shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any]
+    shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any],
+    *, practical: bool = False,
 ) -> Sample | None:
     analysis = metric_id in SHOT_ANALYSIS_METRICS
     exclusion = shot.analysis_exclusion if analysis else shot.exclusion
@@ -1172,18 +1230,30 @@ def _shot_population(
             if actor is not None and actor != subject.id:
                 return _excluded(shot.id, "other_shot_subject")
             return _unknown(shot.id, reason or "landing_missing")
-        if source != "observed":
+        if source != "observed" and not (practical and source == "estimated"):
             return _excluded(shot.id, "estimated_landing")
     actual = _shot_bins(shot)
     bins = filters.get("bins", {})
+    if practical and metric_id.startswith("conditional.landing_"):
+        landing_bins = dict(shot.nominal_landing_bins)
+        if shot.geometry is not None and shot.geometry["landing_source_kind"] == "estimated":
+            landing_bins.update({
+                axis: key for axis, key in shot.geometry["bins_json"].items()
+                if axis.startswith("landing_")
+            })
+        actual.update({
+            axis: key for axis, key in landing_bins.items()
+            if axis not in actual and axis not in shot.bin_reasons
+        })
     if analysis:
         if "stroke" in bins and shot.stroke not in ANALYSIS_STROKES:
             reason = "volley_center" if shot.stroke == "volley_center" else "shot_subtype_unknown"
             return _excluded(shot.id, reason)
         if shot.stroke is not None:
             actual["stroke"] = shot.stroke
-        if shot.zone.zone is not None:
-            actual["zone"] = shot.zone.zone
+        zone = shot.practical_zone if practical else shot.zone.zone
+        if zone is not None:
+            actual["zone"] = zone
     if any(axis in actual and actual[axis] != key for axis, key in bins.items()):
         return _excluded(shot.id, "other_bin")
     if actor is not None and actor != subject.id:
@@ -1223,9 +1293,10 @@ def _shot_population_gt(
 
 
 def _shot_sample(
-    metric_id: str, subject: Subject, shot: Contact, filters: dict[str, Any]
+    metric_id: str, subject: Subject, shot: Contact, filters: dict[str, Any],
+    *, practical: bool = False,
 ) -> Sample:
-    if (hold := _shot_population(shot, subject, metric_id, filters)) is not None:
+    if (hold := _shot_population(shot, subject, metric_id, filters, practical=practical)) is not None:
         return hold
     if metric_id == "shot.count":
         sample = _result(shot.id, True)
@@ -1237,6 +1308,16 @@ def _shot_sample(
         )
     elif metric_id in SHOT_MEASUREMENT_UNITS:
         sample = _shot_measurement(shot, metric_id)
+    elif metric_id in SHOT_MISS_RESULTS and practical:
+        outcome = practical_shot_outcome(shot)
+        if outcome is None:
+            return _shot_miss_sample(shot, metric_id)
+        requested = SHOT_MISS_RESULTS[metric_id]
+        sample = _result(
+            shot.id,
+            outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+            practical_sources=outcome.sources,
+        )
     elif metric_id in SHOT_MISS_RESULTS:
         sample = _with_outcome_gt(
             _shot_miss_sample(shot, metric_id), shot.outcome_gt
@@ -1252,10 +1333,49 @@ def _shot_sample(
         sample = _with_outcome_gt(
             _shot_result(metric_id, shot, filters, attempts, policy), refs
         )
+        if practical and sample.numerator_ids is None:
+            sample = _practical_shot_result(metric_id, shot, filters, sample)
     if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and sample.numerator_ids is not None:
         sample = replace(sample, geometry_ids=shot.geometry_ids)
+    if practical and sample.numerator_ids is not None:
+        sources = _practical_bin_sources(shot, filters)
+        return replace(sample, practical_sources=(*sample.practical_sources, *sources))
     if refs := _shot_population_gt(shot, metric_id, filters):
         return _with_outcome_gt(sample, (*sample.outcome_gt, *refs), used=True)
+    return sample
+
+
+def _practical_bin_sources(shot: Contact, filters: dict[str, Any]) -> tuple[PracticalSource, ...]:
+    bins = filters.get("bins", {})
+    sources: list[PracticalSource] = []
+    if "zone" in bins and shot.zone.zone is None:
+        sources.append("nearest_bin")
+    landing_axes = {axis for axis in bins if axis.startswith("landing_")}
+    if landing_axes:
+        geometry = shot.geometry
+        if geometry is not None and geometry["landing_source_kind"] == "estimated":
+            sources.append("estimated_landing")
+        if geometry is not None and landing_axes - (shot.bins.keys() | geometry["bins_json"].keys()):
+            sources.append("nearest_bin")
+    return tuple(sources)
+
+
+def _practical_shot_result(
+    metric_id: str, shot: Contact, filters: dict[str, Any], sample: Sample
+) -> Sample:
+    if metric_id in _LANDING_CALL_METRICS:
+        if (call := practical_landing(shot)) is not None:
+            requested = filters.get("landing_result")
+            return _result(
+                shot.id, call.result in OUT_CAUSES if requested is None else call.result == requested,
+                practical_sources=call.sources,
+            )
+    elif (
+        metric_id in ("conditional.shot_error_rate", "shot.terminal_error_rate")
+        and shot.role != "serve"
+        and (outcome := practical_shot_outcome(shot)) is not None
+    ):
+        return _result(shot.id, outcome.result in SHOT_ERRORS, practical_sources=outcome.sources)
     return sample
 
 
@@ -1403,7 +1523,8 @@ def _shot_result(
 
 
 def _shot_point_sample(
-    metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
+    metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any],
+    *, practical: bool = False,
 ) -> Sample | None:
     if point.sequence_point_ids and point.id is None:
         assert point.reason is not None
@@ -1421,7 +1542,7 @@ def _shot_point_sample(
     eligible = []
     holds = []
     for shot in point.shots:
-        hold = _shot_population(shot, subject, metric_id, filters)
+        hold = _shot_population(shot, subject, metric_id, filters, practical=practical)
         if hold is None:
             eligible.append(shot)
         else:
@@ -1488,6 +1609,12 @@ def _shot_point_sample(
     if len(sides) != 1:
         return _unknown(point.id, "shot_scoring_team_unknown")
     credited = next(iter(sides))
+    sources = tuple(
+        sorted({
+            source for shot in eligible if side(shot) == credited
+            for source in _practical_bin_sources(shot, filters)
+        })
+    ) if practical else ()
     return _with_outcome_gt(
         _result(
             point.id,
@@ -1496,6 +1623,7 @@ def _shot_point_sample(
                 shot.id for shot in eligible if side(shot) == credited
             ),
             route=ConfirmationRoute.RULE_WINNER if point.inferred else None,
+            practical_sources=sources,
         ),
         refs,
         used=bool(refs),
@@ -1617,6 +1745,40 @@ def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
                     )
 
 
+def _path_sample(unit: RateUnit) -> Sample:
+    if unit.outcomes == {"outside"}:
+        return _excluded(unit.point_id, "outside_selected_path_population")
+    if unit.outcomes in ({"won"}, {"lost"}) and unit.point_id is not None:
+        return _result(unit.point_id, "won" in unit.outcomes, practical_sources=("most_likely_path",))
+    return _unknown(unit.point_id, unit.hold_reason or "selected_path_outcome_unknown")
+
+
+def _path_point(
+    point: CanonicalPoint, path: SequenceRatePopulation | None
+) -> CanonicalPoint:
+    if path is None or point.reason is not None or (point.winner is not None and point.server is not None):
+        return point
+    facts = path.point_facts(point)
+    if facts is None:
+        return point
+    winner, server = facts["winner_team"], facts["server_team"]
+    # For a bounded reviewed sequence, the ledger takes precedence over either path fact.
+    if point.winner is not None and point.winner != winner:
+        return point
+    if point.server is not None and point.server != server:
+        return point
+    return replace(point, local=tuple(
+        replace(view, winner=view.winner or winner, server=view.server or server)
+        for view in point.local
+    ))
+
+
+def _mark_path(sample: Sample, point: CanonicalPoint, practical: CanonicalPoint) -> Sample:
+    if practical is point or sample.numerator_ids is None:
+        return sample
+    return replace(sample, practical_sources=(*sample.practical_sources, "most_likely_path"))
+
+
 def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
@@ -1638,20 +1800,26 @@ def aggregate_cells(
     match = tables["match_contexts"][0]
     runs = tables.get("ingest_runs", ())
     config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
-    sequence_population = None
-    if sequence:
+    sequence_population = path_population = None
+    if sequence or scope.get("mode") == REVIEWED_SEQUENCE:
         rules = match_scoring_rules(match)
         if rules is None:
             raise ValueError("Annotated sequence statistics require valid scoring rules")
-        sequence_population = SequenceRatePopulation(
-            tables, data.points, rules, clip_subset=clip_subset,
-        )
-    candidate_population = None
+        if sequence:
+            sequence_population = SequenceRatePopulation(
+                tables, data.points, rules, clip_subset=clip_subset,
+            )
+        if transitions := most_likely_transitions(tables.get("match_sequence_transitions", [])):
+            path_population = SequenceRatePopulation(
+                tables, data.points, rules, clip_subset=clip_subset, transitions=transitions,
+            )
+    candidate_population = candidate_path = None
     if config.get("estimator_version") == AUTO_SCORE_VERSION:
         rules = match_scoring_rules(match)
         if rules is None:
             raise ValueError("Candidate score statistics require valid scoring rules")
         candidate_population = score_candidate_population(data.points, rules)
+        candidate_path = score_candidate_population(data.points, rules, select_path=True)
     games, opportunities = (
         score_populations(data.points, match)
         if candidate_population is None and sequence_population is None else ([], {})
@@ -1676,6 +1844,8 @@ def aggregate_cells(
         )
     points = {point.id: point for point in data.points if point.id is not None}
     pair_points = tuple(pair_point(point) for point in data.points) if sequence else data.points
+    practical_points = {point.id: _path_point(point, path_population) for point in data.points if point.id is not None}
+    path_fills_points = any(point is not practical_points[point_id] for point_id, point in points.items())
     held_clips = {point.clip_id for point in data.points if point.sequence_point_ids and point.id is None}
     orphan_groups = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
     if clip_subset is not None:
@@ -1730,17 +1900,28 @@ def aggregate_cells(
                 if subject.kind not in definition.subject_types:
                     continue
                 samples: Iterable[Sample]
+                practical_samples: Iterable[Sample] | None = None
                 subject_points = data.points if subject.kind == "team" else pair_points
                 if sequence_population is not None and metric_id in SCORE_METRICS:
                     samples = (
                         _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point)
                         for point, unit in sequence_population.units(metric_id, subject.kind, subject.id)
                     )
+                    if path_population is not None:
+                        practical_samples = (
+                            _path_sample(unit)
+                            for _, unit in path_population.units(metric_id, subject.kind, subject.id)
+                        )
                 elif sequence_population is not None and (route := SEQUENCE_SERVICE_RATE_ROUTES.get(metric_id)) is not None:
                     samples = (
                         _trace_sequence(_candidate_sample(unit, game=False, route=route), point)
                         for point, unit in sequence_population.service_units(metric_id, subject.kind, subject.id)
                     )
+                    if path_population is not None:
+                        practical_samples = (
+                            _path_sample(unit)
+                            for _, unit in path_population.service_units(metric_id, subject.kind, subject.id)
+                        )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
                     is_game = definition.unit == "game"
                     units = candidate_population.units(metric_id, subject.kind, subject.id)
@@ -1755,11 +1936,27 @@ def aggregate_cells(
                     samples = (
                         _candidate_sample(unit, game=is_game) for unit in units
                     )
+                    assert candidate_path is not None
+                    practical_samples = (
+                        _path_sample(unit)
+                        for unit in candidate_path.units(metric_id, subject.kind, subject.id)
+                        if clip_subset is None or (
+                            all(key in points for key in unit.point_ids) and bool(unit.point_ids)
+                            if is_game else unit.point_id in points
+                        )
+                    )
                 elif definition.unit == "shot_attempt":
                     samples = (
                         _shot_sample(metric_id, subject, shot, filters)
                         for shot in data.contacts
                     )
+                    if metric_id in SHOT_ANALYSIS_METRICS or metric_id in _LANDING_CALL_METRICS or metric_id in (
+                        "conditional.shot_error_rate", "shot.terminal_error_rate",
+                    ):
+                        practical_samples = (
+                            _shot_sample(metric_id, subject, shot, filters, practical=True)
+                            for shot in data.contacts
+                        )
                 elif definition.unit == "game":
                     samples = (
                         _game_sample(metric_id, subject, game, points) for game in games
@@ -1784,6 +1981,17 @@ def aggregate_cells(
                         )
                         is not None
                     )
+                    if metric_id != "shot.unreturned_point_count":
+                        practical_samples = (
+                            _mark_path(sample, point, practical)
+                            for point in (*subject_points, *orphan_groups)
+                            for practical in (
+                                practical_points.get(point.id, point) if point.id is not None and (subject.kind == "team" or not sequence) else point,
+                            )
+                            if (sample := _shot_point_sample(
+                                metric_id, subject, practical, filters, practical=True
+                            )) is not None
+                        )
                 else:
                     samples = (
                         _trace_sequence(_point_result(
@@ -1792,6 +2000,19 @@ def aggregate_cells(
                         ), point)
                         for point in subject_points
                     )
+                    if (
+                        path_fills_points
+                        and metric_id != "point.played_count"
+                        and (subject.kind == "team" or not sequence)
+                    ):
+                        practical_samples = (
+                            _mark_path(_point_result(
+                                metric_id, subject, practical, filters, opportunities,
+                                reference_below_high=reference_below_high,
+                            ), point, practical)
+                            for point in subject_points
+                            for practical in (practical_points.get(point.id, point) if point.id is not None else point,)
+                        )
                 cells.append(
                     _cell(
                         definition,
@@ -1803,6 +2024,7 @@ def aggregate_cells(
                         predicted_contact_coverage=(
                             predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
                         ),
+                        practical_samples=practical_samples,
                     )
                 )
     return cells

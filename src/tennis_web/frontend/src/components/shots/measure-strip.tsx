@@ -1,8 +1,8 @@
 import { meanPopulation, type ShotCell, type ShotCellSet } from "@/lib/contract/shot-analysis";
+import { MetricDetails } from "@/components/metrics/metric-value";
 import type { MetricValue, ShotAnalysisRow } from "@/lib/contract/types";
 import { metricText } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ShotKindBadge } from "./miss-summary";
 
 /** Shared axis of a measure, so every strip on a screen uses the same scale. */
 export type MeasureDomain = { min: number; max: number };
@@ -102,7 +102,6 @@ export function MeasureStrip({
           <span className={cn("font-numeric text-sm font-semibold", value.kind === "unavailable" && "font-normal text-muted-foreground")}>
             {metricText(value, unit)}
           </span>
-          <ShotKindBadge kind={value.kind} />
         </span>
       </div>
       {axis && (
@@ -130,13 +129,9 @@ export function MeasureStrip({
           </span>
         </div>
       )}
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        {footnoteParts(cell, samples, unplaced).map((part) => (
-          <span key={part} className="inline-block whitespace-nowrap">
-            {part}
-          </span>
-        ))}
-      </p>
+      <MetricDetails unit={unit} value={value} evidence={cell.evidence}>
+        <p>{measureFootnote(cell, samples, unplaced)}</p>
+      </MetricDetails>
     </div>
   );
 }

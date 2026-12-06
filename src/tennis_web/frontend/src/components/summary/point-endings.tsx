@@ -24,9 +24,10 @@ export function PointEndings({ sides, endings }: { sides: [MatchSide, MatchSide]
         <h2 id="endings-heading" className="text-lg font-semibold">
           どうやって失点したか
         </h2>
-        <p className="text-sm text-muted-foreground">
-          失点の原因をペアごとに数えました。勝敗か終わり方が確定していない{unknown}ポイントは含みません。
-        </p>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">集計の詳細</summary>
+          <p className="mt-1">勝敗と終わり方を確認できた失点を集計しました。判定保留 {unknown}ポイント。</p>
+        </details>
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <div className="h-80 w-full">

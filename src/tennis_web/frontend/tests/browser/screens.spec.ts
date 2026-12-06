@@ -211,16 +211,16 @@ for (const opener of OPENERS) {
   });
 }
 
-test("the summary shows all four value kinds", async ({ page }) => {
+test("the summary displays one number and keeps its original interval behind a disclosure", async ({ page }) => {
   await page.goto("/matches/demo-001");
-  const legend = page.getByText("数字の見方:").locator("..");
-  for (const label of ["確定", "参考", "範囲", "出せません"]) {
-    await expect(legend.getByText(label, { exact: true })).toBeVisible();
-  }
   const board = page.locator("section[aria-labelledby=metrics-heading]");
-  for (const label of ["確定", "参考", "範囲", "出せません"]) {
-    expect(await board.getByText(label, { exact: true }).count()).toBeGreaterThan(1);
-  }
+  const interval = board.getByText(/^厳格な集計の範囲/).first();
+  const details = interval.locator("xpath=ancestor::details");
+  await expect(interval).toBeHidden();
+  await expect(details.locator("..").getByText(/^\d+%$/)).toBeVisible();
+  await details.locator("summary").click();
+  await expect(interval).toBeVisible();
+  await expect(details.getByText(/勝敗の推定/)).toBeVisible();
 });
 
 test("an insight links to its evidence on the court map", async ({ page }) => {
@@ -230,60 +230,41 @@ test("an insight links to its evidence on the court map", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "コートで見る配球" })).toBeVisible();
 });
 
-const KIND_LABELS = ["確定", "参考", "範囲", "出せません"];
-/** A rate's shots in four groups, empty groups left out; "none" only when no shot might belong. */
-const RATE_COUNTS = "結果あり \\d+本（ミス \\d+・イン \\d+）(／範囲に使った \\d+本)?(／保留 \\d+本)?(／所属未確定 \\d+本)?|この条件の打球はありません";
-/** What a mean's dots and value count, when the condition has rows. */
-const MEAN_DOTS = "点: (測れた\\d+本|図に出せる\\d+本（座標を出せない打球 \\d+本）)／平均: 採用\\d+本(・保留 \\d+本)?(・所属未確定 \\d+本)?";
-const MEAN_COUNTS = `${MEAN_DOTS}|この条件の打球は0本（所属未確定 \\d+本）|この条件の打球はありません`;
+const SCALAR_RATE = /^(\d+(\.\d+)?%|—)$/;
 
-test("the stroke screen compares the five strokes with value kinds and counts", async ({ page }, info) => {
+test("the stroke screen displays scalar rates and opens their evidence on demand", async ({ page }, info) => {
   const errors = collectErrors(page);
   await page.goto("/matches/demo-001/strokes");
   const cards = page.getByRole("region", { name: "種類ごとの比較" }).getByRole("article");
   await expect(cards).toHaveCount(5);
   for (const [i, label] of ["フォア", "バック", "フォアボレー", "バックボレー", "スマッシュ"].entries()) {
     const card = cards.nth(i);
-    await expect(card.getByRole("heading")).toHaveText(new RegExp(`^${label}\\d+本$`));
-    await expect(card.getByText("ミス率")).toBeVisible();
-    await expect(card.getByText(new RegExp(`^(${RATE_COUNTS})$`)).first()).toBeVisible();
-    await expect(card.getByText(new RegExp(`^(${MEAN_COUNTS})$`))).toHaveCount(2);
+    await expect(card.getByRole("heading")).toHaveText(label);
+    const rate = card.getByText("ミス率", { exact: true }).locator("..");
+    await expect(rate.getByText(SCALAR_RATE)).toBeVisible();
+    await expect(card.locator("details[open]")).toHaveCount(0);
   }
-  // Forehands whose court end is unresolved have no court position: the landing map, the height strip and the
-  // detail's court say how many are not drawn, while the stored mean still adopts their heights.
   const forehand = cards.first();
-  await expect(forehand.locator("figcaption")).toContainText(/・座標を出せない打球 [1-9]\d*本/);
-  await expect(forehand.getByRole("group", { name: "打点の高さ" }).getByText(/^点: 図に出せる\d+本（座標を出せない打球 [1-9]\d*本）／平均: 採用\d+本/)).toBeVisible();
-  await expect(page.getByText(/座標を出せない打球 [1-9]\d*本は図にありません。/)).toBeVisible();
-  // Every dot and mean line of the strips sits on the shared axis, the stored means beyond the drawable heights too.
+  const missDetails = forehand.locator("details").filter({ has: page.locator('dl[aria-label="ミスの内訳"]') });
+  await expect(missDetails.locator("dl")).toBeHidden();
+  await missDetails.locator("summary").click();
+  await expect(missDetails.getByText(/^厳格な集計の範囲/)).toBeVisible();
+  await expect(missDetails.locator("dd")).toHaveCount(4);
+  await expect(missDetails.getByText(/^推定・自動判定を使った観測/)).toBeVisible();
+
+  const height = forehand.getByRole("group", { name: "打点の高さ" });
+  const dots = height.getByText(/^点: 図に出せる\d+本（座標を出せない打球 [1-9]\d*本）／平均: 採用\d+本/);
+  await expect(dots).toBeHidden();
+  await height.locator("summary").click();
+  await expect(dots).toBeVisible();
   const lefts = await page.locator("[role=group] [style*='left']").evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.left)));
   expect(lefts.length).toBeGreaterThan(0);
   for (const left of lefts) expect(left >= 0 && left <= 100, `${left}%`).toBe(true);
-  // A range of a kind of miss runs from none of the ranged shots being that miss to all of them, unlike the miss rate.
-  const netRange = forehand.getByRole("definition").filter({ has: page.getByRole("img", { name: "範囲" }) }).first();
-  await netRange.getByRole("img", { name: "範囲" }).hover();
-  await expect(page.getByRole("tooltip")).toContainText(/下限はそれらが1本も(ネット|バックアウト|サイドアウト|バック＋サイドアウト)でなかった場合、上限はすべて\1だった場合です/);
-  // Leaving towards the corner can stay inside the tooltip's hover grace area, so close it with Escape.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await forehand.getByText("範囲", { exact: true }).first().hover();
-  await expect(page.getByRole("tooltip")).toContainText("下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です");
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  // Unknown strokes and centre volleys are counted but kept out of the five; shots without a pair count for neither pair.
-  await expect(page.getByText(/種類がわからない\d+本とセンターボレー\d+本は、種類ごとの母数に入れていません。/)).toBeVisible();
-  await expect(page.getByText(/打ったペアがわからない[1-9]\d*本は、どちらのペアにも入れていません。/)).toBeVisible();
-  // Beyond the legend, the cards and the zone split of the two pairs show references, ranges and missing values.
-  // No demo rate is confirmed: by the analytics' rule every condition has an automatic result or a held shot.
-  const seen = new Set<string>();
-  for (const pair of [0, 1]) {
-    if (pair === 1) {
-      await page.getByRole("radiogroup", { name: "打ったペア" }).getByRole("radio").nth(1).click();
-      await expect(page).toHaveURL(/side=B/);
-    }
-    for (const label of KIND_LABELS) if ((await page.getByText(label, { exact: true }).count()) > 1) seen.add(label);
-  }
-  expect([...seen].sort()).toEqual(["参考", "範囲", "出せません"].sort());
+  const coverage = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "試合全体のデータの範囲" }) });
+  await coverage.locator("summary").click();
+  await expect(coverage.getByText(/センターボレー/).first()).toBeVisible();
+  await page.getByRole("radiogroup", { name: "打ったペア" }).getByRole("radio").nth(1).click();
+  await expect(page).toHaveURL(/side=B/);
   // Arrow keys move the stroke choice and the focus together, wrapping at the ends.
   const strokes = page.getByRole("radiogroup", { name: "種類を切り替える" });
   await strokes.getByRole("radio", { checked: true }).focus();
@@ -303,22 +284,18 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
   // counts the backhands whose zone is unresolved, which might belong to it.
   const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前/ });
   await expect(netFront.getByText("—")).toBeVisible();
-  await expect(netFront.getByText("出せません")).toBeVisible();
-  await expect(netFront).toContainText(/結果あり 0本（ミス 0・イン 0）／所属未確定 [1-9]\d*本/);
-  // Every listed shot says whether a person confirmed its result, and on what it rests.
+  await netFront.locator("summary").click();
+  await expect(netFront.getByText("この条件で集計できる観測がありません。")).toBeVisible();
   const items = page.getByRole("region", { name: "バックを詳しく見る" }).getByRole("list", { name: "打球の一覧" }).getByRole("listitem");
   await expect(items.first()).toBeVisible();
-  for (const item of await items.all()) {
-    await expect(item.getByText(/^(人が確認|参考|判定なし)$/)).toHaveCount(1);
-    await expect(item.getByText(/^(判定: |結果不明の理由: )/)).toHaveCount(1);
-  }
+  for (const item of await items.all()) await expect(item.locator("[aria-description]")).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-strokes-backhand.png`), fullPage: true });
   expect(errors).toEqual([]);
 });
 
 test("a shot in the stroke list opens its point with the shot selected", async ({ page }) => {
   await page.goto("/matches/demo-001/strokes?stroke=backhand&result=miss");
-  await expect(page.getByRole("radio", { name: /^ミス\s*\d+$/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "ミス", exact: true })).toHaveAttribute("aria-checked", "true");
   const detail = page.getByRole("region", { name: "バックを詳しく見る" });
   const first = detail.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").first();
   await expect(first).toContainText(/ネット|アウト/);
@@ -344,18 +321,18 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   const court = page.getByRole("radiogroup", { name: "打った場所のエリア" });
   await expect(court.getByRole("radio")).toHaveCount(5);
   await expect(page.getByRole("img", { name: /から打ったボールの通り道と着地点$/ }).getByRole("radio")).toHaveCount(0);
-  await expect(court.getByRole("radio", { checked: true })).toHaveAccessibleName(/^ベースライン \d+本$/);
-  await expect(page.getByRole("heading", { name: /^ベースライン付近から打ったショット\d+本$/ })).toBeVisible();
+  await expect(court.getByRole("radio", { checked: true })).toHaveAccessibleName("ベースライン");
+  await expect(page.getByRole("heading", { name: "ベースライン付近から打ったショット", exact: true })).toBeVisible();
 
-  const netFront = court.getByRole("radio", { name: /^ネット前 / });
+  const netFront = court.getByRole("radio", { name: "ネット前", exact: true });
   await netFront.click();
   await expect(page).toHaveURL(/zone=net_front/);
-  await expect(page.getByRole("heading", { name: /^ネット前から打ったショット\d+本$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "ネット前から打ったショット", exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { checked: true })).toContainText("ネット前");
 
   // A click on the band itself, at its right edge away from the shot marks, also chooses the zone.
   const picture = await page.getByRole("img", { name: /から打ったボールの通り道と着地点$/ }).boundingBox();
-  const serviceLine = await court.getByRole("radio", { name: /^サービスライン / }).boundingBox();
+  const serviceLine = await court.getByRole("radio", { name: "サービスライン", exact: true }).boundingBox();
   if (!picture || !serviceLine) throw new Error("the court is not drawn");
   await page.mouse.click(picture.x + picture.width - 4, serviceLine.y + serviceLine.height / 2);
   await expect(page).toHaveURL(/zone=service_line/);
@@ -370,14 +347,14 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   expect(await outline(netFront)).toBe("solid");
   await page.keyboard.press("ArrowDown");
   await expect(page).toHaveURL(/zone=service_line/);
-  const focused = court.getByRole("radio", { name: /^サービスライン / });
+  const focused = court.getByRole("radio", { name: "サービスライン", exact: true });
   await expect(focused).toBeFocused();
   await expect(focused).toHaveAttribute("aria-checked", "true");
   // The focus ring is on the focused radio only, so the current focus can be told apart.
   expect(await outline(focused)).toBe("solid");
   expect(await outline(netFront)).toBe("none");
   await page.keyboard.press("End");
-  await expect(court.getByRole("radio", { name: /^後方 / })).toBeFocused();
+  await expect(court.getByRole("radio", { name: "後方", exact: true })).toBeFocused();
   await expect(page).toHaveURL(/zone=behind_baseline/);
   await page.keyboard.press("Home");
   await expect(netFront).toBeFocused();
@@ -391,9 +368,9 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   await expect(netFront).toHaveAttribute("aria-checked", "true");
   expect(await outline(netFront)).toBe("none");
 
-  // That Tab entered the zone list at the chosen zone. Its badges take no focus, so the arrows move the
-  // choice and the next Tab leaves the list.
+  // The list enters at the chosen zone and has one tab stop.
   const list = page.getByRole("radiogroup", { name: "エリアを選ぶ" });
+  await list.getByRole("radio", { checked: true }).focus();
   await expect(list.getByRole("radio", { checked: true })).toBeFocused();
   await expect(list.getByRole("radio", { checked: true })).toContainText("ネット前");
   await expect(list.locator("[tabindex]:not([tabindex='-1'])")).toHaveCount(1);
@@ -403,41 +380,17 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   await page.keyboard.press("Tab");
   await expect(list.locator(":focus")).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement?.closest("[aria-labelledby='zone-detail']") !== null)).toBe(true);
-  // The badges inside the list are explained outside it.
-  await expect(page.getByText(/^「少数」: 結果を数えた打球が/)).toBeVisible();
-  // Put the focus down, so the tooltip of the focused badge closes before the legend's opens.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-
-  await page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /中間/ }).click();
+  await list.getByRole("radio", { name: /中間/ }).click();
   await expect(page).toHaveURL(/zone=midcourt/);
-  await expect(page.getByText(/エリアがわからない\d+本はどのエリアにも入れていません。/)).toBeVisible();
-  // The legend explains a range by the held shots' results.
-  const legend = page.getByText("数字の見方:").locator("..");
-  for (const label of KIND_LABELS) await expect(legend.getByText(label, { exact: true })).toBeVisible();
-  await legend.getByText("範囲", { exact: true }).hover();
-  await expect(page.getByRole("tooltip")).toContainText("「範囲に使った」打球の結果しだいで動く幅");
-  // The legend explains the ends of both: the miss rate, and each kind of miss.
-  await expect(page.getByRole("tooltip")).toContainText("ミス率の下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です");
-  await expect(page.getByRole("tooltip")).toContainText("内訳では、下限はそれらが1本もその種類のミスでなかった場合、上限はすべてその種類のミスだった場合です");
-  await page.mouse.move(0, 0);
-  // Every zone row states the shots its rate counted and held, and the kind of its miss rate.
-  const counts = new RegExp(RATE_COUNTS);
-  const zoneRows = page.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio");
+  const zoneRows = list.getByRole("radio");
   await expect(zoneRows).toHaveCount(5);
-  for (const row of await zoneRows.all()) {
-    await expect(row).toContainText(counts);
-    await expect(row.getByText(new RegExp(`^(${KIND_LABELS.join("|")})$`))).toHaveCount(1);
-  }
-  // The detail's breakdown gives each kind of miss its count and kind; the means say what they adopted.
-  const detail = page.getByRole("region", { name: /^中間から打ったショット\d+本$/ });
-  const breakdown = detail.locator("dl[aria-label^='ミスの内訳（結果あり ']");
+  for (const row of await zoneRows.all()) await expect(row.getByText(SCALAR_RATE)).toBeVisible();
+  const detail = page.getByRole("region", { name: "中間から打ったショット", exact: true });
+  const breakdown = detail.locator('dl[aria-label="ミスの内訳"]');
+  await expect(breakdown).toBeHidden();
+  await breakdown.locator("xpath=ancestor::details").locator("summary").click();
+  await expect(breakdown).toBeVisible();
   await expect(breakdown.locator("dd")).toHaveCount(4);
-  for (const value of await breakdown.locator("dd").all()) {
-    await expect(value.getByRole("img", { name: new RegExp(`^(${KIND_LABELS.join("|")})$`) })).toHaveCount(1);
-  }
-  await expect(detail.getByText(new RegExp(`^(${MEAN_DOTS})$`))).toHaveCount(2);
-  for (const row of await detail.getByRole("listitem").all()) await expect(row).toContainText(counts);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-zones-midcourt.png`), fullPage: true });
   expect(errors).toEqual([]);
 });

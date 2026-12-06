@@ -248,7 +248,7 @@ def get_shots(
         shot for shot in data.contacts
         if shot.analysis_exclusion is None
         and (query.stroke is None or shot.stroke == query.stroke)
-        and (query.zone is None or shot.zone.zone == query.zone)
+        and (query.zone is None or shot.practical_zone == query.zone)
         and (query.side is None or shot.team == query.side)
     ]
     links = {
@@ -290,7 +290,11 @@ class _MatchInputs:
 
     def metrics_current(self, match_id: int, *, required: bool) -> bool:
         generation = self.generation
-        current: bool = statistics_generation_matches(
+        practical = all(
+            "practical_estimate" in row["filters"].get("confirmation_evidence", {})
+            for row in generation.snapshots
+        )
+        current = practical and statistics_generation_matches(
             self.tables, self.actual_policy, generation.policy, generation.id
         )
         if required and not current:

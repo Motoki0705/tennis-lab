@@ -58,9 +58,6 @@ export function GameFlow({ match }: { match: MatchDetail }) {
           試合の流れ
         </h2>
         <p className="text-sm text-muted-foreground">1列が1ゲーム、丸が1ポイントです。丸を押すとそのポイントの映像へ移動します。</p>
-        {!match.isDemo && match.coverage.pointsWithConfirmedWinner > 0 && (
-          <p className="text-sm text-muted-foreground">採点台帳で人手確定した勝敗 {match.coverage.pointsWithConfirmedWinner} 点</p>
-        )}
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <div className="overflow-x-auto pb-1">
@@ -92,6 +89,12 @@ export function GameFlow({ match }: { match: MatchDetail }) {
             ))}
           </ol>
         </div>
+        {!match.isDemo && match.coverage.pointsWithConfirmedWinner > 0 && (
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">勝敗の根拠</summary>
+            <p>採点台帳で人手確定した勝敗 {match.coverage.pointsWithConfirmedWinner}点</p>
+          </details>
+        )}
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t pt-3 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span className="size-3 rounded-full bg-side-a" /> ペアAの得点

@@ -445,6 +445,8 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             "holdReason": None,
         }
         assert backhand["landing"]["call"] == "unknown"
+        assert backhand["landing"]["practicalCall"] == "out"
+        assert backhand["practicalOutcome"] == {"result": "out_long", "sources": ["observed_landing"]}
         assert backhand["trajectoryMissingReason"] is None
         assert backhand["trajectory"]["coordinateSystem"] == "court_pair_a_negative_y"
         assert backhand["trajectory"]["segments"] == [
@@ -542,6 +544,54 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert speed["evidence"]["winnerSource"] == "projects_json"
         assert client.get(f"{route}/serves", headers={"Authorization": ""}).status_code == 401
         assert client.get("/v0/matches/m-9999/serves").status_code == 404
+
+        # Hold both strict inputs while keeping the representative contact and bounce.
+        with Session(postgres_db) as session, session.begin():
+            geometry = session.scalars(select(ShotGeometryFeature).where(
+                ShotGeometryFeature.ball_event_id == shots["e095"]
+            )).one()
+            geometry.contact_y_m = 7.39
+            geometry.landing_source_kind = "estimated"
+            geometry.landing_result = "uncertain"
+            geometry.quality_json = {
+                **geometry.quality_json,
+                "line_call_nominal": "out_long",
+                "contact_zone": {
+                    "version": "contact_zone.v1",
+                    "zone": None,
+                    "missing_reason": "contact_zone_boundary_spanned",
+                },
+            }
+        assert client.get(route).status_code == 409
+        updated = generate_statistics(
+            postgres_db, match_context_id=match_id, owner_team_id=owner,
+            manifest_sha256=fixture.manifest_sha256,
+        )
+        estimated = client.get(
+            f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
+        ).raise_for_status().json()
+        assert estimated["generation"] == updated["generation"]
+        [shot] = estimated["shots"]
+        assert shot["zone"] is None and shot["practicalZone"] == "service_line"
+        assert shot["outcome"]["result"] is None
+        assert shot["practicalOutcome"] == {
+            "result": "out_long", "sources": ["estimated_landing", "nominal_line_call"],
+        }
+        updated_cells = client.get(route).raise_for_status().json()["metrics"]
+        [estimate] = [
+            cell for cell in updated_cells
+            if (cell["metricId"], cell["side"], cell["condition"])
+            == ("shot.out_long_rate", "A", "stroke=backhand&zone=service_line")
+        ]
+        assert estimate["value"]["kind"] == "reference"
+        assert estimate["value"]["value"] == 1.0
+        assert estimate["evidence"]["strictValue"]["kind"] == "unavailable"
+        assert estimate["evidence"]["denominator"] == 0
+        assert estimate["evidence"]["practical"]["denominator"] == 1
+        assert estimate["evidence"]["practical"]["bySource"] == {
+            "estimated_landing": 1, "nearest_bin": 1, "nominal_line_call": 1,
+        }
+
         with postgres_db.begin() as writable:
             writable.execute(
                 update(MetricSnapshot).values(
@@ -599,12 +649,15 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
             snapshot["numerator"],
             snapshot["denominator"],
         )
-        value = cell["value"]
+        value = evidence["strictValue"]
         assert value.get("value") == snapshot["value"]
         assert (value.get("low"), value.get("high")) == (
             snapshot["lower_bound"],
             snapshot["upper_bound"],
         )
+        practical = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
+        assert cell["value"].get("value") == practical["value"]
+        assert evidence["practical"]["estimatedCount"] == practical["estimated_count"]
 
 
 def test_web_migration_rolls_back_independently(

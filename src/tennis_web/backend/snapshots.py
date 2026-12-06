@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Literal
 
@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
+from src.tennis_scene.analytics.practical_estimates import PracticalEstimate
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_MEAN_SPEED,
     SERVE_METRIC_AXES,
@@ -39,6 +40,7 @@ from src.tennis_web.backend.schemas import (
     MetricScope,
     MetricValue,
     ReferenceValue,
+    StrictMetricValue,
     UnavailableValue,
 )
 from src.utils.tennis_scoring import Side, require_side
@@ -116,7 +118,7 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
     return SavedGeneration(generation_id, latest.created_at, policy, comparison, rows)
 
 
-def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValue:
+def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> StrictMetricValue:
     """Map coverage and estimate kind without deriving a value from the counts."""
     status = snapshot["status"]
     estimate = snapshot["estimate_kind"]
@@ -163,6 +165,30 @@ def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> MetricValu
             )
     raise ValueError(
         f"Unsupported metric coverage and estimate combination {status!r}/{estimate!r}"
+    )
+
+
+def practical_metric_value(
+    strict: StrictMetricValue, practical: PracticalEstimate | None
+) -> MetricValue:
+    if practical is None:
+        if isinstance(strict, IntervalValue):
+            return UnavailableValue(reason="practical_estimate_requires_regeneration")
+        return strict
+    if practical.value is None:
+        return strict if isinstance(strict, UnavailableValue) else UnavailableValue(
+            reason="no_practical_observations"
+        )
+    if (
+        isinstance(strict, ConfirmedValue)
+        and practical.estimated_count == practical.unknown_count == 0
+        and (strict.value, strict.numerator, strict.denominator)
+        == (practical.value, practical.numerator, practical.denominator)
+    ):
+        return strict
+    return ReferenceValue(
+        value=practical.value, numerator=practical.numerator,
+        denominator=practical.denominator, unresolved=practical.unknown_count,
     )
 
 
@@ -233,12 +259,14 @@ def metric_cells(
         confirmation = record.filters.get("confirmation_evidence", {})
         for route in confirmation.get("by_route", {}).values():
             unknown.update(route["unknown_by_reason"])
+        strict = metric_value(row, dict(unknown))
+        practical = record.practical_estimate
         cells.append(
             MetricCell(
                 metric_id=metric_id,
                 side=side,
                 condition=condition,
-                value=metric_value(row, dict(unknown)),
+                value=practical_metric_value(strict, practical),
                 evidence=MetricEvidence.model_validate(
                     {
                         "snapshot_id": str(row["id"]),
@@ -255,6 +283,8 @@ def metric_cells(
                         "unknown_by_reason": dict(unknown),
                         "excluded_by_reason": record.excluded_by_reason,
                         "winner_source": confirmation.get("winner_source"),
+                        "strict_value": strict,
+                        "practical": asdict(practical) if practical is not None else None,
                     }
                 ),
             )

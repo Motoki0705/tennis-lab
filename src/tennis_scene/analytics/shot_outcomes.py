@@ -5,12 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
+from src.tennis_scene.analytics.practical_estimates import PracticalSource
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
+    GEOMETRY_LANDING_MISSING,
     OUTCOME_DEPENDENT_CONFIRMATION,
     ConfirmationRoute,
 )
-from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
+from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.statistics_inputs import Contact
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
 
 ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
 ShotOutcomeKind = Literal["confirmed", "reference", "unavailable"]
+LandingResult = Literal["in", "out_long", "out_wide", "out_both"]
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,69 @@ class ShotOutcome:
             "source": self.source,
             "hold_reason": self.hold_reason,
         }
+
+
+@dataclass(frozen=True)
+class PracticalLanding:
+    result: LandingResult
+    sources: tuple[PracticalSource, ...]
+
+
+def practical_landing(shot: Contact) -> PracticalLanding | None:
+    """Read a decisive landing or the line test at the representative bounce."""
+    row = shot.geometry
+    if not shot.geometry_line_call_allowed or row is None:
+        return None
+    holds = {shot.reference_line_hold, shot.shot_analysis_line_hold}
+    if holds & {"overlapping_geometry_line_call_conflict", "overlapping_reviewed_line_call_conflict"}:
+        return None
+    observed = shot.reference_line_call or shot.shot_analysis_line_call
+    if observed is not None:
+        return PracticalLanding(cast(LandingResult, observed.result), ("observed_landing",))
+    source = row.get("landing_source_kind")
+    if source not in ("observed", "estimated"):
+        return None
+    result = row.get("landing_result")
+    sources: tuple[PracticalSource, ...] = (
+        "estimated_landing" if source == "estimated" else "observed_landing",
+    )
+    if result == "uncertain":
+        result = row["quality_json"].get("line_call_nominal")
+        sources = (*sources, "nominal_line_call")
+    if result not in ("in", *OUT_CAUSES):
+        return None
+    return PracticalLanding(result, sources)
+
+
+@dataclass(frozen=True)
+class PracticalShotOutcome:
+    result: ShotOutcomeResult
+    sources: tuple[PracticalSource, ...]
+
+
+def practical_shot_outcome(
+    shot: Contact, *, strict: ShotOutcome | None = None
+) -> PracticalShotOutcome | None:
+    """Use the selected result, then the representative landing for a held call."""
+    outcome = shot_analysis_outcome(shot) if strict is None else strict
+    if outcome.result is not None:
+        sources: tuple[PracticalSource, ...] = ()
+        if outcome.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION:
+            sources = ("outcome_dependent",)
+        elif outcome.geometry_line_call is not None:
+            sources = ("observed_landing",)
+        return PracticalShotOutcome(outcome.result, sources)
+    geometry = shot.geometry
+    if (
+        geometry is not None
+        and geometry["quality_json"].get("landing_region") == "opponent_half"
+        and outcome.hold_reason in (
+            GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain", "immediate_result_unknown",
+        )
+        and (call := practical_landing(shot)) is not None
+    ):
+        return PracticalShotOutcome("legal" if call.result == "in" else call.result, call.sources)
+    return None
 
 
 def shot_analysis_outcome(shot: Contact) -> ShotOutcome:

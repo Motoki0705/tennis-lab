@@ -14,14 +14,11 @@ const VIEWPORTS = [
 type Row = {
   hitter: { side: "A" | "B" | null };
   stroke: string | null;
-  zone: string | null;
+  practicalZone: string | null;
   speedKmh: number | null;
   contact: { heightM: number | null } | null;
-  outcome: { result: string | null; holdReason: string | null };
+  practicalOutcome: { result: string } | null;
 };
-
-/** Holds whose shots a range runs over, as `OUTCOME_DEPENDENT_EXCLUSIONS` of the contract. */
-const RANGED = new Set(["outcome_dependent_confirmation", "serve_number_depends_on_own_result", "geometry_landing_outcome_dependent_missing"]);
 
 /** Every row of `/shots`, read the way the screens read it. */
 async function shotRows(request: APIRequestContext, headers: Record<string, string>): Promise<Row[]> {
@@ -67,14 +64,13 @@ test("the shot screens show the match's stored shot analysis, or say it has none
       if (!analysed) {
         await expect(page.getByText("この試合では、ショットの種類別・エリア別の集計がまだ作られていません。")).toBeVisible();
       } else {
-        // The counts on screen are the API's rows: the first pair's shots and those without a pair.
-        await expect(main.getByText(new RegExp(`サーブ以外の打球 ${sideA.length}本のうち`))).toBeVisible();
-        await expect(main.getByText(`打ったペアがわからない${unattributed}本は、どちらのペアにも入れていません。`)).toBeVisible();
+        const coverage = main.locator("details").filter({ has: page.locator("summary").filter({ hasText: "試合全体のデータの範囲" }) });
+        await coverage.locator("summary").click();
+        await expect(coverage.getByText(`${unattributed}本（どちらのペアにも入れていません）`)).toBeVisible();
         if (screen.segment === "strokes") {
           const cards = main.getByRole("region", { name: "種類ごとの比較" }).getByRole("article");
           await expect(cards).toHaveCount(5);
           for (const card of await cards.all()) {
-            await expect(card.getByRole("heading")).toHaveText(/\d+本$/);
             await expect(card.getByRole("img", { name: /の着地点$/ })).toHaveCount(1);
           }
           await expect(main.getByRole("img", { name: /フォアの打った場所・通り道・着地点/ })).toBeVisible();
@@ -82,30 +78,29 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(forehands, 12));
         } else {
           await expect(main.getByRole("radiogroup", { name: "打った場所のエリア" }).getByRole("radio")).toHaveCount(5);
-          const baseline = sideA.filter((r) => r.zone === "baseline");
+          const baseline = sideA.filter((r) => r.practicalZone === "baseline");
           await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(baseline.length, 12));
-          // The zone row states the rate's population as the rows count it: results counted, misses, the shots a range
-          // runs over and the other held shots; the shots that might belong come from the cell alone.
-          const counted = baseline.filter((r) => r.outcome.result !== null && r.outcome.holdReason === null);
-          const misses = counted.filter((r) => r.outcome.result !== "legal").length;
-          const ranged = baseline.filter((r) => RANGED.has(r.outcome.holdReason ?? "")).length;
-          const held = baseline.length - counted.length - ranged;
-          const population =
-            `結果あり ${counted.length}本（ミス ${misses}・イン ${counted.length - misses}）` +
-            (ranged > 0 ? `／範囲に使った ${ranged}本` : "") +
-            (held > 0 ? `／保留 ${held}本` : "");
+          const counted = baseline.flatMap((row) => row.practicalOutcome ? [row.practicalOutcome.result] : []);
+          const misses = counted.filter((result) => result !== "legal").length;
           const zoneRow = main.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /^ベースライン付近/ });
-          console.log(`${viewport.name} baseline A: ${await zoneRow.textContent()}`);
-          await expect(zoneRow).toContainText(population);
-          // The speed strip draws every measured row; the height strip leaves out the rows without court
-          // coordinates, which the stored mean may still adopt.
+          const rate = counted.length ? `${Math.round(100 * misses / counted.length)}%` : "—";
+          await expect(zoneRow.getByText(rate, { exact: true })).toBeVisible();
+          const baselineDetails = main.getByRole("region", { name: "ベースライン付近から打ったショット", exact: true });
+          const disclosure = baselineDetails.locator("details").filter({ has: page.locator('dl[aria-label="ミスの内訳"]') });
+          await expect(disclosure.locator("dl")).toBeHidden();
+          await disclosure.locator("summary").click();
+          await expect(disclosure.getByText(`${counted.length}件から計算（該当 ${misses}件）`)).toBeVisible();
+
           const measured = baseline.filter((r) => r.speedKmh !== null).length;
-          await expect(main.getByRole("group", { name: "球速" }).getByText(new RegExp(`^点: 測れた${measured}本／平均: 採用\\d+本`))).toBeVisible();
+          const speed = main.getByRole("group", { name: "球速" });
+          await speed.locator("summary").click();
+          await expect(speed.getByText(new RegExp(`^点: 測れた${measured}本／平均: 採用`))).toBeVisible();
           const plotted = baseline.filter((r) => r.contact !== null && r.contact.heightM !== null).length;
           const unplaced = baseline.filter((r) => r.contact === null).length;
           const dots = unplaced > 0 ? `点: 図に出せる${plotted}本（座標を出せない打球 ${unplaced}本）` : `点: 測れた${plotted}本`;
-          console.log(`${viewport.name} baseline A height: ${dots}`);
-          await expect(main.getByRole("group", { name: "打点の高さ" }).getByText(new RegExp(`^${dots}／平均: 採用\\d+本`))).toBeVisible();
+          const height = main.getByRole("group", { name: "打点の高さ" });
+          await height.locator("summary").click();
+          await expect(height.getByText(dots, { exact: false })).toBeVisible();
         }
         // Every dot and mean line of the speed and height strips sits on the shared axis.
         const lefts = await main.locator("[role=group] [style*='left']").evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.left)));
@@ -113,7 +108,7 @@ test("the shot screens show the match's stored shot analysis, or say it has none
         for (const left of lefts) expect(left >= 0 && left <= 100, `${left}%`).toBe(true);
         // Every listed shot says how its result was decided.
         for (const item of await main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").all()) {
-          await expect(item.getByText(/^(人が確認|参考|判定なし)$/)).toHaveCount(1);
+          await expect(item.locator("[aria-description]")).toHaveCount(1);
         }
       }
       await page.waitForLoadState("networkidle");

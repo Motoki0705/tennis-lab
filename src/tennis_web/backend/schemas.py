@@ -19,6 +19,10 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionPhase,
     PositionZone,
 )
+from src.tennis_scene.analytics.practical_estimates import (
+    PracticalSource,
+    PracticalVersion,
+)
 from src.tennis_scene.analytics.serve_analysis import (
     ServeNumber,
     ServeResult,
@@ -186,8 +190,12 @@ class UnavailableValue(ResponseModel):
     reason: str
 
 
-MetricValue = Annotated[
+StrictMetricValue = Annotated[
     ConfirmedValue | ReferenceValue | IntervalValue | UnavailableValue,
+    Field(discriminator="kind"),
+]
+MetricValue = Annotated[
+    ConfirmedValue | ReferenceValue | UnavailableValue,
     Field(discriminator="kind"),
 ]
 
@@ -205,6 +213,18 @@ class MetricDefinition(ResponseModel):
     definition_version: str
 
 
+class PracticalMetricEvidence(ResponseModel):
+    version: PracticalVersion
+    value: float | None
+    numerator: int
+    denominator: int
+    candidate_count: int
+    unknown_count: int
+    estimated_count: int
+    by_source: dict[PracticalSource, int]
+    measurement_sum: float | None
+
+
 class MetricEvidence(ResponseModel):
     snapshot_id: str
     subject_type: SubjectType
@@ -220,6 +240,8 @@ class MetricEvidence(ResponseModel):
     unknown_by_reason: dict[str, int]
     excluded_by_reason: dict[str, int]
     winner_source: Literal["projects_json"] | None = None
+    strict_value: StrictMetricValue
+    practical: PracticalMetricEvidence | None
 
 
 class MetricCell(ResponseModel):
@@ -345,6 +367,8 @@ class ContactPosition(CourtPoint):
 class LandingPosition(CourtPoint):
     source: Literal["observed", "estimated"]
     call: Literal["in", "out", "unknown"]
+    practical_call: Literal["in", "out", "unknown"] = "unknown"
+    practical_sources: list[PracticalSource] = Field(default_factory=list)
 
 
 class ShotHitter(ResponseModel):
@@ -399,11 +423,18 @@ class ShotAnalysisOutcome(ResponseModel):
     )
 
 
+class PracticalShotResult(ResponseModel):
+    result: ShotOutcomeResult
+    sources: list[PracticalSource]
+
+
 class ShotAnalysisRow(Shot):
     point_id: str | None
     zone: ContactZone | None
     zone_missing_reason: str | None
+    practical_zone: ContactZone | None
     outcome: ShotAnalysisOutcome
+    practical_outcome: PracticalShotResult | None
     trajectory: ShotTrajectory | None
     trajectory_missing_reason: str | None
 

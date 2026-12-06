@@ -21,10 +21,12 @@
  * table through main's functions, so the copy cannot drift from main unnoticed.
  */
 import {
+  CONTACT_ZONES,
   isAnalysisStroke,
   OUTCOME_DEPENDENT_CONFIRMATION,
   OUTCOME_DEPENDENT_EXCLUSIONS,
   SHOT_ERRORS,
+  ZONE_RANGE,
   type ShotConditionParts,
   type ShotError,
 } from "@/lib/contract/shot-analysis";
@@ -32,11 +34,15 @@ import type {
   ContactZone,
   MetricEvidence,
   MetricValue,
+  PracticalMetricEvidence,
+  PracticalSource,
   ShotAnalysisMetricId,
   ShotAnalysisOutcome,
+  ShotAnalysisRow,
   ShotRole,
   SideId,
   StrokeType,
+  StrictMetricValue,
 } from "@/lib/contract/types";
 
 type Result = NonNullable<ShotAnalysisOutcome["result"]>;
@@ -71,12 +77,13 @@ export interface ContactFacts {
   /** `Contact.zone`: the contact zone, or why it is missing. */
   zone: ContactZone | null;
   zoneMissingReason: string | null;
+  contactY: number | null;
   /** `Contact.eligibility_reason`, such as a contact that is not certain. */
   eligibility: string | null;
   /** The immediate result an annotation route recorded, if any. */
   immediate: { result: Result; route: ImmediateRoute } | null;
   /** S4's landing: observed or estimated, with its line test; null when there is none. */
-  landing: { source: "observed" | "estimated"; result: LandingResult } | null;
+  landing: { source: "observed" | "estimated"; result: LandingResult; nominalResult?: Exclude<LandingResult, "uncertain"> } | null;
   /** S4's outgoing speed and contact height. */
   speed: Measurement | null;
   height: Measurement | null;
@@ -117,9 +124,38 @@ export function adoptOutcome({ eligibility, role, stroke, immediate, landing }: 
   };
 }
 
+export function practicalZone(shot: ContactFacts): ContactZone | null {
+  if (shot.zone !== null) return shot.zone;
+  if (
+    !["contact_zone_boundary_spanned", "contact_zone_window_incomplete"].includes(shot.zoneMissingReason ?? "")
+    || shot.contactY === null || !Number.isFinite(shot.contactY)
+  ) return null;
+  const y = Math.abs(shot.contactY);
+  return CONTACT_ZONES.find((zone) => ZONE_RANGE[zone].from <= y && y < ZONE_RANGE[zone].to) ?? null;
+}
+
+export function practicalOutcome(shot: ContactFacts, strict = adoptOutcome(shot)): ShotAnalysisRow["practicalOutcome"] {
+  if (strict.result !== null) {
+    const sources: PracticalSource[] = strict.holdReason === OUTCOME_DEPENDENT_CONFIRMATION
+      ? ["outcome_dependent"]
+      : strict.source === "geometry_line_call_candidate" ? ["observed_landing"] : [];
+    return { result: strict.result, sources };
+  }
+  const { landing } = shot;
+  if (
+    landing === null
+    || ![GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain", "immediate_result_unknown"].includes(strict.holdReason ?? "")
+  ) return null;
+  const result = landing.result === "uncertain" ? landing.nominalResult : landing.result;
+  if (result === undefined) return null;
+  const sources: PracticalSource[] = [landing.source === "estimated" ? "estimated_landing" : "observed_landing"];
+  if (landing.result === "uncertain") sources.push("nominal_line_call");
+  return { result: result === "in" ? "legal" : result, sources };
+}
+
 /** One shot as a statistic sees it: counted (with its error or measurement), unknown, or outside the population. */
 export type Sample =
-  | { kind: "counted"; hit: boolean; measurement: number | null; reference: boolean }
+  | { kind: "counted"; hit: boolean; measurement: number | null; reference: boolean; sources?: PracticalSource[] }
   | { kind: "unknown"; reason: string }
   | { kind: "excluded"; reason: string };
 
@@ -132,14 +168,15 @@ export const excludedSample = (reason: string): Sample => ({ kind: "excluded", r
  * shot that might belong (not eligible, role unknown, zone or pair unresolved)
  * is unknown. Returns null for a shot that belongs.
  */
-export function population(shot: ContactFacts, side: SideId, { stroke, zone }: ShotConditionParts): Sample | null {
+export function population(shot: ContactFacts, side: SideId, { stroke, zone }: ShotConditionParts, practical = false): Sample | null {
+  const actualZone = practical ? practicalZone(shot) : shot.zone;
   if (shot.role === "serve" || SERVE_STROKES.includes(shot.stroke)) return excludedSample(SERVE_ATTEMPT);
   if (stroke !== undefined && !isAnalysisStroke(shot.stroke)) return excludedSample(shot.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
-  if ((stroke !== undefined && shot.stroke !== stroke) || (zone !== undefined && shot.zone !== null && shot.zone !== zone)) return excludedSample("other_bin");
+  if ((stroke !== undefined && shot.stroke !== stroke) || (zone !== undefined && actualZone !== null && actualZone !== zone)) return excludedSample("other_bin");
   if (shot.team !== null && shot.team !== side) return excludedSample("other_shot_subject");
   if (shot.eligibility !== null) return unknownSample(shot.eligibility);
   if (shot.role === null && shot.stroke === null) return unknownSample("shot_role_unknown");
-  if (zone !== undefined && shot.zone === null) {
+  if (zone !== undefined && actualZone === null) {
     if (shot.zoneMissingReason === null) throw new Error("A contact without a zone needs the reason.");
     return unknownSample(shot.zoneMissingReason);
   }
@@ -179,10 +216,23 @@ export function meanSample(metricId: ShotMeanId, shot: ContactFacts): Sample {
 }
 
 /** `_shot_sample`: the sample of one contact in one cell, the population first. */
-export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, side: SideId, condition: ShotConditionParts): Sample {
-  const held = population(shot, side, condition);
+export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, side: SideId, condition: ShotConditionParts, practical = false): Sample {
+  const held = population(shot, side, condition, practical);
   if (held !== null) return held;
-  return isRateId(metricId) ? rateSample(adoptOutcome(shot), SHOT_RATE_ERRORS[metricId]) : meanSample(metricId, shot);
+  const zoneSources: PracticalSource[] = practical && condition.zone !== undefined && shot.zone === null ? ["nearest_bin"] : [];
+  if (isRateId(metricId)) {
+    const strict = adoptOutcome(shot);
+    const errors: readonly string[] = SHOT_RATE_ERRORS[metricId];
+    const outcome = practical ? practicalOutcome(shot, strict) : null;
+    return outcome === null
+      ? rateSample(strict, errors)
+      : { kind: "counted", hit: errors.includes(outcome.result), measurement: null, reference: true, sources: [...outcome.sources, ...zoneSources] };
+  }
+  const sample = meanSample(metricId, shot);
+  return practical && sample.kind === "counted" ? {
+    ...sample,
+    sources: sample.reference ? [...zoneSources, "estimated_measurement"] : zoneSources,
+  } : sample;
 }
 
 function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, number> {
@@ -194,7 +244,7 @@ function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, 
 /** The fields of the evidence that do not come from the samples. */
 export type EvidenceBase = Omit<
   MetricEvidence,
-  "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason"
+  "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason" | "strictValue" | "practical"
 >;
 
 /**
@@ -203,7 +253,9 @@ export type EvidenceBase = Omit<
  * reference value, and only an exact, complete count with nothing unresolved
  * is confirmed.
  */
-export function cellOf(samples: Sample[], rate: boolean, base: EvidenceBase): { value: MetricValue; evidence: MetricEvidence } {
+export function cellOf(
+  samples: Sample[], rate: boolean, base: EvidenceBase, practicalSamples: Sample[],
+): { value: MetricValue; evidence: MetricEvidence & { practical: PracticalMetricEvidence } } {
   const counted = samples.flatMap((s) => (s.kind === "counted" ? [s] : []));
   const unknownByReason = tally(samples, "unknown");
   const excludedByReason = tally(samples, "excluded");
@@ -213,22 +265,56 @@ export function cellOf(samples: Sample[], rate: boolean, base: EvidenceBase): { 
   const n = counted.filter((s) => s.hit).length;
   const status = d === 0 ? "unavailable" : unknownCount > 0 ? "partial" : "complete";
   const unresolved = unknownCount + dependent;
-  let value: MetricValue;
+  let strictValue: StrictMetricValue;
   let estimateKind: MetricEvidence["estimateKind"];
   if (rate && dependent > 0) {
     estimateKind = "bounds";
-    value = { kind: "interval", low: n / (d + dependent), high: (n + dependent) / (d + dependent), reference: null, denominator: d, unresolved };
+    strictValue = { kind: "interval", low: n / (d + dependent), high: (n + dependent) / (d + dependent), reference: null, denominator: d, unresolved };
   } else if (d > 0) {
     estimateKind = counted.some((s) => s.reference) ? "reference" : "exact";
     const v = rate ? n / d : counted.reduce((a, s) => a + (s.measurement ?? 0), 0) / d;
-    value =
+    strictValue =
       estimateKind === "exact" && status === "complete" && unresolved === 0
         ? { kind: "confirmed", value: v, numerator: n, denominator: d }
         : { kind: "reference", value: v, numerator: n, denominator: d, unresolved };
   } else {
     estimateKind = "unavailable";
     const reasons = [...new Set([...Object.keys(unknownByReason), ...Object.keys(excludedByReason)])].sort();
-    value = { kind: "unavailable", reason: reasons.length > 0 ? reasons.join(", ") : "no_resolved_observations" };
+    strictValue = { kind: "unavailable", reason: reasons.length > 0 ? reasons.join(", ") : "no_resolved_observations" };
   }
-  return { value, evidence: { ...base, status, estimateKind, numerator: n, denominator: d, unknownCount, unknownByReason, excludedByReason } };
+  const practical = practicalEstimate(practicalSamples, rate);
+  let value: MetricValue;
+  if (practical.value === null) {
+    value = strictValue.kind === "unavailable" ? strictValue : { kind: "unavailable", reason: "no_practical_observations" };
+  } else if (
+    strictValue.kind === "confirmed" && practical.estimatedCount === 0 && practical.unknownCount === 0
+    && strictValue.value === practical.value && d === practical.denominator && n === practical.numerator
+  ) {
+    value = strictValue;
+  } else {
+    value = { kind: "reference", value: practical.value, numerator: practical.numerator, denominator: practical.denominator, unresolved: practical.unknownCount };
+  }
+  return { value, evidence: { ...base, status, estimateKind, numerator: n, denominator: d, unknownCount, unknownByReason, excludedByReason, strictValue, practical } };
+}
+
+function practicalEstimate(samples: Sample[], rate: boolean): PracticalMetricEvidence {
+  const counted = samples.filter((sample) => sample.kind === "counted");
+  const denominator = counted.length;
+  const numerator = counted.filter((sample) => sample.hit).length;
+  const unknownCount = samples.filter((sample) =>
+    sample.kind === "unknown" || (sample.kind === "excluded" && OUTCOME_DEPENDENT_EXCLUSIONS.has(sample.reason)),
+  ).length;
+  const measurementSum = rate || denominator === 0 ? null : counted.reduce((sum, sample) => sum + (sample.measurement ?? 0), 0);
+  const bySource: PracticalMetricEvidence["bySource"] = {};
+  for (const sample of counted) {
+    for (const source of new Set(sample.sources ?? [])) bySource[source] = (bySource[source] ?? 0) + 1;
+  }
+  return {
+    version: "practical.v1",
+    value: denominator === 0 ? null : (measurementSum ?? numerator) / denominator,
+    numerator, denominator, candidateCount: samples.length, unknownCount,
+    estimatedCount: counted.filter((sample) => (sample.sources?.length ?? 0) > 0).length,
+    bySource,
+    measurementSum,
+  };
 }
