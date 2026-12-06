@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import type { components } from "../../src/lib/contract/openapi.generated";
+import copy from "../../src/lib/contract/statistics-ja.json";
+import { metricPresentation } from "../../src/lib/contract/statistics-copy";
 import { PROXY_CONTROL, PROXY_ORIGIN } from "./app-servers";
 import { admin, apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -43,6 +45,46 @@ test("a stale generation is explained and the match can be retried", async ({ pa
   }
   await page.getByRole("button", { name: "再試行", exact: true }).click();
   await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+});
+
+test("the V6 comparison uses Japanese copy and accounts for every saved metric and reason", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { id, sid } = await requestAccess(page);
+  const headers = authorization({ aud: "tennis-web-api", sub: id, sid });
+  const response = await page.request.get(`${apiOrigin}/v0/matches/m-${matchId}`, { headers });
+  expect(response.status()).toBe(200);
+  const match: components["schemas"]["MatchDetail"] = await response.json();
+  const metrics = new Set(match.metricDefinitions.map(({ id }) => id.replace(/:match$/, "")));
+  const reasons = new Set<string>();
+  for (const { value, evidence } of match.metrics) {
+    for (const code of Object.keys(evidence?.unknownByReason ?? {})) reasons.add(code);
+    for (const code of Object.keys(evidence?.excludedByReason ?? {})) reasons.add(code);
+    for (const item of [value, evidence?.strictValue]) {
+      if (item?.kind !== "unavailable") continue;
+      for (const code of item.reason.split(",")) reasons.add(code.trim());
+    }
+  }
+  expect([...metrics].filter((metric) => !Object.hasOwn(copy.metrics, metric))).toEqual([]);
+  expect([...reasons].filter((reason) => !Object.hasOwn(copy.reasons, reason))).toEqual([]);
+
+  await page.goto(matchUrl);
+  const board = page.getByRole("region", { name: "数字で比べる" });
+  const summaries = board.locator("summary");
+  const sideMetrics = new Set(match.metrics.filter(({ side, condition }) => side !== null && condition === null).map(({ metricId }) => metricId));
+  await expect(summaries).toHaveCount(sideMetrics.size);
+  for (const metricId of sideMetrics) {
+    await expect(summaries.getByText(metricPresentation(metricId).label, { exact: true })).toHaveCount(1);
+  }
+  await expect(board).not.toContainText("Regular return games won.");
+  await expect(board).not.toContainText("Confirmed aces.");
+  await expect(board).toContainText("サービスエース数");
+  await expect(board).toContainText("サービスエース率");
+  const forced = summaries.filter({ hasText: /^フォーストエラー数/ });
+  await forced.click();
+  const detail = forced.locator("..");
+  await expect(detail.getByText("相手に追い込まれたミスか判定できなかった").first()).toBeVisible();
+  await expect(detail.getByText("得点したポイントは対象外").first()).toBeVisible();
+  await expect(detail).not.toContainText(/error_assessment_undetermined|point_won/);
 });
 
 test("an approved player sees V6 serve metrics and rows from the API", async ({ page }) => {

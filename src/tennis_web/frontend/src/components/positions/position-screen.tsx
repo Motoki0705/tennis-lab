@@ -1,5 +1,6 @@
 "use client";
 
+import { reasonLabel } from "@/lib/contract/statistics-copy";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -10,7 +11,7 @@ import type { PositionZoneGroup, PositionZonePair } from "@/lib/contract/positio
 import { POSITION_PHASES, POSITION_ZONES, type MetricValue, type PositionPhase } from "@/lib/contract/types";
 import { metricText } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
-import { POSITION_PHASE_LABEL, POSITION_ZONE_LABEL, positionReasonLabel } from "@/lib/position-labels";
+import { POSITION_PHASE_LABEL, POSITION_ZONE_LABEL } from "@/lib/position-labels";
 import type { PositionViewData } from "@/lib/viz3d/adapters";
 import type { CourtSide } from "@/lib/viz3d/side";
 
@@ -109,7 +110,7 @@ function ZonePopulation({ label, group }: { label: string; group: PositionZoneGr
       <p className="tabular-nums">{label}　エリア判定済み {group.denominator} / 対象 {group.candidateCount} 枠</p>
       {missing.length > 0 && (
         <ul className="mt-1 list-disc space-y-1 pl-5">
-          {missing.map(([reason, count]) => <li key={reason}>{positionReasonLabel(reason)} {count}枠</li>)}
+          {missing.map(([reason, count]) => <li key={reason}>{reasonLabel(reason)} {count}枠</li>)}
         </ul>
       )}
     </div>

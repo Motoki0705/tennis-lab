@@ -6,6 +6,7 @@
  * metric cells and insights in the shape the API will return. When the API
  * exists, this module is only used by the explicit `demo` data source.
  */
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 import { depthZone } from "@/lib/court/geometry";
 import type {
   Game,
@@ -38,87 +39,17 @@ import { buildDemoShotAnalysis } from "./shot-analysis";
 const GAMES_TO_WIN = 5;
 const GAMES_TO_PLAY = 9;
 
-const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope">[] = [
-  {
-    id: "points_won_rate",
-    label: "得点率",
-    description: "全ポイントのうち、自分たちが取ったポイントの割合。",
-    group: "scoring",
-    unit: "ratio",
-    higherIsBetter: true,
-  },
-  {
-    id: "service_points_won_rate",
-    label: "サービス時の得点率",
-    description: "自分たちがサーブを打ったポイントで、得点できた割合。",
-    group: "serve",
-    unit: "ratio",
-    higherIsBetter: true,
-  },
-  {
-    id: "first_serve_in_rate",
-    label: "1stサーブ成功率",
-    description: "1本目のサーブがサービスコートに入った割合。",
-    group: "serve",
-    unit: "ratio",
-    higherIsBetter: true,
-  },
-  {
-    id: "double_faults",
-    label: "ダブルフォルト",
-    description: "2本ともサーブが入らず失点した回数。",
-    group: "serve",
-    unit: "count",
-    higherIsBetter: false,
-  },
-  {
-    id: "avg_serve_speed",
-    label: "サーブの平均速度",
-    description: "速度を測れたサーブの平均。",
-    group: "serve",
-    unit: "kmh",
-    higherIsBetter: true,
-  },
-  {
-    id: "return_error_rate",
-    label: "レシーブミス率",
-    description: "相手のサーブが入ったあと、レシーブを返せなかった割合。",
-    group: "return",
-    unit: "ratio",
-    higherIsBetter: false,
-  },
-  {
-    id: "avg_rally_length",
-    label: "平均ラリー数",
-    description: "1ポイントで打ち合った回数（サーブを含む）の平均。",
-    group: "rally",
-    unit: "shots",
-    higherIsBetter: null,
-  },
-  {
-    id: "net_errors",
-    label: "ネットミス",
-    description: "ラリー中にネットにかけて失点した回数。",
-    group: "rally",
-    unit: "count",
-    higherIsBetter: false,
-  },
-  {
-    id: "avg_net_clearance",
-    label: "ネット上の平均の高さ",
-    description: "ラリーのボールがネットを越えたときの、ネット上の高さの平均。",
-    group: "rally",
-    unit: "m",
-    higherIsBetter: null,
-  },
-  {
-    id: "volley_winner_rate",
-    label: "ボレーの決定率",
-    description: "前衛のボレーが相手に返されずに決まった割合。",
-    group: "rally",
-    unit: "ratio",
-    higherIsBetter: true,
-  },
+const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope" | "label" | "description">[] = [
+  { id: "points_won_rate", group: "scoring", unit: "ratio", higherIsBetter: true },
+  { id: "service_points_won_rate", group: "serve", unit: "ratio", higherIsBetter: true },
+  { id: "first_serve_in_rate", group: "serve", unit: "ratio", higherIsBetter: true },
+  { id: "double_faults", group: "serve", unit: "count", higherIsBetter: false },
+  { id: "avg_serve_speed", group: "serve", unit: "kmh", higherIsBetter: true },
+  { id: "return_error_rate", group: "return", unit: "ratio", higherIsBetter: false },
+  { id: "avg_rally_length", group: "rally", unit: "shots", higherIsBetter: null },
+  { id: "net_errors", group: "rally", unit: "count", higherIsBetter: false },
+  { id: "avg_net_clearance", group: "rally", unit: "m", higherIsBetter: null },
+  { id: "volley_winner_rate", group: "rally", unit: "ratio", higherIsBetter: true },
 ];
 
 interface DemoSpec {
@@ -501,7 +432,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     metricsStatus: "current",
     isDemo: true,
     metricDefinitions: [
-      ...METRIC_DEFINITIONS.map((definition): MetricDefinition => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
+      ...METRIC_DEFINITIONS.map((definition): MetricDefinition => ({ ...definition, ...metricPresentation(definition.id), scope: "side", definitionVersion: "demo.v0" })),
       ...shotAnalysis.definitions,
       ...SERVE_METRIC_DEFINITIONS,
       DEMO_POSITION_DEFINITION,
@@ -608,7 +539,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
     push(
       "avg_serve_speed",
       measured.length === 0
-        ? { kind: "unavailable", reason: "速度を測れたサーブがありません。" }
+        ? { kind: "unavailable", reason: "demo_serve_speed_missing" }
         : {
             kind: "reference",
             value: measured.reduce((a, sh) => a + (sh.speedKmh ?? 0), 0) / measured.length,
@@ -667,7 +598,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
 
     push("volley_winner_rate", {
       kind: "unavailable",
-      reason: "ボレーが決まったかどうかを判定する根拠がまだデータにありません。",
+      reason: "demo_volley_outcome_missing",
     });
   }
   return cells;

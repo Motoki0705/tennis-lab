@@ -1,3 +1,4 @@
+import { metricPresentation } from "@/lib/contract/statistics-copy";
 /**
  * Synthetic stroke and contact-zone analysis for the demo matches. Like the
  * rest of the demo generator it plays the backend (#3590): it assigns zones and
@@ -55,21 +56,10 @@ const UNCERTAIN_CONTACT_SHARE = 0.04;
 const UNRESOLVED_END_SHARE = 0.04;
 const TEAM_END_UNRESOLVED = "team_end_unresolved";
 
-const LABELS: Record<ShotAnalysisMetricId, [string, string]> = {
-  "shot.miss_rate": ["ミス率", "結果がわかった打球のうち、ネットかアウトになった割合。"],
-  "shot.net_error_rate": ["ネットミス率", "結果がわかった打球のうち、ネットにかかった割合。"],
-  "shot.out_long_rate": ["バックアウト率", "結果がわかった打球のうち、ベースラインを越えた割合。"],
-  "shot.out_wide_rate": ["サイドアウト率", "結果がわかった打球のうち、サイドラインの外に出た割合。"],
-  "shot.out_both_rate": ["バック・サイドアウト率", "結果がわかった打球のうち、ベースラインとサイドラインの両方を越えた割合。"],
-  "shot.mean_speed": ["平均球速", "速さを測れた打球の平均。"],
-  "shot.mean_contact_height": ["平均打点高", "打点の高さを測れた打球の平均。"],
-};
-
 export const SHOT_METRIC_DEFINITIONS: MetricDefinition[] = (Object.entries(SHOT_METRIC_UNITS) as [ShotAnalysisMetricId, MetricDefinition["unit"]][]).map(([id, unit]) => ({
   id,
   scope: "side",
-  label: LABELS[id][0],
-  description: LABELS[id][1],
+  ...metricPresentation(id),
   group: "rally",
   unit,
   higherIsBetter: null,

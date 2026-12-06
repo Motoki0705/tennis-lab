@@ -42,37 +42,6 @@ export const STROKE_LABEL: Record<StrokeType, string> = {
 
 export const SERVE_COURSE_LABEL: Record<ServeCourse, string> = { t: "センター", body: "ボディ", wide: "ワイド" };
 
-const SERVE_REASON_LABEL = new Map(Object.entries({
-  ball_track_missing: "ボールを追えなかった",
-  contact_coordinates_missing: "打点の位置が不明",
-  contact_x_missing: "打点の横位置が不明",
-  demo_landing_missing: "着地の位置が不明",
-  human_score_not_confirmed: "スコアが未確認",
-  human_winner_not_confirmed: "ポイントの勝敗が未確認",
-  landing_coordinates_missing: "着地の位置が不明",
-  outgoing_speed_unavailable: "球速を測れなかった",
-  point_assignment_unknown: "対応するポイントが不明",
-  score_before_unconfirmed: "開始スコアが未確認",
-  score_contact_side_conflict: "スコアと打点のサイドが不一致",
-  serve_attempt_missing: "サーブ試行の記録がない",
-  serve_contact_missing: "サーブの打点の記録がない",
-  serve_contact_window_incomplete: "打点前後の観測が不足",
-  serve_contact_window_side_ambiguous: "打点がセンターライン付近",
-  serve_landing_estimated: "着地が推定",
-  serve_landing_window_incomplete: "着地前後の観測が不足",
-  serve_landing_outside_diagonal_half: "着地が対角のサービスコート側にない",
-  serve_result_unresolved: "サーブの結果が未確定",
-  serve_type_unavailable: "打ち方が不明",
-  server_team_unconfirmed: "サービス側のペアが未確認",
-  shot_geometry_missing: "打球の計測データがない",
-  team_end_unresolved: "コートの向きが不明",
-  trajectory_not_generated: "軌道データが未生成",
-}));
-
-export function serveReasonLabel(reason: string): string {
-  return SERVE_REASON_LABEL.get(reason) ?? reason;
-}
-
 export const ROLE_LABEL: Record<ShotRole, string> = {
   serve: "サーブ",
   return: "レシーブ",
