@@ -17,7 +17,7 @@ import {
   type ViewPreset,
 } from "@/lib/viz3d/view";
 
-import { Segmented } from "./controls";
+import { Segmented } from "@/components/controls/segmented";
 import { useCoarsePointer, useReducedMotion } from "./use-media";
 
 /** True when the browser can create a WebGL context. The probe context is released at once. */
@@ -200,9 +200,10 @@ export function VizFrame({
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented
+              compact
               label="視点"
               value={view}
-              options={VIEW_PRESETS}
+              options={VIEW_PRESETS.map((p) => [p.id, p.label] as const)}
               onChange={(id) => {
                 setView(id);
                 setViewNonce((n) => n + 1);

@@ -47,41 +47,63 @@ export function useRovingRadios<T extends string>(values: readonly T[], value: T
 /** Focus ring of a radio, kept apart from how the checked radio looks. */
 export const RADIO_FOCUS = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60 focus-visible:ring-offset-1";
 
-/** A labelled row of mutually exclusive choices. */
+/** A labelled row of mutually exclusive choices. Set `compact` to omit the visible heading while keeping `aria-label`. */
 export function Segmented<T extends string>({
   label,
   value,
   options,
   onChange,
+  compact = false,
 }: {
   label: string;
   value: T;
-  options: [T, React.ReactNode][];
+  options: readonly (readonly [T, React.ReactNode])[];
   onChange: (v: T) => void;
+  compact?: boolean;
 }) {
   const radio = useRovingRadios(
     options.map(([v]) => v),
     value,
     onChange,
   );
+  const group = (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn(
+        "flex flex-wrap gap-1 bg-muted p-1",
+        compact ? "inline-flex items-center rounded-lg" : "rounded-xl",
+      )}
+    >
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          {...radio(v)}
+          className={cn(
+            "flex min-h-8 items-center gap-1.5 transition motion-reduce:transition-none",
+            RADIO_FOCUS,
+            compact
+              ? cn(
+                  "rounded-md px-2.5 text-xs font-medium",
+                  value === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )
+              : cn(
+                  "rounded-lg px-3 text-sm",
+                  value === v ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                ),
+          )}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+  if (compact) return group;
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1 rounded-xl bg-muted p-1">
-        {options.map(([v, text]) => (
-          <button
-            key={v}
-            {...radio(v)}
-            className={cn(
-              "flex min-h-8 items-center gap-1.5 rounded-lg px-3 text-sm transition",
-              RADIO_FOCUS,
-              value === v ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
+      {group}
     </div>
   );
 }

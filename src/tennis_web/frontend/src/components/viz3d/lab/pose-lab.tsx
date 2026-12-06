@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { PoseSequence } from "@/lib/viz3d/skeleton";
 import type { SwingSet } from "@/lib/viz3d/synthetic/lab";
 
-import { Segmented } from "../controls";
+import { Segmented } from "@/components/controls/segmented";
 import { PoseView } from "../pose-view";
 import { LabSection } from "./lab-section";
 
@@ -26,12 +26,13 @@ export function PoseLab({ swings }: { swings: Record<SwingSet, PoseSequence[]> }
       note={NOTE[set]}
       controls={
         <Segmented
+          compact
           label="比べる例"
           value={set}
           options={[
-            { id: "same_spot", label: "同じ場所の2本" },
-            { id: "across_ends", label: "エンドの違う3本" },
-            { id: "lone_frame", label: "欠測にはさまれた1フレーム" },
+            ["same_spot", "同じ場所の2本"],
+            ["across_ends", "エンドの違う3本"],
+            ["lone_frame", "欠測にはさまれた1フレーム"],
           ]}
           onChange={setSet}
         />

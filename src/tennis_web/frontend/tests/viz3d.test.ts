@@ -1107,7 +1107,18 @@ test("playback moves at most one frame per draw: slow draws slow it down rather 
   // Half speed: eight draws per frame.
   const half = playbackClock(durations, 0, 0.5);
   assert.deepEqual(runsOf(Array.from({ length: 24 }, (_, i) => half(i * 31.25))).map((r) => r.length), [8, 8, 8]);
-  assert.deepEqual(advancePlayback(durations, { step: 2, heldSec: 0.0625 }, 0.09375), { step: 0, heldSec: 0.03125 });
+  assert.deepEqual(advancePlayback(durations, { step: 2, heldSec: 0.0625 }, 0.09375), { step: 0, heldSec: 0 });
+  // The review's case: a 150 ms stall before advancing to the last frame at 1/4 speed must not cut the last frame short.
+  const pairDurations = [1 / 60, 1 / 60];
+  const stalled = playbackClock(pairDurations, 0, 0.25);
+  assert.equal(stalled(0), 0);
+  assert.equal(stalled(50), 0);
+  // 150 ms stall advances to frame 1 (last frame), which must then hold for its full ~66.7 ms instead of wrapping at 216.667 ms.
+  assert.equal(stalled(200), 1);
+  assert.equal(stalled(216.667), 1);
+  assert.equal(stalled(233.333), 1);
+  assert.equal(stalled(250), 1);
+  assert.equal(stalled(266.667), 0);
   for (const speed of [0, -1, NaN]) assert.throws(() => playbackClock(durations, 0, speed), /positive/);
   const back = playbackClock(durations, 0, 1);
   back(100);

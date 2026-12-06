@@ -7,38 +7,6 @@ import { type MissingCount, totalMissing } from "@/lib/viz3d/missing";
 import { NEUTRAL } from "@/lib/viz3d/palette";
 import type { PointLink } from "@/lib/viz3d/point-link";
 
-/** A row of mutually exclusive options. */
-export function Segmented<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: readonly { id: T; label: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          aria-pressed={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={cn(
-            "min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors motion-reduce:transition-none",
-            value === o.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** A legend entry: swatch, label and count. Toggleable when `onToggle` is given. */
 export function LegendChip({
   color,

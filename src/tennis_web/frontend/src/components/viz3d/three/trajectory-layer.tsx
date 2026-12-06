@@ -160,43 +160,65 @@ export function TrajectoryLayer({ items, categories, look, selectedId, hoveredId
         />
       ))}
       <EndMarks items={items} colorOf={colorOf} focusIndex={focusIndex} onSelect={onSelect} onHover={onHover} />
-      {focusIndex >= 0 && <Highlight item={items[focusIndex]} color={colorOf(items[focusIndex])} />}
+      {focusIndex >= 0 && (
+        <Highlight item={items[focusIndex]} color={colorOf(items[focusIndex])} dashed={dashedIds.has(items[focusIndex].category)} />
+      )}
     </group>
   );
 }
 
-function fatLine(points: readonly (readonly [number, number, number])[], color: THREE.Color | string, width: number, opacity: number) {
+function fatLine(
+  points: readonly (readonly [number, number, number])[],
+  color: THREE.Color | string,
+  width: number,
+  opacity: number,
+  dashed = false,
+) {
   const geometry = new LineGeometry();
   geometry.setPositions(points.flatMap((p) => [p[0], p[1], p[2]]));
-    // All transparent so renderOrder decides the stacking (halo under line); opaque lines would draw first.
-  const material = new LineMaterial({ color: new THREE.Color(color).getHex(), linewidth: width, transparent: true, opacity, depthWrite: false });
-  return new Line2(geometry, material);
+  // All transparent so renderOrder decides the stacking (halo under line); opaque lines would draw first.
+  const material = new LineMaterial({
+    color: new THREE.Color(color).getHex(),
+    linewidth: width,
+    transparent: true,
+    opacity,
+    dashed,
+    dashSize: 0.32,
+    gapSize: 0.26,
+    depthWrite: false,
+  });
+  const line = new Line2(geometry, material);
+  if (dashed) line.computeLineDistances();
+  return line;
+}
+
+/** Builds the focused trajectory's Three.js group (exported for unit tests of dashed/solid highlight styling). */
+export function buildHighlightGroup(item: TrajectoryItem, color: THREE.Color, dashed: boolean): THREE.Group {
+  const g = new THREE.Group();
+  g.name = "highlight";
+  for (const points of smoothedRuns(item, HIGHLIGHT_SUBDIVISIONS)) {
+    const shadow = fatLine(points.map((p) => [p[0], p[1], 0.006] as const), "#000000", 3, 0.42, dashed);
+    const halo = fatLine(points, STAGE.backgroundBottom, 8, 0.6, dashed);
+    const line = fatLine(points, color, 4, 1, dashed);
+    shadow.renderOrder = 1;
+    halo.renderOrder = 2;
+    line.renderOrder = 3;
+    g.add(shadow, halo, line);
+  }
+  for (const ends of highlightDrops(item)) {
+    const drop = fatLine(ends, STAGE.line, 1.2, 0.55);
+    drop.renderOrder = 1;
+    g.add(drop);
+  }
+  return g;
 }
 
 /**
  * The focused trajectory: halo, line, ground shadow and drop lines at both
  * ends. Its segments are reserved in the display's budget (`countHighlightSegments`).
  */
-function Highlight({ item, color }: { item: TrajectoryItem; color: THREE.Color }) {
-  const group = useMemo(() => {
-    const g = new THREE.Group();
-    g.name = "highlight";
-    for (const points of smoothedRuns(item, HIGHLIGHT_SUBDIVISIONS)) {
-      const shadow = fatLine(points.map((p) => [p[0], p[1], 0.006] as const), "#000000", 3, 0.42);
-      const halo = fatLine(points, STAGE.backgroundBottom, 8, 0.6);
-      const line = fatLine(points, color, 4, 1);
-      shadow.renderOrder = 1;
-      halo.renderOrder = 2;
-      line.renderOrder = 3;
-      g.add(shadow, halo, line);
-    }
-    for (const ends of highlightDrops(item)) {
-      const drop = fatLine(ends, STAGE.line, 1.2, 0.55);
-      drop.renderOrder = 1;
-      g.add(drop);
-    }
-    return g;
-  }, [item, color]);
+function Highlight({ item, color, dashed }: { item: TrajectoryItem; color: THREE.Color; dashed: boolean }) {
+  const group = useMemo(() => buildHighlightGroup(item, color, dashed), [item, color, dashed]);
   useEffect(
     () => () =>
       group.traverse((o) => {

@@ -545,14 +545,18 @@ export interface PlaybackState {
  * a draw slower than a frame plays slower than the speed instead of piling
  * up a backlog.
  */
+/** Rounding slack for timeline timestamps (rounded to 1e-6 s) so a 60 Hz draw is not pushed to an extra draw. */
+const PLAYBACK_EPS_SEC = 1e-6;
+
 export function advancePlayback(durations: readonly number[], state: PlaybackState, dataSec: number): PlaybackState {
   if (!Number.isInteger(state.step) || state.step < 0 || state.step >= durations.length) throw new Error(`Step ${state.step} is not on the timeline`);
   if (!(dataSec >= 0 && Number.isFinite(dataSec))) throw new Error(`Playback cannot move by ${dataSec} s`);
   const held = state.heldSec + dataSec;
   const duration = durations[state.step];
-  if (held < duration) return { step: state.step, heldSec: held };
+  if (held + PLAYBACK_EPS_SEC < duration) return { step: state.step, heldSec: held };
   const next = (state.step + 1) % durations.length;
-  return { step: next, heldSec: Math.min(held - duration, durations[next]) };
+  // Start the newly shown step from zero held time so a long pause before this draw never eats its display time.
+  return { step: next, heldSec: 0 };
 }
 
 /**

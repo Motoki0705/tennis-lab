@@ -20,7 +20,9 @@ import {
 import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote, trajectoryFrame } from "@/lib/viz3d/trajectories";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
-import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
+import { Segmented } from "@/components/controls/segmented";
+
+import { CoverageNote, LegendChip, SelectionCard } from "./controls";
 import { TrajectoryTopView } from "./fallback/top-views";
 import { HoverNote } from "./hover-note";
 import { LandingLegend } from "./landing-mark";
@@ -101,32 +103,35 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
+          compact
           label="並べ方"
           value={mode}
           options={[
-            { id: "grid", label: "4つに並べる" },
-            { id: "overlay", label: "重ねる" },
+            ["grid", "4つに並べる"],
+            ["overlay", "重ねる"],
           ]}
           onChange={setMode}
         />
         <Segmented
+          compact
           label="サーブ"
           value={number}
           options={[
-            { id: "all", label: "すべて" },
-            { id: "1", label: "第1" },
-            { id: "2", label: "第2" },
+            ["all", "すべて"],
+            ["1", "第1"],
+            ["2", "第2"],
           ]}
           onChange={setNumber}
         />
         {mode === "overlay" && (
           <Segmented
+            compact
             label="サイド"
             value={side}
             options={[
-              { id: "all", label: "両方" },
-              { id: "deuce", label: "デュース" },
-              { id: "ad", label: "アド" },
+              ["all", "両方"],
+              ["deuce", "デュース"],
+              ["ad", "アド"],
             ]}
             onChange={setSide}
           />

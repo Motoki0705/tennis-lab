@@ -52,7 +52,7 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
     invalidate();
   }, [rig, aspect, focus, ground, invalidate]);
 
-  // Only explicit view changes move the camera; a resize keeps the user's orbit.
+  // Explicit view changes glide to the preset; a resize refits the active preset in `setFraming` and keeps manual orbits.
   useLayoutEffect(() => {
     rig.goToPreset(view, !reducedMotion);
     invalidate();

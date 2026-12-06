@@ -28,7 +28,9 @@ import {
 } from "@/lib/viz3d/skeleton";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
-import { CoverageNote, LegendChip, Segmented } from "./controls";
+import { Segmented } from "@/components/controls/segmented";
+
+import { CoverageNote, LegendChip } from "./controls";
 import { PoseBackView } from "./fallback/top-views";
 import { useReducedMotion, useWideScreen } from "./use-media";
 import { VizFrame } from "./viz-frame";
@@ -36,7 +38,7 @@ import { VizFrame } from "./viz-frame";
 const PoseScene = dynamic(() => import("./scenes/pose-scene"), { ssr: false });
 
 const SPEED_LABEL: Record<PlaybackSpeed, string> = { 0.25: "1/4", 0.5: "1/2", 1: "等速" };
-const SPEEDS = PLAYBACK_SPEEDS.map((speed) => ({ id: String(speed) as `${PlaybackSpeed}`, label: SPEED_LABEL[speed] }));
+const SPEEDS: readonly (readonly [`${PlaybackSpeed}`, string])[] = PLAYBACK_SPEEDS.map((speed) => [String(speed) as `${PlaybackSpeed}`, SPEED_LABEL[speed]]);
 
 const SKELETON_LABEL: Record<SkeletonKind, string> = { coco17: "COCO17", smpl22: "SMPL 22", smpl24: "SMPL 24" };
 
@@ -77,7 +79,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   const at = Math.min(step, Math.max(0, timeline.length - 1));
   const time = timeline.length > 0 ? timeline[at] : 0;
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]["id"]>("0.25");
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number][0]>("0.25");
   // Side by side reads more clearly at first; overlaying shows timing differences on request.
   const [mode, setMode] = useState<PoseArrangement>("panels");
   const [ghosts, setGhosts] = useState(true);
@@ -123,21 +125,23 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
       <div className="flex flex-wrap items-center gap-2">
         {shown.length > 1 && (
           <Segmented
+            compact
             label="並べ方"
             value={mode}
             options={[
-              { id: "panels", label: "並べる" },
-              { id: "overlay", label: "重ねる（腰と向きをそろえる）" },
+              ["panels", "並べる"],
+              ["overlay", "重ねる（腰と向きをそろえる）"],
             ]}
             onChange={setMode}
           />
         )}
         <Segmented
+          compact
           label="打点の残像"
           value={ghosts ? "on" : "off"}
           options={[
-            { id: "on", label: ghostTimes.length > ghostsShown.length ? `残像あり（${ghostsShown.length}／${ghostTimes.length}時刻）` : "打点の残像あり" },
-            { id: "off", label: "なし" },
+            ["on", ghostTimes.length > ghostsShown.length ? `残像あり（${ghostsShown.length}／${ghostTimes.length}時刻）` : "打点の残像あり"],
+            ["off", "なし"],
           ]}
           onChange={(v) => setGhosts(v === "on")}
         />
@@ -224,7 +228,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
           {playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
           {playing ? "止める" : "再生"}
         </button>
-        <Segmented label="再生の速さ" value={speed} options={SPEEDS} onChange={setSpeed} />
+        <Segmented compact label="再生の速さ" value={speed} options={SPEEDS} onChange={setSpeed} />
         <div className="flex min-w-56 flex-1 flex-col gap-1">
           <label className="flex items-center gap-2 text-xs">
             <span className="shrink-0 text-muted-foreground">時刻</span>

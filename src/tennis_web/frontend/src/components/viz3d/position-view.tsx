@@ -20,7 +20,9 @@ import {
 import { COURT_SIDES, type CourtSide } from "@/lib/viz3d/side";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
-import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
+import { Segmented } from "@/components/controls/segmented";
+
+import { CoverageNote, LegendChip, SelectionCard } from "./controls";
 import { PositionTopView } from "./fallback/top-views";
 import { HoverNote } from "./hover-note";
 import { VizFrame } from "./viz-frame";
@@ -117,22 +119,24 @@ export function PositionView({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
+          compact
           label="表示"
           value={display}
           options={[
-            { id: "both", label: "点と密度" },
-            { id: "points", label: "点" },
-            { id: "density", label: "密度" },
+            ["both", "点と密度"],
+            ["points", "点"],
+            ["density", "密度"],
           ]}
           onChange={setDisplay}
         />
         <Segmented
+          compact
           label="ペア"
           value={sides}
           options={[
-            { id: "all", label: "両方" },
-            { id: "A", label: sideLabels.A },
-            { id: "B", label: sideLabels.B },
+            ["all", "両方"],
+            ["A", sideLabels.A],
+            ["B", sideLabels.B],
           ]}
           onChange={setSides}
         />

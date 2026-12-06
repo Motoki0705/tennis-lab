@@ -28,6 +28,7 @@ export class OrbitRig {
   private transition: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
   private benchmark: { meter: FrameMeter; done: (s: BenchmarkSummary | null) => void } | null = null;
   private placed = false;
+  private activePreset: ViewPreset | null = null;
   private options: RigOptions | null = null;
   private element: HTMLElement | null = null;
   private framing: { aspect: number; focus: ViewFocus | null } | null = null;
@@ -38,6 +39,10 @@ export class OrbitRig {
     this.controls.dampingFactor = 0.12;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.screenSpacePanning = true;
+    // Once the user orbits manually, a resize keeps their view instead of snapping back to the preset.
+    this.controls.addEventListener("start", () => {
+      this.activePreset = null;
+    });
   }
 
   /** Adds the DOM listeners (pointer, wheel, the document's key capture) to the canvas. */
@@ -76,6 +81,7 @@ export class OrbitRig {
    * cut off or clipped.
    */
   setFraming(aspect: number, focus: ViewFocus | null, ground: GroundRect) {
+    const aspectChanged = this.framing !== null && this.framing.aspect !== aspect;
     const limits = orbitLimits(aspect, focus, ground);
     this.framing = { aspect, focus };
     this.controls.minDistance = limits.minDistance;
@@ -84,11 +90,16 @@ export class OrbitRig {
       this.camera.far = limits.far;
       this.camera.updateProjectionMatrix();
     }
+    // Keep the chosen preset fitted when the viewport aspect changes, until the user orbits manually.
+    if (aspectChanged && this.placed && this.activePreset !== null) {
+      this.goTo(presetPose(this.activePreset, aspect, focus), false);
+    }
   }
 
   /** Moves to a preset fitted to the framing (`setFraming` first); the first placement and "reduce motion" jump, others glide. */
   goToPreset(preset: ViewPreset, animate: boolean) {
     if (!this.framing) throw new Error("OrbitRig.setFraming must come before a preset");
+    this.activePreset = preset;
     this.goTo(presetPose(preset, this.framing.aspect, this.framing.focus), animate);
   }
 
@@ -112,6 +123,7 @@ export class OrbitRig {
   }
 
   startBenchmark(done: (summary: BenchmarkSummary | null) => void) {
+    this.activePreset = null;
     this.benchmark = { meter: new FrameMeter(BENCHMARK_SEC * 1000), done };
   }
 

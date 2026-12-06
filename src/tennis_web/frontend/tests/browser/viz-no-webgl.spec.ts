@@ -49,7 +49,8 @@ for (const screen of PAGES) {
 test("without WebGL a shot can still be picked on the 2D view and its point opened", async ({ page }) => {
   await fallback(page, "/dev/viz/trajectories");
   const view = page.getByTestId("trajectory-top-view");
-  await view.locator("g.cursor-pointer").first().click();
+  // Click a landing mark inside a trajectory group (the group's bbox centre sits in empty space off the thin polyline).
+  await view.locator("g.cursor-pointer [data-mark]").last().click();
   const card = page.getByTestId("selection-card");
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "このポイントを開く" }).click();
@@ -70,7 +71,7 @@ test("without WebGL the position display switches between points and density", a
   await fallback(page, "/dev/viz/positions");
   const view = page.getByTestId("position-top-view").first();
   const legend = page.getByTestId("position-legend");
-  const choose = (name: string) => page.getByRole("group", { name: "表示" }).getByRole("button", { name, exact: true }).click();
+  const choose = (name: string) => page.getByRole("radiogroup", { name: "表示" }).getByRole("radio", { name, exact: true }).click();
   await expect(view.getByTestId("density-cells")).toHaveCount(1);
   await expect(view.getByTestId("position-marks")).toHaveCount(1);
   await choose("密度");
@@ -101,15 +102,15 @@ test("without WebGL the contact ghosts switch on and off like in 3D", async ({ p
   // At the contact itself the figure stands where the ghost would be; move away from it.
   await page.getByRole("slider").fill(labStep(0.3));
   await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
-  await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "なし" }).click();
+  await page.getByRole("radiogroup", { name: "打点の残像" }).getByRole("radio", { name: "なし" }).click();
   await expect(view.getByTestId("pose-ghost")).toHaveCount(0);
-  await page.getByRole("group", { name: "打点の残像" }).getByRole("button", { name: "打点の残像あり" }).click();
+  await page.getByRole("radiogroup", { name: "打点の残像" }).getByRole("radio", { name: "打点の残像あり" }).click();
   await expect(view.getByTestId("pose-ghost")).toHaveCount(2);
 });
 
 test("without WebGL arrow keys step frame by frame, and a joint seen in one frame between lost ones is a dot only there", async ({ page }) => {
   await fallback(page, "/dev/viz/pose");
-  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "欠測にはさまれた1フレーム" }).click();
+  await page.getByRole("radiogroup", { name: "比べる例" }).getByRole("radio", { name: "欠測にはさまれた1フレーム" }).click();
   const slider = page.getByRole("slider");
   const time = page.getByTestId("pose-time");
   const figure = page.getByTestId("pose-back-view").getByTestId("pose-figure");
@@ -149,9 +150,9 @@ test("without WebGL arrow keys step frame by frame, and a joint seen in one fram
 
 test("without WebGL each compared player keeps a back view of their own", async ({ page }) => {
   await fallback(page, "/dev/viz/pose");
-  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "エンドの違う3本" }).click();
+  await page.getByRole("radiogroup", { name: "比べる例" }).getByRole("radio", { name: "エンドの違う3本" }).click();
   await expect(page.getByTestId("pose-back-view")).toHaveCount(3);
-  await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる（腰と向きをそろえる）" }).click();
+  await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: "重ねる（腰と向きをそろえる）" }).click();
   await expect(page.getByTestId("pose-back-view")).toHaveCount(1);
   await expect(page.getByTestId("pose-back-view").getByTestId("pose-figure")).toHaveCount(3);
 });

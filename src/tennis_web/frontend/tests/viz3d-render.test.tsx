@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import type { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 
 import { PoseBackView, PositionTopView, TrajectoryTopView } from "../src/components/viz3d/fallback/top-views";
 import { OrbitRig } from "../src/components/viz3d/three/orbit-rig";
 import { PanelCameras, type PanelGl, type PanelRegistry, renderPanels } from "../src/components/viz3d/three/panel-render";
+import { buildHighlightGroup } from "../src/components/viz3d/three/trajectory-layer";
 import { backViewFrame } from "../src/lib/viz3d/back-view";
 import { type CourtVec3, courtToWorld, type GroundRect, STAGE_GROUND } from "../src/lib/viz3d/coords";
 import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
@@ -519,5 +522,81 @@ test("the review's case: the 2D trajectories and serves draw an out landing behi
   for (const serves of Object.values(labServes())) {
     const asItems = serves.map(serveToTrajectory);
     assert.deepEqual(marksOutside(render(asItems, trajectoryFrame(asItems).ground)).map((m) => m.tag), []);
+  }
+});
+
+test("the review's case: narrowing the viewport refits the active side preset so every position stays on screen, while keeping manual orbits", () => {
+  const raw = labPositions().samples.filter((s) => s.phase === "serve_contact");
+  const prepared = preparePositions(
+    raw,
+    [
+      { id: "won", label: "得点" },
+      { id: "lost", label: "失点" },
+    ],
+    { sides: "all" },
+  );
+  const samples = prepared.panels.flatMap((p) => p.samples);
+  assert.ok(samples.length > 0);
+  const frame = positionFrame(samples);
+  const layout = positionPanelLayout(prepared.panels.length);
+  const wideAspect = framingAspect(layout, 1440, 480);
+  const narrowAspect = framingAspect(layout, 342, 400);
+
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, wideAspect, CAMERA_NEAR_M, CAMERA_FAR_M);
+  const rig = new OrbitRig(camera);
+  rig.setFraming(wideAspect, frame.focus, frame.ground);
+  rig.goToPreset("side", false);
+  camera.aspect = wideAspect;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  for (const s of samples) assert.ok(onScreen(camera, [s.x, s.y, 0]), `wide ${s.id}`);
+
+  // Narrowing from desktop to phone width updates the active preset distance so all 120 points stay on screen.
+  rig.setFraming(narrowAspect, frame.focus, frame.ground);
+  camera.aspect = narrowAspect;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  for (const s of samples) assert.ok(onScreen(camera, [s.x, s.y, 0]), `narrow ${s.id}`);
+
+  // Once the user starts orbiting manually, a resize keeps their chosen camera position instead of snapping back.
+  rig.controls.dispatchEvent({ type: "start" } as never);
+  const manualPos = camera.position.clone().add(new THREE.Vector3(1.5, 0.5, 0));
+  camera.position.copy(manualPos);
+  rig.setFraming(wideAspect, frame.focus, frame.ground);
+  assert.ok(camera.position.distanceTo(manualPos) < 1e-9, "manual orbit preserved across resize");
+});
+
+test("the review's case: 3D highlight keeps dashed styling for unresolved-outcome trajectories", () => {
+  const dashedCat = OUTCOME_CATEGORIES.find((c) => c.dashed);
+  assert.ok(dashedCat, "OUTCOME_CATEGORIES includes a dashed unresolved category");
+  const unresolved: TrajectoryItem = {
+    id: "u1",
+    category: dashedCat.id,
+    segments: [
+      [
+        [0, 0, -8, 1],
+        [0.4, 1, 0, 2.2],
+        [0.8, 2, 8, 0.2],
+      ],
+    ],
+    bounce: { x: 2, y: 8, call: "in", source: "observed" },
+    point: null,
+    label: "unresolved shot",
+  };
+
+  const dashedGroup = buildHighlightGroup(unresolved, new THREE.Color(dashedCat.color), true);
+  const dashedLines = dashedGroup.children.filter((o): o is Line2 => o instanceof Line2);
+  // 3 trajectory lines (shadow, halo, line) + 2 vertical drop lines.
+  assert.equal(dashedLines.length, 5);
+  for (const line of dashedLines.slice(0, 3)) {
+    const mat = line.material as LineMaterial;
+    assert.equal(mat.dashed, true, "highlighted unresolved trajectory must stay dashed");
+    assert.ok(line.geometry.getAttribute("instanceDistanceStart"), "line distances must be computed for dashed Line2");
+  }
+
+  const solidGroup = buildHighlightGroup({ ...unresolved, category: "won" }, new THREE.Color("#2563eb"), false);
+  const solidLines = solidGroup.children.filter((o): o is Line2 => o instanceof Line2);
+  for (const line of solidLines.slice(0, 3)) {
+    assert.equal((line.material as LineMaterial).dashed, false, "confirmed trajectory stays solid");
   }
 });

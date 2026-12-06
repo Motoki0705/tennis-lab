@@ -104,11 +104,11 @@ test("trajectories: the counts are shown and a selected shot opens its point", a
   const coverage = page.getByTestId("coverage-note");
   await expect(coverage).toContainText("表示 100本");
   // Pieces of one sample (the contact before lost frames) are counted, and the rest of those shots is drawn.
-  await expect(coverage).toContainText("線にしない孤立点 2点");
+  await expect(coverage).toContainText("線にしない孤立点 1点");
   const legend = page.getByTestId("landing-legend");
   for (const label of ["観測（塗り）", "推定（輪）", "イン", "アウト", "判定不明"]) await expect(legend).toContainText(label);
   // Every shot that is not drawn is counted with its reason.
-  await page.getByRole("group", { name: "本数" }).getByRole("button", { name: "すべて" }).click();
+  await page.getByRole("radiogroup", { name: "本数" }).getByRole("radio", { name: "すべて" }).click();
   await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
   await expect(page.getByTestId("coverage-note")).toContainText("描けない");
 
@@ -153,7 +153,7 @@ test("a view preset moves the camera, at once when motion is reduced", async ({ 
   await ready(page, "/dev/viz/trajectories");
   const host = page.getByTestId("viz-canvas-host");
   const before = await settledShot(host);
-  await page.getByRole("group", { name: "視点" }).getByRole("button", { name: "真上" }).click();
+  await page.getByRole("radiogroup", { name: "視点" }).getByRole("radio", { name: "真上" }).click();
   await page.waitForTimeout(150);
   const right = await host.screenshot();
   await page.waitForTimeout(800);
@@ -189,7 +189,7 @@ test("pose: playback never starts by itself and the slider moves the skeleton", 
 test("pose: players at different places and ends all stay in view, side by side and overlaid", async ({ page }, info) => {
   const errors = collectErrors(page);
   await ready(page, "/dev/viz/pose");
-  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "エンドの違う3本" }).click();
+  await page.getByRole("radiogroup", { name: "比べる例" }).getByRole("radio", { name: "エンドの違う3本" }).click();
   await expect(page.getByText("B側で入ったフォア（SMPL 24）")).toBeVisible();
   await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
   const host = page.getByTestId("viz-canvas-host");
@@ -213,7 +213,7 @@ test("pose: players at different places and ends all stay in view, side by side 
   for (const [i, n] of changed.entries()) expect(n, `panel ${i + 1} shows its moving player`).toBeGreaterThan(300);
   await page.screenshot({ path: info.outputPath(`${info.project.name}-viz-pose-across-ends.png`), fullPage: true });
 
-  await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる（腰と向きをそろえる）" }).click();
+  await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: "重ねる（腰と向きをそろえる）" }).click();
   await expect(page.getByTestId("pose-panel-labels")).toHaveCount(0);
   const whole = [{ x: 0, y: 0, w: hostBox.width, h: hostBox.height }];
   const overlaidLate = await settledShot(host);
@@ -226,7 +226,7 @@ test("pose: players at different places and ends all stay in view, side by side 
 test("pose: arrow keys step frame by frame, and a joint seen in one frame between lost ones is drawn only there", async ({ page }) => {
   const errors = collectErrors(page);
   await ready(page, "/dev/viz/pose");
-  await page.getByRole("group", { name: "比べる例" }).getByRole("button", { name: "欠測にはさまれた1フレーム" }).click();
+  await page.getByRole("radiogroup", { name: "比べる例" }).getByRole("radio", { name: "欠測にはさまれた1フレーム" }).click();
   await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
   const slider = page.getByRole("slider");
   const time = page.getByTestId("pose-time");
@@ -258,15 +258,15 @@ test("pose: arrow keys step frame by frame, and a joint seen in one frame betwee
 
 test("serve: both displays draw at most the chosen limit and count the rest", async ({ page }) => {
   await ready(page, "/dev/viz/serve");
-  await page.getByRole("group", { name: "描く上限" }).getByRole("button", { name: "10本" }).click();
+  await page.getByRole("radiogroup", { name: "描く上限" }).getByRole("radio", { name: "10本" }).click();
   for (const display of ["4つに並べる", "重ねる"]) {
-    await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: display, exact: true }).click();
+    await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: display, exact: true }).click();
     await expect(page.getByTestId("viz-frame").first()).toHaveAttribute("data-viz-phase", "ready", { timeout: 30_000 });
     const coverage = page.getByTestId("coverage-note");
     await expect(coverage).toContainText("表示 10本／全");
     await expect(coverage).toContainText("表示の上限を超えた");
   }
-  await page.getByRole("group", { name: "描く上限" }).getByRole("button", { name: /既定/ }).click();
+  await page.getByRole("radiogroup", { name: "描く上限" }).getByRole("radio", { name: /既定/ }).click();
   await expect(page.getByTestId("coverage-note")).not.toContainText("表示の上限を超えた");
 });
 
@@ -274,10 +274,10 @@ test("serve: four labelled panels, and an overlay with the unresolved group", as
   await ready(page, "/dev/viz/serve");
   const labels = page.getByTestId("serve-grid-labels");
   for (const text of ["デュース・得点", "デュース・失点", "アド・得点", "アド・失点"]) await expect(labels).toContainText(text);
-  await page.getByRole("group", { name: "並べ方" }).getByRole("button", { name: "重ねる" }).click();
+  await page.getByRole("radiogroup", { name: "並べ方" }).getByRole("radio", { name: "重ねる" }).click();
   await expect(page.getByTestId("serve-grid-labels")).toHaveCount(0);
   await expect(page.getByText("勝敗が未確定")).toBeVisible();
-  await expect(page.getByRole("group", { name: "サイド" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "サイド" })).toBeVisible();
 });
 
 test("positions: the legend follows the display, and the missing count is the shown phase's", async ({ page }) => {
@@ -286,10 +286,10 @@ test("positions: the legend follows the display, and the missing count is the sh
   const legend = page.getByTestId("position-legend");
   for (const label of ["観測した位置", "推定した位置", "観測か推定か不明"]) await expect(legend).toContainText(label);
   await expect(page.getByTestId("density-key")).toBeVisible();
-  await page.getByRole("group", { name: "表示" }).getByRole("button", { name: "密度", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "表示" }).getByRole("radio", { name: "密度", exact: true }).click();
   await expect(legend).not.toContainText("推定した位置");
   await expect(page.getByTestId("density-key")).toBeVisible();
-  await page.getByRole("group", { name: "表示" }).getByRole("button", { name: "点", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "表示" }).getByRole("radio", { name: "点", exact: true }).click();
   await expect(legend).toContainText("観測か推定か不明");
   await expect(page.getByTestId("density-key")).toHaveCount(0);
 
@@ -297,7 +297,7 @@ test("positions: the legend follows the display, and the missing count is the sh
   const totals = new Set<string>();
   const missing: number[] = [];
   for (const phase of ["サーブの打点", "レシーブの打点", "ポイントの終わり"]) {
-    await page.getByRole("group", { name: "局面" }).getByRole("button", { name: phase }).click();
+    await page.getByRole("radiogroup", { name: "局面" }).getByRole("radio", { name: phase }).click();
     const text = (await page.getByTestId("coverage-note").textContent()) ?? "";
     totals.add(/全 (\d+)点/.exec(text)?.[1] ?? "none");
     missing.push(Number(/描けない (\d+)点/.exec(text)?.[1] ?? "0"));
@@ -351,6 +351,38 @@ test("touch screens scroll the page until the user turns on 3D control", async (
   expect(await touchAction()).toBe("none");
   await page.getByRole("button", { name: "操作を終える" }).click();
   expect(await touchAction()).toBe("pan-y");
+});
+
+test("3D controls use the shared Segmented radiogroup with arrow/Home/End keyboard navigation", async ({ page }) => {
+  await ready(page, "/dev/viz/trajectories");
+  const views = page.getByRole("radiogroup", { name: "視点" });
+  const radios = views.getByRole("radio");
+  const count = await radios.count();
+  expect(count).toBeGreaterThanOrEqual(4);
+  const checked = views.locator('[role="radio"][aria-checked="true"]');
+  await expect(checked).toHaveCount(1);
+  await checked.focus();
+  await expect(checked).toBeFocused();
+
+  await page.keyboard.press("ArrowRight");
+  const second = radios.nth(1);
+  await expect(second).toHaveAttribute("aria-checked", "true");
+  await expect(second).toBeFocused();
+
+  await page.keyboard.press("End");
+  const last = radios.nth(count - 1);
+  await expect(last).toHaveAttribute("aria-checked", "true");
+  await expect(last).toBeFocused();
+
+  await page.keyboard.press("Home");
+  const first = radios.nth(0);
+  await expect(first).toHaveAttribute("aria-checked", "true");
+  await expect(first).toBeFocused();
+
+  // Only the checked radio is in the tab order, so Tab leaves the group in one step.
+  await page.keyboard.press("Tab");
+  const inside = await views.evaluate((el) => el.contains(document.activeElement));
+  expect(inside).toBe(false);
 });
 
 test("frame rate while orbiting (recorded, sp with 4x CPU slowdown)", async ({ page }, info) => {

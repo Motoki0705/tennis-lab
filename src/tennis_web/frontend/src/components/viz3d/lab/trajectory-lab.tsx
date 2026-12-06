@@ -7,22 +7,22 @@ import type { MissingCount } from "@/lib/viz3d/missing";
 import { OUTCOME_CATEGORIES } from "@/lib/viz3d/outcome";
 import type { TrajectoryItem } from "@/lib/viz3d/trajectories";
 
-import { Segmented } from "../controls";
+import { Segmented } from "@/components/controls/segmented";
 import { TrajectoryView } from "../trajectory-view";
 import { LabSection } from "./lab-section";
 import { useOpenPoint } from "./open-point";
 
 type Data = Record<CourtSide | "unknown", { items: TrajectoryItem[]; missing: MissingCount[] }>;
 const COUNTS = [
-  { id: "30", label: "30本" },
-  { id: "100", label: "100本" },
-  { id: "all", label: "すべて" },
+  ["30", "30本"],
+  ["100", "100本"],
+  ["all", "すべて"],
 ] as const;
 
 export function TrajectoryLab({ data, sideLabels }: { data: Data; sideLabels: Record<CourtSide, string> }) {
   const openPoint = useOpenPoint();
   const [side, setSide] = useState<"A" | "B" | "both">("A");
-  const [count, setCount] = useState<(typeof COUNTS)[number]["id"]>("100");
+  const [count, setCount] = useState<(typeof COUNTS)[number][0]>("100");
   const { items, missing } = useMemo(() => {
     // "両方" also includes shots whose hitter is not resolved.
     const sides: (CourtSide | "unknown")[] = side === "both" ? ["A", "B", "unknown"] : [side];
@@ -41,16 +41,17 @@ export function TrajectoryLab({ data, sideLabels }: { data: Data; sideLabels: Re
       controls={
         <>
           <Segmented
+            compact
             label="打った側"
             value={side}
             options={[
-              { id: "A", label: sideLabels.A },
-              { id: "B", label: sideLabels.B },
-              { id: "both", label: "すべての打球" },
+              ["A", sideLabels.A],
+              ["B", sideLabels.B],
+              ["both", "すべての打球"],
             ]}
             onChange={setSide}
           />
-          <Segmented label="本数" value={count} options={COUNTS} onChange={setCount} />
+          <Segmented compact label="本数" value={count} options={COUNTS} onChange={setCount} />
         </>
       }
     >

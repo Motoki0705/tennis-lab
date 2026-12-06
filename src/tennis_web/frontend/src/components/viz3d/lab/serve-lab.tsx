@@ -6,7 +6,7 @@ import type { ServeItem } from "@/lib/viz3d/serves";
 import type { CourtSide } from "@/lib/viz3d/side";
 import { DEFAULT_TRAJECTORY_LIMIT } from "@/lib/viz3d/trajectories";
 
-import { Segmented } from "../controls";
+import { Segmented } from "@/components/controls/segmented";
 import { ServeView } from "../serve-view";
 import { LabSection } from "./lab-section";
 import { useOpenPoint } from "./open-point";
@@ -23,20 +23,22 @@ export function ServeLab({ serves, sideLabels }: { serves: Record<CourtSide, Ser
       controls={
         <>
           <Segmented
+            compact
             label="サーブした側"
             value={server}
             options={[
-              { id: "A", label: sideLabels.A },
-              { id: "B", label: sideLabels.B },
+              ["A", sideLabels.A],
+              ["B", sideLabels.B],
             ]}
             onChange={setServer}
           />
           <Segmented
+            compact
             label="描く上限"
             value={limit}
             options={[
-              { id: "10", label: "10本" },
-              { id: "default", label: `${DEFAULT_TRAJECTORY_LIMIT}本（既定）` },
+              ["10", "10本"],
+              ["default", `${DEFAULT_TRAJECTORY_LIMIT}本（既定）`],
             ]}
             onChange={setLimit}
           />

@@ -19,7 +19,7 @@ test("a short walkthrough of the trajectory part", async ({ page }) => {
   await page.mouse.up();
   await page.waitForTimeout(500);
   for (const preset of ["真上", "横", "A側の後ろ"]) {
-    await page.getByRole("group", { name: "視点" }).getByRole("button", { name: preset }).click();
+    await page.getByRole("radiogroup", { name: "視点" }).getByRole("radio", { name: preset }).click();
     await page.waitForTimeout(1200);
   }
   await page.getByRole("button", { name: "一覧の先頭から順に見る" }).click();
