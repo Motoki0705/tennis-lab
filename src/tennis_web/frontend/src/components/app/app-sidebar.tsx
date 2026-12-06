@@ -12,6 +12,7 @@ import { authRequired } from "@/lib/data/settings";
 import { sidebarMatchGroups } from "@/lib/navigation/match-groups";
 import { BrandMark } from "./brand";
 import { SidebarFeatures, SidebarMatches } from "./sidebar-nav";
+import { withBackendFeedback } from "./with-backend-feedback";
 
 /**
  * Sidebar content, from the top: new match, registered features, the match
@@ -63,12 +64,14 @@ function NewMatch() {
   );
 }
 
-async function MatchList() {
-  const matches = await listMatches();
-  if (matches.length === 0) {
-    return <p className="px-2.5 text-sm text-muted-foreground">閲覧できる試合はまだありません。</p>;
-  }
-  return <SidebarMatches groups={sidebarMatchGroups(matches)} />;
+function MatchList() {
+  return withBackendFeedback(async () => {
+    const matches = await listMatches();
+    if (matches.length === 0) {
+      return <p className="px-2.5 text-sm text-muted-foreground">閲覧できる試合はまだありません。</p>;
+    }
+    return <SidebarMatches groups={sidebarMatchGroups(matches)} />;
+  });
 }
 
 function MatchListSkeleton() {
@@ -81,7 +84,7 @@ function MatchListSkeleton() {
   );
 }
 
-async function SidebarAccount() {
+function SidebarAccount() {
   if (!authRequired()) {
     return (
       <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
@@ -90,21 +93,23 @@ async function SidebarAccount() {
       </p>
     );
   }
-  const { displayName } = await requireApprovedAccess();
-  return (
-    <div className="flex items-center gap-2">
-      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-sm font-medium text-secondary-foreground">
-        {Array.from(displayName)[0]}
-      </span>
-      <p className="min-w-0 flex-1 truncate text-sm font-medium" title={displayName}>
-        {displayName}
-      </p>
-      <form action={logOut}>
-        <Button type="submit" variant="ghost" size="sm">
-          <LogOut aria-hidden />
-          ログアウト
-        </Button>
-      </form>
-    </div>
-  );
+  return withBackendFeedback(async () => {
+    const { displayName } = await requireApprovedAccess();
+    return (
+      <div className="flex items-center gap-2">
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-sm font-medium text-secondary-foreground">
+          {Array.from(displayName)[0]}
+        </span>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={displayName}>
+          {displayName}
+        </p>
+        <form action={logOut}>
+          <Button type="submit" variant="ghost" size="sm">
+            <LogOut aria-hidden />
+            ログアウト
+          </Button>
+        </form>
+      </div>
+    );
+  });
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { renderMatch } from "@/components/match/render-match";
 import { ServeScreen } from "@/components/serves/serve-screen";
 import { loadMatch } from "@/lib/data/load-match";
 import { loadServeAnalysis } from "@/lib/data/serves";
@@ -12,11 +13,10 @@ export async function generateMetadata({ params }: PageProps<"/matches/[matchId]
   return { title: `${match.title} サーブ分析` };
 }
 
-export default async function ServePage({ params }: PageProps<"/matches/[matchId]/serve">) {
-  const match = await loadMatch(params);
-  const { rows, metrics } = await loadServeAnalysis(match);
-  const serves = serveItemsByTeam(rows, match.points);
-  return (
-    <ServeScreen matchId={match.id} sideLabels={sideLabelsOf(match.sides)} serves={serves} metrics={metrics} />
-  );
+export default function ServePage({ params }: PageProps<"/matches/[matchId]/serve">) {
+  return renderMatch(params, async (match) => {
+    const { rows, metrics } = await loadServeAnalysis(match);
+    const serves = serveItemsByTeam(rows, match.points);
+    return <ServeScreen matchId={match.id} sideLabels={sideLabelsOf(match.sides)} serves={serves} metrics={metrics} />;
+  });
 }

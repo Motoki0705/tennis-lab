@@ -7,11 +7,12 @@ import os
 import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import DirectoryPath, TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, select
@@ -24,6 +25,7 @@ from src.tennis_scene.analytics.player_observations.court_ends import load_c16_d
 from src.tennis_web.backend import access, matches, sessions
 from src.tennis_web.backend.access import AccountInfo, GoogleIdentity
 from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
+from src.tennis_web.backend.media import MEDIA_PATH, MediaFiles, stored_point_id
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
     ApiError,
@@ -31,7 +33,7 @@ from src.tennis_web.backend.schemas import (
     MatchDetail,
     MatchSummary,
     Point,
-    PointMedia,
+    PointPlayback,
     PositionPage,
     PositionQuery,
     ResponseModel,
@@ -66,6 +68,14 @@ class SessionReceipt(ResponseModel):
     id: UUID
 
 
+@dataclass(frozen=True)
+class _PlaybackGrant:
+    match_id: int
+    point_id: int
+    account_id: UUID
+    session_id: UUID
+
+
 def _match_id(public_id: str) -> int:
     key = _MATCH_ID.fullmatch(public_id)
     if key is None or (match_id := int(key[1])) >= 2**63:
@@ -92,6 +102,7 @@ def _connection(request: Request) -> Iterator[Connection]:
 
 
 Database = Annotated[Connection, Depends(_connection)]
+MediaDatabase = Annotated[Connection, Depends(_connection, scope="function")]
 Bearer = Annotated[
     HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
 ]
@@ -137,16 +148,23 @@ def _signed_account(request: Request, bearer: Bearer) -> tuple[UUID, UUID]:
         raise _unauthorized() from None
 
 
-def _approved_account(
-    signed: Annotated[tuple[UUID, UUID], Depends(_signed_account)], connection: Database
-) -> UUID:
+SignedAccount = Annotated[tuple[UUID, UUID], Depends(_signed_account)]
+
+
+def _approved_account(signed: SignedAccount, connection: Database) -> UUID:
     account_id, session_id = signed
+    _require_approved_session(connection, account_id, session_id)
+    return account_id
+
+
+def _require_approved_session(
+    connection: Connection, account_id: UUID, session_id: UUID
+) -> None:
     status = sessions.account_status(connection, session_id, account_id)
     if status is None:
         raise _unauthorized()
     if status != "approved":
         raise HTTPException(403, "Account approval required")
-    return account_id
 
 
 ApprovedAccount = Annotated[UUID, Depends(_approved_account)]
@@ -157,6 +175,27 @@ SignedGoogleSession = Annotated[GoogleSession, Depends(_google_session)]
 def _require_google_session(connection: Connection, identity: GoogleSession) -> None:
     if not sessions.active_google_session(connection, identity.sid, identity.sub):
         raise _unauthorized()
+
+
+def _signed_playback(
+    id: str,
+    point_id: str,
+    request: Request,
+    token: Annotated[str | None, Query(max_length=4096)] = None,
+) -> _PlaybackGrant:
+    match_id = _match_id(id)
+    stored_id = stored_point_id(point_id)
+    media_files: MediaFiles | None = request.app.state.media_files
+    if stored_id is None or media_files is None:
+        raise HTTPException(404, _NOT_FOUND)
+    unauthorized = HTTPException(401, "Valid playback token required")
+    if token is None:
+        raise unauthorized
+    try:
+        account_id, session_id = media_files.verify(token, match_id, point_id)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise unauthorized from None
+    return _PlaybackGrant(match_id, stored_id, account_id, session_id)
 
 
 def create_app(
@@ -181,6 +220,7 @@ def create_app(
             if token_secret is not None
             else os.environ.get(TOKEN_SECRET_ENV)
         )
+        api.state.media_files = MediaFiles.from_environment()
         c16 = os.environ.get(_C16_ENV)
         api.state.c16_documents = (
             load_c16_documents(_C16_DIRECTORY.validate_python(c16))
@@ -216,8 +256,11 @@ def create_app(
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         response: Response = await call_next(request)
-        if request.url.path.startswith("/v0/"):
+        path = request.url.path
+        if path == "/healthz" or path.startswith(("/v0/", "/media/v0/")):
             response.headers["Cache-Control"] = "private, no-store"
+        if path.startswith("/media/v0/"):
+            response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     async def database_error(_request: Request, error: Exception) -> JSONResponse:
@@ -282,7 +325,8 @@ def create_app(
     ) -> MatchDetail:
         """Read a match, its on-court observations and its saved metric cells."""
         detail = matches.get_match(
-            connection, account_id, _match_id(id), api.state.c16_documents
+            connection, account_id, _match_id(id), api.state.c16_documents,
+            media_files=api.state.media_files,
         )
         if detail is None:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
@@ -293,7 +337,8 @@ def create_app(
     ) -> Point:
         """Read one point within an authorized match."""
         point = matches.get_point(
-            connection, account_id, _match_id(id), point_id, api.state.c16_documents
+            connection, account_id, _match_id(id), point_id, api.state.c16_documents,
+            media_files=api.state.media_files,
         )
         if point is None:
             raise HTTPException(404, _NOT_FOUND)
@@ -335,20 +380,42 @@ def create_app(
         return page
 
     def get_media(
-        id: str, point_id: str, account_id: ApprovedAccount, connection: Database
-    ) -> PointMedia:
-        """Read media metadata with recorded publication consent."""
+        id: str,
+        point_id: str,
+        account_id: ApprovedAccount,
+        signed: SignedAccount,
+        connection: Database,
+    ) -> PointPlayback:
+        """Issue a playback URL for an authorized point with recorded media consent."""
+        match_id = _match_id(id)
+        media_files: MediaFiles | None = api.state.media_files
         point = matches.get_point(
-            connection,
-            account_id,
-            _match_id(id),
-            point_id,
-            api.state.c16_documents,
-            require_media=True,
+            connection, account_id, match_id, point_id, api.state.c16_documents,
+            require_media=True, media_files=media_files,
         )
         if point is None:
             raise HTTPException(404, _NOT_FOUND)
-        return point.media
+        if media_files is not None and point.media.video_available:
+            return media_files.playback(match_id, point_id, account_id, signed[1], point.media)
+        return PointPlayback(
+            video_available=False, clip_id=point.media.clip_id, url=None, expires_at=None
+        )
+
+    def stream_point_video(
+        grant: Annotated[_PlaybackGrant, Depends(_signed_playback)],
+        connection: MediaDatabase,
+    ) -> FileResponse:
+        """Serve an authorized video directly, including byte ranges for browser playback."""
+        _require_approved_session(connection, grant.account_id, grant.session_id)
+        if not matches.can_stream_point(
+            connection, grant.account_id, grant.match_id, grant.point_id
+        ):
+            raise HTTPException(404, _NOT_FOUND)
+        media_files: MediaFiles = api.state.media_files
+        path = media_files.file(grant.match_id, f"p-{grant.point_id}")
+        if path is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return FileResponse(path, media_type="video/mp4")
 
     api.add_exception_handler(SQLAlchemyError, database_error)
     api.add_exception_handler(ValueError, invalid_analytics)
@@ -426,6 +493,23 @@ def create_app(
         methods=["GET"],
         responses=detail_errors,
     )
+    video_responses: dict[int | str, dict[str, Any]] = {
+        200: {
+            "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}
+        },
+        206: {"description": "Requested video byte range"},
+        416: {"description": "Byte range outside the video"},
+        **not_found,
+        **match_errors,
+    }
+    for method in ("GET", "HEAD"):
+        api.add_api_route(
+            MEDIA_PATH,
+            stream_point_video,
+            methods=[method],
+            response_class=FileResponse,
+            responses=video_responses,
+        )
     api.add_api_route(
         "/v0/matches/{id}/positions",
         get_positions,

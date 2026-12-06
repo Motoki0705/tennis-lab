@@ -3,10 +3,12 @@
 import os
 import re
 import signal
+from collections import Counter
 from types import FrameType
 
 import uvicorn
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.engine import make_url
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -32,25 +34,36 @@ def main() -> None:
         raise RuntimeError("Could not create the browser test schema")
     try:
         api = create_app(url, request_url=url, web_schema=schema)
-        match_requests = 0
+        match_requests: Counter[str] = Counter()
+        stale_path: str | None = None
 
         @api.middleware("http")
         async def count_match_requests(
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
-            nonlocal match_requests
-            if request.url.path.startswith("/v0/matches"):
-                match_requests += 1
+            path = request.url.path
+            if path.startswith("/v0/matches"):
+                match_requests[path] += 1
+            if path == stale_path:
+                return JSONResponse(
+                    status_code=409, content={"detail": "metrics_stale"},
+                    headers={"Cache-Control": "private, no-store"},
+                )
             return await call_next(request)
 
         @api.get("/browser-fixture/match-requests")
-        async def tally() -> int:
-            return match_requests
+        async def tally(path: str | None = None) -> int:
+            return match_requests.total() if path is None else match_requests[path]
+
+        @api.post("/browser-fixture/metrics-stale")
+        async def simulate_stale(match_id: int, enabled: bool) -> None:
+            nonlocal stale_path
+            stale_path = f"/v0/matches/m-{match_id}" if enabled else None
 
         # uvicorn shuts down on SIGTERM and then re-raises it to the previous handler;
         # exiting through SystemExit (not the default handler) lets the schema be removed.
         signal.signal(signal.SIGTERM, _stop)
-        uvicorn.run(api, host="127.0.0.1", port=3541)
+        uvicorn.run(api, host="127.0.0.1", port=3541, access_log=False)
     finally:
         if web_admin(["db", "downgrade"], url=url, schema=schema) != 0:
             raise RuntimeError("Could not remove the browser test schema")

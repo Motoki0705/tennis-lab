@@ -424,7 +424,7 @@ class ShotQuery(ResponseModel):
     zone: ContactZone | None = None
     side: Side | None = None
     offset: int = Field(default=0, ge=0)
-    limit: int = Field(default=100, ge=1, le=100)
+    limit: int = Field(default=100, ge=1, le=500)
 
 
 class ShotPage(ResponseModel):
@@ -534,6 +534,11 @@ class TerminalCauseEvidence(ResponseModel):
 class PointMedia(ResponseModel):
     video_available: bool
     clip_id: str | None
+
+
+class PointPlayback(PointMedia):
+    url: str | None
+    expires_at: AwareDatetime | None
 
 
 class Point(ResponseModel):

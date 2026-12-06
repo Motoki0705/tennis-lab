@@ -47,7 +47,7 @@ site=false
 while IFS= read -r -d '' path; do
   case "$path" in
     "$WORKFLOW" | "$SELF") both "$path changed" ;;
-    src/tennis_web/frontend/*) frontend=true ;;
+    src/tennis_web/frontend/* | src/tennis_web/backend/openapi.json) frontend=true ;;
     src/tennis_web/site/*) site=true ;;
   esac
 done < "$changes"

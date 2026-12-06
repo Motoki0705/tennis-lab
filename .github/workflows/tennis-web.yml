@@ -3,6 +3,7 @@ on:
   pull_request:
     paths: &tennis_web_paths
       - 'src/tennis_web/frontend/**'
+      - 'src/tennis_web/backend/openapi.json'
       - 'src/tennis_web/site/**'
       - '.github/workflows/tennis-web.yml'
       - '.github/scripts/tennis-web-scope.sh'

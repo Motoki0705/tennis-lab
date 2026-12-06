@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { withBackendFeedback } from "@/components/app/with-backend-feedback";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { currentAccess, requestAccess } from "@/lib/auth/access";
@@ -19,8 +20,12 @@ const messages = {
   stopped: ["アクセス停止中", "アクセスについては管理者にお問い合わせください。"],
 } as const;
 
-export default async function AccessPage() {
+export default function AccessPage() {
   if (!authRequired()) redirect("/matches");
+  return withBackendFeedback(renderAccess);
+}
+
+async function renderAccess() {
   const { status } = await currentAccess();
   const [title, description] = messages[status];
   return (

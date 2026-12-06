@@ -20,6 +20,9 @@ class _App:
     def get(self, path: str) -> Callable[[Any], Any]:
         return lambda handler: handler
 
+    def post(self, path: str) -> Callable[[Any], Any]:
+        return lambda handler: handler
+
 
 def test_a_sigterm_re_raised_after_uvicorn_shuts_down_still_removes_the_schema(
     monkeypatch: pytest.MonkeyPatch,
