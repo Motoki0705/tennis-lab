@@ -7,6 +7,7 @@ import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
 import { serveItem } from "../src/lib/viz3d/adapters";
+import { labServes } from "../src/lib/viz3d/synthetic/lab";
 
 const [match] = demoMatches();
 const fixture = demoServeAnalysis(match.id);
@@ -54,6 +55,22 @@ test("demo serves cover the same attempts, points and generation as match detail
     assert.equal(held?.pointOutcomeMissingReason, "human_winner_not_confirmed");
   }
   assert.equal(demoServeAnalysis("no-such-match"), null);
+});
+
+test("the serve lab uses the match's attempt IDs, flight segments and bounce marks", () => {
+  const lab = labServes();
+  for (const side of ["A", "B"] as const) {
+    const rows = response.serves.filter((row) => row.serverTeam === side);
+    assert.deepEqual(lab[side].map((item) => item.id), rows.map((row) => row.id));
+    for (const [i, row] of rows.entries()) {
+      const item = lab[side][i];
+      assert.deepEqual(item.segments, row.trajectory?.segments ?? [], row.id);
+      assert.deepEqual(item.bounce, row.landing, row.id);
+      assert.equal(item.point?.pointId ?? null, row.pointId, row.id);
+    }
+  }
+  const first = lab.B.find((item) => item.point?.pointId === "demo-001-p1" && item.serveNumber === 1);
+  assert.deepEqual(first?.segments[0][0], [0, -1.64, 11.96, 2.65]);
 });
 
 test("independently deserialized match and endpoint payloads agree, while stale and partial results fail", () => {

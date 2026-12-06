@@ -52,8 +52,8 @@ export function serveCellKey(serveSide: ServeSide, outcome: ServeOutcome): Serve
   return `${serveSide}-${outcome}`;
 }
 
-export interface ServeGroups {
-  cells: Record<ServeCellKey, ServeItem[]>;
+export interface ServeGroups<T> {
+  cells: Record<ServeCellKey, T[]>;
   /** Serves left out of the grid because the court side is unknown. */
   sideUnknown: number;
   /** Serves with a known side but an unconfirmed outcome. */
@@ -61,11 +61,8 @@ export interface ServeGroups {
 }
 
 /** Splits serves into the 2 × 2 grid; every serve lands in exactly one count. */
-export function groupServes(serves: readonly ServeItem[]): ServeGroups {
-  const cells = Object.fromEntries(SERVE_GRID.map((c) => [serveCellKey(c.serveSide, c.outcome), []])) as unknown as Record<
-    ServeCellKey,
-    ServeItem[]
-  >;
+export function groupServes<T extends ServeItem>(serves: readonly T[]): ServeGroups<T> {
+  const cells: Record<ServeCellKey, T[]> = { "deuce-won": [], "deuce-lost": [], "ad-won": [], "ad-lost": [] };
   let sideUnknown = 0;
   let outcomeUnknown = 0;
   for (const serve of serves) {

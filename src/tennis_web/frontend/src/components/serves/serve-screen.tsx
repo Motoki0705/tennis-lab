@@ -1,7 +1,5 @@
 "use client";
 
-import { ArrowUpRight } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -9,50 +7,15 @@ import { Segmented } from "@/components/controls/segmented";
 import { ServeView } from "@/components/viz3d/serve-view";
 import type { ServeMetricTable } from "@/lib/contract/serve-analysis";
 import type { SideId } from "@/lib/contract/types";
-import { matchPath } from "@/lib/navigation/analysis-tabs";
-import { SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL, type ServeItem } from "@/lib/viz3d/serves";
+import type { ServeAnalysisItem } from "@/lib/viz3d/adapters";
 
+import { pointPath, ServeList } from "./serve-list";
 import { ServeStatistics } from "./serve-statistics";
-
-export type ServeRowsByTeam = Record<SideId | "unknown", ServeItem[]>;
-
-function pointPath(matchId: string, pointId: string): string {
-  return `${matchPath(matchId, "points")}?point=${encodeURIComponent(pointId)}`;
-}
-
-function ServeList({ serves, matchId }: { serves: readonly ServeItem[]; matchId: string }) {
-  if (serves.length === 0) return null;
-  return (
-    <ul className="divide-y border-t">
-      {serves.map(({ id, point, label, serveSide, outcome, trajectoryMissingReason }) => (
-        <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{label}</p>
-            <p className="text-xs text-muted-foreground break-words">
-              {serveSide === null ? "サイド不明" : SERVE_SIDE_LABEL[serveSide]} ・ {outcome === null ? "勝敗未確定" : SERVE_OUTCOME_LABEL[outcome]}
-              {trajectoryMissingReason && ` ・ 軌道なし（${trajectoryMissingReason}）`}
-            </p>
-          </div>
-          {point ? (
-            <Link
-              href={pointPath(matchId, point.pointId)}
-              prefetch={false}
-              aria-label={`${label}のポイントを開く`}
-              className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted"
-            >
-              {point.hasVideo ? "映像を見る" : "ポイントを開く"}<ArrowUpRight aria-hidden className="size-3.5" />
-            </Link>
-          ) : <span className="text-xs text-muted-foreground">対応するポイント不明</span>}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 export function ServeScreen({ matchId, sideLabels, serves, metrics }: {
   matchId: string;
   sideLabels: Record<SideId, string>;
-  serves: ServeRowsByTeam;
+  serves: Record<SideId | "unknown", readonly ServeAnalysisItem[]>;
   metrics: ServeMetricTable | null;
 }) {
   const router = useRouter();
@@ -69,7 +32,7 @@ export function ServeScreen({ matchId, sideLabels, serves, metrics }: {
           onChange={setServer}
         />
       </div>
-      <ServeStatistics groups={metrics?.[server] ?? null} serves={attempts} />
+      <ServeStatistics matchId={matchId} groups={metrics?.[server] ?? null} serves={attempts} />
       <section className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-3 sm:p-5" aria-labelledby="serve-trajectory-heading">
         <div>
           <h3 id="serve-trajectory-heading" className="text-base font-semibold">サーブの軌道</h3>

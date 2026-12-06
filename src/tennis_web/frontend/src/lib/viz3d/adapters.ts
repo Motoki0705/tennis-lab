@@ -35,8 +35,11 @@ export function bounceFromLanding(landing: Shot["landing"]): BounceMark | null {
 
 const SERVE_RESULT_LABEL = { in: "イン", fault: "フォルト", let: "レット" } as const;
 
+/** A drawable attempt and the facts used to find it from the match's statistics. */
+export type ServeAnalysisItem = ServeItem & Pick<ServeAnalysisRow, "result" | "course" | "serveType" | "speedKmh">;
+
 /** Keep every attempt linkable, even if the backend could not provide a trajectory. */
-export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeItem {
+export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
   if ((point?.id ?? null) !== row.pointId) throw new Error(`Mismatched point for serve ${row.id}.`);
   const number = row.serveNumber === null ? "番号不明のサーブ" : `第${row.serveNumber}サーブ`;
   const result = row.result === null ? "結果不明" : SERVE_RESULT_LABEL[row.result];
@@ -47,6 +50,10 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeItem
     serveSide: row.serveSide,
     outcome: row.pointOutcome,
     serveNumber: row.serveNumber,
+    result: row.result,
+    course: row.course,
+    serveType: row.serveType,
+    speedKmh: row.speedKmh,
     segments: row.trajectory === null ? [] : trajectorySegments(row.trajectory),
     trajectoryMissingReason: row.trajectoryMissingReason === null ? null : serveReasonLabel(row.trajectoryMissingReason),
     bounce: bounceFromLanding(row.landing),
@@ -61,6 +68,17 @@ export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeItem
       ...(row.pointOutcomeMissingReason ? [{ label: "勝敗の保留", value: serveReasonLabel(row.pointOutcomeMissingReason) }] : []),
     ],
   };
+}
+
+/** Both serve screens use the same rows and point links, including unassigned attempts. */
+export function serveItemsByTeam(rows: readonly ServeAnalysisRow[], points: readonly Point[]) {
+  const pointById = new Map(points.map((point) => [point.id, point]));
+  const teams: Record<SideId | "unknown", ServeAnalysisItem[]> = { A: [], B: [], unknown: [] };
+  for (const row of rows) {
+    const point = row.pointId === null ? null : pointById.get(row.pointId) ?? null;
+    teams[row.serverTeam ?? "unknown"].push(serveItem(row, point));
+  }
+  return teams;
 }
 
 /** The parts' side for an API pair id (pair A is the end at y < 0 in both). */

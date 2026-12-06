@@ -2,9 +2,18 @@ import { KIND_META } from "@/components/metrics/value-kind";
 import type { ServeMetric, ServeMetricGroup } from "@/lib/contract/serve-analysis";
 import type { MetricUnit } from "@/lib/contract/types";
 import { formatValue, metricText, SERVE_COURSE_LABEL, serveReasonLabel, STROKE_LABEL } from "@/lib/format";
-import { groupServes, serveCellKey, SERVE_GRID, SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL, type ServeItem } from "@/lib/viz3d/serves";
+import type { ServeAnalysisItem } from "@/lib/viz3d/adapters";
+import { groupServes, serveCellKey, SERVE_GRID, SERVE_OUTCOME_LABEL, SERVE_SIDE_LABEL } from "@/lib/viz3d/serves";
 
-function MetricDetails({ label, metric, unit }: { label: string; metric: ServeMetric; unit: MetricUnit }) {
+import { ServeList } from "./serve-list";
+
+function MetricDetails({ label, metric, unit, sources, matchId }: {
+  label: string;
+  metric: ServeMetric;
+  unit: MetricUnit;
+  sources: readonly ServeAnalysisItem[];
+  matchId: string;
+}) {
   const { value, evidence } = metric;
   const { denominator, numerator, unknownCount, unknownByReason } = evidence;
   const reasons = Object.entries(unknownByReason).map(([reason, count]) => `${serveReasonLabel(reason)} ${count}本`);
@@ -18,6 +27,14 @@ function MetricDetails({ label, metric, unit }: { label: string; metric: ServeMe
           {unknownCount > 0 && ` ・ 保留 ${unknownCount}本`}
           {reasons.length > 0 && `（${reasons.join("、")}）`}
         </span>
+        {sources.length > 0 && (
+          <details className="mt-1">
+            <summary className="cursor-pointer py-1 font-medium text-primary">
+              {unit === "kmh" ? "平均球速に含まれるサーブ" : `${label}のサーブ`}
+            </summary>
+            <ServeList matchId={matchId} serves={sources} />
+          </details>
+        )}
       </dd>
     </div>
   );
@@ -28,7 +45,7 @@ function Speed({ metric }: { metric: ServeMetric }) {
   const scalar = value.kind === "unavailable" ? null : value.kind === "interval" ? value.reference : value.value;
   return (
     <div>
-      <p className="text-xs text-muted-foreground">平均球速{value.kind === "reference" ? "（参考）" : value.kind === "interval" ? "（範囲推定）" : ""}</p>
+      <p className="text-xs text-muted-foreground">平均球速</p>
       <p className="font-numeric text-xl font-semibold tabular-nums sm:text-2xl">
         {scalar === null ? "—" : <>{formatValue(scalar, "kmh")} <span className="text-xs font-normal text-muted-foreground">km/h</span></>}
       </p>
@@ -36,14 +53,18 @@ function Speed({ metric }: { metric: ServeMetric }) {
   );
 }
 
-export function ServeStatistics({ groups, serves }: { groups: ServeMetricGroup[] | null; serves: readonly ServeItem[] }) {
+export function ServeStatistics({ matchId, groups, serves }: {
+  matchId: string;
+  groups: ServeMetricGroup[] | null;
+  serves: readonly ServeAnalysisItem[];
+}) {
   const { cells } = groupServes(serves);
   return (
     <section aria-labelledby="serve-statistics-heading" className="flex flex-col gap-2">
       <div>
         <h3 id="serve-statistics-heading" className="text-base font-semibold">サイドと得失点で比べる</h3>
         <p className="text-sm text-muted-foreground">
-          得失点はサーブしたペアから見た結果です。集計は第1・第2を合わせた値で、記録本数にはレットも含みます。
+          得失点はサーブしたペアから見た結果です。
         </p>
       </div>
       {groups === null && <p className="rounded-xl border border-dashed p-3 text-sm text-muted-foreground">この試合のサーブ指標はまだ集計されていません。</p>}
@@ -55,24 +76,40 @@ export function ServeStatistics({ groups, serves }: { groups: ServeMetricGroup[]
           const second = rows.filter((row) => row.serveNumber === 2).length;
           const unknown = rows.length - first - second;
           const group = groups?.find((group) => group.serveSide === serveSide && group.outcome === outcome);
+          // The group already fixes server, serve side and point outcome. The stored metrics adopt only known, non-let results.
+          const counted = rows.filter(({ result }) => result === "in" || result === "fault");
           return (
             <article key={key} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4">
               <h4 className="text-sm font-semibold">{SERVE_SIDE_LABEL[serveSide]}・{SERVE_OUTCOME_LABEL[outcome]}</h4>
               {group && <Speed metric={group.speed} />}
-              <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
-                <span>第1 {first}本</span><span>第2 {second}本</span>{unknown > 0 && <span>番号不明 {unknown}本</span>}
-              </p>
-              {group && (
-                <details className="text-xs">
-                  <summary className="cursor-pointer font-medium">コース・打ち方・根拠</summary>
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium">コース・打ち方・根拠</summary>
+                <p className="mt-2 flex flex-wrap gap-x-2 text-muted-foreground tabular-nums">
+                  <span>第1 {first}本</span><span>第2 {second}本</span>{unknown > 0 && <span>番号不明 {unknown}本</span>}
+                </p>
+                <p className="mt-1 text-muted-foreground">記録本数はレットを含みます。指標は第1・第2を合わせた値です。</p>
+                {group && (
                   <dl className="mt-2">
-                    <MetricDetails label="平均球速" metric={group.speed} unit="kmh" />
+                    <MetricDetails label="平均球速" metric={group.speed} unit="kmh" matchId={matchId} sources={counted.filter((row) => row.speedKmh !== null)} />
                     {group.breakdown.map(({ course, type, metric }) => (
-                      <MetricDetails key={course ?? type} label={course ? SERVE_COURSE_LABEL[course] : STROKE_LABEL[type]} metric={metric} unit="ratio" />
+                      <MetricDetails
+                        key={course ?? type}
+                        label={course ? SERVE_COURSE_LABEL[course] : STROKE_LABEL[type]}
+                        metric={metric}
+                        unit="ratio"
+                        matchId={matchId}
+                        sources={counted.filter((row) => course ? row.course === course : row.serveType === type)}
+                      />
                     ))}
                   </dl>
-                </details>
-              )}
+                )}
+                {rows.length > 0 && (
+                  <details className="border-t pt-1">
+                    <summary className="cursor-pointer py-1 font-medium text-primary">記録されたサーブ</summary>
+                    <ServeList matchId={matchId} serves={rows} />
+                  </details>
+                )}
+              </details>
             </article>
           );
         })}
