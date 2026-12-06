@@ -199,9 +199,13 @@ export interface CourtPoint {
   y: number;
 }
 
-export type PositionPhase = "serve_contact" | "shot_contact" | "point_end";
-export type PositionOutcome = "won" | "lost";
-export type PositionZone = "net_to_service_line" | "service_line_to_baseline" | "behind_baseline";
+export const POSITION_PHASES = ["serve_contact", "shot_contact", "point_end"] as const;
+export const POSITION_OUTCOMES = ["won", "lost"] as const;
+export const POSITION_ZONES = ["net_to_service_line", "service_line_to_baseline", "behind_baseline"] as const;
+export type PositionPhase = (typeof POSITION_PHASES)[number];
+export type PositionOutcome = (typeof POSITION_OUTCOMES)[number];
+export type PositionZone = (typeof POSITION_ZONES)[number];
+export type PositionUnavailableReason = "reviewed_sequence_required" | "positioning_requires_extraction";
 
 export interface PositionQuery {
   phase?: PositionPhase;
@@ -277,20 +281,22 @@ export interface PlayerPosition {
   };
 }
 
+export interface PositionCoverage {
+  rows: number;
+  withPosition: number;
+  withOutcome: number;
+  unassignedByReason: Record<string, number>;
+  missingByReason: Record<string, number>;
+  outcomeMissingByReason: Record<string, number>;
+  zoneMissingByReason: Record<string, number>;
+}
+
 export interface PositionPage {
   generation: string;
   coordinateSystem: "court_pair_a_negative_y";
-  unavailableReason: "reviewed_sequence_required" | "positioning_requires_extraction" | null;
+  unavailableReason: PositionUnavailableReason | null;
   positions: PlayerPosition[];
-  coverage: {
-    rows: number;
-    withPosition: number;
-    withOutcome: number;
-    unassignedByReason: Record<string, number>;
-    missingByReason: Record<string, number>;
-    outcomeMissingByReason: Record<string, number>;
-    zoneMissingByReason: Record<string, number>;
-  };
+  coverage: PositionCoverage;
   total: number;
   offset: number;
   limit: number;

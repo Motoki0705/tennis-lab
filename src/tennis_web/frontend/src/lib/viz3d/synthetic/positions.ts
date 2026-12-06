@@ -4,7 +4,8 @@
  * with noise; on lost points the back player is pulled wider and deeper so the
  * comparison has something to show. Nothing here comes from a real match.
  */
-import type { MatchDetail, SideId } from "@/lib/contract/types";
+import type { MatchDetail, PositionPhase } from "@/lib/contract/types";
+import { demoPositionAt } from "@/lib/demo/positions";
 import { createRng } from "@/lib/demo/random";
 
 import { positionQuality } from "../adapters";
@@ -18,8 +19,6 @@ export const POSITION_PHASES = [
   { id: "shot_contact", label: "レシーブの打点" },
   { id: "point_end", label: "ポイントの終わり" },
 ] as const;
-
-export type PositionPhase = (typeof POSITION_PHASES)[number]["id"];
 
 const MISSING_REASONS = ["選手が隠れて見えない", "追跡が途切れた"] as const;
 
@@ -49,7 +48,7 @@ export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPo
             return;
           }
           const front = (player.role ?? (i === 0 ? "front" : "back")) === "front";
-          const p = place(rng, side, front, phase.id, outcome === "lost");
+          const p = demoPositionAt(rng, side, front, phase.id, outcome === "lost");
           samples.push({
             id: `${point.id}-${phase.id}-${player.id}`,
             side,
@@ -71,22 +70,5 @@ export function syntheticPositions(match: MatchDetail, seed = 3611): SyntheticPo
   return {
     samples,
     missing: Object.fromEntries(POSITION_PHASES.map((p) => [p.id, counts(missing[p.id])])) as Record<PositionPhase, MissingCount[]>,
-  };
-}
-
-function place(rng: ReturnType<typeof createRng>, side: SideId, front: boolean, phase: PositionPhase, lost: boolean) {
-  const end = side === "A" ? -1 : 1;
-  const gauss = () => (rng.next() + rng.next() + rng.next() - 1.5) * 1.2;
-  if (front) {
-    const depth = phase === "serve_contact" ? 3.2 : phase === "shot_contact" ? 2.6 : 2.2;
-    return {
-      x: gauss() * 1.4 + (lost ? 0.8 : 0),
-      y: end * Math.max(0.8, depth + gauss() * 0.9 + (lost ? 1.6 : 0)),
-    };
-  }
-  const depth = phase === "serve_contact" ? 12.4 : 11.6;
-  return {
-    x: gauss() * (lost ? 2.6 : 1.6) + (lost ? -1.0 : 0),
-    y: end * (depth + gauss() * 0.8 + (lost ? 1.2 : 0)),
   };
 }

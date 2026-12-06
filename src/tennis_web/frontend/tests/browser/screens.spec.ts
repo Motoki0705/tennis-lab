@@ -6,6 +6,7 @@ const SCREENS = [
   { name: "court", path: "/matches/demo-001/court", heading: "コートで見る配球" },
   { name: "strokes", path: "/matches/demo-001/strokes", heading: "ショットの種類で比べる" },
   { name: "zones", path: "/matches/demo-001/zones", heading: "打った場所で比べる" },
+  { name: "positions", path: "/matches/demo-001/positions", heading: "ポジショニング分析" },
   { name: "points", path: "/matches/demo-001/points?point=demo-001-p5", heading: "ポイントを1つずつ見る" },
 ];
 
@@ -170,6 +171,68 @@ test("a direct link opens the match tab with the sidebar selection", async ({ pa
   await expectSelected(page, isMobile, "新人戦 2回戦", "points");
   await page.reload();
   await expectSelected(page, isMobile, "新人戦 2回戦", "points");
+});
+
+test("the positioning tab compares all three phases and opens the exact point using the keyboard", async ({ page, isMobile }) => {
+  await page.goto("/matches/demo-001");
+  await openSidebar(page, isMobile);
+  await sidebar(page).getByRole("link", { name: "ポジショニング", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/matches\/demo-001\/positions$/);
+  const frame = page.getByTestId("viz-frame");
+  await expect(frame).toHaveAttribute("data-viz-phase", "ready", { timeout: 15_000 });
+  await tab(page, "まとめ").click();
+  await expect(page.getByRole("heading", { name: "この試合から見えたこと" })).toBeVisible();
+  await tab(page, "ポジショニング").click();
+  await expect(tab(page, "ポジショニング")).toHaveAttribute("aria-current", "page");
+  await expect(frame).toHaveAttribute("data-viz-phase", "ready", { timeout: 15_000 });
+  const groups = page.getByTestId("position-panel-labels");
+  await expect(groups).toContainText("得点したポイント");
+  await expect(groups).toContainText("失点したポイント");
+  const zones = page.getByRole("table", { name: "デモペアAのエリア別の位置割合" });
+  await expect(zones.getByRole("cell").first()).toHaveText(/^\d+%$/);
+  await expect(page.getByRole("table", { name: "デモペアBのエリア別の位置割合" })).toBeVisible();
+  const serveRates = await zones.locator("tbody").innerText();
+
+  const phase = page.getByRole("radiogroup", { name: "局面" });
+  const serve = phase.getByRole("radio", { name: "サーブ打点" });
+  const shot = phase.getByRole("radio", { name: "打球打点" });
+  const end = phase.getByRole("radio", { name: "ポイント終了" });
+  await expect(serve).toBeChecked();
+  await serve.press("ArrowRight");
+  await expect(shot).toBeChecked();
+  await expect(shot).toBeFocused();
+  await expect(frame).toHaveAccessibleName("打球打点の選手位置");
+  await expect.poll(() => zones.locator("tbody").innerText()).not.toBe(serveRates);
+  await shot.press("End");
+  await expect(end).toBeChecked();
+  await expect(frame).toHaveAccessibleName("ポイント終了の選手位置");
+  await expect(page.getByTestId("coverage-note")).toContainText("ポイントの終了時刻が不明");
+  await page.getByText("集計の内訳", { exact: true }).first().click();
+  await expect(page.getByText(/エリア判定済み/).filter({ visible: true })).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  await end.press("Home");
+  await expect(serve).toBeFocused();
+  await serve.press("Tab");
+  const display = page.getByRole("radiogroup", { name: "表示" });
+  const both = display.getByRole("radio", { name: "点と密度" });
+  await expect(both).toBeFocused();
+  await both.press("End");
+  await expect(display.getByRole("radio", { name: "密度", exact: true })).toBeChecked();
+  await expect(page.getByTestId("density-key")).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(display.getByRole("radio", { name: "点", exact: true })).toBeChecked();
+  await expect(page.getByTestId("density-key")).toHaveCount(0);
+
+  const picker = page.getByRole("combobox", { name: "位置を選ぶ" });
+  await picker.press("End");
+  const selection = page.getByTestId("selection-card");
+  await expect(selection).toContainText("第61ポイント 第1打");
+  await selection.getByRole("button", { name: "このポイントを開く" }).press("Enter");
+  await expect(page).toHaveURL(/\/matches\/demo-001\/points\?point=demo-001-p61$/);
+  await expect(page.getByRole("heading", { name: "ポイントを1つずつ見る" })).toBeVisible();
+  await expect(page.locator('button[aria-current="true"]')).toContainText(/^61/);
 });
 
 test("an unknown match keeps the sidebar to choose another", async ({ page, isMobile }) => {

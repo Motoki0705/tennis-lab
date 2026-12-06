@@ -23,7 +23,7 @@ export const POSITION_QUALITY_LABEL: Record<PositionQuality, string> = {
 export interface PositionSample {
   id: string;
   side: CourtSide;
-  playerId: string;
+  playerId: string | null;
   x: number;
   y: number;
   /** Filled = observed, ring = estimated, ring with a grey centre = unknown; never colour alone. */

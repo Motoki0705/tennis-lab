@@ -216,6 +216,23 @@ export function PositionView({
       <p className="text-xs text-muted-foreground">
         密度は位置の集まり具合を見るための表示です（各枠の点の数で割り、枠の間で同じ目盛り）。点が少ない枠の濃淡は、1点の違いでも大きく変わります。
       </p>
+      {onOpenPoint && shown.length > 0 && display !== "density" && (
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
+          位置を選ぶ
+          <select
+            className="h-9 w-full max-w-sm rounded-lg border bg-card px-2 text-sm font-normal focus-visible:outline-2 focus-visible:outline-ring"
+            value={selected?.id ?? ""}
+            onChange={(event) => setSelectedId(event.currentTarget.value || null)}
+          >
+            <option value="">位置を選択してください</option>
+            {panels.filter((panel) => panel.samples.length > 0).map((panel) => (
+              <optgroup key={panel.key} label={panel.label}>
+                {panel.samples.map((sample) => <option key={sample.id} value={sample.id}>{sample.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
       {selected && (
         <SelectionCard
           title={selected.label}

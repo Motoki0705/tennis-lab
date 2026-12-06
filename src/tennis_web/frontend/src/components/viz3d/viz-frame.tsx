@@ -103,6 +103,7 @@ export function VizFrame({
   const mountedAt = useRef(0);
   const [phase, setPhase] = useState<Phase>("checking");
   const [attempt, setAttempt] = useState(0);
+  const checkedAttempt = useRef<number | null>(null);
   const [view, setView] = useState<ViewPreset>(initialView);
   const [viewNonce, setViewNonce] = useState(0);
   const [touchOrbit, setTouchOrbit] = useState(false);
@@ -114,9 +115,11 @@ export function VizFrame({
   const [bench, setBench] = useState<BenchmarkSummary | null | "running">(null);
 
   useEffect(() => {
+    // Cache Components can restart effects when a visited tab is shown again.
+    if (checkedAttempt.current === attempt) return;
+    checkedAttempt.current = attempt;
     mountedAt.current = performance.now();
     // The check reads the browser, so it runs after mounting; the server render shows "checking".
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPhase(detectWebGL() ? "loading" : "no_webgl");
   }, [attempt]);
 
