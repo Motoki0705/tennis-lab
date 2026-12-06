@@ -3,37 +3,34 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { requireApprovedAccount } from "@/lib/auth/access";
+import { matchBackend, requireApprovedAccount } from "@/lib/auth/access";
 import { joinShotPages, type ShotAnalysis } from "@/lib/contract/shot-analysis";
-import type { MatchDetail, ShotPage } from "@/lib/contract/types";
+import type { ShotPage } from "@/lib/contract/types";
 import { demoShotPage } from "@/lib/demo/generate";
-import { backend, BackendFailure, readBackend } from "./backend";
+import { BackendFailure, readBackend } from "./backend";
 import { authRequired, dataSourceKind } from "./settings";
 
 /** The largest page `/shots` serves. */
 const PAGE_SIZE = 500;
 
 /**
- * Every analysed shot of a match. The rows must come from the same metrics
- * generation as the match detail, so the drawn shots and the rates beside
- * them agree.
+ * Every analysed shot of a match, from one saved generation.
  */
-export const getShotAnalysis = cache(async (matchId: string, generation: MatchDetail["source"]["generation"]): Promise<ShotAnalysis> => {
+export const getShotAnalysis = cache(async (matchId: string): Promise<ShotAnalysis> => {
   if (dataSourceKind() === "api") {
-    const client = backend(await requireApprovedAccount());
+    const client = await matchBackend();
     const read = async (offset: number): Promise<ShotPage> => {
       const result = await client.GET("/v0/matches/{id}/shots", {
         params: { path: { id: matchId }, query: { offset, limit: PAGE_SIZE } },
       });
       if (result.response.status === 401 || result.response.status === 403) redirect("/access");
-      const page = readBackend(result);
-      if (page.generation !== generation) throw new BackendFailure("stale");
-      return page;
+      return readBackend(result);
     };
     const first = await read(0);
     const rest = await Promise.all(
       Array.from({ length: Math.max(Math.ceil(first.total / PAGE_SIZE) - 1, 0) }, (_, i) => read((i + 1) * PAGE_SIZE)),
     );
+    if (rest.some((page) => page.generation !== first.generation)) throw new BackendFailure("stale");
     return joinShotPages([first, ...rest]);
   }
   if (authRequired()) await requireApprovedAccount();

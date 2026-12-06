@@ -18,6 +18,8 @@ from pydantic import DirectoryPath, TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from src.tennis_scene.analytics.db.connection import database_url
 from src.tennis_scene.analytics.db.models import MatchContext
@@ -31,6 +33,7 @@ from src.tennis_web.backend.schemas import (
     ApiError,
     Health,
     MatchDetail,
+    MatchDetailView,
     MatchSummary,
     Point,
     PointPlayback,
@@ -66,6 +69,21 @@ class GoogleSession(GoogleIdentity):
 
 class SessionReceipt(ResponseModel):
     id: UUID
+
+
+class _MatchCompression:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.compressed = GZipMiddleware(app, minimum_size=1024, compresslevel=1)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Video byte ranges refer to the original MP4 bytes.
+        handler = self.app
+        if scope["type"] == "http":
+            path = scope["path"]
+            if path == "/v0/matches" or path.startswith("/v0/matches/"):
+                handler = self.compressed
+        await handler(scope, receive, send)
 
 
 @dataclass(frozen=True)
@@ -222,11 +240,12 @@ def create_app(
         )
         api.state.media_files = MediaFiles.from_environment()
         c16 = os.environ.get(_C16_ENV)
-        api.state.c16_documents = (
+        c16_documents = (
             load_c16_documents(_C16_DIRECTORY.validate_python(c16))
             if c16 is not None
             else {}
         )
+        api.state.match_reads = matches.MatchReads(c16_documents)
         mapping = {WEB_SCHEMA: web_schema}
         api.state.engine = engine = read_engine(configured)
         try:
@@ -316,28 +335,41 @@ def create_app(
     ) -> list[MatchSummary]:
         """List the approved account's matches with saved analytics statistics."""
         summaries: list[MatchSummary] = matches.list_matches(
-            connection, account_id, api.state.c16_documents
+            connection, account_id, api.state.match_reads
         )
         return summaries
 
     def get_match(
-        id: str, account_id: ApprovedAccount, connection: Database
+        id: str, account_id: ApprovedAccount, connection: Database,
+        view: Annotated[MatchDetailView, Query(description="Select the data needed by one screen. The default returns the complete match.")] = MatchDetailView.FULL,
     ) -> MatchDetail:
         """Read a match, its on-court observations and its saved metric cells."""
         detail = matches.get_match(
-            connection, account_id, _match_id(id), api.state.c16_documents,
+            connection, account_id, _match_id(id), api.state.match_reads,
             media_files=api.state.media_files,
+            view=view,
         )
         if detail is None:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
         return detail
+
+    def get_match_summary(
+        id: str, account_id: ApprovedAccount, connection: Database
+    ) -> MatchSummary:
+        """Read the current summary of one authorized match."""
+        summary = matches.get_match_summary(
+            connection, account_id, _match_id(id), api.state.match_reads
+        )
+        if summary is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return summary
 
     def get_point(
         id: str, point_id: str, account_id: ApprovedAccount, connection: Database
     ) -> Point:
         """Read one point within an authorized match."""
         point = matches.get_point(
-            connection, account_id, _match_id(id), point_id, api.state.c16_documents,
+            connection, account_id, _match_id(id), point_id, api.state.match_reads,
             media_files=api.state.media_files,
         )
         if point is None:
@@ -349,7 +381,7 @@ def create_app(
     ) -> ServeAnalysis:
         """Read serves and saved side-by-winner metrics in an authorized match."""
         analysis = matches.get_serves(
-            connection, account_id, _match_id(id), api.state.c16_documents,
+            connection, account_id, _match_id(id), api.state.match_reads,
         )
         if analysis is None:
             raise HTTPException(404, _NOT_FOUND)
@@ -363,7 +395,7 @@ def create_app(
     ) -> ShotPage:
         """Page through stroke and contact-zone observations for an authorized match."""
         page = matches.get_shots(
-            connection, account_id, _match_id(id), query, api.state.c16_documents
+            connection, account_id, _match_id(id), query, api.state.match_reads
         )
         if page is None:
             raise HTTPException(404, _NOT_FOUND)
@@ -374,7 +406,7 @@ def create_app(
         connection: Database,
     ) -> PositionPage:
         """Read the phase and outcome-conditioned player positions of an authorized match."""
-        page = matches.get_positions(connection, account_id, _match_id(id), query)
+        page = matches.get_positions(connection, account_id, _match_id(id), query, api.state.match_reads)
         if page is None:
             raise HTTPException(404, _NOT_FOUND)
         return page
@@ -390,13 +422,16 @@ def create_app(
         match_id = _match_id(id)
         media_files: MediaFiles | None = api.state.media_files
         point = matches.get_point(
-            connection, account_id, match_id, point_id, api.state.c16_documents,
+            connection, account_id, match_id, point_id, api.state.match_reads,
             require_media=True, media_files=media_files,
         )
         if point is None:
             raise HTTPException(404, _NOT_FOUND)
         if media_files is not None and point.media.video_available:
-            return media_files.playback(match_id, point_id, account_id, signed[1], point.media)
+            playback: PointPlayback = media_files.playback(
+                match_id, point_id, account_id, signed[1], point.media
+            )
+            return playback
         return PointPlayback(
             video_available=False, clip_id=point.media.clip_id, url=None, expires_at=None
         )
@@ -422,6 +457,7 @@ def create_app(
     api.add_exception_handler(KeyError, invalid_analytics)
     api.add_exception_handler(matches.MetricsStaleError, metrics_stale)
     api.add_middleware(BaseHTTPMiddleware, dispatch=private_responses)
+    api.add_middleware(_MatchCompression)
     errors: dict[int | str, dict[str, Any]] = {
         500: {"model": ApiError},
         503: {"model": ApiError},
@@ -474,6 +510,9 @@ def create_app(
         get_match,
         methods=["GET"],
         responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/summary", get_match_summary, methods=["GET"], responses=detail_errors
     )
     api.add_api_route(
         "/v0/matches/{id}/points/{point_id}",

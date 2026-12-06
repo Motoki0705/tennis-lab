@@ -63,6 +63,23 @@ test("an approved player sees V6 serve metrics and rows from the API", async ({ 
   await expect(page.getByText(`サーブ一覧（${pairA}本）`, { exact: true })).toBeVisible();
 });
 
+test("positioning loads all V6 pages after switching from the summary", async ({ page }) => {
+  await requestAccess(page);
+  await page.goto(matchUrl);
+  await expect(page.getByRole("heading", { name: "試合の流れ" })).toBeVisible();
+
+  const path = `/v0/matches/m-${matchId}/positions`;
+  const countReads = async () => {
+    const response = await page.request.get(`${apiOrigin}/browser-fixture/match-requests`, { params: { path } });
+    return await response.json() as number;
+  };
+  const before = await countReads();
+  const tabs = page.getByRole("navigation", { name: "試合の表示切り替え" });
+  await tabs.getByRole("link", { name: "ポジショニング" }).click();
+  await expect(page.getByRole("heading", { name: "エリア別の位置割合" })).toBeVisible();
+  expect(await countReads() - before).toBeGreaterThan(1);
+});
+
 test("the selected point and its list row use one match response", async ({ page }) => {
   test.setTimeout(60_000);
   const { id, sid } = await requestAccess(page);

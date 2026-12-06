@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Iterable, Iterator
+from concurrent.futures import Future
 from dataclasses import dataclass
+from datetime import datetime
+from functools import cached_property
+from threading import Lock
 from uuid import UUID
 
-from sqlalchemy import Connection, Select, exists, select
+from sqlalchemy import Connection, Select, exists, select, text
 
 from src.tennis_scene.analytics.db.models import MatchContext, MetricSnapshot
 from src.tennis_scene.analytics.db.models import Point as StoredPoint
@@ -23,14 +27,19 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_analysis import observe_serves
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
-from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
+from src.tennis_scene.analytics.shot_analysis import (
+    CONTACT_ZONE_VERSION,
+    SHOT_ANALYSIS_METRICS,
+)
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
+    StatisticsInput,
     shot_analysis_coverage,
     statistics_input,
 )
@@ -43,11 +52,13 @@ from src.tennis_web.backend.schemas import (
     LostCounts,
     MatchCoverage,
     MatchDetail,
+    MatchDetailView,
     MatchFormat,
     MatchResult,
     MatchSource,
     MatchSummary,
     MetricCell,
+    MetricDefinition,
     Point,
     PointEnding,
     PointEndings,
@@ -95,10 +106,75 @@ _CONFIRMED_CAUSE_ROUTES = frozenset(
         ConfirmationRoute.NET_DOUBLE_FAULT,
     }
 )
+_VIEW_METRIC_IDS = {
+    MatchDetailView.SHOTS: SHOT_ANALYSIS_METRICS,
+    MatchDetailView.SERVES: SERVE_METRIC_AXES.keys(),
+    MatchDetailView.POSITIONS: {POSITION_METRIC},
+}
+_MEDIA_VIEWS = {
+    MatchDetailView.FULL,
+    MatchDetailView.SERVES,
+    MatchDetailView.POSITIONS,
+    MatchDetailView.POINTS,
+}
+_SHOT_VIEWS = {
+    MatchDetailView.FULL,
+    MatchDetailView.COURT,
+    MatchDetailView.POSITIONS,
+    MatchDetailView.POINTS,
+}
+_SNAPSHOT_SQL = text("SELECT pg_postmaster_start_time(), pg_current_snapshot()::text")
+_Snapshot = tuple[datetime, str]
 
 
 class MetricsStaleError(Exception):
     """Saved statistics no longer match the current analytics input rows."""
+
+
+class MatchReads:
+    """Process-local analytics for the reader's read-only REPEATABLE READ snapshot."""
+
+    def __init__(self, c16_documents: C16Documents) -> None:
+        self._c16_documents = c16_documents
+        self._entries: OrderedDict[
+            tuple[_Snapshot, int, int], Future[_MatchInputs]
+        ] = OrderedDict()
+        self._lock = Lock()
+
+    @staticmethod
+    def snapshot(connection: Connection) -> _Snapshot:
+        start, visibility = connection.execute(_SNAPSHOT_SQL).one()
+        return start, visibility
+
+    def read(
+        self, connection: Connection, match: Row, snapshot: _Snapshot | None = None
+    ) -> _MatchInputs:
+        # Fresh authorization happens before this call. A different MVCC snapshot
+        # can see input edits even when the latest saved generation ID is unchanged.
+        key = (snapshot if snapshot is not None else self.snapshot(connection),
+               match["owner_team_id"], match["id"])
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                entry = self._entries[key] = Future()
+                if len(self._entries) > 4:
+                    self._entries.popitem(last=False)
+                leader = True
+            else:
+                self._entries.move_to_end(key)
+                leader = False
+        if not leader:
+            return entry.result()
+        try:
+            inputs = _read_match_inputs(connection, match, self._c16_documents)
+        except BaseException as error:
+            entry.set_exception(error)
+            with self._lock:
+                if self._entries.get(key) is entry:
+                    del self._entries[key]
+            raise
+        entry.set_result(inputs)
+        return inputs
 
 
 def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
@@ -115,15 +191,13 @@ def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
 
 
 def list_matches(
-    connection: Connection, account_id: UUID, c16_documents: C16Documents | None = None
+    connection: Connection, account_id: UUID, reads: MatchReads
 ) -> list[MatchSummary]:
     matches = connection.execute(
         _published_matches(account_id).order_by(MatchContext.id)
     ).mappings()
-    return [
-        _project_match(connection, dict(match), c16_documents).summary
-        for match in matches
-    ]
+    snapshot = reads.snapshot(connection)
+    return [reads.read(connection, dict(match), snapshot).projection.summary for match in matches]
 
 
 def _visible_published_match(
@@ -143,31 +217,46 @@ def get_match(
     connection: Connection,
     account_id: UUID,
     match_id: int,
-    c16_documents: C16Documents | None = None,
+    reads: MatchReads,
     *,
     media_files: MediaFiles | None = None,
+    view: MatchDetailView = MatchDetailView.FULL,
 ) -> MatchDetail | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    data = _project_match(
-        connection,
-        match,
-        c16_documents,
-        require_current=True,
-        include_media=has_media_consent(connection, account_id, match_id),
-        media_files=media_files,
-    )
-    metrics = metric_cells(data.generation)
+    inputs = reads.read(connection, match)
+    inputs.require_current()
+    data = inputs.projection
+    include_media = view in _MEDIA_VIEWS and has_media_consent(connection, account_id, match_id)
+    points = [
+        inputs.present_point(row.point, canonical, include_media, media_files, view in _SHOT_VIEWS)
+        for row, (_, canonical) in zip(data.point_rows, inputs.visible_points, strict=True)
+    ]
+    metrics = inputs.view_metrics(view)
+    metric_ids = {cell.metric_id for cell in metrics}
     return MatchDetail(
         **data.summary.model_dump(),
-        metric_definitions=metric_definitions(data.generation),
+        metric_definitions=inputs.definitions if view == MatchDetailView.FULL else [
+            definition for definition in inputs.definitions if definition.id in metric_ids
+        ],
         metrics=metrics,
         insights=[],
         games=data.games,
-        point_endings=_point_endings(data.point_rows, metrics),
-        points=[row.point for row in data.point_rows],
+        point_endings=inputs.point_endings,
+        points=points,
     )
+
+
+def get_match_summary(
+    connection: Connection, account_id: UUID, match_id: int, reads: MatchReads
+) -> MatchSummary | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    inputs = reads.read(connection, match)
+    inputs.require_current()
+    return inputs.projection.summary
 
 
 def get_point(
@@ -175,7 +264,7 @@ def get_point(
     account_id: UUID,
     match_id: int,
     point_id: str,
-    c16_documents: C16Documents | None = None,
+    reads: MatchReads,
     *,
     require_media: bool = False,
     media_files: MediaFiles | None = None,
@@ -187,15 +276,13 @@ def get_point(
     if require_media and not include_media:
         return None
 
-    inputs = _read_match_inputs(connection, match)
-    data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
-    for index, point in _visible_points(data.points, inputs.actual_policy):
+    inputs = reads.read(connection, match)
+    for index, point in inputs.visible_points:
         if _point_id(point) == point_id:
-            inputs.metrics_current(match_id, required=True)
-            projected_shots = ShotProjection(inputs.tables, c16_documents)
+            inputs.require_current()
             return _project_point(
-                point, index, projected_shots, inputs.gt_version,
-                _point_media(point, match_id, projected_shots, include_media, media_files),
+                point, index, inputs.shots, inputs.gt_version,
+                _point_media(point, match_id, inputs.shots, include_media, media_files),
             ).point
     return None
 
@@ -220,12 +307,13 @@ def can_stream_point(
 
 def get_positions(
     connection: Connection, account_id: UUID, match_id: int, query: PositionQuery,
+    reads: MatchReads,
 ) -> PositionPage | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = _read_match_inputs(connection, match)
-    inputs.metrics_current(match_id, required=True)
+    inputs = reads.read(connection, match)
+    inputs.require_current()
     page: PositionPage = position_page(
         inputs.tables, inputs.actual_policy.mode, query, generation=inputs.generation.id,
     )
@@ -236,27 +324,14 @@ def get_serves(
     connection: Connection,
     account_id: UUID,
     match_id: int,
-    c16_documents: C16Documents | None = None,
+    reads: MatchReads,
 ) -> ServeAnalysis | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = _read_match_inputs(connection, match)
-    inputs.metrics_current(match_id, required=True)
-    data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
-    projection = ShotProjection(inputs.tables, c16_documents)
-    return ServeAnalysis(
-        match_id=f"m-{match_id}",
-        generation=inputs.generation.id,
-        serves=[
-            serve_row(
-                serve, _point_id(serve.point) if serve.point is not None else None,
-                index, projection,
-            )
-            for index, serve in enumerate(observe_serves(inputs.tables, data), 1)
-        ],
-        metrics=metric_cells(inputs.generation, metric_ids=SERVE_METRIC_AXES),
-    )
+    inputs = reads.read(connection, match)
+    inputs.require_current()
+    return inputs.serve_analysis
 
 
 def get_shots(
@@ -264,16 +339,15 @@ def get_shots(
     account_id: UUID,
     match_id: int,
     query: ShotQuery,
-    c16_documents: C16Documents | None = None,
+    reads: MatchReads,
 ) -> ShotPage | None:
     match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
-    inputs = _read_match_inputs(connection, match)
-    inputs.metrics_current(match_id, required=True)
-    data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
+    inputs = reads.read(connection, match)
+    inputs.require_current()
     selected = [
-        shot for shot in data.contacts
+        shot for shot in inputs.data.contacts
         if shot.analysis_exclusion is None
         and (query.stroke is None or shot.stroke == query.stroke)
         and (query.zone is None or shot.practical_zone == query.zone)
@@ -281,17 +355,16 @@ def get_shots(
     ]
     links = {
         shot.id: (index, _point_id(point))
-        for _, point in _visible_points(data.points, inputs.actual_policy)
+        for _, point in inputs.visible_points
         for index, shot in enumerate(
             (shot for shot in point.shots if shot.exclusion is None), 1
         )
     }
-    projection = ShotProjection(inputs.tables, c16_documents)
     return ShotPage(
         generation=inputs.generation.id,
         zone_version=CONTACT_ZONE_VERSION,
         shots=[
-            projection.analysis_shot(shot, *links.get(shot.id, (index, None)))
+            inputs.shots.analysis_shot(shot, *links.get(shot.id, (index, None)))
             for index, shot in enumerate(
                 selected[query.offset : query.offset + query.limit], query.offset + 1
             )
@@ -299,38 +372,116 @@ def get_shots(
         total=len(selected),
         offset=query.offset,
         limit=query.limit,
-        coverage=ShotAnalysisCoverage.model_validate(shot_analysis_coverage(data.contacts)),
+        coverage=inputs.shot_coverage,
     )
 
 
 @dataclass(frozen=True)
 class _MatchInputs:
+    match: Row
     generation: SavedGeneration
     tables: Tables
     actual_policy: InputPolicy
+    c16_documents: C16Documents
 
-    @property
+    @cached_property
     def gt_version(self) -> int | None:
         version: int | None = only_known(
             row["gt_version"] for row in self.tables.get("point_outcome_gt_releases", ())
         )
         return version
 
-    def metrics_current(self, match_id: int, *, required: bool) -> bool:
+    @cached_property
+    def metrics_current(self) -> bool:
         generation = self.generation
         practical = all(
             "practical_estimate" in row["filters"].get("confirmation_evidence", {})
             for row in generation.snapshots
         )
-        current = practical and statistics_generation_matches(
+        return practical and statistics_generation_matches(
             self.tables, self.actual_policy, generation.policy, generation.id, require_current_version=True,
         )
-        if required and not current:
-            raise MetricsStaleError(f"Match {match_id} inputs have changed")
-        return current
+
+    def require_current(self) -> None:
+        if not self.metrics_current:
+            raise MetricsStaleError(f"Match {self.match['id']} inputs have changed")
+
+    @cached_property
+    def data(self) -> StatisticsInput:
+        return statistics_input(self.tables, input_policy=self.actual_policy)
+
+    @cached_property
+    def visible_points(self) -> list[tuple[int, CanonicalPoint]]:
+        return list(_visible_points(self.data.points, self.actual_policy))
+
+    @cached_property
+    def shots(self) -> ShotProjection:
+        return ShotProjection(self.tables, self.c16_documents)
+
+    @cached_property
+    def shot_coverage(self) -> ShotAnalysisCoverage:
+        coverage: ShotAnalysisCoverage = ShotAnalysisCoverage.model_validate(
+            shot_analysis_coverage(self.data.contacts)
+        )
+        return coverage
+
+    @cached_property
+    def metrics(self) -> list[MetricCell]:
+        cells: list[MetricCell] = metric_cells(self.generation)
+        return cells
+
+    @cached_property
+    def definitions(self) -> list[MetricDefinition]:
+        definitions: list[MetricDefinition] = metric_definitions(self.generation)
+        return definitions
+
+    def view_metrics(self, view: MatchDetailView) -> list[MetricCell]:
+        if view == MatchDetailView.FULL:
+            return self.metrics
+        if view == MatchDetailView.OVERVIEW:
+            return [cell for cell in self.metrics if cell.side is not None and cell.condition is None]
+        ids = _VIEW_METRIC_IDS.get(view, ())
+        return [cell for cell in self.metrics if cell.metric_id in ids] if ids else []
+
+    @cached_property
+    def projection(self) -> _MatchProjection:
+        return _project_match(self)
+
+    @cached_property
+    def point_endings(self) -> PointEndings:
+        return _point_endings(self.projection.point_rows, self.metrics)
+
+    @cached_property
+    def serve_analysis(self) -> ServeAnalysis:
+        return ServeAnalysis(
+            match_id=f"m-{self.match['id']}",
+            generation=self.generation.id,
+            serves=[
+                serve_row(
+                    serve, _point_id(serve.point) if serve.point is not None else None,
+                    index, self.shots,
+                )
+                for index, serve in enumerate(observe_serves(self.tables, self.data), 1)
+            ],
+            metrics=self.view_metrics(MatchDetailView.SERVES),
+        )
+
+    def present_point(
+        self, point: Point, canonical: CanonicalPoint, include_media: bool,
+        media_files: MediaFiles | None, include_shots: bool,
+    ) -> Point:
+        updates: dict[str, object] = {}
+        if include_media:
+            # Consent and file availability belong to the request, not the cache.
+            updates["media"] = _point_media(canonical, self.match["id"], self.shots, True, media_files)
+        if not include_shots:
+            updates["shots"] = []
+        return point.model_copy(update=updates) if updates else point
 
 
-def _read_match_inputs(connection: Connection, match: Row) -> _MatchInputs:
+def _read_match_inputs(
+    connection: Connection, match: Row, c16_documents: C16Documents
+) -> _MatchInputs:
     generation = read_generation(connection, match)
     policy = generation.policy
     tables, actual_policy = read_statistics_tables(
@@ -343,45 +494,34 @@ def _read_match_inputs(connection: Connection, match: Row) -> _MatchInputs:
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=generation.comparison_estimator,
     )
-    return _MatchInputs(generation, tables, actual_policy)
+    return _MatchInputs(match, generation, tables, actual_policy, c16_documents)
 
 
 @dataclass(frozen=True)
 class _MatchProjection:
     summary: MatchSummary
-    generation: SavedGeneration
     games: list[Game]
     point_rows: list[_PointProjection]
 
 
-def _project_match(
-    connection: Connection,
-    match: Row,
-    c16_documents: C16Documents | None,
-    *,
-    require_current: bool = False,
-    include_media: bool = False,
-    media_files: MediaFiles | None = None,
-) -> _MatchProjection:
-    inputs = _read_match_inputs(connection, match)
+def _project_match(inputs: _MatchInputs) -> _MatchProjection:
+    match = inputs.match
     generation, tables = inputs.generation, inputs.tables
-    is_current = inputs.metrics_current(match["id"], required=require_current)
-    data = statistics_input(tables, input_policy=inputs.actual_policy)
-    projected_shots = ShotProjection(tables, c16_documents)
+    projected_shots = inputs.shots
     rules = match_scoring_rules(match)
     gt_version = inputs.gt_version
     point_rows = [
         _project_point(
             point, index, projected_shots, gt_version,
-            _point_media(point, match["id"], projected_shots, include_media, media_files),
+            PointMedia(video_available=False, clip_id=None),
         )
-        for index, point in _visible_points(data.points, inputs.actual_policy)
+        for index, point in inputs.visible_points
     ]
     points = [row.point for row in point_rows]
     games, result = _games(point_rows, rules)
     shots = [shot for point in points for shot in point.shots]
     ingest = tables["ingest_runs"][0]
-    unresolved = sum(not point.local and bool(point.sequence_point_ids) for point in data.points)
+    unresolved = sum(not point.local and bool(point.sequence_point_ids) for point in inputs.data.points)
     summary = MatchSummary(
         id=f"m-{match['id']}",
         title=f"{match['dataset_id']} / {match['video_id']}",
@@ -419,10 +559,10 @@ def _project_match(
                 "generated_at": generation.generated_at,
             }
         ),
-        metrics_status="current" if is_current else "stale",
+        metrics_status="current" if inputs.metrics_current else "stale",
         is_demo=False,
     )
-    return _MatchProjection(summary, generation, games, point_rows)
+    return _MatchProjection(summary, games, point_rows)
 
 
 def _score(point: CanonicalPoint, when: str) -> ScoreCount | None:

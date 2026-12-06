@@ -3,10 +3,11 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { requireApprovedAccount } from "@/lib/auth/access";
+import { matchBackend, requireApprovedAccount } from "@/lib/auth/access";
+import type { components } from "@/lib/contract/openapi.generated";
 import type { MatchDetail, MatchSummary } from "@/lib/contract/types";
 import { demoMatches } from "@/lib/demo/generate";
-import { backend, readBackend } from "./backend";
+import { readBackend } from "./backend";
 import { authRequired, dataSourceKind } from "./settings";
 
 function summarize(match: MatchDetail): MatchSummary {
@@ -29,24 +30,39 @@ function summarize(match: MatchDetail): MatchSummary {
   };
 }
 
-export async function listMatches(): Promise<MatchSummary[]> {
+export const listMatches = cache(async (): Promise<MatchSummary[]> => {
   if (dataSourceKind() === "api") {
-    const result = await backend(await requireApprovedAccount()).GET("/v0/matches");
+    const result = await (await matchBackend()).GET("/v0/matches");
     if (result.response.status === 401 || result.response.status === 403) redirect("/access");
     return readBackend(result);
   }
   if (authRequired()) await requireApprovedAccount();
   return demoMatches().map(summarize);
+});
+
+export type MatchDetailView = components["schemas"]["MatchDetailView"];
+
+function readMatch<T>(result: { data?: T; error?: unknown; response: Response }): T | null {
+  if (result.response.status === 401 || result.response.status === 403) redirect("/access");
+  return result.response.status === 404 ? null : readBackend(result);
 }
 
-export const getMatch = cache(async (id: string): Promise<MatchDetail | null> => {
+export const getMatch = cache(async (id: string, view: MatchDetailView): Promise<MatchDetail | null> => {
   if (dataSourceKind() === "api") {
-    const result = await backend(await requireApprovedAccount()).GET("/v0/matches/{id}", { params: { path: { id } } });
-    if (result.response.status === 401 || result.response.status === 403) redirect("/access");
-    return result.response.status === 404 ? null : readBackend(result);
+    return readMatch(await (await matchBackend()).GET("/v0/matches/{id}", {
+      params: { path: { id }, query: { view } },
+    }));
   }
   if (authRequired()) await requireApprovedAccount();
   return demoMatches().find((m) => m.id === id) ?? null;
+});
+
+export const getMatchSummary = cache(async (id: string): Promise<MatchSummary | null> => {
+  if (dataSourceKind() === "api") {
+    return readMatch(await (await matchBackend()).GET("/v0/matches/{id}/summary", { params: { path: { id } } }));
+  }
+  const match = await getMatch(id, "overview");
+  return match === null ? null : summarize(match);
 });
 
 export function buildMatchIds(): string[] {

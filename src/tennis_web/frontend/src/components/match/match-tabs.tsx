@@ -39,6 +39,7 @@ export function AnalysisTabsNav({ tabs, matchId, pathname }: { tabs: readonly An
               )}
               <Link
                 href={href}
+                prefetch="shell"
                 aria-current={selected ? "page" : undefined}
                 className={cn(
                   "relative block rounded-lg px-4 py-2 text-sm whitespace-nowrap transition-colors",

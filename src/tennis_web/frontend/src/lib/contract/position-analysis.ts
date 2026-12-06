@@ -94,17 +94,18 @@ function checkRow(row: PlayerPosition) {
 
 /** Load unfiltered pages in order and check every response against the match generation. */
 export async function loadPositionPages(
-  generation: MatchDetail["source"]["generation"],
+  expectedGeneration: MatchDetail["source"]["generation"] | undefined,
   read: (offset: number, limit: number) => PositionPage | Promise<PositionPage>,
 ): Promise<PositionAnalysis> {
   const first = await read(0, POSITION_PAGE_SIZE);
-  const { total, coverage, unavailableReason } = first;
+  const { generation, total, coverage, unavailableReason } = first;
+  const expected = expectedGeneration === undefined ? generation : expectedGeneration;
   const positions: PlayerPosition[] = [];
   const ids = new Set<string>();
 
   function append(page: PositionPage, offset: number) {
-    if (!nonemptyText(generation) || page.generation !== generation) {
-      throw new PositionGenerationMismatch(`Position page at offset ${offset} differs from match generation ${generation} (received ${page.generation}).`);
+    if (!nonemptyText(expected) || page.generation !== expected) {
+      throw new PositionGenerationMismatch(`Position page at offset ${offset} differs from match generation ${expected} (received ${page.generation}).`);
     }
     if (page.coordinateSystem !== POSITION_COORDINATES || page.unavailableReason !== unavailableReason
       || ![null, "reviewed_sequence_required", "positioning_requires_extraction"].includes(unavailableReason)) {
@@ -126,8 +127,12 @@ export async function loadPositionPages(
   }
 
   append(first, 0);
-  for (let offset = POSITION_PAGE_SIZE; offset < total; offset += POSITION_PAGE_SIZE) {
-    append(await read(offset, POSITION_PAGE_SIZE), offset);
+  const offsets = Array.from({ length: Math.max(Math.ceil(total / POSITION_PAGE_SIZE) - 1, 0) }, (_, i) => (i + 1) * POSITION_PAGE_SIZE);
+  const concurrency = 4;
+  for (let start = 0; start < offsets.length; start += concurrency) {
+    const batch = offsets.slice(start, start + concurrency);
+    const pages = await Promise.all(batch.map((offset) => read(offset, POSITION_PAGE_SIZE)));
+    pages.forEach((page, index) => append(page, batch[index]));
   }
   if (!sameCoverage(coverage, positionCoverage(positions))) {
     throw new Error("Position coverage does not match the rows.");

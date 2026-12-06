@@ -697,6 +697,19 @@
         "title": "MatchDetail",
         "type": "object"
       },
+      "MatchDetailView": {
+        "enum": [
+          "full",
+          "overview",
+          "court",
+          "shots",
+          "serves",
+          "positions",
+          "points"
+        ],
+        "title": "MatchDetailView",
+        "type": "string"
+      },
       "MatchFormat": {
         "additionalProperties": false,
         "properties": {
@@ -4800,6 +4813,17 @@
               "title": "Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Select the data needed by one screen. The default returns the complete match.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MatchDetailView",
+              "default": "full",
+              "description": "Select the data needed by one screen. The default returns the complete match."
+            }
           }
         ],
         "responses": {
@@ -5638,6 +5662,111 @@
           }
         ],
         "summary": "Get Shots"
+      }
+    },
+    "/v0/matches/{id}/summary": {
+      "get": {
+        "description": "Read the current summary of one authorized match.",
+        "operationId": "get_match_summary_v0_matches__id__summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Match Summary"
       }
     },
     "/v0/session": {
