@@ -1,15 +1,16 @@
 {
   "auto": {
     "confirmed": {
-      "test": 562,
-      "train": 2519,
-      "val": 676
+      "test": 578,
+      "train": 2575,
+      "val": 686
     },
     "documented_codes_verified": [
       "boundary_spanned",
       "contact_court_side_unresolved",
       "contact_probable",
       "contact_side_unknown",
+      "contact_subtype_missing",
       "contact_x_side_unresolved",
       "contact_zone_boundary_spanned",
       "court_pair_unresolved",
@@ -39,6 +40,7 @@
       "too_far",
       "tracking_gap",
       "trajectory_coverage_gap",
+      "trajectory_direct_observation_gap",
       "trajectory_flights_disagree",
       "trajectory_ground_contact_unresolved",
       "trajectory_residual_too_large",
@@ -46,34 +48,70 @@
     ],
     "hold_origin_coverage": [
       {
-        "available": 465,
-        "held": 465,
+        "available": 449,
+        "held": 449,
         "missing_by_reason": {},
         "split": "test"
       },
       {
-        "available": 2064,
-        "held": 2064,
+        "available": 2008,
+        "held": 2008,
         "missing_by_reason": {},
         "split": "train"
       },
       {
-        "available": 575,
-        "held": 575,
+        "available": 558,
+        "held": 558,
         "missing_by_reason": {},
         "split": "val"
       }
     ],
-    "policy_groups_equal": 66,
+    "policy_groups_equal": 67,
+    "qa_exclusion_groups_equal": 38,
+    "review_checks": {
+      "holds_with_refinement_point_cause": {
+        "trajectory_direct_observation_gap": 0,
+        "trajectory_residual_too_large": 0
+      },
+      "holds_with_refinement_window": {
+        "trajectory_direct_observation_gap": 933,
+        "trajectory_residual_too_large": 230
+      },
+      "infeasible_series_facts": 0,
+      "score_sequence": {
+        "clips_with_exclusive_openings": 0,
+        "empty_clips": 0,
+        "empty_score_stops": {},
+        "empty_stop_trace": null,
+        "entries": 69,
+        "exclusive_opening_candidates": 0,
+        "holds_only_propagated_from_empty_stop": 0,
+        "holds_referencing_empty_stop": 0,
+        "points_referencing_empty_stop": 0
+      },
+      "server_cause_groups": [
+        {
+          "count": 1,
+          "split": "train",
+          "upstream_reason_code": "court_side_undecided"
+        }
+      ],
+      "timing_hold_conditions": {
+        "both_limits": 0,
+        "time_sigma_above_limit": 0,
+        "velocity_change_below_limit": 12,
+        "zero_precision": 0
+      }
+    },
     "scored_splits": [
       "train",
       "val"
     ],
     "sha256": {
-      "audit": "1b110d7b9ef0f274986a02ac8175c7a7fd6e3954c3ed343a5c3bfb22950bf7f5",
-      "facts": "854898a0bd1e1fb889a7dfc8e055eb89fc4980335f3db8d3585490c2b5afa873",
-      "scenes": "5f973afad286698da226d45f1c34a07b289a700e4bb41da7844ffe213edefe0e",
-      "statistics": "3ead1d337ceefcc264bbad1129f79746d73c6b50df78197340dbf07a51ad9502"
+      "audit": "069f583e1d8986198c5ab5138b9dcb9152654356021455e21a6d7e4ecf9d53ef",
+      "facts": "026f86abe0d79aded7c9ae67b2eae706d400e27fc5f4d7b1ed8014f5a84a5d01",
+      "scenes": "3b99ce4d6f4b44fd3acd32af1538ab641396262e8622e45fdddfca9ebba0a54b",
+      "statistics": "aa43b61dfb8f5e24233c551d2520601c54af0fc8f3a8954c65600df74ee3345c"
     },
     "strict_cells_byte_equal": 3304,
     "winner_and_score_causes": [
@@ -144,21 +182,21 @@
         "upstream_reason_code": "near_line"
       },
       {
-        "count": 2,
-        "held_prediction_accuracy": 1.0,
-        "held_prediction_correct": 1,
-        "held_prediction_evaluated": 1,
-        "kind": "point_winner",
-        "split": "train",
-        "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
-      },
-      {
         "count": 1,
         "held_prediction_accuracy": 1.0,
         "held_prediction_correct": 1,
         "held_prediction_evaluated": 1,
         "kind": "point_winner",
         "split": "val",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
         "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
       },
       {
@@ -608,14 +646,44 @@
       }
     ],
     "policy_groups_equal": 79,
+    "qa_exclusion_groups_equal": 133,
+    "review_checks": {
+      "holds_with_refinement_point_cause": {
+        "trajectory_direct_observation_gap": 0,
+        "trajectory_residual_too_large": 0
+      },
+      "holds_with_refinement_window": {
+        "trajectory_direct_observation_gap": 0,
+        "trajectory_residual_too_large": 0
+      },
+      "infeasible_series_facts": 0,
+      "score_sequence": {
+        "clips_with_exclusive_openings": 0,
+        "empty_clips": 0,
+        "empty_score_stops": {},
+        "empty_stop_trace": null,
+        "entries": 69,
+        "exclusive_opening_candidates": 0,
+        "holds_only_propagated_from_empty_stop": 0,
+        "holds_referencing_empty_stop": 0,
+        "points_referencing_empty_stop": 0
+      },
+      "server_cause_groups": [],
+      "timing_hold_conditions": {
+        "both_limits": 0,
+        "time_sigma_above_limit": 0,
+        "velocity_change_below_limit": 4,
+        "zero_precision": 0
+      }
+    },
     "scored_splits": [
       "train",
       "val"
     ],
     "sha256": {
-      "audit": "351c13275af9c40c4a22ba90fea2db7e9098f157a5dbf9bd3fc90188c820f1e0",
-      "facts": "7f83191b859e4a1142ea60f0824a475db1f30d56f3418bad729ddbc150874ab6",
-      "scenes": "beb91168e51f2fcc0bb82c9f2d2bd49ac32507086fc7d4f8078b460d1d36d279",
+      "audit": "65b68468ff04c5984c7617f64cc45242d1cbadf58cc02bfb122f9abc8ce0de07",
+      "facts": "cddeeaca0c31900e632a270bfaaf55ed4c3540c8d15ab087e72153a9b03e094b",
+      "scenes": "c8924ca9b671ea46ca20882955192a7ab346f827a0e24c72ba9b86d400009dec",
       "statistics": "e9db4f7087e6e0f5ae56153f84962f056229967da42ee9ad725f8122a20dca79"
     },
     "strict_cells_byte_equal": 3412,

@@ -13,7 +13,7 @@ from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 
-def measure(mode, policy_path, gt_sha, output):
+def measure(mode: str, policy_path: Path, gt_sha: str, output: Path) -> None:
     fact_policy = FactPolicy.load(policy_path.read_bytes())
     outcome_gt = (
         OutcomeGtPolicy.from_args(gt_sha, ("human_reviewed", "human_corrected"), "high")

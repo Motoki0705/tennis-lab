@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.geometry import (
     XYZ,
     BallTrajectory,
     BoolArray,
+    FittedRacketContact,
     FlightArc,
     GeometryEvent,
     MatchFormat,
@@ -89,6 +90,9 @@ def _service_side(
     track: BallTrajectory, shot: GeometryEvent, arcs: Sequence[FlightArc],
     index: int, coverage: BoolArray, radius: float,
 ) -> int:
+    if isinstance(shot, FittedRacketContact):
+        fit = shot.fit
+        return _x_side(fit.position_xyz_m[0] * -shot.court_side, fit.error_xyz_m[0], radius) if shot.court_side else 0
     lo, hi = ceil(shot.lower), floor(shot.upper)
     # The existing service rule requires every frame in the time window.
     if (

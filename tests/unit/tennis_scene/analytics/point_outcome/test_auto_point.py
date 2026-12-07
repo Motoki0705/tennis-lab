@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from src.tennis_scene.analytics.events import StreamEvent, stream_coverage
@@ -16,19 +18,23 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     BoundaryKind,
     PointSegment,
     infer_points,
+    refined_rule_stream,
     replay_contacts,
     rule_contacts,
     rule_stream,
     segment_points,
 )
+from src.tennis_scene.analytics.point_outcome.auto_score import stops_on_point_hold
 from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
+    _decode_observations,
     detect_events,
     digest_json,
 )
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.ball_events.rules import EventKind
+from src.tennis_scene.pipeline.storage.codec import encode_value
 from tests.support.tennis_scene.auto_scene import (
     FPS,
     FRAMES,
@@ -44,6 +50,35 @@ _PROFILE = resolve_profile(dataset_id="meiji_4cam", sport_type="soft_tennis")
 
 def _clip() -> ObservationClip:
     return ObservationClip("video_000/clip_000", FRAMES, FPS, "a" * 64, ace_arrays())
+
+
+def test_direct_ball_support_counts_only_used_and_observed_views(tmp_path: Path) -> None:
+    # Frame 1 has an estimated view and frame 2 has an observed position outside the image.
+    arrays: dict[str, Any] = {}
+    payload = encode_value(
+        {
+            "ball_3d": np.zeros((3, 3), dtype=np.float32),
+            "ball_vis": np.array([[True, True, True], [True, True, False]]),
+            "metadata": {
+                "external_ball": {
+                    "status_labels": ["observed", "estimated"],
+                    "status_codes": [[0, 0, 0], [0, 1, 0]],
+                },
+            },
+        },
+        tmp_path,
+        arrays,
+    )
+    observed = _decode_observations(
+        tmp_path,
+        {"artifacts": {"scene_assembly": {"sha256": "a" * 64, "path": "artifact.json"}}},
+        {"payload": payload, "arrays": arrays},
+        {"clip_id": "synthetic/clip", "frames": 3, "fps": FPS},
+        ("ball_3d",),
+        read_ball_support=True,
+    )
+    assert observed.ball_direct_support is not None
+    assert observed.ball_direct_support.tolist() == [True, False, False]
 
 
 def test_segments_open_only_at_serves_after_a_pause_in_play() -> None:
@@ -87,6 +122,25 @@ def test_stored_rule_stream_replays_the_detector_output() -> None:
     ):
         with pytest.raises(ValueError, match="lacks its detector evidence"):
             rule_contacts(replace(stream, events=(broken, *stream.events[1:])), FPS)
+
+
+def test_auto_point_can_hold_for_an_unconfirmed_interior_fit() -> None:
+    clip = _clip()
+    baseline = refined_rule_stream(clip, _PROFILE, match_format="singles")
+    gaps = [{"source_event_id": "candidate:43", "start": 41, "stop": 46,
+             "reason": "trajectory_residual_too_large"}]
+    stream = replace(baseline, provenance={**baseline.provenance, "unconfirmed_refinement": gaps})
+    trajectory = clip.trajectory(stream_coverage(stream))
+    assert trajectory.valid[41:46].all()
+    [before] = infer_points(clip.hitter_scene(), trajectory, baseline, profile=_PROFILE,
+                            match_format="singles", boundaries="oracle_clip")
+    [after] = infer_points(clip.hitter_scene(), trajectory, stream, profile=_PROFILE,
+                           match_format="singles", boundaries="oracle_clip")
+    assert before.outcome.winner_side == 1
+    assert after.outcome.winner_side is None
+    assert after.outcome.hold_reason == "trajectory_residual_too_large"
+    assert not stops_on_point_hold(after.outcome.hold_reason)
+    assert after.provenance["unconfirmed_refinement"] == gaps
 
 
 def _infer_replayed(

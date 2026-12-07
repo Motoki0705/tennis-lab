@@ -1,0 +1,125 @@
+{
+  "baseline_prediction_match": [
+    "contacts_sha256",
+    "winner_side",
+    "hold_reason",
+    "terminal_cause"
+  ],
+  "court_pair_snapshot_sha256": "9343524ec62c4bff3f0df78e1e6e398209257ed18684101fa0f202eba5d1028e",
+  "evaluated_clip_count": 58,
+  "first_scoring_gap_before_clip": "video_000/clip_005",
+  "git_head": "56ed83f94abc96552df7d6267e79c0fde1ecf05e",
+  "inventory": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "scored_splits": [
+    "train",
+    "val"
+  ],
+  "trajectory_config": {
+    "boundaries": "oracle_clip",
+    "contact_time_guard_frames": 1,
+    "contacts_sha256": "d4e089eb025188f012a1d1e53bd5e8ef99ee1966ad2c1a3dc6631f0f246094de",
+    "continuation": null,
+    "coverage": [
+      [
+        0,
+        356
+      ]
+    ],
+    "estimator_version": "point-outcome-v4/s4_geometry.v5",
+    "flight_support_sha256": "828859b4935ab442fa445f42e34985e1e234c5e4ec5b0afb33e5176a1ada62eb",
+    "inference_version": "analytics.point_rule.flight.v1",
+    "line_guard_m": 0.15,
+    "match_format": "doubles",
+    "net_plane_guard_m": 0.36,
+    "one_point_per_clip": true,
+    "opening_gap_s": null,
+    "point_event_settings": {
+      "baseline_tolerance_m": 1.75,
+      "hitter_rule_version": "court-hitter-v2.217835f4f9d0",
+      "netward_mps": 3.0,
+      "retry_max_incoming_mps": 8.0,
+      "retry_overhead_min_m": 1.5,
+      "retry_underhand_max_m": 0.65,
+      "serve_min_height_m": 0.25
+    },
+    "profile": {
+      "ball_radius_m": 0.033,
+      "net_height_center_m": 1.07,
+      "net_height_post_m": 1.07,
+      "net_post_offset_x_m": 0.914,
+      "net_profile_kind": "flat",
+      "parameters_json": {
+        "court_length_m": 23.77,
+        "doubles_width_m": 10.97,
+        "net_samples_x_height_m": [],
+        "service_line_m": 6.4,
+        "singles_width_m": 8.23,
+        "source_reference": null
+      },
+      "profile_key": "soft_tennis_standard",
+      "source_kind": "rule_default",
+      "sport_type": "soft_tennis"
+    },
+    "restart_gap_s": 0.85,
+    "segment": {
+      "end": 356,
+      "merged_segments": 1,
+      "opening": "oracle_clip",
+      "opening_frame": null,
+      "opening_side": null,
+      "start": 0
+    },
+    "serve_lead_in_s": 0.5,
+    "stream_input_sha256": "7e97dd7c178411bb7df5a20c424fd9b4f4cae21d21aaf0b3b3a4e814746029fb",
+    "stream_producer": "ball_events.observed_flight_partition.v1",
+    "stream_producer_version": "4a29d851b87c57c1117d508be4266d731dfdb1b296e4db16f9fa939ecc22fa39"
+  },
+  "trajectory_settings": {
+    "bounce_height_m": 0.24,
+    "certain_jump_lower_mps": 4.0,
+    "certain_kinds": [
+      "bounce"
+    ],
+    "certain_rms_m": 0.035,
+    "certain_time_error_s": 0.018,
+    "court_profile": {
+      "ball_radius_m": 0.033,
+      "net_height_center_m": 1.07,
+      "net_height_post_m": 1.07,
+      "net_post_offset_x_m": 0.914,
+      "net_profile_kind": "flat",
+      "parameters_json": {
+        "court_length_m": 23.77,
+        "doubles_width_m": 10.97,
+        "net_samples_x_height_m": [],
+        "service_line_m": 6.4,
+        "singles_width_m": 8.23,
+        "source_reference": null
+      },
+      "profile_key": "soft_tennis_standard",
+      "source_kind": "rule_default",
+      "sport_type": "soft_tennis"
+    },
+    "drag_per_m": 0.035,
+    "flights": {
+      "checkpoint_s": 0.32,
+      "floor_tolerance_m": 0.25,
+      "max_flight_s": 1.25,
+      "max_rms_m": 0.14,
+      "max_sample_error_m": 0.35,
+      "noise_m": 0.12,
+      "split_cost": 12.0,
+      "unknown_frame_cost": 4.0
+    },
+    "net_distance_m": 0.42,
+    "root_reach_m": 1.85,
+    "scope": "ball_events.observed_flight_partition.v1",
+    "shot_jump_mps": 6.0,
+    "vertical_reversal_mps": 0.7,
+    "wrist_reach_m": 1.3
+  }
+}
