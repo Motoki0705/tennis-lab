@@ -9,7 +9,7 @@ from typing import Any
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
-    ASSIGNMENT_VERSION,
+    ASSIGNMENT_VERSIONS,
     MAPPING_VERSION,
 )
 
@@ -75,7 +75,7 @@ def derive_shot_attributions(
     """Use clip-local intervals at each eligible shot's original event frame."""
     assignments: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for row in records["team_pair_assignments"]:
-        if row["assignment_version"] == ASSIGNMENT_VERSION:
+        if row["assignment_version"] in ASSIGNMENT_VERSIONS:
             assignments[row["clip_id"]].append(row)
     if not assignments:
         return []

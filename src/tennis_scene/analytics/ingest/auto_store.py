@@ -24,6 +24,7 @@ from src.tennis_scene.analytics.db.identity import store_auto_linked_clips
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
 from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.auto import (
     AutoClip,
     AutoRelease,
@@ -296,6 +297,7 @@ def persist_auto_ingest(
         "oracle_clip_boundaries": oracle_clip_boundaries,
         "event_source": release.clips[0].stream.source_kind,
         "identity_links_sha256": sidecars.links_sha256,
+        "court_pair_assignment_version": ASSIGNMENT_VERSION,
         "match_settings_sha256": settings.sha256,
         "match_format": settings.match_format,
         "initial_score": settings.initial_score,

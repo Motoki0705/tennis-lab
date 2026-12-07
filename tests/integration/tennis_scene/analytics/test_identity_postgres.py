@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, insert, select
+from sqlalchemy import Engine, insert, select, update
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
@@ -55,7 +55,9 @@ def _setup_owner(engine: Engine) -> str:
 def _seed_hitters(engine: Engine) -> None:
     tables = Base.metadata.tables
     events, clips = tables["ball_events"], tables["clips"]
-    track = {"e001": (0, 15), "e004": (0, 15), "e006": (0, 15), "e090": (0, 15)}
+    track = {
+        "e001": (0, 15), "e004": (0, 15), "e006": (0, 15), "e090": (0, 15), "e095": (1, 6),
+    }
     with engine.begin() as conn:
         for row in conn.execute(
             select(
@@ -151,6 +153,17 @@ def _verify_export(exported: dict[str, list[dict[str, Any]]]) -> None:
     assert before["scoring_team"] == other["scoring_team"] == "A"
     assert before["team_pair_assignment_id"] is not None
 
+    in_gap = attributions["clip_012", "e095"]
+    assert (in_gap["frame"], in_gap["pair_key"], in_gap["scoring_team"]) == (18, '["p2","p4"]', "B")
+    pair = next(
+        row for row in exported["team_pair_assignments"]
+        if row["id"] == in_gap["team_pair_assignment_id"]
+    )
+    assert (pair["start_frame"], pair["end_frame"], pair["assignment_version"]) == (
+        0, 36, "s3_court_pairs.v2",
+    )
+    assert pair["evidence_json"]["bridged_gaps"] == [{"start_frame": 18, "end_frame": 20}]
+
 
 def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
     postgres_db: Engine,
@@ -218,7 +231,7 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
         tmp_path / "also-v4", duplicate="shared_serve"
     )
     assert inputs_with_own_root.manifest_sha256 == inputs.manifest_sha256
-    benchmark = make_identity_fixture(inputs_with_own_root)
+    benchmark = make_identity_fixture(inputs_with_own_root, court_gap=True)
     arguments = [
         "identity",
         "--benchmark",
@@ -260,6 +273,19 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
         == 4
     )
     assert _call(capsys, ["export", *scope]) == snapshot
+
+    pair_table = Base.metadata.tables["team_pair_assignments"]
+    with postgres_db.begin() as connection:
+        connection.execute(update(pair_table).values(assignment_version="s3_court_pairs.v1"))
+    legacy = json.loads(_call(capsys, ["export", *scope]))
+    assert legacy["shot_attributions"] == exported["shot_attributions"]
+
+    _call(capsys, arguments)
+    upgraded = json.loads(_call(capsys, ["export", *scope]))
+    assert upgraded["player_identity_maps"] == legacy["player_identity_maps"]
+    assert len(upgraded["team_pair_assignments"]) == len(legacy["team_pair_assignments"])
+    assert {row["assignment_version"] for row in upgraded["team_pair_assignments"]} == {"s3_court_pairs.v2"}
+    _verify_export(upgraded)
     _call(capsys, ["db", "check"])
 
 
