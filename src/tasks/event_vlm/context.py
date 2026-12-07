@@ -1,4 +1,4 @@
-"""Measure contact spacing and contextual landmarks in the pinned V4 annotations."""
+"""Measure contact spacing and contextual landmarks in match annotations."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from statistics import median
 from typing import Any
 
-from src.tasks.event_vlm.sources import V4_FPS, V4_MANIFEST_SHA256, V4Clip
+from src.tasks.event_vlm.sources import MEIJI_FPS, MatchEventClip
 
 SERVES = {"serve_overhead", "serve_underhand"}
 
@@ -24,7 +24,7 @@ def _distribution(frames: list[int]) -> dict[str, int | float]:
     }
 
 
-def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
+def context_report(clips: Sequence[MatchEventClip]) -> dict[str, object]:
     if not clips or any(clip.split != "train" for clip in clips):
         raise ValueError("Window selection context requires train clips")
     samples: dict[str, list[int]] = defaultdict(list)
@@ -46,8 +46,9 @@ def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
                 next_contact = min(later_contacts, default=None)
                 if next_contact is not None:
                     samples["serve_to_next_net_or_bounce"].append(next_contact)
-            if is_serve or event["kind"] == "net":
-                start, stop = event["frame_window_checked"]
+            checked = event.get("frame_window_checked")
+            if checked is not None and (is_serve or event["kind"] == "net"):
+                start, stop = checked
                 if not 0 <= start <= frame <= stop < clip.frames:
                     raise ValueError(
                         f"Invalid review range for {clip.clip_id}/{event['id']}"
@@ -87,7 +88,7 @@ def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
                     "event_id": event["id"],
                     "frame": frame,
                     "subtype": event["subtype"],
-                    "checked": event["frame_window_checked"],
+                    "checked": checked,
                     "frames_available_after": clip.frames - 1 - frame,
                     "next_bounce": next_bounce,
                     "next_serve_frame": None
@@ -97,11 +98,11 @@ def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
             )
     return {
         "schema_version": "event_vlm.context_measurement.v1",
-        "benchmark_manifest_sha256": V4_MANIFEST_SHA256,
+        "event_annotation_sha256": {clip.clip_id: clip.event_asset.sha256 for clip in clips},
         "split": "train",
         "clip_count": len(clips),
         "event_count": sum(len(clip.events) for clip in clips),
-        "fps": V4_FPS,
+        "fps": MEIJI_FPS,
         "distributions_native_frames": {
             key: _distribution(values) for key, values in samples.items()
         },

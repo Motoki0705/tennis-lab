@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import cast
 
 from src.tennis_scene.analytics.hitter_v4 import FileRef
-from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.identity.pairs import sidecar_identity_spans
-from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.identity.pairs import reference_identity_spans
+from src.tennis_scene.analytics.ingest.published_clip import match_clip_key
+from src.tennis_scene.analytics.ingest.score_adapter import (
+    ScoredVideo,
+    read_evaluation_scores,
+)
 from src.tennis_scene.analytics.player_observations.candidates import (
     FIELDS,
     SCHEMA,
@@ -28,13 +30,22 @@ from src.tennis_scene.analytics.player_observations.reference import (
     PointReference,
     Values,
     build_references,
-    visual_player_references,
+    match_visual_players,
 )
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    load_match_ground_truth,
+    scored_clip_timeline,
+)
+from src.tennis_scene.evaluation.match import (
+    PlayerIdentityReference,
+    read_player_identity_reference,
+    read_visual_hitter_reference,
+)
 from src.tennis_scene.human_annotation.project import (
     count_from_dict,
     score_rules_from_dict,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathResolver
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_scoring import CourtEnd, require_side
@@ -42,9 +53,9 @@ from src.utils.tennis_scoring import CourtEnd, require_side
 ID_FIELDS = {"server_player", "receiver"}
 RULE_FIELDS = set(FIELDS) - {"receiver"}
 REFERENCE_SOURCES = {
-    "server_player": "s2_visual_hitter_v4/v5_gt_identity",
+    "server_player": "match_visual_hitter_reference",
     "server_team": "projects_json_confirmed_server",
-    "serve_end": "certain_visual_v4_serve_side",
+    "serve_end": "certain_visual_serve_side",
     "service_court": "c12_confirmed_score_replay",
     "receiver": "s2_visual_hitter_at_referenced_first_return",
     "team_a_end": "terminal_gt_winner_end_and_confirmed_winner",
@@ -79,39 +90,6 @@ def _audit_setup(settings: Record, scores: ScoredVideo) -> MatchSetup:
             ),
         ),
     )
-
-
-def _check_frozen_timeline(frozen: FrozenInputs, scores: ScoredVideo) -> None:
-    clips = {clip.clip_id: clip for clip in frozen.release.clips}
-    if frozen.manifest["base"][
-        "v4_manifest_sha256"
-    ] != scores.release.manifest_sha256 or clips.keys() != {
-        clip.v4.clip_id for clip in scores.clips
-    }:
-        raise ValueError("The V6 input and V4 reference clip inventories differ")
-    for scored in scores.clips:
-        v4, v6 = scored.v4, clips[scored.v4.clip_id]
-        if (
-            (
-                v6.split,
-                v6.global_start_sec,
-                v6.global_end_sec,
-                v6.clip.fps,
-                v6.clip.num_frames,
-            )
-            != (
-                v4.split,
-                v4.global_start_sec,
-                v4.global_end_sec,
-                v4.clip.fps,
-                v4.clip.num_frames,
-            )
-            or v6.events != v4.events
-            or not (v6.coverage == v4.coverage).all()
-        ):
-            raise ValueError(
-                f"{v6.clip_id}: V6 timeline or event annotations differ from V4"
-            )
 
 
 def _load_document(
@@ -162,12 +140,12 @@ def _load_document(
     return doc, sha256(raw).hexdigest()
 
 
-def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str, str]]:
+def _id_alignment(gt: PlayerIdentityReference, auto: IdentityInput) -> tuple[str, dict[str, str]]:
     links: Record = dict(auto.sidecars.links)
     anchor = links["anchor_clip_id"]
     truth = {
         row["player_track_id"]: row["global_player_id"]
-        for row in gt.sidecars.per_clip[anchor]
+        for row in gt.clips[anchor.rsplit("/", 1)[-1]].per_player
     }
     observed = {
         row["player_track_id"]: row["global_player_id"]
@@ -175,7 +153,7 @@ def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str
     }
     if (
         truth.keys() != observed.keys()
-        or set(truth.values()) != set(gt.sidecars.registry["registry_ids"])
+        or set(truth.values()) != set(gt.registry_ids)
         or set(observed.values()) != set(auto.sidecars.registry["registry_ids"])
     ):
         raise ValueError(
@@ -219,25 +197,27 @@ def _identity_summary(doc: Record, identity: IdentityInput) -> Record:
 
 def _compare_identities(
     frozen: FrozenInputs,
-    gt: IdentityInput,
+    gt: PlayerIdentityReference,
     auto: IdentityInput,
     alignment: dict[str, str],
 ) -> Record:
     by_clip = {}
     comparable = 0
-    for window in frozen.windows(gt):
+    for window in frozen.windows(auto):
         tracks = window.scene.players.track_ids
         assert tracks is not None
-        aid = sidecar_identity_spans(
+        name = match_clip_key(frozen.release.dataset_id, window.timeline.clip_id, match_id=gt.match_id)
+        truth_spans = reference_identity_spans(
             window.timeline.clip_id,
             len(window.scene.ball),
             tracks.tolist(),
-            auto.sidecars,
+            gt.clips[name].per_player,
+            gt.registry_ids,
         )
-        auto_track = {span.local_index: span.global_id for span in aid}
+        auto_track = {span.local_index: span.global_id for span in window.identities}
         differences = []
         assert window.placed is not None
-        for gt_span in window.identities:
+        for gt_span in truth_spans:
             gid = auto_track[gt_span.local_index]
             if gid is None:
                 continue
@@ -505,26 +485,36 @@ def audit_release(
     auto_document: Path,
     match_directory: Path,
     annotation_sha256: str,
-    terminal_gt: Path,
     match_settings: FileRef,
-    visual_labels: FileRef,
     resolver: PathResolver,
 ) -> Record:
     """Evaluate the two saved candidate documents on the same pinned references."""
     gt_id = frozen.identity("gt_id")
     auto = frozen.identity("match_default", auto_binding_sha256=auto_binding_sha256)
-    v4_root = frozen.root.with_name("multiview-v4")
-    v5_root = frozen.root.with_name("multiview-v5")
-    v4 = read_v4(v4_root, verify_scene_exports=False)
-    scored = read_scores(v4, match_directory, resolver, annotation_sha256=annotation_sha256)
-    _check_frozen_timeline(frozen, scored)
-    terminal = load_ground_truth(terminal_gt, scored)
+    layout = MatchLayout(match_directory)
+    identity_reference = read_player_identity_reference(layout)
+    if set(identity_reference.registry_ids) != SLOTS.keys():
+        raise ValueError("Match identity reference differs from the confirmed roster")
+    for row in frozen.manifest["clips"]:
+        name = match_clip_key(frozen.release.dataset_id, row["clip_id"], match_id=layout.match_id)
+        reference = identity_reference.clips[name]
+        if (reference.tracking_artifact_id, reference.tracking_sha256, reference.num_frames) != (
+            row["tracking"]["artifact_id"], row["tracking"]["sha256"], row["frames"],
+        ):
+            raise ValueError(f"{name}: player identity reference differs from the published tracking")
+    scored, split_sha256 = read_evaluation_scores(
+        frozen.release, layout, resolver, annotation_sha256=annotation_sha256,
+    )
+    terminal = load_match_ground_truth(
+        layout, (scored_clip_timeline(clip) for clip in scored.clips),
+        release_dataset_id=frozen.release.dataset_id,
+    ).reference
     settings = match_settings.read_json()
     setup = _audit_setup(settings, scored)
-    v5 = IdentityBenchmark.load(v5_root, frozen.manifest["base"]["manifest_sha256"])
-    players = visual_player_references(scored, v4_root, v5, visual_labels)
+    visual, visual_sha256 = read_visual_hitter_reference(layout, identity_reference)
+    players = match_visual_players(scored.release, visual)
     refs = build_references(scored, terminal, setup, players)
-    anchor, alignment = _id_alignment(gt_id, auto)
+    anchor, alignment = _id_alignment(identity_reference, auto)
     output: Record = {
         "schema": "tennis_scene.player_observations_audit.v1",
         "reference_sources": REFERENCE_SOURCES,
@@ -532,17 +522,16 @@ def audit_release(
         "reference_sha256": {
             "projects": scored.projects_sha256,
             "terminal": terminal.sha256,
-            "visual_hitter": visual_labels.sha256,
+            "visual_hitter": visual_sha256,
             "match_settings": match_settings.sha256,
-            "v4_manifest": v4.manifest_sha256,
-            "v5_manifest": v5.manifest_sha256,
-            "v5_identity_links": v5.sidecars.links_sha256,
+            "reconstruction_manifest": frozen.release.manifest_sha256,
+            "evaluation_splits": split_sha256,
         },
         "match_default_alignment": {
             "anchor_clip_id": anchor,
             "auto_to_reference": alignment,
         },
-        "identity_comparison": _compare_identities(frozen, gt_id, auto, alignment),
+        "identity_comparison": _compare_identities(frozen, identity_reference, auto, alignment),
         "conditions": {},
     }
     for identity, path, ids in (

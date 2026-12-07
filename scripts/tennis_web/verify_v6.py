@@ -20,7 +20,6 @@ from scripts.tennis_web.verify_v6_positions import (
 )
 from src.tennis_scene.analytics.db.models import Clip, ServeAttempt
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
@@ -202,16 +201,15 @@ def _compare_outcomes(
         artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
     ))
+    reference = read_meiji_references(
+        root, observed, resolver=resolver, first_server_is_a=True,
+    )
     if report["outcome_gt_policy"] != {
-        "gt_sha256": TERMINAL_GT_V2_SHA256,
+        "gt_sha256": reference.audit["terminal_gt_sha256"],
         "sources": list(_HUMAN_CAUSES),
         "min_confidence": "high",
     }:
-        raise ValueError("V6 requires the pinned GT v2 human-reviewed/high selection")
-    reference = read_meiji_references(
-        root, observed, resolver=resolver, first_server_is_a=True,
-        terminal_reference=(root / "point_outcome_gt/terminal_cause_gt.v2.json", TERMINAL_GT_V2_SHA256),
-    )
+        raise ValueError("V6 requires the composed human-reviewed/high selection")
     check_source_windows(observed.match, reference, tuple(
         SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
         for index, clip in enumerate(observed.match.clips)
@@ -261,7 +259,7 @@ def _compare_point_outcomes(
             cause != (None if cause_hold is not None else ref.terminal_cause)
             or row["terminal_cause_hold"] != cause_hold
             or (row["label_source_kind"], row["confidence"]) != (ref.provenance, ref.confidence)
-            or row["gt_version"] != 2 or row["gt_sha256"] != TERMINAL_GT_V2_SHA256
+            or row["gt_version"] != 2 or row["gt_sha256"] != reference.audit["terminal_gt_sha256"]
             or row["terminal_cause_source"] != ("outcome_gt" if cause is not None else None)
         ):
             raise ValueError(f"{clip}: terminal cause or hold disagrees with evaluation")

@@ -180,11 +180,13 @@ def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MeijiObservat
     )
 
 
-def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
+def _scoped_identity(
+    connection: Connection, team: int, clip_id: int, *, manifest_sha256: str = V6_MANIFEST,
+) -> None:
     lineage = {
         "source": "auto_link",
         "links_sha256": "e" * 64,
-        "benchmark_manifest_sha256": V6_MANIFEST,
+        "benchmark_manifest_sha256": manifest_sha256,
         "identity_scope": "fixture/video_000",
     }
     shared = dict(
