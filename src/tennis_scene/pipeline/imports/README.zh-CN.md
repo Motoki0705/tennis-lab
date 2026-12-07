@@ -112,15 +112,17 @@ result = runner.output("ball_triangulation")
 场景元数据中的 `external_ball.status_codes` 和 `status_labels` 按相机和帧保留输入状态。
 `ball_vis` 标记画面内的位置，`ball_rejection_code` 区分视角不足（1）与几何求解失败（7）。
 
+从比赛的 `ai_annotation/ball_positions/clip_NNN.json` 读取原像素坐标。在保存精度下用半开图像边界选点，保留记录的可见性和置信度。[保存格式](../../ball_positions.py)
+
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
+  --match-directory "$MATCH_DIRECTORY" \
   --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
   --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
   --report "$REPORT" --clip clip_000 --clip clip_020
 
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
+  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
 ```
 
 省略 `--clip` 会处理整个视频。切换前验证新产物，并将输入版本和切换前后的引用保存到

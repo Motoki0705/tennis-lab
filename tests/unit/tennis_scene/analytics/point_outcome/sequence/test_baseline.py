@@ -458,7 +458,8 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
             "terminal_gt_sha256": TERMINAL_GT_SHA256,
             "known_terminal_causes": 2,
             "terminal_cause_exclusions": {},
-            "v4_manifest_sha256": "manifest",
+            "reconstruction_manifest_sha256": "manifest",
+            "evaluation_splits_sha256": "splits",
             "projects_sha256": "scores",
             "serve_observations_sha256": "serves",
         },
@@ -487,7 +488,7 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
 
     report = evaluate_confirmation.run_evaluation(
         root=tmp_path, resolver=_resolver(tmp_path), players=tmp_path / "players",
-        terminal_reference=(tmp_path / "gt", TERMINAL_GT_SHA256),
+        terminal_reference_sha256=TERMINAL_GT_SHA256,
         terminal_modes=("unconstrained",), requested_splits=("train",),
         sequence_rules="bounded_single_point", candidate="fixture",
     )

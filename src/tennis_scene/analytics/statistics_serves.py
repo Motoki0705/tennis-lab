@@ -71,6 +71,8 @@ def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
         return ConfirmationRoute.REVIEWED_SERVE
     if attempt["source_kind"] == OUTCOME_GT_ATTEMPT_SOURCE:
         basis = attempt["evidence_json"]["outcome_gt"]["result_basis"]
+        if basis == ServeEvidenceBasis.REVIEWED:
+            return ConfirmationRoute.REVIEWED_SERVE
         if basis == ServeEvidenceBasis.VISUAL:
             return (
                 ConfirmationRoute.GT_SERVE_NET_FAULT

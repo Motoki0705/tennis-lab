@@ -1,4 +1,4 @@
-"""Prepare annotated Meiji SceneResults or run the frozen-base motion ablation."""
+"""Prepare match-supervised motion inputs or run the frozen-base ablation."""
 
 from __future__ import annotations
 
@@ -44,6 +44,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "match_directory",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
             "smplx",
             PathRole.CHECKPOINT,
             PathDirection.INPUT,
@@ -87,7 +96,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    prepare = sub.add_parser("prepare", help="Verify/reduce v3 archives on CPU")
+    prepare = sub.add_parser("prepare", help="Bind match annotations and reduce scene archives on CPU")
     run = sub.add_parser(
         "run", help="Fit one fusion configuration or evaluate the ball-only reference"
     )
@@ -95,6 +104,7 @@ def main(argv: list[str] | None = None) -> None:
         command.add_argument("--dataset", type=Path, required=True)
         command.add_argument("--manifest-sha256", required=True)
         command.add_argument("--output", type=Path, required=True)
+    prepare.add_argument("--match-directory", type=Path, required=True)
     prepare.add_argument("--smplx", type=Path, required=True)
     prepare.add_argument("--reference-labels", type=Path, required=True)
     prepare.add_argument("--reference-pins", type=Path, required=True)
@@ -115,9 +125,12 @@ def main(argv: list[str] | None = None) -> None:
     weights = args.smplx if args.command == "prepare" else args.checkpoint
     if not all(path.is_absolute() for path in values.values()):
         parser.error("All file and directory paths must be absolute")
+    data_inputs = [args.dataset.resolve()]
+    if args.command == "prepare":
+        data_inputs.append(args.match_directory.resolve())
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=args.dataset.resolve(),
+        data_root=Path(os.path.commonpath(data_inputs)),
         checkpoint_root=weights.parent.resolve(),
         output_root=args.output.parent.resolve(),
         artifact_root=PROJECT_ROOT,
@@ -136,7 +149,10 @@ def main(argv: list[str] | None = None) -> None:
     torch.set_num_threads(2)
     if args.command == "prepare":
         prepared = prepare_benchmark(
-            MeijiBenchmark.load(dataset_path, args.manifest_sha256),
+            MeijiBenchmark.load(
+                dataset_path, args.manifest_sha256,
+                match_directory=paths.declared("match_directory").path,
+            ),
             paths.declared("smplx").path,
             paths.declared("reference_labels").path,
             paths.declared("reference_pins").path,

@@ -298,5 +298,5 @@ try {
     $('startup-notice').classList.toggle('warning', notice.warning);
     $('startup-notice').hidden = false;
   }
-  project = await api('project'); renderProject(true); status(project.read_only ? '読取専用です。保存clipを選び、停止して同期とdataset登録を確認できます。' : '単一カメラでラリーを切り出せます。同期は「同期調整を開く」、全画面は F。'); await pollJob(); }
+  project = await api('project'); renderProject(true); status(project.read_only ? '読取専用です。保存clipを選び、停止して同期とクリップの書き出し状態を確認できます。' : '単一カメラでラリーを切り出せます。同期は「同期調整を開く」、全画面は F。'); await pollJob(); }
 catch(error) { status(error.message,true); }

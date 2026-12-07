@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.player_identity.meiji_benchmark import (
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     GROUND_TRUTH_SHA256,
     REGISTRY_IDS,
 )

@@ -11,7 +11,6 @@ from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruthPoint,
-    parse_ground_truth,
     scored_clip_timeline,
 )
 from src.tennis_scene.analytics.sequence_outcomes import bind_sequence_outcome
@@ -19,7 +18,10 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.utils.tennis_scoring import ScoreCount
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
-from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
+from tests.support.tennis_scene.analytics_outcome_gt import (
+    outcome_gt_document,
+    parse_ground_truth,
+)
 
 
 @pytest.fixture(scope="module")

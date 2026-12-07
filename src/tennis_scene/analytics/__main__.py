@@ -42,7 +42,6 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_CONFIDENCES,
     GT_SOURCE_KINDS,
-    TERMINAL_GT_SHA256,
 )
 from src.utils.configuration import (
     BoundaryPathField,
@@ -89,7 +88,7 @@ def _gt_sources(text: str) -> tuple[str, ...]:
 
 
 _DEFAULT_GT_POLICY_ARGS = (
-    f"--terminal-gt-sha256 {TERMINAL_GT_SHA256} "
+    "--terminal-gt-sha256 MATCH_OUTCOME_SHA256 "
     f"--terminal-gt-sources {','.join(GT_SOURCE_KINDS)} "
     "--terminal-gt-min-confidence high"
 )
@@ -309,16 +308,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     gt_commands = outcome_gt.add_subparsers(dest="outcome_gt_command", required=True)
     store = gt_commands.add_parser("store", help="store the GT beside an ingest run")
-    store.add_argument("--terminal-gt", required=True, type=Path)
     store.add_argument(
-        "--terminal-gt-sha256",
-        default=TERMINAL_GT_SHA256,
-        help="expected GT file SHA-256 (defaults to the frozen v1 reference)",
-    )
-    store.add_argument("--serve-observations", type=Path, help="v1 visual serve observations TSV")
-    store.add_argument(
-        "--serve-observations-sha256",
-        help="expected TSV SHA-256 (optional with the frozen Meiji GT pin)",
+        "--terminal-gt-sha256", help="expected digest of the composed match outcomes",
     )
     store.add_argument(
         "--benchmark",
@@ -329,7 +320,7 @@ def _parser() -> argparse.ArgumentParser:
     store.add_argument("--manifest-sha256", required=True)
     store.add_argument("--ingest-run", required=True, type=_positive_int)
     store.add_argument("--owner-team", required=True, type=_positive_int)
-    store.add_argument("--match-directory", type=Path, help="Confirmed ledger for a bounded sequence")
+    store.add_argument("--match-directory", required=True, type=Path, help="Match with AI estimates and human reviews")
     store.add_argument("--annotation-sha256", help="SHA-256 of the four match annotation files")
     store.add_argument("--data-root", type=Path, help="Root of the ledger's source paths")
     line_calls = gt_commands.add_parser(
@@ -546,15 +537,13 @@ def _run(args: argparse.Namespace) -> None:
             with engine.begin() as transaction:
                 report = store_outcome_gt(
                     transaction,
-                    args.terminal_gt,
+                    args.match_directory,
                     gt_sha256=args.terminal_gt_sha256,
                     benchmark=args.benchmark,
                     manifest_sha256=args.manifest_sha256,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
-                    serve_observations=args.serve_observations,
-                    serve_observations_sha256=args.serve_observations_sha256,
-                    match_directory=args.match_directory, annotation_sha256=args.annotation_sha256,
+                    annotation_sha256=args.annotation_sha256,
                     data_root=args.data_root,
                 )
             write_json(sys.stdout, report)

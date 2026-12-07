@@ -26,7 +26,7 @@ def _checked(result: int) -> int:
     return result
 
 
-def _pidfd_open(pid: int) -> int:
+def open_pidfd(pid: int) -> int:
     # Some standalone CPython builds omit os.pidfd_open even when Linux/glibc support it.
     # Use the same fd API directly, never a PID-only signalling fallback.
     return _checked(int(_PIDFD_OPEN(pid, 0)))
@@ -38,7 +38,7 @@ def _pidfd_signal(descriptor: int, number: int) -> None:
 
 def require_process_backend() -> None:
     """Fail before launching a worker when race-safe signalling is unavailable."""
-    descriptor = _pidfd_open(os.getpid())
+    descriptor = open_pidfd(os.getpid())
     try:
         _pidfd_signal(descriptor, 0)
     finally:
@@ -105,7 +105,7 @@ def capture_supervisor(pid: int) -> ProcessIdentity:
     if snapshot is None:
         raise ProcessLookupError(pid)
     identity = ProcessIdentity.from_document(snapshot[0].document())
-    descriptor = _pidfd_open(pid)
+    descriptor = open_pidfd(pid)
     try:
         _pidfd_signal(descriptor, 0)
     finally:
@@ -153,7 +153,7 @@ def signal_owned(
         if member.pid in exclude_pids:
             continue
         try:
-            descriptor = _pidfd_open(member.pid)
+            descriptor = open_pidfd(member.pid)
         except ProcessLookupError:
             continue
         try:

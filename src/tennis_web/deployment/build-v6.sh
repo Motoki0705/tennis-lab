@@ -60,23 +60,18 @@ fi
 
 meiji="$DATA_ROOT/tennis_multiview/processed/meiji_4cam"
 release="$meiji/benchmarks/multiview-v6"
-gt="$meiji/point_outcome_gt/terminal_cause_gt.v2.json"
-serves="$meiji/point_outcome_gt/observations_v1/serves.tsv"
+match_directory="$DATA_ROOT/tennis_multiview/matches/match_001"
 test -r "$release/manifest.json"
 test -r "$C16_PLAYER"
-test -r "$gt"
+test -r "$match_directory/human_annotation/point_outcome_review.json"
 
-read -r manifest links observations annotation terminal_gt visual_serves < <(.venv/bin/python - <<'PY'
+read -r manifest links observations annotation < <(.venv/bin/python - <<'PY'
 from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
-from src.tennis_scene.analytics.outcome_gt.vocabulary import (
-    MEIJI_SERVE_OBSERVATIONS_SHA256,
-    TERMINAL_GT_V2_SHA256,
-)
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_IDENTITY_LINKS, V6_MANIFEST
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
 
 print(V6_MANIFEST, V6_IDENTITY_LINKS, PLAYER_PINS["match_default"],
-      MATCH_ANNOTATION_SHA256, TERMINAL_GT_V2_SHA256, MEIJI_SERVE_OBSERVATIONS_SHA256)
+      MATCH_ANNOTATION_SHA256)
 PY
 )
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
@@ -148,9 +143,8 @@ run identity identity "${scope[@]}" \
   --auto-identity-dir "$meiji/benchmarks/multiview-v6-identity/$manifest/match_default" \
   --identity-links-sha256 "$links"
 run outcome-gt outcome-gt store "${scope[@]}" \
-  --terminal-gt "$gt" --terminal-gt-sha256 "$terminal_gt" \
-  --serve-observations "$serves" --serve-observations-sha256 "$visual_serves" \
-  --match-directory "$DATA_ROOT/tennis_multiview/matches/match_001" --annotation-sha256 "$annotation" --data-root "$DATA_ROOT"
+  --match-directory "$match_directory" --annotation-sha256 "$annotation" --data-root "$DATA_ROOT"
+terminal_gt=$(jq -er .gt_sha256 "$OUT/outcome-gt.json")
 match=(--owner-team "$OWNER" --match-context "$(jq -er .match_context_id "$OUT/ingest.json")"
   --manifest-sha256 "$manifest")
 reviewed_gt=(--terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected

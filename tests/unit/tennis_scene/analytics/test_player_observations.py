@@ -16,7 +16,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
 )
 from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.player_observations.__main__ import main
 from src.tennis_scene.analytics.player_observations.audit import (
     _field_metrics,
@@ -37,12 +37,14 @@ from src.tennis_scene.analytics.player_observations.reference import (
     PointReference,
     ScoreReference,
     Values,
+    match_visual_players,
     replay_scores,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
 )
 from src.tennis_scene.ball_events.observations import PlayerEvidence
+from src.tennis_scene.evaluation.match import VisualHitterLabel, VisualHitterReference
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_rules import ScoringRules
@@ -137,6 +139,30 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
     return FrozenWindow(
         timeline, scene, spans, np.ones((4, FRAMES), dtype=np.bool_), {"clip": "pin"}
     )
+
+
+def test_visual_hitter_join_uses_match_player_ids_and_validates_the_shot() -> None:
+    timeline = _window().timeline
+    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, (timeline,))
+    reference = VisualHitterReference(
+        schema_version=1, match_id="match_001", source_labels_sha256="d" * 64,
+        labels=[
+            VisualHitterLabel(
+                clip_name="clip_000", source_event_id="s1", frame=5, subtype="serve_overhead",
+                player_id="player_03", visibility_status="confirmed", audit_note="visible contact",
+                missing_reason=None,
+            ),
+            VisualHitterLabel(
+                clip_name="clip_000", source_event_id="s2", frame=14, subtype="serve_overhead",
+                player_id=None, visibility_status="unidentifiable", audit_note="contact obscured",
+                missing_reason="unidentifiable",
+            ),
+        ],
+    )
+    assert match_visual_players(release, reference) == {(CLIP_ID, "s1"): "player_03"}
+    reference.labels[1] = reference.labels[1].model_copy(update={"frame": 15})
+    with pytest.raises(ValueError, match="differs from the published shot"):
+        match_visual_players(release, reference)
 
 
 @pytest.mark.parametrize(("end", "court"), [(1, "right"), (-1, "left")])

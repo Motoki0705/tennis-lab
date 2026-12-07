@@ -1,4 +1,4 @@
-"""Verify the Meiji release and materialize its public SceneResult inputs once."""
+"""Combine match annotations and pinned SceneResult exports for post-training."""
 
 from __future__ import annotations
 
@@ -18,15 +18,19 @@ from src.tasks.ball_refiner_3d.post_training.motion import (
     MotionFeatures,
     extract_motion,
 )
+from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.ball_events.annotation import read_event_annotation
+from src.tennis_scene.evaluation.match import read_match_splits
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_benchmark_inputs import read_pinned_json
-from src.utils.io import write_json_atomic
+from src.utils.io import load_json, write_json_atomic
 
 PREPARED_SCHEMA = "ball_refiner_3d.meiji_motion.v1"
 SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
 INDEPENDENT_TEST = frozenset(
-    f"video_000/clip_{i:03d}" for i in (27, 28, 40, 43, 56, 64)
+    f"match_001/clip_{i:03d}" for i in (27, 28, 40, 43, 56, 64)
 )
 
 
@@ -60,60 +64,60 @@ class Clip:
 @dataclass(frozen=True, slots=True)
 class MeijiBenchmark:
     root: Path
+    match: MatchLayout
     manifest_sha256: str
+    split_sha256: str
     base_sha256: str
     splits: dict[str, list[str]]
     clips: dict[str, dict[str, Any]]
     timeline: dict[str, tuple[float, float]]
-    scene_schema_version: int = 3
+    scene_schema_version: int
 
     @classmethod
-    def load(cls, root: Path, manifest_sha256: str) -> MeijiBenchmark:
+    def load(cls, root: Path, manifest_sha256: str, *, match_directory: Path) -> MeijiBenchmark:
         manifest = read_pinned_json(root / "manifest.json", manifest_sha256)
-        supported = {
-            ("meiji_4cam/multiview-v3", 3),
-            ("meiji_4cam/multiview-v4", 4),
-            ("meiji_4cam/multiview-v5", 5),
+        scene_version = manifest["scene_schema_version"]
+        if manifest["schema"] != "tennis_multiview_benchmark_v1" or scene_version not in (2, 3, 4, 5):
+            raise ValueError("Post-training requires a published SceneResult inventory")
+        layout = MatchLayout(match_directory)
+        assignments, split_sha = read_match_splits(layout)
+        splits = {
+            role: [layout.clip_id(name) for name in names]
+            for role, names in assignments.model_dump().items()
         }
-        if (
-            manifest["schema"] != "tennis_multiview_benchmark_v1"
-            or (manifest["benchmark_id"], manifest["scene_schema_version"])
-            not in supported
-            or manifest["provenance"]["method"] != "annotation"
-            or manifest["splits"]["seed"] != 42
-        ):
-            raise ValueError("Require a published annotated Meiji v3, v4 or v5 benchmark")
-        scene_version = int(manifest["scene_schema_version"])
         rows = manifest["clips"]
-        clips = {row["clip_id"]: row for row in rows}
-        splits: dict[str, list[str]] = {
-            split: manifest["splits"][split]["clip_ids"] for split in SPLIT_COUNTS
+        by_published_id = {row["clip_id"]: row for row in rows}
+        by_match_id = {
+            clip_id: published_clip_id(clip_id)
+            for ids in splits.values() for clip_id in ids
         }
-        all_ids = [clip_id for ids in splits.values() for clip_id in ids]
         if (
-            len(rows) != len(clips)
-            or len(all_ids) != len(clips)
-            or set(all_ids) != set(clips)
+            len(rows) != len(by_published_id)
+            or set(by_match_id.values()) != by_published_id.keys()
             or {split: len(ids) for split, ids in splits.items()} != SPLIT_COUNTS
-            or set(manifest["splits"]["pinned_test_clips"]) != INDEPENDENT_TEST
             or not INDEPENDENT_TEST.issubset(splits["test"])
         ):
             raise ValueError(
-                "Manifest must retain the disjoint 47/11/11 split and six independent test clips"
+                "Split and scene inventory must cover 47/11/11 clips and six independent test clips"
             )
-        timeline = _timeline(root, clips, splits)
-        base_sha = manifest["base"].get(
-            "v2_manifest_sha256", manifest["base"]["manifest_sha256"]
-        )
-        return cls(
-            root,
-            manifest_sha256,
-            base_sha,
-            splits,
-            clips,
-            timeline,
-            scene_schema_version=scene_version,
-        )
+        clips = {clip_id: by_published_id[old_id] for clip_id, old_id in by_match_id.items()}
+        timeline = _timeline(root, layout, clips, splits)
+        base_sha = manifest["base"].get("v2_manifest_sha256", manifest["base"]["manifest_sha256"])
+        return cls(root, layout, manifest_sha256, split_sha, base_sha, splits, clips, timeline, scene_version)
+
+    def labels(self, clip_id: str) -> tuple[Annotations, str]:
+        _, name = split_match_clip_id(clip_id)
+        path = self.match.ball_events_json(name)
+        self.match.relative(path)
+        digest = sha256_file(path)
+        annotation = read_event_annotation(path, expected_sha256=digest)
+        row = self.clips[clip_id]
+        if (
+            (annotation.clip_id, annotation.fps, annotation.num_frames) != (clip_id, row["fps"], row["frames"])
+            or annotation.media_sha256 != {camera["camera_id"]: camera["sha256"] for camera in row["cameras"]}
+        ):
+            raise ValueError(f"Event annotations disagree with the scene media or frame grid for {clip_id}")
+        return Annotations.from_match(annotation), digest
 
     def scene(self, clip_id: str) -> SceneResult:
         row = self.clips[clip_id]
@@ -129,20 +133,22 @@ class MeijiBenchmark:
         scene = load_scene_result(archive)
         if (
             scene.schema_version != self.scene_schema_version
-            or scene.metadata["dataset_clip_id"] != clip_id
+            or scene.metadata["dataset_clip_id"] != row["clip_id"]
             or scene.num_frames != row["frames"]
             or scene.fps != row["fps"]
-            or scene.metadata["ball_events"]["provenance"]["annotation_sha256"]
-            != row["ball_events"]["annotation_sha256"]
         ):
             raise ValueError(
                 f"Scene timeline/provenance differs from manifest for {clip_id}"
             )
+        ids = row["players"].get("track_ids")
+        if ids is not None and (scene.player_track_ids is None or scene.player_track_ids.tolist() != ids):
+            raise ValueError(f"Scene player rows differ from the published tracks for {clip_id}")
         return scene
 
 
 def _timeline(
     root: Path,
+    layout: MatchLayout,
     clips: Mapping[str, dict[str, Any]],
     splits: Mapping[str, list[str]],
 ) -> dict[str, tuple[float, float]]:
@@ -152,9 +158,19 @@ def _timeline(
     for clip_id, row in clips.items():
         record = row["clip_json"]
         clip = read_pinned_json(_within(root, record["path"]), record["sha256"])
+        _, name = split_match_clip_id(clip_id)
+        match_path = layout.clip_json(name)
+        layout.relative(match_path)
+        match_clip = load_json(match_path)
         start, stop = clip["global_start_sec"], clip["global_end_sec"]
         if (
-            clip["clip_id"] != clip_id
+            clip["clip_id"] != row["clip_id"]
+            or (match_clip["clip_id"], match_clip["fps"], match_clip["num_frames"])
+            != (clip_id, row["fps"], row["frames"])
+            or any(
+                not math.isclose(match_clip[key], clip[key], rel_tol=0, abs_tol=1e-6)
+                for key in ("global_start_sec", "global_end_sec")
+            )
             or clip["fps"] != row["fps"]
             or clip["num_frames"] != row["frames"]
             or not 1 <= row["frames"] <= MAX_FRAMES
@@ -182,13 +198,14 @@ def prepare_clip(
     scene: SceneResult,
     clip_id: str,
     skeleton: BodySkeleton,
+    labels: Annotations,
     reference: Annotations | None = None,
 ) -> Clip:
     return Clip(
         clip_id,
         scene.fps,
         extract_motion(scene, skeleton),
-        Annotations.from_scene(scene),
+        labels,
         reference,
     )
 
@@ -200,8 +217,6 @@ def _independent(
     digest = pins["label_sha256"][clip_id]
     doc = read_pinned_json(_within(root, f"{clip_id}/labels.json"), digest)
     expected = {
-        "schema": "meiji_event_labels.v1",
-        "benchmark": "multiview-v2",
         "clip_id": clip_id,
         "fps": row["fps"],
         "frames": row["frames"],
@@ -252,17 +267,21 @@ def prepare_benchmark(
     pins_sha256: str,
     output: Path,
 ) -> Path:
-    if output.resolve().is_relative_to(benchmark.root.resolve()):
+    if any(
+        output.resolve().is_relative_to(root.resolve())
+        for root in (benchmark.root, benchmark.match.root)
+    ):
         raise ValueError("Prepared inputs require their own output directory")
     pins = read_pinned_json(pins_path, pins_sha256)
     if pins[
         "manifest_sha256"
-    ] != benchmark.base_sha256 or not INDEPENDENT_TEST.issubset(pins["label_sha256"]):
-        raise ValueError("Independent label pins must use the benchmark's v2 base")
+    ] != benchmark.base_sha256 or not {published_clip_id(clip) for clip in INDEPENDENT_TEST}.issubset(pins["label_sha256"]):
+        raise ValueError("Independent label pins must use the scene release's recorded base")
     references = {
         clip_id: _independent(independent_root, pins, benchmark.clips[clip_id])
         for clip_id in sorted(INDEPENDENT_TEST)
     }
+    supervision = {clip_id: benchmark.labels(clip_id) for clip_id in benchmark.clips}
     asset_sha256 = sha256_file(smplx)
     skeleton = BodySkeleton.load(smplx)
     verify_file(smplx, asset_sha256)
@@ -270,23 +289,23 @@ def prepare_benchmark(
     prepared = {}
     for clip_id, row in benchmark.clips.items():
         reference, reference_sha = references.get(clip_id, (None, None))
-        clip = prepare_clip(benchmark.scene(clip_id), clip_id, skeleton, reference)
-        expected = tuple(
-            identity
-            for key in ("selected_ids_negative_y", "selected_ids_positive_y")
-            for identity in _padded_ids(row["players"][key])
-        )
-        if clip.motion.track_ids != expected:
-            raise ValueError(
-                f"Stable player slots disagree with manifest for {clip_id}"
+        labels, annotation_sha = supervision[clip_id]
+        clip = prepare_clip(benchmark.scene(clip_id), clip_id, skeleton, labels, reference)
+        if "track_ids" not in row["players"]:
+            expected = tuple(
+                identity
+                for key in ("selected_ids_negative_y", "selected_ids_positive_y")
+                for identity in _padded_ids(row["players"][key])
             )
+            if clip.motion.track_ids != expected:
+                raise ValueError(f"Stable player slots disagree with manifest for {clip_id}")
         path = output / "clips" / f"{clip_id.replace('/', '--')}.npz"
         prepared[clip_id] = {
             **save_clip(path, clip),
             "source_interval_s": benchmark.timeline[clip_id],
             "scene_index_sha256": row["scene"]["sha256"],
             "scene_archive_sha256": row["exports"]["scene/scene"]["sha256"],
-            "annotation_sha256": row["ball_events"]["annotation_sha256"],
+            "annotation_sha256": annotation_sha,
             "reference_annotation_sha256": reference_sha,
         }
         print(f"Prepared {clip_id} ({row['frames']} frames)", flush=True)
@@ -296,6 +315,7 @@ def prepare_benchmark(
         {
             "schema": PREPARED_SCHEMA,
             "manifest_sha256": benchmark.manifest_sha256,
+            "match_evaluation_splits_sha256": benchmark.split_sha256,
             "smplx_sha256": asset_sha256,
             "reference_pins_sha256": pins_sha256,
             "splits": benchmark.splits,

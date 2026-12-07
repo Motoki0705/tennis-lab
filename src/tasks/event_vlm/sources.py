@@ -1,18 +1,19 @@
-"""Pinned V4 annotations and an adapter for the Meiji-v2-shaped Web labels."""
+"""Read event VLM examples from match annotations or Web annotations."""
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
+from hashlib import sha256
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tasks.ball_refiner_3d.post_training.dataset import MeijiBenchmark
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -32,19 +33,18 @@ from src.tasks.event_vlm.web_events import (
     SPLIT_USES,
 )
 from src.tasks.event_vlm.web_events.labels import LABEL_SCHEMA
-from src.tennis_scene.ball_events.meiji_benchmark import V4_MANIFEST_SHA256
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.ball_events.annotation import read_event_annotation
+from src.tennis_scene.evaluation.match import read_match_splits
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_layout import MatchLayout
+from src.utils.checksum import dual_sha256
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.paths import PROJECT_ROOT
 
-V4_ROOT = (
-    PROJECT_ROOT
-    / "data"
-    / "tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4"
-)
-V4_FPS = (60_000, 1_001)
-V4_SIZE = (1920, 1080)
-V4_CAMERAS = ("cam0", "cam1", "cam2", "cam3")
+MATCH_ROOT = MatchLayout.under(PROJECT_ROOT / "data", "match_001").root
+MEIJI_FPS = (60_000, 1_001)
+MEIJI_SIZE = (1920, 1080)
+MEIJI_CAMERAS = ("cam0", "cam1", "cam2", "cam3")
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,13 +263,12 @@ def require_disjoint_splits(spans: Iterable[SourceSpan]) -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class V4Clip:
+class MatchEventClip:
     clip_id: str
     split: Split
     frames: int
     assets: tuple[tuple[str, Asset], ...]
     clips_asset: Asset
-    scene_asset: Asset
     event_asset: Asset
     events: tuple[GroundTruth, ...]
     coverage: NDArray[np.bool_]
@@ -284,105 +283,71 @@ def within(root: Path, path: str) -> Path:
     return resolved
 
 
-def _read_v4_clip(root: Path, row: Mapping[str, Any], split: Split) -> V4Clip:
-    clip_id = row["clip_id"]
-    clip_asset = Asset(**row["clip_json"])
-    clip = read_pinned_json(within(root, clip_asset.path), clip_asset.sha256)
-    scene_asset = Asset(path=row["scene"]["path"], sha256=row["scene"]["sha256"])
-    scene_path = within(root, scene_asset.path)
-    scene = read_pinned_json(scene_path, scene_asset.sha256)
-    ref = scene["artifacts"]["event_detection"]
-    if ref != row["ball_events"]["component"]:
-        raise ValueError(
-            f"Manifest and adopted V4 event pointer disagree for {clip_id}"
-        )
-    event_asset = Asset(
-        path=(Path(scene_asset.path).parent / ref["path"]).as_posix(),
-        sha256=ref["sha256"],
-    )
-    component = read_component_descriptor(
-        scene_path.parent,
-        ref,
-        node="event_detection",
-        source_sha256=scene["source_sha256"],
-    )
-    payload = component["payload"]
-    cams = tuple(row["cameras"])
-    frames = row["frames"]
-    fps = V4_FPS[0] / V4_FPS[1]
+@dataclass(frozen=True, slots=True)
+class MatchEvents:
+    root: Path
+    split_asset: Asset
+    splits: dict[str, list[str]]
+
+
+def _read_match_clip(layout: MatchLayout, name: str, split: Split) -> MatchEventClip:
+    clip_path = layout.clip_json(name)
+    clip_relative = layout.relative(clip_path)
+    clip_raw = clip_path.read_bytes()
+    clip_asset = Asset(path=clip_relative, sha256=sha256(clip_raw).hexdigest())
+    clip = ClipManifest.from_dict(json.loads(clip_raw), clip_dir=clip_path.parent)
+    clip_id = layout.clip_id(name)
+    annotation_path = layout.ball_events_json(name)
+    annotation_relative = layout.relative(annotation_path)
+    event_asset = Asset(path=annotation_relative, sha256=dual_sha256(annotation_path))
+    annotation = read_event_annotation(annotation_path, expected_sha256=event_asset.sha256)
+    fps = MEIJI_FPS[0] / MEIJI_FPS[1]
     if (
-        ref["version"] != 4
-        or payload["num_frames"] != frames
-        or payload["fps"] != fps
-        or (clip["width"], clip["height"]) != V4_SIZE
-        or (payload["width"], payload["height"]) != V4_SIZE
-        or tuple(clip["camera_ids"]) != V4_CAMERAS
-        or tuple(cam["camera_id"] for cam in cams) != V4_CAMERAS
-        or tuple(cam["camera_id"] for cam in clip["cameras"]) != V4_CAMERAS
-        or any((cam["num_frames"], cam["fps"]) != (frames, fps) for cam in cams)
+        (annotation.clip_id, annotation.fps, annotation.num_frames) != (clip_id, clip.fps, clip.num_frames)
+        or (clip.fps, (clip.width, clip.height), clip.camera_ids) != (fps, MEIJI_SIZE, MEIJI_CAMERAS)
+        or annotation.media_sha256.keys() != set(clip.camera_ids)
     ):
-        raise ValueError(f"V4 source geometry or frame grid changed at {clip_id}")
+        raise ValueError(f"Event annotations, media or frame grid disagree for {clip_id}")
     assets = tuple(
-        (cam["camera_id"], Asset(path=cam["path"], sha256=cam["sha256"]))
-        for cam in cams
+        (camera, Asset(path=media, sha256=annotation.media_sha256[camera]))
+        for camera, media in zip(clip.camera_ids, clip.video_paths, strict=True)
     )
-    for (_, asset), media in zip(assets, clip["video_paths"], strict=True):
-        if (Path(clip_asset.path).parent / media).as_posix() != asset.path:
-            raise ValueError(f"V4 media paths disagree at {clip_id}")
     spans = tuple(
         SourceSpan(
-            f"{clip['video_id']}/{cam['camera_id']}",
-            clip_id,
-            split,
-            cam["source_frame_start"],
-            cam["source_frame_end"] + 1,
+            f"{layout.match_id}/{camera['camera_id']}",
+            clip_id, split, camera["source_frame_start"], camera["source_frame_end"] + 1,
         )
-        for cam in clip["cameras"]
+        for camera in clip.cameras
     )
-    evidence = payload["event_evidence"]
-    events, coverage = _labels(evidence, frames, V4_CAMERAS)
-    excluded = evidence["excluded_events"]
-    if (
-        len(events) != row["ball_events"]["events"]
-        or len(excluded) != row["ball_events"]["excluded_events"]
-        or len({e["id"] for e in excluded}) != len(excluded)
-        or any(
-            type(e["frame"]) is not int or not 0 <= e["frame"] < frames
-            for e in excluded
-        )
-        or frames - int(coverage.sum()) != row["ball_events"]["unlabelable_frames"]
-    ):
-        raise ValueError(
-            f"V4 labels, exclusions or coverage differ from the manifest for {clip_id}"
-        )
-    return V4Clip(
-        clip_id,
-        split,
-        frames,
-        assets,
-        clip_asset,
-        scene_asset,
-        event_asset,
-        events,
-        coverage,
-        evidence,
-        spans,
-    )
-
-
-def read_v4(
-    root: Path, *, split: Split | None = None
-) -> tuple[MeijiBenchmark, tuple[V4Clip, ...]]:
-    benchmark = MeijiBenchmark.load(root.resolve(), V4_MANIFEST_SHA256)
-    splits: dict[str, Split] = {
-        clip_id: role for role in get_args(Split) for clip_id in benchmark.splits[role]
+    evidence = {
+        "events": [event.model_dump(mode="json", exclude_unset=True) for event in annotation.events],
+        "excluded_events": [event.model_dump(mode="json", exclude_unset=True) for event in annotation.excluded_events],
+        "unlabelable": [interval.model_dump(mode="json") for interval in annotation.unlabelable],
+        "notes": annotation.notes,
     }
+    labels = tuple(
+        sorted(map(_label, evidence["events"]), key=lambda event: (event.original_frame, event.event_id))
+    )
+    return MatchEventClip(
+        clip_id, split, clip.num_frames, assets, clip_asset, event_asset,
+        labels, annotation.coverage(), evidence, spans,
+    )
+
+
+def read_match_events(
+    root: Path, *, split: Split | None = None,
+) -> tuple[MatchEvents, tuple[MatchEventClip, ...]]:
+    layout = MatchLayout(root.resolve())
+    assignments, digest = read_match_splits(layout)
+    splits = {
+        role: [layout.clip_id(name) for name in names]
+        for role, names in assignments.model_dump().items()
+    }
+    split_asset = Asset(path=layout.relative(layout.evaluation_splits_json), sha256=digest)
     clips = tuple(
-        _read_v4_clip(benchmark.root, row, splits[clip_id])
-        for clip_id, row in sorted(benchmark.clips.items())
-        if split is None or splits[clip_id] == split
+        _read_match_clip(layout, name, role)
+        for name, role in sorted(assignments.assignments().items())
+        if split is None or split == role
     )
     require_disjoint_splits(span for clip in clips for span in clip.source_spans)
-    if split is None and sum(len(clip.events) for clip in clips) != 620:
-        raise ValueError("V4 must supply all 620 adopted events")
-    return benchmark, clips
+    return MatchEvents(layout.root, split_asset, splits), clips

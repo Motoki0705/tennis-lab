@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from src.tasks.ball_refiner_3d.data.targets.events import gaussian_event_target
 from src.tasks.ball_refiner_3d.events import EVENT_CLASS_BITS, EVENT_CLASSES
 from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4
+from src.tennis_scene.ball_events.annotation import BallEventAnnotation
 from src.tennis_scene.schema import SceneResult
 
 MATCH_TOLERANCE = 2
@@ -61,6 +62,21 @@ class Annotations:
                 raise ValueError(f"Invalid unknown event frame: {frame}")
         if self.coverage.ndim != 1 or self.coverage.dtype != np.bool_:
             raise ValueError("Coverage must be a boolean frame vector")
+
+    @classmethod
+    def from_match(cls, annotation: BallEventAnnotation) -> Annotations:
+        """Use the adopted contacts and original-frame coverage from the match."""
+        ordered = sorted(
+            annotation.events, key=lambda event: (event.frame, EVENT_CLASSES_V4.index(event.kind))
+        )
+        return cls(
+            tuple(
+                Event(event.frame, event.kind, event.status, True, event.subtype)
+                for event in ordered if event.kind != "unknown"
+            ),
+            annotation.coverage(),
+            tuple(event.frame for event in ordered if event.kind == "unknown"),
+        )
 
     @classmethod
     def from_scene(cls, scene: SceneResult) -> Annotations:

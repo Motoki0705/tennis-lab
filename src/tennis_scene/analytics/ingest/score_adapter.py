@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.ingest.v4_reader import (
     V4Clip,
     V4Release,
 )
+from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
@@ -269,6 +270,30 @@ def _validate_chain(
         else:
             segments += 1
     return after, links, segments
+
+
+def read_evaluation_scores(
+    release: V4Release,
+    layout: MatchLayout,
+    resolver: PathResolver,
+    *,
+    annotation_sha256: str | None = None,
+) -> tuple[ScoredVideo, str]:
+    """Join the published timeline to the match's evaluation split and scores."""
+    split_document, split_sha256 = read_match_splits(layout)
+    assignments = split_document.assignments()
+    clip_names = {
+        clip.clip_id: match_clip_key(release.dataset_id, clip.clip_id, match_id=layout.match_id)
+        for clip in release.clips
+    }
+    if set(clip_names.values()) != assignments.keys():
+        raise ValueError("Evaluation splits disagree with the published clip inventory")
+    evaluation_release = replace(release, clips=tuple(
+        replace(clip, split=assignments[clip_names[clip.clip_id]]) for clip in release.clips
+    ))
+    return read_scores(
+        evaluation_release, layout.root, resolver, annotation_sha256=annotation_sha256,
+    ), split_sha256
 
 
 def read_scores(

@@ -11,7 +11,6 @@ from typing import Any
 
 import numpy as np
 
-from src.tasks.ball_refiner_3d.events import EVENT_CLASSES
 from src.tennis_scene.ball_event_labels import (
     EVENT_SOURCES,
     EventSource,
@@ -24,13 +23,10 @@ from src.tennis_scene.ball_event_schema import (
 from src.tennis_scene.ball_events import analyze_scene_events
 from src.tennis_scene.ball_events.annotation import (
     annotation_path,
-    annotation_schema_filename,
-    annotation_schema_version,
-    meiji_v2_manifest_asset,
-    meiji_v3_manifest_asset,
     read_ball_annotations,
 )
 from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS, RuleThresholds
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.contracts import (
     AssemblyContext,
     ClipSource,
@@ -53,23 +49,21 @@ REFINER_SEED = 42
 @dataclass(frozen=True)
 class EventDetectionConfig:
     method: EventSource
-    annotation_directory: Path | None = None
+    match_directory: Path | None = None
     checkpoint: Path | None = None
     checkpoint_sha256: str | None = None
     fps_tolerance: float | None = None
     device: str = "cpu"
     thresholds: RuleThresholds = DEFAULT_THRESHOLDS
-    annotation_benchmark_manifest: Path | None = None
 
     def __post_init__(self) -> None:
         if self.method not in EVENT_SOURCES:
             raise ValueError("event_detection.method must explicitly select rule, refiner or annotation")
         if self.method == "annotation":
-            if self.annotation_directory is None or not self.annotation_directory.is_absolute():
-                raise ValueError("annotation method requires a resolved annotation_directory")
-            if self.annotation_benchmark_manifest is None or not self.annotation_benchmark_manifest.is_absolute():
-                raise ValueError("annotation method requires a resolved annotation_benchmark_manifest")
-        elif self.annotation_directory is not None or self.annotation_benchmark_manifest is not None:
+            if self.match_directory is None or not self.match_directory.is_absolute():
+                raise ValueError("annotation method requires a resolved match_directory")
+            MatchLayout(self.match_directory)
+        elif self.match_directory is not None:
             raise ValueError("Annotation inputs require event_detection.method=annotation")
         refiner_fields = (self.checkpoint, self.checkpoint_sha256, self.fps_tolerance)
         if self.method == "refiner":
@@ -118,31 +112,6 @@ class EventDetectionConfig:
         return settings
 
 
-def annotation_assets(directory: Path, clip_id: str, *, benchmark_manifest: Path) -> dict[str, dict[str, str]]:
-    version = annotation_schema_version(directory)
-    if version == 2:
-        manifest = meiji_v3_manifest_asset(benchmark_manifest)
-        if file_identity(benchmark_manifest) != manifest:
-            raise ValueError(f"Event annotation v2 requires the fixed Meiji multiview-v3 manifest SHA-256: {benchmark_manifest}")
-    else:
-        manifest = meiji_v2_manifest_asset(benchmark_manifest)
-        if file_identity(benchmark_manifest) != manifest:
-            raise ValueError(f"Event annotation requires the fixed Meiji multiview-v2 manifest SHA-256: {benchmark_manifest}")
-    return {
-        "annotation": file_identity(annotation_path(directory, clip_id)),
-        "schema": file_identity(directory / annotation_schema_filename(version)),
-        "benchmark_manifest": manifest,
-    }
-
-
-def annotation_digests(assets: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
-    return {
-        "annotation_sha256": assets["annotation"]["sha256"],
-        "annotation_schema_sha256": assets["schema"]["sha256"],
-        "annotation_benchmark_sha256": assets["benchmark_manifest"]["sha256"],
-    }
-
-
 @dataclass(frozen=True)
 class EventDetectionInput:
     source: ClipSource
@@ -172,15 +141,11 @@ class EventDetectionModule(InferenceComponent[EventDetectionInput, EventDetectio
     def __init__(self, config: EventDetectionConfig, clip_id: str, *, code_commit: str | None = None) -> None:
         self.config, self.clip_id, self.code_commit = config, clip_id, code_commit
         self._specs = config.model_specs()
-        self._assets: dict[str, dict[str, str]] = {}
-        self._scene_version = 3
-        if config.annotation_directory is not None:
-            assert config.annotation_benchmark_manifest is not None
-            schema_version = annotation_schema_version(config.annotation_directory)
-            self._scene_version = 4 if schema_version == 2 else 3
-            self._assets = annotation_assets(
-                config.annotation_directory, clip_id, benchmark_manifest=config.annotation_benchmark_manifest,
-            )
+        self._annotation = (
+            file_identity(annotation_path(config.match_directory, clip_id))
+            if config.match_directory is not None else None
+        )
+        self._scene_version = 4 if self._annotation is not None else 3
         self.io = ComponentIO(
             EVENT_DETECTION, EventDetectionInput, EventDetectionResult,
             {"scene": InputPort("scene_result", 2)}, "scene_result", self._scene_version,
@@ -191,14 +156,17 @@ class EventDetectionModule(InferenceComponent[EventDetectionInput, EventDetectio
 
     def cache_identity(self) -> dict[str, Any]:
         settings = self.config.settings()
-        if self.config.method == "annotation":
-            settings.update(annotation_digests(self._assets))
+        if self._annotation is not None:
+            settings["annotation_sha256"] = self._annotation["sha256"]
         return settings
 
     def require_inputs(self) -> None:
-        for asset in self._assets.values():
-            if file_identity(Path(asset["path"])) != asset:
-                raise ValueError(f"Changed event annotation asset: {asset['path']}")
+        asset = self._annotation
+        if asset is not None:
+            assert self.config.match_directory is not None
+            path = annotation_path(self.config.match_directory, self.clip_id)
+            if file_identity(path) != asset:
+                raise ValueError(f"Changed event annotation asset: {path.name}")
         self.config.require_checkpoint()
 
     def validate_output(self, result: EventDetectionResult, settings: Mapping[str, Any]) -> None:
@@ -224,35 +192,35 @@ class EventDetectionModule(InferenceComponent[EventDetectionInput, EventDetectio
 
         config = self.config
         provenance = {key: value for key, value in self.cache_identity().items() if key != "method"}
-        classes: tuple[str, ...] = EVENT_CLASSES
+        classes = event_classes_for_version(self._scene_version)
         if config.method == "annotation":
-            labels = read_ball_annotations(scene, source, **self._assets)
-            if labels.scene_schema_version != self._scene_version:
-                raise ValueError("Event annotation schema version disagrees with module configuration")
-            events, coverage, columns, evidence = labels.events, labels.coverage, labels.columns, labels.evidence
-            classes = labels.classes
-            provenance.update(labels.provenance)
-        elif config.method == "rule":
-            candidates, coverage = analyze_scene_events(scene, thresholds=config.thresholds)
-            events = [asdict(event) for event in candidates]
-            columns = {"ball_event_score": np.asarray([event["score"] for event in events], dtype=np.float32)}
-            evidence = {"events": events}
+            assert self._annotation is not None and config.match_directory is not None
+            labels = read_ball_annotations(
+                scene, source, path=annotation_path(config.match_directory, self.clip_id),
+                expected_sha256=self._annotation["sha256"],
+            )
+            frame, kind = labels.frames, labels.kinds
+            coverage, columns, evidence = labels.coverage, labels.columns, labels.evidence
+            provenance.update(labeler=labels.created_by, labeler_original=labels.created_by)
         else:
-            from src.tasks.ball_refiner_3d.inference.scene import (
-                predict_scene_result_events,
-            )
-            assert config.fps_tolerance is not None
-            _, events = predict_scene_result_events(
-                models.borrow("refiner"), scene, seed=REFINER_SEED, fps_tolerance=config.fps_tolerance,
-            )
-            coverage = np.ones(scene.num_frames, dtype=np.bool_)
+            if config.method == "rule":
+                candidates, coverage = analyze_scene_events(scene, thresholds=config.thresholds)
+                events = [asdict(event) for event in candidates]
+            else:
+                from src.tasks.ball_refiner_3d.inference.scene import (
+                    predict_scene_result_events,
+                )
+                assert config.fps_tolerance is not None
+                _, events = predict_scene_result_events(
+                    models.borrow("refiner"), scene, seed=REFINER_SEED, fps_tolerance=config.fps_tolerance,
+                )
+                coverage = np.ones(scene.num_frames, dtype=np.bool_)
+            frame = np.asarray([event["frame"] for event in events], dtype=np.int32)
+            kind = np.asarray([classes.index(event["kind"]) for event in events], dtype=np.uint8)
             columns = {"ball_event_score": np.asarray([event["score"] for event in events], dtype=np.float32)}
             evidence = {"events": events}
         provenance["code_commit"] = source_commit() if self.code_commit is None else self.code_commit
         values = {item.name: getattr(scene, item.name) for item in fields(SceneResult)}
-        expected_classes = event_classes_for_version(self._scene_version)
-        if classes != expected_classes:
-            raise ValueError("Event class list disagrees with target SceneResult version")
         values.update(
             columns,
             metadata={
@@ -260,8 +228,8 @@ class EventDetectionModule(InferenceComponent[EventDetectionInput, EventDetectio
                 "scene_schema_version": self._scene_version,
                 "ball_events": ball_event_metadata(config.method, provenance, scene_version=self._scene_version),
             },
-            ball_event_frame=np.asarray([row["frame"] for row in events], dtype=np.int32),
-            ball_event_kind=np.asarray([expected_classes.index(row["kind"]) for row in events], dtype=np.uint8),
+            ball_event_frame=frame,
+            ball_event_kind=kind,
             ball_event_coverage=coverage,
         )
         result = EventDetectionResult(**values, event_evidence=evidence)
