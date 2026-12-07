@@ -330,6 +330,7 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
 ) -> None:
     previous = client.get("/api/execution?refresh=true").json()
     entered, release = Event(), Event()
+    unavailable = Event()
     original_collect = execution.api.collect_status
     original_sessions = execution.api.runtime.sessions
 
@@ -344,6 +345,8 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
         return result
 
     def sessions(*args: Any) -> dict[str, Any]:
+        if unavailable.is_set():
+            raise execution.api.BoardError("injected Herdr failure")
         if phase == "herdr":
             pause()
         result: dict[str, Any] = original_sessions(*args)
@@ -368,14 +371,16 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
                 assert local.status_code == 202
                 assert set(data) == {"github_refresh"}
             assert data["github_refresh"]["status"] == "running"
-            duplicate = pool.submit(client.get, "/api/execution?refresh=true").result(
-                timeout=2
-            )
+            unavailable.set()
+            duplicate = pool.submit(client.get, "/api/execution?refresh=true").result(timeout=2)
             assert duplicate.status_code == 202
-            assert duplicate.json()["github_refresh"] == data["github_refresh"]
-            assert ("parents" in duplicate.json()) is (phase == "github")
+            assert duplicate.json() == {"github_refresh": data["github_refresh"]}
+            if phase == "github":
+                outage = pool.submit(client.get, "/api/execution").result(timeout=2)
+                assert outage.status_code == 503
             assert not refreshing.done()
         finally:
+            unavailable.clear()
             release.set()
         completed = refreshing.result(timeout=2)
     assert completed.status_code == 200
@@ -1323,6 +1328,29 @@ def test_execution_only_reads_runs_and_logs_for_live_assignments(
     assert runs == ["test-run-1", "test-run-2"]
     assert data["parents"][1]["summary"]["messages"][0]["text"] == "再開しました"
     assert world.labels.registry.read_bytes() == saved
+
+
+def test_execution_rejects_new_private_text_from_an_excluded_parent(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_execution_herdr(world)
+    world.change(1, tasks={"11": {}})
+    collector = importlib.import_module("worker_status.collector")
+    original = collector.child_status
+    private = "peer-run-private-name"
+
+    def child_status(child: int, task: Any, row: Any, guard: Any, **kwargs: Any) -> dict[str, Any]:
+        result: dict[str, Any] = original(child, task, row, guard, **kwargs)
+        text = guard.text(f"子の記録 {private}")
+        assert text["status"] == "visible"
+        result["summary"]["message"].update(text)
+        world.change(4, tasks={"12": {"worker_runs": [{"run_dir": private}]}})
+        return result
+
+    monkeypatch.setattr(collector, "child_status", child_status)
+    response = client.get("/api/execution")
+    assert response.status_code == 503
+    assert private not in response.text
 
 
 def test_roster_posts_threads_and_delivery_problems(

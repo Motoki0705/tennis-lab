@@ -96,7 +96,7 @@ class ExecutionReader:
             projection_lock=self.local_lock if github else None,
         )
 
-    def _local(self, *, duplicate_refresh: bool) -> tuple[int, dict[str, Any]]:
+    def _local(self) -> tuple[int, dict[str, Any]]:
         if not self.local_lock.acquire(blocking=False):
             with self.lock:
                 return 202, {"github_refresh": self._refresh_state()}
@@ -108,20 +108,9 @@ class ExecutionReader:
             self._cached_github(observation, remote)
             self._attach_herdr(observation, herdr)
             observation["github_refresh"] = state
-            data = self.board.execution_names(observation, herdr)
-            return (202 if duplicate_refresh else 200), data
+            return 200, self.board.execution_names(observation, herdr)
         finally:
             self.local_lock.release()
-
-    def _claim_refresh(self) -> bool:
-        with self.lock:
-            if self.refreshing:
-                return False
-            if not self.local_lock.acquire(blocking=False):
-                raise BoardError("execution observation in progress")
-            self.refreshing = True
-            self.refresh_revision += 1
-            return True
 
     def _refresh(self) -> dict[str, Any]:
         try:
@@ -152,6 +141,13 @@ class ExecutionReader:
         return observation
 
     def read(self, *, refresh: bool = False) -> tuple[int, dict[str, Any]]:
-        if refresh and self._claim_refresh():
-            return 200, self._refresh()
-        return self._local(duplicate_refresh=refresh)
+        if not refresh:
+            return self._local()
+        with self.lock:
+            if self.refreshing:
+                return 202, {"github_refresh": self._refresh_state()}
+            if not self.local_lock.acquire(blocking=False):
+                raise BoardError("execution observation in progress")
+            self.refreshing = True
+            self.refresh_revision += 1
+        return 200, self._refresh()

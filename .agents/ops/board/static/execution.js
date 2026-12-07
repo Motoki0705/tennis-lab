@@ -18,6 +18,9 @@ const BRAND_ICONS = new Map([
 const DRAWER_MIN_WIDTH = 320;
 const DRAWER_MAX_WIDTH = 960;
 const DRAWER_GRAPH_WIDTH = 240;
+const EXECUTION_POLL_MS = 10000;
+const EXECUTION_TIMEOUT_MS = 15000;
+const EXECUTION_SLOW_MS = 3000;
 
 function addBrandIcon(node, engine) {
   const src = BRAND_ICONS.get(engine?.toLowerCase());
@@ -34,6 +37,8 @@ class ExecutionView {
   constructor() {
     this.active = false;
     this.busy = false;
+    this.localSlow = false;
+    this.localDeferred = false;
     this.timer = null;
     this.data = null;
     this.error = null;
@@ -110,9 +115,14 @@ class ExecutionView {
     this.busy = true;
     this.needsLocal = false;
     this.renderRefresh();
+    const progress = setTimeout(() => {
+      this.localSlow = true;
+      this.renderRefresh();
+    }, EXECUTION_SLOW_MS);
     try {
-      // Wait for the full server observation. A busy response carries only metadata.
-      const data = await getJSON("/api/execution", null);
+      // The server keeps its collection lock even if this browser times out.
+      const data = await getJSON("/api/execution", EXECUTION_TIMEOUT_MS);
+      this.localDeferred = !data.observed_at;
       this.observeRefresh(data.github_refresh);
       if (data.observed_at) {
         this.data = data;
@@ -120,13 +130,18 @@ class ExecutionView {
         this.render();
       } else this.renderError();
     } catch (error) {
-      this.error = error;
+      this.localDeferred = false;
+      this.error = error.name === "TimeoutError"
+        ? new Error("15秒以内に応答がありませんでした。次の更新で再確認します。")
+        : error;
       this.renderError();
     } finally {
+      clearTimeout(progress);
       this.busy = false;
+      this.localSlow = false;
       this.renderRefresh();
       if (this.active && document.visibilityState === "visible")
-        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : 10000);
+        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : EXECUTION_POLL_MS);
     }
   }
 
@@ -135,6 +150,7 @@ class ExecutionView {
       !this.active ||
       document.visibilityState !== "visible" ||
       this.busy ||
+      this.localDeferred ||
       this.refreshBusy ||
       this.refreshState === "running"
     )
@@ -183,14 +199,16 @@ class ExecutionView {
 
   renderRefresh() {
     const running = this.refreshBusy || this.refreshState === "running";
+    const parts = [];
+    if (running) parts.push("GitHub・Herdr取得中");
+    if (this.localSlow) parts.push("実行状況の応答を待っています（3秒以上）");
+    else if (this.localDeferred) parts.push("サーバーで実行状況を取得中。次の更新で再確認します。");
     const node = byId("execution-refresh");
-    node.hidden = !running;
-    node.textContent = running
-      ? "GitHub・Herdr取得中 · ローカル記録の10秒更新は継続しています。"
-      : "";
+    node.hidden = !parts.length;
+    node.textContent = parts.join(" · ");
     const button = byId("refresh-execution");
-    button.disabled = running || this.busy;
-    button.textContent = running ? "取得中…" : "更新（GitHub・Herdr）";
+    button.disabled = running || this.busy || this.localDeferred;
+    button.textContent = running || this.localDeferred ? "取得中…" : "更新（GitHub・Herdr）";
   }
 
   renderError() {

@@ -83,7 +83,9 @@ let holdRefresh = false,
   cacheAvailable = false;
 let holdLocal = false,
   finishLocal = null,
+  expireLocal = null,
   busyLocal = false;
+const deadlines = new WeakMap();
 let serverRefresh = structuredClone(input.local.github_refresh);
 const response = (body, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -118,7 +120,16 @@ const context = vm.createContext({
   post: input.post,
   document,
   URLSearchParams,
-  AbortSignal,
+  AbortSignal: {
+    timeout(delay) {
+      const controller = new AbortController();
+      deadlines.set(controller.signal, {
+        delay,
+        expire: () => controller.abort(new DOMException("deadline", "TimeoutError")),
+      });
+      return controller.signal;
+    },
+  },
   window: { addEventListener() {} },
   location: { hash: "" },
   ResizeObserver: class {
@@ -162,10 +173,10 @@ const context = vm.createContext({
         observed_at: input.local.observed_at,
       });
     if (url.startsWith("/api/execution")) {
-      assert.equal(options.signal, undefined, "execution waits for the server response");
       if (url.includes("refresh=true")) {
+        assert.equal(options.signal, undefined);
         if (serverRefresh.status === "running")
-          return response(localData(), 202);
+          return response({ github_refresh: { ...serverRefresh } }, 202);
         serverRefresh = {
           ...serverRefresh,
           status: "running",
@@ -178,9 +189,13 @@ const context = vm.createContext({
         return completeRefresh();
       }
       assert.equal(url, "/api/execution");
+      const deadline = deadlines.get(options.signal);
+      assert.equal(deadline.delay, 15000);
       if (holdLocal)
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
           finishLocal = () => resolve(response(localData()));
+          expireLocal = deadline.expire;
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
         });
       if (busyLocal) return response({ github_refresh: { ...serverRefresh } }, 202);
       return response(localData(), fail ? 503 : 200);
@@ -499,6 +514,7 @@ async function main() {
   busyLocal = false;
   assert.equal(graphText(), previousTree, "a busy response keeps the current graph");
   assert.equal(elements.get("execution-error").hidden, true);
+  assert.ok(elements.get("execution-refresh").textContent.includes("次の更新で再確認"));
 
   holdLocal = true;
   const pendingLocal = vm.runInContext("executionView.load()", context);
@@ -511,6 +527,29 @@ async function main() {
   holdLocal = false;
   finishLocal();
   await pendingLocal;
+  assert.equal(elements.get("execution-refresh").hidden, true);
+
+  holdLocal = true;
+  const stalled = vm.runInContext("executionView.load()", context);
+  await settle();
+  await tick(3000);
+  assert.ok(elements.get("execution-refresh").textContent.includes("3秒以上"));
+  assert.equal(graphText(), previousTree);
+  // The collection never answers. The browser deadline ends its wait and
+  // later polls can still see that the server is handling the same collection.
+  expireLocal();
+  await stalled;
+  holdLocal = false;
+  assert.ok(elements.get("execution-error").textContent.includes("15秒以内に応答がありません"));
+  assert.equal(graphText(), previousTree);
+  busyLocal = true;
+  await tick();
+  assert.ok(elements.get("execution-refresh").textContent.includes("サーバーで実行状況を取得中"));
+  assert.equal(graphText(), previousTree);
+  busyLocal = false;
+  await tick();
+  assert.equal(elements.get("execution-error").hidden, true);
+  assert.equal(elements.get("execution-refresh").hidden, true);
 
   fail = true;
   await tick();
