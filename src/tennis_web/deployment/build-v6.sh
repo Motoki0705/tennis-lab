@@ -39,7 +39,7 @@ case "$TENNIS_WEB_DB_CONTAINER" in
     ;;
 esac
 owner_label='org.tennis-lab.tennis-web.v6-owner'
-if ! container_id=$(docker container inspect "$TENNIS_WEB_DB_CONTAINER" | jq -er \
+if ! container_id=$(docker container inspect "${TENNIS_WEB_DB_CONTAINER_ID:-$TENNIS_WEB_DB_CONTAINER}" | jq -er \
   --arg name "/$TENNIS_WEB_DB_CONTAINER" --arg volume "$TENNIS_WEB_DB_VOLUME" \
   --arg port "$TENNIS_WEB_DB_PORT" --arg label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" '
   .[0] | select(.Name == $name and .State.Running

@@ -10,7 +10,7 @@ from typing import Any
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.auto_path import (
     SelectedAutoPoint,
-    selected_auto_points,
+    auto_transition_value,
 )
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
@@ -21,16 +21,18 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactSubject,
     SourceKind,
 )
+from src.tennis_scene.analytics.facts.score_points import SEQUENCE_POINTS
 from src.tennis_scene.analytics.facts.sequence_path import (
     SelectedPoint,
     select_candidate,
-    selected_points,
 )
 from src.tennis_scene.analytics.metrics import counted_terminal_cause
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
+from src.tennis_scene.analytics.point_outcome.score_candidates import (
+    SCORE_TIE_ABS_TOLERANCE,
+)
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 
-SEQUENCE_POINTS = "match_sequence_points"
 GT_LABELS = "point_outcome_gt_labels"
 POINT_FIELDS = (
     (FactKind.POINT_SERVER_TEAM, "server_team", "server_team"),
@@ -62,11 +64,7 @@ def candidate_values(
 
 
 def _auto_values(evidence: Record, field: str) -> Iterable[Any]:
-    for edge in evidence.get("transitions", ()):
-        if field in ("score_before", "score_after"):
-            yield edge[field.removeprefix("score_")]["count"]
-        elif field in ("server_team", "winner_team"):
-            yield edge[field.removesuffix("_team")]
+    return (auto_transition_value(edge, field) for edge in evidence.get("transitions", ()))
 
 
 def _terminal_hypotheses(
@@ -79,7 +77,7 @@ def _terminal_hypotheses(
     top = max(row["weight"] for row in hypotheses)
     preferred = {
         row["terminal_cause"] for row in hypotheses
-        if isclose(row["weight"], top, rel_tol=0, abs_tol=1e-12)
+        if isclose(row["weight"], top, rel_tol=0, abs_tol=SCORE_TIE_ABS_TOLERANCE)
     }
     for index, row in enumerate(hypotheses):
         cause, weight = row["terminal_cause"], row["weight"]
@@ -367,10 +365,10 @@ def _sequence_point(
 def project_points(
     projection: Projection,
     pairs: dict[int, tuple[FactRecord, FactRecord]],
+    paths: dict[int, SelectedPoint],
+    auto_paths: dict[int, SelectedAutoPoint],
 ) -> dict[int, tuple[FactRecord, SelectedPoint | None]]:
     tables = projection.tables
-    paths = selected_points(tables, frozen_policy=projection.frozen_policy)
-    auto_paths = selected_auto_points(projection)
     bound_ids = set()
     sequence_records = {}
     for row in tables.get(SEQUENCE_POINTS, ()):
