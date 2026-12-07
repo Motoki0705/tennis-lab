@@ -1,0 +1,250 @@
+"""Versioned records for the read-only analytics fact ledger."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from graphlib import TopologicalSorter
+from math import isfinite
+from typing import Any
+
+SCHEMA_VERSION = "analytics_facts.v1"
+
+
+class FactKind(StrEnum):
+    CONTACT_KIND = "contact_kind"
+    CONTACT_SUBTYPE = "contact_subtype"
+    SHOT_HITTER = "shot_hitter"
+    PLAYER_IDENTITY = "player_identity"
+    COURT_PAIR = "court_pair"
+    SCORING_TEAM = "scoring_team"
+    LANDING_RESULT = "landing_result"
+    LANDING_LANE = "landing_lane"
+    LANDING_DEPTH = "landing_depth"
+    LANDING_COURSE = "landing_course"
+    CONTACT_ZONE = "contact_zone"
+    SERVE_NUMBER = "serve_number"
+    SERVE_RESULT = "serve_result"
+    SERVE_REPLAY_INDEX = "serve_replay_index"
+    POINT_CORRESPONDENCE = "point_correspondence"
+    POINT_SERVER_TEAM = "point_server_team"
+    POINT_SERVER_PAIR = "point_server_pair"
+    POINT_SERVER_PLAYER = "point_server_player"
+    POINT_WINNER = "point_winner"
+    POINT_WINNER_PAIR = "point_winner_pair"
+    TERMINAL_CAUSE = "terminal_cause"
+    SCORE_BEFORE = "score_before"
+    SCORE_AFTER = "score_after"
+
+
+class SourceKind(StrEnum):
+    ANNOTATION = "annotation"
+    RULE = "rule"
+    MODEL = "model"
+    ANNOTATION_IDENTITY = "annotation_identity"
+    AUTO_LINK = "auto_link"
+    COURT_PAIR = "court_pair"
+    GEOMETRY = "geometry"
+    GEOMETRY_OBSERVED = "geometry_observed"
+    GEOMETRY_ESTIMATED = "geometry_estimated"
+    PROJECTS_JSON = "projects_json"
+    MANUAL_CONFIRMED = "manual_confirmed"
+    DERIVED_V4_SCORE = "derived_v4_score"
+    POINT_RULE = "point_rule"
+    AUTO_SCORE = "auto_score"
+    MATCH_SEQUENCE = "match_sequence"
+    OUTCOME_GT = "outcome_gt"
+    UNKNOWN = "unknown"
+    VLM = "vlm"
+
+
+class Decision(StrEnum):
+    CONFIRMED = "confirmed"
+    HELD = "held"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class Chain(StrEnum):
+    ROOT = "root"
+    INHERITED = "inherited"
+
+
+class MissingPrediction(StrEnum):
+    NO_CANDIDATE = "no_candidate"
+    STATISTICS_RUNTIME = "prediction_requires_statistics_runtime"
+
+
+@dataclass(frozen=True, slots=True)
+class FactSource:
+    table: str
+    row_id: int
+    kind: SourceKind
+    field: str
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.kind, SourceKind)
+            or self.row_id <= 0
+            or not self.table
+            or not self.field
+        ):
+            raise ValueError(
+                "A fact source requires a table, row ID, source kind and field"
+            )
+
+    def fact_id(self, kind: FactKind) -> str:
+        return f"{self.table}/{self.row_id}/{self.field}/{kind}"
+
+
+@dataclass(frozen=True, slots=True)
+class FactSubject:
+    match_context_id: int
+    clip_db_id: int
+    clip_id: str
+    split: str
+    identity_key: str
+    frame: int | None = None
+    end_frame: int | None = None
+    point_id: int | None = None
+    match_point_key: str | None = None
+    event_id: int | None = None
+    source_event_id: str | None = None
+    serve_attempt_id: int | None = None
+    local_player_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    value: Any
+    source: FactSource
+    score: float | None = None
+    margin: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.value is None or any(
+            number is not None and not isfinite(number)
+            for number in (self.score, self.margin)
+        ):
+            raise ValueError("A candidate requires a value and finite scores")
+
+
+@dataclass(frozen=True, slots=True)
+class FactRecord:
+    kind: FactKind
+    subject: FactSubject
+    source: FactSource
+    decision: Decision
+    value: Any = None
+    prediction: Candidate | None = None
+    candidates: tuple[Candidate, ...] = ()
+    hold_reason: str | None = None
+    prediction_missing_reason: MissingPrediction | None = None
+    exclusion_reason: str | None = None
+    dependencies: tuple[str, ...] = ()
+    blocking_dependencies: tuple[str, ...] = ()
+    chain: Chain | None = None
+    metadata: dict[str, Any] | None = None
+
+    @property
+    def id(self) -> str:
+        return self.source.fact_id(self.kind)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, FactKind):
+            raise ValueError(f"{self.id}: unknown fact kind")
+        if not isinstance(self.decision, Decision):
+            raise ValueError(f"{self.id}: unknown decision")
+        if self.chain is not None and not isinstance(self.chain, Chain):
+            raise ValueError(f"{self.id}: unknown hold chain")
+        if self.prediction_missing_reason is not None and not isinstance(
+            self.prediction_missing_reason, MissingPrediction
+        ):
+            raise ValueError(f"{self.id}: unknown prediction missing reason")
+        if self.decision == Decision.CONFIRMED:
+            if self.value is None or any(
+                (
+                    self.hold_reason,
+                    self.prediction,
+                    self.prediction_missing_reason,
+                    self.exclusion_reason,
+                    self.chain,
+                    self.blocking_dependencies,
+                )
+            ):
+                raise ValueError(f"{self.id}: invalid confirmed fact")
+        elif self.decision == Decision.HELD:
+            if self.value is not None or not self.hold_reason or self.exclusion_reason:
+                raise ValueError(f"{self.id}: a held fact requires a hold reason")
+            if (self.prediction is None) == (self.prediction_missing_reason is None):
+                raise ValueError(
+                    f"{self.id}: a hold needs a prediction or a missing prediction reason"
+                )
+            if self.prediction is not None and self.prediction not in self.candidates:
+                raise ValueError(f"{self.id}: prediction is absent from candidates")
+            if self.chain != (
+                Chain.INHERITED if self.blocking_dependencies else Chain.ROOT
+            ):
+                raise ValueError(f"{self.id}: invalid hold chain")
+        else:
+            if (
+                not self.exclusion_reason
+                or self.value is not None
+                or any(
+                    (
+                        self.hold_reason,
+                        self.prediction,
+                        self.prediction_missing_reason,
+                        self.candidates,
+                        self.chain,
+                        self.blocking_dependencies,
+                    )
+                )
+            ):
+                raise ValueError(
+                    f"{self.id}: an out-of-scope fact requires an exclusion reason"
+                )
+        if not set(self.blocking_dependencies) <= set(self.dependencies):
+            raise ValueError(f"{self.id}: blockers must be listed among dependencies")
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    owner_team_id: int
+    ingest_run_id: int
+    match_context_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class FactLedger:
+    scope: Scope
+    records: tuple[FactRecord, ...]
+
+    def __post_init__(self) -> None:
+        by_id = {record.id: record for record in self.records}
+        if len(by_id) != len(self.records):
+            raise ValueError("Fact records must have unique IDs")
+        for record in self.records:
+            if not set(record.dependencies) <= by_id.keys():
+                raise ValueError(f"{record.id}: dependency is outside the ledger")
+            if any(
+                by_id[key].decision != Decision.HELD
+                for key in record.blocking_dependencies
+            ):
+                raise ValueError(f"{record.id}: every blocker must be a held record")
+        # An inherited hold has at least one held dependency. Acyclic edges
+        # therefore guarantee that every chain reaches a root in this ledger.
+        tuple(
+            TopologicalSorter(
+                {record.id: record.dependencies for record in self.records}
+            ).static_order()
+        )
+
+    def to_record(self) -> dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "scope": asdict(self.scope),
+            "records": [
+                {"id": record.id, **asdict(record)}
+                for record in sorted(self.records, key=lambda item: item.id)
+            ],
+        }

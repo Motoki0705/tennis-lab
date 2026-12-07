@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -230,6 +232,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     _format_arg(export)
 
+    facts = commands.add_parser("facts", help="read the analytics fact ledger")
+    fact_commands = facts.add_subparsers(dest="facts_command", required=True)
+    fact_export = fact_commands.add_parser("export", help="export JSON and its SHA-256")
+    fact_scope = fact_export.add_mutually_exclusive_group(required=True)
+    fact_scope.add_argument("--ingest-run", type=_positive_int)
+    fact_scope.add_argument("--match-context", type=_positive_int)
+    fact_export.add_argument("--owner-team", type=_positive_int)
+
     attributions = commands.add_parser(
         "attributions", help="read shot attribution for an ingest run or match"
     )
@@ -391,6 +401,23 @@ def _run(args: argparse.Namespace) -> None:
 
     engine = analytics_engine()
     try:
+        if args.command == "facts":
+            from src.tennis_scene.analytics.facts.reader import read_facts
+
+            with engine.connect() as connection:
+                connection.execution_options(
+                    isolation_level="REPEATABLE READ", postgresql_readonly=True,
+                )
+                ledger = read_facts(
+                    connection, ingest_run_id=args.ingest_run,
+                    match_context_id=args.match_context, owner_team_id=args.owner_team,
+                )
+            stream = StringIO()
+            write_json(stream, ledger.to_record())
+            payload = stream.getvalue().encode("utf-8")
+            sys.stdout.buffer.write(payload)
+            print(f"sha256={sha256(payload).hexdigest()}", file=sys.stderr)
+            return
         if args.command == "positioning":
             from src.tennis_scene.analytics.db.positioning import store_positioning
 

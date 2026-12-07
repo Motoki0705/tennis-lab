@@ -4,6 +4,7 @@ import csv
 import json
 import subprocess
 import sys
+from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -1089,6 +1090,30 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     )
     output = capsys.readouterr()
     assert output.out == "" and "No ingest_runs record" in output.err
+
+    match_facts = [*command_prefix, "facts", *match_export]
+    first_facts, second_facts = [
+        subprocess.run(match_facts, capture_output=True, check=True, timeout=15)
+        for _ in range(2)
+    ]
+    assert first_facts.stdout == second_facts.stdout
+    assert first_facts.stderr == second_facts.stderr
+    assert first_facts.stderr == f"sha256={sha256(first_facts.stdout).hexdigest()}\n".encode("ascii")
+    ledger = json.loads(first_facts.stdout)
+    assert ledger["schema_version"] == "analytics_facts.v1"
+    assert ledger["scope"]["match_context_id"] == own["match_contexts"]
+    assert {fact["subject"]["clip_db_id"] for fact in ledger["records"]} == {own["clips"]}
+    observed = {
+        (fact["kind"], fact["source"]["table"]): fact
+        for fact in ledger["records"]
+    }
+    assert observed["contact_subtype", "ball_events"]["value"] == "serve_overhead"
+    assert observed["landing_result", "shot_geometry_features"]["hold_reason"] == "tracking_gap"
+    assert observed["terminal_cause", "point_outcome_gt_labels"]["source"]["kind"] == "outcome_gt"
+    assert main(["facts", "export", "--ingest-run", str(own["ingest_runs"])]) == 0
+    assert json.loads(capsys.readouterr().out)["records"] == ledger["records"]
+    assert main(["facts", "export", "--match-context", str(foreign["match_contexts"]), "--owner-team", str(team)]) == 1
+    assert "No match_contexts record" in capsys.readouterr().err
 
 
 def test_landing_states_and_crossing_profile_are_enforced(migrated_db: Engine) -> None:

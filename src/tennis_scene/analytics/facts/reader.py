@@ -1,0 +1,116 @@
+"""Read and project only evidence tables belonging to the selected scope."""
+
+from __future__ import annotations
+
+from sqlalchemy import Connection, select
+
+from src.tennis_scene.analytics.export import (
+    DOMAIN_TABLES,
+    export_scopes,
+    outcome_gt_scopes,
+    query_records,
+)
+from src.tennis_scene.analytics.facts.context import Projection, Tables
+from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.observations import (
+    project_contacts,
+    project_geometry,
+    project_hitters,
+    project_pairs,
+)
+from src.tennis_scene.analytics.facts.outcomes import project_gt_labels, project_points
+from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
+
+_FACT_TABLES = (
+    "clips",
+    "points",
+    "ball_events",
+    "shot_hitter_estimates",
+    "court_net_profiles",
+    "shot_geometry_features",
+    "player_identity_maps",
+    "team_pair_assignments",
+    "serve_attempts",
+    "match_sequence_points",
+    "match_sequence_options",
+    "match_sequence_transitions",
+)
+_SUPPORT_COLUMNS = {
+    "match_sequence_options": ("id", "sequence_run_id", "option_index"),
+    "match_sequence_transitions": ("option_id",),
+}
+
+
+def project_facts(tables: Tables, scope: Scope) -> FactLedger:
+    projection = Projection(tables)
+    contacts = project_contacts(projection)
+    project_hitters(projection, contacts)
+    pairs = project_pairs(projection)
+    landings = project_geometry(projection, contacts)
+    sequence = project_points(projection, pairs)
+    project_serves(projection, sequence, contacts, landings)
+    labels = project_gt_labels(projection, sequence)
+    project_gt_serves(projection, labels, contacts)
+    return FactLedger(scope, tuple(projection.records.values()))
+
+
+def read_facts(
+    connection: Connection,
+    *,
+    ingest_run_id: int | None = None,
+    match_context_id: int | None = None,
+    owner_team_id: int | None = None,
+) -> FactLedger:
+    """Project a fixed scope from the caller's read snapshot."""
+    if (ingest_run_id is None) == (match_context_id is None):
+        raise ValueError("Select exactly one ingest run or match context")
+    root_name = "match_contexts" if match_context_id is not None else "ingest_runs"
+    root_id = match_context_id if match_context_id is not None else ingest_run_id
+    root_rows = query_records(
+        connection,
+        DOMAIN_TABLES[root_name],
+        owner_team_id=owner_team_id,
+        row_id=root_id,
+    )
+    if not root_rows:
+        raise ValueError(
+            f"No {root_name} record with ID {root_id} in the requested scope"
+        )
+    [root] = root_rows
+    owner = root["owner_team_id"]
+    run_id = root["ingest_run_id"] if match_context_id is not None else root["id"]
+    conditions = export_scopes(
+        owner_team_id=owner,
+        ingest_run_id=run_id,
+        match_context_id=match_context_id,
+        cited_only=True,
+    )
+    scoped_tables = tuple(
+        (DOMAIN_TABLES[name], conditions[name]) for name in _FACT_TABLES
+    )
+    points, clips = DOMAIN_TABLES["points"], DOMAIN_TABLES["clips"]
+    gt_tables = outcome_gt_scopes(
+        owner_team_id=owner,
+        ingest_run_id=run_id,
+        point_ids=select(points.c.id).where(conditions["points"]),
+        clip_ids=select(clips.c.id).where(conditions["clips"]),
+    )
+    rows = {
+        table.name: [
+            dict(row)
+            for row in connection.execute(
+                select(
+                    *(
+                        table.c[name]
+                        for name in _SUPPORT_COLUMNS.get(
+                            table.name, tuple(table.c.keys())
+                        )
+                    )
+                )
+                .where(table.c.owner_team_id == owner, predicate)
+                .order_by(table.c.id)
+            ).mappings()
+        ]
+        for table, predicate in (*scoped_tables, *gt_tables)
+    }
+    return project_facts(rows, Scope(owner, run_id, match_context_id))
