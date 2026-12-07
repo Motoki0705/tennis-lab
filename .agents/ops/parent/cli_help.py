@@ -23,7 +23,7 @@ TOPICS = {
     ),
     "review": (
         "正式レビューとマージ",
-        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked wait-merge merge-continue merge-rebind merge-confirm",
+        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-continue merge-rebind merge-confirm",
     ),
     "finish": (
         "記録と終了",
@@ -41,7 +41,7 @@ TOPICS = {
 # Example suffixes follow the common prefix printed by the top-level help.
 EXAMPLES = {
     "delegate": "delegate --child 1217\nIssue本文で起動する。続きは --resume --result-id ID --instruction-file FILE。調査への回答には --plan-action を加える。",
-    "receive-worker": "receive-worker --timeout 300\n担当親の次の出来事を受領する。通知の特定結果は --result-id ID。自律親の休止は --park。",
+    "receive-worker": "receive-worker --timeout 300\nワーカーとレビュー・マージ進行の出来事を受領する。進行を絞るには --run-id RUN、通知の特定結果は --result-id ID。自律親の休止は --park。",
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
     "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
@@ -53,11 +53,11 @@ EXAMPLES = {
     "review-request": "review-request --prs 1250 --instruction 品質比較を確認 --evidence-file - --wait\n検証結果をstdinで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。成果の記録もこの操作が行う。同じPRの再送は既存runを返す。",
     "review-preflight": "review-preflight --issues 1217\n着手時の閉鎖予定Issueを照合する。PR作成後は --prs 1250 を指定する。記録専用は --operation merge-knowledge --evidence-file verified.json を追加する。",
     "merge-knowledge": "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n選択したPR番号・完全HEADの受入確認をversion 1 JSONで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。JSONとPR本文の書式は parent-session の「記録専用PRをマージする」を参照。",
-    "merge-continue": "merge-continue --run-id RUN --instruction-file fixes.md --wait\nblockerごとの修正commit・検証結果・親の判断を記す。同じrunで現HEADのマージ条件へ進む。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。\n正式レビューの障害復旧は merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md。終了したラウンド番号は merge-status の review.round を使う。",
+    "merge-continue": 'merge-continue --run-id RUN --blocker-decisions decisions.json\n{"schema_version":1,"decisions":[{"pr":1250,"id":"B1","action":"withdraw","reason":"合意した契約では再現条件をサポートしないため。"}]}\n修正を求める場合は request_fix。障害復旧は --instruction-file FILE。レビュー再試行では --retry-review ROUND を加える。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。結果は receive-worker で受け取る。',
+    "merge-hold": "merge-hold --run-id RUN --reason 確認する理由\n以降の自動修正起動とマージ送信を保留する。稼働中の旧controllerが保留に未対応の場合はエラーを返す。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
     "merge-rebind": "merge-rebind --run-id RUN --spec rebind.json\n現在の実行根拠・HEAD・base・閉鎖対象を照合して親待ちのrunを更新する。確認後に merge-continue を実行する。",
-    "wait-merge": "wait-merge --run-id RUN --after 1\n最後に受け取った通知ID以降のイベントを待つ。",
     "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPR、または親待ちのrunから手動マージしたPRのmerge commit・Issue終了を後確認する。",
     "notify": 'notify --spec notification.json\n共通項目は schema_version=1, key, kind, summary, evidence（証拠コメントURL配列）, resolves（board:質問IDまたは保存済みの質問keyの配列）, details。\n新しい質問は tl parent board question で登録する。\nkind別のdetails:\n  agreement: change, impact, answers（source, quoteの配列）\n  impact: result, decision, next_action, affected, achievements, remaining\n  completion: achievements, artifacts（https URL配列）, remaining。\n完了通知の例（証拠は同じ親の機械記録のURL、成果物はその実URLに置換）\n{"schema_version":1,"key":"completion","kind":"completion","summary":"合意範囲を検証した","evidence":["https://github.com/OWNER/REPO/issues/1234#issuecomment-5678"],"resolves":[],"details":{"achievements":["品質比較を完了"],"artifacts":["https://github.com/OWNER/REPO/pull/1250"],"remaining":[]}}',
     "stop": "stop --child 1217 --spec stop.json\nJSONの5項目は reason, facts, impact, resume_condition, next_action（すべて文章）。Issueと依存する作業を保留する。",

@@ -7,6 +7,10 @@ from dataclasses import replace
 from typing import Any
 
 from src.tennis_scene.analytics.export import Record
+from src.tennis_scene.analytics.facts.auto_path import (
+    SelectedAutoPoint,
+    selected_auto_points,
+)
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     Candidate,
@@ -15,6 +19,11 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactSource,
     FactSubject,
     SourceKind,
+)
+from src.tennis_scene.analytics.facts.sequence_path import (
+    SelectedPoint,
+    select_candidate,
+    selected_points,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
@@ -96,7 +105,7 @@ def _raw_point(
     sequence: Record | None,
     pairs: dict[int, tuple[FactRecord, FactRecord]],
     correspondence: Sequence[FactRecord],
-    path_available: bool,
+    path: SelectedPoint | SelectedAutoPoint | None,
 ) -> None:
     evidence = point["evidence_json"] if point is not None else {}
     auto_score = evidence.get(SCORE_EVIDENCE, {})
@@ -208,7 +217,9 @@ def _raw_point(
             if kind == FactKind.TERMINAL_CAUSE
             else subject
         )
-        prediction = candidates[0] if len(candidates) == 1 else None
+        prediction, candidates, path_evidence = select_candidate(
+            path if value is None and field in PATH_FIELDS else None, candidates, field,
+        )
         projection.add(
             kind,
             target,
@@ -217,13 +228,11 @@ def _raw_point(
             prediction=prediction,
             candidates=candidates,
             reason=reason or f"{field}_unresolved",
-            runtime=len(candidates) > 1
-            and field in PATH_FIELDS
-            and (path_available or bool(auto_score)),
             excluded="not_a_point" if no_point else None,
             dependencies=dependencies,
             blocked_by=blockers,
             metadata={
+                **path_evidence,
                 "sequence_point_id": sequence["id"] if sequence is not None else None,
                 "outcome_prediction_id": point["outcome_prediction_id"]
                 if point is not None
@@ -236,7 +245,7 @@ def _raw_point(
 def _sequence_point(
     projection: Projection,
     row: Record,
-    path_available: bool,
+    path: SelectedPoint | None,
 ) -> tuple[FactSubject, FactRecord]:
     anchor = row["anchor_event_id"]
     subject = projection.subject(
@@ -282,18 +291,20 @@ def _sequence_point(
             if field == "server_player" and server_pair is not None
             else (correspondence,)
         )
+        prediction, candidates, path_evidence = select_candidate(
+            path if fact["confirmed"] is None else None, candidates, field,
+        )
         record = projection.add(
             kind,
             subject,
             source,
             value=fact["confirmed"],
-            prediction=candidates[0] if len(candidates) == 1 else None,
+            prediction=prediction,
             candidates=candidates,
             reason=fact["hold_reason"] or f"{field}_unresolved",
-            runtime=len(candidates) > 1 and path_available,
             dependencies=dependencies,
             blocked_by=dependencies,
-            metadata={"player_holds": row["evidence"].get("player_holds", [])},
+            metadata={"player_holds": row["evidence"].get("player_holds", []), **path_evidence},
         )
         if kind == FactKind.POINT_SERVER_PAIR:
             server_pair = record
@@ -303,31 +314,22 @@ def _sequence_point(
 def project_points(
     projection: Projection,
     pairs: dict[int, tuple[FactRecord, FactRecord]],
-) -> dict[int, tuple[FactRecord, bool]]:
+) -> dict[int, tuple[FactRecord, SelectedPoint | None]]:
     tables = projection.tables
-    used_options = {
-        row["option_id"] for row in tables.get("match_sequence_transitions", ())
-    }
-    supported = {
-        (row["sequence_run_id"], row["option_index"])
-        for row in tables.get("match_sequence_options", ())
-        if row["id"] in used_options
-    }
+    paths = selected_points(tables)
+    auto_paths = selected_auto_points(projection)
     bound_ids = set()
     sequence_records = {}
     for row in tables.get(SEQUENCE_POINTS, ()):
-        path_available = any(
-            (row["sequence_run_id"], option) in supported
-            for option in row["evidence"].get("option_indices", ())
-        )
-        subject, correspondence = _sequence_point(projection, row, path_available)
-        sequence_records[row["id"]] = (correspondence, path_available)
+        path = paths.get(row["id"])
+        subject, correspondence = _sequence_point(projection, row, path)
+        sequence_records[row["id"]] = (correspondence, path)
         point_id = row["point_id"]
         point = projection.points.get(point_id)
         if point_id is not None:
             bound_ids.add(point_id)
         _raw_point(
-            projection, subject, point, row, pairs, (correspondence,), path_available
+            projection, subject, point, row, pairs, (correspondence,), path
         )
     for point_id, point in projection.points.items():
         if point_id not in bound_ids:
@@ -337,13 +339,13 @@ def project_points(
                 end_frame=point["end_frame"],
                 point_id=point_id,
             )
-            _raw_point(projection, subject, point, None, pairs, (), False)
+            _raw_point(projection, subject, point, None, pairs, (), auto_paths.get(point_id))
     return sequence_records
 
 
 def project_gt_labels(
     projection: Projection,
-    seq: dict[int, tuple[FactRecord, bool]],
+    seq: dict[int, tuple[FactRecord, SelectedPoint | None]],
 ) -> dict[int, FactSubject]:
     releases = {
         row["id"]: row["gt_sha256"]

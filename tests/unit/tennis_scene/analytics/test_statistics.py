@@ -21,6 +21,9 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.selection import (
+    most_likely_transitions,
+)
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import (
     Cell,
@@ -35,7 +38,6 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
-    most_likely_transitions,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings, count_to_dict
 from src.utils.tennis_rules import ScoringRules

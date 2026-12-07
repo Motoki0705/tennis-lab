@@ -165,8 +165,24 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
             "merge-continue",
             "--run-id",
             initial["review_run_id"],
-            "--instruction-file",
-            p.note("修正と変更後の受入条件の検証を確認した。"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "R2-B1",
+                            "action": "confirm_fix",
+                            "head_sha": fixed_head,
+                            "reason": "受入条件の修正を確認する。",
+                            "verification": [
+                                {"status": "passed", "summary": "回帰テストに合格"}
+                            ],
+                        }
+                    ],
+                }
+            ),
             "--wait",
         ).stdout
     )

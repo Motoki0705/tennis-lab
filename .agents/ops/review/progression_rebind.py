@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lib.ops_review import knowledge_evidence, knowledge_records
+from lib.ops_review import blocker_resolution, knowledge_evidence, knowledge_records
 from lib.ops_review.knowledge_progression import related_targets
 from lib.ops_review.merge_gate_impl import (
     bind_owner,
@@ -307,8 +307,12 @@ def needs_review(
     for n, fresh in entries.items():
         prior = state["targets"][str(n)]
         observed = materials.get(n, {})
+        trusted_heads = {
+            review.get("reviewed_heads", {}).get(str(n)),
+            prior.get("blocker_resolution", {}).get("head"),
+        }
         if (
-            review.get("reviewed_heads", {}).get(str(n)) != fresh["head_sha"]
+            fresh["head_sha"] not in trusted_heads
             or observed.get("merge_base_sha") != fresh["merge_base_sha"]
             or prior["issues"] != fresh["issues"]
             or prior["dependencies"] != fresh["dependencies"]
@@ -384,25 +388,18 @@ def apply(path: Path, store: Store, identity: str, spec: dict[str, Any]) -> None
 def verify_continuation(
     backend: LiveBackend, state: dict[str, Any], prs: list[int] | None
 ) -> None:
-    """Keep rebound inputs pinned through continuation, with explicit blocker fixes."""
-    review = state["review"]
-    findings = review.get("result", {}).get("blockers", [])
-    fixes = (
-        {n for finding in findings for n in finding["prs"]}
-        if review["stage"] == "parent_wait"
-        else set()
-    )
+    """Keep rebound inputs pinned through continuation."""
     for target in state["targets"].values():
         n = target["number"]
         stage = target.get("resume_stage", target["stage"])
         if (
             not target.get("rebound_head")
             or (prs is not None and n not in prs)
-            or stage not in {"gate_wait", "dependency_wait"}
+            or stage not in {"gate_wait", "dependency_wait", "blocker_wait"}
         ):
             continue
         pr = backend.pr(n)
-        head = pr["head"]["sha"] if n in fixes else target["rebound_head"]
+        head = target.get("blocker_resolution", {}).get("head", target["rebound_head"])
         target.update(backend.rebound_snapshot(target, pr, head=head))
         if reason := backend.human(state, target):
             raise ValueError(f"PR #{n}: {reason}")
@@ -453,7 +450,13 @@ def update_state(
         target.update(
             entries[n],
             stage="parent_wait",
-            resume_stage="gate_wait",
+            resume_stage=(
+                "blocker_wait"
+                if not rerun
+                and target.get("blocker_resolution")
+                and blocker_resolution.pending(state["review"], target)
+                else "gate_wait"
+            ),
             next_poll=0,
             observed_head=None,
             rebound_head=entry["head_sha"],
@@ -472,6 +475,8 @@ def update_state(
     if rerun:
         previous = state["review"]
         if previous["stage"] != "requested":
+            if table := blocker_resolution.table(state):
+                previous["blocker_responses"] = table
             state.setdefault("review_history", []).append(previous)
             state["review_basis_round"] = previous["round"] + 1
         else:
@@ -481,6 +486,8 @@ def update_state(
             "round": state["review_basis_round"],
             "rebind_heads": {str(n): entry["head_sha"] for n, entry in entries.items()},
         }
+        for target in state["targets"].values():
+            target.pop("blocker_resolution", None)
         request["instruction"] = spec["review_instruction"]
     state.setdefault("rebindings", []).append(
         {

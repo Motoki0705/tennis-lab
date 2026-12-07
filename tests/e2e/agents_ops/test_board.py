@@ -1640,6 +1640,7 @@ def prepare_roster(
             state=status, tokens={"tl_owner": board.service.owner_token(identity)}
         )
     state["panes"]["w1:child"] = {
+        "pane_id": "w1:child",
         "terminal_id": "term-child",
         "agent": "codex",
         "state": "working",

@@ -30,6 +30,9 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.selection import (
+    most_likely_transitions,
+)
 from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
     POSITION_TABLE,
@@ -112,7 +115,6 @@ from src.tennis_scene.analytics.statistics_scoring import (
 )
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
-    most_likely_transitions,
     pair_point,
 )
 from src.tennis_scene.analytics.statistics_serves import (
@@ -875,6 +877,7 @@ def _gt_hold(point: CanonicalPoint) -> str | None:
 def _loss_player(point: CanonicalPoint, winner: Side) -> str | None:
     cause = only_known(view.cause for view in point.local)
     if cause == "double_fault" and point.server == other_side(winner):
+        server: str | None
         server, _ = point.server_identity
         return server
     terminal_ids = {view.terminal_shot_id for view in point.local}
@@ -886,7 +889,8 @@ def _loss_player(point: CanonicalPoint, winner: Side) -> str | None:
         return None
     [shot] = terminal
     if cause in SHOT_ERRORS and shot.team == other_side(winner):
-        return shot.player
+        player: str | None = shot.player
+        return player
     if cause == "unreturned" and shot.role == "serve" and point.server == winner:
         receiver: str | None = only_known(view.receiver_player for view in point.local)
         return receiver

@@ -189,7 +189,6 @@ class Projection:
         prediction: Candidate | None = None,
         candidates: Sequence[Candidate] = (),
         reason: str | None = None,
-        runtime: bool = False,
         excluded: str | None = None,
         dependencies: Iterable[FactRecord] = (),
         blocked_by: Iterable[FactRecord] = (),
@@ -223,11 +222,6 @@ class Projection:
                 metadata=metadata,
             )
         else:
-            missing = (
-                MissingPrediction.STATISTICS_RUNTIME
-                if runtime
-                else MissingPrediction.NO_CANDIDATE
-            )
             record = FactRecord(
                 kind,
                 subject,
@@ -236,7 +230,7 @@ class Projection:
                 prediction=prediction,
                 candidates=tuple(candidates),
                 hold_reason=reason,
-                prediction_missing_reason=missing if prediction is None else None,
+                prediction_missing_reason=MissingPrediction.NO_CANDIDATE if prediction is None else None,
                 dependencies=deps,
                 blocking_dependencies=blockers,
                 chain=Chain.INHERITED if blockers else Chain.ROOT,
