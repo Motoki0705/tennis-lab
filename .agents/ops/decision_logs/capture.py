@@ -215,13 +215,12 @@ class Operation:
             ),
         }
         op = cls(journal.path.parent / "captures" / (new_id() + ".json"), row)
-        with op.transaction():
-            if judgement is not None:
-                judgement_record = validate_record(record("decision", scope, judgement))
-                row["decision_id"] = judgement_record["id"]
-                row["plan_id"] = judgement["next_actions"][0]["id"]
-                op.emit(judgement_record, "decision")
-            op.action("requested", f"{entrypoint}: requested")
+        if judgement is not None:
+            judgement_record = validate_record(record("decision", scope, judgement))
+            row["decision_id"] = judgement_record["id"]
+            row["plan_id"] = judgement["next_actions"][0]["id"]
+            op.emit(judgement_record, "decision")
+        op.action("requested", f"{entrypoint}: requested")
         return op
 
     @classmethod

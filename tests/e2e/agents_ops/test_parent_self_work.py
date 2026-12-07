@@ -168,6 +168,7 @@ def test_split_preserves_self_reservation_and_allows_only_stopping_it(
     )  # A legacy reservation without termination proof must retain its slot.
     args = (
         "delegate",
+        "--reserve-only",
         "--agent",
         "codex",
         "--branch",

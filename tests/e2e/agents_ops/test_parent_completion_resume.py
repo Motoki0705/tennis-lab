@@ -451,7 +451,10 @@ def test_closed_standalone_parent_resumes_same_session_and_finishes(
         extra=flow.environment(resumed),
         ok=False,
     )
-    assert "existing worker" in blocked.stdout
+    failure = json.loads(blocked.stdout)
+    assert failure["launch_state"] == "rejected"
+    assert failure["applied"] == "reservation_exists"
+    assert "location differs from the saved worker" in failure["reason"]
     development = importlib.import_module("parent.development")
     assert len(flow.row()["dispatch"]["jobs"]) == len(row["dispatch"]["jobs"])
     p.announce_completion()

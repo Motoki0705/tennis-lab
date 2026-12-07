@@ -157,7 +157,7 @@ def register(
     selection: dict[str, Any],
     options: dict[str, Any],
     *,
-    verification: dict[int, dict[str, str]],
+    verification: dict[int, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     from lib.ops_review import knowledge_records
     from lib.ops_review.knowledge_progression import transfer_parked
@@ -198,13 +198,16 @@ def register(
         entry["requirements_sha256"] = requirement_digests(
             parent, [children[i] for i in issues]
         )
-        proof = verification[n]
-        if (
-            proof["head"] != entry["head_sha"]
-            or proof["body_sha256"] != digest(pr.get("body") or "")
-        ):
-            raise ValueError(f"PR #{n}: HEAD or body changed during review registration")
-        entry["verification"] = proof["text"]
+        if verification is not None:
+            proof = verification[n]
+            if (
+                proof["head"] != entry["head_sha"]
+                or proof["body_sha256"] != digest(pr.get("body") or "")
+            ):
+                raise ValueError(
+                    f"PR #{n}: HEAD or body changed during review registration"
+                )
+            entry["verification"] = proof["text"]
         entry["dependencies"] = formal_dependencies(
             session, [children[n] for n in issues]
         )
@@ -222,17 +225,20 @@ def register(
                 "source": worker_source(session, child),
             }
         entries.append(entry)
-    closing = sorted({child for entry in entries for child in entry["issues"]})
-    session.record_results(
-        closing,
-        {
-            child: "\n\n".join(
-                entry["verification"] for entry in entries if child in entry["issues"]
-            )
-            for child in closing
-        },
-        reviewed_heads={entry["number"]: entry["head_sha"] for entry in entries},
-    )
+    if verification is not None:
+        closing = sorted({child for entry in entries for child in entry["issues"]})
+        session.record_results(
+            closing,
+            {
+                child: "\n\n".join(
+                    entry["verification"]
+                    for entry in entries
+                    if child in entry["issues"]
+                )
+                for child in closing
+            },
+            reviewed_heads={entry["number"]: entry["head_sha"] for entry in entries},
+        )
     identifier = f"parent-{session.parent}-{uuid.uuid4().hex}"
     request = {
         "schema_version": 4,
