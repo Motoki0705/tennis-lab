@@ -167,7 +167,7 @@ The JSON records the input pins, explicit reference mapping by fact kind, and co
   --mode teacher --policy policy.json > teacher.json
 ```
 
-Derivation uses the train split. A measured group with at least ten comparisons is `relax` at 90% accuracy or higher and `reject` below 70%. Other measured groups are `estimate`, including groups with fewer than ten comparisons. Groups without an independent comparison remain held and have a null policy decision. The policy records the exact audit SHA-256, input pins, thresholds and train counts. The same audit bytes and thresholds yield identical policy bytes.
+Derivation uses the train split. A measured group with at least ten comparisons is `relax` at 90% accuracy or higher and `reject` below 70%. Other measured groups are `estimate`, including groups with fewer than ten comparisons. Groups without an independent comparison remain held and have a null policy decision. The policy records the exact audit SHA-256, input pins, thresholds and train counts. The same audit bytes and thresholds yield identical policy bytes. Readers require matching ingest provenance, including the identity condition and derived input pin.
 
 | Mode | Records |
 | --- | --- |
@@ -177,7 +177,7 @@ Derivation uses the train split. A measured group with at least ten comparisons 
 
 `facts.readings.read_view` provides the same reading for Python callers. Each admitted record retains its original `decision`, the `adopted_value`, and its `policy` with the policy SHA-256 and adoption basis. A downstream hold keeps its own judgment. It requires its own prediction and matching policy group for admission. `diagnostics.unknown_groups` counts held rows whose group did not occur in train.
 
-The ledger supplements some holds from saved evidence. A/B uses consistent sequence server votes under `first_server_a` and two known pairs. GT serve holds use the uniquely linked sequence attempt and available service-box landing evidence. A missing service-box side can use the linked sequence's unique service court and the saved bounce coordinates. Prediction sources identify the saved evidence, and ambiguous matches or competing values retain a missing-prediction reason.
+The ledger supplements some holds from saved evidence. A/B uses consistent sequence server votes under `first_server_a` and two known pairs. The audit builds its A/B reference from score and annotation anchors within each split, translates the score ledger's first-server label into sequence order, and records shared V4 anchors as same-source evidence. GT serve holds require the accepted saved sequence binding and a uniquely linked attempt. A service-box prediction requires a unique service court and agreement across the complete bounce window. A legacy row with only nominal coordinates can support that prediction when its full window is one observed frame.
 
 Repeat `facts audit` with `--policy policy.json --comparison-output comparison.json --scenes-output policy-scenes.json` to check the policy on train and val. Comparison groups give raw adoption counts and independently evaluated and wrong counts by split, fact kind and mode. Independent comparisons use one admitted representative per physical fact per mode. `downstream_with_adopted_blockers` lists the still-held records whose recorded blockers were all admitted in that mode. Each scene record gains a `policy` field with its decision and applicable readings.
 
@@ -185,7 +185,7 @@ Repeat `facts audit` with `--policy policy.json --comparison-output comparison.j
 
 After approval of the threshold and policy, repeat the same audit with `--policy policy.json --score-test "$POLICY_SHA256"`. Supply the SHA-256 of the exact policy file. The target and reference inputs must match the pins used to derive the policy.
 
-Test scoring uses a persistent receipt in `${XDG_STATE_HOME:-$HOME/.local/state}/tennis-lab/fact-test-scores/`, keyed by benchmark and input mode. Use the same state directory across checkouts and invocations. The CLI reserves the receipt before scoring and completes it with the policy digest, input pins and test results. An existing receipt blocks another run for that configuration, including a changed policy or an interrupted run. Keep that receipt with the evaluation results.
+Test scoring requires analytics migration `0015_fact_test_score_receipts` and a connection allowed to write the receipt in the target database. The CLI reserves the benchmark and input mode in `fact_test_score_receipts` before scoring, then saves the policy digest, input pins and test results. The unique database key blocks repeats from other working directories or clients using that database, including a changed policy or an interrupted run. The migration preserves existing receipts on downgrade attempts.
 
 ## Attribute annotated shots to local players
 

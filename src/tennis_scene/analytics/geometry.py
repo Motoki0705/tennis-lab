@@ -588,6 +588,19 @@ def landing_line_call(
     return margin, "out_wide" if wide < 0 else "out_long"
 
 
+def _landing_window_calls(
+    positions: Sequence[XYZ], left: float, right: float, far: float, radius: float
+) -> list[str]:
+    return sorted(
+        {
+            landing_line_call(x, y, left, right, far, radius)[1]
+            if y > 0
+            else "self_court"
+            for x, y, _ in positions
+        }
+    )
+
+
 def _landing_event(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
@@ -789,18 +802,22 @@ def _landing(
                 {
                     "landing_context_reason": "service_box_side_unknown",
                     "landing_bin_evidence": bin_evidence,
+                    "service_box_line_call_candidates": {
+                        court: _landing_window_calls(
+                            landing_positions,
+                            *diagonal_service_box(profile, side),
+                            profile.service_line_m,
+                            profile.ball_radius_m,
+                        )
+                        for court, side in (("right", 1), ("left", -1))
+                    },
                 },
             )
         left, right = diagonal_service_box(profile, contact_x_side)
         far = profile.service_line_m
     margin, nominal = landing_line_call(x, y, left, right, far, profile.ball_radius_m)
-    candidates = sorted(
-        {
-            landing_line_call(px, py, left, right, far, profile.ball_radius_m)[1]
-            if py > 0
-            else "self_court"
-            for px, py, _ in landing_positions
-        }
+    candidates = _landing_window_calls(
+        landing_positions, left, right, far, profile.ball_radius_m
     )
     result = nominal if window_complete and candidates == [nominal] else "uncertain"
     return (

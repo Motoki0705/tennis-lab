@@ -8,19 +8,33 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from alembic import command
+from sqlalchemy import Engine, select
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db.connection import migration_config
+from src.tennis_scene.analytics.db.models import FactTestScoreReceipt
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts import audit_cli
 from src.tennis_scene.analytics.facts.contracts import Scope
-from src.tennis_scene.analytics.facts.policy import Thresholds, derive_policy
+from src.tennis_scene.analytics.facts.policy import (
+    FactPolicy,
+    Thresholds,
+    derive_policy,
+)
+from src.tennis_scene.analytics.facts.test_scoring import (
+    TestScoringReceipt as ScoringReceipt,
+)
 
 
 def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
+    postgres_db: Engine,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    command.upgrade(migration_config(), "head")
+    table = FactTestScoreReceipt.__table__
     benchmark_path = tmp_path / "benchmark"
     benchmark_path.mkdir()
     clips: list[Record] = [
@@ -127,7 +141,6 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
             }
         ],
     }
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://localhost/fixture")
     monkeypatch.setattr(
         audit_cli, "_read", lambda *_: (target, Scope(1, 1, 1), truth, Scope(1, 1, 2))
     )
@@ -202,7 +215,8 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     ):
         assert main(invalid) == 1
         assert capsys.readouterr().out == ""
-        assert not (tmp_path / "state").exists()
+        with postgres_db.connect() as connection:
+            assert connection.execute(select(table)).first() is None
 
     for score in (False, True):
         assert main([*policy_args, *(["--score-test", digest] if score else [])]) == 0
@@ -241,17 +255,18 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         assert all(("wrong" in group) == score for group in test_groups)
         if not score:
             assert captured.out.encode() == raw
-            assert not (tmp_path / "state").exists()
+            with postgres_db.connect() as connection:
+                assert connection.execute(select(table)).first() is None
 
-    [receipt] = (tmp_path / "state").rglob("*.json")
-    settled = receipt.read_bytes()
-    record = json.loads(settled)
+    with postgres_db.connect() as connection:
+        record = connection.execute(select(table.c.receipt)).scalar_one()
     assert record["policy_sha256"] == digest
     assert record["status"] == "completed"
     assert record["inputs"] == report["inputs"]
     assert record["results"]["readings"] == test_groups
     alternate = derive_policy(raw, Thresholds(min_comparisons=1))
-    for policy_bytes in (policy.read_bytes(), alternate):
+    for index, policy_bytes in enumerate((policy.read_bytes(), alternate), start=1):
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / f"state-{index}"))
         policy.write_bytes(policy_bytes)
         assert (
             main([*policy_args, "--score-test", sha256(policy_bytes).hexdigest()]) == 1
@@ -259,4 +274,32 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         captured = capsys.readouterr()
         assert captured.out == ""
         assert "Test scoring has already been reserved or completed" in captured.err
-        assert receipt.read_bytes() == settled
+        with postgres_db.connect() as connection:
+            assert connection.execute(select(table.c.receipt)).scalar_one() == record
+
+    # A second benchmark reserves the slot without finishing, as after a crash.
+    document = json.loads(raw)
+    document["inputs"]["ingest"]["benchmark_sha256"] = "9" * 64
+    interrupted = FactPolicy.load(derive_policy(json.dumps(document).encode()))
+    mismatched = {**interrupted.training_inputs, "other": "reference"}
+    with pytest.raises(ValueError, match="scope and inputs pinned"):
+        ScoringReceipt.reserve(
+            postgres_db, interrupted, interrupted.sha256, document["scope"], mismatched
+        )
+    ScoringReceipt.reserve(
+        postgres_db,
+        interrupted,
+        interrupted.sha256,
+        document["scope"],
+        document["inputs"],
+    )
+    with pytest.raises(ValueError, match="already been reserved"):
+        ScoringReceipt.reserve(
+            postgres_db,
+            interrupted,
+            interrupted.sha256,
+            document["scope"],
+            document["inputs"],
+        )
+    assert main(["db", "downgrade", "0014_published_match_summaries"]) == 1
+    assert "Fact test score receipts require" in capsys.readouterr().err

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from hashlib import sha256
-from pathlib import Path
 
 import pytest
 
@@ -38,9 +37,6 @@ from src.tennis_scene.analytics.facts.readings import (
     ReadingMode,
     admissions,
     read_view,
-)
-from src.tennis_scene.analytics.facts.test_scoring import (
-    TestScoringReceipt as ScoringReceipt,
 )
 
 SCOPE = {"owner_team_id": 1, "ingest_run_id": 1, "match_context_id": 1}
@@ -179,7 +175,7 @@ def test_readings_keep_original_decisions_and_only_adopt_each_held_fact_on_its_o
             downstream,
             still_blocked,
         ),
-        "auto",
+        INPUTS["ingest"],
     )
     policy = FactPolicy.load(
         derive_policy(
@@ -223,7 +219,7 @@ def test_readings_keep_original_decisions_and_only_adopt_each_held_fact_on_its_o
     ]
     with pytest.raises(ValueError, match="configuration"):
         read_view(
-            replace(ledger, input_mode="annotated_sequence"),
+            replace(ledger, input_configuration={"input_mode": "annotated_sequence"}),
             ReadingMode.TEACHER,
             policy,
         )
@@ -262,7 +258,9 @@ def test_audit_compares_each_prediction_source_and_deduplicates_copies_within_gr
     confirmed = replace(
         _record(4, SourceKind.MODEL, confirmed=True), subject=rule.subject
     )
-    ledger = FactLedger(Scope(1, 1, 1), (rule, copy, annotation, confirmed), "auto")
+    ledger = FactLedger(
+        Scope(1, 1, 1), (rule, copy, annotation, confirmed), INPUTS["ingest"]
+    )
     reference = Reference(
         ReferenceStatus.INDEPENDENT, (Witness("shot", "independent", {}),)
     )
@@ -279,19 +277,26 @@ def test_audit_compares_each_prediction_source_and_deduplicates_copies_within_gr
     assert groups["annotation"]["held_prediction_wrong"] == 1
 
 
-def test_reserved_test_cannot_be_retried_or_replaced_after_interruption(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    raw = _audit(_group("rule", 9, 1))
-    original = FactPolicy.load(derive_policy(raw))
-    alternate = FactPolicy.load(derive_policy(raw, Thresholds(min_comparisons=11)))
-    with pytest.raises(ValueError, match="inputs pinned"):
-        ScoringReceipt.reserve(
-            original, original.sha256, SCOPE, {**INPUTS, "other": "reference"}
+def test_policy_rejects_another_identity_configuration_with_the_same_ingest_mode() -> (
+    None
+):
+    raw = json.loads(_audit(_group("rule", 9, 1)))
+    measured = {
+        "input_mode": "annotated_sequence",
+        "identity_condition": "match_default",
+        "identity_links_sha256": "a" * 64,
+        "derived_inputs_sha256": "b" * 64,
+    }
+    raw["inputs"]["ingest"] = measured
+    policy = FactPolicy.load(derive_policy(json_export_bytes(raw)))
+    record = _record(1, SourceKind.RULE)
+    ledger = FactLedger(Scope(1, 1, 1), (record,), measured)
+    assert len(read_view(ledger, ReadingMode.TEACHER, policy).records) == 1
+    with pytest.raises(ValueError, match="configuration"):
+        read_view(
+            replace(
+                ledger, input_configuration={**measured, "identity_condition": "gt_id"}
+            ),
+            ReadingMode.TEACHER,
+            policy,
         )
-    receipt = ScoringReceipt.reserve(original, original.sha256, SCOPE, INPUTS)
-    for policy in (original, alternate):
-        with pytest.raises(ValueError, match="already been reserved"):
-            ScoringReceipt.reserve(policy, policy.sha256, SCOPE, INPUTS)
-    assert json.loads(receipt.path.read_bytes())["status"] == "reserved"

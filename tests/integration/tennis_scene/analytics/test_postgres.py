@@ -517,7 +517,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert "player_position_samples" in inspect(postgres_db).get_table_names()
     positions = TABLES["player_position_samples"]
     with postgres_db.begin() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0014_published_match_summaries"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0015_fact_test_score_receipts"
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
         position_id = _unresolved_position(connection, team, graph["match_contexts"], graph["clips"], graph["points"])
         position = _row(connection, positions, position_id)
@@ -525,7 +525,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0014_published_match_summaries"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0015_fact_test_score_receipts"
         assert _row(connection, positions, position_id) == position
 
 

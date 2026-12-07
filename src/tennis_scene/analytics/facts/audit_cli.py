@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.export import (
     json_export_sha256,
 )
 from src.tennis_scene.analytics.facts.audit import DEFAULT_SCORED_SPLITS, summarize
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.context import Tables
 from src.tennis_scene.analytics.facts.contracts import Scope
 from src.tennis_scene.analytics.facts.policy import FactPolicy
@@ -186,20 +187,6 @@ def _native_identity_reference(
     return {"player_identity_maps": identities, "team_pair_assignments": pairs}
 
 
-def _receipt(run: Record) -> Record:
-    summary = run["summary_json"]
-    return {
-        "input_mode": summary.get("input_mode", "gt"),
-        "definition_version": run["definition_version"],
-        "benchmark_sha256": run["v4_manifest_sha256"],
-        "projects_sha256": run["projects_json_sha256"],
-        "derived_inputs_sha256": run["derived_inputs_sha256"],
-        "identity_links_sha256": summary.get("identity_links_sha256"),
-        "match_settings_sha256": summary.get("match_settings_sha256"),
-        "oracle_clip_boundaries": summary.get("oracle_clip_boundaries"),
-    }
-
-
 def run(args: argparse.Namespace, engine: Engine) -> None:
     hold_policy = FactPolicy.load(args.policy.read_bytes()) if args.policy is not None else None
     if hold_policy is None and (args.score_test is not None or args.comparison_output is not None):
@@ -243,8 +230,8 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
     reference_release = selected["point_outcome_gt_releases"][0]
     inputs = {
         "ledger_sha256": json_export_sha256(ledger.to_record()),
-        "ingest": _receipt(ingest),
-        "reference_ingest": _receipt(reference_ingest),
+        "ingest": ingest_configuration(ingest),
+        "reference_ingest": ingest_configuration(reference_ingest),
         "reference_ingest_run_id": truth_scope.ingest_run_id,
         "reference_match_context_id": truth_scope.match_context_id,
         "outcome_gt": policy.to_json(),
@@ -258,7 +245,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
     if args.score_test is not None:
         assert hold_policy is not None
         receipt = TestScoringReceipt.reserve(
-            hold_policy, args.score_test, asdict(scope), inputs
+            engine, hold_policy, args.score_test, asdict(scope), inputs
         )
         scored |= {"test"}
     ref_tables = for_scored_splits({**truth, **selected}, scored)
@@ -305,7 +292,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         comparison = compare_readings(ledger, hold_policy, assessed, judgments, scored, digest)
         if receipt is not None:
             receipt.complete(report, comparison, digest)
-            print(f"test_scoring_receipt={receipt.path}", file=sys.stderr)
+            print(f"test_scoring_receipt={receipt.benchmark}/{receipt.input_mode}", file=sys.stderr)
         if args.comparison_output is not None:
             comparison_payload = json_export_bytes(comparison)
             args.comparison_output.write_bytes(comparison_payload)

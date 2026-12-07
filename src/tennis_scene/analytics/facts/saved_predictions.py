@@ -30,7 +30,10 @@ from src.tennis_scene.analytics.geometry import (
     landing_line_call,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
-from src.tennis_scene.analytics.sequence_outcomes import FIRST_SERVER_A
+from src.tennis_scene.analytics.sequence_outcomes import (
+    FIRST_SERVER_A,
+    SEQUENCE_BINDING,
+)
 from src.utils.tennis_scoring import other_side
 
 
@@ -186,14 +189,33 @@ def _landing_prediction(
         )
     [side] = choices
     quality = geometry["quality_json"]
+    if quality.get("landing_window_fully_observed") is not True:
+        return replace(
+            record, prediction_missing_reason=MissingPrediction.LANDING_INPUTS_MISSING
+        )
+    calls = quality.get("service_box_line_call_candidates")
+    if calls is None:
+        # A legacy row has only the nominal position. It covers the complete
+        # window only when that window is a single measured frame.
+        bounce = quality.get("first_bounce_evidence", {})
+        frame = bounce.get("original_frame")
+        if (
+            frame is None
+            or bounce.get("frame_uncertainty") != 0
+            or bounce.get("fractional_frame") != frame
+            or bounce.get("used_frames") != [frame]
+            or bounce.get("position_source_kind") != "observed"
+        ):
+            return replace(
+                record,
+                prediction_missing_reason=MissingPrediction.LANDING_INPUTS_MISSING,
+            )
     profile_row = profiles.get(geometry.get("profile_id", 0))
     position = quality.get("landing_analysis_xyz_m")
     if position is None:
-        xyz = tuple(geometry.get(f"first_bounce_{axis}_m") for axis in "xyz")
-        if all(value is not None for value in xyz):
-            position = analysis_xyz(
-                (xyz[0], xyz[1], xyz[2]), quality.get("hitter_court_side", 0)
-            )
+        x, y, z = (geometry.get(f"first_bounce_{axis}_m") for axis in "xyz")
+        if x is not None and y is not None and z is not None:
+            position = analysis_xyz((x, y, z), quality.get("hitter_court_side", 0))
     if (
         profile_row is None
         or position is None
@@ -214,6 +236,11 @@ def _landing_prediction(
         profile.service_line_m,
         profile.ball_radius_m,
     )
+    if calls is not None and set(calls.get(side, ())) != {value}:
+        return replace(
+            record,
+            prediction_missing_reason=MissingPrediction.AMBIGUOUS_SAVED_CANDIDATES,
+        )
     field = "confirmed" if court.get("confirmed") is not None else "candidates"
     source = FactSource(
         SEQUENCE_POINTS,
@@ -229,6 +256,11 @@ def _landing_prediction(
                 "service_court": side,
                 "landing": asdict(record.source),
                 "landing_analysis_xyz_m": list(position),
+                "window_field": (
+                    f"quality_json/service_box_line_call_candidates/{side}"
+                    if calls is not None
+                    else "quality_json/first_bounce_evidence"
+                ),
                 "profile_id": geometry["profile_id"],
             }
         },
@@ -265,6 +297,10 @@ def add_saved_predictions(
     }
     profiles = {
         row["id"]: row for row in projection.tables.get("court_net_profiles", ())
+    }
+    bindings = {
+        row["id"]: row["evidence_json"].get(SEQUENCE_BINDING)
+        for row in projection.tables.get("point_outcome_gt_labels", ())
     }
     for record in records:
         if record.decision != Decision.HELD or record.prediction is not None:
@@ -309,9 +345,21 @@ def add_saved_predictions(
             )
         else:
             assert event_id is not None
-            updated = _serve_prediction(
-                record,
-                attempts.get((event_id, record.kind), ()),
-                landings.get(event_id, ()),
-            )
+            binding = bindings.get((record.metadata or {}).get("label_id"))
+            if (
+                not binding
+                or binding.get("hold_reason") is not None
+                or binding.get("projection_id") != points[0]["id"]
+                or binding.get("point_id") != record.subject.point_id
+            ):
+                updated = replace(
+                    record,
+                    prediction_missing_reason=MissingPrediction.AMBIGUOUS_SEQUENCE_LINK,
+                )
+            else:
+                updated = _serve_prediction(
+                    record,
+                    attempts.get((event_id, record.kind), ()),
+                    landings.get(event_id, ()),
+                )
         projection.records[record.id] = updated

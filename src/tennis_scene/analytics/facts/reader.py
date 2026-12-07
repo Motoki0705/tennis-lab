@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_scopes,
     query_records,
 )
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.context import Projection, Tables
 from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
 from src.tennis_scene.analytics.facts.observations import (
@@ -51,8 +52,8 @@ def project_facts(tables: Tables, scope: Scope) -> FactLedger:
     project_gt_serves(projection, labels, contacts)
     add_saved_predictions(projection, landings)
     runs = tables.get("ingest_runs", ())
-    input_mode = runs[0]["summary_json"].get("input_mode", "gt") if runs else None
-    return FactLedger(scope, tuple(projection.records.values()), input_mode)
+    configuration = ingest_configuration(runs[0]) if runs else None
+    return FactLedger(scope, tuple(projection.records.values()), configuration)
 
 
 def read_facts(

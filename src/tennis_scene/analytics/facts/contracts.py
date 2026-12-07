@@ -222,7 +222,7 @@ class Scope:
 class FactLedger:
     scope: Scope
     records: tuple[FactRecord, ...]
-    input_mode: str | None = None
+    input_configuration: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         by_id = {record.id: record for record in self.records}

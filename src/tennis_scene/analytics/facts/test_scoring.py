@@ -1,33 +1,34 @@
-"""Reserve the one test comparison before any test judgments are computed."""
+"""Reserve the benchmark's test comparison in PostgreSQL before scoring."""
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
-from src.tennis_scene.analytics.export import Record, json_export_bytes
+from sqlalchemy import Engine, update
+from sqlalchemy.dialects.postgresql import insert
+
+from src.tennis_scene.analytics.db.models import FactTestScoreReceipt
+from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.policy import FactPolicy
 
-
-def _sync_directory(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+_TABLE = FactTestScoreReceipt.__table__
 
 
 @dataclass(frozen=True)
 class TestScoringReceipt:
-    path: Path
+    engine: Engine
+    benchmark: str
+    input_mode: str
     reservation: Record
 
     @classmethod
     def reserve(
-        cls, policy: FactPolicy, requested_sha256: str, scope: Record, inputs: Record
+        cls,
+        engine: Engine,
+        policy: FactPolicy,
+        requested_sha256: str,
+        scope: Record,
+        inputs: Record,
     ) -> TestScoringReceipt:
         if requested_sha256 != policy.sha256:
             raise ValueError(
@@ -38,31 +39,28 @@ class TestScoringReceipt:
                 "Test scoring requires the scope and inputs pinned by the policy"
             )
         benchmark = inputs["ingest"]["benchmark_sha256"]
-        key = sha256(f"{benchmark}\n{policy.input_mode}".encode()).hexdigest()
-        state_home = Path(
-            os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
-        )
-        path = state_home / "tennis-lab" / "fact-test-scores" / f"{key}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        mode = policy.input_mode
         record = {
-            "schema_version": "analytics_fact_test_scoring.v1",
+            "schema_version": "analytics_fact_test_scoring.v2",
             "status": "reserved",
             "policy_sha256": policy.sha256,
             "scope": scope,
             "inputs": inputs,
         }
-        try:
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError as exc:
+        with engine.begin() as connection:
+            reserved = connection.execute(
+                insert(_TABLE)
+                .values(benchmark_sha256=benchmark, input_mode=mode, receipt=record)
+                .on_conflict_do_nothing(
+                    index_elements=[_TABLE.c.benchmark_sha256, _TABLE.c.input_mode]
+                )
+                .returning(_TABLE.c.benchmark_sha256)
+            ).scalar_one_or_none()
+        if reserved is None:
             raise ValueError(
-                f"Test scoring has already been reserved or completed at {path}"
-            ) from exc
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(json_export_bytes(record))
-            stream.flush()
-            os.fsync(stream.fileno())
-        _sync_directory(path.parent)
-        return cls(path, record)
+                f"Test scoring has already been reserved or completed for {benchmark}/{mode}"
+            )
+        return cls(engine, benchmark, mode, record)
 
     def complete(self, audit: Record, comparison: Record, audit_sha256: str) -> None:
         result = {
@@ -83,13 +81,18 @@ class TestScoringReceipt:
                 ],
             },
         }
-        with NamedTemporaryFile(dir=self.path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(json_export_bytes(result))
-                stream.flush()
-                os.fsync(stream.fileno())
-                temporary.replace(self.path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        _sync_directory(self.path.parent)
+        with self.engine.begin() as connection:
+            completed = connection.execute(
+                update(_TABLE)
+                .where(
+                    _TABLE.c.benchmark_sha256 == self.benchmark,
+                    _TABLE.c.input_mode == self.input_mode,
+                    _TABLE.c.receipt == self.reservation,
+                )
+                .values(receipt=result)
+                .returning(_TABLE.c.benchmark_sha256)
+            ).scalar_one_or_none()
+            if completed is None:
+                raise ValueError(
+                    "The test scoring reservation changed before completion"
+                )
