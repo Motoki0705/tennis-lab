@@ -4,7 +4,8 @@
 
 比赛目录下的 `evaluation/splits.json` 记录训练、验证和测试片段的划分。
 `evaluation/player_identity.json` 保存四视角身份参考和对应的跟踪哈希，用于评估自动身份关联。
-两个文档均使用比赛内的片段名称。[保存格式](match.py)
+`evaluation/visual_hitters.json` 按击球事件和比赛内球员ID记录目视确认的击球者，并保留未能确认的原因。
+三个文档均使用比赛内的片段名称。[保存格式](match.py)
 
 `ball3d/` 验证历史component中的固定输入，在CPU上重算标准球轨迹。
 明治V6的覆盖率、观测退化和重新三角测量见[敏感性评估](ball3d/README.md)。

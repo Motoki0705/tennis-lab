@@ -27,6 +27,7 @@ from src.utils.geometry.triangulation import PinholeCamera
 _Text = Annotated[str, StringConstraints(pattern=r"\S")]
 _Frame = Annotated[int, Field(ge=0, lt=2**31)]
 _Camera = Annotated[str, Field(pattern=r"^cam(?:0|[1-9][0-9]*)$")]
+LEGACY_NOTE_SOURCE = re.compile(r"multiview-v[0-9]+|video_000|meiji(?:[_ -]?4cam)?|明治", re.IGNORECASE)
 
 
 class EvidenceRow(Document):
@@ -100,7 +101,7 @@ class BallEventAnnotation(Document):
 
     def model_post_init(self, context: Any) -> None:
         split_match_clip_id(self.clip_id)
-        if re.search(r"multiview-v[0-9]+", self.notes, re.IGNORECASE):
+        if LEGACY_NOTE_SOURCE.search(self.notes):
             raise ValueError("Event annotation notes must use version-independent descriptions")
         if len({event.id for event in (*self.events, *self.excluded_events)}) != len(
             self.events

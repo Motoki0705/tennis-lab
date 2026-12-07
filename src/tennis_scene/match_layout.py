@@ -134,6 +134,10 @@ class MatchLayout:
         return self.evaluation_dir / "player_identity.json"
 
     @property
+    def evaluation_visual_hitters_json(self) -> Path:
+        return self.evaluation_dir / "visual_hitters.json"
+
+    @property
     def clips_dir(self) -> Path:
         return self.root / "clips"
 

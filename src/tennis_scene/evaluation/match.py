@@ -5,7 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from src.tasks.base.annotation.contracts import Digest, Document
 from src.tennis_scene.match_layout import (
@@ -16,6 +16,7 @@ from src.tennis_scene.match_layout import (
 from src.tennis_scene.player_identity_schema import validate_player_identity_rows
 
 Split = Literal["train", "val", "test"]
+_Text = Annotated[str, StringConstraints(pattern=r"\S")]
 
 
 class EvaluationSplits(Document):
@@ -75,6 +76,54 @@ class PlayerIdentityReference(Document):
                 frames=clip.num_frames,
                 location=name,
             )
+
+
+class VisualHitterLabel(Document):
+    clip_name: str
+    source_event_id: _Text
+    frame: Annotated[int, Field(ge=0)]
+    subtype: _Text
+    player_id: _Text | None
+    visibility_status: Literal["confirmed", "confirmed_with_track_gap", "unidentifiable"]
+    audit_note: _Text
+    missing_reason: Literal["unidentifiable", "no_match_player_identity"] | None
+
+    def model_post_init(self, context: Any) -> None:
+        validate_clip_name(self.clip_name)
+        if (self.player_id is None) != (self.missing_reason is not None) or (
+            (self.visibility_status == "unidentifiable") != (self.missing_reason == "unidentifiable")
+        ):
+            raise ValueError("Visual hitter identity, visibility and exclusion reason disagree")
+
+
+class VisualHitterReference(Document):
+    schema_version: Literal[1]
+    match_id: str
+    source_labels_sha256: Digest
+    labels: Annotated[list[VisualHitterLabel], Field(min_length=1)]
+
+    def model_post_init(self, context: Any) -> None:
+        validate_match_id(self.match_id)
+        if len({(row.clip_name, row.source_event_id) for row in self.labels}) != len(self.labels):
+            raise ValueError("Duplicate visual hitter reference event")
+
+
+def read_visual_hitter_reference(
+    layout: MatchLayout, identities: PlayerIdentityReference,
+) -> tuple[VisualHitterReference, str]:
+    path = layout.evaluation_visual_hitters_json
+    layout.relative(path)
+    raw = path.read_bytes()
+    reference = VisualHitterReference.model_validate_json(raw)
+    if reference.match_id != layout.match_id or identities.match_id != layout.match_id:
+        raise ValueError("Visual hitter reference does not belong to the match")
+    for row in reference.labels:
+        clip = identities.clips.get(row.clip_name)
+        if clip is None or row.frame >= clip.num_frames or (
+            row.player_id is not None and row.player_id not in identities.registry_ids
+        ):
+            raise ValueError(f"{row.clip_name}/{row.source_event_id}: visual hitter reference disagrees with the match frame grid or player IDs")
+    return reference, sha256(raw).hexdigest()
 
 
 def read_match_splits(layout: MatchLayout) -> tuple[EvaluationSplits, str]:

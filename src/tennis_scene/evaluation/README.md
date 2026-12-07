@@ -4,7 +4,9 @@
 
 For match data, `evaluation/splits.json` assigns clips to train, validation,
 and test. `evaluation/player_identity.json` holds four-view visual identity
-references and their tracking hashes for scoring automatic linking. Both
+references and their tracking hashes for scoring automatic linking.
+`evaluation/visual_hitters.json` records the visually confirmed hitter by shot
+and match player ID, with a reason for each unresolved label. All three
 documents use the match's clip names. [Match evaluation schemas](match.py)
 
 `ball3d/` extracts verified inputs from saved component artifacts and replays
