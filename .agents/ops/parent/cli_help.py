@@ -15,11 +15,11 @@ TOPICS = {
     ),
     "workers": (
         "委任と統合",
-        "create-child delegate configure-delegation run-worker wait-worker inspect-worker ack-worker-result decide-worker-plan record-result stop resume",
+        "create-child delegate receive-worker configure-delegation record-result stop resume",
     ),
     "dispatch": (
         "自律親",
-        "start-worker continue-worker workflow-report record-cancellation",
+        "workflow-report record-cancellation",
     ),
     "review": (
         "正式レビューとマージ",
@@ -32,7 +32,7 @@ TOPICS = {
     "feedback": ("親運用の改善点", "feedback feedback-rotate"),
     "recovery": (
         "照合と復旧",
-        "reconcile stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log state-migrate",
+        "reconcile worker-diagnostics stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log state-migrate",
     ),
     "board": ("親同士の掲示板", "board"),
     "display": ("Herdrの担当表示", "display"),
@@ -40,20 +40,14 @@ TOPICS = {
 
 # Example suffixes follow the common prefix printed by the top-level help.
 EXAMPLES = {
+    "delegate": "delegate --child 1217\nIssue本文で起動する。続きは --resume --result-id ID --instruction-file FILE。調査への回答には --plan-action を加える。",
+    "receive-worker": "receive-worker --timeout 300\n担当親の次の出来事を受領する。通知の特定結果は --result-id ID。自律親の休止は --park。",
+    "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
     "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
     "agree": 'agree --spec agreement.json\n掲示板を出典にするときは human_confirmation に投稿の原文を置き、改行して最終行を「出典 board:投稿ID」にする。\n{"purpose":"モデルの再読込を減らす","scope":"推論入口","behavior":"共有モデルを再利用する","acceptance":"比較入力の出力が一致する","human_confirmation":"確認した人間の元発言と出典"}',
     "create-child": "create-child --spec child.json\nJSONは key、spec、任意の dependencies（先行子番号の配列）。specは .agents/ops/issues/README.md の「CLIと整合検査」にある子Issue入力。再送時は同じkeyとspecを使う。",
-    "delegate": "delegate --child 1217 --agent codex --branch codex/impl --worktree .claude/worktrees/impl\n最初が統合担当。補助担当は別のbranch・worktreeと --worker quality を指定。予約後は run-worker。",
-    "run-worker": "run-worker --child 1217 --worker quality --from BASE_SHA --prompt-file compare.md\n--fromは専用branch・worktree・共有入力・venvを準備して予約し、そのまま起動する。既存予約は--fromを省く。終了後に同じ担当へ追加検証を渡すには --resume --prompt-file next.md。調査結果だけを受け取る場合は --planning。\nagy手動親ではsetsid/&を使わずrun_commandの非同期タスクで直接起動し、wait-worker --after-run を接続する。",
-    "start-worker": "start-worker --child 1217 --worker quality --from BASE_SHA --prompt-file compare.md\n自律親用。返されたjob_idで予約を識別し、inspect-workerで終了と成果物を照合する。",
-    "continue-worker": "continue-worker --child 1217 --worker primary --prompt-file fix.md\n自律親用。同じbranch・sessionの終了を照合してから修正を渡す。",
-    "inspect-worker": "inspect-worker --child 1217 --worker quality\n実行状態とfinal_fileを確認する。手動担当は --result-id で通知が指すrunを指定できる。run_dirは次の待機や未起動取消に使う。",
-    "ack-worker-result": "ack-worker-result --id RESULT_ID\nstatusのworker_results.pendingにあるIDを指定し、対応済みの終端結果を記録する。",
-    "wait-worker": "wait-worker --child 1217 --worker quality --after-run none --timeout 900\n手動担当の再開前は直前のrun_dirを控え、--after-run RUN_DIRで後続runの記録から待つ。省略時は記録済みの最新runを待つ。\n終了値0は終了・回収済み。手動委任は監視・自動再開の終了まで待つ。runner_summary、final_file、followupで結果を確認する。124は時間満了で再待機可。2は理由を読み、inspect-workerで元runの状態を照合する。agy手動親もsetsid/&を付けずrun_commandの非同期タスクで直接実行する。",
-    "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\nrun-workerまたはinspect-workerが返したrun_dirを指定する。最新の手動起動でランナーの消滅とrun dirの不在を確認できたときに、予約とログ捕捉を未起動として終結する。同じ委任でrun-workerを再実行できる。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",
-    "decide-worker-plan": "decide-worker-plan --child 1217 --worker quality --action investigate --answer-file next.md\n直近の調査報告に対する判断を書く。approve / investigate / reject と具体的な回答を保存し、次の同sessionの継続時に渡す。",
     "record-worker-ended": "record-worker-ended --child 1217 --worker quality --delegation-id DELEGATION_ID --evidence-file ended.md\nstatusで対象IDを取得し、runnerと子孫の終了・回収を照合した根拠を書く。",
     "record-result": "record-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。",
     "review-request": "review-request --prs 1250 --instruction 品質比較を確認 --evidence-file - --wait\n検証結果をstdinで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。成果の記録もこの操作が行う。同じPRの再送は既存runを返す。",
@@ -95,7 +89,6 @@ DESCRIPTIONS = {
     "basis-revoke": "親全体の実行根拠の取消しを記録する。",
     "agreement-ignore-comments": "確認済みのコメント分類を明示記録する。",
     "configure-delegation": "この親の並列予約枠を変更する。補助担当も各1枠を使う。",
-    "decide-worker-plan": "調査報告への回答を保存する。approve / investigate / reject を選ぶ。",
     "review-inspect": "対象PRの正式レビュー候補、レビュー時と現在のHEAD、指摘、修正履歴を読み取る。",
     "note": "自由文の判断根拠を証拠用Issueへ保存する。",
     "sync": "正式な子・PR・停止理由を親Issueの進捗概要に反映する。",
@@ -110,7 +103,6 @@ DESCRIPTIONS = {
     "refresh-worker-plan": "引継ぎ後の担当と保存済みワーカー計画を照合する。",
     "record-worker-run": "既存の共通runner記録を、現在の手動委任へ登録する。--existing-pr PR を指定すると、未登録の作成workerをPRと照合して記録する。",
     "record-worker-ended": "確認済みの終了証拠を委任IDへ結び付けて枠を解放する。",
-    "cancel-worker-launch": "ランナーが終了し、run dirが作られていない手動起動を取り消す。",
     "evidence": "この親の機械証拠の保存先を照合する。--create で不足時に作成する。",
     "evidence-close": "クローズ済みの親に紐付く証拠用Issueを照合する。--apply で閉じる。--parent を省くとリポジトリ全体を照合する。",
     "worker-log-status": "ワーカーのターン単位の公開状況を読み取る。",

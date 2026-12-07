@@ -441,4 +441,4 @@ def require_followup_ended(row: dict[str, Any], child: int) -> None:
         and followup["state"] in worker_followup.ACTIVE
         and worker_followup.same_owner(row, followup)
     ):
-        raise ValueError(f"#{child}: worker follow-up is active; use wait-worker")
+        raise ValueError(f"#{child}: worker follow-up is active; use receive-worker")

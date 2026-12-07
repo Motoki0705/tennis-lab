@@ -12,6 +12,7 @@ PREFIX = "PARENT_RESULT"
 JOB = re.compile(r"(?:0-[0-9]{19}_[0-9TZ-]+_[0-9]+|[0-9]+_[0-9]+)_[A-Za-z0-9._-]+\.job")
 LOCAL_JOB = re.compile(r"[0-9]{8}T[0-9]{6}Z_[0-9a-f]{12}_[A-Za-z0-9._-]+")
 MAX_LOCAL_JOB_LEN = 200
+HEAD = re.compile(r"[0-9a-f]{40}")
 REPORTED_TERMINALS = frozenset({"done", "needs_parent"})
 TERMINAL_STATES = REPORTED_TERMINALS | {"error", "runtime_failed"}
 PUBLIC_REASONS = frozenset(
@@ -21,6 +22,7 @@ PUBLIC_REASONS = frozenset(
         "capacity_blocked",
         "event_already_consumed",
         "followup_controller_lost",
+        "legacy_ci_wait",
         "monitor_exited_before_terminal",
         "monitor_start_failed",
         "rejected_before_start",
@@ -35,7 +37,7 @@ def notice_reason(reason: str | None) -> str | None:
     if reason is None:
         return None
     code = reason.partition(":")[0]
-    return code if code in PUBLIC_REASONS else "details_in_inspect_worker"
+    return code if code in PUBLIC_REASONS else "details_in_worker_result"
 
 
 def is_valid_local_job_id(job: Any) -> bool:
@@ -60,11 +62,17 @@ def parse_report(text: str) -> dict[str, Any]:
         raise ValueError(f"{PREFIX}: invalid JSON") from exc
     if (
         not isinstance(report, dict)
-        or set(report) != {"schema_version", "state", "wait"}
-        or type(report["schema_version"]) is not int
-        or report["schema_version"] != 1
+        or type(report.get("schema_version")) is not int
+        or report["schema_version"] not in (1, 2)
     ):
         raise ValueError(f"{PREFIX}: invalid fields or schema_version")
+    fields = {"schema_version", "state", "wait"}
+    if report["schema_version"] == 2:
+        fields |= {"pr", "head", "verification"}
+    if set(report) != fields:
+        raise ValueError(f"{PREFIX}: invalid fields")
+    if report["schema_version"] == 2:
+        _validate_evidence(report)
     state, wait = report["state"], report["wait"]
     if isinstance(state, str) and state in REPORTED_TERMINALS and wait is None:
         return report
@@ -82,9 +90,50 @@ def parse_report(text: str) -> dict[str, Any]:
             is_valid_local_job_id,
             "local requires unique local job_ids",
         )
+    elif wait.get("kind") == "ci" and report["schema_version"] == 1:
+        _validate_legacy_ci(wait)
     else:
         raise ValueError(f"{PREFIX}: unknown wait kind")
     return report
+
+
+def _validate_evidence(report: dict[str, Any]) -> None:
+    head, pr = report["head"], report["pr"]
+    if head is not None and (not isinstance(head, str) or not HEAD.fullmatch(head)):
+        raise ValueError(f"{PREFIX}: head must be a full commit SHA or null")
+    if pr is not None and (type(pr) is not int or pr < 1 or head is None):
+        raise ValueError(f"{PREFIX}: pr requires a positive number and full head")
+    checks = report["verification"]
+    if not isinstance(checks, list) or any(
+        not isinstance(check, dict)
+        or set(check) != {"status", "summary"}
+        or check["status"] not in ("passed", "failed", "not_run")
+        or not isinstance(check["summary"], str)
+        or not check["summary"].strip()
+        for check in checks
+    ):
+        raise ValueError(f"{PREFIX}: invalid verification")
+
+
+def _validate_legacy_ci(wait: dict[str, Any]) -> None:
+    fields = {"kind", "pr", "head", "resume_on_success"}
+    if wait.get("resume_on_success") is True:
+        fields.add("next_step")
+    if (
+        set(wait) != fields
+        or type(wait["pr"]) is not int
+        or wait["pr"] < 1
+        or not isinstance(wait["head"], str)
+        or not HEAD.fullmatch(wait["head"])
+        or type(wait["resume_on_success"]) is not bool
+        or (
+            "next_step" in wait
+            and (
+                not isinstance(wait["next_step"], str) or not wait["next_step"].strip()
+            )
+        )
+    ):
+        raise ValueError(f"{PREFIX}: invalid saved CI wait")
 
 
 def _validate_job_ids(

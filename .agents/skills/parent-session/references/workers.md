@@ -26,51 +26,27 @@ build 成功時だけ parity へ進み、parity 合格時だけ全件計測へ�
 資源枠を変える場合や新たな判断が要る境界ではジョブを分け、[既存の待機宣言](#ローカルqueue長時間コマンドの待機) で結果を受け渡す。
 再開時は保存した証拠を固定条件と照合し、実行済みの段階と消費した再試行回数を確認して続ける。
 
-## 同じIssueに二人を割り当てる例
+## 委任と受領
 
-親1216・担当Issue1217の例。両担当の基準commitを固定する。`--from` が担当別のbranch・worktree・共有入力・venv・出力を準備し、予約と初回起動を行う。メインcheckoutの `.claude/worktrees/` に作成する。各担当への指示に作業範囲・受入条件・返すcommitまたは測定結果を書く。
-
-Claude Code / Codex の手動親では、`setsid ... &` で背景起動する。
-
-```bash
-p=(tl parent --parent 1216)
-base=$(git rev-parse origin/main)
-run_logs=$(mktemp -d)
-setsid "${p[@]}" run-worker --child 1217 --worker primary --from "$base" --prompt-file impl.md </dev/null >"$run_logs/impl.log" 2>&1 &
-```
-
-primaryの予約を `status` で確認したら、実装の終了を待たずに補助担当を起動する。
+親は目的・範囲・受入条件を子Issueに書く。ワーカーが進め方を決める。
+Claude Code・Codex・agyの手動親と自律親は、起動と受領に同じ操作を使う。
 
 ```bash
-setsid "${p[@]}" run-worker --child 1217 --worker quality --from "$base" --prompt-file compare.md </dev/null >"$run_logs/quality.log" 2>&1 &
+tl parent --parent 1216 delegate --child 1217
+tl parent --parent 1216 receive-worker
 ```
 
-自律親は各担当に `start-worker --from 基準commit` を使う。ワーカーはSol、通常max。補助担当も1枠を使い、GPU・Blenderの使用はtraining queueで調停する。
+`delegate` は専用branch・worktree・共有入力・venvを準備し、起動を確認して返す。
+別の担当を足す場合は `--worker quality` を指定する。比較などで基準commitを揃える場合は `--from BASE_SHA` を使う。
+先に予約した専用worktreeも照合して使える。子Issueにない文脈は `--instruction-file FILE` で渡す。
+調査だけを任せる場合は `--planning` を指定する。
 
-### agy手動親での起動と監視
+`receive-worker` は親Issueの全担当から次の未受領結果を返す。返る内容には `event.kind`、結果ID、最終報告本文、報告されたPR・完全HEAD・検証結果、次に取れる操作がある。通知から受け取る場合も `--result-id ID` に同じIDを指定する。時間満了は終了値124で、同じ指定で再度待てる。自律親が作業枠を返して待つ場合は `--park` を付け、返った `workflow_report` を親ターンの最終文にする。
 
-`agy` 手動親では `setsid ... &` を使わない。`agy` の `run_command` はシェル終了時に背景プロセス（`setsid ... &` を含む）を回収するため、ログ 0 バイト・未委任のまま `exit 0` で失敗する。仮に親シェル終了後に残っても、reparent により [agy_session.py](../../../ops/lib/agy_session.py) の前景TUI祖先照合に通らない。
+続きや質問への回答は `delegate --child 1217 --resume --result-id ID --instruction-file FILE` で同じ担当に渡す。調査への判断を結び付ける場合は `--plan-action approve`、`investigate` または `reject` を加える。同じIssueに複数担当がいる場合は担当名も指定する。
+起動応答を失ったときは結果IDと入力をそのまま使い、同じ依頼の起動記録を確認する。
 
-- `run-worker` は `setsid` や末尾 `&` を付けず、`run_command` の非同期タスクとして直接起動する（起動失敗やターン終了の通知も `run_command` で受け取れる）。
-
-```bash
-tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" --prompt-file impl.md
-```
-
-- `wait-worker --after-run` も `setsid` や末尾 `&` を付けず、`run_command` の非同期タスクとして直接起動する。runの登録前から待てる。起動自体の成否は `run-worker` の結果や `inspect-worker` で確認する。
-
-## 待つ、追加する、受け入れる
-
-- `launch_plan` の `action=ready`、既存予約、依存・枠の待機理由を確認する。別の担当を同じIssueへ追加するときは、成果PRがopenでも新しい名前とworktreeを指定できる。複数人になったら、既存担当への操作にも `--worker primary` または補助担当名を付ける。
-- 現在のrunを待つには `wait-worker --child 1217 --worker primary` を使う。終了と回収を確認できれば直ちに結果を返す。
-- 初回の起動前は `wait-worker --child 1217 --worker quality --after-run none --timeout 900` を使う。次の手動起動を予定している場合は、起動前に `inspect-worker` で直前の `run_dir` を控え、`--after-run RUN_DIR` を指定する。待機対象は指定の次に記録されるrunから始まる自動再開系列。
-- `--after-run` の待機中は、後続の未登録・自動再開の枠待ち・予約済み・登録済みを `wait_target` として標準エラーに表示する。指定したrunに終了記録があるかも表示する。現在のrunを確認したい場合は `--after-run` を省いた例を使う。起動を予定している場合はそのまま待機できる。
-- `wait_state=ended` は、宣言を受けた監視と自動再開がある場合はその一連の終了まで含む。最後のrunの成否は `runner_summary`、成果は `final_file`、監視の成否・親の判断・再開回数は `followup` で確認する。終了コード124は読取側の時間満了。同じ指定で再待機できる。終了コード2は理由を読んで [復旧](recovery.md) へ進む。
-- 手動親は `wait-worker` を起動していない場合も、呼び鈴や `worker_results` のIDを `inspect-worker --child 1217 --worker primary --result-id RESULT_ID` に渡して、終了したrunの `followup` と `final_file` を確認できる。通知と待機が両方届いた場合は `worker_result_id` で照合する。他の操作で対応した結果は `ack-worker-result --id RESULT_ID` で記録する。[CLIの通知と対応済みの定義](../../../ops/parent/README.md#ワーカー終端通知)
-- 通常PRの実装やblocker修正の依頼には、[ローカルqueue・長時間コマンドの待機](#ローカルqueue長時間コマンドの待機) に沿って引き渡し条件を書く。親は `done` のターンの終了・回収とローカル検証の結果を照合し、[レビューとマージ](review.md) に進む。
-- 調査だけを任せるターンは `--planning`。結果から次の方針を決め、必要に応じて `decide-worker-plan` で回答を結び付ける。同じ担当に続きやblocker修正を頼むときは、終了・回収を照合して手動の `run-worker --resume` または自律の `continue-worker` を使う。
-- 補助担当はcommitまたは測定結果を返す。統合担当が競合を解消して統合HEADを検証し、担当Issueを閉じるPRに `Closes #1217` を書く。親はPRのbranch・HEADと条件ごとの証拠を確かめ、[レビューとマージ](review.md) の手順に進む。個別に受入だけを記録する場合は `record-result`。
-- 複数担当の一人を止めるには `stop-worker --worker 名前`。Issue全体の保留は `stop` を使う。自律親で担当が一人のときの `stop-worker` は、対象Issueを保留し、依存して保留されたjobにも停止を要求する。影響先は `launch_plan` で確認する。停止要求だけでは終了・枠解放は確定しない。[終了が不明な場合](recovery.md)
+補助担当のcommitや測定結果は統合担当が取り込み、統合HEADを検証する。親は実装やblocker修正の報告と受入条件を照合し、[レビューとマージ](review.md) に進む。稼働状況は `tl worker-status` で確認でき、担当を停止するときは `stop-worker` を使う。実行証拠が不足している場合は [復旧](recovery.md) の手順で元のrunを照合する。
 
 **未マージの依存PRを土台にする場合**は、`stacked_on` の全headを取り込み、実際に積んだ境界commitを保存する。依存先が一つなら先行branchを後続PRのbaseにする。先行PRのマージ後、cleanな後続worktreeでその境界から後続のcommitだけをmainへ載せ替え、PRのbase・差分・ローカル検証を新HEADで確認する。先行がsquash mergeされても、保存した境界を使える。
 
@@ -115,13 +91,13 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 - 計測の例「条件AとBを共有queueに投入し、両方のjob IDを宣言して終了。結果を受け取ったターンで集計して記録する」
 - 長時間ローカル検証の例「固定入力での再現テストを `tl parent-local-jobs start` で起動し、`job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認する」
 
-手動委任では `run-worker` が宣言を検査する。監視はユーザーのsystemd transient serviceで実行する。GitHubとCodexのCLI認証は、そのユーザーの設定を使う。queueは宣言した全jobの終端を待ち、終了状態・ログ・取得できた出力先をまとめて一度だけ渡す。`local` は [local_jobs.py](../../../ops/parent/local_jobs.py) がGPU queue枠を消費せず独立したsystemd user transient service（`tennis-lab-local-job-<job_id>`）として実行するため、worker終了や共通ランナーのプロセス回収後も継続し、監視が全jobの完了を待って `exit_code`・`log`・`log_excerpt` をまとめて一度だけ渡す（保存先は `PARENT_LOCAL_JOBS_DIR` または `<state_dir>/local-jobs`）。再開が必要で枠が埋まっているときは、CLIが結果を保存し、空き枠を取得して再開する。[自動再開の上限](../../../ops/parent/README.md#自動再開の上限)や人間の判断が返ったら、理由と成果を照合し、続行するときは手動でワーカーを再開する。
+親CLIが待機宣言を検査する。監視はユーザーのsystemd transient serviceで実行する。GitHubとCodexのCLI認証は、そのユーザーの設定を使う。queueは宣言した全jobの終端を待ち、終了状態・ログ・取得できた出力先をまとめて一度だけ渡す。`local` は [local_jobs.py](../../../ops/parent/local_jobs.py) がGPU queue枠を消費せず独立したsystemd user transient service（`tennis-lab-local-job-<job_id>`）として実行するため、worker終了や共通ランナーのプロセス回収後も継続し、監視が全jobの完了を待って `exit_code`・`log`・`log_excerpt` をまとめて一度だけ渡す（保存先は `PARENT_LOCAL_JOBS_DIR` または `<state_dir>/local-jobs`）。再開が必要で枠が埋まっているときは、CLIが結果を保存し、空き枠を取得して再開する。[自動再開の上限](../../../ops/parent/README.md#自動再開の上限)や人間の判断が返ったら、理由と成果を照合し、続行するときは手動でワーカーを再開する。
 
 共有queueの `worker: RUNNING` は親側が委任前に確認する。停止中なら親側の独立したサービスで `training_queue.sh serve` を起動する。委任した子はworktreeから `add` を行い、queue workerを起動しない。子の共通ランナーは終了時に子孫を回収するため、子から起動したqueue workerと実行中jobも停止する。終了値143では、子の終了とqueue workerの停止が同時刻か確認する。専用のqueueを使うなら、親CLIの `TRAINING_QUEUE_DIR` を起動前に指定して子と共有する。
 
 実行内容と予算が合意済みなら、GPUが混雑していても子はその場でFIFOの末尾に登録し、返った `.job` IDを `wait.kind: "queue"` で宣言する。委任する本番学習と全件計測には `--estimate-seconds` を付ける。短いsmoke、既存の自動呼出し、人の手動投入では任意。前段の結果に依存する計測の投入条件は具体指示に記す。開始・終了の見込みは [training-queue の予定表示](../../training-queue/SKILL.md#estimating-and-observing-the-schedule) で確認する。
 
-自律親にも同じ宣言が届く。子の終了イベントで `inspect-worker` と `final_file` を照合し、外部の結果を得た後に `continue-worker` で継続する。[自律親](dispatch.md) の待機手順を使う。コンフリクト等の自動gate修正は専用JSONを受ける [レビュー進行](review.md) が扱う。
+自律親も `receive-worker` で系列の結果を受け取る。コンフリクト等の自動gate修正は専用JSONを受ける [レビュー進行](review.md) が扱う。
 
 ## Colabの長時間ジョブ
 

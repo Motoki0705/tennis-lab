@@ -31,16 +31,16 @@
 `base_sha` は今回の実験の開始commit、`experiment_brief` は具体指示のファイル。
 
 ```bash
-tl parent --parent "$research_issue" run-worker \
+tl parent --parent "$research_issue" delegate \
   --child "$loop_issue" --worker "$experiment_worker" \
-  --from "$base_sha" --prompt-file "$experiment_brief"
+  --from "$base_sha" --instruction-file "$experiment_brief"
 ```
 
 初回は `--from` で作った専用worktreeを使う。同じ実験の続きは既存worktree・ワーカーを指定して
-`run-worker --resume` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/references/workers.md) を使う。
+`delegate --resume --result-id ID` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/references/workers.md) を使う。
 
 - 親が共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。`--issue` は委任先の研究ループの子、`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
-- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../parent-session/references/workers.md#ciローカルqueueの待機) と成果物を照合する。
+- 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) と成果物を照合する。
 - 実験の基準commitから実行commitまでの `git diff --name-status` と `git diff` を読み、作業ツリーの `git status --short` も確認する。禁止パスとともに、許可された設定変更による評価コード・GT・データ版の差し替えがないか実行コマンドと記録で照合する。条件違反の測定は比較から外し、その理由を残して固定条件でやり直す。
 
 ## 成果の確定と連絡
@@ -99,8 +99,8 @@ issueへの記録は [記録と終了](../../parent-session/references/finish.md
 現在のPRをdraftのまま、既に予約したworktreeで最終記録を作る初回ターンを起動する。
 
 ```bash
-tl parent --parent "$research_issue" run-worker \
-  --child "$loop_issue" --worker primary --prompt-file "$final_brief"
+tl parent --parent "$research_issue" delegate \
+  --child "$loop_issue" --worker primary --instruction-file "$final_brief"
 ```
 
 最終記録を揃えたら、本文に `Closes #<研究ループの子>` と現HEADの実行証拠を書き、記録PRをreadyにする。

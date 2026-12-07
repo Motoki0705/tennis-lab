@@ -35,14 +35,10 @@ COMMANDS = {
     "agree": "record",
     "create-child": "record",
     "basis-record": "record",
-    "run-worker": "start_ai",
-    "start-worker": "start_ai",
-    "continue-worker": "continue_ai",
     "record-worker-run": "record",
     "record-worker-ended": "verify",
     "cancel-worker-launch": "stop",
     "record-result": "verify",
-    "decide-worker-plan": "record",
     "note": "record",
     "delegate": "record",
     "stop": "stop",
@@ -54,7 +50,7 @@ COMMANDS = {
     "merge-knowledge": "merge",
     "merge-continue": "resume",
     "merge-confirm": "verify",
-    "inspect-worker": "fetch",
+    "worker-diagnostics": "fetch",
     "publish-worker-log": "publish",
     "worker-log-status": "fetch",
 }
@@ -163,8 +159,8 @@ def _begin(
     if args.command not in COMMANDS:
         return None
     operation = COMMANDS[args.command]
-    if args.command == "run-worker" and args.resume:
-        operation = "continue_ai"
+    if args.command == "delegate" and not args.reserve_only:
+        operation = "continue_ai" if args.resume or args.replace_session else "start_ai"
     if args.command == "publish-worker-log" and args.retry:
         operation = "retry_publication"
     if getattr(args, "retry_of", None):
@@ -245,14 +241,14 @@ def _begin(
     scope = None
     phase = task.get("preflight", {})
     if (
-        args.command == "run-worker"
+        args.command == "delegate"
         and args.resume
         and phase.get("migration_unstarted")
         and not task.get("worker_runs")
     ):
         operation = "start_ai"
-    public_turn = len(phase.get("turns", [])) + (
-        1 if args.command in {"run-worker", "start-worker", "continue-worker"} else 0
+    public_turn = len(phase.get("turns", [])) + int(
+        operation in {"start_ai", "continue_ai"}
     )
     if phase.get("public_key") and public_turn:
         scope = {
@@ -380,11 +376,8 @@ def _complete(args: argparse.Namespace, value: Any, *, exit_code: int = 0) -> An
         except Exception:
             op.mark_failed(lost_source="review.binding")
     is_worker = args.command in {
-        "run-worker",
-        "start-worker",
-        "continue-worker",
         "record-worker-run",
-    }
+    } or (args.command == "delegate" and not args.reserve_only)
     if is_worker:
         # Real runners deliver at durable writes; this also imports existing or
         # fake runner records after the exact binding has been verified.
@@ -406,7 +399,7 @@ def _complete(args: argparse.Namespace, value: Any, *, exit_code: int = 0) -> An
             warn()
     state: str | None = "ended"
     status = "success" if exit_code == 0 else "failure"
-    if args.command == "run-worker" and exit_code == 0:
+    if args.command == "record-worker-run" and exit_code == 0:
         runtime_results = [
             r for r in op.records("result") if "runner.result:" in r["data"]["summary"]
         ]
@@ -418,9 +411,12 @@ def _complete(args: argparse.Namespace, value: Any, *, exit_code: int = 0) -> An
         state, status = "rejected_before_start", "rejected"
     elif isinstance(value, dict) and value.get("launch_state") == "runtime_unconfirmed":
         state, status = "unknown", "unknown"
-    elif args.command in {
-        "start-worker",
-        "continue-worker",
+    elif (
+        args.command == "delegate"
+        and not args.reserve_only
+        and isinstance(value, dict)
+        and value.get("applied") in {"request_saved", "reserved", "started"}
+    ) or args.command in {
         "review-request",
         "merge-knowledge",
     }:
@@ -626,14 +622,12 @@ def reason_reference(
         original = next(
             d for d in decisions if d["decision_id"] == reference["decision_id"]
         )
-        evidence = source(
-            "parent.decide-worker-plan", "saved planning answer", original
-        )
+        evidence = source("parent.delegate", "saved planning answer", original)
     elif kind == "model_reason":
         original = session.worker_task(reference["child"])
         require(bool(original.get("model_reason")), "reference_unavailable")
         evidence = source(
-            "parent.run-worker", "saved model_reason", original["model_reason"]
+            "parent.delegate", "saved model_reason", original["model_reason"]
         )
     elif kind == "review_reason":
         request = next(

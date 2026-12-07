@@ -22,6 +22,7 @@ from .execution import authorization
 from .improvements import get, lock_key, require
 from .repair_admission import require_repair_labels
 from .session import ParentSession
+from .state import RegistryConflict
 
 if TYPE_CHECKING:
     from .github import GitHub
@@ -38,6 +39,7 @@ class ManualExecution:
     spawned: bool
     reused: bool = False
     repair_claim: str | None = None
+    retryable_conflict: bool = False
 
 
 def _stop_repair_launcher(process: subprocess.Popen[bytes]) -> None:
@@ -220,6 +222,7 @@ def execute_manual(
             ),
             False,
             repair_claim=repair_claim,
+            retryable_conflict=isinstance(exc, RegistryConflict),
         )
 
 

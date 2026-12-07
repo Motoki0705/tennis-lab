@@ -39,6 +39,7 @@
     "parent": {"module": "parent"},
     "parent-cli": {"module": "parent.cli"},
     "parent-local-jobs": {"module": "parent.local_jobs"},
+    "parent-worker-launch": {"module": "parent.worker_launch"},
     "parent-worker-monitor": {"module": "parent.worker_monitor"},
     "project-progress": {"module": "project_progress"},
     "retrieval-mcp": {"module": "lib.review_tools.mcp_server"},

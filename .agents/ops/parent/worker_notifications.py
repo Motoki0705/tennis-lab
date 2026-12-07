@@ -99,8 +99,7 @@ def _message(parent: int, notice: Mapping[str, Any]) -> str:
     return (
         f"[worker-result:{identifier}] parent #{parent} child #{notice['child']}"
         f" {notice['worker']} {notice['result']}{reason}。"
-        f"tl parent --parent {parent} inspect-worker --child {notice['child']}"
-        f" --worker {notice['worker']} --result-id {identifier}"
+        f"tl parent --parent {parent} receive-worker --result-id {identifier}"
     )
 
 
@@ -325,13 +324,20 @@ def mark_handled(
 
 
 def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
+    return available(row, identity)
+
+
+def available(
+    row: Mapping[str, Any], identity: str | None, *, include_handled: bool = False
+) -> list[dict[str, Any]]:
     if identity is None or not _owned(row, identity) or not row.get(FIELD):
         return []
     owners = notification_owners.sources(row)
     notices = [
         {field: notice[field] for field in PUBLIC_FIELDS}
         for notice in row[FIELD].values()
-        if notification_owners.matches(owners, notice) and not notice["acknowledged"]
+        if notification_owners.matches(owners, notice)
+        and (include_handled or not notice["acknowledged"])
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
 

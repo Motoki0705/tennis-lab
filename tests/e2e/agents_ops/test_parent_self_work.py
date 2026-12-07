@@ -141,6 +141,7 @@ def test_completed_children_do_not_reopen_parent_as_work(parent_env: ParentEnv) 
     tree = p.worktree("self")
     denied = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "1",
         "--agent",
@@ -184,7 +185,7 @@ def test_split_preserves_self_reservation_and_allows_only_stopping_it(
         denied = p.cli(*args, "--child", str(child), ok=False)
         assert "work targets changed" in denied.stderr
     denied = manual(
-        p, "run-worker", "--child", "1", "--prompt-file", p.note(), ok=False
+        p, "fixture-run", "--child", "1", "--prompt-file", p.note(), ok=False
     )
     assert "work targets changed" in denied.stderr
     assert store(p).read_data()["parents"]["o/r#1"]["tasks"] == {"1": saved}
@@ -251,6 +252,7 @@ def test_removed_formal_children_do_not_silently_switch_to_self(
     tree = p.worktree("child")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -318,6 +320,7 @@ def test_unregistered_self_pr_blocks_new_child_execution_and_acceptance(
     for command in (
         (
             "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--agent",
@@ -360,6 +363,7 @@ def test_ended_reparented_child_keeps_history_without_blocking_its_sibling(
     tree = p.worktree("moved")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -524,6 +528,7 @@ def test_three_assignments_run_self_work_and_finish_independently(
             )
             p.cli(
                 "delegate",
+                "--reserve-only",
                 "--child",
                 str(number),
                 "--agent",
@@ -546,7 +551,7 @@ def test_three_assignments_run_self_work_and_finish_independently(
             assert status["phase"] == "要件合意済み"
             manual(
                 p,
-                "run-worker",
+                "fixture-run",
                 "--child",
                 str(number),
                 "--prompt-file",
@@ -630,7 +635,7 @@ def test_postmerge_worker_check_requires_parent_acceptance(gate_env: GateEnv) ->
     restart.write_text("前のrunの終了・回収と同じworkerを確認した。")
     manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "1",
         "--resume",
@@ -645,7 +650,7 @@ def test_postmerge_worker_check_requires_parent_acceptance(gate_env: GateEnv) ->
     checked_turn = current["preflight"]["turns"][-1]["snapshot"]["turn_id"]
     rejected = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "1",
         "--resume",

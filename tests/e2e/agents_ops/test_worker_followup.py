@@ -38,17 +38,17 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_wait_worker import (
-    WAIT_SLEEP_PROBE,
+from tests.e2e.agents_ops.test_worker_receipt import command as wait_command
+from tests.e2e.agents_ops.test_worker_receipt import (
     connected,
     listening,
     message,
+    poll_sleep_probe,
+    receiving,
     running,
 )
-from tests.e2e.agents_ops.test_wait_worker import command as wait_command
 from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
-from tests.support.time_limit import time_limit
 
 HEAD = "a" * 40
 DONE = 'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
@@ -61,6 +61,34 @@ FAKE_SERVICE = r"""
 import json, os, shlex, socket, subprocess, sys, tempfile, uuid
 from pathlib import Path
 args = sys.argv[1:]
+if "--service-type=exec" in args:
+    if os.environ.get("FAKE_LAUNCH_SERVICE_REFUSED"):
+        sys.exit("fixture systemd refused worker launch")
+    command = args[args.index("--") + 1:]
+    root = Path(os.environ["FAKE_SERVICE_ROOT"])
+    env = dict(os.environ, INVOCATION_ID=uuid.uuid4().hex)
+    env["PYTHONPATH"] += os.pathsep + env["FAKE_SERVICE_HTTP_BOOTSTRAP"]
+    code = '''from pathlib import Path
+from parent import manual_workers, worker_launch
+import os
+manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"
+if os.environ.get("FAKE_LAUNCH_CONFLICT"):
+    original = worker_launch.run_worker
+    marker = Path(os.environ["FAKE_SERVICE_ROOT"]) / "conflict-injected"
+    def race(*args, **kwargs):
+        if not marker.exists():
+            marker.touch()
+            raise worker_launch.RegistryConflict("fixture registry compare changed")
+        return original(*args, **kwargs)
+    worker_launch.run_worker = race
+raise SystemExit(worker_launch.main())
+'''
+    assert command[3] == "parent-worker-launch", command
+    with (root / "worker-launch-service.log").open("ab") as log:
+        subprocess.Popen([sys.executable, "-P", "-c", code, *command[4:]],
+                         env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=log)
+    sys.exit(0)
 assert all(flag in args for flag in ("--user", "--collect", "--service-type=notify"))
 command = args[args.index("--") + 1:]
 # Both services are tl launches: tl --dev <source> <entry> <arguments>.
@@ -303,10 +331,10 @@ def launch(p: ParentEnv, *reports: str, ok: bool = True) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(result.stdout))
 
 
-def joined(p: ParentEnv, *, ok: bool = True) -> dict[str, Any]:
-    result = manual(p, "wait-worker", "--child", "10", "--timeout", "15", ok=ok)
-    assert result.returncode == (0 if ok else 2), result.stderr + result.stdout
-    return cast(dict[str, Any], json.loads(result.stdout))
+def receive_result(p: ParentEnv, result_id: str | None = None) -> dict[str, Any]:
+    selector = ("--result-id", result_id) if result_id else ("--timeout", "15")
+    result = manual(p, "receive-worker", "--child", "10", *selector)
+    return cast(dict[str, Any], json.loads(result.stdout)["event"])
 
 
 def runner_calls(p: ParentEnv) -> list[list[str]]:
@@ -389,7 +417,6 @@ def set_job(p: ParentEnv, job: str, status: str, *, code: int = 0) -> None:
     [
         "成果のみ",
         waiting("unknown", job_ids=["100_1_a.job"]),
-        waiting("ci", pr=123, head=HEAD, resume_on_success=False),
     ],
 )
 def test_run_worker_rejects_invalid_declaration(
@@ -404,11 +431,11 @@ def test_run_worker_rejects_invalid_declaration(
     (notice,) = saved_worker_results(p)
     assert (notice["result"], notice["reason"]) == (
         "error",
-        "details_in_inspect_worker",
+        "details_in_worker_result",
     )
-    result = joined(p, ok=False)
-    assert result["wait_state"] == "followup_error"
-    assert result["worker_result_id"] == notice["id"]
+    result = receive_result(p)
+    assert result["result"] == "error"
+    assert result["id"] == notice["id"]
 
 
 def test_queue_waits_for_every_job_and_duplicate_controller_cannot_resume(
@@ -437,51 +464,18 @@ def test_queue_waits_for_every_job_and_duplicate_controller_cannot_resume(
                     timeout=5,
                 )
                 assert len(runner_calls(p)) == 1
-                status_path = Path(short) / "wait-status.sock"
-                with listening(status_path) as status:
-                    waiter = subprocess.Popen(
-                        wait_command(
-                            p.root / "fake-runner",
-                            "wait-worker",
-                            "--child",
-                            "10",
-                            "--after-run",
-                            "none",
-                            "--timeout",
-                            "15",
-                        ),
-                        cwd=p.repo,
-                        env={**p.env, "MANUAL_STATUS_SOCKET": str(status_path)},
-                        text=True,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                    )
-                    try:
-                        # The caller has already exited, and the further wait
-                        # has pinned the first run before the queue completes.
-                        with connected(status) as observed:
-                            assert observed.recv(1024).decode() == latest(p).name
-                            set_job(p, second, "failed", code=17)
-                            gate.sendall(b"C")
-                            assert joined(p)["wait_state"] == "ended"
-                            observed.sendall(b"C")
-                        status.close()
-                        out, err = waiter.communicate(timeout=10)
-                        assert waiter.returncode == 0, err
-                    except TimeoutError:
-                        if waiter.poll() is not None:
-                            out, err = waiter.communicate(timeout=1)
-                            pytest.fail(out + err)
-                        raise
-                    finally:
-                        if waiter.poll() is None:
-                            waiter.kill()
-                            waiter.communicate(timeout=10)
-    result = json.loads(out)
+                with receiving(p, p.root / "fake-runner", p.env) as (waiter, pending):
+                    assert waiter.poll() is None
+                    set_job(p, second, "failed", code=17)
+                    gate.sendall(b"C")
+                    pending.sendall(b"C")
+                    out, err = waiter.communicate(timeout=10)
+                    assert waiter.returncode == 0, err
+    result = json.loads(out)["event"]
     assert result["followup"]["auto_resumes"] == 1
     assert result["followup"]["state"] == "done"
     assert_same_worker(p, 2)
-    assert result["final_file"] == str(latest(p) / "final.md")
+    assert result["final_report"] == (latest(p) / "final.md").read_text()
     observed = result["followup"]["observation"]["jobs"]
     assert [(j["job_id"], j["state"], j["exit_code"]) for j in observed] == [
         (first, "done", 0),
@@ -490,22 +484,19 @@ def test_queue_waits_for_every_job_and_duplicate_controller_cannot_resume(
     prompt = (latest(p) / "prompt.md").read_text()
     assert "outputs/100_1_first" in prompt and "outputs/101_1_second" in prompt
 
-    first_run = state_dir(p) / task(p)["worker_runs"][0]["run_dir"]
     second_run = latest(p)
     failed = json.loads(
         run(p, "--resume", ok=False, MANUAL_PREFLIGHT_FAILURE="1").stdout
     )
     p.cli("cancel-worker-launch", "--child", "10", "--run-dir", failed["run_dir"])
     assert task(p)["manual_followup"]["run_dirs"] == []
-    assert joined(p)["followup"]["id"] == result["followup"]["id"]
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
     run(p, "--resume")
     assert latest(p) != second_run
-    for anchor in ("none", str(first_run)):
-        original = json.loads(
-            manual(p, "wait-worker", "--child", "10", "--after-run", anchor).stdout
-        )
-        assert original["run_dir"] == str(second_run)
-        assert original["followup"] == result["followup"]
+    original = receive_result(p, result["id"])
+    assert original["run_dir"] == str(second_run)
+    assert original["followup"] == result["followup"]
+    assert receive_result(p)["run_dir"] == str(latest(p))
 
 
 @pytest.mark.parametrize(
@@ -534,7 +525,7 @@ def test_queue_deduplicates_events_and_stops_at_the_resume_limit(
             launch(p, *reports)
             with connected(cleanup) as notice:
                 assert notice.recv(1024) == b"removed"
-    result = joined(p)["followup"]
+    result = receive_result(p)["followup"]
     assert result["state"] == "needs_parent"
     assert result["reason"] == reason
     assert result["auto_resumes"] == count - 1
@@ -548,10 +539,12 @@ def test_queue_deduplicates_events_and_stops_at_the_resume_limit(
                 run(
                     p,
                     "--resume",
-                    MANUAL_FINAL_SEQUENCE=json.dumps([*reports, reports[-1], reports[0]]),
+                    MANUAL_FINAL_SEQUENCE=json.dumps(
+                        [*reports, reports[-1], reports[0]]
+                    ),
                 ).stdout
             )
-        result = joined(p)["followup"]
+        result = receive_result(p)["followup"]
         assert result["reason"] == "event_already_consumed"
         assert result["auto_resumes"] == 1
         assert resumed["followup"]["auto_resumes"] == 0
@@ -563,13 +556,13 @@ def test_queue_rejects_unknown_job_instead_of_waiting_forever(
 ) -> None:
     p = service
     launch(p, waiting("queue", job_ids=["100_1_unregistered.job"]))
-    result = joined(p, ok=False)["followup"]
+    result = receive_result(p)["followup"]
     assert "unknown training-queue job_id" in result["reason"]
     assert result["auto_resumes"] == 0
     assert_same_worker(p, 1)
 
 
-def test_queue_missing_completion_is_returned_by_wait_worker(
+def test_queue_missing_completion_is_returned_by_receive_worker(
     service: ParentEnv,
 ) -> None:
     p = service
@@ -579,7 +572,7 @@ def test_queue_missing_completion_is_returned_by_wait_worker(
     (root / "failed" / job).touch()
     p.env["FAKE_QUEUE_ELAPSED"] = "1"
     launch(p, waiting("queue", job_ids=[job]))
-    result = joined(p, ok=False)["followup"]
+    result = receive_result(p)["followup"]
     assert result["state"] == "error"
     assert result["reason"] == f"missing training-queue completion record for {job}"
     assert_same_worker(p, 1)
@@ -627,7 +620,7 @@ def test_auto_resume_retries_after_another_worker_releases_the_only_slot(
                     subprocess.Popen(
                         wait_command(
                             runner,
-                            "run-worker",
+                            "fixture-run",
                             "--child",
                             "11",
                             "--prompt-file",
@@ -658,49 +651,24 @@ def test_auto_resume_retries_after_another_worker_releases_the_only_slot(
                                 assert saved["observation"]["jobs"][0]["job_id"] == job
                                 assert not saved["resumptions"]
                                 assert_same_worker(p, 1)
-                                with subprocess.Popen(
-                                    wait_command(
-                                        p.root / "fake-runner",
-                                        "wait-worker",
-                                        "--child",
-                                        "10",
-                                        "--after-run",
-                                        saved["run_dir"],
-                                        "--timeout",
-                                        "30",
-                                    ),
-                                    cwd=p.repo,
-                                    env=p.env,
-                                    text=True,
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE,
-                                ) as waiter:
-                                    try:
-                                        assert waiter.stderr is not None
-                                        with time_limit(5):
-                                            wait_target = json.loads(
-                                                waiter.stderr.readline()
-                                            )["wait_target"]
-                                        continuing = waiter.poll() is None
-                                        worker.sendall(b"C")
-                                        out, err = other.communicate(timeout=10)
-                                        assert other.returncode == 0, out + err
-                                        full.sendall(b"C")
-                                        out, err = waiter.communicate(timeout=12)
-                                        assert waiter.returncode == 0, out + err
-                                        waited = json.loads(out)
-                                    finally:
-                                        if waiter.poll() is None:
-                                            waiter.kill()
-                                assert continuing
-                                assert wait_target["state"] == "successor_resuming"
-                                assert "hint" not in wait_target
-                                assert waited["wait_state"] == "ended"
-                                assert waited["followup"]["auto_resumes"] == 1
+                                pending = p.cli(
+                                    "receive-worker",
+                                    "--child",
+                                    "10",
+                                    "--timeout",
+                                    "0",
+                                    ok=False,
+                                )
+                                assert pending.returncode == 124
+                                assert json.loads(pending.stdout)["event"] is None
+                                worker.sendall(b"C")
+                                out, err = other.communicate(timeout=10)
+                                assert other.returncode == 0, out + err
+                                full.sendall(b"C")
                     finally:
                         if other.poll() is None:
                             os.killpg(other.pid, signal.SIGTERM)
-    result = joined(p)["followup"]
+    result = receive_result(p)["followup"]
     assert result["state"] == "done" and result["auto_resumes"] == 1
     assert_same_worker(p, 2)
 
@@ -723,13 +691,13 @@ def test_auto_resume_records_admission_refusal_for_parent(
                 p.save(remote)
                 set_job(p, job, "done")
                 gate.sendall(b"C")
-    result = joined(p)
+    result = receive_result(p)
     followup = result["followup"]
     assert followup["state"] == "needs_parent"
     assert "continuation requires a unique open or merged PR" in followup["reason"]
     assert followup["auto_resumes"] == 0
     assert followup["observation"]["jobs"][0]["job_id"] == job
-    (notice,) = result["worker_results"]["pending"]
+    (notice,) = saved_worker_results(p)
     assert (notice["result"], notice["reason"]) == (
         "needs_parent",
         "automatic_resume_refused",
@@ -749,7 +717,7 @@ def test_rejected_automatic_spawn_can_wait_for_the_same_event_after_manual_resum
         launch(p, report)
 
     source = latest(p)
-    followup = joined(p)["followup"]
+    followup = receive_result(p)["followup"]
     assert followup["state"] == "needs_parent"
     assert (
         followup["reason"] == "rejected_before_start: fixture rejected automatic Popen"
@@ -766,7 +734,7 @@ def test_rejected_automatic_spawn_can_wait_for_the_same_event_after_manual_resum
     p.env.pop("FAKE_AUTO_RUNNER_START_REFUSED")
     with monitor_exit(p):
         run(p, "--resume", MANUAL_FINAL_SEQUENCE=json.dumps([report, report, DONE]))
-    followup = joined(p)["followup"]
+    followup = receive_result(p)["followup"]
     assert (followup["state"], followup["auto_resumes"]) == ("done", 1)
     assert_same_worker(p, 3)
 
@@ -815,14 +783,14 @@ def test_queue_monitor_runs_its_launch_source_while_main_moves(
                 assert run_git(p.repo, "rev-parse", "HEAD") != head
                 set_job(p, job, "done")
                 gate.sendall(b"C")
-            assert joined(p)["followup"]["state"] == "done"
+            assert receive_result(p)["followup"]["state"] == "done"
             assert_same_worker(p, 2)
             assert marker not in (latest(p) / "prompt.md").read_text()
             with connected(cleanup) as notice:
                 assert notice.recv(1024) == b"removed"
 
 
-def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_received(
+def test_git_sync_runs_during_receipt_wait_and_queue_completion_is_received(
     service: ParentEnv,
 ) -> None:
     p = service
@@ -834,7 +802,7 @@ def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_receive
         source.write(
             "\nfrom . import manual_workers as _test_manual_workers\n"
             f"_test_manual_workers.RUNNER = Path({str(p.root / 'fake-runner')!r})\n"
-            + WAIT_SLEEP_PROBE
+            + poll_sleep_probe()
         )
     run_git(p.repo, "add", str(impl))
     run_git(p.repo, "commit", "-m", "install waiter probe")
@@ -869,7 +837,7 @@ def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_receive
                         "o/r",
                         "--parent",
                         "1",
-                        "wait-worker",
+                        "receive-worker",
                         "--child",
                         "10",
                         "--timeout",
@@ -912,9 +880,12 @@ def test_git_sync_runs_during_native_wait_worker_and_queue_completion_is_receive
                         process.kill()
     assert process.returncode == 0, stderr
     result = json.loads(stdout)
-    assert result["wait_state"] == "ended"
-    assert result["followup"]["observation"]["jobs"][0]["job_id"] == job
-    assert result["followup"]["observation"]["jobs"][0]["state"] == "done"
+    assert result["status"] == "received"
+    event = result["event"]
+    assert event["result"] == "done"
+    assert event["followup"]["observation"]["jobs"][0]["job_id"] == job
+    assert event["followup"]["observation"]["jobs"][0]["state"] == "done"
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
 
 
 def _start_local(
@@ -1079,7 +1050,9 @@ def test_receiver_restoration_replays_the_unsent_result_once(
         p.cli("handoff", "--note-file", note)
         assert "worker_results" not in json.loads(p.cli("status").stdout)
         p.cli("handoff", "--accept", "--note-file", note, extra=receiver)
-        assert p.cli("ack-worker-result", "--id", identifier, ok=False).returncode == 2
+        assert (
+            p.cli("receive-worker", "--result-id", identifier, ok=False).returncode == 2
+        )
     lifecycle = importlib.import_module("board.lifecycle")
     with inbox_socket() as (path, messages, condition):
         # Establish a new connection epoch before invoking the shared callback
@@ -1123,53 +1096,36 @@ def test_successor_recovers_the_predecessors_abandoned_turn(service: ParentEnv) 
     assert [message[1]["msg_id"] for message in messages] == [saved["id"]]
     assert task(p)["manual_followup"]["state"] == "done"
     assert len(runner_calls(p)) == 1
-    result = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
+    result = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
     assert result["worker_result_id"] == saved["id"]
 
 
-def test_wait_cannot_acknowledge_after_handoff_to_the_same_session(
+def test_receipt_cannot_acknowledge_after_handoff_to_the_same_session(
     reserved: ParentEnv,
 ) -> None:
     p = reserved
-    run(p, MANUAL_FINAL_SEQUENCE=json.dumps([DONE]))
-    (saved,) = saved_worker_results(p)
-    with tempfile.TemporaryDirectory(prefix="worker-ack-") as short:
-        address = Path(short) / "ack.sock"
-        with (
-            listening(address) as server,
-            subprocess.Popen(
-                wait_command(p.root / "fake-runner", "wait-worker", "--child", "10"),
-                cwd=p.repo,
-                env={**p.env, "MANUAL_ACK_SOCKET": str(address)},
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ) as waiter,
-        ):
-            try:
-                with connected(server) as gate:
-                    assert gate.recv(1024) == b"observed"
-                    note = p.note("同じ会話で担当を引き継ぐ。")
-                    p.cli("handoff", "--note-file", note)
-                    p.cli("handoff", "--accept", "--note-file", note)
-                    current = store(p).read_record("o/r#1")
-                    assert (
-                        current["session"]
-                        == f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
-                    )
-                    assert current["generation"] == saved["generation"] + 1
-                    gate.sendall(b"C")
-                out, err = waiter.communicate(timeout=10)
-                assert waiter.returncode == 0, out + err
-                waited = json.loads(out)
-                assert waited["worker_result_id"] == saved["id"]
-                assert waited["worker_result_generation"] == saved["generation"]
-            finally:
-                if waiter.poll() is None:
-                    waiter.kill()
-    (pending,) = json.loads(p.cli("status").stdout)["worker_results"]["pending"]
-    assert pending["id"] == saved["id"]
-    assert joined(p)["worker_result_id"] == saved["id"]
+    with (
+        running(p) as worker,
+        receiving(p, worker.runner, worker.env) as (waiter, pending),
+    ):
+        worker.connection.sendall(b"F")
+        _, stderr = worker.process.communicate(timeout=10)
+        assert worker.process.returncode == 0, stderr
+        (saved,) = saved_worker_results(p)
+        note = p.note("同じ会話で担当を引き継ぐ。")
+        p.cli("handoff", "--note-file", note)
+        p.cli("handoff", "--accept", "--note-file", note)
+        current = store(p).read_record("o/r#1")
+        assert current["session"] == f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
+        assert current["generation"] == saved["generation"] + 1
+        pending.sendall(b"C")
+        out, err = waiter.communicate(timeout=10)
+        assert waiter.returncode == 2 and not out
+        assert "current parent assignment" in err
+
+    (pending_result,) = json.loads(p.cli("status").stdout)["worker_results"]["pending"]
+    assert pending_result["id"] == saved["id"]
+    assert receive_result(p)["id"] == saved["id"]
     assert saved_worker_results(p)[0]["acknowledged"]
 
 
@@ -1214,7 +1170,7 @@ def change_assignment(p: ParentEnv, *, same_session: bool = False) -> None:
     [(DONE, 0, "done"), (NEEDS_PARENT, 0, "needs_parent"), (DONE, 7, "runtime_failed")],
     ids=["done", "needs-parent", "runtime-failed"],
 )
-def test_manual_result_notifies_without_wait_and_wait_acknowledges_it(
+def test_manual_result_notifies_without_wait_and_receive_acknowledges_it(
     service: ParentEnv, report: str, exit_code: int, state: str
 ) -> None:
     p = service
@@ -1237,8 +1193,8 @@ def test_manual_result_notifies_without_wait_and_wait_acknowledges_it(
         wait_received(messages, condition)
         assert messages[0][1]["msg_id"] == notice["id"]
 
-        waited = joined(p)
-        assert (waited["run_dir"], waited["worker_result_id"]) == (
+        waited = receive_result(p)
+        assert (waited["run_dir"], waited["id"]) == (
             str(latest(p)),
             notice["id"],
         )
@@ -1272,7 +1228,9 @@ def test_stop_records_and_acknowledges_one_result_while_run_worker_finishes(
                     with connected(server) as stop:
                         assert message(stop) == b"stop\n"
                         followup = task(p)["manual_followup"]
-                        assert followup["state"] == "running" and followup["wait"] is None
+                        assert (
+                            followup["state"] == "running" and followup["wait"] is None
+                        )
                         assert saved_worker_results(p) == []
                         # stop-worker owns the operation lock. Let the launcher
                         # save cleanup and reach its competing finalization.
@@ -1311,7 +1269,7 @@ def test_stop_records_and_acknowledges_one_result_while_run_worker_finishes(
     assert [payload["msg_id"] for _, payload in messages] == [notice["id"]]
 
 
-def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
+def test_local_auto_result_notifies_without_wait_and_receive_acknowledges_it(
     service: ParentEnv,
 ) -> None:
     p = service
@@ -1345,10 +1303,7 @@ def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
         assert message["msg_id"] == identifier
         content = message["message"]["content"]
         assert f"[worker-result:{identifier}]" in content
-        assert (
-            f"inspect-worker --child 10 --worker primary --result-id {identifier}"
-            in content
-        )
+        assert f"receive-worker --result-id {identifier}" in content
 
         started = service_start(p)
         subprocess.run(
@@ -1360,23 +1315,24 @@ def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
         )
         assert len(saved_worker_results(p)) == 1
         other = add_unrelated_series_result(p)
-        waited = joined(p)
-        assert waited["worker_result_id"] == identifier
+        waited = receive_result(p, identifier)
+        assert waited["id"] == identifier
         assert [r["id"] for r in saved_worker_results(p) if not r["acknowledged"]] == [
             other
         ]
-        inspected = json.loads(
-            manual(
-                p, "inspect-worker", "--child", "10", "--result-id", identifier
-            ).stdout
-        )
-        assert Path(inspected["final_file"]).read_text().strip() == NEEDS_PARENT
-        assert inspected["worker_result_id"] == identifier
+        received = json.loads(
+            p.cli("receive-worker", "--result-id", identifier).stdout
+        )["event"]
+        assert received["final_report"].strip() == NEEDS_PARENT
+        assert received["id"] == identifier
         (unhandled,) = [r for r in saved_worker_results(p) if not r["acknowledged"]]
         assert unhandled["id"] == other
         assert unhandled["delivery"]["state"] == "notification_uncertain"
+        notifications = importlib.import_module("parent.worker_notifications")
         for _ in range(2):
-            ack = json.loads(p.cli("ack-worker-result", "--id", other).stdout)
+            ack = notifications.acknowledge(
+                store(p), "o/r#1", f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}", other
+            )
             assert ack["acknowledged"] is True
         assert json.loads(p.cli("status").stdout)["worker_results"] == {
             "count": 0,
@@ -1411,8 +1367,8 @@ def test_worker_result_routing_rechecks_assignment_after_commit(
         assert saved_worker_results(p)[0]["delivery"]["state"] == "owner_changed"
         status = json.loads(p.cli("status").stdout)["worker_results"]
         assert status == {"count": 0, "pending": []}
-        refused = p.cli("ack-worker-result", "--id", notice["id"], ok=False)
-        assert "does not belong to the current assignment" in refused.stderr
+        refused = p.cli("receive-worker", "--result-id", notice["id"], ok=False)
+        assert "unavailable in this parent assignment" in refused.stderr
     assert messages == []
 
 
@@ -1446,7 +1402,7 @@ def test_worker_result_failed_delivery_reappears_in_next_cli_response(
 
 @pytest.mark.parametrize(
     "operation",
-    ["inspect-worker", "stop-worker", "resume", "replace-session", "review-request"],
+    ["receive-worker", "stop-worker", "resume", "replace-session", "review-request"],
 )
 def test_worker_operations_acknowledge_only_the_bound_series(
     service: ParentEnv, operation: str
@@ -1505,21 +1461,15 @@ def test_worker_operations_acknowledge_only_the_bound_series(
         assert new_notice["result"] == "done"
         assert result["followup"]["auto_resumes"] == 0
         pending_ids.append(new_notice["id"])
+    elif operation == "receive-worker":
+        rejected = p.cli(operation, "--result-id", other, ok=False)
+        assert "no matching follow-up history" in rejected.stderr
+        event = json.loads(p.cli(operation, "--result-id", identifier).stdout)["event"]
+        assert event["id"] == identifier and event["run_dir"] == str(source_run)
     else:
-        if operation == "inspect-worker":
-            rejected = manual(
-                p, operation, "--child", "10", "--result-id", other, ok=False
-            )
-            assert "does not match a run" in rejected.stderr
-        flags = (
-            ("--result-id", identifier)
-            if operation == "inspect-worker"
-            else (
-                "--spec",
-                p.spec({}),
-            )
+        response = json.loads(
+            manual(p, operation, "--child", "10", "--spec", p.spec({})).stdout
         )
-        response = json.loads(manual(p, operation, "--child", "10", *flags).stdout)
         assert response["worker_result_id"] == identifier
         assert response["run_dir"] == str(source_run)
 
@@ -1527,15 +1477,10 @@ def test_worker_operations_acknowledge_only_the_bound_series(
     assert [r["id"] for r in pending["pending"]] == pending_ids
     assert pending["count"] == len(pending_ids)
     if operation == "resume":
-        old_run = json.loads(
-            manual(
-                p, "inspect-worker", "--child", "10", "--result-id", identifier
-            ).stdout
-        )
-        assert (old_run["run_dir"], old_run["worker_result_id"]) == (
-            str(source_run),
-            identifier,
-        )
+        old_run = json.loads(p.cli("receive-worker", "--result-id", identifier).stdout)[
+            "event"
+        ]
+        assert (old_run["run_dir"], old_run["id"]) == (str(source_run), identifier)
         assert {
             r["id"] for r in saved_worker_results(p) if not r["acknowledged"]
         } == set(pending_ids)
@@ -1667,9 +1612,10 @@ def test_resumed_worker_failure_records_a_terminal_notice(service: ParentEnv) ->
     set_job(p, job, "done")
     with monitor_exit(p):
         launch(p, waiting("queue", job_ids=[job]), DONE)
-    result = joined(p)
-    assert result["runner_summary"]["exit_code"] == 7
-    (notice,) = result["worker_results"]["pending"]
+    result = receive_result(p)
+    assert result["result"] == "runtime_failed"
+    assert json.loads((latest(p) / "result.json").read_text())["exit_code"] == 7
+    (notice,) = saved_worker_results(p)
     assert (notice["result"], notice["reason"]) == (
         "runtime_failed",
         "worker_runtime_failed",
@@ -1732,8 +1678,8 @@ def test_local_jobs_survive_worker_exit_and_resume_same_worker_once(
                     job1_gate.sendall(b"C")
                     job2_gate.sendall(b"C")
                     monitor_gate.sendall(b"C")
-    result = joined(p)
-    assert result["wait_state"] == "ended"
+    result = receive_result(p)
+    assert result["result"] == "done"
     assert result["followup"]["state"] == "done"
     assert result["followup"]["auto_resumes"] == 1
     assert_same_worker(p, 2)
@@ -1754,20 +1700,20 @@ def test_local_rejects_unknown_job_instead_of_waiting_forever(
 ) -> None:
     p = service
     launch(p, waiting("local", job_ids=["20261124T010203Z_0123456789ab_unknown"]))
-    result = joined(p, ok=False)
+    result = receive_result(p)
     followup = result["followup"]
     assert followup["state"] == "error"
     assert "unknown local job_id" in followup["reason"]
     assert followup["auto_resumes"] == 0
-    (notice,) = result["worker_results"]["pending"]
+    (notice,) = saved_worker_results(p)
     assert (notice["result"], notice["reason"]) == (
         "error",
-        "details_in_inspect_worker",
+        "details_in_worker_result",
     )
     assert_same_worker(p, 1)
 
 
-def test_local_missing_completion_is_returned_by_wait_worker(
+def test_local_missing_completion_is_returned_by_receive_worker(
     service: ParentEnv,
 ) -> None:
     p = service
@@ -1794,7 +1740,7 @@ def test_local_missing_completion_is_returned_by_wait_worker(
     )
     p.env["FAKE_LOCAL_ELAPSED"] = "1"
     launch(p, waiting("local", job_ids=[job]))
-    result = joined(p, ok=False)["followup"]
+    result = receive_result(p)["followup"]
     assert result["state"] == "error"
     assert result["reason"] == f"local job terminated without completion record: {job}"
     assert_same_worker(p, 1)

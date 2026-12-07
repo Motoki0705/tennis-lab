@@ -39,7 +39,7 @@ def test_journal_failure_is_visible_and_replay_never_reexecutes(
         raise OSError("injected journal write failure")
 
     monkeypatch.setattr(C.Journal, "capture", broken)
-    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.run-worker", "start_ai")
+    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.delegate", "start_ai")
     token = C.CURRENT.set(op)
     try:
         calls.append("original operation")
@@ -96,11 +96,12 @@ def test_parent_response_projects_public_fields_and_keeps_private_original(
         "prs": [{"number": 100, "internal": opaque_detail}],
         "progress": {"10": "completed", "internal": {"detail": opaque_detail}},
     }
-    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.inspect-worker", "fetch")
+    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.worker-diagnostics", "fetch")
     token = C.CURRENT.set(op)
     try:
         assert (
-            PARENT.complete(SimpleNamespace(command="inspect-worker"), value) is value
+            PARENT.complete(SimpleNamespace(command="worker-diagnostics"), value)
+            is value
         )
     finally:
         C.CURRENT.reset(token)
@@ -118,9 +119,7 @@ def test_parent_response_projects_public_fields_and_keeps_private_original(
 def test_runner_start_end_and_missing_final_are_not_parent_confirmation(
     tmp_path: Path,
 ) -> None:
-    op = C.Operation.begin(
-        tmp_path, "o/r", 1, "parent.run-worker", "start_ai", issue=10
-    )
+    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.delegate", "start_ai", issue=10)
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     C.runtime_environment(runtime, operation=op)
@@ -160,7 +159,7 @@ def test_adapter_failure_remains_detectable_before_any_result_can_be_built(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.run-worker", "start_ai")
+    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.delegate", "start_ai")
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     C.runtime_environment(runtime, operation=op)
@@ -186,7 +185,7 @@ def test_adapter_failure_remains_detectable_before_any_result_can_be_built(
 def test_resume_request_that_actually_starts_an_ai_retains_both_facts(
     tmp_path: Path,
 ) -> None:
-    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.continue-worker", "continue_ai")
+    op = C.Operation.begin(tmp_path, "o/r", 1, "parent.delegate", "continue_ai")
     env = C.runtime_environment(
         tmp_path / "runtime", operation=op, actual_operation="start_ai"
     )
@@ -298,7 +297,7 @@ with op.transaction():
 def test_explicit_decision_retains_spec_and_ids_across_journal_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    base = C.Operation.begin(tmp_path, "o/r", 1, "parent.inspect-worker", "fetch")
+    base = C.Operation.begin(tmp_path, "o/r", 1, "parent.worker-diagnostics", "fetch")
     with base.transaction():
         base.finish({"observed": True})
     credential = "private-opaque-decision-credential"

@@ -31,20 +31,19 @@ from .state import Store
 READ_ONLY = {
     "status",
     "worker-log-status",
-    "inspect-worker",
+    "worker-diagnostics",
     "decision-log-status",
     "review-inspect",
     "review-preflight",
     "basis-input",
     "basis-check",
     "wait-supplement",
-    "wait-worker",
     "wait-merge",
     "merge-status",
     "merge-parked",
     "state-migrate",
 }
-BEFORE_WORKER = {"start-worker", "continue-worker"}
+BEFORE_WORKER = {"delegate"}
 EXPLICIT_PUBLICATION = {"publish-worker-log", "publish-decision-log"}
 MUTATIONS = {
     "register",
@@ -61,13 +60,11 @@ MUTATIONS = {
     "receive-proposal",
     "delegate",
     "configure-delegation",
-    "run-worker",
     "record-worker-run",
     "record-worker-ended",
     "cancel-worker-launch",
     "record-result",
     "record-cancellation",
-    "decide-worker-plan",
     "refresh-worker-plan",
     "workflow-report",
     "sync",
@@ -315,7 +312,7 @@ class Continuation:
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             self.initial_owner = {}
         if (
-            args.command in EXPLICIT_PUBLICATION | {"run-worker"}
+            args.command in EXPLICIT_PUBLICATION | {"delegate"}
             and self.initial_owner.get("session") == identity
         ):
             # Publication after an explicit command or manual launch uses the

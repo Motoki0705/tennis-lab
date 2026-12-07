@@ -15,7 +15,7 @@ import pytest
 from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
-from tests.e2e.agents_ops.test_wait_worker import connected, listening
+from tests.e2e.agents_ops.test_worker_receipt import connected, listening
 from tests.support.agents_ops.model_pins import (
     REVIEW_AGENT,
     REVIEW_FIXED_MODEL,

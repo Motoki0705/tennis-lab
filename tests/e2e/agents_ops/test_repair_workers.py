@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import subprocess
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -23,7 +22,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_wait_worker import command, connected, listening, message
+from tests.e2e.agents_ops.test_worker_receipt import connected, listening
 from tests.support.agents_ops.runtime_dev import use_repository
 from tests.unit.agents_ops.test_repair_turn import report
 
@@ -63,7 +62,7 @@ def test_same_repair_reservation_before_during_and_after_launch(
     assert len(task(p)["worker_runs"]) == 2
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 1
     args = (
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--resume",
@@ -75,56 +74,30 @@ def test_same_repair_reservation_before_during_and_after_launch(
         str(prompt),
     )
     socket_path = p.root / "repair.sock"
-    # A socket handshake holds the launched runner before it creates a receipt.
-    with tempfile.TemporaryDirectory(prefix="repair-wait-") as temp:
-        pending = Path(temp) / "pending.sock"
-        with listening(pending) as waiting_server, listening(socket_path) as listener:
-            waiter = subprocess.Popen(
-                command(
-                    runner, "wait-worker", "--child", "10", "--after-run", str(first)
-                ),
-                cwd=p.repo,
-                env={**p.env, "WAIT_PENDING_SOCKET": str(pending)},
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            try:
-                with connected(waiting_server) as waiting:
-                    assert message(waiting) == b"pending\n"
-                    assert waiter.poll() is None and not latest(p).exists()
-                    waiting.sendall(b"C")
-                with ThreadPoolExecutor() as executor:
-                    launched = executor.submit(
-                        manual,
-                        p,
-                        *args,
-                        runner=runner,
-                        MANUAL_REPAIR_SOCKET=str(socket_path),
-                        MANUAL_PLANNING_FINAL=json.dumps(report()),
-                    )
-                    with connected(listener) as connection:
-                        assert connection.recv(7) == b"started"
-                        assert waiter.poll() is None
-                        duplicate = json.loads(manual(p, *args, runner=runner).stdout)
-                        assert duplicate["launch_state"] == "starting"
-                        assert (
-                            len(
-                                (p.root / "runner-calls.jsonl").read_text().splitlines()
-                            )
-                            == 2
-                        )
-                        connection.sendall(b"x")
-                    result = json.loads(launched.result(timeout=45).stdout)
-                stdout, stderr = waiter.communicate(timeout=15)
-                assert waiter.returncode == 0, stderr + stdout
-            finally:
-                if waiter.poll() is None:
-                    waiter.kill()
-                    waiter.communicate(timeout=10)
-    waited = json.loads(stdout)
-    assert waited["run_dir"] == result["run_dir"]
-    assert waited["wait_state"] == "ended" and waited["cleanup_complete"]
+    # A socket handshake holds the repair before it creates a runtime receipt.
+    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert source["run_dir"] == str(first)
+    with listening(socket_path) as listener, ThreadPoolExecutor() as executor:
+        launched = executor.submit(
+            manual,
+            p,
+            *args,
+            runner=runner,
+            MANUAL_REPAIR_SOCKET=str(socket_path),
+            MANUAL_PLANNING_FINAL=json.dumps(report()),
+        )
+        with connected(listener) as connection:
+            assert connection.recv(7) == b"started"
+            duplicate = json.loads(manual(p, *args, runner=runner).stdout)
+            assert duplicate["launch_state"] == "starting"
+            assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
+            assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
+            connection.sendall(b"x")
+        result = json.loads(launched.result(timeout=45).stdout)
+    assert json.loads((Path(result["run_dir"]) / "result.json").read_text())[
+        "cleanup_complete"
+    ]
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
     ended = json.loads(manual(p, *args, runner=runner).stdout)
     assert ended["launch_state"] == "ended"
     assert result["run_dir"] == ended["run_dir"]
@@ -265,7 +238,7 @@ def test_confirmed_unstarted_repair_can_retry_only_the_same_request(
     assert latest(p) == first
     changed = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",

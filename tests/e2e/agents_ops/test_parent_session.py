@@ -1242,6 +1242,7 @@ def test_assignment_is_not_agreement_and_both_inputs(parent_env: ParentEnv) -> N
     p.child("forbidden", ok=False)
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -1616,6 +1617,7 @@ def test_repository_case_preserves_delegation_reservation(
     p.child("a")
     args = (
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -1689,6 +1691,7 @@ def test_repository_alias_collision_fails_closed(
         ("register",),
         (
             "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--agent",
@@ -1987,6 +1990,7 @@ def test_partial_stop_dependency_resume_and_improvement_preserve_scope(
     assert "#11: 依存保留" in state["issues"]["1"]["body"]
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -2036,6 +2040,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     for child, name, path in ((10, "a", a), (11, "b", b)):
         response = p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             str(child),
             "--agent",
@@ -2049,6 +2054,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
         assert "worker_runs" not in response.stdout
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2085,6 +2091,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     assert "関連テストが成功した。" in p.state()["issues"]["10"]["body"]
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2107,6 +2114,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     assert "- [x] #10 a" in p.state()["issues"]["1"]["body"]
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2128,6 +2136,7 @@ def test_invalid_worktree_and_reused_worker_branch_are_refused(
     p.child("b")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2141,6 +2150,7 @@ def test_invalid_worktree_and_reused_worker_branch_are_refused(
     worktree = p.worktree("a")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2152,6 +2162,7 @@ def test_invalid_worktree_and_reused_worker_branch_are_refused(
     )
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -2393,6 +2404,7 @@ def test_unexpected_interruption_requires_explicit_recovery(
     worktree = p.worktree("a")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -2431,6 +2443,7 @@ def test_cli_dependencies_are_published_and_latest_body_controls_resume(
     worktree = p.worktree("b")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",

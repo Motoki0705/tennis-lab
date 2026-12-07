@@ -185,6 +185,12 @@ def main() -> int:
             }
         )
     )
+    if address := os.environ.get("MANUAL_STARTUP_SOCKET"):
+        # Keep the worker running after the startup record is observable.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.connect(address)
+            connection.sendall(b"started\n")
+            assert connection.recv(1) == b"F"
     if capacity_refused:
         print(json.dumps(summary))
         return code

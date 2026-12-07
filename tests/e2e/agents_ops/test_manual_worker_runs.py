@@ -116,20 +116,19 @@ if interruption := os.environ.get("MANUAL_TEST_INTERRUPT"):
                 assert interruption == "after-claim"
             os._exit(89)
         parent_bells.deliver_result = interrupt_during_delivery
-if address := os.environ.get("MANUAL_ACK_SOCKET"):
-    import socket
-    from parent import worker_notifications
-    acknowledge = worker_notifications.acknowledge
-    def gated_ack(*args, **kwargs):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:
-            gate.connect(address)
-            gate.sendall(b"observed")
-            assert gate.recv(1) == b"C"
-        return acknowledge(*args, **kwargs)
-    worker_notifications.acknowledge = gated_ack
 from parent.cli_impl import main
-sys.exit(main(sys.argv[2:]))
-"""
+import runpy
+result = runpy.run_path(BACKEND_FIXTURE)["exercise"](sys.argv[2:])
+sys.exit(main(sys.argv[2:]) if result is None else result)
+""".replace(
+    "BACKEND_FIXTURE",
+    repr(
+        str(
+            Path(__file__).resolve().parents[3]
+            / "tests/support/agents_ops/worker_backend.py"
+        )
+    ),
+)
 MANUAL_SEED = pytest.StashKey[DirectorySeed]()
 WORKER_PROMPT = OPS / "parent/worker_prompt.md"
 
@@ -206,7 +205,7 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",
@@ -239,7 +238,7 @@ def planning_answer(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "decide-worker-plan",
+        "fixture-plan",
         "--child",
         "10",
         "--action",
@@ -254,7 +253,7 @@ def resume_answer(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--resume",
@@ -894,6 +893,37 @@ def test_runner_failure_preserves_record_and_exit_code(reserved: ParentEnv) -> N
     assert output["final_file"] == str(latest(p) / "final.md")
 
 
+def test_receive_registered_legacy_run_once(reserved: ParentEnv) -> None:
+    p = reserved
+    run(p)
+    directory = latest(p)
+    report = "旧形式で完了を報告した。\n"
+    (directory / "final.md").write_text(report)
+    with store(p).locked() as registry:
+        row = registry.parents["o/r#1"]
+        row.pop("worker_result_notifications")
+        worker = row["tasks"]["10"]
+        for field in ("manual_followup", "worker_ended", "preflight"):
+            worker.pop(field)
+        worker["worker_runs"] = []
+        registry.save()
+    manual(p, "record-worker-run", "--child", "10", "--run-dir", str(directory))
+    assert task(p)["worker_runs"][0]["kind"] == "registered"
+    assert "manual_followup" not in task(p)
+
+    received = json.loads(manual(p, "receive-worker", "--timeout", "0").stdout)
+    event = received["event"]
+    assert event["run_dir"] == str(directory) and event["final_report"] == report
+    assert event["verification_source"] == "unconfirmed"
+    assert event["result"] == "needs_parent"
+    assert task(p)["worker_ended"]["delegation_id"] == task(p)["delegation_id"]
+    assert manual(p, "receive-worker", "--timeout", "0", ok=False).returncode == 124
+    repeated = json.loads(
+        manual(p, "receive-worker", "--result-id", event["id"]).stdout
+    )
+    assert repeated["status"] == "already_received" and repeated["event"] == event
+
+
 @pytest.mark.parametrize("missing", ["launcher", "runner", "late-launcher"])
 def test_runner_environment_refuses_before_reserving_or_capturing(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, missing: str
@@ -923,7 +953,7 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
     saved = state_files()
     result = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",
@@ -937,62 +967,6 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
     assert f"requires an executable file: {required}" in result.stderr
     assert task(p) == before and not (state_dir(p) / "worker-runs").exists()
     assert state_files() == saved
-
-
-@pytest.mark.parametrize("exit_evidence", ["pid_identity", "reaped"])
-def test_cancel_unstarted_launch_closes_log_and_retries_same_delegation(
-    reserved: ParentEnv, exit_evidence: str
-) -> None:
-    p = reserved
-    failed = run(p, ok=False, MANUAL_PREFLIGHT_FAILURE="1")
-    output = json.loads(failed.stdout)
-    assert output["exit_code"] == failed.returncode == 2
-    assert output["launch_state"] == "runtime_unconfirmed"
-    current = task(p)
-    directory = latest(p)
-    assert output["run_dir"] == str(directory) and not directory.exists()
-    assert "worker_ended" not in current
-    log = Path(current["preflight"]["turns"][-1]["log"]["journal"])
-    assert json.loads(log.read_text())["stage"] == "awaiting_final"
-    assert run(p, ok=False).returncode == 2
-    assert task(p) == current
-    inspection = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
-    assert inspection["run_dir"] == str(directory)
-    assert inspection["result"] == "runtime_unconfirmed"
-
-    launcher = current["manual_launcher"]
-    if exit_evidence == "pid_identity":
-        # Existing reservations have a launcher identity but no wait receipt.
-        assert launcher["process"] is not None
-        launcher.pop("exit_code")
-    else:
-        # The launcher can exit before its PID identity is sampled.
-        assert launcher["exit_code"] == 2
-        launcher["process"] = None
-    update(p, manual_launcher=launcher)
-    result = p.cli("cancel-worker-launch", "--child", "10", "--run-dir", str(directory))
-    cancelled = json.loads(result.stdout)
-    assert cancelled["result"] == "cancelled_unstarted"
-    assert cancelled["log_publication"]["stage"] == "not_started"
-    updated = task(p)
-    assert updated["worker_runs"] == [] and "manual_launcher" not in updated
-    assert updated["preflight"]["turns"][-1]["cancelled"]
-
-    restarted = json.loads(run(p).stdout)
-    assert (
-        restarted["delegation_id"]
-        == current["delegation_id"]
-        == cancelled["delegation_id"]
-    )
-    assert restarted["run_dir"] != str(directory) and not directory.exists()
-    assert restarted["runner_summary"]["result"] == "completed"
-    status = p.cli("worker-log-status", "--child", "10", "--turn", "1", ok=False)
-    (old,) = json.loads(status.stdout)["logs"]
-    assert (old["state"], old["stage"], old["error"]) == (
-        "worker_failed",
-        "not_started",
-        "runner_not_started",
-    )
 
 
 @pytest.mark.parametrize(
@@ -1250,7 +1224,7 @@ def test_review_request_uses_current_registry_run(
 def test_removed_or_unsupported_overrides_are_not_cli_options(
     parent_env: ParentEnv, option: str
 ) -> None:
-    command = "review-request" if option == "--worker-runs" else "run-worker"
+    command = "review-request" if option == "--worker-runs" else "delegate"
     required = (
         (
             "--prs",
@@ -1261,7 +1235,7 @@ def test_removed_or_unsupported_overrides_are_not_cli_options(
             parent_env.note(),
         )
         if command == "review-request"
-        else ("--child", "10", "--prompt-file", parent_env.note())
+        else ("--child", "10")
     )
     result = parent_env.cli(command, *required, option, "override", ok=False)
     assert result.returncode == 2
@@ -1469,6 +1443,7 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     tree = p.worktree("quality")
     args = (
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -1489,8 +1464,17 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     assert helper["worker_ended"]["delegation_id"] == helper["delegation_id"]
     assert helper["worker_runs"][-1]["model"] == WORKER_DEFAULT_MODEL
     wait = json.loads(
-        manual(p, "wait-worker", "--child", "10", "--worker", "quality").stdout
-    )
+        manual(
+            p,
+            "receive-worker",
+            "--child",
+            "10",
+            "--worker",
+            "quality",
+            "--timeout",
+            "0",
+        ).stdout
+    )["event"]
     assert wait["delegation_id"] == helper["delegation_id"]
     another = p.worktree("verify")
     p.cli(*delegation_args(another), "--worker", "verify")
@@ -1574,9 +1558,12 @@ def test_retired_creator_handoff_reuses_branch_without_resuming_astra(
 def test_from_commit_prepares_and_starts_separate_manual_workers(
     parent_env: ParentEnv,
 ) -> None:
+    from tests.e2e.agents_ops.test_worker_followup import FAKE_SERVICE
+
     p = parent_env
     p.agreed()
     p.child("worker")
+    p.child("another-worker")
     for name in ("data", "outputs", "ckpt", ".venv"):
         (p.repo / name).mkdir(exist_ok=True)
     python = p.repo / ".venv/bin/python"
@@ -1610,24 +1597,59 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     p.env["PYTHONPATH"] = str(ops)
     p.env.update(dev_source(p.repo))
     base = run_git(p.repo, "rev-parse", "HEAD")
-    for worker in ("primary", "quality"):
-        args = (
-            "run-worker",
-            "--child",
-            "10",
-            "--worker",
-            worker,
-            "--from",
-            base,
-            "--prompt-file",
-            p.note("Compare recorded observations."),
-        )
-        manual(p, *args)
-        assert "already" in manual(p, *args, ok=False).stderr
-        checkout = p.repo / ".claude/worktrees" / f"parent-1-issue-10-{worker}"
+    run_git(p.repo, "update-ref", "refs/remotes/origin/main", base)
+    service = p.root / "bin/systemd-run"
+    service.write_text(f"#!{sys.executable}\n" + FAKE_SERVICE)
+    service.chmod(0o700)
+    runner = p.root / "fake-runner"
+    runner.write_text(
+        f"#!{sys.executable}\n"
+        + Path(__file__).with_name("fake_manual_worker_runner.py").read_text()
+    )
+    runner.chmod(0o700)
+    p.env.update(
+        FAKE_SERVICE_ROOT=str(p.root),
+        FAKE_SERVICE_HTTP_BOOTSTRAP=str(
+            OPS.parents[1] / "tests/support/agents_ops/http_bootstrap"
+        ),
+        MANUAL_STATE_DIR=str(state_dir(p)),
+        MANUAL_PARENT_KEY="o/r#1",
+        MANUAL_RUNNER_CALLS=str(p.root / "runner-calls.jsonl"),
+        MANUAL_RUNNER_PROMPTS=str(p.root / "runner-prompts.jsonl"),
+        MANUAL_FINAL_SEQUENCE=json.dumps(
+            ['完了。\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}']
+        ),
+    )
+    calls = []
+    extra = "Compare recorded observations."
+    for child, worker in ((10, "primary"), (10, "quality"), (11, "primary")):
+        args: tuple[str, ...] = ("delegate", "--child", str(child), "--worker", worker)
+        if worker == "quality":
+            args += ("--from", base, "--instruction-file", p.note(extra))
+        first = json.loads(p.cli(*args).stdout)
+        assert first["launch_state"] == "started"
+        assert json.loads(p.cli(*args).stdout)["run_id"] == first["run_id"]
+        calls.append(first["run_id"])
+        checkout = p.repo / ".claude/worktrees" / f"parent-1-issue-{child}-{worker}"
         assert run_git(checkout, "rev-parse", "HEAD") == base
         assert (checkout / ".venv").resolve() == p.repo / ".venv"
         output = checkout / "outputs"
         assert output.readlink() == local_outputs / checkout.name
         assert output.resolve(strict=True) == mirror_outputs / checkout.name
-    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 3
+    events = [
+        json.loads(p.cli("receive-worker", "--timeout", "10").stdout)["event"]
+        for _ in calls
+    ]
+    assert {(event["child"], event["worker"]) for event in events} == {
+        (10, "primary"),
+        (10, "quality"),
+        (11, "primary"),
+    }
+    assert len({event["id"] for event in events}) == 3
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
+    prompts = [
+        json.loads(line)["prompt"]
+        for line in (p.root / "runner-prompts.jsonl").read_text().splitlines()
+    ]
+    assert extra not in prompts[0] and extra in prompts[1]

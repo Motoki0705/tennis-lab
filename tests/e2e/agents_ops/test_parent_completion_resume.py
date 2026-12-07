@@ -212,7 +212,9 @@ def completion_workflow(
             {
                 "repo": "o/r",
                 "cwd": str(p.repo),
-                "runner": str(importlib.import_module("dispatcher.agent").standard_runner()),
+                "runner": str(
+                    importlib.import_module("dispatcher.agent").standard_runner()
+                ),
                 "max_parents": 1,
                 "max_children": 2,
                 "judgement_timeout": 10,
@@ -437,19 +439,19 @@ def test_closed_standalone_parent_resumes_same_session_and_finishes(
         str(control.store.directory),
         "--dispatcher-state-dir",
         str(control.schedule.directory),
-        "start-worker",
+        "delegate",
         "--child",
         "1",
         "--branch",
         "codex/extra",
         "--worktree",
         str(p.repo / ".claude/worktrees/pr-0"),
-        "--prompt-file",
+        "--instruction-file",
         p.note("新しい実装を起動してはいけない。"),
         extra=flow.environment(resumed),
         ok=False,
     )
-    assert "existing worker" in blocked.stderr
+    assert "existing worker" in blocked.stdout
     development = importlib.import_module("parent.development")
     assert len(flow.row()["dispatch"]["jobs"]) == len(row["dispatch"]["jobs"])
     p.announce_completion()

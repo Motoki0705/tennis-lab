@@ -220,6 +220,6 @@ bash .agents/ops/pytest_locked.sh tests/e2e/agents_ops/test_worker_status.py tes
 
 一時registry/run、fake CLI/fake gh、固定時計、現在のテストプロセスのidentityを使うCPUテスト。
 実agentを起動せず、実registry・run・GitHubは変更しない。
-結合テストはparent CLIのdelegate・run-worker・record-worker-runが作った記録を使い、
+結合テストはparent CLIのdelegate・delegate・record-worker-runが作った記録を使い、
 未起動→実行中→ターン終了/失敗、外部runの登録、旧runを保持した再委任後の未起動を確認する。
 fake runnerの実行中区間はsocketで同期し、worker_runsをテストから手書きしない。

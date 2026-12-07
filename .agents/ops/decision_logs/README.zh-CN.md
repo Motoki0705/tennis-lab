@@ -95,12 +95,12 @@ outbox只保存私有投递输入，不是发布单元。
 
 | 入口 | 来源与边界 |
 |---|---|
-| `run-worker` | 父CLI请求、拒绝和响应；精确绑定runner的 `result.json`、选择/实际设置、取得的计数、结束原因和final可用性 |
-| `start-worker` / `continue-worker` | CLI请求、拒绝和预留；dispatcher job绑定、持久化取消/runner返回及runner写入。预留不代表观察到启动 |
+| `delegate` | 父CLI请求、拒绝和响应；精确绑定runner的 `result.json`、选择/实际设置、取得的计数、结束原因和final可用性 |
+| `delegate --resume` | CLI请求、拒绝和预留；dispatcher job绑定、持久化取消/runner返回及runner写入。预留不代表观察到启动 |
 | dispatcher直接启动子任务 | 包括bootstrap子任务，使用相同job绑定和runner callback；不虚构父级判断 |
 | `record-worker-run` / `record-worker-ended` | 显式登记已有runner证据 / 父级显式确认终止 |
 | `record-result` | 已保存的验证与PR/证据字段；显式验证引用已捕获结果。组合命令 `review-request --prs` 使用相同方法 |
-| `note` / `decide-worker-plan` | 原始评论引用 / 保存的计划回答结果。不会自动虚构通用判断，`decide` 可引用原始理由 |
+| `note` / `delegate --plan-action` | 原始评论引用 / 保存的计划回答结果。不会自动虚构通用判断，`decide` 可引用原始理由 |
 | `improvement` / `improvement-propose` / `improvement-decide` / `improvement-extract` | 候选观察和明确的拆分判断引用原始评论，再连接提案发布、会话决策和批量提取的请求/结果。仅捕获原父级仍负责期间的操作 |
 | `agree` / `basis-record` / `create-child` / `workflow-report` | 现有依据、创建和验收结果。后继父级的agree通过来源评论记录观察到的人类批准，不将批准视为已执行 |
 | `delegate`、`stop` / `resume` / `stop-worker`、`handoff` / `release` | CLI结果和原始评论；dispatcher取消、runner停止/恢复是独立事实 |

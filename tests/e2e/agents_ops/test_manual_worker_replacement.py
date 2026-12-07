@@ -145,7 +145,7 @@ def test_session_replacement_rejects_without_changing_reservation(
     elif condition == "missing_prompt":
         response = manual(
             p,
-            "run-worker",
+            "fixture-run",
             "--child",
             "10",
             "--replace-session",
@@ -416,7 +416,7 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
     def real(*options: str, ok: bool = True, session_id: str = "old-session") -> Any:
         return manual(
             p,
-            "run-worker",
+            "fixture-run",
             "--child",
             "10",
             "--prompt-file",

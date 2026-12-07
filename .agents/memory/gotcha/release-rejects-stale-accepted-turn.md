@@ -15,7 +15,7 @@ citations:
 
 `release --ended` は、委任した子ごとに、受け入れ済みのturn（`preflight.accepted_turn_id`）が、取り消されていない最新のworker turnと一致することを要求する。
 
-`record-result` は記録した時点の最新turnを受け入れ済みにする。そのため、記録した後に `run-worker --resume` や merge-continue の修正指示で同じ子のworkerを動かすと、ずれが残る。子がmerge済みで閉じていても、release は `#N: close, acceptance evidence or current result verification missing` で止まる。メッセージからは、どの条件で落ちたかが分からない。
+`record-result` は記録した時点の最新turnを受け入れ済みにする。そのため、記録した後に 同じワーカーへ続行やレビュー修正を依頼すると、ずれが残る。子がmerge済みで閉じていても、release は `#N: close, acceptance evidence or current result verification missing` で止まる。メッセージからは、どの条件で落ちたかが分からない。
 
 対処:
 - 最新turnの結果（`final.md`）、merge済みHEAD、CIを確かめる。

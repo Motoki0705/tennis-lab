@@ -79,6 +79,7 @@ def test_valid_autonomous_basis_allows_split_delegation_and_result(
     launch = json.loads(
         p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--agent",
@@ -404,6 +405,7 @@ def test_stale_delegation_needs_explicit_parent_result_verification(
     worktree = p.worktree("worker")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -447,6 +449,7 @@ def test_stale_delegation_needs_explicit_parent_result_verification(
     ]["prs"] == [100]
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -468,6 +471,7 @@ def test_recording_basis_does_not_resume_a_stopped_child(parent_env: ParentEnv) 
     worktree = p.worktree("stopped")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -489,6 +493,7 @@ def test_registry_migration_preserves_claims_reservations_and_unknown_fields(
     worktree = p.worktree("reserved")
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",

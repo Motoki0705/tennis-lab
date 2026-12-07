@@ -11,6 +11,6 @@ citations: []
 
 画像約30万枚の DINOv3 SSL 学習が、ログの途中で何も出さずに止まった（3回）。VRAMは約4.8GBで余裕があった。停止位置は `num_workers` に比例して前後し、新しいプロセスで再開するとリセットされた。DataLoader worker の RSS が少しずつ増え（大きなパスのタプルの copy-on-write）、WSL2のホストRAMの上限に達したと考えている。WSL2そのものが再起動することもある（2026-07-05）。WSL2 の上限は `.wslconfig` の `memory` で決まり、2026-11-15 に人間が24GBから40GBへ上げた（物理64GB）。Windows側に空きがあっても、WSL内からは上限までしか使えない。
 
-2026-11-14 には上限24GBのとき、ボール検出の学習（約7GB）と、親4人分の Codex worker が走らせる pytest の並列プロセス（各0.6GB前後）が重なった。このとき Claude Code がWSL内のメモリ不足を検知して、待機中のbackground shell（親の `run-worker`）を止め、配下の共通ランナーと Codex も終了した。
+2026-11-14 には上限24GBのとき、ボール検出の学習（約7GB）と、親4人分の Codex worker が走らせる pytest の並列プロセス（各0.6GB前後）が重なった。このとき Claude Code がWSL内のメモリ不足を検知して、当時の親CLIを動かしていたbackground shellを止め、配下の共通ランナーと Codex も終了した。
 
 **使い方:** tracebackなしで止まったら、まずWSLのメモリ上限を疑う（`free -g` と `.wslconfig` を見る）。親が worker を並列に起動するときは、学習ジョブや他の親の worker を含めた合計を見積もる。`num_workers` を減らす、checkpoint の間隔を詰める、自動で再開する watchdog を付ける、GPU学習中に重いCPUジョブを並行させない、を試す。

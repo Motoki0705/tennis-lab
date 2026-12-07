@@ -16,6 +16,14 @@ QUEUE = {"kind": "queue", "job_ids": ["12_34_sample.job"]}
 LOCAL_JOB_A = "20261124T010203Z_0123456789ab_pytest-unit"
 LOCAL_JOB_B = "20261124T010204Z_fedcba987654_mypy.check_1"
 LOCAL = {"kind": "local", "job_ids": [LOCAL_JOB_A]}
+EVIDENCE = {
+    "schema_version": 2,
+    "state": "done",
+    "wait": None,
+    "pr": 17,
+    "head": "d" * 40,
+    "verification": [{"status": "passed", "summary": "targeted regression passed"}],
+}
 
 
 def report(wait: dict[str, Any]) -> str:
@@ -41,6 +49,9 @@ def report(wait: dict[str, Any]) -> str:
         ),
         report(LOCAL),
         report({"kind": "local", "job_ids": [LOCAL_JOB_A, LOCAL_JOB_B]}),
+        report(CI),
+        report({**CI, "resume_on_success": True, "next_step": "ドラフトを解除"}),
+        "PARENT_RESULT " + json.dumps(EVIDENCE),
     ],
 )
 def test_valid_footer(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
@@ -68,8 +79,12 @@ def test_valid_footer(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
         DONE.replace('"done"', '"unknown"'),
         DONE.replace('"wait":null', '"wait":{}'),
         report({"kind": "colab", "job_ids": ["12_34_sample.job"]}),
-        report(CI),
-        report({**CI, "resume_on_success": True, "next_step": "ドラフトを解除"}),
+        "PARENT_RESULT " + json.dumps({**EVIDENCE, "state": "waiting", "wait": CI}),
+        "PARENT_RESULT " + json.dumps({**EVIDENCE, "head": None}),
+        "PARENT_RESULT "
+        + json.dumps(
+            {**EVIDENCE, "verification": [{"status": "pass", "summary": "summary"}]}
+        ),
         report({"kind": "ci", "pr": 6}),
         report({**QUEUE, "job_ids": []}),
         report({**QUEUE, "job_ids": ["../12_34_sample.job"]}),

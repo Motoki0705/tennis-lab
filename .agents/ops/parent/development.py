@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import os
 import signal
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,7 +28,6 @@ from dispatcher.supervisor import (
 from issues import Issue, task_status
 from lib.agent_settings import implementation_model
 from worker_logs import service as worker_logs
-from worker_logs.sources import original, read_original
 
 from . import work_targets, worker_preflight, worker_slots
 from .adopted_tasks import check_task_adoptions
@@ -109,6 +109,21 @@ def transfer_controller(
             dispatch["phase"] = "waiting"
 
 
+def _require_parent_runtime(dispatch: dict[str, Any], env: dict[str, str]) -> None:
+    job = dispatch["jobs"][dispatch["active_job"]]
+    if (
+        env.get("AGENT_RUNTIME_RUN_DIR") != str(Path(job["directory"]) / "runtime")
+        or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
+    ):
+        raise ValueError("worker action belongs to another parent runtime")
+
+
+def require_receipt_owner(session: ParentSession, env: dict[str, str]) -> None:
+    dispatch = managed(session.owner())
+    if dispatch and dispatch.get("controller_mode") != "handoff":
+        _require_parent_runtime(dispatch, env)
+
+
 def accepted(session: ParentSession, env: dict[str, str]) -> dict[str, Any]:
     rebind_controller(session)
     dispatch: dict[str, Any] | None = managed(session.owner())
@@ -118,12 +133,7 @@ def accepted(session: ParentSession, env: dict[str, str]) -> dict[str, Any]:
         return dispatch
     if not dispatch or dispatch["phase"] != "running":
         raise ValueError("accept the running dispatcher parent before worker actions")
-    job = dispatch["jobs"][dispatch["active_job"]]
-    if (
-        env.get("AGENT_RUNTIME_RUN_DIR") != str(Path(job["directory"]) / "runtime")
-        or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
-    ):
-        raise ValueError("worker action belongs to another parent runtime")
+    _require_parent_runtime(dispatch, env)
     return dispatch
 
 
@@ -186,6 +196,9 @@ def start_worker(
     planning: bool = False,
     handoff_from_astra: str | None = None,
     handoff_evidence: str | None = None,
+    expected_generation: int | None = None,
+    prepare_decision: Callable[[ParentSession], None] | None = None,
+    request_id: str | None = None,
 ) -> dict[str, Any]:
     """Reserve via parent.delegate, then use the dispatcher start-child contract.
 
@@ -195,21 +208,16 @@ def start_worker(
     """
     require_client(session.gh, session.store)
     if base_ref is not None:
-        if (
-            continuation
-            or handoff_from_astra
-            or branch is not None
-            or worktree is not None
-        ):
+        if continuation or handoff_from_astra or (branch is None) != (worktree is None):
             raise ValueError(
                 "--from cannot be combined with an existing branch, worktree or handoff"
             )
         from .snapshot import worker_location
 
-        branch, worktree = worker_location(session.parent, child, session.worker)
+        if branch is None:
+            branch, worktree = worker_location(session.parent, child, session.worker)
     if continuation is None:
         implementation_model(model)
-        nonempty(prompt, "initial worker instruction")
         if additional is not None:
             raise ValueError(
                 "additional instructions require an undelivered planning decision"
@@ -219,6 +227,7 @@ def start_worker(
         control = controller(session, directory)
     control.reconcile(parent=session.parent)
     with session.store.operation(session.key):
+        announcements: list[Callable[[], None]] = []
         previous_jobs = []
         checkpoint = None
         if continuation is not None:
@@ -238,6 +247,31 @@ def start_worker(
                 current_job(session.store, session.key, previous)
             dispatch = accepted(session, env)
             session.agreed()
+            if (
+                expected_generation is not None
+                and session.row["generation"] != expected_generation
+            ):
+                raise ValueError("parent assignment changed before worker launch")
+            if request_id is not None:
+                for job in worker_jobs(dispatch, child, session.worker):
+                    if job.get("launch_request_id") == request_id:
+                        return {
+                            "child": child,
+                            "delegation_id": job["delegation_id"],
+                            "job_id": job["id"],
+                            "result": "reserved",
+                        }
+                pending = session.worker_task(child).get("pending_worker_launch")
+                if pending:
+                    if pending["id"] == request_id:
+                        raise RegistryConflict(
+                            "this request already prepared the worker turn"
+                        )
+                    raise ValueError(
+                        "another launch already owns the prepared worker turn"
+                    )
+            if prepare_decision is not None:
+                prepare_decision(session)
             control = controller(session, directory)
             if authorization(session) != dispatch["authorization"]:
                 raise ValueError("dispatcher execution basis changed")
@@ -296,24 +330,38 @@ def start_worker(
                     planning=planning,
                 )
             elif jobs and handoff_from_astra is None:
-                raise ValueError("existing worker: inspect it and use continue-worker")
+                raise ValueError(
+                    "existing worker: receive the result and use delegate --resume"
+                )
             if branch is None or worktree is None:
                 raise ValueError("a dedicated branch and worktree are required")
-            if len(children_pending(session.row)) >= dispatch["child_limit"]:
-                raise ValueError(
-                    "implementation slots are occupied; reconcile workers first"
+            saved_task = session.worker_task(child)
+            if (
+                not jobs
+                and saved_task.get("delegated")
+                and not saved_task.get("worker_ended")
+                and saved_task.get("branch") == branch
+                and saved_task.get("worktree") == str(worktree.resolve())
+                and saved_task.get("authorization") == dispatch["authorization"]
+                and handoff_from_astra is None
+            ):
+                delegation = saved_task["delegation_id"]
+            else:
+                if len(children_pending(session.row)) >= dispatch["child_limit"]:
+                    raise ValueError("implementation slots are occupied")
+                session.delegate(
+                    child,
+                    "codex",
+                    branch,
+                    worktree,
+                    None,
+                    continuation or handoff_evidence,
+                    handoff_from_astra=handoff_from_astra,
+                    continue_existing=continuation is not None,
+                    base_ref=base_ref,
+                    deferred=announcements if continuation is not None else None,
                 )
-            claim = session.delegate(
-                child,
-                "codex",
-                branch,
-                worktree,
-                None,
-                continuation or handoff_evidence,
-                handoff_from_astra=handoff_from_astra,
-                continue_existing=continuation is not None,
-                base_ref=base_ref,
-            )
+                delegation = session.worker_task(child)["delegation_id"]
             parent, items = session.work_items()
             check_task_adoptions(session.gh, parent.body)
             check_task_adoptions(session.gh, items[child].body)
@@ -339,22 +387,37 @@ def start_worker(
                 worktree,
                 branch,
                 items[child].body,
-                original(prompt),
+                prompt,
                 copy.deepcopy(prepared["turns"][-1]["snapshot"]),
                 worker=session.worker,
             )
             with session.gh.io_scope():
                 worker_preflight.commit_turn(task, prepared)
-            session.store.save()
             text = prepared_instruction.text
             worker_logs.capture(session, child, items[child].body, prepared_instruction)
             task["preflight"]["turns"][-1]["prompt_sha256"] = hashlib.sha256(
                 text.encode("utf-8")
             ).hexdigest()
+            if request_id is not None:
+                task["pending_worker_launch"] = {
+                    "id": request_id,
+                    "prompt": text,
+                    "model": model,
+                }
+            # A continuation retry must see either the previous ended delegation
+            # or the new delegation together with its frozen turn and launch request.
             session.store.save()
-            delegation = claim["assignment"]["delegation_id"]
+            for announce in announcements:
+                announce()
         job_id = control.start_child(
-            session.parent, child, delegation, text, env, model, worker=session.worker
+            session.parent,
+            child,
+            delegation,
+            text,
+            env,
+            model,
+            worker=session.worker,
+            request_id=request_id,
         )
         return {
             "child": child,
@@ -825,57 +888,20 @@ def refresh_worker_plan(
 def worker_command(
     args: Any, gh: GitHub, parent: int, identity: str, store: Store
 ) -> dict[str, Any]:
-    if args.command == "inspect-worker":
-        if gh._store is not None:
-            require_client(gh, store)
+    diagnostic = args.command == "worker-diagnostics"
+    if diagnostic:
         store.require_unlocked()
         gh = gh.detached()
     else:
         require_client(gh, store)
-    with store.snapshot() if args.command == "inspect-worker" else store.locked():
+    with store.snapshot() if diagnostic else store.locked():
         session = ParentSession(gh, store, parent, identity)
-        session.worker = worker_slots.select(
-            session.row,
-            args.child,
-            getattr(args, "worker", None),
-            creating=args.command == "start-worker",
-        )
+        session.worker = worker_slots.select(session.row, args.child, args.worker)
         manual = session.row.get("dispatch") is None
-    if manual and args.command in {"inspect-worker", "stop-worker"}:
+    if manual:
         from .manual_workers import inspect_manual
 
-        if (result_id := getattr(args, "result_id", None)) is not None:
-            return inspect_manual(session, args.child, stop=False, result_id=result_id)
-        return inspect_manual(session, args.child, stop=args.command == "stop-worker")
-    if args.command == "inspect-worker":
-        if getattr(args, "result_id", None) is not None:
-            raise ValueError("--result-id requires a manual worker")
+        return inspect_manual(session, args.child, stop=not diagnostic)
+    if diagnostic:
         return inspect_worker(session, args.child)
-    if args.command == "stop-worker":
-        return stop_worker(session, args.child, load(Path(args.spec)))
-    return start_worker(
-        session,
-        args.dispatcher_state_dir,
-        dict(os.environ),
-        child=args.child,
-        prompt=read_original(args.prompt_file) if args.prompt_file else None,
-        model=args.model,
-        branch=getattr(args, "branch", None),
-        base_ref=getattr(args, "base_ref", None),
-        worktree=getattr(args, "worktree", None),
-        continuation=(
-            Path(args.evidence_file).read_text(encoding="utf-8")
-            if args.evidence_file
-            else "親が同じworkerの継続を指示。終了はrunnerから照合する。"
-        )
-        if args.command == "continue-worker"
-        else None,
-        planning=args.planning,
-        handoff_from_astra=getattr(args, "handoff_from_astra", None),
-        handoff_evidence=Path(args.handoff_evidence_file).read_text()
-        if getattr(args, "handoff_evidence_file", None)
-        else None,
-        additional=read_original(args.additional_instruction_file)
-        if getattr(args, "additional_instruction_file", None)
-        else None,
-    )
+    return stop_worker(session, args.child, load(Path(args.spec)))
