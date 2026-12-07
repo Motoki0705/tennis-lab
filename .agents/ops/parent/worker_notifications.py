@@ -327,6 +327,26 @@ def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]
     return available(row, identity)
 
 
+def current_turn(row: Mapping[str, Any], notice: Mapping[str, Any]) -> bool:
+    from .worker_slots import record
+
+    task = record(row, notice["child"], notice["worker"])
+    followup = task.get("manual_followup")
+    if (
+        "delegation_id" in notice
+        and task.get("delegation_id", notice["delegation_id"]) != notice["delegation_id"]
+    ):
+        return False
+    return (
+        not followup
+        or notice.get("followup_id", followup["id"]) == followup["id"]
+    )
+
+
+def decision_pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
+    return [notice for notice in pending(row, identity) if current_turn(row, notice)]
+
+
 def available(
     row: Mapping[str, Any], identity: str | None, *, include_handled: bool = False
 ) -> list[dict[str, Any]]:

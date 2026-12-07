@@ -30,6 +30,9 @@ from .state import Store
 
 READ_ONLY = {
     "acceptance-template",
+    "agreement-template",
+    "create-child-template",
+    "inbox",
     "status",
     "worker-log-status",
     "worker-diagnostics",

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from issues.format import raw_section, visible_lines
 from issues.improvement import candidate_key, fields, text
 
 from .execution import authorization, requirement_body
+from .guidance import Refusal
 from .policy import closing_issues, digest
+from .session_records import dispatcher_owned
 
 if TYPE_CHECKING:
     from .session import ParentSession
@@ -178,7 +181,7 @@ def status(session: ParentSession) -> dict[str, Any]:
     }
 
 
-def acceptance_template(session: ParentSession) -> dict[str, Any]:
+def acceptance_template(session: ParentSession, *, details: bool = False) -> dict[str, Any]:
     from dispatcher.supervisor import children_pending
     from lib.ops_review.merge_gate_impl import completion as confirmed_merge
 
@@ -194,6 +197,11 @@ def acceptance_template(session: ParentSession) -> dict[str, Any]:
         blocked = None
     except ValueError as exc:
         verified_prs, blocked = [], str(exc)
+    evidence = [
+        {"event": r.payload.get("event"), "url": r.url}
+        for r in history.records
+        if r.publisher_verified
+    ]
     merged = []
     for pr in session.gh.pulls():
         n = pr["number"]
@@ -232,6 +240,7 @@ def acceptance_template(session: ParentSession) -> dict[str, Any]:
         "criteria": required["criteria"],
         "facts": {
             "parent": {"number": parent.number, "state": parent.state},
+            "autonomous": dispatcher_owned(session.row),
             "targets": [
                 {"number": n, "state": issue.state, "state_reason": issue.state_reason}
                 for n, issue in sorted(targets.items())
@@ -240,14 +249,47 @@ def acceptance_template(session: ParentSession) -> dict[str, Any]:
             "verified_prs": verified_prs,
             "pending_workers": children_pending(session.row),
             "notifications": publication_status(history),
-            "evidence": [
-                {"event": r.payload.get("event"), "url": r.url}
-                for r in history.records
-                if r.publisher_verified
-            ],
+            "evidence": evidence if details else evidence[-5:],
+            "evidence_count": len(evidence),
             "blocked": blocked,
         },
     }
+
+
+def acceptance_outcomes(value: Any, required: dict[str, Any]) -> list[dict[str, str]]:
+    expected = {item["id"] for item in required["criteria"]}
+    ids: Counter[str] = Counter()
+    invalid = []
+    results: list[dict[str, str]] = []
+    if isinstance(value, list):
+        for index, row in enumerate(value):
+            if not isinstance(row, dict) or set(row) != {"id", "state", "evidence"}:
+                invalid.append(index)
+                continue
+            identifier = row["id"]
+            if isinstance(identifier, str):
+                ids[identifier] += 1
+            if (
+                not isinstance(identifier, str)
+                or row["state"] not in ("met", "unmet", "unverified")
+                or not isinstance(row["evidence"], str)
+                or not row["evidence"].strip()
+            ):
+                invalid.append(index)
+                continue
+            results.append(row)
+    missing = expected - set(ids)
+    unexpected = set(ids) - expected
+    duplicates = sorted(identifier for identifier, count in ids.items() if count > 1)
+    if missing or unexpected or invalid or duplicates or not isinstance(value, list):
+        raise Refusal(
+            "acceptance_incomplete",
+            "finish must cover each agreed acceptance criterion exactly once, with a state and nonempty evidence",
+            "最新の雛形の ID ごとに state と evidence を記入する。根拠を確認できない場合も unverified と理由を記入する。",
+            missing=sorted(missing), unexpected=sorted(unexpected), invalid_rows=invalid,
+            duplicate_ids=duplicates,
+        )
+    return results
 
 
 def validate_finish(
@@ -277,19 +319,7 @@ def validate_finish(
     text(spec["summary"])
     if spec["basis_ref"] != required["basis_ref"]:
         raise ValueError("finish refers to a different agreement/acceptance snapshot")
-    if not isinstance(spec["acceptance"], list):
-        raise ValueError("finish requires every acceptance result")
-    ids = []
-    for result in spec["acceptance"]:
-        fields(result, {"id", "state", "evidence"})
-        ids.append(text(result["id"]))
-        text(result["evidence"])
-        if result["state"] not in ("met", "unmet", "unverified"):
-            raise ValueError("invalid acceptance result state")
-    if sorted(ids) != sorted(item["id"] for item in required["criteria"]):
-        raise ValueError(
-            "finish must cover each agreed acceptance criterion exactly once"
-        )
+    acceptance_outcomes(spec["acceptance"], required)
     if not isinstance(spec["remaining_required"], list):
         raise ValueError("remaining_required must be an explicit list")
     for item in spec["remaining_required"]:
@@ -380,7 +410,10 @@ def record(
         {"event": "completion", "generation": session.row["generation"], **receipt},
         "\n\n".join(description),
     )
-    session.row["completion"] = receipt
+    session.row["completion"] = {
+        **receipt,
+        **({"remaining_required": spec["remaining_required"]} if spec["remaining_required"] else {}),
+    }
     session.store.save()
     return receipt
 
@@ -393,7 +426,15 @@ def submit_acceptance(
     from .improvements import candidates
     from .notifications import notify
 
-    fields(submission, {"schema_version", "basis_ref", "acceptance"})
+    keys = {"schema_version", "basis_ref", "acceptance"}
+    if set(submission) != keys:
+        raise Refusal(
+            "acceptance_fields",
+            f"acceptance submission requires exactly {sorted(keys)}",
+            "雛形全体ではなく input のオブジェクトを使い、basis_ref と全条件の判定を渡す。",
+            missing=sorted(keys - submission.keys()),
+            unexpected=sorted(submission.keys() - keys),
+        )
     if (
         type(submission["schema_version"]) is not int
         or submission["schema_version"] != 3
@@ -412,12 +453,8 @@ def submit_acceptance(
     auth = authorization(session)
     required = requirements(session)
     recorded = candidates(session)
-    results = submission["acceptance"]
-    if not isinstance(results, list):
-        raise ValueError("finish requires every acceptance result")
     remaining = []
-    for outcome in results:
-        fields(outcome, {"id", "state", "evidence"})
+    for outcome in acceptance_outcomes(submission["acceptance"], required):
         if outcome["state"] != "met":
             remaining.append(f"{text(outcome['id'])} — {text(outcome['evidence'])}")
     finish = {

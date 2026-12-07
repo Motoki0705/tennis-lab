@@ -17,6 +17,7 @@ from lib.ops_review import progression_receipt
 from lib.state_files import read_state_text
 
 from . import (
+    command_attempt,
     manual_workers,
     notification_owners,
     worker_followup,
@@ -25,7 +26,9 @@ from . import (
     worker_slots,
 )
 from .policy import digest
-from .state import Store
+from .state import RegistryConflict, Store
+
+REPORT_PREVIEW = 3500
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,8 @@ def _manual(
         child, worker = notice["child"], notice["worker"]
         if not select(child, worker, notice["id"]):
             continue
+        if not include_handled and not worker_notifications.current_turn(row, notice):
+            continue
         task = worker_slots.record(row, child, worker)
         for followup in (
             task.get("manual_followup"),
@@ -206,7 +211,7 @@ def _managed(
         followup = job.get("worker_result")
         if not include_handled:
             slot = child, worker
-            if slot in considered and not followup:
+            if slot in considered:
                 continue
             considered.add(slot)
         if job["phase"] not in {"ended", "recovery_required"} or (
@@ -337,7 +342,7 @@ def received_verification(
     return None
 
 
-def _event(parent: int, result: Result) -> dict[str, Any]:
+def _event(parent: int, result: Result, *, details: bool) -> dict[str, Any]:
     final, report = _report(result)
     args = {
         "parent": parent,
@@ -345,21 +350,37 @@ def _event(parent: int, result: Result) -> dict[str, Any]:
         "worker": result.worker,
         "result_id": result.id,
     }
-    actions = [{"command": "delegate", "arguments": {**args, "resume": True}}]
+    actions: list[dict[str, Any]] = [
+        {"command": "delegate", "arguments": {**args, "resume": True}}
+    ]
     if report.get("pr") is not None and result.state == "done":
-        actions.insert(
-            0,
-            {
-                "command": "review-request",
-                "arguments": {"parent": parent, "prs": [report["pr"]]},
-            },
-        )
-    if (
+        review = {
+            "command": "review-request",
+            "arguments": {"parent": parent, "prs": [report["pr"]]},
+        }
+        if report.get("verification") and all(row["status"] == "passed" for row in report["verification"]):
+            actions = [review]
+        else:
+            actions.insert(0, review)
+    elif result.state == "done":
+        actions.insert(0, {"command": "reconcile", "arguments": {"parent": parent}})
+    elif result.state in {"error", "runtime_failed"} or (
         result.state == "needs_parent"
         and result.reason
         and "起動結果欠落" in result.reason
     ):
-        actions = [{"command": "worker-status", "arguments": {"parent": parent}}]
+        actions = [{
+            "command": "worker-diagnostics",
+            "arguments": {k: args[k] for k in ("parent", "child", "worker")},
+        }]
+    truncated = final is not None and len(final) > REPORT_PREVIEW and not details
+    if truncated and final is not None:
+        final = final[:REPORT_PREVIEW].rstrip()
+        actions.insert(0, {
+            "command": "receive-worker",
+            "purpose": "対象のワーカー報告の全文を確認する。",
+            "arguments": {"parent": parent, "result_id": result.id, "details": True},
+        })
     return {
         "schema_version": 1,
         "status": "already_received" if result.received else "received",
@@ -374,6 +395,7 @@ def _event(parent: int, result: Result) -> dict[str, Any]:
             "result": result.state,
             "reason": result.reason,
             "final_report": final,
+            **({"report_truncated": True} if truncated else {}),
             "pr": report.get("pr"),
             "head": report.get("head"),
             "verification": report.get("verification"),
@@ -399,6 +421,29 @@ def _owner(
     return row
 
 
+def _acknowledge(
+    store: Store, key: str, identity: str, generation: int,
+    result: Result | progression_receipt.Receipt,
+) -> None:
+    for index in range(command_attempt.ATTEMPTS):
+        try:
+            with store.locked():
+                row = store.parents[key]
+                if row["generation"] != generation or row["session"] != identity:
+                    raise ValueError("parent assignment changed during worker receipt")
+                if isinstance(result, progression_receipt.Receipt):
+                    row.setdefault(progression_receipt.FIELD, {})[result.id] = True
+                elif result.job_id is None:
+                    worker_notifications.mark_handled(row, identity, result.id)
+                else:
+                    row["dispatch"]["jobs"][result.job_id]["result_received"] = True
+                store.save()
+            return
+        except RegistryConflict:
+            if index + 1 == command_attempt.ATTEMPTS:
+                raise
+
+
 def receive(
     store: Store,
     repo: str,
@@ -411,6 +456,7 @@ def receive(
     result_id: str | None = None,
     review_run: str | None = None,
     timeout: float | None = None,
+    details: bool = False,
     park: Callable[[], dict[str, Any]] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
@@ -447,7 +493,16 @@ def receive(
                 review_run=review_run,
             ),
         ]
-        return sorted(events, key=lambda result: (result.finished_at, result.id))
+        def priority(result: Result | progression_receipt.Receipt) -> tuple[int, float, str]:
+            if isinstance(result, Result):
+                return 1, -result.finished_at, result.id
+            return (
+                0 if result.event["kind"] in {"parent_wait", "blocker_objection"} else 2,
+                -result.finished_at,
+                result.id,
+            )
+
+        return sorted(events, key=priority)
 
     while True:
         row = _owner(store, key, identity, generation)
@@ -483,23 +538,11 @@ def receive(
                 emit(
                     result.payload()
                     if isinstance(result, progression_receipt.Receipt)
-                    else _event(parent, result)
+                    else _event(parent, result, details=details)
                 )
                 if result.received:
                     return 0
-                with store.locked():
-                    row = store.parents[key]
-                    if row["generation"] != generation or row["session"] != identity:
-                        raise ValueError(
-                            "parent assignment changed during worker receipt"
-                        )
-                    if isinstance(result, progression_receipt.Receipt):
-                        row.setdefault(progression_receipt.FIELD, {})[result.id] = True
-                    elif result.job_id is None:
-                        worker_notifications.mark_handled(row, identity, result.id)
-                    else:
-                        row["dispatch"]["jobs"][result.job_id]["result_received"] = True
-                    store.save()
+                _acknowledge(store, key, identity, generation, result)
             if isinstance(result, Result) and result.job_id is None:
                 worker_notifications.project_display(
                     os.environ, store, repo, parent, identity, generation
@@ -527,6 +570,10 @@ def receive(
                     "schema_version": 1,
                     "status": "timeout",
                     "event": None,
+                    "error": "receipt_timeout",
+                    "reason": "指定した対象の結果待ちが時間切れになった。",
+                    "applied": "none",
+                    "repair": "同じ対象の受領を続けるか、inbox で他の判断待ちを確認する。",
                     "next_actions": [
                         {"command": "receive-worker", "repeat_request": True}
                     ],

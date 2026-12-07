@@ -51,6 +51,7 @@ from . import (
 )
 from .execution import authorization, requirement_body
 from .github import GitHub
+from .guidance import Refusal
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
 from .policy import (
     child_stopped,
@@ -125,8 +126,11 @@ def reserved_task(
         or not isinstance(task.get("branch"), str)
         or not task["branch"].startswith("codex/")
     ):
-        raise ValueError(
-            "manual worker requires the current Codex delegation reservation"
+        raise Refusal(
+            "reservation_mismatch",
+            "manual worker requires the current Codex delegation reservation",
+            "担当Issue・ワーカー名と現在の予約を照合する。未委任の対象は、既存PR・予約を確認したうえで委任する。",
+            child=child, worker=worker, reserved=bool(task.get("delegated")),
         )
     return task
 

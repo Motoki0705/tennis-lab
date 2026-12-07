@@ -446,12 +446,46 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
                 }
             ),
             "--wait",
+            entry=(
+                "-c",
+                """
+from lib.ops_review.progression_backend import ProgressionGitHub
+from parent import command_attempt
+from parent.cli_impl import main
+from parent.state import Store
+
+login = ProgressionGitHub.authenticated_login
+changed = False
+
+def login_during_registry_change(client):
+    global changed
+    if client._store is not None and not changed:
+        changed = True
+        with client.io_scope():
+            token = command_attempt.ACTIVE.set(None)
+            try:
+                with Store(client._store.directory).locked() as peer:
+                    peer.parents["o/r#1"]["launch_policy"] = {
+                        "schema_version": 1, "max_parallel_children": 3, "reason": "同時更新"
+                    }
+                    peer.save()
+            finally:
+                command_attempt.ACTIVE.reset(token)
+    return login(client)
+
+ProgressionGitHub.authenticated_login = login_during_registry_change
+raise SystemExit(main())
+""",
+            ),
         ).stdout
     )
     assert result["status"] == "completed", result
     join_controller(path)
     (target,) = result["prs"]
     assert target["stage"] == "completed"
+    assert len(result["decisions"]) == 1
+    registry_state = importlib.import_module("parent.state").Store(path.parents[2])
+    assert registry_state.read_record("o/r#1")["launch_policy"]["max_parallel_children"] == 3
     status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert "hold" not in status
     notices = status["progression_notifications"]

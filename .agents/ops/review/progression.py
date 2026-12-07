@@ -24,7 +24,7 @@ from lib.state_files import read_observed_text
 from parent.execution import validate_authorization
 from parent.github import GitHubWriteError
 from parent.policy import nonempty, number, object_value
-from parent.state import Store, unique_object
+from parent.state import RegistryConflict, Store, unique_object
 
 from . import blocker_resolution
 
@@ -70,7 +70,7 @@ class MergeHold(ValueError):
 
 
 def is_transient_read(error: Exception) -> bool:
-    return isinstance(error, GitHubTransportError) or (
+    return isinstance(error, (GitHubTransportError, RegistryConflict)) or (
         isinstance(error, GitHubHTTPError) and error.status in {500, 502, 503, 504}
     )
 

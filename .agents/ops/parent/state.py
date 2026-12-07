@@ -22,7 +22,7 @@ from lib.state_files import (
     open_state_lock,
 )
 
-from . import metrics
+from . import command_attempt, metrics
 from .execution import validate_authorization
 from .policy import digest, object_value
 from .registry_native import (
@@ -391,7 +391,9 @@ class Store:
         self._focus = key.casefold()
         if self._rows is not None:
             # Validate the selected record before the first GitHub lookup.
-            self._rows.get(self._focus)
+            row = self._rows.get(self._focus)
+            if attempt := command_attempt.ACTIVE.get():
+                attempt.observe(self.directory, self._focus, row or {})
 
     @contextmanager
     def _files(self, *, create: bool = False) -> Iterator[_RegistryFiles]:
@@ -636,6 +638,10 @@ class Store:
             )
             self._verify_files(files)
             rows.metadata = rows.native.request("publish")
+            command_attempt.effect("registry")
+            attempt = command_attempt.ACTIVE.get()
+            if attempt is not None and self._focus is not None:
+                attempt.saved(self.directory, self._focus, rows.get(self._focus) or {})
         self._write_invalid = False
 
     @staticmethod
@@ -644,3 +650,4 @@ class Store:
         with atomic_state_writer(path) as stream, metrics.timed("state.serialize"):
             json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
             stream.write("\n")
+        command_attempt.effect("local_state", file=path.name)

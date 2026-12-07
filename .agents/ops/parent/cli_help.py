@@ -11,11 +11,11 @@ from collections.abc import Mapping
 TOPICS = {
     "ownership": (
         "担当と合意",
-        "status register checking agree wait-supplement summary assignments handoff receive-proposal basis-input basis-record basis-check basis-revoke agreement-ignore-comments",
+        "inbox status register checking agreement-template agree wait-supplement summary assignments handoff receive-proposal basis-input basis-record basis-check basis-revoke agreement-ignore-comments",
     ),
     "workers": (
         "委任と統合",
-        "create-child delegate receive-worker configure-delegation stop resume",
+        "create-child-template create-child delegate receive-worker configure-delegation stop resume",
     ),
     "dispatch": (
         "自律親",
@@ -45,8 +45,8 @@ EXAMPLES = {
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
     "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
-    "agree": 'agree --spec agreement.json\n掲示板を出典にするときは human_confirmation に投稿の原文を置き、改行して最終行を「出典 board:投稿ID」にする。\n{"purpose":"モデルの再読込を減らす","scope":"推論入口","behavior":"共有モデルを再利用する","acceptance":"比較入力の出力が一致する","human_confirmation":"確認した人間の元発言と出典"}',
-    "create-child": "create-child --spec child.json\nJSONは key、spec、任意の dependencies（先行子番号の配列）。specは .agents/ops/issues/README.md の「CLIと整合検査」にある子Issue入力。再送時は同じkeyとspecを使う。",
+    "agree": "agreement-template で作った input を agree --spec - に渡す。",
+    "create-child": "create-child-template で作った input を create-child --spec - に渡す。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",
     "record-worker-ended": "record-worker-ended --child 1217 --worker quality --delegation-id DELEGATION_ID --evidence-file ended.md\nstatusで対象IDを取得し、runnerと子孫の終了・回収を照合した根拠を書く。",
     "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。",
@@ -77,6 +77,10 @@ EXAMPLES = {
 
 
 DESCRIPTIONS = {
+    "inbox": "ワーカー結果、レビューの判断待ち、人間の回答、残件を表示する。",
+    "agreement-template": "現在のIssueを読み、合意の入力を組み立てる。",
+    "create-child-template": "直属の先行子を照合し、子Issue作成の入力を組み立てる。",
+    "acceptance-template": "現在の終了・マージ証拠を照合し、受入判定の入力を組み立てる。",
     "status": "現在の担当・実行根拠・launch_plan・受入条件・未公開ログを読み取る。",
     "checking": "要件を確認中と記録する。既存の合意は維持する。",
     "wait-supplement": "対象Issueの補足workflowを待ち、確定状態を読み取る。",
@@ -118,8 +122,8 @@ def configure(
     root: argparse.ArgumentParser, commands: Mapping[str, argparse.ArgumentParser]
 ) -> None:
     lines = [
-        "実行例  tl parent --parent 1216 status",
-        "操作の詳細  tl parent delegate --help",
+        "実行例  tl parent --parent 1216 inbox",
+        "応答の next_actions に操作の目的とコマンドを表示する。",
         "--spec / --*-file の入力は1つだけ - で標準入力から読める。",
         "board / display は共通引数を付けず、操作名の後へ掲示板・表示の引数を渡す（例 tl parent board inbox --unread）。",
         "引数・出力・終了コードは各CLIと同じ。操作の説明は tl parent board --help / tl parent display --help。",
@@ -129,7 +133,8 @@ def configure(
     for reference, (title, names) in TOPICS.items():
         lines.append(
             textwrap.fill(
-                names, width=86, initial_indent=f"{title}  ", subsequent_indent="    "
+                names, width=86, initial_indent=f"{title}  ", subsequent_indent="    ",
+                break_on_hyphens=False,
             )
         )
         for name in names.split():
