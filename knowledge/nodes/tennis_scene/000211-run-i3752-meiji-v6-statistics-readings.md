@@ -29,7 +29,7 @@ artifacts:
   receipts: knowledge/runs/run-i3752-meiji-v6-statistics-readings/receipts.json
   comparison: knowledge/runs/run-i3752-meiji-v6-statistics-readings/summary.json
 repro:
-  commit: 878a6ce14070209a6f55eda838fbc316ee40e553
+  commit: 80da7a4cf20ecd34fc964fc6d2273fca6cf3566c
   command: 'bash "$RUN_DIR/repro.sh"'
 parents:
 - run-i3718-meiji-v6-fact-hold-audit
