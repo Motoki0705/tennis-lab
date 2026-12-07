@@ -331,4 +331,7 @@ def test_unknown_arguments_of_parent_operations_still_fail(
     with pytest.raises(SystemExit) as stopped:
         parent_cli.main(["--parent", "1", "status", "--bogus"])
     assert stopped.value.code == 2
-    assert "unrecognized arguments: --bogus" in capsys.readouterr().err
+    failure = json.loads(capsys.readouterr().err)
+    assert failure["error"] == "invalid_arguments"
+    assert failure["reason"] == "unrecognized arguments: --bogus"
+    assert failure["applied"] == "none" and failure["next_actions"][0]["shell"]

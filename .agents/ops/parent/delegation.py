@@ -11,7 +11,14 @@ from typing import Any
 from dispatcher.supervisor import resume_job
 from worker_logs.sources import read_original
 
-from . import development, worker_launch, worker_preflight, worker_receipt, worker_slots
+from . import (
+    command_attempt,
+    development,
+    worker_launch,
+    worker_preflight,
+    worker_receipt,
+    worker_slots,
+)
 from .github import GitHub
 from .session import ParentSession
 from .snapshot import git, worker_location
@@ -29,6 +36,8 @@ def _request(
     key = f"{gh.repo.casefold()}#{parent}"
     with store.snapshot():
         row = store.parents.get(key, {})
+        if attempt := command_attempt.ACTIVE.get():
+            attempt.observe(store.directory, key, row)
     if row.get("status") != "active" or row.get("session") != identity:
         raise ValueError("delegate requires the current parent assignment")
     if args.dependencies is not None:

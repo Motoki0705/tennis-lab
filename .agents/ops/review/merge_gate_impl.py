@@ -30,6 +30,7 @@ from lib.ops_review.progression import (
 )
 from lib.review_settings import run_id
 from parent.execution import authorization, requirement_body
+from parent.guidance import Refusal
 from parent.policy import closing_issues, dependencies, digest, nonempty, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
@@ -650,7 +651,12 @@ def bind_owner(
     current = authorization(session)
     saved = state["request"]["authorization"]
     if not rebind and current != {**saved, "generation": current["generation"]}:
-        raise ValueError("progression execution authority changed; use merge-rebind")
+        raise Refusal(
+            "review_rebind_required",
+            "progression execution authority changed; use merge-rebind",
+            "現在の合意とPRを取得した雛形に、再結合する理由と必要な検証指示を記入する。",
+            run_id=state["id"],
+        )
     if (
         state["owner"] != session.session
         or state["generation"] != current["generation"]

@@ -104,10 +104,10 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 ## 手動親への通知
 
-`blocker_objection`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは各担当の未確認件数を親番号付きで表示する。掲示板の名前が未割当でも進行通知は参照できる。
+`blocker_objection`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは、現在も親の判断を要する未確認通知を親番号付きで表示する。完了と公開警告の履歴は `merge-status --run-id RUN` で確認できる。掲示板の名前が未割当でも進行通知は参照できる。
 自律親はdispatcherのwakeを使う。dispatcherの記録を持つ手動引継ぎ先には現在のセッション役割を照合し、手動親の経路へ送る。
 固定世代のcontrollerが旧形式のイベントを保存した場合は、保存済みrunのrepo・親番号・担当世代とイベントの一致を確認してhookへ表示する。
 引継ぎ前にイベントだけが保存されていた場合も、対象のrunと引継ぎ履歴を照合して受領側に表示する。
 配送結果を確定できない旧形式のイベントには `legacy_controller_event` を表示する。
 
-`receive-worker` は保存済みイベントから結果を返し、未受領のものを記録する。`blockers_resolved` は対応表を保存するイベントで、マージを進めながら受領できる。`completed` でも対応表とマージ結果を読める。`merge-status` の `blocker_responses` は現在の対応表、`progression_notifications` は呼び鈴の配送状態を返す。受領済み、または続行で処理済みになった通知は `status` の未対応件数から外れる。
+`receive-worker` は保存済みイベントから結果を返し、未受領のものを記録する。`receive-worker --run-id RUN` では、マージ進行中に `blockers_resolved` の対応表を受領できる。`completed` でも対応表とマージ結果を読める。`merge-status` の `blocker_responses` は現在の対応表、`progression_notifications` は呼び鈴の配送状態を返す。受領済み、または続行で処理済みになった通知は `status` の未対応件数から外れる。

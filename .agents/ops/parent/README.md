@@ -1,6 +1,14 @@
 # 親セッションCLI
 
-親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `tl parent --help` および各サブコマンドの `--help` で確認する。
+親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。
+
+## 応答から続ける
+
+`tl parent --parent N inbox` は、担当と、ワーカー結果・レビューの判断待ち・人間の回答・残件を1回の読み取りで返す。本文・履歴・監査記録の詳細は `status`、`merge-status --run-id RUN`、`receive-worker --result-id ID --details` で確認できる。
+
+`next_actions` の各項目は、操作の目的を示す `purpose` と実行コマンド `shell` を持つ。`required_input` がある操作には記入した入力を渡す。`agreement-template`・`create-child-template`・`acceptance-template` は、現在のIssue・直属の子・確認済みの証拠から `input` と `facts` を返す。判定や人間の元発言は内容を確認して記入する。入力のJSONは `--spec -` で標準入力から渡せる。
+
+拒否の応答は `error`・`reason`・`applied`・`repair`・`next_actions` を持つ。入力の不足や依存先の誤りがあるときは `facts` に修正対象を返す。未適用の台帳競合は新しい観測で最大3回試す。書き込み済みの場合は、その操作の保存済みの識別子で安全に照合できる範囲を続ける。担当世代の変更、適用の不確かさ、競合の継続は応答へ出す。
 
 ## 責務と状態の正本
 
@@ -113,8 +121,8 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 `applied` は実際に保存・確認した範囲を示す。起動証拠を確認できない場合は元の予約やrunと `next_actions` を返す。
 作成済みworktreeの予約だけを行う場合は `--reserve-only --branch BRANCH --worktree PATH` を指定する。
 
-`receive-worker` は指定した親の全担当とレビュー・マージ進行から未受領の出来事を1件返す。`event.kind` が `worker_result` の場合はワーカー報告、`blocker_objection`・`parent_wait`・`completed` などの場合はレビュー進行の結果になる。 [レビュー進行の通知](../review/README.md#手動親への通知)
-`event` は結果ID・終端種別・本文・報告のPR番号と完全HEAD・検証結果・自動再開の要約を持つ。
+`receive-worker` は判断待ちと直近の結果を優先して1件受領する。レビュー依頼の応答が返す `--run-id` 付きの操作で、その進行を待てる。過去の完了は `--run-id` または `--result-id` で取得できる。 [レビュー進行の通知](../review/README.md#手動親への通知)
+`event` は結果ID・終端種別・PR番号と完全HEAD・検証結果・自動再開の要約を持つ。長い最終報告は先頭を表示し、応答の `--details` 付きの操作で全文を取得できる。
 旧版の報告に構造化された検証結果がない場合は `verification_source: unconfirmed` を返す。
 担当名・子番号・結果IDで対象を限定でき、`--timeout` の時間満了（終了値124）の後は同じ操作で待てる。
 自律親は `--park` で休止を記録し、応答の `workflow_report` を親ターンの最終文に返す。

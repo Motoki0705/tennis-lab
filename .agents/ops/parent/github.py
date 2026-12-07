@@ -21,7 +21,7 @@ from issues.evidence import (
 from issues.polling import GETResponse, JobLog
 from issues.transport import HTTPResponse
 
-from . import metrics
+from . import command_attempt, metrics
 from .judgement_comments import read_json
 from .policy import closing_issues, nonempty, object_value
 
@@ -315,12 +315,32 @@ class GitHub(IssueGitHub):
         self._require_scope()
         self.invalidate(endpoint)
         with self.io_scope():
+            effect = command_attempt.effect(
+                "github_write", "unknown", method=method, endpoint=endpoint.partition("?")[0]
+            )
             started = time.monotonic()
             metrics.count("github_requests")
             try:
                 response = self._http.request_response(method, endpoint, payload)
             finally:
                 metrics.count("github_seconds", time.monotonic() - started)
+            if response.status is not None and not response.error:
+                if 200 <= response.status < 300:
+                    effect["state"] = "confirmed"
+                    if method == "POST" and endpoint == f"repos/{self.repo}/issues":
+                        lines = str(payload.get("body", "")).rstrip().splitlines()
+                        if lines and lines[-1].startswith("<!-- parent-task:v1 "):
+                            # Save the identity before the registry scope exits.
+                            # A failed revalidation still has a confirmed POST.
+                            try:
+                                created = object_value(json.loads(response.body))
+                                identifier = self.identity(created)
+                            except (KeyError, ValueError):
+                                effect["state"] = "unknown"
+                            else:
+                                effect.update(issue=identifier, task_marker=lines[-1])
+                elif 400 <= response.status < 500:
+                    effect["state"] = "rejected"
         if (
             response.error
             or response.status is None

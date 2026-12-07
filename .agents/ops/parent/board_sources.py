@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from board.storage import Store
 
+    from .history import History
     from .session import ParentSession
 
 BOARD_REF = re.compile(r"board:([0-9a-f]{32})")
@@ -74,6 +75,58 @@ def _assignment_id(session: ParentSession, connection: sqlite3.Connection) -> in
     return require_name(
         connection, session.store.ownership_index(), owner["session"]
     ).id
+
+
+def pending_answers(
+    session: ParentSession, history: History
+) -> tuple[list[dict[str, str]], str]:
+    """Read saved human replies not yet cited by this parent's records."""
+    from board.errors import BoardError
+    from board.parent_bells import shared_registry
+    from board.records import human_question, post_row
+
+    if not shared_registry(os.environ, session.store):
+        return [], "not_shared"
+    handled = set()
+    for record in history.records:
+        if not record.publisher_verified:
+            continue
+        payload = record.payload
+        if payload.get("event") == "notification_record":
+            handled.update(payload["notification"]["resolves"])
+        if payload.get("event") in {"agreed", "proposal_agreed"}:
+            confirmation = payload.get("agreement", {}).get("human_confirmation", "")
+            _, _, source = confirmation.rpartition("\n出典 ")
+            if board_question_ref(source):
+                handled.add(source)
+    target = (session.gh.repo.casefold(), session.parent)
+    pending = []
+    try:
+        with _store(session).read() as connection:
+            assignment = _assignment_id(session, connection)
+            questions = connection.execute(
+                """SELECT q.id FROM posts q JOIN recipients r ON r.post_id=q.id
+                   WHERE q.sender_assignment_id=? AND q.kind='question'
+                     AND r.assignment_id IS NULL AND r.response_state='answered'
+                   ORDER BY r.responded_at, q.id""",
+                (assignment,),
+            )
+            for (question_id,) in questions:
+                question_ref = f"board:{question_id}"
+                if question_ref in handled:
+                    continue
+                question = human_question(connection, question_id)
+                if question is None or question.subject != target or question.answer_id is None:
+                    continue
+                source = f"board:{question.answer_id}"
+                if source in handled:
+                    continue
+                post = post_row(connection, question.answer_id)
+                if post["sender_assignment_id"] is None and post["sender_name"] == "human":
+                    pending.append({"question": question_ref, "source": source, "quote": post["body"]})
+    except BoardError:
+        return [], "unavailable"
+    return pending, "available"
 
 
 def verify_confirmation(session: ParentSession, confirmation: str) -> bool:

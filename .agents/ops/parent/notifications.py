@@ -7,6 +7,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from .board_sources import board_question_ref, verify_notification
+from .guidance import Refusal
 from .policy import MAX_NOTE_CHARS, digest, marker, nonempty, object_value
 
 if TYPE_CHECKING:
@@ -257,9 +258,13 @@ def notify(
             "record_url": previous.url,
         }
     sources = {r.url for r in history.records}
-    if any(ref not in sources for ref in spec["evidence"]):
-        raise ValueError(
-            "notification evidence missing from the verified parent history"
+    if missing := [ref for ref in spec["evidence"] if ref not in sources]:
+        raise Refusal(
+            "notification_evidence_missing",
+            "notification evidence missing from the verified parent history",
+            "この親の検証済み記録を開き、通知の判断を裏付ける URL を evidence に指定する。",
+            missing=missing,
+            available=[r.url for r in history.records if r.publisher_verified][-5:],
         )
     if any(
         not board_question_ref(key)
