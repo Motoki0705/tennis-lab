@@ -1339,9 +1339,13 @@ def statistics_evidence(
     )
     generation = snapshot["filters"].get("generation")
     digest = snapshot["filters"].get("fact_policy_sha256")
-    if not statistics_generation_matches(tables, current_policy, policy, generation, fact_policy_sha256=digest):
+    if not statistics_generation_matches(
+        tables, current_policy, policy, generation, require_current_version=True,
+        fact_policy_sha256=digest,
+    ):
         raise ValueError(
-            "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
+            "Metric evidence uses a previous generation or does not match the current input rows. "
+            "Generate statistics for the current inputs."
         )
     fact_policy = None
     if digest is not None:

@@ -72,6 +72,8 @@ class Admission:
 def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admission]:
     if policy is not None and policy.training_inputs["ingest"] != ledger.input_configuration:
         raise ValueError("Policy input configuration differs from the ledger's ingest provenance")
+    if policy is not None and policy.statistics_mode is not None and policy.statistics_mode != ledger.statistics_mode:
+        raise ValueError("Fact policy statistics mode differs from the ledger's statistics mode")
     digest = policy.sha256 if policy is not None else None
     result = {}
     for record in ledger.records:

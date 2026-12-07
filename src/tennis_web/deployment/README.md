@@ -9,6 +9,7 @@
 ```bash
 export DATA_ROOT="$PWD/data"
 export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
+export V6_FACT_POLICY="$PWD/knowledge/runs/run-i3752-meiji-v6-statistics-readings/reviewed_sequence-policy.json"
 export OUT="$PWD/outputs/tennis-web-v6"
 export TENNIS_WEB_DB_CONTAINER=tennis-web-v6-local
 export TENNIS_WEB_DB_OWNER=local-dev
@@ -23,7 +24,7 @@ docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
   --env POSTGRES_PASSWORD=tennis_web_builder postgres:17
 ```
 
-担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。PostgreSQL が起動したら `bash src/tennis_web/deployment/build-v6.sh` を実行します。構築スクリプトは初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
+担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。PostgreSQL が起動したら `bash src/tennis_web/deployment/build-v6.sh` を実行します。`V6_FACT_POLICY` は `reviewed_sequence` の監査から導出した方針を指します。構築はこの方針の SHA-256 を生成結果と照合します。初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
 
 構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 

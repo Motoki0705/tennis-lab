@@ -536,6 +536,8 @@ Alembic revision `0005` adds `estimate_kind`, `lower_bound` and `upper_bound`. A
 
 Statistics generation `analytics_statistics.v19` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. An invocation without a fact policy uses confirmed ledger observations for the practical calculation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
 
+For sequence statistics, audit the same `--statistics-mode` as `metrics generate --mode`. A policy from the annotation-only sequence has a different scope from the reviewed sequence, even when both share one ingest. Regenerate a historical statistics generation to trace it with `metrics evidence`. The saved cells remain in scoped exports.
+
 Rates divide the practical numerator by its denominator. Means divide the sum of admitted measurements by their count. Counts report the practical numerator. The scalar is null when the denominator is empty. The practical evidence counts a sample once in `estimated_count` when it used a reported source. It counts every distinct source used by that sample in `by_source`. A reported estimate can cite both the kind of evidence and the basis that admitted it.
 
 | Previous source | Source in the ledger calculation |

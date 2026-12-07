@@ -205,7 +205,8 @@ def _raw_point(
             if value is None and field.startswith("score_"):
                 reason = reason or auto_score.get("hold_reason")
         counted_other = (
-            kind == FactKind.TERMINAL_CAUSE and value == "other" and point is not None
+            not projection.frozen_policy
+            and kind == FactKind.TERMINAL_CAUSE and value == "other" and point is not None
             and counted_terminal_cause(point["terminal_cause"], point["terminal_cause_source"]) is not None
             and (
                 point["score_status"] == "confirmed"

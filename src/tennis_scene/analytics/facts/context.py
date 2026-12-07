@@ -96,8 +96,9 @@ def _event_identities(
 
 
 class Projection:
-    def __init__(self, tables: Tables) -> None:
+    def __init__(self, tables: Tables, *, frozen_policy: bool = False) -> None:
         self.tables = tables
+        self.frozen_policy = frozen_policy
         self.clips = {row["id"]: row for row in tables.get("clips", ())}
         self.points = {row["id"]: row for row in tables.get("points", ())}
         reviewed_keys: dict[int, set[str]] = defaultdict(set)

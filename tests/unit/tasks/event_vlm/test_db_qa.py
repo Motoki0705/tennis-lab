@@ -924,6 +924,15 @@ def test_cli_reads_scoped_snapshot_and_policy(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         main(args)
 
+    label = snapshot["point_outcome_gt_labels"][0]
+    label["evidence_json"] = {"sequence_binding": {"projection_id": None}}
+    snapshot["point_outcome_gt_releases"].append({"id": 2, "gt_sha256": _GT_SHA_V2})
+    snapshot["point_outcome_gt_labels"].append({**label, "id": 1299, "release_id": 2})
+    path.write_text(json.dumps({"schema_version": SNAPSHOT_VERSION, "scope": asdict(_SCOPE), "tables": snapshot}))
+    with pytest.raises(ValueError, match="--gt-release-sha256"):
+        main([*args[:-1], str(tmp_path / "ambiguous")])
+    assert main([*args[:-1], str(tmp_path / "selected"), "--gt-release-sha256", _GT_SHA_V1]) == 0
+
 
 def _write_color_mp4(
     path: Path, frame_colors: list[tuple[int, int, int]], fps: int = 10

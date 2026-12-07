@@ -243,17 +243,21 @@ export interface ShotAnalysis {
  * `shot_subtype_unknown` part is the rows'.
  */
 export function checkCoverage(coverage: ShotPage["coverage"], rows: ShotAnalysisRow[]): void {
+  const strict = rows.filter((row) => row.strictCandidate !== false);
+  if (rows.some((row) => row.strictCandidate === false && row.practicalPopulation == null)) {
+    throw new Error("A practical-only shot needs a practical population.");
+  }
   const same = (what: string, api: number, fromRows: number) => {
     if (api !== fromRows) throw new Error(`The shot coverage counts ${api} ${what}, the rows ${fromRows}.`);
   };
-  const count = (test: (r: ShotAnalysisRow) => boolean) => rows.filter(test).length;
-  same("analysed shots", coverage.analyzedShots, rows.length);
+  const count = (test: (r: ShotAnalysisRow) => boolean) => strict.filter(test).length;
+  same("analysed shots", coverage.analyzedShots, strict.length);
   for (const stroke of ANALYSIS_STROKES) same(`${stroke} shots`, coverage.byStroke[stroke], count((r) => r.stroke === stroke));
   same("centre volleys", coverage.volleyCenter, count((r) => r.stroke === "volley_center"));
   same("shots of an unknown stroke", coverage.unknownStrokeByReason.shot_subtype_unknown ?? 0, count((r) => r.stroke === null));
   same("unknown strokes in all", coverage.unknownStroke, Object.values(coverage.unknownStrokeByReason).reduce((a, b) => a + b, 0));
   for (const zone of CONTACT_ZONES) same(`shots in ${zone}`, coverage.byZone[zone], count((r) => r.zone === zone));
-  const missing = new Set([...Object.keys(coverage.zoneMissingByReason), ...rows.flatMap((r) => (r.zoneMissingReason ? [r.zoneMissingReason] : []))]);
+  const missing = new Set([...Object.keys(coverage.zoneMissingByReason), ...strict.flatMap((r) => (r.zoneMissingReason ? [r.zoneMissingReason] : []))]);
   for (const reason of missing) {
     same(`shots without a zone for ${reason}`, coverage.zoneMissingByReason[reason] ?? 0, count((r) => r.zone === null && r.zoneMissingReason === reason));
   }

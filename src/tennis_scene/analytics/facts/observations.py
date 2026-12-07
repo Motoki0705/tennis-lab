@@ -140,7 +140,8 @@ def project_hitters(projection: Projection, contacts: dict[int, FactRecord]) -> 
         # Detection-only populations use the S3 hitter on the clip timeline,
         # even when the predicted contact has no reconstructed point.
         clip_local = (
-            contact.exclusion_reason == "outside_point"
+            not projection.frozen_policy
+            and contact.exclusion_reason == "outside_point"
             and contact.subject.point_id is None
             and contact.source.kind in (SourceKind.RULE, SourceKind.MODEL)
             and (contact.metadata or {}).get("statistical_eligible") is True
@@ -485,7 +486,8 @@ def project_geometry(
         _project_bins(
             projection, row, contact, landing, nominal_landing_bins(row, profiles)
         )
-        _project_measurements(projection, row, contact)
+        if not projection.frozen_policy:
+            _project_measurements(projection, row, contact)
     return result
 
 

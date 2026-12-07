@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.geometry import (
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
     MATCH_SEQUENCE_SOURCE,
     REVIEWED_SEQUENCE,
     MatchPointId,
@@ -962,6 +963,12 @@ def practical_input(
     policy: FactPolicy | None,
 ) -> StatisticsInput:
     """Bind the practical view once for all the statistics and row projections."""
+    if (
+        policy is not None and input_policy is not None
+        and input_policy.mode in (ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE)
+        and policy.statistics_mode != input_policy.mode
+    ):
+        raise ValueError(f"Use a fact policy audited in statistics mode {input_policy.mode}")
     mode = ReadingMode.PRACTICAL if policy is not None else ReadingMode.STRICT
     reading = StatisticsReading(read_view(ledger, mode, policy), ledger.records, practical=True, policy=policy)
     return statistics_input(tables, input_policy=input_policy, reading=reading)

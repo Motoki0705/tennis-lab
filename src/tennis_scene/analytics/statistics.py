@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from math import fsum, isfinite
 from typing import Any, get_args
 
-from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
+from src.tennis_scene.analytics.facts.contracts import Decision, FactKind, FactLedger
 from src.tennis_scene.analytics.facts.metric_evidence import (
     PRACTICAL_VERSION,
     PracticalEstimate,
@@ -191,6 +191,10 @@ _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
     "point.terminal_cause_count", "point.forced_error_count", "point.unforced_error_count",
 }
 _PRACTICAL_WINNER_METRICS = _REVIEWED_WINNER_METRICS - {POSITION_METRIC}
+_SCORE_SUPPORT_KINDS = frozenset((
+    FactKind.SCORE_BEFORE, FactKind.SCORE_AFTER, FactKind.POINT_WINNER,
+    FactKind.POINT_SERVER_TEAM, FactKind.POINT_SERVER_PAIR, FactKind.POINT_SERVER_PLAYER,
+))
 
 
 def _with_outcome_gt(
@@ -1980,6 +1984,7 @@ class PracticalPopulation:
         self.reference_below_high = reference_below_high
         match = tables["match_contexts"][0]
         self.games, self.opportunities = score_populations(data.points, match)
+        self.score_points = {point.id: point for point in data.points if point.id is not None}
         if clip_subset is not None:
             data = _statistics_subset(tables, data, clip_subset)
         self.data = data
@@ -2001,7 +2006,8 @@ class PracticalPopulation:
                 yield _serve_analysis_sample(metric, subject, serve, filters["bins"], practical=True)
             return
         if definition.unit == "game":
-            yield from (_game_sample(metric, subject, game, self.points) for game in self.games)
+            for game in self.games:
+                yield self._score_sources(_game_sample(metric, subject, game, self.points))
             return
         points = (
             self.data.points if subject.kind == "team" or (
@@ -2021,7 +2027,24 @@ class PracticalPopulation:
                     reference_below_high=self.reference_below_high, practical=True,
                 )
             if sample is not None:
-                yield self._point_sources(sample, point, metric)
+                sample = self._point_sources(sample, point, metric)
+                yield self._score_sources(sample) if metric.startswith("score.") else sample
+
+    def _score_sources(self, sample: Sample) -> Sample:
+        """Include predictions that establish the complete game supporting a sample."""
+        if sample.numerator_ids is None:
+            return sample
+        facts = (
+            self.reading.by_id[fact_id]
+            for point_id in sample.points
+            for view in self.score_points[point_id].local
+            for fact_id in view.row.get("ledger_fact_ids", ())
+        )
+        sources = self.reading.sources(
+            fact for fact in facts
+            if fact.decision == Decision.HELD and fact.kind in _SCORE_SUPPORT_KINDS
+        )
+        return replace(sample, practical_sources=(*sample.practical_sources, *sources))
 
     def _point_sources(self, sample: Sample, point: CanonicalPoint, metric: str) -> Sample:
         if sample.numerator_ids is None:

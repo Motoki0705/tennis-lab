@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from src.tennis_scene.analytics.comparison import __main__ as comparison
 from src.tennis_scene.analytics.facts.contracts import (
     Candidate,
     Chain,
@@ -23,6 +24,7 @@ from src.tennis_scene.analytics.facts.policy import (
 )
 from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     ANNOTATED_SEQUENCE,
     METRIC_DEFINITIONS,
@@ -98,7 +100,10 @@ def _metric(
     )
 
 
-def test_strict_point_rate_consumes_the_ledger_winner() -> None:
+@pytest.mark.parametrize("entry", ["aggregate", "comparison"])
+def test_strict_point_rate_consumes_the_ledger_winner(
+    monkeypatch: pytest.MonkeyPatch, entry: str,
+) -> None:
     fixture = MatchFixture()
     fixture.point(fixture.clip(), winner="A", score_source="projects_json")
     ledger = project_facts(fixture.tables, Scope(1, 1, 1))
@@ -109,8 +114,15 @@ def test_strict_point_rate_consumes_the_ledger_winner() -> None:
         ) if row.kind == "point_winner" else row
         for row in ledger.records
     ))
-    _, before = aggregate_statistics(fixture.tables, generation="fixture", ledger=ledger)
-    _, after = aggregate_statistics(fixture.tables, generation="fixture", ledger=held)
+    if entry == "comparison":
+        policy = InputPolicy.for_mode("gt")
+        monkeypatch.setattr(comparison, "statistics_ledger", lambda tables, policy: ledger)
+        _, before = comparison._scope_statistics(fixture.tables, policy, "fixture")
+        monkeypatch.setattr(comparison, "statistics_ledger", lambda tables, policy: held)
+        _, after = comparison._scope_statistics(fixture.tables, policy, "fixture")
+    else:
+        _, before = aggregate_statistics(fixture.tables, generation="fixture", ledger=ledger)
+        _, after = aggregate_statistics(fixture.tables, generation="fixture", ledger=held)
     assert _metric(before, "point.win_rate", "A").value == 1.0
     assert _metric(after, "point.win_rate", "A").value is None
 
@@ -1286,6 +1298,27 @@ def test_score_populations_count_repeated_break_points_and_hold_incomplete_games
     assert regular.source_ids["denominator_support_point_ids"] == list(range(1, 11))
     assert _metric(cells, "game.service_win_rate", "A").value == 0
     assert _metric(cells, "score.match_point_conversion_rate", "B").value is None
+
+
+def test_practical_score_sources_include_the_predictions_that_complete_the_game() -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["B"] * 4)
+    ledger = fixture.ledger(InputPolicy.for_mode("gt"))
+    initial = next(row for row in ledger.records if row.kind == "score_before" and row.subject.point_id == 2)
+    candidate = Candidate(initial.value, replace(initial.source, kind=SourceKind.AUTO_SCORE))
+    held = replace(initial, decision=Decision.HELD, value=None, hold_reason="score_before_unresolved",
+                   candidates=(candidate,), prediction=candidate, chain=Chain.ROOT)
+    ledger = replace(ledger, records=tuple(held if row == initial else row for row in ledger.records))
+    for decision in (PolicyDecision.REJECT, PolicyDecision.ESTIMATE):
+        policy = FactPolicy("a" * 64, {}, {"ingest": None}, {group_key(held): decision})
+        _, cells = aggregate_statistics(fixture.tables, generation="fixture", ledger=ledger, fact_policy=policy)
+        for metric in ("game.return_win_rate", "score.break_point_conversion_rate"):
+            result = _metric(cells, metric, "B").practical_estimate
+            assert result is not None
+            if decision == PolicyDecision.REJECT:
+                assert (result.value, result.denominator, result.estimated_count, result.by_source) == (None, 0, 0, {})
+            else:
+                assert (result.value, result.denominator, result.estimated_count, result.by_source) == (1.0, 1, 1, {"measured_estimate": 1})
 
 
 def test_player_score_rates_require_the_game_server_and_attribute_each_break_point() -> None:

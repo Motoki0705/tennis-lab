@@ -32,6 +32,7 @@ from src.tennis_scene.analytics.facts.spatial import (
     project_crossing_times,
     project_position_zones,
 )
+from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 
 if TYPE_CHECKING:
@@ -66,8 +67,9 @@ def project_facts(
     include_shot_outcomes: bool = False, statistics: StatisticsInput | None = None,
     outcome_gt: OutcomeGtPolicy | None = None,
     statistics_policy: InputPolicy | None = None,
+    frozen_policy: bool = False,
 ) -> FactLedger:
-    projection = Projection(tables)
+    projection = Projection(tables, frozen_policy=frozen_policy)
     contacts = project_contacts(projection)
     project_hitters(projection, contacts)
     reviewed_labels = (
@@ -110,7 +112,12 @@ def project_facts(
         )
     if statistics is not None:
         project_shot_outcomes(projection, statistics.contacts, contacts)
-    return FactLedger(scope, tuple(projection.records.values()), configuration)
+    mode = configuration["input_mode"] if configuration is not None else None
+    if statistics_policy is not None:
+        mode = statistics_policy.mode
+    elif reviewed_labels:
+        mode = REVIEWED_SEQUENCE
+    return FactLedger(scope, tuple(projection.records.values()), configuration, mode)
 
 
 def _reviewed_outcome_policy(
@@ -136,7 +143,6 @@ def _bind_statistics_observations(
 ) -> StatisticsInput:
     from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
     from src.tennis_scene.analytics.input_policy import InputPolicy
-    from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
     from src.tennis_scene.analytics.statistics_inputs import statistics_input
 
     inputs = {name: list(rows) for name, rows in tables.items()}
@@ -165,8 +171,6 @@ def _bind_statistics_observations(
 
 def statistics_ledger(tables: Tables, policy: InputPolicy) -> FactLedger:
     """Project the same rows and input policy that the statistics reader uses."""
-    from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
-
     [match] = tables["match_contexts"]
     scope = Scope(match["owner_team_id"], match["ingest_run_id"], match["id"])
     return project_facts(

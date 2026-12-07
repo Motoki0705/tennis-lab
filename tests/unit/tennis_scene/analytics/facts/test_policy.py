@@ -314,3 +314,13 @@ def test_policy_rejects_another_identity_configuration_with_the_same_ingest_mode
             ReadingMode.TEACHER,
             policy,
         )
+
+
+def test_policy_rejects_another_statistics_view_of_the_same_ingest() -> None:
+    raw = json.loads(_audit(_group("rule", 9, 1)))
+    raw["inputs"]["statistics_mode"] = "reviewed_sequence"
+    policy = FactPolicy.load(derive_policy(json_export_bytes(raw)))
+    ledger = FactLedger(Scope(1, 1, 1), (_record(1, SourceKind.RULE),), raw["inputs"]["ingest"], "reviewed_sequence")
+    assert read_view(ledger, ReadingMode.PRACTICAL, policy).records
+    with pytest.raises(ValueError, match="statistics mode"):
+        read_view(replace(ledger, statistics_mode="annotated_sequence"), ReadingMode.PRACTICAL, policy)

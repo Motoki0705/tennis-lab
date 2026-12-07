@@ -242,6 +242,7 @@ class FactLedger:
     scope: Scope
     records: tuple[FactRecord, ...]
     input_configuration: dict[str, Any] | None = None
+    statistics_mode: str | None = None
 
     def __post_init__(self) -> None:
         by_id = {record.id: record for record in self.records}

@@ -164,6 +164,24 @@ test("shot pages are joined in order and rejected when they disagree", () => {
   assert.throws(() => joinShotPages([{ ...ok[0], zoneVersion: "contact_zone.v2" as "contact_zone.v1" }]), /Unsupported contact zone version/);
 });
 
+test("practical-only rows keep their page total and the strict coverage", () => {
+  const original = page.shots[0];
+  const practical: ShotAnalysisRow = {
+    ...original, id: "practical-only", stroke: null, zone: null, zoneMissingReason: "unknown",
+    strictCandidate: false, practicalZone: null, practicalOutcome: null,
+    practicalPopulation: { side: "A", playerId: null, stroke: null },
+  };
+  const paginated = (extra: ShotAnalysisRow) => pages([...page.shots, extra], 100).map((part) => ({ ...part, total: page.total + 1 }));
+  const joined = joinShotPages(paginated(practical));
+  assert.equal(joined.shots.length, page.total + 1);
+  assert.equal(joined.coverage.analyzedShots, page.total);
+  assert.deepEqual(rowsUnder([practical], "A", {}), [practical]);
+  const table = shotMetricTable(match);
+  assert.ok(table);
+  checkRowsAgainstCells(table, joined.shots);
+  assert.throws(() => joinShotPages(paginated({ ...practical, practicalPopulation: null })), /needs a practical population/);
+});
+
 test("demo rows exclude serves and keep unknown strokes and centre volleys with a zone", () => {
   assert.ok(page.shots.every((s) => s.role !== "serve"));
   assert.ok(page.shots.some((s) => s.stroke === null));

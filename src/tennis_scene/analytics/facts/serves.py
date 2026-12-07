@@ -364,6 +364,7 @@ def project_serves(
         conflicts: tuple[FactRecord, ...] = ()
         second_attempt_ids = tuple(
             item.row["id"] for item in attempts if item.row is not None
+            and not projection.frozen_policy
             and item.row["serve_number"] == 2 and item.row["result"] != "let"
             and serve_number_evidence(item.row)[1] is None
         )
