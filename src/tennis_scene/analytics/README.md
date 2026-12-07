@@ -408,7 +408,7 @@ The net-plane crossing remains a separate observation from consecutive valid fra
 
 Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v5`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically.
 
-The [point rules](point_outcome/README.md#inputs-and-rule-evidence) use these same fits for service and terminal landings. Reingest to update the point and score sequence when the existing ingest predates fitted line calls.
+Statistics use the fitted S4 landing and its error interval for geometric line calls. The [point rules](point_outcome/README.md#inputs-and-rule-evidence) judge landings using observed positions in the bounce timing window and flight bounds. These methods can disagree on the same landing.
 
 ### Stroke and contact-zone analysis
 
@@ -555,7 +555,7 @@ The ledger reads the boundary type from the ingest's recorded C3 settings and ch
 | null | Advance | C3 supplies the point without a hold. |
 | `no_decisive_contact`, `second_bounce_side_unresolved`, `net_stopped` | Advance with either winner | The terminal evidence leaves the result open. |
 | `hitter_side_unknown`, `intercepted_before_bounce`, `landing_unavailable`, `near_line`, `no_landing`, `self_court_bounce`, `service_box_side_unknown`, `uncertain_landing` | Advance with either winner | The contact or landing geometry leaves the result open. |
-| `point_truncated`, `tracking_gap`, `uncertain_contact`, `serve_result_unknown`, landing-fit failures | Advance with either winner | Evidence for a known opening ends before the outcome or leaves the flight or landing fit unresolved. |
+| `point_truncated`, `tracking_gap`, `uncertain_contact`, `serve_result_unknown` | Advance with either winner | Evidence for a known opening ends before the outcome or leaves the flight unresolved. |
 | `contact_side_unknown`, `no_live_contact`, `point_start_unresolved`, `serve_contact_uncertain`, `serve_not_observed` | Stop | C3 cannot establish the opening or the serving side for every case represented by these reasons. |
 | `ambiguous_event_order`, `legal_serve_followed_by_serve`, `multiple_points_or_server_conflict`, `serve_restart_tracking_gap`, `serve_restart_unknown_contact`, `serve_restart_unresolved`, `service_fault_followed_by_return` | Stop | An unexpected restart or uncertain attempt order can change the number of points or the server. |
 | `first_fault_without_second_serve`, `let_after_bounce`, `serve_attempt_number_unknown`, `serve_volley_net_contact_unresolved`, `service_let`, `service_let_without_replay` | Stop | The segment may contain only a fault or replay, leaving the existence of a scored point uncertain. |

@@ -625,7 +625,7 @@ def landing_line_call(
     return margin, "out_wide" if wide < 0 else "out_long"
 
 
-def landing_position_calls(
+def _landing_position_calls(
     x: float, y: float, error_xy: tuple[float, float],
     left: float, right: float, far: float, radius: float,
 ) -> list[str]:
@@ -784,21 +784,6 @@ def _resolve_landing_bin(
     }
 
 
-def landing_error_xy(position: EventPosition) -> tuple[float, float]:
-    fit = position.fit
-    assert fit.ground_height_error_m is not None
-    # A shallow flight can cross a line over the time it takes to move
-    # through the height error. Carry the larger sensitivity of the two
-    # flights, even when an individual ground root is outside the search.
-    height_error = abs(fit.ground_height_error_m) + LINE_HEIGHT_UNCERTAINTY_M
-    dx, dy, _ = fit.error_xyz_m
-    slope_x, slope_y = fit.bounce_horizontal_slope()
-    return (
-        max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
-        max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
-    )
-
-
 def _landing(
     profile: CourtNetProfile,
     width: float,
@@ -847,20 +832,28 @@ def _landing(
         "landing_depth": depth_evidence,
         "landing_course": {"candidates": [course] if course else [], "held_reason": course_reason},
     }
-    ground_height_error = position.fit.ground_height_error_m
-    assert ground_height_error is not None
-    error_xy = landing_error_xy(position)
+    fit = position.fit
+    assert fit.ground_height_error_m is not None
+    # A shallow flight can cross a line over the time it takes to move
+    # through the height error. Carry the larger sensitivity of the two
+    # flights, even when an individual ground root is outside the search.
+    height_error = abs(fit.ground_height_error_m) + LINE_HEIGHT_UNCERTAINTY_M
+    slope_x, slope_y = fit.bounce_horizontal_slope()
+    error_xy = (
+        max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
+        max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
+    )
     quality: dict[str, Any] = {
         "line_call_error_xy_m": list(error_xy),
         "line_call_margin_floor_m": MIN_LINE_MARGIN_M,
-        "line_call_height_error_m": abs(ground_height_error) + LINE_HEIGHT_UNCERTAINTY_M,
+        "line_call_height_error_m": height_error,
         "landing_bin_evidence": bin_evidence,
     }
     left, right, far = -half, half, profile.half_length
     if shot.subtype in SERVE_SUBTYPES:
         far = profile.service_line_m
         quality["service_box_line_call_candidates"] = {
-            court: landing_position_calls(
+            court: _landing_position_calls(
                 x, y, error_xy, *diagonal_service_box(profile, side), far, radius
             )
             for court, side in (("right", 1), ("left", -1))
@@ -873,7 +866,7 @@ def _landing(
             )
         left, right = diagonal_service_box(profile, contact_x_side)
     margin, nominal = landing_line_call(x, y, left, right, far, radius)
-    candidates = landing_position_calls(x, y, error_xy, left, right, far, radius)
+    candidates = _landing_position_calls(x, y, error_xy, left, right, far, radius)
     result = nominal if candidates == [nominal] else "uncertain"
     quality.update(
         line_call_nominal=nominal,

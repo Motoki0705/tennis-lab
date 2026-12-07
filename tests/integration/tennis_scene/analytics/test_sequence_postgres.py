@@ -251,7 +251,7 @@ def test_terminal_modes_store_separate_idempotent_runs(
         [run] = records["match_sequence_runs"]
         [ingest] = records["ingest_runs"]
         assert run["settings"]["terminal_mode"] == mode
-        assert run["result_version"] == ingest["definition_version"] == "match_sequence.v5"
+        assert run["result_version"] == ingest["definition_version"] == "match_sequence.v2"
         assert run["input_sha256"] == ingest["derived_inputs_sha256"]
         stored.append(run)
     current_run, complete_run = stored
@@ -291,7 +291,7 @@ def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
         )
     [run] = records["match_sequence_runs"]
     [point] = records["match_sequence_points"]
-    assert run["result_version"] == "match_sequence.v6"
+    assert run["result_version"] == "match_sequence.v4"
     assert run["settings"]["sequence_rules"] == "bounded_single_point"
     assert run["settings"]["sequence_rule_settings"]["clip_policy"] == "one_point_per_clip"
     assert point["point_id"] is None
@@ -425,7 +425,7 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
             )
             [sequence_run] = database["match_sequence_runs"]
             assert sequence_run["result_version"] == (
-                "match_sequence.v5" if scope is None else "match_sequence.v1"
+                "match_sequence.v2" if scope is None else "match_sequence.v1"
             )
             [clip] = database["clips"]
             _scoped_identity(connection, team, clip["id"])
@@ -1082,7 +1082,7 @@ def test_reingest_preserves_the_previous_start_projection_generation(
     [current_ingest] = current_records["ingest_runs"]
     assert current_point["start_frame"] is None
     assert previous_tables["points"][0]["start_frame"] == 40
-    assert current_run["result_version"] == "match_sequence.v5"
+    assert current_run["result_version"] == "match_sequence.v2"
     assert current_ingest["definition_version"] == current_run["result_version"]
     assert current_run["settings"] == previous_run["settings"]
     assert current_run["input_pins"] == previous_run["input_pins"]

@@ -1,25 +1,22 @@
-"""Check contact links and fitted landing evidence for the point rules."""
+"""Apply measured contact and landing guards on the point's original frame grid."""
 
 from __future__ import annotations
 
-from bisect import bisect_left
 from collections.abc import Sequence
+from itertools import pairwise
 from math import ceil, floor
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import (
+    SERVE_SUBTYPES,
     BallTrajectory,
-    EventPosition,
     GeometryEvent,
     ShotGeometry,
-    _fit_event,
-    _position_at_event,
     analysis_xyz,
     diagonal_service_box,
-    landing_error_xy,
-    landing_position_calls,
+    landing_line_call,
 )
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_BOUNDARY_UNCERTAIN,
@@ -30,6 +27,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     measured_frames,
     observed_positions,
 )
+from src.tennis_scene.analytics.point_outcome.geometry import TimingShot
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
     FLIGHT_MEASUREMENT_ERROR_M,
@@ -41,14 +39,9 @@ from src.tennis_scene.ball_events.rules import (
     analyze_ball_events,
 )
 
+LINE_GUARD_M = 0.15
 OUT_CALLS = frozenset(("out_long", "out_wide", "out_both"))
 OUT_DIRECTION_UNCERTAIN = "out_direction_uncertain"
-
-
-def landing_error_m(geometry: ShotGeometry) -> float | None:
-    """Summarize the fitted interval for the scalar decision evidence."""
-    error = geometry.quality.get("line_call_error_xy_m")
-    return None if error is None else max(float(error[0]), float(error[1]))
 
 
 class FlightEvidence:
@@ -265,25 +258,15 @@ class FlightEvidence:
             return ceil(start.lower), floor(end.upper)
         return start.frame, end.frame
 
-    def fitted_bounce(self, bounce: GeometryEvent) -> EventPosition | None:
-        """Fit a second bounce or an independently detected let bounce."""
-        events = self.events
-        if bounce in events:
-            index = events.index(bounce)
-        else:
-            index = bisect_left(events, bounce.center, key=lambda event: event.center)
-            events = (*events[:index], bounce, *events[index:])
-        fit = _fit_event(self.track, events, index, self.measured, self.profile)
-        return _position_at_event(self.track, fit)
-
     def lands_across_net(
         self, shot: GeometryEvent, bounce: GeometryEvent, *, error_m: float = 0.0
     ) -> bool:
-        position = self.fitted_bounce(bounce)
-        if position is None:
-            return False
-        _, dy = landing_error_xy(position)
-        return bool(-shot.court_side * position.xyz[1] > dy + error_m)
+        limit = -LINE_GUARD_M - error_m
+        if not self.interval_timing:
+            return bool(shot.court_side * self.track.xyz(bounce.frame)[1] < limit)
+        first, last = self.flight_span(bounce, bounce)
+        y = self.track.positions[first : last + 1, 1]
+        return self.covers(first, last) and bool((shot.court_side * y < limit).all())
 
     def window(self, event: GeometryEvent) -> tuple[int, int]:
         start, end = ceil(event.lower), floor(event.upper)
@@ -297,47 +280,140 @@ class FlightEvidence:
             end = min(end, match.frame + CONTACT_TIME_GUARD_FRAMES)
         return start, end
 
+    def line_calls(
+        self,
+        shot: GeometryEvent,
+        bounce: GeometryEvent,
+        *,
+        left: float,
+        right: float,
+        far: float,
+        guard_m: float = LINE_GUARD_M,
+        error_m: float = 0.0,
+    ) -> tuple[set[str], str | None]:
+        first, last = self.window(bounce)
+        if not self.covers(first, last):
+            return set(), self.contact_gap_reason()
+        calls = set()
+        for frame in range(first, last + 1):
+            xyz = analysis_xyz(self.track.xyz(frame), shot.court_side)
+            if xyz is None or xyz[1] <= 0:
+                return set(), "uncertain_landing"
+            if xyz[1] <= error_m:
+                return set(), GAP_BOUNDARY_UNCERTAIN
+            margin, label = landing_line_call(
+                xyz[0], xyz[1], left, right, far, self.profile.ball_radius_m
+            )
+            if abs(margin) <= guard_m:
+                return set(), "near_line"
+            if abs(margin) <= guard_m + error_m:
+                return set(), GAP_BOUNDARY_UNCERTAIN
+            calls.add(label)
+            if error_m and label in OUT_CALLS:
+                # Direction can vary within an otherwise unambiguous out call.
+                for x in (xyz[0] - error_m, xyz[0] + error_m):
+                    for y in (xyz[1] - error_m, xyz[1] + error_m):
+                        _, direction = landing_line_call(
+                            x, y, left, right, far, self.profile.ball_radius_m
+                        )
+                        calls.add(direction)
+        return calls, None
+
+    def _recovered_landing_bounds(
+        self,
+        geometry: TimingShot | ShotGeometry,
+        bounce: GeometryEvent,
+        error_m: float,
+    ) -> tuple[tuple[float, float, float] | None, str | None]:
+        shot = geometry.shot_event
+        start, end = self.window(bounce)
+        if not self.covers(start, end) or not self.measured[bounce.frame]:
+            return None, self.contact_gap_reason()
+        contacts = [
+            event for event in self.events if shot.frame <= event.frame <= bounce.frame
+        ]
+        if any(a.upper >= b.lower for a, b in pairwise(contacts)):
+            return None, "ambiguous_event_order"
+        first, last = self.flight_span(bounce, bounce)
+        y = -shot.court_side * self.track.positions[first : last + 1, 1].astype(
+            np.float64, copy=False
+        )
+        if (y < -error_m).all():
+            return None, "self_court_bounce"
+        if not (y > error_m).all():
+            return None, GAP_BOUNDARY_UNCERTAIN
+        if shot.subtype not in SERVE_SUBTYPES:
+            width = (
+                self.profile.singles_width_m
+                if geometry.quality["match_format"] == "singles"
+                else self.profile.doubles_width_m
+            )
+            return (-width / 2, width / 2, self.profile.half_length), None
+        first, last = ceil(shot.lower), floor(shot.upper)
+        if not self.covers(first, last):
+            return None, self.contact_gap_reason()
+        x = -shot.court_side * self.track.positions[first : last + 1, 0]
+        guard = self.profile.ball_radius_m + error_m
+        if (x > guard).all():
+            side = 1
+        elif (x < -guard).all():
+            side = -1
+        else:
+            return None, "service_box_side_unknown"
+        left, right = diagonal_service_box(self.profile, side)
+        return (left, right, self.profile.service_line_m), None
+
     def landing(
         self,
-        geometry: ShotGeometry,
+        geometry: TimingShot | ShotGeometry,
         bounce: GeometryEvent,
+        *,
+        guard_m: float = LINE_GUARD_M,
     ) -> tuple[set[str], str | None]:
         shot = geometry.shot_event
         if reason := self.link_hold(shot, bounce):
             return set(), reason
-        xyz = geometry.analysis_landing_xyz
-        if geometry.landing.bounce_event != bounce or xyz is None:
-            return set(), (
-                geometry.landing.missing_reason
-                or geometry.quality.get("landing_context_reason")
-                or "landing_unavailable"
+        landing = geometry.landing
+        error_m = self.gap_error(*self.flight_span(shot, bounce)) or 0.0
+        if landing.bounce_event != bounce or landing.position is None:
+            if self.gaps is None or landing.missing_reason != "tracking_gap":
+                return set(), landing.missing_reason or "landing_unavailable"
+            box, reason = self._recovered_landing_bounds(geometry, bounce, error_m)
+        elif bounds := geometry.quality.get("line_call_bounds_m"):
+            box = bounds["left"], bounds["right"], bounds["far"]
+            reason = None
+        else:
+            box = None
+            reason = (
+                geometry.quality.get("landing_context_reason") or "uncertain_landing"
             )
-        extra = self.gap_error(*self.flight_span(shot, bounce)) or 0.0
-        dx, dy = geometry.quality["line_call_error_xy_m"]
-        error_xy = dx + extra, dy + extra
-        context = geometry.quality.get("landing_context_reason")
-        if context == "service_box_side_unknown":
+        if box is not None:
+            return self.line_calls(
+                shot,
+                bounce,
+                left=box[0],
+                right=box[1],
+                far=box[2],
+                guard_m=guard_m,
+                error_m=error_m,
+            )
+
+        if reason == "service_box_side_unknown":
             # A ball outside the union misses either diagonal service box.
             half_width = self.profile.singles_width_m / 2
-            calls = set(landing_position_calls(
-                *xyz[:2], error_xy, -half_width, half_width,
-                self.profile.service_line_m, self.profile.ball_radius_m,
-            ))
-            return (calls, None) if calls and calls <= OUT_CALLS else (set(), context)
-        bounds = geometry.quality["line_call_bounds_m"]
-        calls = set(landing_position_calls(
-            *xyz[:2], error_xy, bounds["left"], bounds["right"], bounds["far"],
-            self.profile.ball_radius_m,
-        ))
-        if calls == {"self_court"}:
-            return set(), "self_court_bounce"
-        if "self_court" in calls or ("in" in calls and len(calls) > 1):
-            return set(), (
-                GAP_BOUNDARY_UNCERTAIN if extra
-                else "uncertain_landing" if "self_court" in calls
-                else "near_line"
+            calls, hold = self.line_calls(
+                shot,
+                bounce,
+                left=-half_width,
+                right=half_width,
+                far=self.profile.service_line_m,
+                error_m=error_m,
             )
-        return calls, None
+            if calls and calls <= OUT_CALLS:
+                return calls, None
+            if hold:
+                return set(), hold
+        return set(), reason
 
     def own_half_bounce_hold(
         self, shot: GeometryEvent, bounce: GeometryEvent
@@ -388,12 +464,11 @@ class FlightEvidence:
 
     def service_let_bounce(
         self,
-        geometry: ShotGeometry,
+        shot: GeometryEvent,
         contact: GeometryEvent,
         replay: GeometryEvent,
     ) -> int | None:
         """Corroborate a probable let with tape contact and a legal first bounce."""
-        shot = geometry.shot_event
         if (
             replay.court_side != shot.court_side
             or shot.upper >= contact.lower
@@ -426,28 +501,31 @@ class FlightEvidence:
             )
         ):
             return None
-        side = geometry.quality["contact_x_side"]
-        if not side:
+        start, end = self.window(shot)
+        if not self.covers(start, end):
+            return None
+        contact_x = -shot.court_side * self.track.positions[start : end + 1, 0]
+        if (contact_x > self.profile.ball_radius_m).all():
+            side = 1
+        elif (contact_x < -self.profile.ball_radius_m).all():
+            side = -1
+        else:
             return None
         left, right = diagonal_service_box(self.profile, side)
-        matches = [
-            event for event in self.events
-            if event.kind == "bounce" and event.lower <= landing.frame <= event.upper
-        ]
-        if len(matches) > 1:
-            return None
-        bounce = matches[0] if matches else GeometryEvent(
-            f"observed:bounce:{landing.frame}", landing.frame, "bounce",
+        bounce = GeometryEvent(
+            f"observed:bounce:{landing.frame}",
+            landing.frame,
+            "bounce",
             frame_uncertainty=CONTACT_TIME_GUARD_FRAMES,
         )
-        position = self.fitted_bounce(bounce)
-        if position is None or (xyz := analysis_xyz(position.xyz, shot.court_side)) is None:
-            return None
-        calls = landing_position_calls(
-            *xyz[:2], landing_error_xy(position), left, right,
-            self.profile.service_line_m, self.profile.ball_radius_m,
+        calls, _ = self.line_calls(
+            shot,
+            bounce,
+            left=left,
+            right=right,
+            far=self.profile.service_line_m,
         )
-        return landing.frame if calls == ["in"] else None
+        return landing.frame if calls == {"in"} else None
 
     def net_stop_hold(
         self, shot: GeometryEvent, net: GeometryEvent, bounce: GeometryEvent
