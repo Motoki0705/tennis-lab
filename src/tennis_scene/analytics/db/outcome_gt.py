@@ -42,7 +42,7 @@ from src.tennis_scene.analytics.sequence_outcomes import (
 )
 from src.tennis_scene.match_layout import MatchLayout
 
-ADAPTER_VERSION = "point_outcome_gt_store.v4"
+ADAPTER_VERSION = "point_outcome_gt_store.v5"
 _TABLES = Base.metadata.tables
 _LABEL_FIELDS = (
     "point_id",
@@ -236,17 +236,7 @@ def _attempt_values(
     point: GroundTruthPoint,
     clip: _StoredClip,
     observed: dict[str, ServeObservation] | None,
-    *, version: int,
 ) -> list[dict[str, Any]]:
-    if version == 2 and point.provenance == "human_corrected" and point.terminal_cause == "double_fault":
-        faults = {
-            attempt.source_event_id: (attempt.result, attempt.fault_cause)
-            for attempt in point.serve_attempts
-            if attempt.source_event_id is not None and attempt.result == "fault"
-            and attempt.replay_index == 0 and attempt.serve_number in (1, 2)
-        }
-        if len(faults) == 2:
-            observed = {**(observed or {}), **faults}
     return [
         {
             "attempt_index": index,
@@ -418,7 +408,6 @@ def store_outcome_gt(
                 point,
                 clips[clip_id],
                 observations.get(clip_id, {}),
-                version=gt.version,
             ),
         )
         for clip_id, point in gt.points.items()
@@ -445,13 +434,13 @@ def store_outcome_gt(
     identity = {
         "owner_team_id": owner_team_id,
         "ingest_run_id": ingest_run_id,
-        "gt_schema": GT_SCHEMA,
-        "gt_version": gt.version,
+        "gt_sha256": digest,
     }
     content = {
+        "gt_schema": GT_SCHEMA,
+        "gt_version": gt.version,
         "dataset_id": run["dataset_id"],
         "video_id": run["video_id"],
-        "gt_sha256": digest,
         "protocol": gt.protocol,
         "annotation_manifest_sha256": pin,
         "projects_json_sha256": score_pin,
@@ -462,11 +451,12 @@ def store_outcome_gt(
         "summary_json": summary,
     }
     releases = _TABLES["point_outcome_gt_releases"]
-    # The unique version waits for an identical concurrent transaction.
+    # The unique digest waits for an identical concurrent transaction. Prior
+    # releases and cited labels remain available to their published generations.
     release_id = connection.execute(
         pg_insert(releases)
         .values(**identity, **content)
-        .on_conflict_do_nothing(constraint="uq_point_outcome_gt_releases_version")
+        .on_conflict_do_nothing(constraint="uq_point_outcome_gt_releases_digest")
         .returning(releases.c.id)
     ).scalar_one_or_none()
     created = release_id is not None
@@ -481,7 +471,7 @@ def store_outcome_gt(
         ]
         if changed:
             raise ValueError(
-                "Stored outcome GT of the same version differs: " + ", ".join(sorted(changed))
+                "Stored outcome GT of the same digest differs: " + ", ".join(sorted(changed))
             )
         release_id = existing["id"]
         if _stored_rows(connection, owner_team_id, release_id) != expected:

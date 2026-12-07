@@ -1128,9 +1128,8 @@ class PointOutcomeGtRelease(_OwnedRecord, Base):
         UniqueConstraint(
             "owner_team_id",
             "ingest_run_id",
-            "gt_schema",
-            "gt_version",
-            name="uq_point_outcome_gt_releases_version",
+            "gt_sha256",
+            name="uq_point_outcome_gt_releases_digest",
         ),
         _owned_index("ingest_run_id"),
         _choices("gt_schema", (GT_SCHEMA,)),

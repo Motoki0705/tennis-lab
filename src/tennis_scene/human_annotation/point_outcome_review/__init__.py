@@ -10,9 +10,15 @@ from tempfile import TemporaryDirectory
 from typing import Any, get_args
 
 from src.tennis_scene.analytics.metrics import TerminalCause
+from src.tennis_scene.analytics.point_outcome.ground_truth import UNRETURNED_DETAILS
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.point_outcomes import point_sha256, read_match_point_outcomes
+from src.tennis_scene.point_outcomes import (
+    outcome_annotation_sha256,
+    read_match_point_outcomes,
+    review_input_sha256,
+    verify_outcome_media,
+)
 
 _TEMPLATE = files("src.tennis_scene.human_annotation.web").joinpath("static", "point_outcome.html")
 _CONTACTS = ("shot", "bounce", "net", "unknown")
@@ -68,6 +74,7 @@ def build_review(layout: MatchLayout, output: Path, names: tuple[str, ...] = ())
                 clip.fps, clip.num_frames, set(clip.camera_ids),
             ):
                 raise ValueError(f"Point estimates disagree with the clip grid: {name}")
+            verify_outcome_media(layout, annotation)
             contacts = [
                 {"id": (event.model_extra or {}).get("source_event_id", event.id),
                  "kind": event.kind, "subtype": event.subtype, "frame": event.frame}
@@ -83,10 +90,12 @@ def build_review(layout: MatchLayout, output: Path, names: tuple[str, ...] = ())
             rows.append({
                 "name": name, "fps": clip.fps, "start": start, "stop": stop,
                 "camera_ids": clip.camera_ids, "point": point, "draft": outcome.drafts[clip.clip_id],
-                "input_sha256": point_sha256(point), "contacts": contacts,
+                "input_sha256": review_input_sha256(point, outcome_annotation_sha256(annotation)),
+                "contacts": contacts,
             })
         payload = json.dumps(
-            {"review": outcome.review.model_dump(mode="json"), "causes": get_args(TerminalCause), "rows": rows},
+            {"review": outcome.review.model_dump(mode="json"), "causes": get_args(TerminalCause),
+             "unreturned_details": UNRETURNED_DETAILS, "rows": rows},
             ensure_ascii=False, allow_nan=False,
         ).replace("<", "\\u003c")
         template = _TEMPLATE.read_text(encoding="utf8")

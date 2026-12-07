@@ -26,8 +26,10 @@ from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_sc
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.point_outcomes import (
+    outcome_annotation_sha256,
     point_sha256,
     read_match_point_outcomes,
+    review_input_sha256,
 )
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
@@ -198,8 +200,12 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     )
     stored.document["points"][0]["rationale"] = "A different review."
     stored.write_annotations()
-    assert "Stored outcome GT of the same version differs: gt_sha256" in _fails(capsys, *stored.store_args())
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["created"] is True and revised["gt_version"] == first["gt_version"]
+    assert revised["gt_sha256"] != first["gt_sha256"]
+    assert _counts(postgres_db) == (2, 2 * clips, 4)
     native.write_bytes(raw)
+    assert _cli(capsys, *stored.store_args())["point_outcome_gt_release_id"] == first["point_outcome_gt_release_id"]
     assert "Release manifest SHA-256 differs" in _fails(
         capsys, *stored.store_args(overrides={"--manifest-sha256": "5" * 64})
     )
@@ -219,7 +225,63 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert "Stored outcome GT rows differ from the pinned file" in _fails(
         capsys, *stored.store_args()
     )
-    assert _counts(postgres_db) == (1, clips, 2)
+    assert _counts(postgres_db) == (2, 2 * clips, 4)
+
+
+def test_reviewed_service_change_uses_same_release_and_preserves_original_observations(
+    stored: _Stored, postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    original = _cli(capsys, *stored.store_args())
+    layout = stored.inputs.layout
+    outcomes = read_match_point_outcomes(layout)
+    first_clip = stored.video.clips[0].v4.clip.clip_name
+    clip_id = layout.clip_id(first_clip)
+    point = outcomes.points[clip_id]
+    first, second = point["serve_attempts"]
+    review = outcomes.review.model_dump(mode="json")
+    review["rounds"].append({
+        "date": "2026-12-06", "reviewer": {"kind": "human", "role": "human"}, "points": [{
+            "clip_name": first_clip, "provenance": "human_corrected", "reviewed": None, "note": None,
+            "input_sha256": review_input_sha256(point, outcome_annotation_sha256(outcomes.annotations[clip_id])),
+            "changes": {"serve_attempts": [
+                {**first, "result": "fault", "fault_cause": "net"},
+                {**second, "serve_number": 2, "replay_index": 0},
+            ]},
+        }],
+    })
+    write_json(layout.point_outcome_review_json, review)
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["serve_result_bases"] == {
+        "human_review_correction": 1,
+        "returned_after_bounce": 1,
+    }
+    assert revised["serve_observations_sha256"] == original["serve_observations_sha256"]
+    assert revised["point_outcome_gt_release_id"] != original["point_outcome_gt_release_id"]
+    assert _counts(postgres_db) == (2, 2 * len(outcomes.points), 4)
+
+
+def test_store_upgrades_a_database_with_a_legacy_reviewed_release(
+    stored: _Stored, postgres_db: Engine, capsys: pytest.CaptureFixture[str],
+) -> None:
+    initial = _cli(capsys, *stored.store_args())
+    release_id = initial["point_outcome_gt_release_id"]
+    with postgres_db.begin() as connection:
+        connection.execute(
+            update(PointOutcomeGtRelease).where(PointOutcomeGtRelease.id == release_id)
+            .values(gt_sha256="e" * 64, adapter_version="point_outcome_gt_store.v3"),
+        )
+    assert main(["db", "downgrade", "0015_fact_test_score_receipts"]) == 0
+    assert main(["db", "upgrade"]) == 0
+    capsys.readouterr()
+    revised = _cli(capsys, *stored.store_args())
+    assert revised["created"] is True and revised["gt_version"] == initial["gt_version"]
+    assert revised["gt_sha256"] == initial["gt_sha256"]
+    with postgres_db.connect() as connection:
+        previous = connection.execute(
+            select(PointOutcomeGtRelease.gt_sha256, PointOutcomeGtRelease.adapter_version)
+            .where(PointOutcomeGtRelease.id == release_id),
+        ).one()
+    assert previous == ("e" * 64, "point_outcome_gt_store.v3")
 
 
 @pytest.mark.parametrize(

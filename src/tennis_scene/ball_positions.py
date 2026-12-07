@@ -18,9 +18,11 @@ from pydantic import Field, StringConstraints
 from src.tasks.ball_detection.annotation.video import read_annotation
 from src.tasks.ball_detection.annotation.video.contracts import (
     BallTarget,
+    VideoAnnotationInput,
+    VideoBallAnnotation,
     VideoIdentity,
 )
-from src.tasks.base.annotation.contracts import Document
+from src.tasks.base.annotation.contracts import Document, canonical_bytes
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import (
     MatchLayout,
@@ -85,7 +87,7 @@ class MatchBallPositions(Document):
     cameras: Annotated[dict[str, BallPositionCamera], Field(min_length=1)]
 
     def model_post_init(self, context: Any) -> None:
-        split_match_clip_id(self.clip_id)
+        _, clip_name = split_match_clip_id(self.clip_id)
         for camera_id, camera in self.cameras.items():
             camera_filename(camera_id)
             if len(camera.frames) != self.num_frames or any(
@@ -93,6 +95,11 @@ class MatchBallPositions(Document):
             ):
                 raise ValueError(f"{camera_id}: expected the complete, ordered clip frame axis")
             source = camera.source
+            if source is None and camera.input_file not in (
+                camera_filename(camera_id), f"{clip_name}_{camera_id}.mp4",
+                f"{clip_name}_{camera_id}(1).mp4",
+            ):
+                raise ValueError(f"{camera_id}: input filename disagrees with the clip and camera ID")
             if (source is None) != (camera.target is None):
                 raise ValueError(f"{camera_id}: source and target must be provided together")
             if source is not None and (
@@ -126,6 +133,33 @@ class BallPositionObservations:
     reported_visibility: NDArray[np.uint8]
     input_files: tuple[str, ...]
     sha256: str
+    document: MatchBallPositions
+
+    def saved_video_annotation(self, camera_id: str, expected: VideoAnnotationInput) -> VideoBallAnnotation:
+        stream = self.document.cameras[camera_id]
+        rows = []
+        for frame in stream.frames:
+            position = None if frame.xy is None else {
+                "x": frame.xy[0], "y": frame.xy[1],
+                "provenance": {"kind": frame.state, "support_frames": frame.support_frames},
+            }
+            rows.append({
+                "frame_index": frame.frame, "pts": frame.pts,
+                "state": frame.state if position is None else "in_frame",
+                "occlusion": frame.occlusion, "position": position,
+                "break_before": frame.break_before, "notes": frame.notes,
+            })
+        saved = VideoBallAnnotation.model_validate_json(canonical_bytes({
+            "schema_version": "video_ball_annotation.v3",
+            "coordinate_system": "native_pixels_top_left_endpoint",
+            "source": None if stream.source is None else stream.source.model_dump(mode="json"),
+            "target": None if stream.target is None else stream.target.model_dump(mode="json"),
+            "frame_range": {"start": 0, "stop": self.document.num_frames},
+            "frames": rows,
+        }))
+        if saved.input_identity != expected or any(frame.state == "unprocessed" for frame in saved.frames):
+            raise ValueError(f"{camera_id}: match annotation disagrees with the pinned request")
+        return saved
 
     @property
     def rejection(self) -> NDArray[np.uint8]:
@@ -178,20 +212,27 @@ def read_ball_positions(
         np.asarray([[_visibility_code(row.reported_visibility) for row in camera] for camera in rows], np.uint8),
         tuple(stream.input_file for stream in streams),
         sha256(raw).hexdigest(),
+        annotation,
     )
 
 
 def export_video_ball_positions(
     layout: MatchLayout, name: str, revisions: Mapping[str, Path], *, created_by: str,
+    expected_inputs: Mapping[str, VideoAnnotationInput] | None = None,
 ) -> Path:
     """Write completed saved annotation revisions on the registered match clip grid."""
     clip = ClipManifest.load(layout.clip_dir(name))
     if revisions.keys() != set(clip.camera_ids):
         raise ValueError("Saved revisions must cover exactly the registered cameras")
+    if expected_inputs is not None and expected_inputs.keys() != revisions.keys():
+        raise ValueError("Pinned inputs must cover exactly the saved revisions")
     cameras = {}
     recordings = set()
     for camera_id, path in revisions.items():
-        annotation = read_annotation(path, require_complete=True)
+        annotation = read_annotation(
+            path, expected_input=None if expected_inputs is None else expected_inputs[camera_id],
+            require_complete=True,
+        )
         source = annotation.source
         if annotation.frame_range.start != 0 or annotation.frame_range.stop != clip.num_frames:
             raise ValueError(f"{camera_id}: saved annotation is outside the full clip grid")
@@ -217,7 +258,7 @@ def export_video_ball_positions(
         coordinate_system="native_pixels_top_left", width=clip.width, height=clip.height,
         fps=clip.fps, num_frames=clip.num_frames, metadata=None, cameras=cameras,
     )
-    destination = layout.ball_positions_json(name)
+    destination: Path = layout.ball_positions_json(name)
     layout.relative(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     raw = document.canonical_bytes() + b"\n"

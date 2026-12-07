@@ -122,9 +122,15 @@ def sidecar_identity_spans(
     sidecars: PlayerIdentitySidecars,
 ) -> list[IdentitySpan]:
     """Read frame-limited identities directly against the observed P axis."""
+    return reference_identity_spans(clip_id, frames, track_ids, sidecars.per_clip[clip_id], sidecars.registry["registry_ids"])
+
+
+def reference_identity_spans(
+    clip_id: str, frames: int, track_ids: list[int], references: object, registry: list[str],
+) -> list[IdentitySpan]:
     rows = validate_player_identity_rows(
-        sidecars.per_clip[clip_id],
-        sidecars.registry["registry_ids"],
+        references,
+        registry,
         location=clip_id,
         frames=frames,
     )

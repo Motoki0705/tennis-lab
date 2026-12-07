@@ -93,3 +93,33 @@ def test_saved_video_annotation_round_trip_keeps_usage_and_provenance(tmp_path: 
         read_ball_positions(path, clip, media_sha256={"cam0": "8"*64})
     with pytest.raises(ValueError, match="different ball position document"):
         export_video_ball_positions(layout, "clip_010", {"cam0": revision}, created_by="different fixture")
+
+
+def test_match_ball_positions_reject_swapped_outside_camera_streams(tmp_path: Path) -> None:
+    layout = MatchLayout(tmp_path / "match_001")
+    clip = ClipManifest.load(write_clip_metadata(layout.root, "match_001/clip_012", frames=1, cameras=2))
+    stream = {
+        "source": None, "target": None, "metadata": None,
+        "frames": [{
+            "frame": 0, "xy": (17.5, 25.25), "state": "observed", "confidence": None,
+            "reported_visibility": None, "support_frames": None, "time_seconds": None,
+            "pts": None, "occlusion": None, "break_before": None, "notes": None,
+        }],
+    }
+    document = {
+        "schema_version": 1, "clip_id": clip.clip_id, "created_by": "fixture",
+        "coordinate_system": "native_pixels_top_left", "width": clip.width, "height": clip.height,
+        "fps": clip.fps, "num_frames": clip.num_frames, "metadata": None,
+        "cameras": {
+            "cam0": {**stream, "input_file": "clip_012_cam0(1).mp4"},
+            "cam1": {**stream, "input_file": "clip_012_cam1.mp4"},
+        },
+    }
+    path = layout.ball_positions_json(clip.clip_name)
+    write_json_atomic(path, document)
+    assert read_ball_positions(path, clip).camera_ids == ("cam0", "cam1")
+    cameras = document["cameras"]
+    cameras["cam0"], cameras["cam1"] = cameras["cam1"], cameras["cam0"]
+    write_json_atomic(path, document)
+    with pytest.raises(ValueError, match="cam0: input filename disagrees"):
+        read_ball_positions(path, clip)

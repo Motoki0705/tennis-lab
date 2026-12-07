@@ -19,6 +19,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.publishing.snapshot i
 from src.tasks.base.annotation.artifacts import read_document
 from src.tasks.base.annotation.contracts import ArtifactRef, PublicationReceipt
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance import source_identity
 from src.utils.configuration import PathRole
@@ -47,7 +48,7 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     rules_source.write_bytes(original_rules)
     monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.orchestrator.PROJECT_ROOT", checkout)
 
-    fixture = direct_fixture(tmp_path, publish=publish)
+    fixture = direct_fixture(tmp_path, publish=publish, registered=not publish)
     # Use valid CUDA settings without constructing a model for empty pose inputs.
     fixture.hydra_config.device = "cuda"
     empty_pose = Mock()
@@ -112,6 +113,17 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
     else:
         orchestrator.run(**args)
         assert orchestrator.last_receipt["dataset"]["status"] == "not_requested"
+        match = MatchLayout.under(tmp_path, "match_001")
+        positions = match.ball_positions_json("clip_012")
+        document = json.loads(positions.read_bytes())
+        assert document["clip_id"] == "match_001/clip_012"
+        assert tuple(document["cameras"]) == ("cam0", "cam1", "cam2")
+        assert orchestrator.last_receipt["annotation"]["ball_positions"] == match.relative(positions)
+        store = orchestrator.last_store
+        assert store is not None
+        for camera in document["cameras"]:
+            reference = store.references()[f"ball_detection/{camera}"]
+            assert store.descriptor(reference)["provenance"]["importer"] == "match_ball_positions"
 
     completion = fixture.store / "scene-completion.json"
     original_completion = completion.read_text()

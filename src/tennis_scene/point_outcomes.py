@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
@@ -21,6 +22,7 @@ from src.tennis_scene.match_layout import (
     validate_clip_name,
     validate_match_id,
 )
+from src.utils.checksum import dual_sha256
 
 _REVIEW_FIELDS = frozenset({
     "terminal_cause", "cause_detail", "undetermined_reason", "deciding_contact_event_id",
@@ -77,6 +79,23 @@ def point_sha256(row: dict[str, Any]) -> str:
     return sha256(canonical_bytes(row)).hexdigest()
 
 
+def review_input_sha256(point: dict[str, Any], annotation_sha256: str) -> str:
+    return point_sha256({"point": point, "annotation_sha256": annotation_sha256})
+
+
+def outcome_annotation_sha256(annotation: BallEventAnnotation) -> str:
+    return sha256(annotation.canonical_bytes()).hexdigest()
+
+
+def verify_outcome_media(layout: MatchLayout, annotation: BallEventAnnotation) -> None:
+    _, clip_name = annotation.clip_id.split("/")
+    for camera, expected in annotation.media_sha256.items():
+        path = layout.clip_video(clip_name, camera)
+        layout.relative(path)
+        if dual_sha256(path) != expected:
+            raise ValueError(f"{annotation.clip_id}/{camera}: point review media SHA-256 differs")
+
+
 def draft_point(annotation: BallEventAnnotation) -> dict[str, Any]:
     estimate = annotation.point_outcome.model_dump(
         mode="json", exclude={"protocol", "serve_observations", "created_by", "reviewer", "provenance"},
@@ -89,6 +108,7 @@ def draft_point(annotation: BallEventAnnotation) -> dict[str, Any]:
 
 def apply_point_reviews(
     drafts: dict[str, dict[str, Any]], review: PointOutcomeReview,
+    annotation_digests: Mapping[str, str],
 ) -> dict[str, dict[str, Any]]:
     """Apply only explicit human edits in order, checking the reviewed input."""
     points = dict(drafts)
@@ -98,7 +118,7 @@ def apply_point_reviews(
             if clip_id not in points:
                 raise ValueError(f"Review refers to a missing clip: {clip_id}")
             before = points[clip_id]
-            if point_sha256(before) != entry.input_sha256:
+            if review_input_sha256(before, annotation_digests[clip_id]) != entry.input_sha256:
                 raise ValueError(f"Point review refers to different input: {clip_id}")
             points[clip_id] = {
                 **before, **entry.changes, "provenance": entry.provenance,
@@ -125,9 +145,39 @@ class MatchPointOutcomes:
 
     @property
     def sha256(self) -> str:
-        return sha256(canonical_bytes({
-            "match_id": self.review.match_id, "protocol": self.protocol, "points": self.points,
-        })).hexdigest()
+        return self.digest(self.points, self.reviewed_service_changes())
+
+    def digest(self, points: dict[str, dict[str, Any]], reviewed_service: dict) -> str:
+        return point_sha256({
+            "match_id": self.review.match_id, "protocol": self.protocol, "points": points,
+            "annotations": self.annotation_digests(), "reviewed_service": reviewed_service,
+        })
+
+    def annotation_digests(self) -> dict[str, str]:
+        return {key: outcome_annotation_sha256(value) for key, value in self.annotations.items()}
+
+    def reviewed_service_changes(
+        self, through_review: int | None = None,
+    ) -> dict[str, dict[str, tuple[str, str | None] | None]]:
+        def by_contact(attempts: Any) -> dict[str, tuple[str, str | None]]:
+            return {
+                row["source_event_id"]: (row["result"], row["fault_cause"])
+                for row in attempts if row["source_event_id"] is not None
+            }
+
+        previous = {key: by_contact(row["serve_attempts"]) for key, row in self.drafts.items()}
+        changes: dict[str, dict[str, tuple[str, str | None] | None]] = {}
+        for round_ in self.review.rounds[:through_review]:
+            for entry in round_.points:
+                if "serve_attempts" not in entry.changes:
+                    continue
+                clip_id = f"{self.review.match_id}/{entry.clip_name}"
+                before, after = previous[clip_id], by_contact(entry.changes["serve_attempts"])
+                for contact in before.keys() | after.keys():
+                    if before.get(contact) != after.get(contact):
+                        changes.setdefault(clip_id, {})[contact] = after.get(contact)
+                previous[clip_id] = after
+        return changes
 
     def serve_observations(self) -> dict[str, dict[str, tuple[str, str | None]]]:
         observed: dict[str, dict[str, tuple[str, str | None]]] = {}
@@ -160,4 +210,5 @@ def read_match_point_outcomes(layout: MatchLayout) -> MatchPointOutcomes:
     if not annotations:
         raise ValueError("The match has no point estimates")
     drafts = {clip_id: draft_point(annotation) for clip_id, annotation in annotations.items()}
-    return MatchPointOutcomes(review, annotations, drafts, apply_point_reviews(drafts, review))
+    digests = {clip_id: outcome_annotation_sha256(annotation) for clip_id, annotation in annotations.items()}
+    return MatchPointOutcomes(review, annotations, drafts, apply_point_reviews(drafts, review, digests))

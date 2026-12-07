@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +20,6 @@ from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
-from src.tennis_scene.player_identity.meiji_tracking_identity import (
-    TrackingAnnotations,
-    TrackingAutoLinks,
-)
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     AUTO_LINK_INPUTS_FILE,
     GROUND_TRUTH_SHA256,
@@ -39,6 +36,9 @@ from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 
 CLIP = "video_000/clip_013"
+_history = import_module("knowledge.runs.run-i3114-meiji-t2-identity-review.tracking_identity")
+TrackingAnnotations = _history.TrackingAnnotations
+TrackingAutoLinks = _history.TrackingAutoLinks
 TRACKING = "a" * 64
 ARTIFACT = "b" * 64
 DESCRIPTOR = "c" * 64

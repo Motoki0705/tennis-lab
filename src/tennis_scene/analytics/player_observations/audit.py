@@ -11,7 +11,8 @@ from typing import cast
 
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.identity.pairs import sidecar_identity_spans
+from src.tennis_scene.analytics.identity.pairs import reference_identity_spans
+from src.tennis_scene.analytics.ingest.published_clip import match_clip_key
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.player_observations.candidates import (
@@ -33,6 +34,10 @@ from src.tennis_scene.analytics.player_observations.reference import (
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     load_match_ground_truth,
     scored_clip_timeline,
+)
+from src.tennis_scene.evaluation.match import (
+    PlayerIdentityReference,
+    read_player_identity_reference,
 )
 from src.tennis_scene.human_annotation.project import (
     count_from_dict,
@@ -166,12 +171,12 @@ def _load_document(
     return doc, sha256(raw).hexdigest()
 
 
-def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str, str]]:
+def _id_alignment(gt: PlayerIdentityReference, auto: IdentityInput) -> tuple[str, dict[str, str]]:
     links: Record = dict(auto.sidecars.links)
     anchor = links["anchor_clip_id"]
     truth = {
         row["player_track_id"]: row["global_player_id"]
-        for row in gt.sidecars.per_clip[anchor]
+        for row in gt.clips[anchor.rsplit("/", 1)[-1]].per_player
     }
     observed = {
         row["player_track_id"]: row["global_player_id"]
@@ -179,7 +184,7 @@ def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str
     }
     if (
         truth.keys() != observed.keys()
-        or set(truth.values()) != set(gt.sidecars.registry["registry_ids"])
+        or set(truth.values()) != set(gt.registry_ids)
         or set(observed.values()) != set(auto.sidecars.registry["registry_ids"])
     ):
         raise ValueError(
@@ -223,25 +228,27 @@ def _identity_summary(doc: Record, identity: IdentityInput) -> Record:
 
 def _compare_identities(
     frozen: FrozenInputs,
-    gt: IdentityInput,
+    gt: PlayerIdentityReference,
     auto: IdentityInput,
     alignment: dict[str, str],
 ) -> Record:
     by_clip = {}
     comparable = 0
-    for window in frozen.windows(gt):
+    for window in frozen.windows(auto):
         tracks = window.scene.players.track_ids
         assert tracks is not None
-        aid = sidecar_identity_spans(
+        name = match_clip_key(frozen.release.dataset_id, window.timeline.clip_id, match_id=gt.match_id)
+        truth_spans = reference_identity_spans(
             window.timeline.clip_id,
             len(window.scene.ball),
             tracks.tolist(),
-            auto.sidecars,
+            gt.clips[name].per_player,
+            gt.registry_ids,
         )
-        auto_track = {span.local_index: span.global_id for span in aid}
+        auto_track = {span.local_index: span.global_id for span in window.identities}
         differences = []
         assert window.placed is not None
-        for gt_span in window.identities:
+        for gt_span in truth_spans:
             gid = auto_track[gt_span.local_index]
             if gid is None:
                 continue
@@ -516,13 +523,22 @@ def audit_release(
     """Evaluate the two saved candidate documents on the same pinned references."""
     gt_id = frozen.identity("gt_id")
     auto = frozen.identity("match_default", auto_binding_sha256=auto_binding_sha256)
+    layout = MatchLayout(match_directory)
+    identity_reference = read_player_identity_reference(layout)
+    for row in frozen.manifest["clips"]:
+        name = match_clip_key(frozen.release.dataset_id, row["clip_id"], match_id=layout.match_id)
+        reference = identity_reference.clips[name]
+        if (reference.tracking_artifact_id, reference.tracking_sha256, reference.num_frames) != (
+            row["tracking"]["artifact_id"], row["tracking"]["sha256"], row["frames"],
+        ):
+            raise ValueError(f"{name}: player identity reference differs from the published tracking")
     v4_root = frozen.root.with_name("multiview-v4")
     v5_root = frozen.root.with_name("multiview-v5")
     v4 = read_v4(v4_root, verify_scene_exports=False)
     scored = read_scores(v4, match_directory, resolver, annotation_sha256=annotation_sha256)
     _check_frozen_timeline(frozen, scored)
     terminal = load_match_ground_truth(
-        MatchLayout(match_directory), (scored_clip_timeline(clip) for clip in scored.clips),
+        layout, (scored_clip_timeline(clip) for clip in scored.clips),
         release_dataset_id=v4.dataset_id,
     ).reference
     settings = match_settings.read_json()
@@ -530,7 +546,7 @@ def audit_release(
     v5 = IdentityBenchmark.load(v5_root, frozen.manifest["base"]["manifest_sha256"])
     players = visual_player_references(scored, v4_root, v5, visual_labels)
     refs = build_references(scored, terminal, setup, players)
-    anchor, alignment = _id_alignment(gt_id, auto)
+    anchor, alignment = _id_alignment(identity_reference, auto)
     output: Record = {
         "schema": "tennis_scene.player_observations_audit.v1",
         "reference_sources": REFERENCE_SOURCES,
@@ -548,7 +564,7 @@ def audit_release(
             "anchor_clip_id": anchor,
             "auto_to_reference": alignment,
         },
-        "identity_comparison": _compare_identities(frozen, gt_id, auto, alignment),
+        "identity_comparison": _compare_identities(frozen, identity_reference, auto, alignment),
         "conditions": {},
     }
     for identity, path, ids in (

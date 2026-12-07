@@ -8,6 +8,11 @@ external fixed inputs. Both publish new immutable scene artifacts through
 `bind_import` / `publish_import`. Neither runs GPT, models, calibration, nor
 training-data publication. Workflow/CLI composition belongs to the caller.
 
+For a registered match clip, the annotation workflow writes the completed
+worker revisions to `ai_annotation/ball_positions/clip_NNN.json`. The scene
+import then reads that match document through the shared position reader and
+checks it against the pinned camera media and worker request.
+
 ## Contracts
 
 | Input | Scene artifact schema | Interpretation |

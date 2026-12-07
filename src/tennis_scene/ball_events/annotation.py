@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -99,6 +100,8 @@ class BallEventAnnotation(Document):
 
     def model_post_init(self, context: Any) -> None:
         split_match_clip_id(self.clip_id)
+        if re.search(r"multiview-v[0-9]+", self.notes, re.IGNORECASE):
+            raise ValueError("Event annotation notes must use version-independent descriptions")
         if len({event.id for event in (*self.events, *self.excluded_events)}) != len(
             self.events
         ) + len(self.excluded_events):
@@ -149,7 +152,7 @@ def annotation_path(match_directory: Path, clip_id: str) -> Path:
         raise ValueError(
             f"Event annotation clip does not belong to {layout.match_id}: {clip_id}"
         )
-    path = layout.ball_events_json(name)
+    path: Path = layout.ball_events_json(name)
     layout.relative(path)
     return path
 

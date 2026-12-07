@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import isclose, isfinite
 from typing import Any, Protocol, cast, get_args
 
@@ -32,10 +32,13 @@ from src.tennis_scene.point_outcomes import (
     apply_point_reviews,
     point_sha256,
     read_match_point_outcomes,
+    verify_outcome_media,
 )
 from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
 from src.utils.tennis_scoring import CourtEnd
 from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
+
+UNRETURNED_DETAILS = ("serve_ace", "rally_untouched")
 
 
 class TimelineEvent(Protocol):
@@ -105,6 +108,7 @@ class GroundTruthPoint:
     rationale: str = ""
     evidence_cameras: tuple[str, ...] = ()
     evidence_frames: tuple[int, ...] = ()
+    reviewed_serves: dict[str, tuple[str, str | None] | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,9 +144,11 @@ def load_match_ground_truth(
             raise ValueError("Point review count is outside the saved history")
         rows = apply_point_reviews(
             outcome.drafts, outcome.review.model_copy(update={"rounds": outcome.review.rounds[:through_review]}),
+            outcome.annotation_digests(),
         )
         version = 1
     observations = outcome.serve_observations()
+    reviewed_serves = outcome.reviewed_service_changes(through_review)
     published_observations = {}
     points = {}
     conflicts = {}
@@ -157,6 +163,7 @@ def load_match_ground_truth(
             timeline.num_frames, timeline.fps, set(timeline.camera_ids),
         ):
             raise ValueError(f"Point estimates disagree with the clip grid: {clip_id}")
+        verify_outcome_media(layout, annotation)
         contacts = {
             event.model_extra.get("source_event_id", event.id) if event.model_extra else event.id:
             (event.frame, event.kind, event.subtype) for event in annotation.events
@@ -181,16 +188,14 @@ def load_match_ground_truth(
                 conflicts[clip_id] = _text(conflict.get("reason"), "review conflict reason")
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"Invalid match point {clip_id}: {error}") from error
-        points[clip_id] = point
+        points[clip_id] = replace(point, reviewed_serves=reviewed_serves.get(native, {}))
         if native in observations:
             if not observations[native].keys() <= contacts.keys():
                 raise ValueError(f"Serve observations cite an unknown contact: {clip_id}")
             published_observations[clip_id] = observations[native]
     if checked != rows.keys():
         raise ValueError("Require exactly one point estimate per ingested clip")
-    digest = outcome.sha256 if through_review is None else point_sha256({
-        "match_id": layout.match_id, "protocol": outcome.protocol, "points": rows,
-    })
+    digest = outcome.digest(rows, reviewed_serves)
     return MatchGroundTruth(
         GroundTruth(digest, outcome.protocol, points, version, conflicts),
         published_observations, point_sha256(observations),
@@ -337,7 +342,7 @@ def _read_point(
     if cause not in get_args(TerminalCause):
         raise ValueError("Invalid terminal cause")
     if cause == "unreturned":
-        if detail not in ("serve_ace", "rally_untouched"):
+        if detail not in UNRETURNED_DETAILS:
             raise ValueError("Unreturned points require the serve or rally detail")
     elif cause == "other":
         if re.fullmatch(r"[a-z][a-z0-9_]*", _text(detail, "cause_detail")) is None:

@@ -7,8 +7,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 from src.tennis_scene.analytics.ingest.published_clip import (
@@ -17,13 +15,11 @@ from src.tennis_scene.analytics.ingest.published_clip import (
 )
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredVideo,
-    read_scores,
+    read_evaluation_scores,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import (
-    MEIJI_V4_MANIFEST_SHA256,
     V4Release,
     read_annotation_components,
-    read_v4,
 )
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     ServeObservations,
@@ -184,33 +180,6 @@ def read_meiji_observations(
     )
 
 
-def _check_reference_timeline(v4: V4Release, v6: V4Release) -> None:
-    for old, current in zip(v4.clips, v6.clips, strict=True):
-        if (
-            (
-                old.clip_id,
-                old.split,
-                old.clip.num_frames,
-                old.clip.fps,
-                old.global_start_sec,
-                old.global_end_sec,
-            )
-            != (
-                current.clip_id,
-                current.split,
-                current.clip.num_frames,
-                current.clip.fps,
-                current.global_start_sec,
-                current.global_end_sec,
-            )
-            or old.events != current.events
-            or not np.array_equal(old.coverage, current.coverage)
-        ):
-            raise ValueError(
-                f"{current.clip_id}: V6 annotation or timeline differs from the frozen V4 reference"
-            )
-
-
 def _reference_points(
     video: ScoredVideo,
     ground_truth: GroundTruth,
@@ -339,7 +308,7 @@ def _swap_score_teams(count: ScoreCount) -> ScoreCount:
 
 
 def read_meiji_references(
-    root: Path,
+    _root: Path,
     loaded: MeijiObservations,
     *,
     resolver: PathResolver,
@@ -347,45 +316,31 @@ def read_meiji_references(
     through_review: int | None = None,
     first_server_is_a: bool = False,
 ) -> References:
-    v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
-    _check_reference_timeline(v4, loaded.release)
-    video = read_scores(
-        v4, MatchLayout.under(resolver.roots.data_root, MATCH_ID).root, resolver,
+    layout = MatchLayout.under(resolver.roots.data_root, MATCH_ID)
+    video, split_pin = read_evaluation_scores(
+        loaded.release, layout, resolver,
         annotation_sha256=MATCH_ANNOTATION_SHA256,
     )
-    layout = MatchLayout.under(resolver.roots.data_root, MATCH_ID)
     timelines = tuple(scored_clip_timeline(clip) for clip in video.clips)
     native = load_match_ground_truth(
-        layout, timelines, release_dataset_id=v4.dataset_id, through_review=through_review,
+        layout, timelines, release_dataset_id=loaded.release.dataset_id, through_review=through_review,
     )
     cause_reference = native.reference
     if terminal_reference_sha256 is not None and cause_reference.sha256 != terminal_reference_sha256:
         raise ValueError("Composed point outcome SHA-256 differs from the requested reference")
-    serves, serve_pin = dict(native.serve_observations), native.serve_observations_sha256
-    if through_review is None:
-        earlier = load_match_ground_truth(
-            layout, timelines, release_dataset_id=v4.dataset_id, through_review=1,
-        ).reference
-        serves.update({
-            clip_id: {
-                attempt.source_event_id: (attempt.result, attempt.fault_cause)
-                for attempt in label.serve_attempts if attempt.source_event_id is not None
-            }
-            for clip_id, label in cause_reference.points.items()
-            if label.serve_attempts != earlier.points[clip_id].serve_attempts
-        })
     points = _reference_points(
-        video, cause_reference, serves, loaded.match.setup,
+        video, cause_reference, native.serve_observations, loaded.match.setup,
         first_server_is_a=first_server_is_a,
     )
     attempts = [attempt for point in points for attempt in point.attempts]
     return References(
         points,
         {
-            "v4_manifest_sha256": MEIJI_V4_MANIFEST_SHA256,
+            "reconstruction_manifest_sha256": loaded.release.manifest_sha256,
+            "evaluation_splits_sha256": split_pin,
             "projects_sha256": video.projects_sha256,
             "terminal_gt_sha256": cause_reference.sha256,
-            "serve_observations_sha256": serve_pin,
+            "serve_observations_sha256": native.serve_observations_sha256,
             "ledger_points": len(points),
             "ledger_score_links": video.chain_links,
             "complete_match": video.match_complete,

@@ -579,7 +579,7 @@ class References:
             return ReferenceStatus.UNRESOLVED
         if all(
             item.evidence.get("result_basis")
-            in (ServeEvidenceBasis.ACE, ServeEvidenceBasis.VISUAL)
+            in (ServeEvidenceBasis.ACE, ServeEvidenceBasis.VISUAL, ServeEvidenceBasis.REVIEWED)
             for item in witnesses
         ):
             return ReferenceStatus.INDEPENDENT

@@ -28,7 +28,11 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
 )
 from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.match_layout import MatchLayout
-from src.tennis_scene.point_outcomes import draft_point, point_sha256
+from src.tennis_scene.point_outcomes import (
+    draft_point,
+    outcome_annotation_sha256,
+    review_input_sha256,
+)
 from tests.support.tennis_scene.analytics_ingest import write_json
 from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
@@ -116,6 +120,14 @@ def write_match_outcome_fixture(
                 layout.root, layout.clip_id(name), frames=clip.num_frames,
                 cameras=len(clip.camera_ids), fps=clip.fps,
             )
+        media = {}
+        for camera in clip.camera_ids:
+            video_path = layout.clip_video(name, camera)
+            video_path.parent.mkdir(exist_ok=True)
+            payload = f"{name}/{camera}".encode()
+            if not video_path.exists():
+                video_path.write_bytes(payload)
+            media[camera] = sha256(payload).hexdigest()
         point = {key: value for key, value in row.items()
                  if key not in {"clip_id", "reviewer", "provenance", "review_conflict"}}
         contacts = [
@@ -128,16 +140,19 @@ def write_match_outcome_fixture(
         write_json(path, {
             "schema_version": 1, "clip_id": layout.clip_id(name), "created_by": "fixture",
             "fps": clip.fps, "num_frames": clip.num_frames,
-            "media_sha256": dict.fromkeys(clip.camera_ids, "b" * 64),
+            "media_sha256": media,
             "player_hint_camera": None, "events": contacts,
             "excluded_events": [], "unlabelable": [],
             "point_outcome": {**point, "created_by": "fixture", "protocol": document["protocol"],
                               "serve_observations": first_serve_observations if index == 0 else []},
         })
         if row["provenance"] == "human_reviewed":
+            annotation = read_event_annotation(path)
             changes = {"review_conflict": row["review_conflict"]} if "review_conflict" in row else {}
             reviewed.append({
-                "clip_name": name, "input_sha256": point_sha256(draft_point(read_event_annotation(path))),
+                "clip_name": name, "input_sha256": review_input_sha256(
+                    draft_point(annotation), outcome_annotation_sha256(annotation),
+                ),
                 "provenance": "human_reviewed", "changes": changes, "reviewed": None, "note": None,
             })
     write_json(layout.point_outcome_review_json, {

@@ -155,6 +155,15 @@ def test_annotation_rejects_a_clip_outside_the_configured_match(
         EventDetectionModule(annotation_config, "match_002/clip_012", code_commit=COMMIT)
 
 
+def test_event_notes_reject_legacy_release_names(
+    annotation: tuple[Path, dict[str, Any]], annotation_config: EventDetectionConfig, assembly: EventDetectionInput,
+) -> None:
+    path, document = annotation
+    path.write_text(json.dumps({**document, "notes": "multiview-v2の再構成を参照"}))
+    with pytest.raises(ValueError, match="version-independent descriptions"):
+        EventDetectionModule(annotation_config, assembly.source.clip_id, code_commit=COMMIT).process(assembly)
+
+
 @pytest.mark.parametrize(("problem", "message"), [
     ("status", "status"),
     ("subtype", "Incompatible event kind and subtype"),

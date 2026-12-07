@@ -351,7 +351,8 @@ def run_evaluation(
             **{
                 name: references.audit[name]
                 for name in (
-                    "v4_manifest_sha256",
+                    "reconstruction_manifest_sha256",
+                    "evaluation_splits_sha256",
                     "projects_sha256",
                     "terminal_gt_sha256",
                     "serve_observations_sha256",

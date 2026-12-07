@@ -66,7 +66,7 @@ def classify_serve_attempts(
     observed: Mapping[str, ServeObservation] | None,
 ) -> tuple[ServeEvidence, ...]:
     """Apply build_draft.py's visual overrides, then its V4 return/ace rule."""
-    if observed is None:
+    if observed is None and not point.reviewed_serves:
         return tuple(
             ServeEvidence(
                 ServeEvidenceBasis.UNKNOWN,
@@ -74,7 +74,8 @@ def classify_serve_attempts(
             )
             for _ in point.serve_attempts
         )
-    if not observed.keys() <= {
+    visual_observations = {key: value for key, value in (observed or {}).items() if key not in point.reviewed_serves}
+    if not visual_observations.keys() <= {
         attempt.source_event_id for attempt in point.serve_attempts
     }:
         raise ValueError(
@@ -85,7 +86,15 @@ def classify_serve_attempts(
     evidence = []
     for attempt in point.serve_attempts:
         event_id = attempt.source_event_id
-        visual = observed.get(event_id) if event_id is not None else None
+        if event_id is not None and event_id in point.reviewed_serves:
+            if point.reviewed_serves[event_id] != (attempt.result, attempt.fault_cause):
+                raise ValueError(f"{clip.clip_id}/{event_id}: human observation and GT differ")
+            if attempt.result == "unknown":
+                evidence.append(ServeEvidence(ServeEvidenceBasis.UNKNOWN, reason="reviewed_serve_result_unknown"))
+            else:
+                evidence.append(ServeEvidence(ServeEvidenceBasis.REVIEWED))
+            continue
+        visual = visual_observations.get(event_id) if event_id is not None else None
         if visual is not None and visual != (attempt.result, attempt.fault_cause):
             raise ValueError(
                 f"{clip.clip_id}/{event_id}: visual observation and GT differ"

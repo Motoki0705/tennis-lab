@@ -127,7 +127,16 @@ form.onsubmit = event => {
     return reject('ダブルフォルトの訂正にはサービス試行の確認が必要です。');
   }
   if (!rationale) return reject('訂正の根拠を入力してください。');
-  if (['unreturned','other','unknown'].includes(cause) && !detail) return reject('終了原因の詳細を入力してください。');
+  if (cause === 'unreturned' && !data.unreturned_details.includes(detail)) {
+    return reject('返球なしの詳細は serve_ace または rally_untouched を入力してください。');
+  }
+  if (cause === 'other' && !/^[a-z][a-z0-9_]*$/.test(detail)) {
+    return reject('その他の詳細には英小文字で始まるコードを入力してください。');
+  }
+  if (cause === 'unknown' && !detail) return reject('判定できない理由を入力してください。');
+  if (cause === 'double_fault' && contact && !['serve_overhead', 'serve_underhand'].includes(contact.subtype)) {
+    return reject('ダブルフォルトの打球はサービスを指定してください。');
+  }
   if (contact && terminal && contact.frame > terminal.frame) return reject('終了イベントは打球より後に指定してください。');
   const changed = {
     terminal_cause:cause, cause_detail:['unreturned','other'].includes(cause) ? detail : null,
