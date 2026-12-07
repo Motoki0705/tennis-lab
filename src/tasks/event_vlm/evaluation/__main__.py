@@ -507,6 +507,23 @@ def main(argv: list[str] | None = None) -> None:
     )
     unpack.add_argument("--archive-sha256", required=True)
     unpack.add_argument("--manifest-sha256", required=True)
+    pak = commands.add_parser("pass-at-k")
+    pak.add_argument("--dataset", type=_project_path, required=True)
+    pak.add_argument("--inputs", type=_project_path, required=True)
+    pak.add_argument("--sha256", required=True)
+    pak.add_argument("--cache", type=_project_path, required=True)
+    pak.add_argument("--model", choices=sorted(EVALUATION_MODEL_SPECS), default="M2")
+    pak.add_argument("--checkpoint", type=_project_path, default=None)
+    pak.add_argument("--n-samples", type=int, default=16)
+    pak.add_argument("--temperature", type=float, default=0.7)
+    pak.add_argument("--top-p", type=float, default=0.8)
+    pak.add_argument("--top-k", type=int, default=20)
+    pak.add_argument("--seed", type=int, default=0)
+    pak.add_argument("--batch-size", type=int, default=16)
+    pak.add_argument("--max-length", type=int, default=8192)
+    pak.add_argument("--max-new-tokens", type=int, default=128)
+    pak.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    pak.add_argument("--output", dest="output_dir", type=_project_path, required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
         if args.enable_thinking and args.model not in THINKING_MODELS:
@@ -557,6 +574,28 @@ def main(argv: list[str] | None = None) -> None:
                 pack_val(args.inputs, args.release_sha256, args.output), sort_keys=True
             )
         )
+    elif args.command == "pass-at-k":
+        from .pass_at_k import evaluate_pass_at_k_vllm
+
+        summary = evaluate_pass_at_k_vllm(
+            dataset=args.dataset,
+            inputs_root=args.inputs,
+            dataset_sha256=args.sha256,
+            cache=args.cache,
+            model=args.model,
+            checkpoint=args.checkpoint,
+            output_dir=args.output_dir,
+            n_samples=args.n_samples,
+            temperature=args.temperature,
+            top_p=args.top_p,
+            top_k=args.top_k,
+            seed=args.seed,
+            batch_size=args.batch_size,
+            max_length=args.max_length,
+            max_new_tokens=args.max_new_tokens,
+            max_num_batched_tokens=args.max_num_batched_tokens,
+        )
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         unpack_val(
             args.archive, args.output_dir, args.archive_sha256, args.manifest_sha256

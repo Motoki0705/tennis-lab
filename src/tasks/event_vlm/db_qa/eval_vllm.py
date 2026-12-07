@@ -8,7 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from src.tasks.event_vlm.contact_tool import contact_template_options
+from src.tasks.event_vlm.contact_tool import (
+    ContactToolError,
+    contact_template_options,
+    parse_contact_tool,
+)
 from src.tasks.event_vlm.evaluation.model_files import model_snapshot, model_source
 from src.tasks.event_vlm.evaluation.vllm_video import (
     VIDEO_LOADER,
@@ -43,7 +47,21 @@ def build_vllm_qa_messages(
 
 
 def extract_contact_tool_answer(raw_text: str) -> str:
-    """Extract JSON arguments from a submit_contact tool call if present."""
+    """Extract JSON arguments from a submit_contact tool call (XML or JSON)."""
+    try:
+        parsed = json.loads(parse_contact_tool(raw_text))
+        if isinstance(parsed, dict):
+            return json.dumps(
+                {
+                    "status": parsed.get("status"),
+                    "kind": parsed.get("kind"),
+                    "subtype": parsed.get("subtype"),
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+    except (ContactToolError, json.JSONDecodeError, ValueError):
+        pass
     match = _TOOL_CALL_RE.search(raw_text)
     if match is None:
         return raw_text.strip()

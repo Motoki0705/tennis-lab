@@ -236,3 +236,57 @@ def test_eval_vllm_helpers_and_split_guard(tmp_path: Path) -> None:
     assert msgs[0]["role"] == "user"
     assert msgs[0]["content"][0]["type"] == "video_url"
     assert msgs[0]["content"][1]["text"] == val_rec.question
+
+    xml_raw = (
+        "<tool_call>\n<function=submit_contact>\n"
+        "<parameter=status>\nresolved\n</parameter>\n"
+        "<parameter=kind>\nshot\n</parameter>\n"
+        "<parameter=subtype>\nserve_overhead\n</parameter>\n"
+        "</function>\n</tool_call>"
+    )
+    assert (
+        extract_contact_tool_answer(xml_raw)
+        == '{"status":"resolved","kind":"shot","subtype":"serve_overhead"}'
+    )
+
+
+def test_pass_at_k_estimator_and_scoring() -> None:
+    from src.tasks.event_vlm.evaluation.pass_at_k import (
+        compute_pass_at_k,
+        score_pass_at_k_rows,
+    )
+
+    assert compute_pass_at_k(16, 0, 16) == 0.0
+    assert compute_pass_at_k(16, 1, 16) == 1.0
+    assert pytest.approx(compute_pass_at_k(16, 8, 1)) == 0.5
+
+    ok_xml = (
+        "<tool_call>\n<function=submit_contact>\n"
+        "<parameter=status>\nresolved\n</parameter>\n"
+        "<parameter=kind>\nshot\n</parameter>\n"
+        "<parameter=subtype>\ngroundstroke_forehand\n</parameter>\n"
+        "</function>\n</tool_call>"
+    )
+    wrong_sub_xml = (
+        "<tool_call>\n<function=submit_contact>\n"
+        "<parameter=status>\nresolved\n</parameter>\n"
+        "<parameter=kind>\nshot\n</parameter>\n"
+        "<parameter=subtype>\ngroundstroke_backhand\n</parameter>\n"
+        "</function>\n</tool_call>"
+    )
+    rows = [
+        {
+            "candidate_id": "c1",
+            "source": "web_annotation",
+            "gt_status": "resolved",
+            "gt_kind": "shot",
+            "gt_subtype": "groundstroke_forehand",
+            "samples": [ok_xml] + [wrong_sub_xml] * 15,
+        }
+    ]
+    report = score_pass_at_k_rows(rows, ks=(1, 4, 16))
+    web = report["by_source"]["web_annotation"]
+    assert web["kind"]["pass@1"] == 1.0
+    assert web["subtype"]["pass@1"] == pytest.approx(1 / 16, abs=1e-5)
+    assert web["subtype"]["pass@16"] == 1.0
+    assert web["subtype"]["majority_vote"] == 0.0
