@@ -1,7 +1,7 @@
-split,reason,count,root,inherited,reference_available,reference_missing,reference_same_source,reference_unresolved,held_prediction_correct,held_prediction_wrong,held_prediction_evaluated,held_without_prediction_with_reference,confirmed_correct,confirmed_wrong,confirmed_evaluated
-train,contact_label_missing,1096,523,523,708,338,0,0,350,4,354,354,0,0,0
-train,contact_not_adopted_in_v4,1096,523,523,708,338,0,0,350,4,354,354,0,0,0
-train,contact_outside_point,50,0,0,0,0,0,0,0,0,0,0,0,0,0
-val,contact_label_missing,320,153,153,190,116,0,0,94,1,95,95,0,0,0
-val,contact_not_adopted_in_v4,320,153,153,190,116,0,0,94,1,95,95,0,0,0
-val,contact_outside_point,14,0,0,0,0,0,0,0,0,0,0,0,0,0
+split,reason,count,root,inherited,duplicate_clip_records,reference_available,reference_missing,reference_same_source,reference_unresolved,held_prediction_correct,held_prediction_wrong,held_prediction_evaluated,held_without_prediction_with_reference,confirmed_correct,confirmed_wrong,confirmed_evaluated,duplicate_score_records
+train,contact_label_missing,1096,523,523,0,708,338,0,0,350,4,354,354,0,0,0,0
+train,contact_not_adopted_in_v4,1096,523,523,0,708,338,0,0,350,4,354,354,0,0,0,0
+train,contact_outside_point,50,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+val,contact_label_missing,320,153,153,0,190,116,0,0,94,1,95,95,0,0,0,0
+val,contact_not_adopted_in_v4,320,153,153,0,190,116,0,0,94,1,95,95,0,0,0,0
+val,contact_outside_point,14,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0

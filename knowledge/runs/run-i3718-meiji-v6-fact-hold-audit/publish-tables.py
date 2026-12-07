@@ -1,9 +1,9 @@
 """Write the grouped audit, dependency and DB-QA count tables."""
 from __future__ import annotations
 
+import argparse
 import csv
 import json
-import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -13,9 +13,9 @@ JUDGMENT_COUNTS = (
     "reference_available", "reference_missing", "reference_same_source", "reference_unresolved",
     "held_prediction_correct", "held_prediction_wrong", "held_prediction_evaluated",
     "held_without_prediction_with_reference", "confirmed_correct", "confirmed_wrong",
-    "confirmed_evaluated",
+    "confirmed_evaluated", "duplicate_score_records",
 )
-COUNT_KEYS = ("count", "root", "inherited")
+COUNT_KEYS = ("count", "root", "inherited", "duplicate_clip_records")
 REPORT_KEYS = (*COUNT_KEYS, *JUDGMENT_COUNTS)
 
 
@@ -60,6 +60,36 @@ def write_tables(audits: dict[str, Any], out: Path) -> None:
             ("record_id", "clip_id", "split", "kind", "hold_reason", "downstream_unblocked", "downstream_reachable"),
             sorted(audit["roots"], key=lambda row: (-row["downstream_unblocked"], row["record_id"])),
         )
+
+
+def write_review_diff(
+    before: dict[str, Any], after: dict[str, Any], out: Path,
+) -> None:
+    axes = ("split", "kind", "decision", "reason")
+
+    def indexed(rows: list[dict[str, Any]]) -> dict[tuple[str, ...], dict[str, Any]]:
+        return {tuple(row.get(axis) or "" for axis in axes): row for row in rows}
+
+    changes = []
+    for mode in MODES:
+        for section in ("groups", "qa_exclusions"):
+            old, new = indexed(before[mode][section]), indexed(after[mode][section])
+            for key in sorted(old.keys() | new.keys()):
+                metrics = REPORT_KEYS if key[0] in after[mode]["scored_splits"] else COUNT_KEYS
+                for name in metrics:
+                    left = old.get(key, {}).get(name, 0)
+                    right = new.get(key, {}).get(name, 0)
+                    if left != right:
+                        changes.append({
+                            "mode": mode, "section": section,
+                            **dict(zip(axes, key, strict=True)),
+                            "metric": name, "before": left, "after": right, "delta": right - left,
+                        })
+    csv_table(
+        out / "review-diff.csv",
+        ("mode", "section", *axes, "metric", "before", "after", "delta"),
+        changes,
+    )
 
 
 def totals(audits: dict[str, Any]) -> None:
@@ -144,13 +174,23 @@ def qa(audits: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    result_root, bundle = map(Path, sys.argv[1:])
-    audits = {mode: json.loads((result_root / f"{mode}-audit.json").read_bytes()) for mode in MODES}
-    write_tables(audits, bundle)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path)
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("--before", type=Path, help="Audit JSON directory before the review fixes")
+    args = parser.parse_args()
+    audits = read_audits(args.results)
+    write_tables(audits, args.bundle)
+    if args.before is not None:
+        write_review_diff(read_audits(args.before), audits, args.bundle)
     totals(audits)
     grouped(audits)
     roots(audits)
     qa(audits)
+
+
+def read_audits(directory: Path) -> dict[str, Any]:
+    return {mode: json.loads((directory / f"{mode}-audit.json").read_bytes()) for mode in MODES}
 
 
 if __name__ == "__main__":

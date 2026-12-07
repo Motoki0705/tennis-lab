@@ -31,8 +31,9 @@ artifacts:
   receipts: knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/receipts.json
   reviewed_groups: knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/reviewed_sequence-groups.csv
   auto_groups: knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/auto-groups.csv
+  review_diff: knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/review-diff.csv
 repro:
-  commit: 1983c327e02e5a8c087bbd9b7c48a133d26cafff
+  commit: 4e6a44f47f61bf3091850b4957ad5866a8abe776
   command: 'bash "$RUN_DIR/repro.sh"'
 parents:
 - run-i3276-meiji-v6-analytics
@@ -49,4 +50,4 @@ tags:
 
 台帳の保留予測を独立参照で照合した。レビュー済み構成の正解は train 42/72・val 24/33、Auto は train 371/441・val 100/112。Auto では参照と対応できた接触種の一致が多い一方、得点前後のスコア予測は train で6/32と3/31だった。レビュー済み構成の経路選択は、先行台帳で統計ランタイムが必要だった99記録に予測を補った。
 
-両構成の要確認場面を台帳IDで書き出した。test は件数のみとし、train の `clip_006` の争いがある参照は採点から保留した。標準 pipeline と既存統計の採用判断は維持する。保留基準の判断には場面の確認と、理由単位の比較可能数を使う。 [条件・集計・再現手順](../../runs/run-i3718-meiji-v6-fact-hold-audit/README.md)
+正式レビュー後、両構成の参照区分と QA 除外条件を再集計した。参照を確認して値を確定できなかった記録が参照未確定に移り、比較可能数と正誤は前後で一致した。両構成の要確認場面を台帳IDで書き出した。test は件数のみとし、train の `clip_006` の争いがある参照は採点から保留した。標準 pipeline と既存統計の採用判断は維持する。保留基準の判断には場面の確認と、理由単位の比較可能数を使う。 [条件・集計・再現手順](../../runs/run-i3718-meiji-v6-fact-hold-audit/README.md)
