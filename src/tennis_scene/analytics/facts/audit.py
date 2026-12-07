@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from graphlib import TopologicalSorter
 from typing import Any
@@ -90,9 +90,16 @@ def judge(
     value = record.prediction.value if record.prediction is not None else record.value
     if value is None or reference.status != ReferenceStatus.INDEPENDENT:
         return Judgment(reference)
-    result = comparison_value(
-        record.kind, normalize(record, value) if normalize else value
-    )
+    normalized = normalize(record, value) if normalize else value
+    if normalized is None:
+        return Judgment(
+            replace(
+                reference,
+                status=ReferenceStatus.UNRESOLVED,
+                reason="anonymous_identity_mapping_unresolved",
+            )
+        )
+    result = comparison_value(record.kind, normalized)
     return Judgment(
         reference,
         all(
@@ -136,6 +143,8 @@ def _root_impact(ledger: FactLedger) -> list[dict[str, Any]]:
 def _counts(
     rows: Sequence[FactRecord],
     judgments: Mapping[str, Judgment],
+    duplicate_clips: set[str],
+    duplicate_scores: set[str],
     *,
     scored: bool,
 ) -> dict[str, Any]:
@@ -143,6 +152,7 @@ def _counts(
         "count": len(rows),
         "root": sum(row.chain == Chain.ROOT for row in rows),
         "inherited": sum(row.chain == Chain.INHERITED for row in rows),
+        "duplicate_clip_records": sum(row.id in duplicate_clips for row in rows),
     }
     if not scored:
         return counts
@@ -156,11 +166,15 @@ def _counts(
             "confirmed_correct": 0,
             "confirmed_wrong": 0,
             "confirmed_evaluated": 0,
+            "duplicate_score_records": 0,
         }
     )
     for row in rows:
         result = judgments.get(row.id)
         if result is None:
+            continue
+        if row.id in duplicate_scores:
+            counts["duplicate_score_records"] += 1
             continue
         statuses[result.reference.status] += 1
         if result.reference.status != ReferenceStatus.INDEPENDENT:
@@ -176,6 +190,57 @@ def _counts(
         if status != ReferenceStatus.INDEPENDENT:
             counts[status] = statuses[status]
     return counts
+
+
+def _duplicates(
+    ledger: FactLedger,
+    judgments: Mapping[str, Judgment],
+) -> tuple[set[str], set[str]]:
+    physical: dict[tuple[int, FactKind, str], list[FactRecord]] = defaultdict(list)
+    for row in ledger.records:
+        subject = row.subject
+        physical[subject.match_context_id, row.kind, subject.identity_key].append(row)
+    duplicate_clips: set[str] = set()
+    duplicate_scores: set[str] = set()
+    split_order = {"train": 0, "val": 1, "test": 2}
+
+    def clip_order(row: FactRecord) -> tuple[int, str, int]:
+        return (
+            split_order.get(row.subject.split, 3),
+            row.subject.clip_id,
+            row.subject.clip_db_id,
+        )
+
+    def score_order(row: FactRecord) -> tuple[int, bool, bool, str, int, str]:
+        split, name, clip = clip_order(row)
+        return (
+            split,
+            row.decision != Decision.CONFIRMED,
+            row.value is None and row.prediction is None,
+            name,
+            clip,
+            row.id,
+        )
+
+    for copies in physical.values():
+        if len(copies) == 1:
+            continue
+        canonical_clip = min(copies, key=clip_order).subject.clip_db_id
+        duplicate_clips.update(
+            row.id for row in copies if row.subject.clip_db_id != canonical_clip
+        )
+        eligible = [
+            row
+            for row in copies
+            if row.id in judgments
+            and judgments[row.id].reference.status == ReferenceStatus.INDEPENDENT
+        ]
+        if len(eligible) > 1:
+            representative = min(eligible, key=score_order).id
+            duplicate_scores.update(
+                row.id for row in eligible if row.id != representative
+            )
+    return duplicate_clips, duplicate_scores
 
 
 def summarize(
@@ -195,6 +260,7 @@ def summarize(
         if row.subject.split in scored_splits
         and row.decision != Decision.NOT_APPLICABLE
     }
+    duplicate_clips, duplicate_scores = _duplicates(ledger, judgments)
     groups = defaultdict(list)
     qa_groups = defaultdict(list)
     for row in ledger.records:
@@ -215,7 +281,13 @@ def summarize(
                 "kind": kind,
                 "decision": decision,
                 "reason": reason or None,
-                **_counts(rows, judgments, scored=split in scored_splits),
+                **_counts(
+                    rows,
+                    judgments,
+                    duplicate_clips,
+                    duplicate_scores,
+                    scored=split in scored_splits,
+                ),
             }
             for (split, kind, decision, reason), rows in sorted(groups.items())
         ],
@@ -224,7 +296,13 @@ def summarize(
             {
                 "split": split,
                 "reason": reason,
-                **_counts(rows, judgments, scored=split in scored_splits),
+                **_counts(
+                    rows,
+                    judgments,
+                    duplicate_clips,
+                    duplicate_scores,
+                    scored=split in scored_splits,
+                ),
             }
             for (split, reason), rows in sorted(qa_groups.items())
         ],

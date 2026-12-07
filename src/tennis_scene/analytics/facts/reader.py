@@ -23,6 +23,7 @@ from src.tennis_scene.analytics.facts.outcomes import project_gt_labels, project
 from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
 
 _FACT_TABLES = (
+    "match_contexts",
     "clips",
     "points",
     "ball_events",
@@ -32,6 +33,7 @@ _FACT_TABLES = (
     "player_identity_maps",
     "team_pair_assignments",
     "serve_attempts",
+    "match_sequence_runs",
     "match_sequence_points",
     "match_sequence_options",
     "match_sequence_transitions",

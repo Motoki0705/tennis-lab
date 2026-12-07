@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 
@@ -12,23 +13,37 @@ from src.tennis_scene.analytics.comparison.components import (
 )
 from src.tennis_scene.analytics.comparison.inputs import CONTACT_TOLERANCE_FRAMES
 from src.tennis_scene.analytics.export import Record
-from src.tennis_scene.analytics.facts.audit import Reference, Witness, choose_reference
+from src.tennis_scene.analytics.facts.audit import (
+    Reference,
+    ReferenceStatus,
+    Witness,
+    choose_reference,
+)
 from src.tennis_scene.analytics.facts.context import Tables
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
     FactKind,
     FactLedger,
     FactRecord,
+    FactSource,
     SourceKind,
 )
+from src.tennis_scene.analytics.facts.reference_points import (
+    PointReference,
+    point_references,
+)
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
+from src.tennis_scene.analytics.identity.pairs import pair_key
 from src.tennis_scene.analytics.outcome_gt.line_calls import line_call_references
+from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.sequence_outcomes import (
     REVIEW_CONFLICT,
-    SEQUENCE_BINDING,
+    sequence_reference_count,
+    sequence_reference_side,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import VisualLabel
+from src.tennis_scene.clip_studio.project import count_from_dict
 from src.utils.physics.ball.events import match_event_pairs
 
 CONTACT = "v4_contact"
@@ -82,15 +97,10 @@ _IDENTITY_FIELDS = {
     FactKind.COURT_PAIR: ("court_side", "pair_key"),
     FactKind.SCORING_TEAM: ("court_side", "scoring_team"),
 }
-_IDENTITY_KINDS = frozenset(
-    (
-        FactKind.PLAYER_IDENTITY,
-        FactKind.COURT_PAIR,
-        FactKind.POINT_SERVER_PLAYER,
-        FactKind.POINT_SERVER_PAIR,
-        FactKind.POINT_WINNER_PAIR,
-    )
+_PAIR_KINDS = frozenset(
+    (FactKind.COURT_PAIR, FactKind.POINT_SERVER_PAIR, FactKind.POINT_WINNER_PAIR)
 )
+_IDENTITY_KINDS = _PAIR_KINDS | {FactKind.PLAYER_IDENTITY, FactKind.POINT_SERVER_PLAYER}
 _CONFLICT_KINDS = frozenset(
     (
         FactKind.POINT_WINNER,
@@ -165,38 +175,6 @@ def align_events(target: Tables, truth: Tables) -> dict[int, Record]:
         for observed, ref_frame in pairs:
             aligned[frames[int(observed)]["id"]] = certain[int(ref_frame)]
     return aligned
-
-
-def _score_points(tables: Tables, labels: Mapping[int, Record]) -> dict[int, Record]:
-    score_rows: dict[int, list[Record]] = defaultdict(list)
-    for point in tables["points"]:
-        if (
-            point["score_status"] == "confirmed"
-            and point["score_source"] == "projects_json"
-        ):
-            score_rows[point["clip_id"]].append(
-                {
-                    "table": "points",
-                    "row_id": point["id"],
-                    "winner_team": point["winner_team"],
-                    "server_team": point["server_team"],
-                    "score_before": point["score_before_json"],
-                    "score_after": point["score_after_json"],
-                }
-            )
-    for clip, label in labels.items():
-        binding = label["evidence_json"].get(SEQUENCE_BINDING, {})
-        if (score := binding.get("score")) is not None and not binding.get(
-            "hold_reason"
-        ):
-            score_rows[clip].append(
-                {
-                    "table": "point_outcome_gt_labels",
-                    "row_id": label["id"],
-                    **score,
-                }
-            )
-    return {clip: rows[0] for clip, rows in score_rows.items() if len(rows) == 1}
 
 
 def _line_witnesses(
@@ -282,7 +260,9 @@ class References:
         self.reference_clip = {clip["clip_id"]: clip["id"] for clip in truth["clips"]}
         self.ref_events = align_events(target, truth)
         self.labels = {row["clip_id"]: row for row in truth["point_outcome_gt_labels"]}
-        self.points = _score_points(truth, self.labels)
+        self.points = point_references(target, truth, self.labels)
+        [target_ingest] = target["ingest_runs"]
+        self.target_projects_sha256 = target_ingest.get("projects_json_sha256")
         self.projects_sha256 = truth["point_outcome_gt_releases"][0][
             "projects_json_sha256"
         ]
@@ -296,8 +276,12 @@ class References:
             row["id"]: row for row in target["point_outcome_gt_serve_attempts"]
         }
         self.gt_releases = {
-            row["id"]: row["gt_sha256"] for row in target["point_outcome_gt_releases"]
+            row["id"]: row for row in target["point_outcome_gt_releases"]
         }
+        self.target_attempts = {
+            row["id"]: row for row in target.get("serve_attempts", ())
+        }
+        self.target_events = {row["id"]: row for row in target["ball_events"]}
         self.target_pairs = {row["id"]: row for row in target["team_pair_assignments"]}
         annotation = truth if annotation is None else annotation
         self.identities: dict[tuple[int, int], list[Record]] = defaultdict(list)
@@ -316,8 +300,6 @@ class References:
         self.roster = {
             team: next(iter(pairs)) for team, pairs in roster.items() if len(pairs) == 1
         }
-        # A score comparison requires a unique point in its clip.
-        self.target_point_counts = Counter(row["clip_id"] for row in target["points"])
 
     def _identity(self, record: FactRecord, clip: int) -> list[Witness]:
         subject, kind = record.subject, record.kind
@@ -355,53 +337,89 @@ class References:
             },
         )
 
-    def _score(self, record: FactRecord, clip: int) -> list[Witness]:
-        if (
-            self.target_point_counts[record.subject.clip_db_id] != 1
-            or clip not in self.points
-        ):
+    def _score(self, record: FactRecord, point: PointReference) -> list[Witness]:
+        score = point.score
+        if score is None:
             return []
         kind = record.kind
-        point = self.points[clip]
         field = _POINT_SCORE_FIELDS.get(kind) or _PAIR_SCORE_FIELDS[kind]
-        value = point.get(field)
+        value = score.get(field)
         evidence = {
-            "table": point["table"],
-            "row_id": point["row_id"],
+            "table": score["table"],
+            "row_id": score["row_id"],
             "field": field,
             "projects_sha256": self.projects_sha256,
         }
         if kind in _PAIR_SCORE_FIELDS:
+            evidence["scoring_team"] = value
             value = self.roster.get(value)
-            evidence["scoring_team"] = point.get(field)
+        elif point.first_server is not None and value is not None:
+            evidence["ledger_first_server"] = point.first_server
+            if field.startswith("score_"):
+                value = sequence_reference_count(
+                    count_from_dict(value), point.first_server
+                )
+            else:
+                value = sequence_reference_side(value, point.first_server)
         return [Witness(value, SCORE, evidence)] if value is not None else []
+
+    def _terminal(self, label: Record) -> tuple[list[Witness], str | None]:
+        cause = label["terminal_cause"]
+        held = self.policy.hold(label)
+        if label["winner_consistency"] == "conflict":
+            held = held or "outcome_gt_winner_conflict"
+        if cause in ("unknown", "other") or label["undetermined_reason"]:
+            held = held or "gt_terminal_cause_unresolved"
+        return [
+            Witness(
+                cause,
+                OUTCOME,
+                {
+                    "table": "point_outcome_gt_labels",
+                    "row_id": label["id"],
+                    "gt_sha256": self.policy.gt_sha256,
+                    "label_source_kind": label["label_source_kind"],
+                    "confidence": label["confidence"],
+                    "undetermined_reason": label["undetermined_reason"],
+                },
+            )
+        ], held
+
+    def _serves(
+        self, kind: FactKind, event: Record
+    ) -> tuple[list[Witness], str | None]:
+        field = _SERVE_FIELDS[kind]
+        known, unresolved = [], []
+        for row in self.serve_attempts.get(event["id"], ()):
+            evidence = row.get("result_evidence_json", {})
+            witness = Witness(
+                row[field],
+                OUTCOME,
+                {
+                    "table": "point_outcome_gt_serve_attempts",
+                    "row_id": row["id"],
+                    "gt_sha256": self.policy.gt_sha256,
+                    "result_basis": row["result_basis"],
+                    "reference_event_id": event["id"],
+                    "evidence_ball_event_ids": evidence.get("ball_event_ids", []),
+                    "result_evidence_reason": evidence.get("reason"),
+                    "frame": event["frame"],
+                },
+            )
+            if row[field] in (None, "unknown") or (
+                field == "result" and row["result_basis"] == ServeEvidenceBasis.UNKNOWN
+            ):
+                unresolved.append(witness)
+            else:
+                known.append(witness)
+        if known:
+            return known, None
+        return unresolved, f"gt_{field}_unresolved" if unresolved else None
 
     def _witnesses(self, record: FactRecord, clip: int) -> list[Witness]:
         kind, subject = record.kind, record.subject
         if kind in _IDENTITY_FIELDS:
             return self._identity(record, clip)
-        if kind in _POINT_SCORE_FIELDS or kind in _PAIR_SCORE_FIELDS:
-            return self._score(record, clip)
-        label = self.labels.get(clip)
-        if kind == FactKind.TERMINAL_CAUSE:
-            if label is None or self.policy.hold(label) is not None:
-                return []
-            cause = label["terminal_cause"]
-            if cause in ("unknown", "other") or label["undetermined_reason"]:
-                return []
-            return [
-                Witness(
-                    cause,
-                    OUTCOME,
-                    {
-                        "table": "point_outcome_gt_labels",
-                        "row_id": label["id"],
-                        "gt_sha256": self.policy.gt_sha256,
-                        "label_source_kind": label["label_source_kind"],
-                        "confidence": label["confidence"],
-                    },
-                )
-            ]
         event = (
             self.ref_events.get(subject.event_id)
             if subject.event_id is not None
@@ -453,68 +471,179 @@ class References:
             ]
         if kind == FactKind.LANDING_RESULT:
             return self.lines.get(event["id"], [])
-        if kind in _SERVE_FIELDS:
-            field = _SERVE_FIELDS[kind]
-            return [
-                Witness(
-                    row[field],
-                    OUTCOME,
-                    {
-                        "table": "point_outcome_gt_serve_attempts",
-                        "row_id": row["id"],
-                        "gt_sha256": self.policy.gt_sha256,
-                        "result_basis": row["result_basis"],
-                        "reference_event_id": event["id"],
-                        "frame": event["frame"],
-                    },
-                )
-                for row in self.serve_attempts.get(event["id"], ())
-                if row[field] not in (None, "unknown")
-                and (field != "result" or row["result_basis"] != "unknown")
-            ]
         return []
 
-    def _same_source(self, record: FactRecord, witnesses: Sequence[Witness]) -> bool:
+    def _gt_release(self, source: FactSource) -> Record:
+        label_id = source.row_id
+        if source.table == "point_outcome_gt_serve_attempts":
+            label_id = self.gt_attempts.get(label_id, {}).get("label_id")
+        elif source.table != "point_outcome_gt_labels":
+            return {}
+        label = self.gt_labels.get(label_id, {})
+        return self.gt_releases.get(label.get("release_id"), {})
+
+    def _v4_serve_relation(
+        self,
+        source: FactSource,
+        witnesses: Sequence[Witness],
+    ) -> ReferenceStatus:
+        if source.table != "serve_attempts":
+            return ReferenceStatus.UNRESOLVED
+        row = self.target_attempts.get(source.row_id, {})
+        evidence = row.get("evidence_json", {})
+        # A prediction can cite one of the saved, conflicting observations.
+        path = source.field.split("/")
+        serve_id = row.get("ball_event_id")
+        if len(path) == 4 and path[:2] == ["evidence_json", "overlapping_observations"]:
+            observations = evidence.get("overlapping_observations", ())
+            if not path[2].isdecimal() or int(path[2]) >= len(observations):
+                return ReferenceStatus.UNRESOLVED
+            evidence = observations[int(path[2])]
+            serve_id = evidence.get("ball_event_id")
+        reason = evidence.get("result_reason")
+        if reason not in ("certain_in_point_return", "net_fault", "service_let"):
+            return ReferenceStatus.UNRESOLVED
+        if all(
+            item.evidence.get("result_basis")
+            in (ServeEvidenceBasis.ACE, ServeEvidenceBasis.VISUAL)
+            for item in witnesses
+        ):
+            return ReferenceStatus.INDEPENDENT
+        if reason != "certain_in_point_return":
+            return ReferenceStatus.UNRESOLVED
+        event_ids = set(evidence.get("evidence_ball_event_ids") or ()) | {serve_id}
+        mapped = {
+            self.ref_events[key]["id"]
+            for key in event_ids
+            if key in self.ref_events
+            and self.target_events[key]["event_source"] == "annotation"
+        }
+        for item in witnesses:
+            ref_evidence = set(item.evidence.get("evidence_ball_event_ids") or ())
+            required = ref_evidence | {item.evidence.get("reference_event_id")}
+            if (
+                item.evidence.get("result_basis") != ServeEvidenceBasis.RETURNED
+                or not ref_evidence
+                or not required <= mapped
+            ):
+                return ReferenceStatus.UNRESOLVED
+        return ReferenceStatus.SAME_SOURCE
+
+    def _relation(
+        self, record: FactRecord, witnesses: Sequence[Witness]
+    ) -> ReferenceStatus:
         source = (
             record.prediction.source if record.prediction is not None else record.source
         )
-        if source.kind == SourceKind.PROJECTS_JSON:
-            return all(item.source == SCORE for item in witnesses)
-        if source.kind == SourceKind.ANNOTATION:
-            return all(item.source == CONTACT for item in witnesses)
-        if source.kind == SourceKind.ANNOTATION_IDENTITY:
-            return all(item.source == IDENTITY for item in witnesses)
+        if source.kind == SourceKind.PROJECTS_JSON or (
+            source.kind == SourceKind.OUTCOME_GT
+            and record.kind == FactKind.POINT_WINNER
+        ):
+            pin = (
+                self._gt_release(source).get("projects_json_sha256")
+                if source.kind == SourceKind.OUTCOME_GT
+                or source.table == "point_outcome_gt_labels"
+                else self.target_projects_sha256
+            )
+            if pin and all(
+                item.evidence.get("projects_sha256") == pin for item in witnesses
+            ):
+                return ReferenceStatus.SAME_SOURCE
+            return ReferenceStatus.UNRESOLVED
+        if source.kind == SourceKind.OUTCOME_GT:
+            pin = self._gt_release(source).get("gt_sha256")
+            if pin and all(item.evidence.get("gt_sha256") == pin for item in witnesses):
+                return ReferenceStatus.SAME_SOURCE
+            return ReferenceStatus.UNRESOLVED
+        if (
+            source.kind == SourceKind.DERIVED_V4_SCORE
+            and record.kind == FactKind.SERVE_RESULT
+        ):
+            return self._v4_serve_relation(source, witnesses)
+        if source.kind in (SourceKind.UNKNOWN, SourceKind.MANUAL_CONFIRMED) and (
+            record.value is not None or record.prediction is not None
+        ):
+            return ReferenceStatus.UNRESOLVED
+        if source.kind == SourceKind.ANNOTATION and all(
+            item.source == CONTACT for item in witnesses
+        ):
+            return ReferenceStatus.SAME_SOURCE
+        if source.kind == SourceKind.ANNOTATION_IDENTITY and all(
+            item.source == IDENTITY for item in witnesses
+        ):
+            return ReferenceStatus.SAME_SOURCE
         if source.kind == SourceKind.COURT_PAIR:
             row = self.target_pairs[source.row_id]
-            return row["evidence_json"].get("source") == "annotation" and all(
+            if row["evidence_json"].get("source") == "annotation" and all(
                 item.source in (SCORE, IDENTITY) for item in witnesses
-            )
-        if source.kind == SourceKind.OUTCOME_GT:
-            label_id = (
-                source.row_id
-                if source.table == "point_outcome_gt_labels"
-                else (self.gt_attempts.get(source.row_id, {}).get("label_id"))
-            )
-            release_id = self.gt_labels.get(label_id, {}).get("release_id")
-            gt_sha = self.gt_releases.get(release_id)
-            return gt_sha is not None and all(
-                item.evidence.get("gt_sha256") == gt_sha for item in witnesses
-            )
-        return False
+            ):
+                return ReferenceStatus.SAME_SOURCE
+        return ReferenceStatus.INDEPENDENT
 
     def for_record(self, record: FactRecord) -> Reference:
-        kind = record.kind
-        clip = self.reference_clip[record.subject.clip_id]
-        label = self.labels.get(clip, {})
-        conflict = label.get("evidence_json", {}).get(REVIEW_CONFLICT)
-        related_conflict = conflict is not None and kind in _CONFLICT_KINDS
-        witnesses = self._witnesses(record, clip) if REFERENCE_BY_KIND[kind] else []
+        kind, subject = record.kind, record.subject
+        clip = self.reference_clip[subject.clip_id]
+        point = self.points.get(subject.clip_db_id)
+        unresolved = None
+        if (
+            kind in _POINT_SCORE_FIELDS
+            or kind in _PAIR_SCORE_FIELDS
+            or kind == FactKind.TERMINAL_CAUSE
+        ):
+            if point is None or (
+                kind == FactKind.TERMINAL_CAUSE and point.label is None
+            ):
+                return choose_reference(kind, [], same_source=False)
+            if point.hold_reason or subject.point_id != point.point_id:
+                return choose_reference(
+                    kind,
+                    [],
+                    same_source=False,
+                    unresolved=point.hold_reason or "reference_point_mismatch",
+                )
+            if kind == FactKind.TERMINAL_CAUSE:
+                assert point.label is not None
+                witnesses, unresolved = self._terminal(point.label)
+            elif point.score_hold_reason:
+                witnesses, unresolved = [], point.score_hold_reason
+            else:
+                witnesses = self._score(record, point)
+                if (
+                    kind in _CONFLICT_KINDS
+                    and point.label is not None
+                    and point.label["evidence_json"].get(REVIEW_CONFLICT) is not None
+                ):
+                    unresolved = REVIEW_CONFLICT
+                elif not witnesses:
+                    unresolved = "reference_point_score_unresolved"
+        elif kind in _SERVE_FIELDS:
+            event = (
+                self.ref_events.get(subject.event_id)
+                if subject.event_id is not None
+                else None
+            )
+            witnesses, unresolved = (
+                self._serves(kind, event)
+                if event is not None and event["kind"] == "shot"
+                else ([], None)
+            )
+        else:
+            witnesses = self._witnesses(record, clip) if REFERENCE_BY_KIND[kind] else []
+
+        relation = (
+            self._relation(record, witnesses) if witnesses and not unresolved else None
+        )
         return choose_reference(
             kind,
             witnesses,
-            same_source=self._same_source(record, witnesses) if witnesses else False,
+            same_source=relation == ReferenceStatus.SAME_SOURCE,
             interval=kind in _IDENTITY_FIELDS,
-            unresolved=REVIEW_CONFLICT if related_conflict else None,
+            unresolved=unresolved
+            or (
+                "reference_provenance_unverified"
+                if relation == ReferenceStatus.UNRESOLVED
+                else None
+            ),
         )
 
     def for_ledger(
@@ -552,4 +681,14 @@ def comparison_identity_value(
         return value
     if record.source.kind == SourceKind.ANNOTATION_IDENTITY:
         return value
-    return "+".join(sorted(mapping.get(player, player) for player in value.split("+")))
+    if record.kind not in _PAIR_KINDS or not value.startswith("["):
+        return mapping.get(value)
+    try:
+        players = json.loads(value)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(players, list) or len(players) < 2:
+        return None
+    if any(not isinstance(player, str) or player not in mapping for player in players):
+        return None
+    return pair_key(tuple(sorted(mapping[player] for player in players)))
