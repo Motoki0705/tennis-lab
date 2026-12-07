@@ -1533,6 +1533,12 @@ class ParentSession:
             continue_existing and states[child] == "completed"
         ):
             raise ValueError(f"#{child} cannot be delegated: {states[child]}")
+        if (
+            continue_existing or handoff_from_astra is not None
+        ) and self.worker == worker_slots.PRIMARY:
+            from .worker_prs import require_current_pr
+
+            require_current_pr(self.gh.repo, child, branch, inputs.pulls)
         reconciled = next(
             t for t in self.reconcile(inputs=inputs)["tasks"] if t["child"] == child
         )
@@ -1578,8 +1584,6 @@ class ParentSession:
             or previous.get("branch") != branch
             or previous.get("worktree") != str(worktree.resolve())
             or previous.get("agent") != agent
-            or len(reconciled["prs"]) > 1
-            or any(p["state"] != "open" and not p["merged"] for p in reconciled["prs"])
         ):
             raise ValueError(
                 "continuation requires the ended worker, same worktree and restart evidence"

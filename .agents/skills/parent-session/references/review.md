@@ -47,7 +47,7 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 
 | 観測 | 次の操作 |
 |---|---|
-| `blockers_resolved`・`completed` | `event.blocker_responses` に指摘、修正commit、検証結果、親が判断した理由が残る。`completed` はマージと関連Issueの終了を確認した結果。 |
+| `blockers_resolved`・`completed` | `event.blocker_responses` に指摘、修正commit、検証結果、親が判断した理由が残る。`completed` はマージと関連Issueの終了を確認した結果。同じワーカーに続きがある場合は [自動修正後の再開](../../../ops/parent/README.md#ワーカーの起動と受領) を使う。 |
 | `blocker_objection` | PRと指摘IDごとに理由を読み、`withdraw` で取り下げるか、`request_fix` で修正を求める。受入条件・範囲・合意の変更は人間に確認する。 |
 | `parent_wait` | 理由と `next_actions` を読む。作成ワーカー不在・再開不能・報告欠落でも未解決の指摘が残る。親が修正を取りまとめた場合は、確認したHEADと検証を `confirm_fix` で渡す。再合意やbaseの付替えは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) を使う。 |
 

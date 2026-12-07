@@ -23,13 +23,14 @@ from dispatcher.supervisor import (
     job_snapshot,
     managed,
     observation_intent,
+    resume_job,
     unstarted,
 )
 from issues import Issue, task_status
 from lib.agent_settings import implementation_model
 from worker_logs import service as worker_logs
 
-from . import work_targets, worker_preflight, worker_slots
+from . import work_targets, worker_preflight, worker_result, worker_slots
 from .adopted_tasks import check_task_adoptions
 from .execution import (
     authorization,
@@ -429,7 +430,7 @@ def start_worker(
 
 def _inspection_target(
     session: ParentSession, child: int
-) -> tuple[dict[str, Any], str | None]:
+) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
     """Read one snapshot's owner/job/delegation and runtime identity without writes."""
     row = session.owner()
     dispatch = managed(row)
@@ -439,14 +440,9 @@ def _inspection_target(
     if not jobs:
         raise ValueError("no managed runtime for this issue")
     job = jobs[-1]
-    path = Path(job["directory"]) / "runtime/result.json"
-    run_id = (
-        nonempty(load(path).get("run_id"), "runtime run ID") if path.exists() else None
-    )
-    if job.get("runtime_run_id") is not None and job["runtime_run_id"] != run_id:
-        raise RegistryConflict("saved runtime run identity changed")
+    observed: dict[str, Any] | None = job
     if job.get("cancelled_before_start"):
-        if job["phase"] != "ended" or not unstarted(job):
+        if job.get("runtime_run_id") is not None:
             raise RegistryConflict("cancelled job acquired launch evidence")
         lifetime = Path(job["directory"]) / "lifetime.lock"
         if lifetime.exists():
@@ -457,7 +453,19 @@ def _inspection_target(
                     raise RegistryConflict(
                         "cancelled job still has a live launcher"
                     ) from exc
-    return job_snapshot(row, job), run_id
+        observed = resume_job(row, job)
+    if observed is None:
+        return job_snapshot(row, job), None, None
+    path = Path(observed["directory"]) / "runtime/result.json"
+    run_id = (
+        nonempty(load(path).get("run_id"), "runtime run ID") if path.exists() else None
+    )
+    if (
+        observed.get("runtime_run_id") is not None
+        and observed["runtime_run_id"] != run_id
+    ):
+        raise RegistryConflict("saved runtime run identity changed")
+    return job_snapshot(row, job), job_snapshot(row, observed), run_id
 
 
 def inspect_worker(session: ParentSession, child: int) -> dict[str, Any]:
@@ -467,24 +475,24 @@ def inspect_worker(session: ParentSession, child: int) -> dict[str, Any]:
     session.store.require_unlocked()
     session = session.detached()
     with session.store.snapshot(), session.gh.fresh_reads():
-        expected, run_id = _inspection_target(session, child)
+        expected = _inspection_target(session, child)
         worker_phase = worker_preflight.observe(session, child)
-    saved = expected["job"]
-    directory = Path(saved["directory"]) / "runtime"
+    latest, observed, run_id = expected
     evidence = None
-    cancelled = bool(saved.get("cancelled_before_start"))
-    if not cancelled and run_id is not None:
+    if observed is not None and run_id is not None:
+        saved = observed["job"]
+        directory = Path(saved["directory"]) / "runtime"
         evidence = Runtime(Path(saved["runner"])).inspect(directory)
         if evidence["record"]["run_id"] != run_id:
             raise RegistryConflict("runtime run changed during inspection")
         Supervisor._check_contract(saved, evidence["record"])
     with session.store.snapshot():
-        actual, current_run = _inspection_target(session, child)
-        if actual != expected or current_run != run_id:
+        if _inspection_target(session, child) != expected:
             raise RegistryConflict(
                 "worker job/run/delegation or generation changed during inspection"
             )
-        job = actual["job"]
+        job = latest["job"]
+        cancelled = bool(job.get("cancelled_before_start"))
         result: dict[str, Any] = {
             "child": child,
             "job_id": job["id"],
@@ -495,16 +503,37 @@ def inspect_worker(session: ParentSession, child: int) -> dict[str, Any]:
             "worker_phase": worker_phase,
             "cancelled_before_start": cancelled,
         }
+        if cancelled:
+            result["reason"] = job.get("diagnostic")
         if evidence is not None:
+            assert observed is not None
+            source = observed["job"]
             record = evidence["record"]
-            result.update(
-                runtime_result=record["result"],
-                turn_end_reason=record["turn_end_reason"],
-                termination_confirmed=job["phase"] == "ended"
-                and Runtime(Path(job["runner"])).ended(evidence),
-                settings=record["contract"]["settings"],
-                final_file=str(directory / "final.md"),
-            )
+            terminated = source["phase"] == "ended" and Runtime(
+                Path(source["runner"])
+            ).ended(evidence)
+            if not cancelled:
+                result.update(
+                    runtime_result=record["result"],
+                    turn_end_reason=record["turn_end_reason"],
+                    termination_confirmed=terminated,
+                    settings=record["contract"]["settings"],
+                    final_file=str(Path(source["directory"]) / "runtime/final.md"),
+                )
+            followup = source.get("worker_result")
+            if (
+                terminated
+                and worker_result.has_resumable_session(record)
+                and (not followup or followup["state"] in worker_result.TERMINAL_STATES)
+            ):
+                from .worker_receipt import managed_result_id
+
+                result.update(
+                    worker_result_id=managed_result_id(session.row["dispatch"], source),
+                    worker_result_generation=session.row["generation"],
+                )
+                if cancelled:
+                    result["resume_source_job_id"] = source["id"]
         return result
 
 
@@ -724,10 +753,18 @@ def verify_completion(session: ParentSession) -> list[int]:
             for p in pulls
             if n in closing_issues(p.get("body") or "", session.gh.repo)
         ]
+        repair_pr = (latest_turn or {}).get("repair", {}).get("pr")
+        if repair_pr is not None and repair_pr not in verification["prs"]:
+            raise ValueError(
+                f"#{n}: verification evidence for current repair PR #{repair_pr} is missing. "
+                f"Record its verification with verify-result --child {n} --evidence-file <file>."
+            )
         candidates = [
             p
             for p in related
-            if p.get("merged_at") and p["number"] in verification["prs"]
+            if p.get("merged_at")
+            and p["number"] in verification["prs"]
+            and (repair_pr is None or p["number"] == repair_pr)
         ]
         if len(candidates) != 1 or any(p["state"] == "open" for p in related):
             raise ValueError(f"#{n}: merged PR is not unique or an open PR remains")

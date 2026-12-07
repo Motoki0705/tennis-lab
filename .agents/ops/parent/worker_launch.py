@@ -45,6 +45,7 @@ from .manual_workers import (  # noqa: E402
 )
 from .policy import digest, object_value  # noqa: E402
 from .state import RegistryConflict, Store  # noqa: E402
+from .worker_prs import OpenPRConflict  # noqa: E402
 
 START_TIMEOUT = 120.0
 POLL_SECONDS = 0.1
@@ -86,10 +87,10 @@ def next_action(parent: int, child: int, worker: str) -> dict[str, Any]:
     }
 
 
-def inspect_action(request: dict[str, Any]) -> dict[str, Any]:
+def inspect_action(parent: int, child: int, worker: str) -> dict[str, Any]:
     return {
         "command": "worker-diagnostics",
-        "arguments": {name: request[name] for name in ("parent", "child", "worker")},
+        "arguments": {"parent": parent, "child": child, "worker": worker},
     }
 
 
@@ -182,6 +183,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     request_id = request_key(request)
     directory = _request_directory(store, request_id)
     state_path = directory / "receipt.json"
+    inspect = inspect_action(request["parent"], request["child"], request["worker"])
     base = {
         "schema_version": 1,
         "child": request["child"],
@@ -247,9 +249,11 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             "runtime_unconfirmed",
             "capacity_deferred",
         }:
-            actions = (
-                [inspect_action(request)]
+            actions = receipt.get("next_actions") or (
+                [inspect]
                 if phase == "runtime_unconfirmed"
+                or phase == "rejected_before_start"
+                and (request["resume"] or request["replace_session"])
                 else [{"command": "delegate", "repeat_request": True}]
             )
             return int(receipt.get("exit_code") or 2), {
@@ -261,7 +265,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 **value,
                 "launch_state": "runtime_unconfirmed",
                 "applied": "reserved",
-                "next_actions": [inspect_action(request)],
+                "next_actions": [inspect],
             }
         if receipt.get("launcher") and not alive(receipt["launcher"]):
             return 2, {
@@ -269,7 +273,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 "launch_state": "runtime_unconfirmed",
                 "applied": "reserved" if run_dir else "request_saved",
                 "reason": "launch service exited before confirming startup",
-                "next_actions": [inspect_action(request)]
+                "next_actions": [inspect]
                 if run_dir
                 else [{"command": "delegate", "repeat_request": True}],
             }
@@ -372,6 +376,8 @@ def _run(store: Store, request_id: str) -> int:
                     75,
                     {"reason": str(exc), "launch_state": "capacity_deferred"},
                 )
+            except OpenPRConflict as exc:
+                code, result = 2, {"reason": str(exc), "next_actions": exc.next_actions}
             except (
                 ValueError,
                 OSError,
@@ -420,6 +426,11 @@ def _run(store: Store, request_id: str) -> int:
                 "applied": applied,
                 "exit_code": code,
                 "reason": result.get("reason"),
+                **(
+                    {"next_actions": result["next_actions"]}
+                    if "next_actions" in result
+                    else {}
+                ),
             },
         )
         return code

@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from dispatcher.supervisor import resume_job
 from worker_logs.sources import read_original
 
 from . import development, worker_launch, worker_preflight, worker_receipt, worker_slots
@@ -15,6 +16,7 @@ from .github import GitHub
 from .session import ParentSession
 from .snapshot import git, worker_location
 from .state import RegistryConflict, Store
+from .worker_prs import OpenPRConflict
 
 
 def _turn_id(turn: dict[str, Any]) -> str | None:
@@ -46,7 +48,9 @@ def _request(
     ) and not continuation:
         raise ValueError("a result or planning answer requires --resume")
     if continuation and args.result_id is None:
-        raise ValueError("continuation requires --result-id from receive-worker")
+        raise ValueError(
+            "continuation requires --result-id from receive-worker or worker-diagnostics"
+        )
     if args.plan_action and not (args.result_id and args.instruction_file):
         raise ValueError(
             "a planning answer requires --result-id and --instruction-file"
@@ -91,16 +95,16 @@ def _request(
 
     source_turn = None
     if args.result_id:
-        matches = worker_receipt.results(
-            store, row, identity, child=child, worker=worker, result_id=args.result_id
+        directory = worker_receipt.continuation_source(
+            store, row, identity, child, worker, args.result_id
         )
-        if not matches:
-            raise ValueError("continuation result does not belong to this worker")
+        if directory is None:
+            raise ValueError("continuation result is unavailable for this worker")
         source_turn = next(
             (
                 _turn_id(turn)
                 for turn in task.get("preflight", {}).get("turns", [])
-                if turn.get("source") == str(matches[0].directory)
+                if turn.get("source") == str(directory)
             ),
             None,
         )
@@ -185,23 +189,27 @@ def prepare_continuation(session: ParentSession, request: dict[str, Any]) -> Non
     if not request["resume"] and not request["replace_session"]:
         return
     child = request["child"]
-    matches = worker_receipt.results(
+    directory = worker_receipt.continuation_source(
         session.store,
         session.row,
         session.session,
-        child=child,
-        worker=session.worker,
-        result_id=request["result_id"],
+        child,
+        session.worker,
+        request["result_id"],
     )
     if dispatch := session.row.get("dispatch"):
         jobs = development.worker_jobs(dispatch, child, session.worker)
         source = Path(jobs[-1]["directory"]) / "runtime" if jobs else None
+        if jobs and jobs[-1].get("cancelled_before_start"):
+            previous = resume_job(session.row, jobs[-1])
+            if previous is not None and directory != source:
+                source = Path(previous["directory"]) / "runtime"
     else:
         from .manual_workers import run_directories
 
         paths = run_directories(session.store, session.worker_task(child))
         source = paths[-1] if paths else None
-    if not matches or source != matches[0].directory:
+    if directory is None or source != directory:
         raise ValueError("worker result is no longer the latest turn")
     if request["plan_action"]:
         worker_preflight.decide(
@@ -338,6 +346,12 @@ def _launch_managed(
                 if job.get("cancelled_before_start")
                 else "runtime_unconfirmed",
                 "reason": job.get("diagnostic"),
+                "next_actions": job.get("admission_next_actions")
+                or [
+                    worker_launch.inspect_action(
+                        request["parent"], job["child"], request["worker"]
+                    )
+                ],
             }
         if time.monotonic() >= deadline:
             return 124, {
@@ -383,22 +397,27 @@ def delegate(
         subprocess.SubprocessError,
     ) as exc:
         row = store.read_record(f"{gh.repo.casefold()}#{parent}") or {}
+        worker = args.worker or worker_slots.PRIMARY
         task = (
-            worker_slots.record(row, args.child, args.worker or worker_slots.PRIMARY)
+            worker_slots.record(row, args.child, worker)
             if row.get("session") == identity and row.get("status") == "active"
             else {}
         )
         return 2, {
             "schema_version": 1,
             "child": args.child,
-            "worker": args.worker or worker_slots.PRIMARY,
+            "worker": worker,
             "launch_state": "rejected",
             "applied": "reservation_exists" if task.get("delegated") else "none",
             "delegation_id": task.get("delegation_id"),
             "branch": task.get("branch"),
             "worktree": task.get("worktree"),
             "reason": str(exc),
-            "next_actions": [
+            "next_actions": exc.next_actions
+            if isinstance(exc, OpenPRConflict)
+            else [worker_launch.inspect_action(parent, args.child, worker)]
+            if task.get("delegated") and (args.resume or args.replace_session)
+            else [
                 {
                     "command": "worker-status" if task.get("delegated") else "status",
                     "arguments": {"parent": parent},

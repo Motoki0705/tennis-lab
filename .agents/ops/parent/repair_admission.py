@@ -10,6 +10,10 @@ if TYPE_CHECKING:
     from .session import ParentSession
 
 
+class RepairNeedsHuman(ValueError):
+    """A fresh label check stopped this repair before it started."""
+
+
 def require_repair_labels(session: ParentSession, child: int, pr: int) -> None:
     targets = (
         ("parent issue", "issues", session.parent),
@@ -33,6 +37,7 @@ def require_repair_labels(session: ParentSession, child: int, pr: int) -> None:
                 for label in labels
             }
             if "needs-human" in names:
-                raise ValueError(
-                    f"repair launch blocked by needs-human on {kind} #{number}"
+                raise RepairNeedsHuman(
+                    f"repair launch blocked by needs-human on {kind} #{number}. "
+                    "Resolve the human decision and clear the label, then continue the review."
                 )

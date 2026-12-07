@@ -19,7 +19,7 @@ from typing import Any
 from lib.agent_settings import check_saved_implementation_model, implementation_model
 from lib.d_capacity import REFUSED, CapacityError, require_capacity
 from lib.state_files import StateFileError, read_state_text
-from parent import session_records, worker_preflight, worker_slots
+from parent import session_records, worker_preflight, worker_prs, worker_slots
 from parent.adopted_tasks import check_task_adoptions
 from parent.execution import (
     authorization,
@@ -27,7 +27,7 @@ from parent.execution import (
     validate_candidate,
 )
 from parent.github import GitHub
-from parent.policy import ACTIVE, closing_issues, digest, nonempty, number, object_value
+from parent.policy import ACTIVE, digest, nonempty, number, object_value
 from parent.session import ParentSession
 from parent.state import (
     RegistryConflict,
@@ -68,6 +68,7 @@ PHASES = {
     "recovery_required",
 }
 JOB_PHASES = {"reserved", "starting", "ended", "recovery_required"}
+REPAIR_REGISTRY_RETRIES = 3
 
 
 def managed(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -374,6 +375,39 @@ def unstarted(job: dict[str, Any]) -> bool:
     )
 
 
+def resume_job(row: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any] | None:
+    """Find the executed job behind any confirmed pre-launch cancellations."""
+    jobs = row["dispatch"]["jobs"]
+    while previous.get("cancelled_before_start"):
+        if (
+            previous["phase"] != "ended"
+            or previous.get("runtime_run_id") is not None
+            or not unstarted(previous)
+        ):
+            raise ValueError(
+                "cancelled runtime has launch evidence; reconcile explicitly before resuming"
+            )
+        source = previous["resume_from"]
+        if source is None:
+            return None
+        matches = [
+            j
+            for j in jobs.values()
+            if str(Path(j["directory"]) / "runtime") == source
+            and j["role"] == previous["role"]
+            and j["child"] == previous["child"]
+            and j.get("worker_name", "primary")
+            == previous.get("worker_name", "primary")
+            and j["sequence"] < previous["sequence"]
+        ]
+        if len(matches) != 1:
+            raise ValueError("cancelled reservation has no unique saved resume source")
+        previous = matches[0]
+    if previous["phase"] != "ended":
+        raise ValueError("reconcile the previous runtime before resuming")
+    return previous
+
+
 def released_reservation(row: dict[str, Any]) -> bool:
     dispatch = managed(row)
     return bool(
@@ -656,24 +690,14 @@ class Supervisor:
                 job["resume_from"] is not None
                 or task.get("astra_handoff", {}).get("to") == job["delegation_id"]
             ) and task.get("restart_evidence"):
-                related = [
-                    p
-                    for p in self.gh.pulls({job["child"]})
-                    if job["child"] in closing_issues(p.get("body") or "", self.gh.repo)
-                ]
-                if related and (
-                    len(related) != 1
-                    or (
-                        related[0]["state"] != "open"
-                        and not related[0].get("merged_at")
-                    )
-                    or related[0]["head"]["ref"] != job["branch"]
-                    or related[0]["head"]["repo"]["full_name"].casefold()
-                    != self.gh.repo.casefold()
-                ):
-                    raise ValueError(
-                        "continuation requires the same open or merged implementation PR"
-                    )
+                repair = job.get("repair")
+                worker_prs.require_current_pr(
+                    self.gh.repo,
+                    job["child"],
+                    job["branch"],
+                    self.gh.pulls({job["child"]}),
+                    repair_pr=repair["pr"] if repair else None,
+                )
                 reasons = [
                     r
                     for r in reasons
@@ -718,6 +742,8 @@ class Supervisor:
         *,
         claimed: bool = False,
         retry: bool = False,
+        registry_conflict: bool = False,
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         """Rollback only this unstarted job, using no remote authorization."""
         with (
@@ -749,16 +775,29 @@ class Supervisor:
                 if (Path(job["directory"]) / "runtime").exists():
                     self.store.conflict("launch evidence appeared during admission")
                 job["worker"] = None
+            if registry_conflict and "repair" in job and unstarted(job):
+                retries = job.get("registry_retries", 0)
+                if retries < REPAIR_REGISTRY_RETRIES:
+                    job["registry_retries"] = retries + 1
+                    retry = True
+                else:
+                    reason = (
+                        "repair_registry_busy: parent registry conflicts continued after "
+                        f"{retries} retries. Let the pending updates finish, then use "
+                        "merge-continue to continue the review."
+                    )
             if retry:
                 if not unstarted(job):
                     self.store.conflict(
-                        "launch evidence appeared during capacity refusal"
+                        "launch evidence appeared during admission refusal"
                     )
                 job.update(phase="reserved", diagnostic=reason)
                 event(dispatch, "runtime_deferred", job_id=job["id"], reason=reason)
                 self.store.save()
                 return
             self.cancel_reservation(row, job, reason)
+            if next_actions:
+                job["admission_next_actions"] = next_actions
             if (
                 job["role"] == "parent"
                 and job["phase"] == "ended"
@@ -807,9 +846,17 @@ class Supervisor:
         ) as exc:
             if expected is None:
                 raise
-            self._rollback_admission(
-                key, expected, f"{exc}; 次の予定回または明示実行で再判断する"
-            )
+            if isinstance(exc, worker_prs.OpenPRConflict):
+                self._rollback_admission(
+                    key, expected, str(exc), next_actions=exc.next_actions
+                )
+            else:
+                self._rollback_admission(
+                    key,
+                    expected,
+                    f"{exc}; 次の予定回または明示実行で再判断する",
+                    registry_conflict=isinstance(exc, RegistryConflict),
+                )
             if isinstance(exc, RegistryConflict):
                 raise
             return None
@@ -875,50 +922,24 @@ class Supervisor:
                     str(exc),
                     claimed=True,
                     retry=isinstance(exc, CapacityError),
+                    registry_conflict=isinstance(exc, RegistryConflict),
                 )
             raise
 
     def resume_source(
         self, row: dict[str, Any], previous: dict[str, Any]
     ) -> str | None:
-        jobs = row["dispatch"]["jobs"]
-        while True:
-            if previous["phase"] != "ended":
-                raise ValueError("reconcile the previous runtime before resuming")
-            if not previous.get("cancelled_before_start"):
-                directory = Path(previous["directory"]) / "runtime"
-                record = load(directory / "result.json")
-                session = record["runtime"].get("session_id")
-                if not session or (
-                    previous["role"] == "parent"
-                    and row["session"] != f"claude:{session}"
-                ):
-                    raise ValueError(
-                        "previous runtime has no matching resumable session"
-                    )
-                return str(directory)
-            if not unstarted(previous):
-                raise ValueError(
-                    "cancelled runtime has launch evidence; reconcile explicitly before resuming"
-                )
-            source = previous["resume_from"]
-            if source is None:
-                return None
-            matches = [
-                j
-                for j in jobs.values()
-                if str(Path(j["directory"]) / "runtime") == source
-                and j["role"] == previous["role"]
-                and j["child"] == previous["child"]
-                and j.get("worker_name", "primary")
-                == previous.get("worker_name", "primary")
-                and j["sequence"] < previous["sequence"]
-            ]
-            if len(matches) != 1:
-                raise ValueError(
-                    "cancelled reservation has no unique saved resume source"
-                )
-            previous = matches[0]
+        source = resume_job(row, previous)
+        if source is None:
+            return None
+        directory = Path(source["directory"]) / "runtime"
+        record = load(directory / "result.json")
+        session = record["runtime"].get("session_id")
+        if not session or (
+            source["role"] == "parent" and row["session"] != f"claude:{session}"
+        ):
+            raise ValueError("previous runtime has no matching resumable session")
+        return str(directory)
 
     @staticmethod
     def cancel_reservation(
