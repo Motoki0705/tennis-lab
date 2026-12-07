@@ -48,7 +48,7 @@ from src.tennis_scene.analytics.sequence_outcomes import (
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import VisualLabel
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.physics.ball.events import match_event_pairs
 
 CONTACT = "v4_contact"

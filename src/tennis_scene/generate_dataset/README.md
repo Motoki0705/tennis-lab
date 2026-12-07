@@ -1,6 +1,6 @@
 # 構造化clipへの疑似アノテーション
 
-clip_studioの同期clipを標準TennisSceneOrchestratorへ渡し、SceneResultと品質maskを保存します。
+human_annotationの同期clipを標準TennisSceneOrchestratorへ渡し、SceneResultと品質maskを保存します。
 公開するSceneResultの版は[ボールイベントの設定](../pipeline/README.md#ボールイベントの設定)で決まります。
 モデル・座標・欠測契約は[tennis_scene README](../README.md)が正本です。
 [`pseudo_annotation.generate_pseudo_annotations`](pseudo_annotation.py)は対象clipの列挙、runnerの呼出し、成功/skip/失敗の集約、
@@ -10,14 +10,14 @@ clip_studioの同期clipを標準TennisSceneOrchestratorへ渡し、SceneResult�
 生成設定は[generate_dataset.yaml](../configs/generate_dataset.yaml)、stage設定は
 [pipeline.yaml](../configs/pipeline.yaml)を使います。
 
-[`generate_dataset.manifest`](manifest.py) が `dataset.json` と `clip.json` の読み書きを所有します。
-Clip Studioの書き出しと保存済みclipの照合はこの契約を直接使います。
+[`generate_dataset.manifest`](manifest.py) が試合内の `clip.json` の読取契約と書き出し済みクリップの一覧を定義します。
+Human Annotationの書き出しと保存済みclipの照合はこの契約を直接使います。
 
 ```bash
 # GPU実行は共有training queueへ登録する。
 .venv/bin/python -m src.tennis_scene.scripts.generate_dataset \
-  dataset_directory=tennis_multiview/processed/meiji_3cam/dataset \
-  'clip_ids=[video_000/clip_000]' \
+  match_directory=tennis_multiview/matches/match_001 \
+  'clip_ids=[match_001/clip_000]' \
   'pipeline_overrides=["event_detection.method=rule"]'
 ```
 

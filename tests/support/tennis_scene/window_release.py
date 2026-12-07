@@ -7,11 +7,6 @@ from pathlib import Path
 
 import numpy as np
 
-from src.tennis_scene.clip_studio.export import (
-    CameraExportPlan,
-    ClipExportPlan,
-    build_clip_manifest,
-)
 from src.tennis_scene.generate_dataset.manifest import (
     AUTO_WINDOW_RELEASE_SCHEMA,
 )
@@ -28,7 +23,6 @@ from src.tennis_scene.player_identity.linking_config import (
 from src.tennis_scene.player_identity.sidecars import IDENTITY_FEATURES_NODE
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.io import json_value, load_json
-from src.utils.video import VideoInfo
 from tests.support.tennis_scene.analytics_ingest import (
     _ref,
     digest,
@@ -48,34 +42,28 @@ START = 10.0
 def _write_clip_media(root: Path) -> tuple[ClipSource, Path]:
     clip_dir = root / "videos" / VIDEO_ID / "clips" / CLIP_NAME
     (clip_dir / "media").mkdir(parents=True)
-    info = VideoInfo(FPS, 30, 20, 1000)
-    plans = []
+    camera_metadata = []
     videos = []
     first = round(START * FPS)
     for camera in CAMERAS:
         path = clip_dir / "media" / f"{camera}.mp4"
         path.write_bytes(camera.encode())
-        plans.append(
-            CameraExportPlan(
-                camera, path, 0.0, info, tuple(range(first, first + FRAMES))
-            )
-        )
+        camera_metadata.append({
+            "camera_id": camera, "video": f"media/{camera}.mp4", "source_path": str(path),
+            "offset_sec": 0.0, "source_fps": FPS, "source_frame_start": first,
+            "source_frame_end": first + FRAMES - 1, "letterbox": None,
+        })
         videos.append(SourceVideo(camera, path, digest(path), FRAMES, FPS, 30, 20))
-    plan = ClipExportPlan(
-        DATASET_ID,
-        VIDEO_ID,
-        CLIP_NAME,
-        START,
-        START + FRAMES / FPS,
-        FPS,
-        30,
-        20,
-        FRAMES,
-        tuple(plans),
-    )
-    manifest_path = clip_dir / "clip.json"
-    write_json(manifest_path, build_clip_manifest(plan))
-    return ClipSource(CLIP_ID, tuple(videos)), manifest_path
+    clip_json = clip_dir / "clip.json"
+    write_json(clip_json, {
+        "version": 2, "dataset_id": DATASET_ID, "video_id": VIDEO_ID, "clip_id": CLIP_ID,
+        "clip_name": CLIP_NAME, "fps": FPS, "width": 30, "height": 20, "num_frames": FRAMES,
+        "global_start_sec": START, "global_end_sec": START + FRAMES / FPS,
+        "camera_ids": list(CAMERAS), "video_paths": [x["video"] for x in camera_metadata],
+        "cameras": camera_metadata, "sync_source": "fixture",
+        "exported_at": "2026-01-01T00:00:00Z",
+    })
+    return ClipSource(CLIP_ID, tuple(videos)), clip_json
 
 
 def _scene() -> SceneResult:

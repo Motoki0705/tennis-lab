@@ -43,7 +43,7 @@ from src.tennis_scene.analytics.statistics_serves import (
     serve_number_evidence,
     serve_outcome_route,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side, game_rule
 

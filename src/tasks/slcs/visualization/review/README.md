@@ -5,11 +5,11 @@ PLCS / BLCS と同じ[共有review基盤](../../../base/visualization/review/REA
 
 ```bash
 .venv/bin/python -m src.tasks.slcs.scripts.review_dataset \
-  --dataset-root /home/kamimura/projects/tennis-lab/data/slcs/real_rgb_v1
+  --dataset-root data/tennis_multiview/matches
 ```
 
 ブラウザで `http://127.0.0.1:8774` を開く。`--dataset-root`（別名 `--data-root`）は
-`dataset.json` を含むディレクトリを指定する。`--video-id <id>` は繰り返し指定でき、
+試合ディレクトリか、その親の `matches/`を指定する。`--video-id <id>` は繰り返し指定でき、
 一覧を対象videoへ限定する。接続先は `--host` / `--port` で変更できる。
 GPU、checkpoint、DINO tokens、split fileは不要で、データは変更しない。
 

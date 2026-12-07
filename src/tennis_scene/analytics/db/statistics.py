@@ -69,7 +69,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
-from src.tennis_scene.clip_studio.timeline import source_frame_index
+from src.tennis_scene.human_annotation.timeline import source_frame_index
 
 STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"

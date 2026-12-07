@@ -21,5 +21,5 @@ def gt_inputs(tmp_path: Path) -> tuple[ScoredVideo, dict[str, Any]]:
         manifest_sha256=fixture.manifest_sha256,
         verify_scene_exports=False,
     )
-    video = read_scores(release, fixture.projects, fixture.resolver())
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
     return video, outcome_gt_document(video)

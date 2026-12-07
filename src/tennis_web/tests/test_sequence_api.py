@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     MAPPING_VERSION,
     pair_key,
 )
+from src.tennis_scene.analytics.ingest import published_clip
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
@@ -64,6 +65,8 @@ from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
     make_ingest_fixture,
+    read_fixture_annotation,
+    write_fixture_annotation,
     write_json,
 )
 from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
@@ -94,26 +97,23 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     ambiguous = case == "two_openings_one_hold"
     server_conflict = case == "server_conflict"
     assert main(["db", "upgrade"]) == 0
-    observed = _observations(tmp_path)
+    monkeypatch.setattr(published_clip, "PUBLISHED_RECORDING", ("fixture", "video_000"))
+    observed = _observations(tmp_path, clip_name="clip_009")
     [view] = observed.match.clips
     [clip] = observed.release.clips
     serve = clip.events[0]
     clip_events = clip.events if ambiguous else (serve,)
     fixture = make_ingest_fixture(tmp_path / "ledger")
-    ledger = json.loads(fixture.projects.read_text())
-    project = ledger["projects"]["video_000"]
+    project = read_fixture_annotation(fixture.match_directory)
     project["match"]["rules"]["match_games"] = 9
-    source = fixture.data_root / "cam0.mp4"
-    source.touch()
-    project["sources"] = [{"camera_id": "cam0", "path": source.name, "offset_sec": 1.0}]
+    project["sources"] = [{"camera_id": "cam0", "path": "raw/cam0.mp4", "offset_sec": 1.0}]
     entry = project["clips"][0]
     entry.update(name=clip.clip.clip_name, start_sec=clip.global_start_sec, end_sec=clip.global_end_sec)
     entry["score"].update(winner="B", before_source="anchor", before={"games": [0, 0], "points": [0, 0]})
     project["clips"] = [entry]
-    ledger["dataset_id"] = observed.release.dataset_id
-    write_json(fixture.projects, ledger)
+    write_fixture_annotation(fixture.match_directory, project)
     [camera] = clip.clip.cameras
-    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": str(source)},)), events=clip_events)
+    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": "/capture/tennis_multiview/raw/fixture/video_000/cam0.mp4"},)), events=clip_events)
     [release_clip] = observed.release.clips
     if not ambiguous:
         archive = _scene_archive(tmp_path / "scene.npz", clip.clip.num_frames, clip.clip.fps)
@@ -200,7 +200,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         manifest_sha256=benchmark_pin, identity_manifest_sha256=benchmark_pin,
     )
     before = generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)
-    document = outcome_gt_document(read_scores(release, fixture.projects, fixture.resolver()))
+    document = outcome_gt_document(read_scores(release, fixture.match_directory, fixture.resolver()))
     document["version"] = 2
     [label] = document["points"]
     label.update(
@@ -218,7 +218,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         stored = outcome_gt.store_outcome_gt(
             connection, gt_path, gt_sha256=digest(gt_path), benchmark=tmp_path,
             manifest_sha256=benchmark_pin, ingest_run_id=receipt["ingest_run_id"], owner_team_id=owner,
-            projects=fixture.projects, projects_sha256=digest(fixture.projects), data_root=fixture.data_root,
+            match_directory=fixture.match_directory, annotation_sha256=fixture.annotation_sha256, data_root=fixture.data_root,
         )
     assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
     assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
@@ -337,7 +337,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
     ) == (point["id"], "lost", "B")
     assert serve_analysis["evidence"]["scoreLabelIds"]
-    assert serve_analysis["evidence"]["projectsSha256"] == digest(fixture.projects)
+    assert serve_analysis["evidence"]["projectsSha256"] == fixture.annotation_sha256
     assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     assert a1["pointId"] == point["id"] and a1["shotId"] == point["shots"][0]["id"]
     condition = "phase=serve_contact&outcome=lost&zone=net_to_service_line"

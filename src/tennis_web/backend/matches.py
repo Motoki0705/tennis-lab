@@ -48,7 +48,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     shot_analysis_coverage,
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.tennis_web.backend.access import has_media_consent, visible_match
 from src.tennis_web.backend.match_list import (
     input_fingerprints,

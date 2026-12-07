@@ -36,7 +36,7 @@ from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     ONE_POINT_PER_CLIP_INFEASIBLE,
     SequenceRules,
 )
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount
 
 RESULT_VERSION = "match_sequence.v2"

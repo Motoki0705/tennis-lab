@@ -2,7 +2,7 @@
 Generate incremental tennis-scene pseudo annotations for exported clips.
 
 Usage:
-    python -m src.tennis_scene.scripts.generate_dataset dataset_directory=tennis_scene/dataset
+    python -m src.tennis_scene.scripts.generate_dataset match_directory=tennis_multiview/matches/match_001
 
 Notes:
     - The generation boundary and the nested pipeline are both strictly validated.
@@ -101,7 +101,7 @@ def main(cfg: DictConfig) -> int:
         return result
 
     outcomes = generate_pseudo_annotations(
-        runtime.dataset_directory,
+        runtime.match_directory,
         run_clip,
         pipeline_config_yaml=pipeline_yaml,
         clip_ids=runtime.clip_ids,

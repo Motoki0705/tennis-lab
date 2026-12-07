@@ -1,8 +1,7 @@
 defaults:
 - paths: default
 - _self_
-dataset_directory: ???
-video_id: ???
+match_directory: ???
 clip_ids: null
 overwrite: false
 continue_on_error: true

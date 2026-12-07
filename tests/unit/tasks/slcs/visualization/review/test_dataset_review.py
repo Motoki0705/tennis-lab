@@ -55,7 +55,7 @@ def source_dataset(tmp_path_factory: pytest.TempPathFactory) -> Path:
     index = build_slcs_dataset_fixture(
         root,
         SLCSFixtureDatasetConfig(
-            videos=("video_000", "video_001"),
+            videos=("match_001", "match_002"),
             num_frames=5,
             num_cameras=3,
         ),
@@ -76,7 +76,7 @@ def dataset(source_dataset: Path, tmp_path: Path) -> Path:
 
 
 def clip_dir(root: Path) -> Path:
-    return root / "videos" / "video_000" / "clips" / "clip_000"
+    return root / "match_001" / "clips" / "clip_000"
 
 
 def published_scene(root: Path) -> Path:
@@ -91,20 +91,20 @@ def test_catalog_is_lazy_and_groups_manifest_clips_by_video(dataset: Path) -> No
     service = SLCSDatasetReviewService(dataset)
     catalog = service.catalog()
     assert catalog["task"] == "slcs"
-    assert [f["name"] for f in catalog["forms"]] == ["video_000", "video_001"]
+    assert [f["name"] for f in catalog["forms"]] == ["match_001", "match_002"]
     assert [f["scene_count"] for f in catalog["forms"]] == [1, 1]
-    assert service.scenes("video_000")["scenes"] == ["clip_000"]
-    selected = SLCSDatasetReviewService(dataset, video_ids=["video_001"])
+    assert service.scenes("match_001")["scenes"] == ["clip_000"]
+    selected = SLCSDatasetReviewService(dataset, video_ids=["match_002"])
     assert len(selected.catalog()["forms"]) == 1
     with pytest.raises(ValueError, match="Unknown video"):
-        selected.scenes("video_000")
+        selected.scenes("match_001")
     with pytest.raises(ValueError, match="Unknown video"):
         SLCSDatasetReviewService(dataset, video_ids=["unknown"])
 
 
 def test_mixed_payload_keeps_metres_yaw_order_and_label_gaps(dataset: Path) -> None:
     service = SLCSDatasetReviewService(dataset)
-    payload = service.payload("video_000", "clip_000")
+    payload = service.payload("match_001", "clip_000")
     document, data = payload.document, payload.binary
     assert document["fps"] == 30
     assert document["frame_count"] == 5
@@ -133,7 +133,7 @@ def test_mixed_payload_keeps_metres_yaw_order_and_label_gaps(dataset: Path) -> N
 
 def test_api_assets_and_read_only_errors(dataset: Path) -> None:
     client = TestClient(create_dataset_app(SLCSDatasetReviewService(dataset)))
-    params = {"form": "video_000", "scene": "clip_000"}
+    params = {"form": "match_001", "scene": "clip_000"}
     assert client.get("/api/catalog").status_code == 200
     document = client.get("/api/scene", params=params)
     assert document.status_code == 200
@@ -174,7 +174,7 @@ def test_missing_annotation_artifacts_are_not_silently_accepted(
     client = TestClient(create_dataset_app(SLCSDatasetReviewService(dataset)))
     assert (
         client.get(
-            "/api/scene", params={"form": "video_000", "scene": "clip_000"}
+            "/api/scene", params={"form": "match_001", "scene": "clip_000"}
         ).status_code
         == status
     )
@@ -182,21 +182,21 @@ def test_missing_annotation_artifacts_are_not_silently_accepted(
 
 def test_revision_follows_republication_and_rejects_stale_cached_buffer(dataset: Path) -> None:
     service = SLCSDatasetReviewService(dataset)
-    first = service.scene("video_000", "clip_000")
+    first = service.scene("match_001", "clip_000")
     manifest = ClipManifest.load(clip_dir(dataset))
     scene = load_slcs_annotation(manifest)
     scene.player_yaw[0, 0] = 0.5
     publish_dataset_annotations(dataset, {manifest.clip_id: scene}, overwrite=True)
     with pytest.raises(RuntimeError, match="changed"):
-        service.buffer("video_000", "clip_000", first["revision"])
-    assert service.scene("video_000", "clip_000")["revision"] != first["revision"]
+        service.buffer("match_001", "clip_000", first["revision"])
+    assert service.scene("match_001", "clip_000")["revision"] != first["revision"]
 
 
 def test_tampered_export_is_rejected(dataset: Path) -> None:
     sidecar = published_scene(dataset).with_suffix(".metadata.json")
     sidecar.write_text(sidecar.read_text() + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="checksum"):
-        SLCSDatasetReviewService(dataset).scene("video_000", "clip_000")
+        SLCSDatasetReviewService(dataset).scene("match_001", "clip_000")
 
 
 def test_manifest_digest_and_marker_shapes_are_validated(dataset: Path) -> None:
@@ -206,11 +206,11 @@ def test_manifest_digest_and_marker_shapes_are_validated(dataset: Path) -> None:
     marker.write_text(json.dumps(modified))
     service = SLCSDatasetReviewService(dataset)
     with pytest.raises(ValueError, match="different clip.json"):
-        service.scene("video_000", "clip_000")
+        service.scene("match_001", "clip_000")
     original["arrays"]["ball_3d"]["shape"] = [5, 99]
     marker.write_text(json.dumps(original))
     with pytest.raises(ValueError, match="marker-recorded shape"):
-        service.scene("video_000", "clip_000")
+        service.scene("match_001", "clip_000")
 
 
 def test_symlink_escape_is_rejected(dataset: Path, tmp_path: Path) -> None:
@@ -220,4 +220,4 @@ def test_symlink_escape_is_rejected(dataset: Path, tmp_path: Path) -> None:
     archive.symlink_to(outside)
     service = SLCSDatasetReviewService(dataset)
     with pytest.raises(ValueError, match="escapes"):
-        service.scene("video_000", "clip_000")
+        service.scene("match_001", "clip_000")

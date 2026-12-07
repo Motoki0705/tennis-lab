@@ -92,7 +92,7 @@ def test_interrupted_overwrite_invalidates_completion_marker(
 ) -> None:
     index = build_slcs_dataset_fixture(
         tmp_path / "ds",
-        SLCSFixtureDatasetConfig(videos=("video_000",), num_cameras=2),
+        SLCSFixtureDatasetConfig(videos=("match_001",), num_cameras=2),
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     cameras = {}
@@ -114,7 +114,7 @@ def test_interrupted_overwrite_invalidates_completion_marker(
 def test_non_monotonic_frame_idx_rejected(tmp_path: Path) -> None:
     root = tmp_path / "ds"
     index = build_slcs_dataset_fixture(
-        root, SLCSFixtureDatasetConfig(videos=("video_000",), num_cameras=1)
+        root, SLCSFixtureDatasetConfig(videos=("match_001",), num_cameras=1)
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     spec = DEFAULT_FIXTURE_DINO_SPEC
@@ -131,7 +131,7 @@ def test_non_monotonic_frame_idx_rejected(tmp_path: Path) -> None:
 def test_frame_idx_out_of_range_rejected(tmp_path: Path) -> None:
     root = tmp_path / "ds"
     index = build_slcs_dataset_fixture(
-        root, SLCSFixtureDatasetConfig(videos=("video_000",), num_cameras=1)
+        root, SLCSFixtureDatasetConfig(videos=("match_001",), num_cameras=1)
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     spec = DEFAULT_FIXTURE_DINO_SPEC
@@ -149,7 +149,7 @@ def test_cache_must_contain_exact_configured_sample_indices(
 ) -> None:
     index = build_slcs_dataset_fixture(
         tmp_path / "ds",
-        SLCSFixtureDatasetConfig(videos=("video_000",), num_frames=21),
+        SLCSFixtureDatasetConfig(videos=("match_001",), num_frames=21),
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     tokens, expected, spec = load_dino_tokens(manifest, "cam0")
@@ -171,7 +171,7 @@ def test_cache_must_contain_exact_configured_sample_indices(
 def test_writer_rejects_a_different_sampling_grid(tmp_path: Path) -> None:
     index = build_slcs_dataset_fixture(
         tmp_path / "ds",
-        SLCSFixtureDatasetConfig(videos=("video_000",), num_frames=21, num_cameras=1),
+        SLCSFixtureDatasetConfig(videos=("match_001",), num_frames=21, num_cameras=1),
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     spec = DEFAULT_FIXTURE_DINO_SPEC
@@ -186,7 +186,7 @@ def test_writer_rejects_a_different_sampling_grid(tmp_path: Path) -> None:
 def test_missing_archive_is_error(tmp_path: Path) -> None:
     root = tmp_path / "ds"
     index = build_slcs_dataset_fixture(
-        root, SLCSFixtureDatasetConfig(videos=("video_000",))
+        root, SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     (dino_dir(clip_dir) / "cam0.npz").unlink()
@@ -199,7 +199,7 @@ def test_corrupt_member_crc_reports_archive_context(
     tmp_path: Path, member: str
 ) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "ds", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "ds", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     path = dino_dir(manifest.clip_dir) / "cam0.npz"
@@ -247,7 +247,7 @@ def test_readable_archive_schema_error_is_not_wrapped(
     tmp_path: Path, failure: str
 ) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "ds", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "ds", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     path = dino_dir(manifest.clip_dir) / "cam0.npz"

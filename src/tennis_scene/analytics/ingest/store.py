@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.ingest.audit import (
 )
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 _TABLES = Base.metadata.tables
 
@@ -85,7 +85,7 @@ def _store_clip(
     local_review = item.manual_attempts
     metadata = {
         **annotation_clip_metadata(clip),
-        "clip_studio_score": scored.recorded_score.to_dict()
+        "human_annotation_score": scored.recorded_score.to_dict()
         if scored.recorded_score is not None
         else None,
         "terminal_v4_evidence": {

@@ -16,6 +16,7 @@ from src.tennis_scene.configuration.common import (
     _roots,
     _sequence,
 )
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.utils.configuration import (
     ConfigField,
     PathRole,
@@ -28,7 +29,7 @@ _GENERATE_SCHEMA = StrictConfigSchema(
     name="tennis_scene.generate_dataset",
     fields={
         "paths": ConfigField.mapping(PATHS_SCHEMA),
-        "dataset_directory": ConfigField.of(str),
+        "match_directory": ConfigField.of(str),
         "clip_ids": ConfigField.of(list, tuple, type(None)),
         "overwrite": ConfigField.of(bool),
         "continue_on_error": ConfigField.of(bool),
@@ -40,7 +41,7 @@ _GENERATE_SCHEMA = StrictConfigSchema(
 @dataclass(frozen=True, slots=True)
 class GenerateDatasetRuntimeConfig:
     roots: RuntimePathRoots
-    dataset_directory: Path
+    match_directory: Path
     clip_ids: tuple[str, ...] | None
     overwrite: bool
     continue_on_error: bool
@@ -54,12 +55,13 @@ def parse_generate_dataset_config(cfg: DictConfig) -> GenerateDatasetRuntimeConf
 
 def _generate_dataset_runtime(value: Mapping[str, object]) -> GenerateDatasetRuntimeConfig:
     roots, resolver = _roots(value["paths"])
+    layout = MatchLayout(resolver.resolve(PathRole.DATA, cast(str, value["match_directory"])))
     ids = _nullable_string_sequence(value["clip_ids"], name="clip_ids")
     parsed_ids = None
     if ids is not None:
-        from src.tennis_scene.generate_dataset.manifest import split_clip_id
-
-        parsed_ids = tuple("/".join(split_clip_id(clip_id)) for clip_id in ids)
+        if any(split_match_clip_id(clip_id)[0] != layout.match_id for clip_id in ids):
+            raise SemanticConfigurationError("clip_ids must belong to match_directory.")
+        parsed_ids = ids
         if len(set(parsed_ids)) != len(parsed_ids):
             raise SemanticConfigurationError("clip_ids must be unique.")
     overrides = tuple(
@@ -81,9 +83,7 @@ def _generate_dataset_runtime(value: Mapping[str, object]) -> GenerateDatasetRun
         )
     return GenerateDatasetRuntimeConfig(
         roots=roots,
-        dataset_directory=resolver.resolve(
-            PathRole.DATA, cast(str, value["dataset_directory"])
-        ),
+        match_directory=layout.root,
         clip_ids=parsed_ids,
         overwrite=cast(bool, value["overwrite"]),
         continue_on_error=cast(bool, value["continue_on_error"]),

@@ -167,6 +167,15 @@ def json_value(value: Any) -> Any:
     raise TypeError(f"Unsupported artifact value {type(value).__name__}")
 
 
+def sync_directory(path: Path) -> None:
+    """Persist namespace changes in an existing directory."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def write_json_atomic(path: Path, value: Any, *, create_parents: bool = True) -> None:
     """Atomically publish JSON, optionally requiring an existing parent directory."""
     if create_parents:
@@ -204,6 +213,7 @@ __all__ = [
     "relative_path",
     "save_json",
     "save_json_atomic",
+    "sync_directory",
     "utc_now_iso",
     "write_jsonl",
 ]

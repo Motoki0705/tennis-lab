@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any, Protocol, cast, get_args
 
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
+from src.tennis_scene.analytics.ingest.published_clip import (
+    annotation_digest_for_review,
+)
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
@@ -433,7 +436,7 @@ def load_ground_truth(
         parsed.dataset_id != video.release.dataset_id
         or parsed.video_id != video.release.video_id
         or parsed.annotation_manifest_sha256 != video.release.manifest_sha256
-        or parsed.projects_sha256 != video.projects_sha256
+        or annotation_digest_for_review(parsed.dataset_id, parsed.video_id, parsed.projects_sha256) != video.projects_sha256
     ):
         raise ValueError("Terminal GT schema, version, or input pins differ")
     return parsed.reference

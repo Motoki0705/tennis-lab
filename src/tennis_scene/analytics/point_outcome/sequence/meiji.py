@@ -11,8 +11,11 @@ import numpy as np
 
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.auto import read_auto_identities
+from src.tennis_scene.analytics.ingest.published_clip import (
+    MATCH_ANNOTATION_SHA256,
+    MATCH_ID,
+)
 from src.tennis_scene.analytics.ingest.score_adapter import (
-    MEIJI_PROJECTS_SHA256,
     ScoredVideo,
     read_scores,
 )
@@ -55,6 +58,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     excluded_contact_windows,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
@@ -350,7 +354,8 @@ def read_meiji_references(
     v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
     _check_reference_timeline(v4, loaded.release)
     video = read_scores(
-        v4, root / "projects.json", resolver, projects_sha256=MEIJI_PROJECTS_SHA256
+        v4, MatchLayout.under(resolver.roots.data_root, MATCH_ID).root, resolver,
+        annotation_sha256=MATCH_ANNOTATION_SHA256,
     )
     gt_root = root / "point_outcome_gt"
     original_path = gt_root / "terminal_cause_gt.v1.json"

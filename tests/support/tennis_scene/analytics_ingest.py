@@ -12,6 +12,8 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathResolver, RuntimePathRoots
 
 CLASSES = ("shot", "bounce", "net", "unknown")
@@ -36,7 +38,7 @@ SUBTYPES = (
 @dataclass(frozen=True)
 class IngestFixture:
     root: Path
-    projects: Path
+    match_directory: Path
     data_root: Path
 
     @property
@@ -47,14 +49,22 @@ class IngestFixture:
         paths = [
             "--release-root",
             str(self.root),
-            "--projects",
-            str(self.projects),
+            "--match-directory",
+            str(self.match_directory),
             "--data-root",
             str(self.data_root),
         ]
         if alternate:
             paths.extend(("--manifest-sha256", self.manifest_sha256))
         return paths
+
+    @property
+    def layout(self) -> MatchLayout:
+        return MatchLayout(self.match_directory)
+
+    @property
+    def annotation_sha256(self) -> str:
+        return load_annotation(self.layout)[1]
 
     def resolver(self) -> PathResolver:
         return PathResolver(RuntimePathRoots(*(self.data_root,) * 7))
@@ -67,6 +77,41 @@ def write_json(path: Path, value: object) -> None:
 
 def digest(path: Path) -> str:
     return sha256(path.read_bytes()).hexdigest()
+
+
+def read_fixture_annotation(path: Path) -> dict[str, Any]:
+    layout = MatchLayout(path)
+    match = json.loads(layout.match_json.read_bytes())
+    offsets = json.loads(layout.sync_json.read_bytes())["offsets_sec"]
+    scores = json.loads(layout.score_json.read_bytes())["scores"]
+    clips = json.loads(layout.clips_json.read_bytes())["clips"]
+    return {
+        "match": {key: match[key] for key in ("sides", "first_server", "rules")},
+        "sources": [{**source, "offset_sec": offsets[source["camera_id"]]} for source in match["cameras"]],
+        "clips": [
+            {**{key: value for key, value in clip.items() if key != "clip_key"}, "score": scores.get(clip["clip_key"])}
+            for clip in clips
+        ],
+    }
+
+
+def write_fixture_annotation(path: Path, project: dict[str, Any]) -> None:
+    layout = MatchLayout(path)
+    header = {"schema_version": 1, "created_by": "human"}
+    write_json(layout.match_json, {
+        **header, "match_id": layout.match_id, **project["match"],
+        "cameras": [{"camera_id": source["camera_id"], "path": source["path"]} for source in project["sources"]],
+    })
+    write_json(layout.sync_json, {**header, "offsets_sec": {source["camera_id"]: source["offset_sec"] for source in project["sources"]}})
+    write_json(layout.clips_json, {
+        **header, "clips": [
+            {"clip_key": row["name"], "name": row["name"], "start_sec": row["start_sec"], "end_sec": row["end_sec"]}
+            for row in project["clips"]
+        ],
+    })
+    write_json(layout.score_json, {
+        **header, "scores": {row["name"]: row["score"] for row in project["clips"] if row["score"] is not None},
+    })
 
 
 def write_sums(root: Path) -> None:
@@ -188,7 +233,7 @@ def _create_clip(
                     "letterbox": None,
                 }
             ],
-            "sync_source": "clip_studio",
+            "sync_source": "human_annotation",
             "exported_at": "2026-01-01T00:00:00+00:00",
         },
     )
@@ -507,32 +552,14 @@ def make_ingest_fixture(
         },
     )
     write_sums(root)
-    projects = data_root / "projects.json"
-    write_json(
-        projects,
-        {
-            "version": 2,
-            "dataset_id": "meiji_4cam",
-            "projects": {
-                "video_000": {
-                    "match": {
-                        "sides": {"A": "Side A", "B": "Side B"},
-                        "first_server": "A",
-                        "rules": {
-                            "type": "soft_tennis",
-                            "match_games": 3,
-                        },
-                    },
-                    "sources": [
-                        {
-                            "path": "tennis_multiview/raw/meiji_4cam/video_000/cam0.mp4",
-                            "camera_id": "cam0",
-                            "offset_sec": 1.25,
-                        }
-                    ],
-                    "clips": list(reversed(project_clips)),
-                }
-            },
+    match_root = MatchLayout.under(data_root, "match_001").root
+    write_fixture_annotation(match_root, {
+        "match": {
+            "sides": {"A": "Side A", "B": "Side B"},
+            "first_server": "A",
+            "rules": {"type": "soft_tennis", "match_games": 3},
         },
-    )
-    return IngestFixture(root, projects, data_root)
+        "sources": [{"path": "raw/cam0.mp4", "camera_id": "cam0", "offset_sec": 1.25}],
+        "clips": list(reversed(project_clips)),
+    })
+    return IngestFixture(root, match_root, data_root)

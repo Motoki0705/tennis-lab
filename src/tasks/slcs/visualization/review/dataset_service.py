@@ -54,7 +54,8 @@ def default_data_config(dataset_root: Path) -> SLCSDataConfig:
     if not isinstance(raw, dict):
         raise ValueError(f"{path}: expected a data configuration object.")
     validated = SLCS_DATA_SCHEMA.validate(cast(dict[str, object], raw))
-    return SLCSDataRuntimeConfig.from_mapping(dict(validated), resolver).pipeline
+    data_config: SLCSDataConfig = SLCSDataRuntimeConfig.from_mapping(dict(validated), resolver).pipeline
+    return data_config
 
 
 class SLCSDatasetReviewService:
@@ -78,16 +79,15 @@ class SLCSDatasetReviewService:
         self._cached_payload = lru_cache(maxsize=2)(self._load_payload)
 
     def _index(self) -> SLCSDataIndex:
-        self._contained(self.root / "dataset.json")
         index = SLCSDataIndex.load(self.root)
         if self._video_ids is not None:
             for video_id in self._video_ids:
                 validate_id_component(video_id, field_name="video_id")
-                if video_id not in index.video_ids():
+                if video_id not in index.match_ids():
                     raise ValueError(f"Unknown video ID: {video_id!r}.")
             index = SLCSDataIndex(
                 root=index.root,
-                clips=tuple(c for c in index.clips if c.video_id in self._video_ids),
+                clips=tuple(c for c in index.clips if c.match_id in self._video_ids),
             )
         return index
 
@@ -107,29 +107,29 @@ class SLCSDatasetReviewService:
             "forms": [
                 {
                     "name": video_id,
-                    "path": f"videos/{video_id}/clips",
+                    "path": next(str(Path(c.path).parent) for c in index.clips if c.match_id == video_id),
                     "mode": "pseudo-labels",
-                    "scene_count": sum(c.video_id == video_id for c in index.clips),
+                    "scene_count": sum(c.match_id == video_id for c in index.clips),
                 }
-                for video_id in index.video_ids()
+                for video_id in index.match_ids()
             ],
         }
 
     def scenes(self, form: str) -> dict[str, Any]:
         validate_id_component(form, field_name="video_id")
         index = self._index()
-        if form not in index.video_ids():
+        if form not in index.match_ids():
             raise ValueError(f"Unknown video ID: {form!r}.")
         return {
             "form": form,
-            "scenes": [c.clip_name for c in index.clips if c.video_id == form],
+            "scenes": [c.clip_name for c in index.clips if c.match_id == form],
         }
 
     def _record(self, form: str, scene_id: str) -> DatasetClipRecord:
         validate_id_component(form, field_name="video_id")
         validate_id_component(scene_id, field_name="clip_name")
         for record in self._index().clips:
-            if (record.video_id, record.clip_name) == (form, scene_id):
+            if (record.match_id, record.clip_name) == (form, scene_id):
                 return record
         raise ValueError(f"Unknown clip: {form}/{scene_id}.")
 
@@ -141,7 +141,6 @@ class SLCSDatasetReviewService:
             scene_path = annotation_scene_path(annotation, json.loads(marker))
         digest = hashlib.sha256(marker)
         for path in (
-            self.root / "dataset.json",
             clip_dir / "clip.json",
             scene_path,
             scene_path.with_suffix(".metadata.json"),
@@ -223,8 +222,8 @@ class SLCSDatasetReviewService:
         quality = self.config.quality
         document = {
             "task": "slcs",
-            "form": record.video_id,
-            "dataset": f"slcs/{manifest.dataset_id}/{record.video_id}",
+            "form": record.match_id,
+            "dataset": f"slcs/{record.match_id}",
             "mode": "pseudo-labels",
             "scene_id": record.clip_name,
             "clip_id": record.clip_id,

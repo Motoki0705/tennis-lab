@@ -66,7 +66,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     owner = _create_owner(postgres_db)
     fixture = make_ingest_fixture(tmp_path)
     release = read_v4(fixture.root, manifest_sha256=fixture.manifest_sha256)
-    video = read_scores(release, fixture.projects, fixture.resolver())
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
     ingest = persist_ingest(postgres_db, owner, prepare_ingest(video, None, {}))
     run_id = ingest["ingest_run_id"]
     clips = {clip.v4.clip_id: clip for clip in video.clips}
@@ -294,7 +294,7 @@ def test_concurrent_identical_ingests_share_one_graph(
     inputs = make_ingest_fixture(tmp_path)
     release = read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
     batch = prepare_ingest(
-        read_scores(release, inputs.projects, inputs.resolver()), None, {}
+        read_scores(release, inputs.match_directory, inputs.resolver()), None, {}
     )
     start = Barrier(2, timeout=5)
 

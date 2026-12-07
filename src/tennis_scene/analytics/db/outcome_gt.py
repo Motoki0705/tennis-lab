@@ -18,6 +18,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.sequence_outcomes import read_stored_sequence
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
+from src.tennis_scene.analytics.ingest.published_clip import (
+    annotation_digest_for_review,
+)
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY, ScoredClip
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
@@ -393,8 +396,8 @@ def store_outcome_gt(
     owner_team_id: int,
     serve_observations: Path | None = None,
     serve_observations_sha256: str | None = None,
-    projects: Path | None = None,
-    projects_sha256: str | None = None,
+    match_directory: Path | None = None,
+    annotation_sha256: str | None = None,
     data_root: Path | None = None,
 ) -> dict[str, Any]:
     """Store one row per ingested clip once, or confirm that the stored copy matches."""
@@ -420,14 +423,14 @@ def store_outcome_gt(
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     sequence = None
     if run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE:
-        if projects is None or projects_sha256 is None or data_root is None:
-            raise ValueError("Reviewing a bounded sequence requires --projects, --projects-sha256 and --data-root")
+        if match_directory is None or annotation_sha256 is None or data_root is None:
+            raise ValueError("Reviewing a bounded sequence requires --match-directory, --annotation-sha256 and --data-root")
         sequence = read_stored_sequence(
             connection, owner=owner_team_id, ingest_run=ingest_run_id, benchmark=benchmark,
-            manifest_sha256=pin, projects=projects, projects_sha256=projects_sha256, data_root=data_root,
+            manifest_sha256=pin, match_directory=match_directory, annotation_sha256=annotation_sha256, data_root=data_root,
         )
-    elif any(value is not None for value in (projects, projects_sha256, data_root)):
-        raise ValueError("The projects and data root options are for bounded sequence ingests")
+    elif any(value is not None for value in (match_directory, annotation_sha256, data_root)):
+        raise ValueError("The match directory and data root options are for bounded sequence ingests")
     clips = _stored_clips(
         connection, owner_team_id, ingest_run_id,
         scored_clips=sequence.scored_clips if sequence is not None else None,
@@ -443,8 +446,15 @@ def store_outcome_gt(
     ):
         raise ValueError("Outcome GT dataset or video differs from the ingest run")
     score_pin = sequence.ledger.projects_sha256 if sequence is not None else run["projects_json_sha256"]
-    if reference.projects_sha256 != score_pin:
-        raise ValueError("Outcome GT projects.json pin differs from the ingest run")
+    reference_pin = annotation_digest_for_review(reference.dataset_id, reference.video_id, reference.projects_sha256)
+
+    def matches_reference_pin(digest: str | None) -> bool:
+        return digest is not None and reference_pin == annotation_digest_for_review(
+            reference.dataset_id, reference.video_id, digest
+        )
+
+    if not matches_reference_pin(score_pin):
+        raise ValueError("Outcome GT annotation pin differs from the ingest run")
     lineage = _release_lineage(benchmark, pin, reference.annotation_manifest_sha256)
     observations, observations_pin = read_serve_observations(
         serve_observations,
@@ -499,6 +509,7 @@ def store_outcome_gt(
         "gt_sha256": digest,
         "protocol": reference.reference.protocol,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
+        # Keep the reference artifact's original pin as release provenance.
         "projects_json_sha256": reference.projects_sha256,
         "serve_observations_sha256": observations_pin,
         "release_manifest_sha256": pin,
@@ -515,16 +526,22 @@ def store_outcome_gt(
         .returning(releases.c.id)
     ).scalar_one_or_none()
     created = release_id is not None
+    stored_pin = reference.projects_sha256
     if release_id is None:
         existing = (
             connection.execute(select(releases).filter_by(**identity)).mappings().one()
         )
-        changed = sorted(
-            key for key, value in content.items() if existing[key] != value
-        )
+        stored_pin = existing["projects_json_sha256"]
+        changed = [
+            key
+            for key, value in content.items()
+            if key != "projects_json_sha256" and existing[key] != value
+        ]
+        if not matches_reference_pin(stored_pin):
+            changed.append("projects_json_sha256")
         if changed:
             raise ValueError(
-                "Stored outcome GT of the same version differs: " + ", ".join(changed)
+                "Stored outcome GT of the same version differs: " + ", ".join(sorted(changed))
             )
         release_id = existing["id"]
         if _stored_rows(connection, owner_team_id, release_id) != expected:
@@ -566,7 +583,7 @@ def store_outcome_gt(
         "gt_sha256": digest,
         "release_manifest_sha256": pin,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
-        "projects_json_sha256": reference.projects_sha256,
+        "projects_json_sha256": stored_pin,
         "serve_observations_sha256": observations_pin,
         "adapter_version": ADAPTER_VERSION,
         **summary,
