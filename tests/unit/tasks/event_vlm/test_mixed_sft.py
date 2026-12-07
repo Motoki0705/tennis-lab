@@ -196,3 +196,43 @@ def test_mixed_prepared_inputs_loader(tmp_path: Path) -> None:
     assert item.candidate_id == "dbqa:00000:test"
     assert item.tokens.output == 2
     assert set(item.batch.keys()) == set(v_tensors.keys()) | set(t_tensors.keys())
+
+
+def test_eval_vllm_helpers_and_split_guard(tmp_path: Path) -> None:
+    from src.tasks.event_vlm.db_qa.eval_vllm import (
+        build_vllm_qa_messages,
+        extract_contact_tool_answer,
+        load_val_records,
+    )
+    from src.tasks.event_vlm.vlm_inputs import VideoFrames
+
+    raw = '<tool_call>\n{"name": "submit_contact", "arguments": {"status": "contact", "kind": "shot", "subtype": "fh_topspin"}}\n</tool_call>'
+    assert (
+        extract_contact_tool_answer(raw)
+        == '{"status":"contact","kind":"shot","subtype":"fh_topspin"}'
+    )
+    assert extract_contact_tool_answer("near") == "near"
+
+    snap = _minimal_snapshot()
+    snap["clips"][0]["split"] = "val"
+    val_records, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA)
+    val_rec = val_records[0]
+    val_path = tmp_path / "val.jsonl"
+    val_path.write_text(val_rec.model_dump_json() + "\n", encoding="utf-8")
+    loaded = load_val_records(val_path)
+    assert len(loaded) == 1
+    assert loaded[0].question_id == val_rec.question_id
+
+    test_rec = val_rec.model_copy(update={"split": "test"})
+    bad_path = tmp_path / "bad.jsonl"
+    bad_path.write_text(test_rec.model_dump_json() + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="val"):
+        load_val_records(bad_path)
+
+    vf = VideoFrames(
+        np.zeros((2, 16, 16, 3), dtype=np.uint8), fps=2.0, frame_indices=(0, 15)
+    )
+    msgs = build_vllm_qa_messages(val_rec, (vf,))
+    assert msgs[0]["role"] == "user"
+    assert msgs[0]["content"][0]["type"] == "video_url"
+    assert msgs[0]["content"][1]["text"] == val_rec.question

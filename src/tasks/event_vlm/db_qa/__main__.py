@@ -76,6 +76,33 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "cache",
+            PathRole.CACHE,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -332,6 +359,26 @@ def _cmd_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_eval_vllm(args: argparse.Namespace) -> int:
+    from .eval_vllm import evaluate_db_qa_vllm
+
+    summary = evaluate_db_qa_vllm(
+        model=args.model,
+        cache=Path(args.cache).resolve(),
+        checkpoint=Path(args.checkpoint).resolve() if args.checkpoint else None,
+        val_jsonl=Path(args.records).resolve(),
+        bundle_dir=Path(args.bundle).resolve(),
+        bundle_sha256=args.bundle_sha256,
+        output_dir=Path(args.output).resolve(),
+        batch_size=args.batch_size,
+        max_length=args.max_length,
+        max_new_tokens=args.max_new_tokens,
+        max_num_batched_tokens=args.max_num_batched_tokens,
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.tasks.event_vlm.db_qa",
@@ -384,6 +431,22 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--predictions", required=True)
     sc.add_argument("--output", default=None)
     sc.set_defaults(func=_cmd_score)
+
+    ev = sub.add_parser(
+        "eval-vllm", help="Run deterministic vLLM inference and score DB QA val records."
+    )
+    ev.add_argument("--model", default="M2")
+    ev.add_argument("--cache", required=True)
+    ev.add_argument("--checkpoint", default=None)
+    ev.add_argument("--records", required=True, help="DB QA val JSONL (split=='val').")
+    ev.add_argument("--bundle", required=True, help="Packed DB QA val media bundle dir.")
+    ev.add_argument("--bundle-sha256", required=True)
+    ev.add_argument("--output", required=True)
+    ev.add_argument("--batch-size", type=int, default=16)
+    ev.add_argument("--max-length", type=int, default=8192)
+    ev.add_argument("--max-new-tokens", type=int, default=256)
+    ev.add_argument("--max-num-batched-tokens", type=int, default=32768)
+    ev.set_defaults(func=_cmd_eval_vllm)
     return parser
 
 
@@ -392,21 +455,34 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     raw_values = {
         key: Path(val).resolve()
-        for key in ("snapshot", "raw_video_dir", "records", "predictions", "output")
+        for key in (
+            "snapshot",
+            "raw_video_dir",
+            "records",
+            "predictions",
+            "bundle",
+            "cache",
+            "checkpoint",
+            "output",
+        )
         if (val := getattr(args, key, None)) is not None
     }
     output_path = raw_values.get("output")
     artifact_sample = next(
-        (raw_values[k] for k in ("snapshot", "records", "predictions") if k in raw_values),
+        (
+            raw_values[k]
+            for k in ("snapshot", "records", "predictions", "bundle")
+            if k in raw_values
+        ),
         None,
     )
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
         data_root=raw_values.get("raw_video_dir", PROJECT_ROOT),
-        checkpoint_root=PROJECT_ROOT,
+        checkpoint_root=raw_values.get("checkpoint", PROJECT_ROOT),
         artifact_root=artifact_sample.parent if artifact_sample is not None else PROJECT_ROOT,
         output_root=output_path.parent if output_path is not None else PROJECT_ROOT,
-        cache_root=PROJECT_ROOT,
+        cache_root=raw_values.get("cache", PROJECT_ROOT),
         external_asset_root=PROJECT_ROOT,
     )
     PATH_BOUNDARY.validate(
