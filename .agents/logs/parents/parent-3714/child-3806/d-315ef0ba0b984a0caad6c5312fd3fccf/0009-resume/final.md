@@ -1,0 +1,7 @@
+明治 V6 の train・val 58点で、勝者が決まる点は #3798 前の30点から31点、今回32点に増えました。既決31点の勝者と終了原因を維持し、新たに決まった train の `clip_016` は勝者 A・終了原因 `out_wide` で台帳と終了原因 GT v2 に一致しました。 [点ごとの前後比較](https://github.com/Motoki0705/tennis-lab/blob/8992a696b11d5741ac005a5f1cbef082c671b6b3/outputs/issue-3806/racket-final-development/points.csv)
+
+両 split で、物理接触とプレー役割の種類別再現率を維持しました。物理打球の適合率は train で231/270→231/269、val で65/82→65/81。重複は train で8→7件、val で1→1件でした。物理バウンドの `certain` は train 66/66、val 15/15件が人手と一致しました。test は11点の件数のみです。 [種類別指標と時刻差](https://github.com/Motoki0705/tennis-lab/blob/8992a696b11d5741ac005a5f1cbef082c671b6b3/outputs/issue-3806/racket-final-development/contacts.csv)
+
+計測版は `67976d1cfff85437883c4cbb6b86004830ce4016` です。回帰で見つけた注釈側の来歴検査の不具合を修正し、対象46件に合格しました。実装候補 `8992a696b11d5741ac005a5f1cbef082c671b6b3` で単体回帰、専用 PostgreSQL、push 前の規約検査を登録しました。記録 PR #3823 の更新はローカルの `09f632cf0f23228a5651a359e29e42970860e3b4` にまとめ、3構成の再集計と knowledge 検査を確認しました。ジョブの結果を受け取り次第、実装 PR の作成と記録 PR の更新に進みます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T201358Z_9c9277c971be_i3806-racket-final-prepush","20261207T201358Z_3c0d06161b90_i3806-racket-final-unit","20261207T201358Z_bbf7810979bd_i3806-racket-final-postgres"]},"pr":null,"head":"8992a696b11d5741ac005a5f1cbef082c671b6b3","verification":[{"status":"passed","summary":"固定版で58点を照合し既決31点の勝者・終了原因を維持。新規clip_016は台帳と一致。全種類の再現率を維持し、物理バウンドのcertainは81/81件一致"},{"status":"passed","summary":"記録候補HEADで3構成の再集計とknowledge検証に合格"}]}
