@@ -37,6 +37,7 @@ from tests.support.tennis_scene.analytics_ingest import (
     write_json,
 )
 from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -78,8 +79,7 @@ class _Stored:
         reviewed = []
         for row, scored in zip(self.document["points"], self.video.clips, strict=True):
             clip = scored.v4.clip
-            old_id = row["clip_id"]
-            name = old_id.split("/")[-1]
+            name = clip.clip_name
             point = {k: v for k, v in row.items() if k not in ("clip_id", "reviewer", "provenance", "review_conflict")}
             contacts = [
                 {"id": event.source_event_id, "kind": event.kind, "subtype": event.subtype,
@@ -108,7 +108,8 @@ class _Stored:
 
     @property
     def gt_digest(self) -> str:
-        return read_match_point_outcomes(self.inputs.layout).sha256
+        digest: str = read_match_point_outcomes(self.inputs.layout).sha256
+        return digest
 
     def policy_args(
         self, sources: str = "ai_draft,human_reviewed,human_corrected", *, minimum: str = "high"
@@ -154,6 +155,12 @@ def stored(
         inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
     )
     video = read_scores(release, inputs.match_directory, inputs.resolver())
+    for scored in video.clips:
+        clip = scored.v4.clip
+        write_clip_metadata(
+            inputs.match_directory, inputs.layout.clip_id(clip.clip_name),
+            frames=clip.num_frames, cameras=len(clip.camera_ids), fps=clip.fps,
+        )
     document = outcome_gt_document(video)
     # The deciding net error is an AI draft. Drafts still keep their own kind.
     document["points"][0].update(
@@ -185,7 +192,9 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     clips = len(stored.document["points"])
     assert first["created"] is True
     assert first["lineage"] == "same_release"
-    assert first["serve_observations_sha256"] == point_sha256({"match_001/clip_000": {"e001": ("let", None)}})
+    clip_name = stored.video.clips[0].v4.clip.clip_name
+    clip_id = stored.inputs.layout.clip_id(clip_name)
+    assert first["serve_observations_sha256"] == point_sha256({clip_id: {"e001": ("let", None)}})
     assert first["serve_result_bases"] == {
         "selected_visual_observation": 1,
         "returned_after_bounce": 1,
@@ -209,7 +218,7 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert label is not None
     assert (label.label_source_kind, label.reviewer) == ("ai_draft", "ai:fixture")
 
-    native = stored.inputs.layout.ball_events_json("clip_000")
+    native = stored.inputs.layout.ball_events_json(clip_name)
     raw = native.read_bytes()
     altered = json.loads(raw)
     altered["point_outcome"]["serve_observations"][0].update(result="fault", fault_cause="net")
@@ -223,9 +232,16 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     stored.write_annotations()
     assert "Stored outcome GT of the same version differs: gt_sha256" in _fails(capsys, *stored.store_args())
     native.write_bytes(raw)
-    assert "disagrees with the selected ingest run" in _fails(
+    assert "Release manifest SHA-256 differs" in _fails(
         capsys, *stored.store_args(overrides={"--manifest-sha256": "5" * 64})
     )
+    manifest = stored.inputs.root / "manifest.json"
+    original_manifest = manifest.read_bytes()
+    manifest.write_bytes(original_manifest + b"\n")
+    try:
+        assert "disagrees with the selected ingest run" in _fails(capsys, *stored.store_args())
+    finally:
+        manifest.write_bytes(original_manifest)
     with postgres_db.begin() as connection:
         connection.execute(
             update(PointOutcomeGtLabel)
@@ -298,7 +314,6 @@ def test_medium_gt_reference_policy_persists_and_retraces_the_label(
     stored.write_annotations()
     receipt = _cli(capsys, *stored.store_args())
     assert receipt["confidence"]["medium"] == 1
-    assert "medium-confidence outcome GT labels (1)" in _fails(capsys, "db", "downgrade", "0007")
     assert "requires an outcome GT selection" in _fails(
         capsys, *stored.generate_args(), "--terminal-gt-reference-below-high"
     )
@@ -331,6 +346,22 @@ def test_medium_gt_reference_policy_persists_and_retraces_the_label(
     assert (adopted["record"]["label"]["confidence"], adopted["record"]["label"]["label_source_kind"]) == ("medium", "ai_draft")
     assert adopted["record"]["release"]["gt_sha256"] == stored.gt_digest
     assert _cli(capsys, *high_args)["metric_snapshots"] == high["metric_snapshots"]
+
+
+def test_legacy_medium_gt_blocks_downgrade(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str],
+) -> None:
+    stored.document["points"][0]["confidence"] = "medium"
+    stored.write_annotations()
+    receipt = _cli(capsys, *stored.store_args())
+    # Retain coverage of the earlier migration with a database-only legacy release.
+    with postgres_db.begin() as connection:
+        connection.execute(
+            update(PointOutcomeGtRelease)
+            .where(PointOutcomeGtRelease.id == receipt["point_outcome_gt_release_id"])
+            .values(gt_version=1)
+        )
+    assert "medium-confidence outcome GT labels (1)" in _fails(capsys, "db", "downgrade", "0007")
 
 
 def test_statistics_record_the_run_policy_and_trace_gt_labels(
