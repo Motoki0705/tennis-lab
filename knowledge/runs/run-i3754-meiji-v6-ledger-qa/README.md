@@ -10,20 +10,20 @@
 | `same_player_pair_comparison` | 107 → 89 | 32 → 26 | — | 26/26 |
 | `net_zone_player_count` | 200 → 191 | 55 → 54 | — | — |
 | `shot_course` | 140 → 134 | 38 → 37 | — | — |
-| `landing_line_call` | 136 → 130 | 33 → 32 | 7/7 | 3/3 |
+| `landing_line_call` | 136 → 130 | 33 → 32 | 107/107 | 26/26 |
 | `shot_to_bounce_duration` | 151 → 144 | 40 → 39 | — | — |
 | `net_split_time_comparison` | 148 → 141 | 39 → 38 | — | — |
 | `bounce_within_fixed_window` | 94 → 88 | 27 → 26 | — | — |
 | `interval_shot_count` | 47 → 34 | 10 → 7 | — | — |
-| `serve_result` | 52 → 57 | 15 → 16 | 5/5 | 5/5 |
+| `serve_result` | 52 → 57 | 15 → 16 | 41/41 | 9/9 |
 | `point_terminal_cause` | 41 → 41 | 10 → 10 | 1/1 | — |
 | `point_winner_side` | 46 → 47 | 11 → 11 | 34/34 | 5/5 |
 
 ## 独立参照
 
-train 47/47、val 39/39 が一致した。表の — は照合0件。出題アンカーを対応づけ、答えを構成する値を参照から計算した。打者比較は目視打者と GT 選手対応、勝者側は得点台帳の勝者とサーバー、終了原因は high の人手確認済み GT v2、サーブと着弾は別の成立根拠を持つ GT v2 を使用した。着弾はアウト方向まで一致を求めた。
+train 183/183、val 66/66 が一致した。表の — は照合0件。出題アンカーを対応づけ、答えを構成する値を参照から計算した。打者比較は目視打者と GT 選手対応、勝者側は得点台帳の勝者とサーバー、終了原因は high の人手確認済み GT v2、サーブと着弾は監査が採用した参照を使用した。着弾はアウト方向まで一致を求めた。
 
-V4 の接触・同じ V4 返球に依存する結果・得点台帳の転記は同一出典とした。独立参照なし、同一出典、参照未確定は [一致率 CSV](agreement.csv) に掲載した。方針採用の列は train・val とも0件。全体の正確さを判断するには、独立に比較できた86問のほかにも参照の追加が必要。
+サーブ結果・着弾の出典関係は事実監査の判定を使った。正式レビューで、返球系の出典名だけを理由に同一出典へ移す処理を除いた。独立照合は train 47→183、val 39→66。V4 接触や得点台帳の転記など、監査で共有を確認した参照は同一出典に計上した。独立参照なし、同一出典、参照未確定を個別に数えた。方針採用は train・val とも0問。 [一致率 CSV](agreement.csv)
 
 `clip_006` は人手確認と得点台帳に食い違いが残る。終了原因は台帳で保留され、設問は生成されない。勝者側の設問は今回の教師読み出しが確定として返した得点台帳の値を使い、照合では参照未確定に数えた。
 
@@ -35,7 +35,7 @@ V4 の接触・同じ V4 返球に依存する結果・得点台帳の転記は�
 
 ## 再現
 
-実装 commit `f5371eff2e029760ac6bd219c48a387d7a987b71` の repo root で実行する。`RUN_DIR` はこの bundle、`V2_DIR` は [先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md)が保存した `review-fixes/qa-recheck/qa`。接続先はレビュー済みの専用 DB と、GT 参照（match context 2）を持つ専用比較 DB。方針は [reviewed_sequence](../run-i3737-meiji-v6-fact-hold-policy/reviewed_sequence-policy.json)を使用する。
+実装 commit `b918ad83f9ea15982e5fbee2064cc522c0df17cd` の repo root で実行する。`RUN_DIR` はこの bundle、`V2_DIR` は [先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md)が保存した `review-fixes/qa-recheck/qa`。接続先はレビュー済みの専用 DB と、GT 参照（match context 2）を持つ専用比較 DB。方針は [reviewed_sequence](../run-i3737-meiji-v6-fact-hold-policy/reviewed_sequence-policy.json)を使用する。
 
 ```bash
 export OUT=outputs/issue-3754-repro

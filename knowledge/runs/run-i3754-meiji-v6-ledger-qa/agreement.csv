@@ -7,7 +7,7 @@ train,net_zone_player_count,confirmed,0,0,,191,0,0
 train,net_zone_player_count,policy_relax,0,0,,0,0,0
 train,shot_course,confirmed,0,0,,134,0,0
 train,shot_course,policy_relax,0,0,,0,0,0
-train,landing_line_call,confirmed,7,7,1.0,23,100,0
+train,landing_line_call,confirmed,107,107,1.0,23,0,0
 train,landing_line_call,policy_relax,0,0,,0,0,0
 train,shot_to_bounce_duration,confirmed,0,0,,0,144,0
 train,shot_to_bounce_duration,policy_relax,0,0,,0,0,0
@@ -17,7 +17,7 @@ train,bounce_within_fixed_window,confirmed,0,0,,0,88,0
 train,bounce_within_fixed_window,policy_relax,0,0,,0,0,0
 train,interval_shot_count,confirmed,0,0,,0,34,0
 train,interval_shot_count,policy_relax,0,0,,0,0,0
-train,serve_result,confirmed,5,5,1.0,0,47,5
+train,serve_result,confirmed,41,41,1.0,0,11,5
 train,serve_result,policy_relax,0,0,,0,0,0
 train,point_terminal_cause,confirmed,1,1,1.0,0,13,27
 train,point_terminal_cause,policy_relax,0,0,,0,0,0
@@ -31,7 +31,7 @@ val,net_zone_player_count,confirmed,0,0,,54,0,0
 val,net_zone_player_count,policy_relax,0,0,,0,0,0
 val,shot_course,confirmed,0,0,,37,0,0
 val,shot_course,policy_relax,0,0,,0,0,0
-val,landing_line_call,confirmed,3,3,1.0,6,23,0
+val,landing_line_call,confirmed,26,26,1.0,6,0,0
 val,landing_line_call,policy_relax,0,0,,0,0,0
 val,shot_to_bounce_duration,confirmed,0,0,,0,39,0
 val,shot_to_bounce_duration,policy_relax,0,0,,0,0,0
@@ -41,7 +41,7 @@ val,bounce_within_fixed_window,confirmed,0,0,,0,26,0
 val,bounce_within_fixed_window,policy_relax,0,0,,0,0,0
 val,interval_shot_count,confirmed,0,0,,0,7,0
 val,interval_shot_count,policy_relax,0,0,,0,0,0
-val,serve_result,confirmed,5,5,1.0,0,10,1
+val,serve_result,confirmed,9,9,1.0,0,6,1
 val,serve_result,policy_relax,0,0,,0,0,0
 val,point_terminal_cause,confirmed,0,0,,0,7,3
 val,point_terminal_cause,policy_relax,0,0,,0,0,0

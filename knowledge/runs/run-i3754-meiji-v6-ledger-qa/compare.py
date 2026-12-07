@@ -118,7 +118,6 @@ def answer_reference(
         by_kind[evidence.kind].append(row_by_id[evidence.record_id])
     question_type = question.question_type
     missing = Reference(ReferenceStatus.MISSING)
-    unresolved = Reference(ReferenceStatus.UNRESOLVED)
 
     def select(kind):
         return [refs.get(row.id, missing) for row in by_kind[kind]]
@@ -236,27 +235,9 @@ def answer_reference(
     ref = refs.get(row.id, missing)
     if ref.status != ReferenceStatus.INDEPENDENT:
         return ref.status, None
-    witnesses = ref.witnesses
-    if kind == FactKind.SERVE_RESULT and row.source.kind == SourceKind.MATCH_SEQUENCE:
-        # A V4 return supports both sequence and GT in these cases. Only
-        # distinct visual GT evidence can establish independence here.
-        witnesses = tuple(
-            w
-            for w in witnesses
-            if w.evidence["result_basis"] != "returned_after_bounce"
-        )
-    if kind == FactKind.LANDING_RESULT:
-        witnesses = tuple(
-            w
-            for w in witnesses
-            if w.source != "returned_in"
-            and w.evidence.get("detail") != "returned_after_bounce"
-        )
-    if not witnesses:
-        return ReferenceStatus.SAME_SOURCE, None
-    values = {w.value for w in witnesses}
+    values = {witness.value for witness in ref.witnesses}
     if len(values) != 1:
-        return unresolved.status, None
+        return ReferenceStatus.UNRESOLVED, None
     return ref.status, values.pop()
 
 

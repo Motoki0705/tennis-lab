@@ -35,15 +35,15 @@ metrics:
   retained_answers_changed: 0
   reference:
     train:
-      compared: 47
-      correct: 47
-      reference_same_source: 834
+      compared: 183
+      correct: 183
+      reference_same_source: 698
       reference_missing: 578
       reference_unresolved: 33
     val:
-      compared: 39
-      correct: 39
-      reference_same_source: 222
+      compared: 66
+      correct: 66
+      reference_same_source: 195
       reference_missing: 135
       reference_unresolved: 4
   policy_relax_questions: 0
@@ -68,12 +68,12 @@ tags:
 date: '2026-12-07'
 summary_impact: none
 repro:
-  commit: f5371eff2e029760ac6bd219c48a387d7a987b71
+  commit: b918ad83f9ea15982e5fbee2064cc522c0df17cd
   command: bash "$RUN_DIR/repro.sh"
 ---
 
 ## 考察 / Findings
 
-明治 V6 の専用 DB を教師読み出しに接続すると、設問は train 1,574 → 1,492、val 419 → 400 になった。同一選手・ペア比較と区間打数が、接触の保留をまたぐ場面で減った。独立参照に照合できた train 47問・val 39問は全問一致した。残る設問には同一出典、参照なし、参照未確定がある。
+明治 V6 の専用 DB を教師読み出しに接続すると、設問は train 1,574 → 1,492、val 419 → 400 になった。同一選手・ペア比較と区間打数が、接触の保留をまたぐ場面で減った。独立参照に照合できた train 183問・val 66問は全問一致した。残る設問には同一出典、参照なし、参照未確定がある。
 
 既存の標準 pipeline と VLM 学習への採用判断は維持する。得点台帳と人手判断が食い違う `clip_006` は、勝者側の教師を得点台帳から生成しており、独立参照が未確定。 [設問別の結果と再現](../../runs/run-i3754-meiji-v6-ledger-qa/README.md)
