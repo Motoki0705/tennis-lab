@@ -66,6 +66,7 @@ class ContactZoneEvidence:
     zone: ContactZone | None
     missing_reason: str | None
     version: ContactZoneVersion | None = None
+    candidates: tuple[ContactZone, ...] = ()
 
 
 def nearest_contact_zone(evidence: ContactZoneEvidence, y: float | None) -> ContactZone | None:
@@ -89,10 +90,14 @@ def contact_zone(y: float, error_m: float) -> ContactZoneEvidence:
     low, high = y - error_m, y + error_m
     nearest = 0.0 if low <= 0 <= high else min(abs(low), abs(high))
     farthest = max(abs(low), abs(high))
-    index = bisect_right(_ZONE_EDGES_M, nearest)
-    if index != bisect_right(_ZONE_EDGES_M, farthest):
-        return ContactZoneEvidence(None, "contact_zone_boundary_spanned", CONTACT_ZONE_VERSION)
-    return ContactZoneEvidence(CONTACT_ZONES[index], None, CONTACT_ZONE_VERSION)
+    first = bisect_right(_ZONE_EDGES_M, nearest)
+    last = bisect_right(_ZONE_EDGES_M, farthest)
+    if first != last:
+        return ContactZoneEvidence(
+            None, "contact_zone_boundary_spanned", CONTACT_ZONE_VERSION,
+            CONTACT_ZONES[first : last + 1],
+        )
+    return ContactZoneEvidence(CONTACT_ZONES[first], None, CONTACT_ZONE_VERSION)
 
 
 def merged_contact_zone(geometry: Sequence[Row]) -> ContactZoneEvidence:

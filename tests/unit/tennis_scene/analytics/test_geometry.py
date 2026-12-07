@@ -278,8 +278,7 @@ def test_all_crossings_include_exact_plane_run_and_return_but_skip_touches() -> 
     assert [c.time_s for c in rows] == pytest.approx(
         [3 / 20, 7.75 / 20, (9 + 1 / 3) / 20]
     )
-    assert rows[0].time_to_net_s == pytest.approx(3 / 20)
-    assert all(c.time_to_net_s is None for c in rows[1:])
+    assert all(c.time_to_net_s is None for c in rows)
     assert rows[0].used_frames == (2, 3, 4, 5)
     assert rows[1].used_frames == (7, 8)
     assert rows[1].source_kind == "estimated"
@@ -517,6 +516,7 @@ def test_contact_zone_holds_a_boundary_crossed_by_the_fit_error() -> None:
     assert evidence["version"] == CONTACT_ZONE_VERSION
     assert evidence["zone"] is None
     assert evidence["missing_reason"] == "contact_zone_boundary_spanned"
+    assert evidence["candidates"] == ["service_line", "midcourt"]
     assert evidence["boundary_distance_m"] < 0.035
 
 

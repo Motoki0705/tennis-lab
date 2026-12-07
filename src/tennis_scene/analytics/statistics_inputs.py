@@ -10,7 +10,7 @@ from typing import Any, TypeVar
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     nominal_landing_bins,
-    readable_geometry,
+    readable_geometry_by_event,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -409,17 +409,7 @@ def _clip_key(clip: Row) -> tuple[float, float, str]:
 
 def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
     """Read a single supported S4 geometry row per event."""
-    rows = [
-        row
-        for row in tables["shot_geometry_features"]
-        if readable_geometry(row)
-    ]
-    grouped = group_rows(rows, "ball_event_id")
-    if any(len(group) > 1 for group in grouped.values()):
-        raise ValueError(
-            "Statistics require a single current S4 profile per ball event"
-        )
-    return {event_id: group[0] for event_id, group in grouped.items()}
+    return readable_geometry_by_event(tables["shot_geometry_features"])
 
 
 def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:

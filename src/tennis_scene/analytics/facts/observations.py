@@ -12,13 +12,17 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
     FactRecord,
     FactSource,
+    MissingPrediction,
     SourceKind,
 )
 from src.tennis_scene.analytics.facts.spatial import (
     project_bounce,
     project_contact_side,
 )
-from src.tennis_scene.analytics.geometry import nominal_landing_bins, readable_geometry
+from src.tennis_scene.analytics.geometry import (
+    nominal_landing_bins,
+    readable_geometry_by_event,
+)
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
     ContactZoneEvidence,
@@ -375,13 +379,21 @@ def _project_bins(
         if nominal_zone is not None and zone_value is None
         else None
     )
+    zone_candidates = (zone_candidate,) if zone_candidate else tuple(
+        Candidate(value, replace(source, field="quality_json/contact_zone/candidates"))
+        for value in zone.get("candidates", ())
+    )
     projection.add(
         FactKind.CONTACT_ZONE,
         contact.subject,
         source,
         value=zone_value,
         prediction=zone_candidate,
-        candidates=(zone_candidate,) if zone_candidate else (),
+        candidates=zone_candidates,
+        prediction_missing_reason=(
+            MissingPrediction.AMBIGUOUS_SAVED_CANDIDATES if len(zone_candidates) > 1
+            else MissingPrediction.NO_CANDIDATE
+        ),
         reason=zone_reason or "contact_zone_not_generated",
         excluded=contact.exclusion_reason,
         dependencies=(contact,),
@@ -447,8 +459,7 @@ def project_geometry(
         for row in projection.tables.get("court_net_profiles", ())
     }
     result: dict[int, list[FactRecord]] = defaultdict(list)
-    for row in projection.tables.get("shot_geometry_features", ()):
-        readable_geometry(row)
+    for row in readable_geometry_by_event(projection.tables.get("shot_geometry_features", ())).values():
         contact = contacts[row["ball_event_id"]]
         landing = _landing(projection, row, contact)
         result[row["ball_event_id"]].append(landing)

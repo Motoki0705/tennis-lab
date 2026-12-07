@@ -376,6 +376,7 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
         by_arc = {arc.arc_index: arc.shot_event for arc in result.arcs}
         statuses_by_shot: dict[str, set[str]] = {}
         primary_shots: set[str] = set()
+        timed_crossings: set[str] = set()
         for crossing in result.crossings:
             arc_statuses[crossing.status] += 1
             shot_event = by_arc[crossing.arc_index]
@@ -385,6 +386,8 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
                 )
                 if crossing.is_primary:
                     primary_shots.add(shot_event.source_event_id)
+                if crossing.time_to_net_s is not None:
+                    timed_crossings.add(shot_event.source_event_id)
             if crossing.direction_y is not None:
                 crossing_directions[crossing.direction_y] += 1
                 outside_span += crossing.crossing_in_net_span is False
@@ -449,12 +452,13 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
                 ):
                     reasons[field][status] += 1
             if not primary:
-                for field in ("primary_net_crossing", "time_to_net"):
-                    reasons[field][
-                        "no_opponent_directed_crossing"
-                        if status == "crossed"
-                        else status
-                    ] += 1
+                reason = "no_opponent_directed_crossing" if status == "crossed" else status
+                reasons["primary_net_crossing"][reason] += 1
+                reasons["time_to_net"][reason] += 1
+            elif key not in timed_crossings:
+                reasons["time_to_net"][
+                    contact_reason if shot.contact_position is None else "crossing_before_contact"
+                ] += 1
             for field, value in (
                 ("first_bounce", landing.position),
                 ("landing_depth", landing.depth_m),

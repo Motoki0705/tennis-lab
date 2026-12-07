@@ -15,12 +15,16 @@ GRAVITY = np.array([0.0, 0.0, -9.81])
 
 
 def _samples(
-    center: tuple[float, float, float], after: tuple[float, float, float],
+    center: tuple[float, float, float], after: tuple[float, float, float], *,
+    before: tuple[float, float, float] = BEFORE,
+    frame: float = FRAME,
+    fps: float = FPS,
+    noise_m: float = 0.008,
 ) -> NDArray[np.float64]:
     """Integrate the ODE independently on both sides of the true contact."""
-    times = (np.arange(28) - FRAME) / FPS
+    times = (np.arange(28) - frame) / fps
     states = []
-    for mask, velocity in ((times < 0, BEFORE), (times > 0, after)):
+    for mask, velocity in ((times < 0, before), (times > 0, after)):
         side = times[mask]
 
         def ode(_: float, state: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -34,7 +38,7 @@ def _samples(
         assert solution.success and solution.sol is not None
         states.extend(solution.sol(side)[:3].T)
     # Deterministic, anisotropic observation errors below one ball radius.
-    perturbation = 0.008 * np.sin(0.8 * np.arange(84).reshape(28, 3)) * [1, 0.8, 0.4]
+    perturbation = noise_m * np.sin(0.8 * np.arange(84).reshape(28, 3)) * [1, 0.8, 0.4]
     return np.asarray(states, dtype=np.float64) + perturbation
 
 
@@ -118,3 +122,21 @@ def test_bounce_bounds_cover_the_shift_from_vertical_calibration_error() -> None
             abs(np.subtract(flight.ground_xy_m, estimate.position_xyz_m[:2]))
             <= estimate.error_xyz_m[:2]
         )
+
+
+@pytest.mark.parametrize(("detected", "actual"), [(10.0, 11.9), (14.0, 12.1)])
+def test_clipped_bounce_time_contributes_to_landing_error(detected: float, actual: float) -> None:
+    samples = _samples(
+        (-0.5, 12.0, 0.033), (0.0, 20.0, 4.0), before=(0.0, 20.0, -4.0),
+        frame=actual, fps=30.0, noise_m=0.0,
+    )
+    fit = fit_ball_event(
+        samples, np.ones(len(samples), dtype=bool), fps=30.0,
+        center_frame=detected, frame_uncertainty=0, first_frame=0,
+        last_frame=len(samples) - 1, drag_per_m=DRAG, bounce_height_m=0.033,
+    )
+    estimate = fit.estimate
+    assert estimate is not None and estimate.at_search_limit
+    assert estimate.before.ground_fractional_frame is None
+    assert estimate.after.ground_fractional_frame is None
+    assert abs(estimate.position_xyz_m[1] - 12.0) <= estimate.error_xyz_m[1]

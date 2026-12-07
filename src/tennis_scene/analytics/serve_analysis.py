@@ -253,13 +253,29 @@ def _course(
     x, y = geometry.get("first_bounce_x_m"), geometry.get("first_bounce_y_m")
     if x is None or y is None:
         return Fact(None, "serve_landing_coordinates_missing")
-    if not representative and not geometry["quality_json"].get("landing_window_fully_observed"):
-        return Fact(None, "serve_landing_window_incomplete")
     across_box = end * x if side.value == "deuce" else -end * x
-    if end * y >= 0 or across_box < -profile.ball_radius_m:
-        return Fact(None, "serve_landing_outside_diagonal_half")
     third = profile.singles_width_m / 6
-    return Fact(SERVE_COURSE_VALUES[bisect_right((third, 2 * third), across_box)])
+    edges = (third, 2 * third)
+    if geometry.get("definition_version") == DEFINITION_VERSION:
+        fit = geometry["quality_json"].get("first_bounce_evidence", {}).get("fit") or {}
+        error = fit.get("error_xyz_m")
+        if not isinstance(error, list) or len(error) != 3 or not all(
+            type(value) in (int, float) and isfinite(value) and value >= 0 for value in error
+        ):
+            return Fact(None, "serve_landing_fit_uncertainty_missing")
+        dx, dy, _ = error
+        if end * y >= 0 or across_box < -profile.ball_radius_m:
+            return Fact(None, "serve_landing_outside_diagonal_half")
+        if end * y + dy >= 0 or across_box - dx < -profile.ball_radius_m:
+            return Fact(None, "serve_landing_diagonal_half_uncertain")
+        if bisect_right(edges, across_box - dx) != bisect_right(edges, across_box + dx):
+            return Fact(None, "serve_landing_course_boundary_spanned")
+    else:
+        if not representative and not geometry["quality_json"].get("landing_window_fully_observed"):
+            return Fact(None, "serve_landing_window_incomplete")
+        if end * y >= 0 or across_box < -profile.ball_radius_m:
+            return Fact(None, "serve_landing_outside_diagonal_half")
+    return Fact(SERVE_COURSE_VALUES[bisect_right(edges, across_box)])
 
 
 def _speed(geometry: Row | None) -> Fact[float]:

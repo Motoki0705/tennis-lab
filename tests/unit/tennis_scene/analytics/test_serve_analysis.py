@@ -76,7 +76,8 @@ def _example(
         "landing_source_kind": "observed",
         "landing_result": "in",
         "quality_json": {
-            "contact": {"position_source_kind": "observed"}, "landing_window_fully_observed": True,
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
             "contact_x_side": 0 if abs(contact_x) < 0.033 else (1 if -end * contact_x > 0 else -1),
             "landing_region": "service_box",
         },
@@ -202,7 +203,11 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
     fixture.geometry(
         event, profile_id=1, contact_x_m=1.4, first_bounce_x_m=-2.2, first_bounce_y_m=5.1,
         landing_source_kind="estimated", landing_missing_reason=None, landing_result="in",
-        quality_json={"contact": {"position_source_kind": "observed"}, "contact_x_side": 1, "landing_region": region},
+        quality_json={
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
+            "contact_x_side": 1, "landing_region": region,
+        },
     )
     _, cells = fixture.aggregate()
     for metric, bins in (
@@ -220,6 +225,31 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
             int(admitted), int(admitted), 1.0 if admitted else None,
         )
         assert practical.by_source == ({"estimated_landing": 1} if admitted else {})
+
+
+def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), score_source="projects_json", winner="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    event = fixture.event(point, 4, "serve_overhead", -1)
+    fixture.attempt(point, event, 1, "in")
+    fixture.geometry(
+        event, profile_id=1, contact_x_m=1.4,
+        first_bounce_x_m=-SOFT_TENNIS_STANDARD.singles_width_m / 6 + 0.01,
+        first_bounce_y_m=5.1, landing_source_kind="observed",
+        landing_missing_reason=None, landing_result="in",
+        quality_json={
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
+            "contact_x_side": 1, "landing_region": "service_box",
+        },
+    )
+    data, _ = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    assert serve.course == serve.practical_course == Fact(None, "serve_landing_course_boundary_spanned")
 
 
 @pytest.mark.parametrize(

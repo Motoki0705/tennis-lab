@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal, TypeAlias, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -53,6 +53,7 @@ CrossingStatus = Literal[
 ]
 MatchFormat = Literal["singles", "doubles"]
 BoolArray: TypeAlias = NDArray[np.bool_]
+_GeometryRow = TypeVar("_GeometryRow", bound=Mapping[str, Any])
 
 
 def readable_geometry(row: Mapping[str, Any]) -> bool:
@@ -69,11 +70,25 @@ def readable_geometry(row: Mapping[str, Any]) -> bool:
     return True
 
 
-def geometry_bin_version(rows: Sequence[Mapping[str, Any]]) -> str:
-    versions = {str(row["bin_version"]) for row in rows if readable_geometry(row)}
+def _single_geometry_bin_version(rows: Iterable[Mapping[str, Any]]) -> str:
+    versions = {str(row["bin_version"]) for row in rows}
     if len(versions) > 1:
         raise ValueError("Geometry uses mixed bin versions; refresh geometry for the whole match")
     return next(iter(versions), BIN_VERSION)
+
+
+def geometry_bin_version(rows: Sequence[Mapping[str, Any]]) -> str:
+    return _single_geometry_bin_version(row for row in rows if readable_geometry(row))
+
+
+def readable_geometry_by_event(rows: Sequence[_GeometryRow]) -> dict[int, _GeometryRow]:
+    """Select one supported row per event, with a consistent bin version."""
+    supported = [row for row in rows if readable_geometry(row)]
+    _single_geometry_bin_version(supported)
+    by_event = {row["ball_event_id"]: row for row in supported}
+    if len(by_event) != len(supported):
+        raise ValueError("Geometry requires a single current S4 profile per ball event")
+    return by_event
 
 
 def contact_zone_version(bin_version: str) -> ContactZoneVersion:
@@ -520,6 +535,8 @@ def _crossings(
             )
             if primary:
                 primaries.add(shot.source_event_id)
+            crossing_time = frame / track.fps
+            contact_time = contact_times.get(shot.source_event_id)
             height = profile.net_height_at_x(x)
             rows.append(
                 NetPlaneCrossing(
@@ -529,9 +546,9 @@ def _crossings(
                     track.source(used_frames),
                     is_primary=primary,
                     fractional_frame=frame,
-                    time_s=frame / track.fps,
-                    time_to_net_s=frame / track.fps - contact_times[shot.source_event_id]
-                    if primary
+                    time_s=crossing_time,
+                    time_to_net_s=crossing_time - contact_time
+                    if primary and contact_time is not None and contact_time <= crossing_time
                     else None,
                     x_m=x,
                     y_m=y_pos,
@@ -994,6 +1011,7 @@ def _shot(
         "contact_x_side": contact_x_side,
         "contact_zone": {
             **asdict(zone),
+            "candidates": list(zone.candidates),
             "boundary_distance_m": None if contact is None else contact_zone_boundary_distance(contact.xyz[1]),
         },
         "incoming_speed_applicable": incoming_applicable,
@@ -1106,5 +1124,8 @@ def extract_geometry(
         for index, event in enumerate(events)
         if event.kind == "shot" and event.in_point
     )
-    contact_times = {shot.shot_event.source_event_id: shot.contact_time_s for shot in shots}
+    contact_times = {
+        shot.shot_event.source_event_id: shot.contact_time_s
+        for shot in shots if shot.contact_position is not None
+    }
     return GeometryResult(arcs, shots, _crossings(track, arcs, profile, contact_times), profile)

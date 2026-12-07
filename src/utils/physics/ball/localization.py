@@ -172,7 +172,7 @@ def _flight_samples(
 def _intersection(
     before: _Flight, after: _Flight, fps: float,
     bounds: tuple[float, float], ground: float | None,
-) -> tuple[float, float]:
+) -> tuple[float, float, float]:
     """Minimize separation in one frame interval, with a soft ground constraint."""
     midpoint = sum(bounds) / 2
     pre, v_pre, _ = before.state(midpoint, fps)
@@ -184,7 +184,8 @@ def _intersection(
     shift_s = -(delta @ v_delta + weight * height_error * v_z) / (
         v_delta @ v_delta + weight * v_z**2 + 1e-12
     )
-    frame = float(np.clip(midpoint + shift_s * fps, *bounds))
+    unconstrained_frame = float(midpoint + shift_s * fps)
+    frame = float(np.clip(unconstrained_frame, *bounds))
     pre, _, _ = before.state(frame, fps)
     post, _, _ = after.state(frame, fps)
     distance2 = float((pre - post) @ (pre - post))
@@ -194,7 +195,7 @@ def _intersection(
         + 0.30 * distance2
         + weight * ground_error**2
     )
-    return frame, score
+    return frame, score, unconstrained_frame
 
 
 def _flight_evidence(
@@ -210,7 +211,7 @@ def _flight_evidence(
 
 def _estimate(
     before: _Flight, after: _Flight, frame: float, fps: float,
-    search: tuple[float, float], bounce_height_m: float | None,
+    search: tuple[float, float], bounce_height_m: float | None, edge_shift_s: float,
 ) -> EventFit:
     pre, v_pre, sigma_pre = before.state(frame, fps)
     post, v_post, sigma_post = after.state(frame, fps)
@@ -222,9 +223,10 @@ def _estimate(
         return EventFit(None, "trajectory_time_unresolved")
     time_sigma = 1 / precision
     discrepancy = pre - post
-    # The event can move only within its search interval. Propagate the local
-    # timing error up to that limit through the mean of the two flights.
+    # A search boundary limits the representative time. Any shift required
+    # by that limit adds uncertainty to the position reported at the edge.
     time_error = min(2 * time_sigma, max(abs(frame - bound) for bound in search) / fps)
+    time_error += edge_shift_s
     mean_acceleration = (before.acceleration + after.acceleration) / 2
     time_motion = abs(velocity_mean) * time_error + 0.5 * abs(mean_acceleration) * time_error**2
     error = np.hypot(pair_sigma, time_motion) + abs(discrepancy) / 2
@@ -322,7 +324,7 @@ def fit_ball_event(
     )
     support = max(_MINIMUM_SAMPLES, round(_FLIGHT_DURATION_S * fps))
     failures: Counter[FitFailure] = Counter()
-    candidates: list[tuple[float, float, _Flight, _Flight]] = []
+    candidates: list[tuple[float, float, _Flight, _Flight, float]] = []
     for left in range(floor(search[0]), ceil(search[1])):
         before, pre_reason = _flight_samples(
             max(first_frame, left - support + 1), left, valid, covered, before=True
@@ -339,12 +341,13 @@ def fit_ball_event(
             continue
         pre = _fit_flight(positions, before, fps, field)
         post = _fit_flight(positions, after, fps, field)
-        frame, score = _intersection(
+        frame, score, unconstrained = _intersection(
             pre, post, fps, (max(left, search[0]), min(left + 1, search[1])),
             bounce_height_m,
         )
         if isfinite(score):
-            candidates.append((score, frame, pre, post))
+            edge_shift_s = abs(unconstrained - frame) / fps if frame in search else 0.0
+            candidates.append((score, frame, pre, post, edge_shift_s))
     if not candidates:
         reason = failures.most_common(1)[0][0] if failures else "trajectory_residual_too_large"
         return EventFit(None, reason)
@@ -353,8 +356,8 @@ def fit_ball_event(
     # within a wide label window can otherwise win on its small residuals.
     candidates.sort(key=lambda item: (item[0], abs(item[1] - center_frame)))
     rejected = None
-    for _, frame, pre, post in candidates:
-        fit = _estimate(pre, post, frame, fps, search, bounce_height_m)
+    for _, frame, pre, post, edge_shift_s in candidates:
+        fit = _estimate(pre, post, frame, fps, search, bounce_height_m, edge_shift_s)
         if fit.estimate is not None:
             return fit
         if rejected is None:
