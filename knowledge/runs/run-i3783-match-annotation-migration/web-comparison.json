@@ -1,0 +1,123 @@
+{
+  "changed_statistics_sections_after_normalization": [],
+  "points": 69,
+  "raw_changed_statistics_sections": [
+    "generation",
+    "input_policy",
+    "metric_snapshots",
+    "outcome_gt_policy",
+    "point_outcomes",
+    "point_results"
+  ],
+  "statistics_cells": 3412,
+  "tables": {
+    "ball_events": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 913,
+      "old_rows": 913,
+      "raw_changed_columns": {}
+    },
+    "clips": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "match_contexts": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1,
+      "old_rows": 1,
+      "raw_changed_columns": {}
+    },
+    "metric_snapshots": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 3412,
+      "old_rows": 3412,
+      "raw_changed_columns": {
+        "filters": 3412
+      }
+    },
+    "player_identity_maps": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 276,
+      "old_rows": 276,
+      "raw_changed_columns": {}
+    },
+    "player_position_samples": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1580,
+      "old_rows": 1580,
+      "raw_changed_columns": {
+        "evidence_json": 1580,
+        "input_sha256": 1580
+      }
+    },
+    "point_outcome_gt_labels": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "point_score_predictions": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 0,
+      "old_rows": 0,
+      "raw_changed_columns": {}
+    },
+    "points": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 69,
+      "old_rows": 69,
+      "raw_changed_columns": {}
+    },
+    "published_match_summaries": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 1,
+      "old_rows": 1,
+      "raw_changed_columns": {
+        "input_fingerprints": 1,
+        "input_revision": 1,
+        "outcome_gt_sha256": 1,
+        "summary": 1
+      }
+    },
+    "serve_attempts": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 94,
+      "old_rows": 94,
+      "raw_changed_columns": {}
+    },
+    "shot_geometry_features": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 330,
+      "old_rows": 330,
+      "raw_changed_columns": {}
+    },
+    "shot_hitter_estimates": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 330,
+      "old_rows": 330,
+      "raw_changed_columns": {}
+    },
+    "team_pair_assignments": {
+      "changed_columns_after_normalization": {},
+      "inventory_diff": 0,
+      "new_rows": 421,
+      "old_rows": 421,
+      "raw_changed_columns": {}
+    }
+  }
+}
