@@ -157,6 +157,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "db_qa_bundle",
