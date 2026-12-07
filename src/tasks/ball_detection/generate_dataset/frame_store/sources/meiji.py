@@ -28,6 +28,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.clip import (
     VideoFrames,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, load_match_clips
+from src.tennis_scene.match_layout import MatchLayout, validate_match_id
 
 SCHEMA = "video_ball_annotation.v2"
 EXPECTED_VISIBILITY = {
@@ -116,21 +117,30 @@ def read_camera(annotation_path: Path, video_path: Path, *, video_id: str, clip_
 
 
 def collect_meiji(config: MeijiSourceConfig) -> list[ClipSpec]:
-    """Every camera of the match must have an external annotation."""
+    """Read one match or a directory of matches with external camera annotations."""
     root = config.root
+    try:
+        validate_match_id(root.name)
+    except ValueError:
+        matches = MatchLayout.match_directories(root)
+    else:
+        matches = (root,)
+    if not matches:
+        raise ValueError(f"Meiji root {root} contains no match_NNN directories")
     specs: list[ClipSpec] = []
-    for entry in load_match_clips(root).values():
-        clip = ClipManifest.load(root / entry.path)
-        for camera_id in clip.camera_ids:
-            specs.append(
-                read_camera(
-                    clip.clip_dir / "outsource" / f"{camera_id}_annotations.json",
-                    clip.media_path(camera_id),
-                    video_id=entry.match_id,
-                    clip_name=entry.clip_name,
-                    camera_id=camera_id,
+    for match in matches:
+        for entry in load_match_clips(match).values():
+            clip = ClipManifest.load(match / entry.path)
+            for camera_id in clip.camera_ids:
+                specs.append(
+                    read_camera(
+                        clip.clip_dir / "outsource" / f"{camera_id}_annotations.json",
+                        clip.media_path(camera_id),
+                        video_id=entry.match_id,
+                        clip_name=entry.clip_name,
+                        camera_id=camera_id,
+                    )
                 )
-            )
     if not specs or not any(np.any(spec.labels.instances["point_kind"] == 0) for spec in specs):
         raise ValueError(f"Meiji root {root} contains no observed ball")
     return specs

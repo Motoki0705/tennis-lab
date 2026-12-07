@@ -17,6 +17,7 @@ producing an out-of-contract clip.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,8 @@ from src.tennis_scene.match_layout import (
     match_lock,
     validate_clip_name,
 )
-from src.utils.io import load_json, save_json_atomic, utc_now_iso
+from src.utils.atomic_rename import RENAME_EXCHANGE, renameat2
+from src.utils.io import load_json, save_json_atomic, sync_directory, utc_now_iso
 from src.utils.video import (
     RandomAccessVideoReader,
     VideoInfo,
@@ -374,24 +376,32 @@ def encode_clip(
 
 
 def publish_export(staged: Path, plan: ClipExportPlan, *, overwrite: bool) -> ClipExportResult:
-    """Publish the complete directory and restore the former export on error."""
+    """Publish a complete directory without exposing an intermediate absence."""
     layout = plan.layout
     destination = layout.clip_dir(plan.clip_name)
     manifest_path = layout.clip_json(plan.clip_name)
-    backup = staged.with_name("previous-output")
+    for path in (staged / CLIP_MANIFEST_FILENAME, *sorted((staged / "media").iterdir())):
+        with path.open("rb") as handle:
+            os.fsync(handle.fileno())
+    sync_directory(staged / "media")
+    sync_directory(staged)
+    sync_directory(staged.parent)
     with match_lock(layout):
         layout.relative(destination)
         layout.clips_dir.mkdir(exist_ok=True)
-        if destination.exists():
-            if not destination.is_dir() or (any(destination.iterdir()) and not overwrite):
+        sync_directory(layout.root)
+        if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+            raise ValueError(f"{plan.clip_name}: destination is not an ordinary directory")
+        if destination.is_dir() and any(destination.iterdir()):
+            if not overwrite:
                 raise ValueError(f"{plan.clip_name}: destination already contains files")
-            destination.rename(backup)
-        try:
+            # The caller's staging directory receives the old export and is
+            # discarded only after the new directory has been published.
+            renameat2(staged, destination, flags=RENAME_EXCHANGE)
+        else:
             staged.rename(destination)
-        except OSError:
-            if backup.exists():
-                backup.rename(destination)
-            raise
+        sync_directory(layout.clips_dir)
+        sync_directory(staged.parent)
     return ClipExportResult(
         destination,
         [layout.clip_video(plan.clip_name, camera.camera_id) for camera in plan.cameras],

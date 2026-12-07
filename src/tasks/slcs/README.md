@@ -54,6 +54,7 @@ split 単位は `video_id` で、同じマルチカメラ動画から切り出�
 
 `train_real_rgb_temporal_domain_balanced` は `train_real_rgb_ball_temporal_context` を継承し、train samplingだけを変更します。
 `data.domain_sampling.video_domains` でvideo→domainを明示し、品質filter後のtrain window数の逆数を各windowの抽出重みにします。
+同プロファイルには移行済みの `match_001: meiji` が設定されています。放送映像を含むデータでは、データセットで実際に割り当てた試合IDをキーとして `broadcast` の対応を追加してください。
 復元抽出を1epochあたり元のtrain window数だけ行うため、epochのbatch数は維持し、domainは期待値で均衡します（各batch・epochの厳密な50:50ではありません）。
 少数domainは重複露出し、多数domainには未抽出windowが生じます。quality値・教師・mask・augmentationは変更しませんが、露出回数に伴う累積gradient寄与は変わります。val/testは従来の逐次走査です。
 既定は無効で旧shuffle経路を保持します。旧保存設定でsectionがない場合も明示的に無効へ移行します。

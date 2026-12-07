@@ -1,4 +1,4 @@
-"""Interruptible export subprocesses with staged output and rollback on publish."""
+"""Interruptible export subprocesses with private staging before publication."""
 
 from __future__ import annotations
 

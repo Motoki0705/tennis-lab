@@ -160,6 +160,7 @@ clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,n
 ```
 
 書き出し前に、対象クリップの各出力フレームに全カメラの元フレームが存在することを確認します。既定の `export.overwrite=false` では編集内容と設定に一致する完成済みクリップを再利用し、不一致や不完全な出力を検出するとエラーになります。同じクリップ名で置き換える場合は、`export.overwrite=true` を追加して起動し直し、対象クリップを書き出します。設定の既定値は [human_annotation.yaml](../configs/human_annotation.yaml) を参照してください。
+上書きは完成したディレクトリを一度に入れ替えます。既存の出力を保持したまま入れ替えられないファイルシステムでは、書き出しをエラーで終了します。
 
 ## モジュール
 
@@ -167,7 +168,7 @@ clip_name,status,sets_a,sets_b,games_a,games_b,points_a,points_b,server,winner,n
 - `__main__.py`：既存project専用のread-only CLI。`review.py`：保存projectの読込API。`web/review.py`：時刻対応と既存出力の照合。
 - `web/app.py`：FastAPI、HTTP Range動画配信、停止時のJPEGフレーム取得。ループバックで起動する。
 - `web/jobs.py`：同期候補計算・バッチ事前検証・出力済み判定・進捗。
-- `web/exporting.py`：停止可能なエンコード子プロセス、一時出力、公開とロールバック。
+- `web/exporting.py`：停止可能なエンコード子プロセスと一時出力からの公開。
 - `web/static/`：ビルド不要のHTML/CSS/JavaScript。`playback.js` が再生・カメラ別の読込と解放・確認フレーム取得、`studio.js` が編集操作・表示モード・全画面・設定メニュー、`review.js` がdataset照合表示を担当する。
 - `initialization.py`：新規プロジェクトの録画時刻による初期同期と、既存プロジェクトの復元。
 - `project.py` はカメラ・区間・カウントの編集モデルを定義します。

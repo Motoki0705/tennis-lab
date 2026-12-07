@@ -447,7 +447,13 @@ def store_outcome_gt(
         raise ValueError("Outcome GT dataset or video differs from the ingest run")
     score_pin = sequence.ledger.projects_sha256 if sequence is not None else run["projects_json_sha256"]
     reference_pin = annotation_digest_for_review(reference.dataset_id, reference.video_id, reference.projects_sha256)
-    if reference_pin != score_pin:
+
+    def matches_reference_pin(digest: str | None) -> bool:
+        return digest is not None and reference_pin == annotation_digest_for_review(
+            reference.dataset_id, reference.video_id, digest
+        )
+
+    if not matches_reference_pin(score_pin):
         raise ValueError("Outcome GT annotation pin differs from the ingest run")
     lineage = _release_lineage(benchmark, pin, reference.annotation_manifest_sha256)
     observations, observations_pin = read_serve_observations(
@@ -503,7 +509,8 @@ def store_outcome_gt(
         "gt_sha256": digest,
         "protocol": reference.reference.protocol,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
-        "projects_json_sha256": reference_pin,
+        # Keep the reference artifact's original pin as release provenance.
+        "projects_json_sha256": reference.projects_sha256,
         "serve_observations_sha256": observations_pin,
         "release_manifest_sha256": pin,
         "release_lineage": lineage,
@@ -519,16 +526,22 @@ def store_outcome_gt(
         .returning(releases.c.id)
     ).scalar_one_or_none()
     created = release_id is not None
+    stored_pin = reference.projects_sha256
     if release_id is None:
         existing = (
             connection.execute(select(releases).filter_by(**identity)).mappings().one()
         )
-        changed = sorted(
-            key for key, value in content.items() if existing[key] != value
-        )
+        stored_pin = existing["projects_json_sha256"]
+        changed = [
+            key
+            for key, value in content.items()
+            if key != "projects_json_sha256" and existing[key] != value
+        ]
+        if not matches_reference_pin(stored_pin):
+            changed.append("projects_json_sha256")
         if changed:
             raise ValueError(
-                "Stored outcome GT of the same version differs: " + ", ".join(changed)
+                "Stored outcome GT of the same version differs: " + ", ".join(sorted(changed))
             )
         release_id = existing["id"]
         if _stored_rows(connection, owner_team_id, release_id) != expected:
@@ -570,7 +583,7 @@ def store_outcome_gt(
         "gt_sha256": digest,
         "release_manifest_sha256": pin,
         "annotation_manifest_sha256": reference.annotation_manifest_sha256,
-        "projects_json_sha256": reference_pin,
+        "projects_json_sha256": stored_pin,
         "serve_observations_sha256": observations_pin,
         "adapter_version": ADAPTER_VERSION,
         **summary,

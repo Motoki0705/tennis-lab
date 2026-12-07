@@ -113,6 +113,65 @@ def test_interrupted_save_is_recovered_on_edit_start(editor, monkeypatch):
     assert recovered.clips[0].clip_key == "clip_000"
 
 
+@pytest.mark.parametrize("interrupt", [False, True], ids=["commit", "recover"])
+def test_match_and_score_are_synced_before_clearing_rollback_record(
+    editor, monkeypatch, interrupt
+):
+    editor.edit(Edit(revision=0, action="set_match", match=_match_payload()))
+    editor.edit(Edit(
+        revision=1, action="set_score", name="clip_000",
+        score=_anchor_winner(
+            before={"sets": [0, 0], "games": [0, 0], "points": [0, 0]}, winner="A",
+        ),
+    ))
+    layout = editor.layout
+    pending = layout.annotation_dir / ".pending.json"
+    write_json = storage.write_json_atomic
+    sync_directory = storage.sync_directory
+    calls = []
+
+    def write(path, document):
+        if interrupt and path == layout.score_json:
+            raise KeyboardInterrupt
+        write_json(path, document)
+        calls.append(("write", path, pending.exists()))
+
+    def sync(path):
+        sync_directory(path)
+        calls.append(("sync", path, pending.exists()))
+
+    monkeypatch.setattr(storage, "write_json_atomic", write)
+    monkeypatch.setattr(storage, "sync_directory", sync)
+    edit = Edit(
+        revision=2, action="set_match", match={**_match_payload(), "first_server": "B"}
+    )
+    if interrupt:
+        with pytest.raises(KeyboardInterrupt):
+            editor.edit(edit)
+        with pytest.raises(ValueError, match="interrupted"):
+            load_annotation(layout)
+        project, digest = load_annotation(layout, recover=True)
+        assert digest == editor.digest
+        server = "A"
+        writes = [("write", layout.match_json, True)]
+    else:
+        editor.edit(edit)
+        project, digest = load_annotation(layout)
+        assert digest == editor.digest
+        server = "B"
+        writes = [("write", layout.match_json, True), ("write", layout.score_json, True)]
+    assert project.match.first_server == project.clips[0].score.server == server
+    assert calls == [
+        ("sync", layout.root, False),
+        ("write", pending, True),
+        ("sync", layout.annotation_dir, True),
+        *writes,
+        ("sync", layout.root, True),
+        ("sync", layout.annotation_dir, True),
+        ("sync", layout.annotation_dir, False),
+    ]
+
+
 def test_another_editor_cannot_overwrite_a_saved_revision(editor):
     stale = Editor(editor.project, editor.infos, editor.layout)
     editor.edit(Edit(revision=0, action="offsets", offsets_sec=[0, 0.25]))

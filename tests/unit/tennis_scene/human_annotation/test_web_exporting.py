@@ -1,9 +1,8 @@
 """Publication is transactional even when replacing an existing annotated clip."""
 
-from pathlib import Path
-
 import pytest
 
+from src.tennis_scene.human_annotation import export
 from src.tennis_scene.human_annotation.export import (
     ExportSettings,
     plan_clip_export,
@@ -11,7 +10,7 @@ from src.tennis_scene.human_annotation.export import (
 )
 
 
-def test_failed_publication_restores_existing_clip(
+def test_failed_directory_exchange_keeps_existing_clip(
     two_camera_project, two_camera_infos, tmp_path, match_layout, monkeypatch
 ):
     settings = ExportSettings(match_layout.root, 30, 64, 36, 17, True)
@@ -23,23 +22,20 @@ def test_failed_publication_restores_existing_clip(
     (destination / "annotation.txt").write_text("existing annotation")
     staging = tmp_path / "staging"
     staged_clip = staging / plan.clip_name
-    staged_clip.mkdir(parents=True)
-    (staged_clip / "new.mp4").write_bytes(b"new video")
+    (staged_clip / "media").mkdir(parents=True)
+    (staged_clip / "clip.json").write_text("{}")
+    (staged_clip / "media/cam0.mp4").write_bytes(b"new video")
 
-    rename = Path.rename
+    def fail_exchange(source, target, *, flags):
+        assert (source, target, flags) == (staged_clip, destination, export.RENAME_EXCHANGE)
+        raise OSError("publish rename failed")
 
-    def fail_this_rename(path, target):
-        if path == staged_clip:
-            raise OSError("publish rename failed")
-        return rename(path, target)
-
-    monkeypatch.setattr(Path, "rename", fail_this_rename)
+    monkeypatch.setattr(export, "renameat2", fail_exchange)
     with pytest.raises(OSError, match="publish rename failed"):
         publish_export(staged_clip, plan, overwrite=True)
     assert (destination / "annotation.txt").read_text() == "existing annotation"
-    assert not (destination / "new.mp4").exists()
-    assert (staged_clip / "new.mp4").read_bytes() == b"new video"
-    assert not (staging / "previous-output").exists()
+    assert not (destination / "media").exists()
+    assert (staged_clip / "media/cam0.mp4").read_bytes() == b"new video"
     with pytest.raises(ValueError, match="already contains files"):
         publish_export(staged_clip, plan, overwrite=False)
     assert (destination / "annotation.txt").is_file()

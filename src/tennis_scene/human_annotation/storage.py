@@ -18,7 +18,7 @@ from src.tennis_scene.human_annotation.project import (
     _require_exact_keys,
 )
 from src.tennis_scene.match_layout import HUMAN_AUTHOR, MatchLayout, match_lock
-from src.utils.io import load_json, write_json_atomic
+from src.utils.io import load_json, sync_directory, write_json_atomic
 
 ANNOTATION_SCHEMA_VERSION = 1
 _HEADER = {"schema_version": ANNOTATION_SCHEMA_VERSION, "created_by": HUMAN_AUTHOR}
@@ -212,13 +212,18 @@ def _recover(layout: MatchLayout, pending: Path) -> None:
         )
     ):
         raise ValueError(f"Invalid pending annotation save for {layout.match_id}")
+    restored_directories: set[Path] = set()
     for name, content in previous.items():
         path = allowed[name]
         if content is None:
             path.unlink(missing_ok=True)
         else:
             _restore_file(path, content)
+        restored_directories.add(path.parent)
+    for directory in sorted(restored_directories):
+        sync_directory(directory)
     pending.unlink()
+    sync_directory(pending.parent)
 
 
 def load_annotation(
@@ -267,14 +272,23 @@ def save_annotation(
             previous = {
                 layout.relative(path): previous_text.get(path) for path in changed
             }
+            layout.annotation_dir.mkdir(exist_ok=True)
+            # Persist the directory entry and rollback record before replacing
+            # any of the files it covers.
+            sync_directory(layout.root)
             write_json_atomic(pending, previous)
+            sync_directory(pending.parent)
             try:
                 for path, value in changed.items():
                     write_json_atomic(path, value)
+                for directory in sorted({path.parent for path in changed}):
+                    sync_directory(directory)
                 _, digest, _ = _read_documents(layout)
                 pending.unlink()
             except Exception:
                 _recover(layout, pending)
                 raise
+            # The absence of the rollback record is the durable commit point.
+            sync_directory(pending.parent)
         assert digest is not None
         return digest
