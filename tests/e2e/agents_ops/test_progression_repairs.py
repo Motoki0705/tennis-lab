@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from tests.e2e.agents_ops.test_manual_worker_runs import latest, store, task
+from tests.e2e.agents_ops.test_manual_worker_runs import latest, run, store, task
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_merge_progression import Backend, Clock
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
@@ -175,7 +175,9 @@ def test_live_adapter_resumes_creating_session_and_consumes_strict_report(
     )
 
 
-@pytest.mark.parametrize("failure", ["runtime_failed", "prompt_too_large"])
+@pytest.mark.parametrize(
+    "failure", ["runtime_failed", "prompt_too_large", "startup_failed"]
+)
 def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -187,6 +189,8 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     details = {"reason": "merge_conflict"}
     if failure == "runtime_failed":
         monkeypatch.setenv("MANUAL_RUNNER_EXIT", "7")
+    elif failure == "startup_failed":
+        monkeypatch.setenv("MANUAL_STARTUP_FAILED", "1")
     else:
         details["log"] = "x" * limit
     attempt = {"id": "repair-1", "details": details}
@@ -197,8 +201,9 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
 
     assert report["outcome"] == "failed"
     saved = task(p).get("repair_attempts", {}).get("repair-1")
-    if failure == "runtime_failed":
-        assert report["reason"] == "repair runtime ended with cli_error"
+    if failure != "prompt_too_large":
+        expected = "startup_failed" if failure == "startup_failed" else "cli_error"
+        assert report["reason"] == f"repair runtime ended with {expected}"
         assert saved["launch_state"] == "ended"
         assert len(calls.read_text().splitlines()) == launched + 1
     else:
@@ -211,8 +216,18 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     # Recovering the same attempt reaches the same conclusion without raising.
     recovered = live.backend.recover_repair(live.state, live.target, attempt)
     assert recovered["outcome"] == "failed"
-    if failure == "runtime_failed":
+    if failure != "prompt_too_large":
         assert recovered == report
+        progression = importlib.import_module("lib.ops_review.progression")
+        for attempt_details in ({}, {"wait_result": {"kind": "local"}}):
+            counts = progression.repair_usage(
+                [{**attempt, "details": attempt_details, "report": report}]
+            )
+            if failure == "startup_failed":
+                assert counts["not_started"] == 1
+                assert counts["repairs"] == counts["verification_resumes"] == 0
+            else:
+                assert counts["not_started"] == 0
     else:
         assert recovered["reason"] == (
             "repair launch failed before its reservation; no runtime started"
@@ -245,6 +260,75 @@ def test_direct_repair_reports_conflicting_open_prs_before_launch(
     assert action["command"] == "review-inspect"
     assert action["arguments"] == {"repo": "o/r", "prs": [42, 43]}
     assert not task(p).get("repair_attempts")
+
+
+def test_review_continuation_recovers_unclaimed_manual_repair(
+    reserved: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p = reserved
+    live = live_adapter(p, monkeypatch)
+    first = latest(p)
+    target = live.target
+    target["branch"] = live.before["contract"]["branch"]
+    session_contract = importlib.import_module("lib.agent_settings").session_contract
+    target["worker"]["source"] = {
+        "session_id": live.before["runtime"]["session_id"],
+        "contract": session_contract(live.before["contract"]),
+    }
+    run(
+        p,
+        "--resume",
+        "--repair-id",
+        "legacy-unclaimed",
+        "--repair-pr",
+        "42",
+        ok=False,
+        MANUAL_ADMISSION_FAILURE="1",
+    )
+    rejected = latest(p)
+    assert rejected != first and not rejected.exists()
+    target["attempts"] = [{"id": "legacy-unclaimed"}]
+    target.update(stage="parent_wait", resume_stage="blocker_wait")
+    refresh = importlib.import_module("lib.ops_review.progression_workers").refresh
+    with live.backend.store.operation("o/r#1"):
+        refresh(live.backend, live.state, None)
+    assert (
+        task(p)["repair_attempts"]["legacy-unclaimed"]["launch_state"]
+        == "cancelled_unstarted"
+    )
+    assert latest(p) == first
+    assert live.backend.recover_repair(
+        live.state, target, {"id": "legacy-unclaimed"}
+    ) == {
+        "outcome": "reserved",
+        "not_started": True,
+    }
+    previous = target["worker"]["source"]["session_id"]
+    monkeypatch.setenv(
+        "MANUAL_PLANNING_FINAL",
+        json.dumps(
+            {
+                "schema_version": 1,
+                "repair_id": "retry",
+                "pr": 42,
+                "outcome": "repaired",
+                "head_sha": p.state()["prs"][0]["head"]["sha"],
+                "summary": "Verified fixture.",
+                "verification": ["Passed."],
+                "parent_request": None,
+            }
+        ),
+    )
+    report = live.backend.repair(
+        live.state,
+        target,
+        {"id": "retry", "details": {"reason": "Continue after refusal"}},
+    )
+    assert report["outcome"] == "repaired"
+    actual = json.loads((latest(p) / "result.json").read_text())
+    assert actual["runtime"]["session_id"] == previous
+    assert actual["previous_run"] == str(first)
 
 
 def test_blockers_reach_creator_during_two_concurrent_receipt_waits(

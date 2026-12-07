@@ -411,11 +411,13 @@ class LiveBackend:
             return {
                 "outcome": "needs_parent",
                 "parent_request": "PR has no registered creating Codex worker",
+                "not_started": True,
             }
         if attempt["details"].get("blockers") and not worker.get("source"):
             return {
                 "outcome": "needs_parent",
                 "parent_request": "creating worker session provenance is missing",
+                "not_started": True,
             }
         details = json.dumps(attempt["details"], ensure_ascii=False, indent=2)
         try:
@@ -469,12 +471,16 @@ class LiveBackend:
             )
         except InstructionTooLarge as exc:
             # Raised before the turn is reserved; no runtime started.
-            return failed(f"repair prompt rejected before launch: {exc}")
+            return {
+                **failed(f"repair prompt rejected before launch: {exc}"),
+                "not_started": True,
+            }
         except OpenPRConflict as exc:
             return {
                 "outcome": "needs_parent",
                 "parent_request": str(exc),
                 "next_actions": exc.next_actions,
+                "not_started": True,
             }
         except RegistryConflict:
             raise  # The controller recovers the same attempt before retrying admission.
@@ -483,7 +489,11 @@ class LiveBackend:
                 raise
             observed = self.recover_repair(state, target, attempt)
             if observed == failed(REPAIR_NOT_RESERVED):
-                return {"outcome": "needs_parent", "parent_request": str(exc)}
+                return {
+                    "outcome": "needs_parent",
+                    "parent_request": str(exc),
+                    "not_started": True,
+                }
             raise
         if code:
             if receipt.get("retryable_conflict"):
@@ -495,6 +505,7 @@ class LiveBackend:
                     "outcome": "needs_parent",
                     "parent_request": receipt.get("reason")
                     or "Repair launch was rejected before starting; inspect the admission result",
+                    "not_started": True,
                 }
             if receipt.get("runner_summary") is None:
                 raise ValueError(f"repair worker failed: {receipt}")
@@ -511,8 +522,8 @@ class LiveBackend:
 
         ``None`` means the evidence cannot decide. An attempt that was never
         reserved, whose runtime ended without completing, or whose final report
-        is unusable is ``failed``; it counts toward the repair limit and returns
-        to the parent instead of being recovered again.
+        is unusable is ``failed``. Proven pre-start failures do not consume a
+        repair or verification-resume slot.
         """
         from dispatcher.runtime import Runtime
 
@@ -542,6 +553,7 @@ class LiveBackend:
                         "outcome": "needs_parent",
                         "parent_request": job.get("diagnostic")
                         or "creating worker launch was refused",
+                        "not_started": True,
                         **(
                             {"next_actions": actions}
                             if (actions := job.get("admission_next_actions"))
@@ -558,10 +570,11 @@ class LiveBackend:
                     # run_worker saves the reservation before the runtime starts.
                     return failed(REPAIR_NOT_RESERVED)
                 if saved["launch_state"] in {
-                    "reserved",
                     "cancelled_unstarted",
                     "capacity_deferred",
                 }:
+                    return {"outcome": "reserved", "not_started": True}
+                if saved["launch_state"] == "reserved":
                     return {"outcome": "reserved"}
                 command = saved["command"]
                 directory = Path(command[command.index("--run-dir") + 1])
@@ -579,10 +592,16 @@ class LiveBackend:
         record = proof["record"]
         if record.get("result") != "completed":
             error = record.get("error")
-            return failed(
+            failure = failed(
                 f"repair runtime ended with {record.get('turn_end_reason')}"
                 + (f": {error[:ERROR_CHARS]}" if isinstance(error, str) else "")
             )
+            if (
+                record.get("turn_end_reason") == "startup_failed"
+                and record.get("agent_spawned") is False
+            ):
+                failure["not_started"] = True
+            return failure
         try:
             if blockers := attempt.get("details", {}).get("blockers"):
                 expected = worker["source"]

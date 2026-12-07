@@ -13,6 +13,102 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import fake_reviewer, prepared, request
 from tests.e2e.agents_ops.test_worker_followup import prepare_service
+from tests.support.agents_ops.decision_logs import journal, result
+
+
+def test_publication_maintenance_failure_and_timeout_are_visible(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.cli("register")
+    record = result()
+    journal.Journal(state_dir(p), "o/r", 1).capture(record["id"], record)
+    invocation = "a" * 32
+    interrupted = p.cli(
+        "maintain-publications",
+        parent=None,
+        ok=False,
+        extra={"INVOCATION_ID": invocation},
+        entry=(
+            "-c",
+            """
+from parent import cli_impl, publication_maintenance
+
+def interrupted(*args, **kwargs):
+    raise SystemExit(143)
+
+publication_maintenance.publish_decision_boundary = interrupted
+raise SystemExit(cli_impl.main())
+""",
+        ),
+    )
+    assert interrupted.returncode == 143
+    stopped = json.loads(p.cli("status").stdout)
+    assert (
+        stopped["publication_maintenance"]["sweep"]["error"]
+        == "maintenance_interrupted"
+    )
+    p.cli(
+        "maintain-publications",
+        "--service-exit",
+        parent=None,
+        extra={"INVOCATION_ID": invocation, "SERVICE_RESULT": "timeout"},
+    )
+    timed_out = json.loads(p.cli("status").stdout)
+    sweep = timed_out["publication_maintenance"]["sweep"]
+    assert sweep["status"] == "failed" and sweep["error"] == "service_timeout"
+    assert sweep["stage"] == "decision_logs" and sweep["parent"] == 1
+    assert sweep["checked"] == 0 and sweep["unchecked"] == 1
+    assert timed_out["remaining_publications"][0]["unpublished_count"] > 0
+
+    partial = p.cli(
+        "maintain-publications",
+        parent=None,
+        ok=False,
+        entry=(
+            "-c",
+            """
+from threading import Event
+from parent import cli_impl, publication_maintenance
+
+publication_maintenance.SWEEP_BUDGET_SECONDS = 0.75
+publication_maintenance.publish_decision_boundary = lambda *args, **kwargs: Event().wait()
+raise SystemExit(cli_impl.main())
+""",
+        ),
+    )
+    assert partial.returncode == 2
+    partial_report = json.loads(partial.stdout)
+    assert partial_report["remaining"] == []
+    assert partial_report["maintenance"]["status"] == "partial"
+    assert partial_report["maintenance"]["unchecked"] == 1
+    assert partial_report["maintenance"]["error"] == "maintenance_budget_exhausted"
+
+    failed = p.cli(
+        "maintain-publications",
+        parent=None,
+        ok=False,
+        extra={"INVOCATION_ID": "b" * 32},
+        entry=(
+            "-c",
+            """
+from parent import cli_impl, publication_maintenance
+from worker_logs.journal import PublicationError
+
+def unavailable(*args, **kwargs):
+    raise PublicationError("git_failed", "private diagnostic")
+
+publication_maintenance.publish_decision_boundary = unavailable
+raise SystemExit(cli_impl.main())
+""",
+        ),
+    )
+    assert failed.returncode == 2
+    assert json.loads(failed.stdout)["remaining"][0]["error"] == "git_failed"
+    observed = json.loads(p.cli("status").stdout)
+    assert observed["publication_maintenance"]["sweep"]["parent_error"] == "git_failed"
+    assert observed["remaining_publications"] == timed_out["remaining_publications"]
+    assert "private diagnostic" not in json.dumps(observed)
 
 
 def follow(response: dict[str, Any], command: str) -> tuple[str, ...]:

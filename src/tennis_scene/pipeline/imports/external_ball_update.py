@@ -244,7 +244,7 @@ def update_clip(
     if (
         index.get("schema") != "tennis_scene_index_v1"
         or document_digest(source) != index["source_sha256"]
-        or (manifest.dataset_id, manifest.video_id)
+        or (manifest.match_id, manifest.match_id)
         != (court.side.decision.dataset_id, court.side.decision.video_id)
         or source.clip_id != clip_record.clip_id
         or source.camera_ids != clip.camera_ids

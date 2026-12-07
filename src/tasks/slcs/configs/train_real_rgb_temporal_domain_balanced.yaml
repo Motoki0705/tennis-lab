@@ -6,8 +6,6 @@ data:
   domain_sampling:
     enabled: true
     video_domains:
-      video_000: meiji
-      broadcast_shanghai: broadcast
-      broadcast_washington: broadcast
+      match_001: meiji
 run:
   output_dir: ${tennis_output:slcs,train,real_rgb_temporal_domain_balanced,${tennis_run_id:}}

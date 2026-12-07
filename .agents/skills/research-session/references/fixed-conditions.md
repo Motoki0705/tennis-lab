@@ -3,7 +3,7 @@
 人間が [研究issueのテンプレート](../../../../.github/ISSUE_TEMPLATE/04_research_theme.md) から
 `issue:parent` と `research` を付けて起票する。研究対象の選択と親の起動は人間が行う。
 親は本文とコメントを読み、`tl parent --parent "$research_issue" status` で担当と既存の作業を確認する。
-引受を指示されたセッションが [担当と合意](../../parent-session/references/ownership.md) に従って
+引受を指示されたセッションが [担当と合意](../../parent-session/SKILL.md#担当と合意) に従って
 `register --summary` する。
 上位の親を持つ研究issueは [親子issueの書式](../../../ops/issues/README.md#本文) に従い、親と子の両方の必須節を揃える。
 
@@ -25,7 +25,7 @@
 例えば、一つの主指標について事前に決めた区間推定で改善が示され、残りのすべてが事前に定めた非劣性の許容幅を満たせば採用候補とする。
 
 研究issueの本文を固定条件の正本とする。人間の確認後、本文の合意と受入条件に対応する
-JSONを [担当と合意](../../parent-session/references/ownership.md) に従って用意し、
+JSONを [担当と合意](../../parent-session/SKILL.md#担当と合意) に従って用意し、
 `tl parent --parent "$research_issue" agree --spec "$agreement_file"` で保存する。
 合意の保存後、[研究ループの子を作る](loop.md#研究ループの子を作る)。
 固定条件を変えるときは人間と再合意し、本文の変更履歴と合意の版を更新する。

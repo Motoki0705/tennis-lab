@@ -175,11 +175,12 @@ class Guard:
             require(not any(p in text for p in self.private), "private_value")
             require(not TOKEN.search(text), "credential")
             require(not SESSION_TOKEN.search(text), "private_identifier")
+            # Python tests printability in C. Inspect Unicode categories for
+            # non-printable text because some separators are allowed here.
+            characters = text.replace("\n", "").replace("\r", "").replace("\t", "")
             require(
-                not any(
-                    unicodedata.category(c).startswith("C") and c not in "\n\r\t"
-                    for c in text
-                ),
+                characters.isprintable()
+                or not any(unicodedata.category(c).startswith("C") for c in characters),
                 "control_character",
             )
             # Inspect raw URLs too: decoding an encoded quote/bracket before

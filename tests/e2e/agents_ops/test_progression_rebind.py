@@ -300,9 +300,16 @@ def test_gate_recovers_retargeted_pr_with_verified_creator(reserved: ParentEnv) 
             "operations": [
                 "merge-status",
                 "worker-diagnostics",
+                "merge-abandon (closed without merge)",
                 "merge-rebind",
                 "merge-continue",
             ],
+            "repair_usage": {
+                "repairs": 0,
+                "not_started": 1,
+                "verification_waits": 0,
+                "verification_resumes": 0,
+            },
         }
     ]
     assert json.loads(p.cli("merge-parked", parent="2").stdout)["runs"] == []

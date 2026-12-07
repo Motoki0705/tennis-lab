@@ -193,8 +193,8 @@ checkpoint本体の保存configだけを根拠にする(ファイル名から推
 学習窓は `model.num_frames` に固定し、`eval_stride: null` はその長さごとの窓を意味する。
 `data.source=store` のみ受け付け、廃止したWeb・staged・旧sourceへのフォールバックは行わない。
 
-統一storeの新規生成は `scripts/generate_dataset.py` が担当する。TrackNetの配布形式、
-Meiji、chat annotationの入力位置とsplitは `configs/generate_dataset.yaml` に定義する。
+統一storeの新規生成は `scripts/generate_dataset.py` が担当する。TrackNetとchat annotationの入力位置とsplitは `configs/generate_dataset.yaml` に定義する。
+Meijiも取り込む場合は `sources.meiji` を追加し、`root` には試合ディレクトリ `match_NNN` または試合をまとめた親ディレクトリを指定する。`split` で試合IDを割り当てる。
 生成済みstoreの利用には原本不要だが、新規生成には選択したsourceの原本が必要。
 入力やsplitを変更して生成するときは `dataset.version` に新しいversionを指定する。
 生成先には全frameのJPEG shard、注釈index、metadata、READMEを保存する。

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from math import isclose, isfinite
 from typing import Any, Generic, Literal, TypeVar
 
 from src.tennis_scene.analytics.point_outcome.scoring import (
@@ -11,7 +12,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     initial_position,
     side_for_team,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.human_annotation.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
@@ -112,6 +113,35 @@ def select_score_transition(
         if previous is None or edge.before == previous:
             return index, edge
     raise ValueError("Candidate score transitions do not extend the selected path")
+
+
+def ranked_score_transitions(
+    transitions: Sequence[ScoreTransition],
+    previous: Collection[ScoreCandidate] | None,
+    weights: Sequence[float] | None,
+) -> tuple[tuple[int, ScoreTransition], ...]:
+    """Carry every equally supported observation-based transition forward."""
+    if weights is not None and (
+        len(weights) != len(transitions) or not all(isfinite(weight) for weight in weights)
+    ):
+        raise ValueError("Candidate score weights must align with all transitions")
+    if weights is None and (previous is None or len(previous) == 1):
+        # Historical ledgers record their ranking as an ordered list.
+        return (select_score_transition(transitions, next(iter(previous)) if previous else None),)
+    available = tuple(
+        (index, edge)
+        for index, edge in enumerate(transitions)
+        if previous is None or edge.before in previous
+    )
+    if not available:
+        raise ValueError("Candidate score transitions do not extend the selected path")
+    if weights is None:
+        return available
+    peak = max(weights[index] for index, _ in available)
+    return tuple(
+        (index, edge) for index, edge in available
+        if isclose(weights[index], peak, rel_tol=0, abs_tol=1e-12)
+    )
 
 
 @dataclass(frozen=True, slots=True)

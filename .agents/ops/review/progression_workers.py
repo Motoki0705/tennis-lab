@@ -98,6 +98,12 @@ def refresh(backend: Any, state: dict[str, Any], prs: list[int] | None) -> None:
     from dispatcher.repairs import register_progression
     from lib.ops_review import blocker_resolution
     from lib.ops_review.progression_backend import ProgressionGitHub
+    from parent.manual_workers import (
+        cancel_worker_launch,
+        latest_run,
+        repair_for_run,
+        unclaimed_repair,
+    )
     from parent.review_handoff import runner_ended
 
     selected = [
@@ -150,6 +156,18 @@ def refresh(backend: Any, state: dict[str, Any], prs: list[int] | None) -> None:
                     cursor = step["to"]
             if cursor != current:
                 raise ValueError("creating worker continuation lineage is unconfirmed")
+            if worker["kind"] == "manual":
+                directory = latest_run(session, task)
+                reserved = repair_for_run(task, directory)
+                if (
+                    reserved
+                    and unclaimed_repair(task, directory)
+                    and any(
+                        a["id"] == reserved["request"]["repair_id"]
+                        for a in target["attempts"]
+                    )
+                ):
+                    cancel_worker_launch(session, worker["child"], directory)
             runner_ended(session, worker["child"], persist=False)
             actual = source(session, worker["child"], allow_failed=True)
             if not migrated and (

@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
-    select_score_transition,
+    ranked_score_transitions,
 )
 from src.tennis_scene.analytics.statistics_attribution import only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
@@ -236,7 +236,7 @@ def score_candidate_population(
     stop = None
     last_transitions: tuple[ScoreTransition, ...] = ()
     opening_count = None
-    path_state: ScoreCandidate | None = None
+    path_states: set[ScoreCandidate] | None = None
 
     @cache
     def opportunities(candidate: ScoreCandidate, server: Side) -> ScoreOpportunity:
@@ -262,9 +262,12 @@ def score_candidate_population(
         if stop is not None:
             raise ValueError("Candidate score transitions resume after a hold")
         if select_path:
-            _, edge = select_score_transition(transitions, path_state)
-            transitions = (edge,)
-            path_state = edge.after
+            transitions = tuple(
+                edge for _, edge in ranked_score_transitions(
+                    transitions, path_states, evidence.get("transition_weights")
+                )
+            )
+            path_states = {edge.after for edge in transitions}
         if opening_count is None:
             opening_count = transitions[0].before.position.count
             starts = dict.fromkeys((edge.before for edge in transitions), index)

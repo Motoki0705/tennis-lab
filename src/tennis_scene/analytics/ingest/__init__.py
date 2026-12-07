@@ -1,1 +1,1 @@
-"""Read-only multiview-v4 and Clip Studio adapters for analytics ingest."""
+"""Read-only multiview-v4 and Human Annotation adapters for analytics ingest."""

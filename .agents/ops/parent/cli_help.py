@@ -8,35 +8,41 @@ from collections.abc import Mapping
 
 # The parser supplies the option syntax. This index describes the task and
 # routes the parent to the matching part of the skill when it needs context.
-TOPICS = {
-    "ownership": (
+TOPICS = (
+    (
+        "SKILL.md#担当と合意",
         "担当と合意",
         "inbox status register checking agreement-template agree wait-supplement summary assignments handoff receive-proposal basis-input basis-record basis-check basis-revoke agreement-ignore-comments",
     ),
-    "workers": (
+    (
+        "SKILL.md#分割と委任",
         "委任と統合",
         "create-child-template create-child delegate receive-worker configure-delegation stop resume",
     ),
-    "dispatch": (
+    (
+        "references/dispatch.md",
         "自律親",
         "workflow-report record-cancellation",
     ),
-    "review": (
+    (
+        "SKILL.md#レビューと受入",
         "正式レビューとマージ",
-        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-continue merge-rebind merge-confirm",
+        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-abandon merge-continue merge-rebind merge-confirm",
     ),
-    "finish": (
+    (
+        "SKILL.md#レビューと受入",
         "記録と終了",
         "notify acceptance-template release improvement improvement-propose improvement-decide improvement-extract improvement-expire project-setup project-sync",
     ),
-    "feedback": ("親運用の改善点", "feedback feedback-rotate"),
-    "recovery": (
+    ("references/feedback.md", "親運用の改善点", "feedback feedback-rotate"),
+    (
+        "SKILL.md#レビューと受入",
         "照合と復旧",
         "reconcile verify-result note decide worker-diagnostics stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log maintain-publications state-migrate",
     ),
-    "board": ("親同士の掲示板", "board"),
-    "display": ("Herdrの担当表示", "display"),
-}
+    ("references/board.md", "親同士の掲示板", "board"),
+    ("references/display.md", "Herdrの担当表示", "display"),
+)
 
 # Example suffixes follow the common prefix printed by the top-level help.
 EXAMPLES = {
@@ -44,17 +50,36 @@ EXAMPLES = {
     "receive-worker": "receive-worker --timeout 300\nワーカーとレビュー・マージ進行の出来事を受領する。進行を絞るには --run-id RUN、通知の特定結果は --result-id ID。自律親の休止は --park。",
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
-    "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
-    "agree": "agree --spec -\nagreement-template で作った input を渡す。",
+    "handoff": (
+        "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n"
+        "渡す親は --note-file、受ける親が --accept を使う。\n"
+        "双方のメモ本文はGitHubの公開証拠用Issueに載る。"
+        "セッションID・非公開のrunやworktreeのパス・秘密を除き、公開できる内容だけを書く。"
+    ),
+    "agree": "agree --spec -\nagreement-template で作った input を渡す。掲示板の回答を使う場合は human_confirmation に回答の原文を置き、改行して最終行を「出典 board:回答の投稿ID」にする。質問への回答では回答の投稿IDを指定する。",
     "create-child": "create-child --spec -\ncreate-child-template で作った input を渡す。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",
     "record-worker-ended": "record-worker-ended --child 1217 --worker quality --delegation-id DELEGATION_ID --evidence-file ended.md\nstatusで対象IDを取得し、runnerと子孫の終了・回収を照合した根拠を書く。",
-    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。",
+    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。検証対象を一つに絞る場合は --pr PR を加える。",
     "review-request": "review-request --prs 1250\nPR本文と対象HEADの受領済みワーカー結果を使う。重点は --instruction、依頼理由は --reason。再送時は既存runを返す。",
     "review-preflight": "review-preflight --issues 1217\n着手時の閉鎖予定Issueを照合する。PR作成後は --prs 1250 を指定する。記録専用は --operation merge-knowledge --evidence-file verified.json を追加する。",
-    "merge-knowledge": "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n選択したPR番号・完全HEADの受入確認をversion 1 JSONで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。JSONとPR本文の書式は parent-session の「記録専用PRをマージする」を参照。",
-    "merge-continue": 'merge-continue --run-id RUN --blocker-decisions decisions.json\n{"schema_version":1,"decisions":[{"pr":1250,"id":"B1","action":"withdraw","reason":"合意した契約では再現条件をサポートしないため。"}]}\n修正を求める場合は request_fix。障害復旧は --instruction-file FILE。レビュー再試行では --retry-review ROUND を加える。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。結果は receive-worker で受け取る。',
+    "merge-knowledge": (
+        "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n"
+        '{"schema_version":1,"prs":[{"pr_number":1250,"head_sha":"0123456789abcdef0123456789abcdef01234567","acceptance":"verified","execution":"verified","summary":"指定した評価32件の出力を現HEADの実行証拠と照合した。"}]}\n'
+        "実行を伴わない受入では execution を not_required にする。保存済みnoteは --evidence-ref SHA（またはURL）。\n"
+        "PR本文は .agents/ops/review/README.md#記録専用prの実行証拠 を参照。"
+    ),
+    "merge-continue": (
+        "merge-continue --run-id RUN --blocker-decisions decisions.json\n"
+        '{"schema_version":1,"decisions":[{"pr":1250,"id":"B1","action":"withdraw","reason":"合意した契約では再現条件をサポートしないため。"}]}\n'
+        "修正を求める場合は request_fix。親が修正を確認した場合は confirm_fix に完全な head_sha と "
+        'verification（例 [{"status":"passed","summary":"対象HEADで再現テストに合格"}]）を加える。'
+        "全指摘の取り下げ後に親が新しいHEADを確認する場合は confirm_head を使い、id を省く。\n"
+        "障害復旧は --instruction-file FILE。レビュー再試行では --retry-review ROUND を加える。"
+        "記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。結果は receive-worker で受け取る。"
+    ),
     "merge-hold": "merge-hold --run-id RUN --reason 確認する理由\n以降の自動修正起動とマージ送信を保留する。稼働中の旧controllerが保留に未対応の場合はエラーを返す。",
+    "merge-abandon": "merge-abandon --run-id RUN --pr 1250 --reason 取り下げた理由\nGitHubで閉じた未マージPRのレビュー進行を終了し、未解決の指摘をPR取り下げとして記録する。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
     "merge-rebind": "merge-rebind --run-id RUN --template\n返された input の理由などを記入し、案内された --spec - に渡す。再結合後は同じrunを続行する。",
@@ -130,10 +155,13 @@ def configure(
         "日次jobのimprovement-expireはtimerがtl経由で実行する。.agents/ops/parent/README.md「改善提案の期限」参照。",
         "",
     ]
-    for reference, (title, names) in TOPICS.items():
+    for reference, title, names in TOPICS:
         lines.append(
             textwrap.fill(
-                names, width=86, initial_indent=f"{title}  ", subsequent_indent="    ",
+                names,
+                width=86,
+                initial_indent=f"{title}  ",
+                subsequent_indent="    ",
                 break_on_hyphens=False,
             )
         )
@@ -141,13 +169,13 @@ def configure(
             command = commands[name]
             command.formatter_class = argparse.RawDescriptionHelpFormatter
             command.description = DESCRIPTIONS.get(name, title)
-            path = f".agents/skills/parent-session/references/{reference}.md"
+            path = f".agents/skills/parent-session/{reference}"
             example = EXAMPLES.get(name)
             command.epilog = (
                 f"使用例（--parent などの共通引数の後）\n  {example}\n\n"
                 if example
                 else ""
-            ) + f"手順  {path}"
+            ) + f"判断の要点  {path}"
             if any(
                 a.dest == "spec" or a.dest.endswith("_file") for a in command._actions
             ):

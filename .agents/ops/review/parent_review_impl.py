@@ -86,14 +86,25 @@ def save_execution(
     )
 
 
-def saved_request(review_dir: Path, request: dict[str, Any]) -> dict[str, Any]:
+def saved_request(
+    review_dir: Path,
+    request: dict[str, Any],
+    *,
+    withdrawn: frozenset[int] = frozenset(),
+) -> dict[str, Any]:
     saved = read(review_dir / "request.json")
+    saved_prs = [p["number"] for p in saved["prs"]]
+    expected = [
+        p["number"]
+        for p in request["prs"]
+        if p["number"] in saved_prs or p["number"] not in withdrawn
+    ]
     if (
         any(
             saved.get(key) != request[key]
             for key in ("review_run_id", "repo", "parent_issue", "instruction")
         )
-        or [p["number"] for p in saved["prs"]] != [p["number"] for p in request["prs"]]
+        or saved_prs != expected
         or {
             **saved["authorization"],
             "generation": request["authorization"]["generation"],
@@ -102,6 +113,18 @@ def saved_request(review_dir: Path, request: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("saved review intent does not match progression")
     return saved
+
+
+def recover_request(review_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
+    prs = review_targets(state, include_withdrawn=True)
+    withdrawn = frozenset(
+        p["number"]
+        for p in prs
+        if state["targets"][str(p["number"])]["stage"] == "withdrawn"
+    )
+    return saved_request(
+        review_dir, {**state["request"], "prs": prs}, withdrawn=withdrawn
+    )
 
 
 def require_matching_runtime(
@@ -339,7 +362,7 @@ def reserve_retry(
     require_prior_failures(state, directory, review_dir)
     request = {**state["request"], "prs": review_targets(state)}
     launch = review_launch_directory(review_dir, review_attempt(execution_path))
-    materials = saved_request(launch, request)
+    materials = recover_request(launch, state)
     failure = retry_failure(
         review_runner(state),
         launch,
@@ -431,7 +454,7 @@ def run_review(
             )
         guarded = read(execution_path).get("guarded_launch") is True
         require_launch_ended(launch, guarded)
-        saved = saved_request(launch, request)
+        saved = recover_request(launch, state)
         record = ended_runtime(runner, runtime)
         if not capacity_refusal(record):
             result = completed_result(review_dir, launch, saved, record)
@@ -706,7 +729,9 @@ def publish_result(
     # controller can reconcile its display without launching an agent.
     request = state["request"]
     prs = [p["number"] for p in review_targets(state)]
-    if result.get("reviewed_heads", {}).keys() != {str(pr) for pr in prs}:
+    reviewed = result.get("reviewed_heads", {}).keys()
+    bound = {str(p["number"]) for p in review_targets(state, include_withdrawn=True)}
+    if not {str(pr) for pr in prs} <= reviewed <= bound:
         raise ValueError("saved review does not match its publication targets")
     prior_errors = result.pop("publication_errors", None)
     root = Path(state["checkout"])

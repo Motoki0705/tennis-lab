@@ -68,7 +68,7 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
             overrides=[
                 f"paths.data_root={structured_dataset.parent}",
                 f"paths.artifact_root={structured_dataset.parent / 'artifacts'}",
-                "dataset_directory=dataset",
+                "match_directory=match_001",
                 'pipeline_overrides=["event_detection.method=rule"]',
             ],
         )
@@ -76,7 +76,7 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
     assert calls == [PathRole.DATA]
     assert (
         structured_dataset
-        / "videos/video_000/clips/clip_000/annotations/tennis_scene/annotation.json"
+        / "clips/clip_000/annotations/tennis_scene/annotation.json"
     ).is_file()
 
 
@@ -105,7 +105,7 @@ with patch.object(TennisSceneOrchestrator, "from_runtime_config",
             sys.executable, "-c", harness,
             f"paths.data_root={structured_dataset.parent}",
             f"paths.output_root={structured_dataset.parent / 'logs'}",
-            "dataset_directory=dataset",
+            "match_directory=match_001",
             'pipeline_overrides=["event_detection.method=rule"]',
         ],
         cwd=PROJECT_ROOT,

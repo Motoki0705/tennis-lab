@@ -23,7 +23,7 @@ from src.tennis_scene.analytics.export import (
 from src.tennis_scene.analytics.geometry import readable_geometry
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
-from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import (
     SEQUENCE_MODES,
@@ -66,7 +66,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, PointFacts
-from src.tennis_scene.clip_studio.timeline import source_frame_index
+from src.tennis_scene.human_annotation.timeline import source_frame_index
 
 STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
@@ -700,7 +700,7 @@ def read_statistics_tables(
         _validate_sequence_projection(tables)
     _validate_geometry_lineage(connection, tables)
     if "shot_attributions" not in tables and any(
-        row["assignment_version"] == ASSIGNMENT_VERSION for row in tables["team_pair_assignments"]
+        row["assignment_version"] in ASSIGNMENT_VERSIONS for row in tables["team_pair_assignments"]
     ):
         tables["shot_attributions"] = derive_shot_attributions(tables)
     if policy.outcome_gt is not None:

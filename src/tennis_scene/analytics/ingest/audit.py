@@ -32,7 +32,7 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_STATUS,
     EVENT_SUBTYPES_V4,
 )
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 INGEST_DEFINITION_VERSION = "6"
 
@@ -181,7 +181,7 @@ def _clip_report(clip: PreparedClip) -> dict[str, Any]:
     score_missing = (
         "missing_score" if scored.score_status is None else scored.score_status
     )
-    missing_reasons = (
+    missing_reasons: dict[str, str | None] = (
         dict.fromkeys(
             ("score_before", "score_after", "server_team", "winner_team"), score_missing
         )

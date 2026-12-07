@@ -56,7 +56,7 @@ from src.tennis_scene.analytics.point_outcome.sequence_settings import (
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_scoring import CourtEnd, match_over
 
 SCORING_VERSION = "score-reconstruction-v1"
@@ -513,7 +513,7 @@ def evaluate(
         }
         for scenario, policies in timelines.items()
     }
-    rows = []
+    rows: list[dict[str, Any]] = []
     eligibility = point_eligibility(video)
     for clip in video.clips:
         clip_id = clip.v4.clip_id

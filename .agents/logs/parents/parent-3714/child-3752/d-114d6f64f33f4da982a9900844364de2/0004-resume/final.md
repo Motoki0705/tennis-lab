@@ -1,0 +1,7 @@
+実用統計を `ledger_practical.v2` に切り替え、`[local path]`・`[local path]` の明細と集計が同じ世代・方針の台帳読み出しを使うようにしました。現在の HEAD は `69386f0ad027124a821c70b8af460ac5f819a578` です。
+
+#3754 の取り込み後に明治 V6 の3構成を再監査し、`relax`・`estimate`・`reject` の群に増減がないことを確認しました。frontend 180件、型検査、対象 Python 98件、pre-commit が通過しました。OpenAPI の差分は任意フィールドと版・出典語彙の更新です。[OpenAPI 差分](https://github.com/Motoki0705/tennis-lab/blob/69386f0ad027124a821c70b8af460ac5f819a578/outputs/issue-3752/openapi-diff.json)
+
+旧 Auto の `[local path]` では、シーンのハッシュが欠けた軌道で HTTP 500 を再現しました。変更後は欠測理由を返すようにし、専用の複製 DB で再検証しています。台帳切り替え時点の厳格統計は全10,060セルが一致しました。現在の HEAD での再照合、Web 読み込み、全回帰、push 前の規約テスト、実用差分集計は結果待ちです。両 PR は未作成です。[子 issue の実行記録](https://github.com/Motoki0705/tennis-lab/issues/3752#issuecomment-7485423481)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T143143Z_6d4cf0cdb88e_issue-3752-merged-v6-and-web","20261207T143152Z_b57536fe0b81_issue-3752-merged-regression","20261207T143156Z_3ffaeeb37a24_issue-3752-merged-prepush","20261207T143715Z_bfd374ef383d_issue-3752-v6-cell-diffs"]},"pr":null,"head":"69386f0ad027124a821c70b8af460ac5f819a578","verification":[{"status":"passed","summary":"現HEADのV6再監査で3構成ともrelax・estimate・rejectの判定群に増減なし"},{"status":"passed","summary":"現HEADでfrontend 180件、型検査、対象Python 98件、pre-commitを通過。OpenAPIは任意項目と版・出典語彙の更新"},{"status":"passed","summary":"台帳切り替え時点の中間検証で厳格統計10,060セルがバイト一致"},{"status":"not_run","summary":"現HEADのV6厳格セル・Web読み込み・全回帰・規約テスト・実用差分集計はローカルjobの結果待ち"}]}
