@@ -1,0 +1,509 @@
+{
+  "audit_sha256": "b1815032327fbc2c3ddccb33c6ac560b3c605b0394cdb7d7a5d43b9b59243576",
+  "groups": [
+    {
+      "accuracy": 0.9887005649717514,
+      "compared": 354,
+      "correct": 350,
+      "count": 523,
+      "decision": "relax",
+      "hold_reason": "contact_probable",
+      "kind": "contact_kind",
+      "prediction_source_kind": "rule",
+      "wrong": 4
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 523,
+      "decision": null,
+      "hold_reason": "contact_probable",
+      "kind": "contact_subtype",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 92,
+      "decision": null,
+      "hold_reason": "court_roster_incomplete",
+      "kind": "court_pair",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 27,
+      "decision": null,
+      "hold_reason": "court_roster_not_stable",
+      "kind": "court_pair",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 21,
+      "decision": null,
+      "hold_reason": "landing_bin_unresolved",
+      "kind": "landing_course",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "landing_bin_unresolved",
+      "kind": "landing_course",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 9,
+      "decision": null,
+      "hold_reason": "tracking_gap",
+      "kind": "landing_course",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 17,
+      "decision": null,
+      "hold_reason": "boundary_spanned",
+      "kind": "landing_depth",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 18,
+      "decision": null,
+      "hold_reason": "landing_bin_unresolved",
+      "kind": "landing_depth",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "opponent_half_ambiguous",
+      "kind": "landing_depth",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 9,
+      "decision": null,
+      "hold_reason": "tracking_gap",
+      "kind": "landing_depth",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 3,
+      "decision": null,
+      "hold_reason": "boundary_spanned",
+      "kind": "landing_lane",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 18,
+      "decision": null,
+      "hold_reason": "landing_bin_unresolved",
+      "kind": "landing_lane",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "opponent_half_ambiguous",
+      "kind": "landing_lane",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 9,
+      "decision": null,
+      "hold_reason": "tracking_gap",
+      "kind": "landing_lane",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 18,
+      "decision": null,
+      "hold_reason": "hitter_side_unknown",
+      "kind": "landing_result",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": 1.0,
+      "compared": 1,
+      "correct": 1,
+      "count": 2,
+      "decision": "estimate",
+      "hold_reason": "landing_uncertain",
+      "kind": "landing_result",
+      "prediction_source_kind": "geometry_observed",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 9,
+      "decision": null,
+      "hold_reason": "tracking_gap",
+      "kind": "landing_result",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": 0.0,
+      "compared": 1,
+      "correct": 0,
+      "count": 1,
+      "decision": "estimate",
+      "hold_reason": "court_side_undecided",
+      "kind": "point_server_team",
+      "prediction_source_kind": "auto_score",
+      "wrong": 1
+    },
+    {
+      "accuracy": 0.5,
+      "compared": 22,
+      "correct": 11,
+      "count": 23,
+      "decision": "reject",
+      "hold_reason": "court_side_undecided",
+      "kind": "point_winner",
+      "prediction_source_kind": "auto_score",
+      "wrong": 11
+    },
+    {
+      "accuracy": 0.0967741935483871,
+      "compared": 31,
+      "correct": 3,
+      "count": 32,
+      "decision": "reject",
+      "hold_reason": "score_after_unresolved",
+      "kind": "score_after",
+      "prediction_source_kind": "auto_score",
+      "wrong": 28
+    },
+    {
+      "accuracy": 0.1875,
+      "compared": 32,
+      "correct": 6,
+      "count": 32,
+      "decision": "reject",
+      "hold_reason": "score_before_unresolved",
+      "kind": "score_before",
+      "prediction_source_kind": "auto_score",
+      "wrong": 26
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 119,
+      "decision": null,
+      "hold_reason": "court_pair_unresolved",
+      "kind": "scoring_team",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "rule_serve_within_clip_lead_in",
+      "kind": "serve_number",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 3,
+      "decision": null,
+      "hold_reason": "intercepted_before_bounce",
+      "kind": "serve_result",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 4,
+      "decision": null,
+      "hold_reason": "near_line",
+      "kind": "serve_result",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 6,
+      "decision": null,
+      "hold_reason": "root_only_low_confidence",
+      "kind": "shot_hitter",
+      "prediction_source_kind": "rule",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "same_side_competing_players",
+      "kind": "shot_hitter",
+      "prediction_source_kind": "rule",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 29,
+      "decision": null,
+      "hold_reason": "too_far",
+      "kind": "shot_hitter",
+      "prediction_source_kind": "rule",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 7,
+      "decision": null,
+      "hold_reason": "contact_side_unknown",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 3,
+      "decision": null,
+      "hold_reason": "intercepted_before_bounce",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "multiple_points_or_server_conflict",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 3,
+      "decision": null,
+      "hold_reason": "no_decisive_contact",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 2,
+      "decision": null,
+      "hold_reason": "same_side_or_unresolved_consecutive_contacts",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "self_court_bounce",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "serve_not_observed",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "serve_restart_tracking_gap",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "service_fault_followed_by_return",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 3,
+      "decision": null,
+      "hold_reason": "terminal_cause_other",
+      "kind": "terminal_cause",
+      "prediction_source_kind": "point_rule",
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 2,
+      "decision": null,
+      "hold_reason": "terminal_landing_followed_by_contact",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "tracking_gap",
+      "kind": "terminal_cause",
+      "prediction_source_kind": null,
+      "wrong": 0
+    }
+  ],
+  "schema_version": "analytics_fact_policy.v1",
+  "thresholds": {
+    "min_comparisons": 10,
+    "reject_below_accuracy": 0.7,
+    "relax_min_accuracy": 0.9
+  },
+  "training": {
+    "inputs": {
+      "annotation_identity_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+      "ingest": {
+        "benchmark_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "definition_version": "analytics.auto_ingest.v4",
+        "derived_inputs_sha256": "4a934c62fcaba6341db6311ebdf0c567408e0518fd75ad760c5f41afb3e80596",
+        "identity_condition": null,
+        "identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "input_mode": "auto",
+        "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+        "oracle_clip_boundaries": true,
+        "projects_sha256": null
+      },
+      "ledger_sha256": "338a3d3a35df69ce6bce17355f17d8096da9efdfc366a09b38a5ed360c5fd6ed",
+      "outcome_gt": {
+        "gt_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
+        "min_confidence": "high",
+        "sources": [
+          "human_reviewed",
+          "human_corrected"
+        ]
+      },
+      "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+      "reference_ingest": {
+        "benchmark_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "definition_version": "6",
+        "derived_inputs_sha256": null,
+        "identity_condition": null,
+        "identity_links_sha256": null,
+        "input_mode": "gt",
+        "match_settings_sha256": null,
+        "oracle_clip_boundaries": null,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0"
+      },
+      "reference_ingest_run_id": 2,
+      "reference_match_context_id": 2,
+      "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "visual_hitter_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2"
+    },
+    "scope": {
+      "ingest_run_id": 1,
+      "match_context_id": 1,
+      "owner_team_id": 1
+    },
+    "split": "train"
+  }
+}
