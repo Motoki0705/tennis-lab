@@ -41,6 +41,19 @@ publication: Any = importlib.import_module("worker_logs.publication")
 service: Any = importlib.import_module("worker_logs.service")
 
 
+def use_parent_cli_environment(
+    p: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in (
+        "CODEX_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
+        "CLAUDE_CODE_PARENT_SESSION_ID", "CLAUDE_CODE_AGENT_ID",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in p.env.items():
+        monkeypatch.setenv(key, value)
+    use_repository(monkeypatch, p.repo)
+
+
 class PublicGitHub(FakeGitHub):
     """Expose actual Git objects over the public endpoints used by orphan recovery."""
 
@@ -679,9 +692,7 @@ def test_cancel_and_publish_retry_leaves_no_publication_at_parent_exit(
             status=lambda: [],
         ),
     )
-    for key, value in p.env.items():
-        monkeypatch.setenv(key, value)
-    use_repository(monkeypatch, p.repo)
+    use_parent_cli_environment(p, monkeypatch)
     cli = importlib.import_module("parent.cli_impl")
 
     def invoke(*args: str) -> dict[str, Any]:
@@ -1908,9 +1919,7 @@ def test_ended_release_records_reregistered_generation_under_lock(
         assert json.loads(p.cli("register").stdout)["assignment"] == "active"
         return owner
 
-    for key, value in p.env.items():
-        monkeypatch.setenv(key, value)
-    use_repository(monkeypatch, p.repo)
+    use_parent_cli_environment(p, monkeypatch)
     monkeypatch.setattr(
         cli.Continuation, "_owner_snapshot", reregister_after_initial_read
     )

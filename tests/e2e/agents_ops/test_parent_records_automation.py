@@ -147,18 +147,25 @@ raise SystemExit(cli_impl.main())
     )
     capture = importlib.import_module("decision_logs.capture")
     records = capture.status(state_dir(p), "o/r", 1, retry=True)["records"]
-    decisions = [
-        r["record"]["data"] for r in records if r["record"]["kind"] == "decision"
-    ]
-    reasons = {r["next_actions"][0]["summary"]: r["reason"] for r in decisions}
+    decisions = [r["record"] for r in records if r["record"]["kind"] == "decision"]
+    data = [r["data"] for r in decisions]
+    reasons = {r["next_actions"][0]["summary"]: r["reason"] for r in data}
     assert reasons["parent.delegate"] == "既存の回帰を優先するため委任する。"
     assert reasons["parent.review-request"] == "差分と既存の回帰を正式に照合する。"
     review_decision = next(
         row
         for row in decisions
-        if row["next_actions"][0]["summary"] == "parent.review-request"
+        if row["data"]["next_actions"][0]["summary"] == "parent.review-request"
     )
-    assert [e["kind"] for e in review_decision["basis"]] == ["unavailable"]
+    assert [e["kind"] for e in review_decision["data"]["basis"]] == ["unavailable"]
+    (input_id,) = review_decision["data"]["inputs"]
+    input_record = next(
+        row["record"] for row in records if row["record"]["id"] == input_id
+    )
+    assert input_record["kind"] == "result" and input_record["data"]["action_id"] is None
+    log = importlib.import_module("decision_logs.journal").Journal(state_dir(p), "o/r", 1)
+    ready = {row["record"]["id"] for row in log.preview_publication(retry=True)["payloads"]}
+    assert {review_decision["id"], input_id} <= ready
     assert "PR #100の回帰7件" in reasons["parent.release"]
 
 
