@@ -346,6 +346,7 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
     reasons: dict[str, Counter[str]] = {
         field: Counter()
         for field in (
+            "contact_zone",
             "contact_height",
             "analysis_contact_position",
             "incoming_speed",
@@ -375,6 +376,7 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
         by_arc = {arc.arc_index: arc.shot_event for arc in result.arcs}
         statuses_by_shot: dict[str, set[str]] = {}
         primary_shots: set[str] = set()
+        timed_crossings: set[str] = set()
         for crossing in result.crossings:
             arc_statuses[crossing.status] += 1
             shot_event = by_arc[crossing.arc_index]
@@ -384,6 +386,8 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
                 )
                 if crossing.is_primary:
                     primary_shots.add(shot_event.source_event_id)
+                if crossing.time_to_net_s is not None:
+                    timed_crossings.add(shot_event.source_event_id)
             if crossing.direction_y is not None:
                 crossing_directions[crossing.direction_y] += 1
                 outside_span += crossing.crossing_in_net_span is False
@@ -409,26 +413,28 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
             landing_reason = (
                 landing.missing_reason
                 or shot.quality.get("landing_context_reason")
+                or shot.quality.get("line_call_held_reason")
                 or "boundary_ambiguous"
             )
-            contact_reason = (
-                "tracking_gap" if not shot.contact_position else "hitter_side_unknown"
-            )
+            contact_reason = shot.quality["contact"]["fit_missing_reason"] or "hitter_side_unknown"
+            zone = shot.quality["contact_zone"]
+            if zone["zone"] is None:
+                reasons["contact_zone"][zone["missing_reason"]] += 1
             if shot.contact_height_m is None:
                 reasons["contact_height"][contact_reason] += 1
             if shot.analysis_contact_xyz is None:
                 reasons["analysis_contact_position"][contact_reason] += 1
             if shot.incoming is None:
                 reason = (
-                    "insufficient_contiguous_samples"
+                    contact_reason
                     if shot.quality["incoming_speed_applicable"]
                     else "not_applicable"
                 )
                 reasons["incoming_speed"][reason] += 1
             if shot.outgoing is None:
-                reasons["outgoing_speed"]["insufficient_contiguous_samples"] += 1
+                reasons["outgoing_speed"][contact_reason] += 1
             if shot.outgoing_heading_rad is None:
-                reason = "insufficient_contiguous_samples"
+                reason = contact_reason
                 if shot.outgoing is not None:
                     reason = (
                         "hitter_side_unknown"
@@ -446,12 +452,13 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
                 ):
                     reasons[field][status] += 1
             if not primary:
-                for field in ("primary_net_crossing", "time_to_net"):
-                    reasons[field][
-                        "no_opponent_directed_crossing"
-                        if status == "crossed"
-                        else status
-                    ] += 1
+                reason = "no_opponent_directed_crossing" if status == "crossed" else status
+                reasons["primary_net_crossing"][reason] += 1
+                reasons["time_to_net"][reason] += 1
+            elif key not in timed_crossings:
+                reasons["time_to_net"][
+                    contact_reason if shot.contact_position is None else "crossing_before_contact"
+                ] += 1
             for field, value in (
                 ("first_bounce", landing.position),
                 ("landing_depth", landing.depth_m),
@@ -470,6 +477,7 @@ def _availability(results: Sequence[GeometryResult]) -> dict[str, Any]:
                     bin_field = {
                         "landing_depth_bin": "landing_depth",
                         "landing_lane": "landing_lane",
+                        "landing_course": "landing_course",
                     }.get(field)
                     bin_reason = (
                         shot.quality.get("landing_bin_evidence", {})

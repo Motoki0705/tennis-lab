@@ -339,7 +339,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--clip-boundaries",
         "observed",
     ]
-    assert "rejects projects.json" in _call(
+    assert "rejects match annotation and manual supplement inputs" in _call(
         capsys, *ingest, "--match-directory", "missing.json", expected=1
     )
     assert "Match settings accept only" in _call(capsys, *ingest, expected=1)
@@ -484,7 +484,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--identity-manifest-sha256",
         pin,
     ]
-    assert "gt requires an ingest with a pinned projects.json" in _call(
+    assert "gt requires an ingest with a pinned match annotation" in _call(
         capsys, *generate, expected=1
     )
     sql_statements.clear()

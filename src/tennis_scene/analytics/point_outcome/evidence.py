@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     measured_frames,
     observed_positions,
 )
+from src.tennis_scene.analytics.point_outcome.geometry import TimingShot
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
     FLIGHT_MEASUREMENT_ERROR_M,
@@ -306,7 +307,7 @@ class FlightEvidence:
 
     def _recovered_landing_bounds(
         self,
-        geometry: ShotGeometry,
+        geometry: TimingShot | ShotGeometry,
         bounce: GeometryEvent,
         error_m: float,
     ) -> tuple[tuple[float, float, float] | None, str | None]:
@@ -350,7 +351,7 @@ class FlightEvidence:
 
     def landing(
         self,
-        geometry: ShotGeometry,
+        geometry: TimingShot | ShotGeometry,
         bounce: GeometryEvent,
         *,
         guard_m: float = LINE_GUARD_M,

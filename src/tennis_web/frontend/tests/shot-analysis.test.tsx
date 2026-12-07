@@ -58,7 +58,7 @@ test("condition keys put the stroke before the zone, as the API writes them", ()
   assert.equal(shotConditions().length, 5 + 5 + 25);
 });
 
-test("contact zones follow contact_zone.v1: service line and baseline zones reach 1 m to each side", () => {
+test("contact zones keep their court edges: service line and baseline zones reach 1 m to each side", () => {
   const edges = CONTACT_ZONES.slice(1).map((z) => ZONE_RANGE[z].from);
   assert.deepEqual(edges.map((e) => Number(e.toFixed(3))), [5.4, 7.4, 10.885, 12.885]);
   for (let i = 1; i < CONTACT_ZONES.length; i += 1) {
@@ -160,7 +160,10 @@ test("shot pages are joined in order and rejected when they disagree", () => {
   assert.doesNotThrow(() => joinShotPages(ok.map((p) => ({ ...p, coverage: unknown }))), "unknown strokes may include excluded shots");
   const repeated = ok.map((p, i) => (i === 2 ? { ...p, shots: [ok[0].shots[0], ...p.shots.slice(1)] } : p));
   assert.throws(() => joinShotPages(repeated), /repeat a shot/);
-  assert.throws(() => joinShotPages([{ ...ok[0], zoneVersion: "contact_zone.v2" as "contact_zone.v1" }]), /Unsupported contact zone version/);
+  const legacy = ok.map((p) => ({ ...p, zoneVersion: "contact_zone.v1" as const }));
+  assert.equal(joinShotPages(legacy).zoneVersion, "contact_zone.v1");
+  assert.throws(() => joinShotPages([legacy[0], ...ok.slice(1)]), /changed while they were read/);
+  assert.throws(() => joinShotPages([{ ...ok[0], zoneVersion: "contact_zone.v3" as ShotPage["zoneVersion"] }]), /Unsupported contact zone version/);
 });
 
 test("demo rows exclude serves and keep unknown strokes and centre volleys with a zone", () => {

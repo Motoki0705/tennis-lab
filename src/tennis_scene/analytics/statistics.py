@@ -8,7 +8,13 @@ from dataclasses import asdict, dataclass, replace
 from math import fsum, isfinite
 from typing import Any, get_args
 
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    DEPTH_BINS,
+    LANES,
+    contact_zone_version,
+    geometry_bin_version,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
     ANNOTATED_SEQUENCE,
@@ -58,7 +64,6 @@ from src.tennis_scene.analytics.serve_conditions import (
 )
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
-    CONTACT_ZONE_VERSION,
     SHOT_ANALYSIS_METRICS,
     SHOT_MEASUREMENT_UNITS,
     SHOT_MISS_RESULTS,
@@ -393,6 +398,7 @@ def _cell(
     reference_below_high: bool = False,
     predicted_contact_coverage: dict[str, Any] | None = None,
     practical_samples: Iterable[Sample] | None = None,
+    spatial_bin_version: str = BIN_VERSION,
 ) -> Cell:
     policy = (
         PREDICTED_CONTACT_POLICIES[definition.metric_id]
@@ -600,8 +606,8 @@ def _cell(
     elif definition.bin_axes:
         bin_version = (
             SERVE_ANALYSIS_VERSION if definition.metric_id in SERVE_METRIC_AXES
-            else CONTACT_ZONE_VERSION if definition.metric_id in SHOT_ANALYSIS_METRICS
-            else BIN_VERSION
+            else contact_zone_version(spatial_bin_version) if definition.metric_id in SHOT_ANALYSIS_METRICS
+            else spatial_bin_version
         )
     return Cell(
         MetricRecord(
@@ -1954,6 +1960,7 @@ def aggregate_cells(
     clip_subset: frozenset[int] | None = None,
 ) -> list[Cell]:
     """Evaluate cells, computing score context before any clip selection."""
+    spatial_bin_version = geometry_bin_version(tables.get("shot_geometry_features", ()))
     sequence = scope.get("mode") == ANNOTATED_SEQUENCE
     if sequence and clip_subset is not None:
         comparison = scope.get("comparison_estimator")
@@ -2220,6 +2227,7 @@ def aggregate_cells(
                             predicted_coverage if metric_id in PREDICTED_CONTACT_POLICIES else None
                         ),
                         practical_samples=practical_samples,
+                        spatial_bin_version=spatial_bin_version,
                     )
                 )
     return cells
