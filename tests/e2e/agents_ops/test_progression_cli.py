@@ -907,7 +907,8 @@ def test_machine_notifications_do_not_claim_parent_verification(
 
     p = parent_env
     numbers, fake, _ = prepared(p)
-    request(p, numbers, fake)
+    result = request(p, numbers, fake)
+    join_controller(progression_path(p, result))
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     entries = captured(directory)
     results = [

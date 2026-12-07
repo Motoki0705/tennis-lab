@@ -17,7 +17,7 @@
 - [.gitignore の汎用パターン（lib/, runs/, *.json）が新しいディレクトリを黙って無視する](gitignore-generic-rules-hide-new-paths.md)
 - [記録専用PRの比較を更新するときは、開き直しでなくmainを取り込む](knowledge-pr-stale-test-merge.md)
 - [NHTのsubmodule checkoutが古いと学習・描画で古いコードを使うことがある](main-submodule-checkout-lags-pointer.md)
-- [同じ親の待機・進行が動いている間の親CLIは、台帳の同時更新で終了値2になることがある](parent-registry-race-during-launch.md)
+- [レビュー進行とワーカー待機が同時に動き、台帳の競合で親CLIが終了値2を返した事例](parent-registry-race-during-launch.md)
 - [pre-commit の mypy は staged ファイルだけを --follow-imports=skip で検査する](precommit-mypy-follow-imports-skip.md)
 - [検証の記録後にworkerを再開すると、releaseが子の検証不足で拒否される](release-rejects-stale-accepted-turn.md)
 - [再現スクリプトの行頭に PYTHONPATH=... を付けると、knowledge のパス検査が未追跡のパスとして拒否する](repro-paths-inline-pythonpath-prefix.md)

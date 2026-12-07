@@ -290,11 +290,6 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
         return [action("review-request", prs=args.prs)]
     if command == "review-inspect" and value.get("review_candidates"):
         return [action("review-preflight", prs=args.prs)]
-    if (
-        command == "receive-worker"
-        and (value.get("event") or {}).get("kind") == "completed"
-    ):
-        return [action("acceptance-template")]
     return [action("inbox" if args.parent else "assignments")]
 
 
@@ -404,9 +399,12 @@ def response(
             ]
         elif suggestions is None:
             return value
-    event = value.get("event") or {}
-    if event.get("kind") == "completed":
-        suggestions = success(args, value)
+    if (
+        args.command == "receive-worker"
+        and isinstance(event := value.get("event"), dict)
+        and event.get("kind") == "completed"
+    ):
+        suggestions = [action("acceptance-template")]
     if suggestions is None:
         suggestions = success(args, value)
     if args.command in {"agree", "checking"} and not getattr(args, "details", False):
