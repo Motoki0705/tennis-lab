@@ -153,6 +153,7 @@ class Operation:
         changes: dict[str, str] | None = None,
         scope: dict[str, Any] | None = None,
         request_context: dict[str, Any] | None = None,
+        judgement: dict[str, Any] | None = None,
     ) -> Operation:
         directory = Path(directory).absolute()
         journal = Journal(directory, repo, parent)
@@ -214,6 +215,23 @@ class Operation:
             ),
         }
         op = cls(journal.path.parent / "captures" / (new_id() + ".json"), row)
+        if judgement is not None:
+            if not judgement["inputs"] and not any(
+                item["kind"] == "public" for item in judgement["basis"]
+            ):
+                # Preserve the locally observed input before the action starts.
+                observation = op.result(
+                    judgement["reason"],
+                    artifact="parent judgement input",
+                    status="success",
+                    summary=f"{entrypoint}: parent supplied the decision reason",
+                    standalone=True,
+                )
+                judgement = {**judgement, "inputs": [observation]}
+            judgement_record = validate_record(record("decision", scope, judgement))
+            row["decision_id"] = judgement_record["id"]
+            row["plan_id"] = judgement["next_actions"][0]["id"]
+            op.emit(judgement_record, "decision")
         op.action("requested", f"{entrypoint}: requested")
         return op
 
@@ -273,6 +291,9 @@ class Operation:
 
     def records(self, kind: str) -> list[dict[str, Any]]:
         return [e["record"] for e in self.row["entries"] if e["record"]["kind"] == kind]
+
+    def action_results(self) -> list[dict[str, Any]]:
+        return [r for r in self.records("result") if r["data"]["action_id"] is not None]
 
     def _save(self) -> None:
         safe_path(self.path)
@@ -381,7 +402,7 @@ class Operation:
         at: str | None = "now",
     ) -> str:
         actions = self.records("action")
-        results = self.records("result")
+        results = self.action_results()
         return self.emit(
             record(
                 "action",
@@ -421,14 +442,17 @@ class Operation:
         at: str | None = None,
         evidence: list[dict[str, Any]] | None = None,
         entrypoint: str | None = None,
+        standalone: bool = False,
     ) -> str:
-        results = self.records("result")
-        previous = results[-1]["id"] if results else self.row["previous_result_id"]
+        results = self.action_results()
+        previous = None
+        if not standalone:
+            previous = results[-1]["id"] if results else self.row["previous_result_id"]
         value = record(
             "result",
             self.row["scope"],
             {
-                "action_id": self.records("action")[-1]["id"],
+                "action_id": None if standalone else self.records("action")[-1]["id"],
                 "previous_result_id": previous,
                 "verifies": verifies or [],
                 "status": status,

@@ -27,7 +27,7 @@ from . import forwarding, metrics, worker_notifications
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
-from .log_publication import BEFORE_WORKER, Continuation, read_only
+from .log_publication import Continuation, read_only
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
@@ -110,11 +110,12 @@ def parser() -> argparse.ArgumentParser:
         "status",
         "checking",
         "wait-supplement",
-        "reconcile",
-        "sync",
         "state-migrate",
     ):
         commands.add_parser(command)
+    commands.add_parser("reconcile").add_argument(
+        "--repair-progress", action="store_true", help="現在のIssueから進捗概要を修復する"
+    )
     commands.add_parser("note").add_argument("--body-file", required=True)
     commands.add_parser("notify").add_argument("--spec", required=True)
     commands.add_parser("evidence").add_argument("--create", action="store_true")
@@ -172,6 +173,8 @@ def parser() -> argparse.ArgumentParser:
             project.add_argument("--event", choices=EVENTS, required=True)
             project.add_argument("--spec", required=True)
     commands.add_parser("workflow-report").add_argument("--spec", required=True)
+    commands.add_parser("acceptance-template")
+    commands.add_parser("maintain-publications")
     cancellation = commands.add_parser("record-cancellation")
     cancellation.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     cancellation.add_argument("--spec", required=True)
@@ -196,7 +199,7 @@ def parser() -> argparse.ArgumentParser:
     release_input = release.add_mutually_exclusive_group(required=True)
     release_input.add_argument("--note-file")
     release_input.add_argument(
-        "--spec", help="structured acceptance and next improvements; requires --ended"
+        "--spec", help="acceptance-template の input。--ended と指定する"
     )
     handoff = commands.add_parser("handoff")
     handoff.add_argument("--accept", action="store_true")
@@ -256,6 +259,7 @@ def parser() -> argparse.ArgumentParser:
     )
     delegate.add_argument("--result-id", help="続きの依頼の起点となる受領済み結果")
     delegate.add_argument("--plan-action", choices=("approve", "investigate", "reject"))
+    delegate.add_argument("--reason", help="委任または続行の判断理由")
     delegate.add_argument("--model", help="初回のモデル。継続は保存したモデルを使う")
     delegate.add_argument("--model-reason-file", type=Path)
     delegate.add_argument("--dependencies", type=int, nargs="*")
@@ -278,7 +282,7 @@ def parser() -> argparse.ArgumentParser:
     receive_worker.add_argument(
         "--park", action="store_true", help="結果がなければ自律親の休止を記録する"
     )
-    result = commands.add_parser("record-result")
+    result = commands.add_parser("verify-result")
     result.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     result.add_argument("--evidence-file", required=True)
     policy = commands.add_parser("configure-delegation")
@@ -372,20 +376,13 @@ def parser() -> argparse.ArgumentParser:
     preflight_evidence.add_argument("--evidence-ref")
     request = commands.add_parser("review-request")
     request.add_argument("--prs", type=int, nargs="+", required=True)
-    evidence = request.add_mutually_exclusive_group(required=True)
-    evidence.add_argument(
-        "--evidence-ref", help="この親のnoteが返したbody_sha256またはURL"
-    )
-    evidence.add_argument(
-        "--evidence-file",
-        help="受入条件・対象HEAD・テスト結果を記したファイル",
-    )
-    request.add_argument("--reason-file")
-    instruction = request.add_mutually_exclusive_group(required=True)
-    instruction.add_argument("--instruction", help="レビュー指示を直接指定")
+    reason = request.add_mutually_exclusive_group()
+    reason.add_argument("--reason", help="正式レビューを依頼する理由")
+    reason.add_argument("--reason-file")
+    instruction = request.add_mutually_exclusive_group()
+    instruction.add_argument("--instruction", help="レビューで特に確認する点")
     instruction.add_argument(
-        "--instruction-file",
-        help="原要件とレビューで確認すべき点を記したファイル",
+        "--instruction-file", help="レビューで特に確認する点を書いたファイル"
     )
     request.add_argument(
         "--wait", action="store_true", help="最初の通知または完了まで待つ"
@@ -604,6 +601,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             or args.command
             in {
                 "status",
+                "acceptance-template",
+                "maintain-publications",
                 "basis-input",
                 "basis-record",
                 "basis-check",
@@ -776,6 +775,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             emit(value, indent=2)
             return 2 if value["errors"] else 0
+        if args.command == "maintain-publications":
+            from .publication_maintenance import maintain
+
+            value = maintain(
+                gh.repo, store, repo_root(),
+                issue_number(args.parent, gh.repo) if args.parent is not None else None,
+            )
+            emit(value, indent=2)
+            return 2 if any(item["error"] for item in value["remaining"]) else 0
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
@@ -850,9 +858,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from .delegation import delegate
 
             launch_logs = Continuation(args, store, gh.repo, parent, identity)
-            launch_logs.sweep()
             capture_token = CURRENT.set(
-                decision_capture.begin(args, store, gh.repo, parent)
+                decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
             )
             code, value = delegate(
                 args, gh, store, parent, nonempty(identity, "parent identity")
@@ -976,6 +983,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 evidence = None
                 evidence_error = None
                 try:
+                    if args.operation == "review-request" and (
+                        args.evidence_ref is not None or args.evidence_file is not None
+                    ):
+                        raise ValueError("evidence inputs belong to merge-knowledge")
                     if args.evidence_ref is not None:
                         evidence = saved_note(session, args.evidence_ref)
                     elif args.evidence_file is not None:
@@ -1016,9 +1027,13 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             continuation.sweep()
             emit(value)
             return 0 if value["status"] == "captured" else 2
-        if args.command in BEFORE_WORKER:
-            continuation.sweep()
         capture_source = not read_only(args)
+        if args.command == "release" and args.ended != bool(args.spec):
+            raise ValueError(
+                "use release --ended --spec with acceptance-template input"
+            )
+        if args.command in {"release", "workflow-report"} and args.spec:
+            args.submission = read_object(args.spec)
         if args.command in {
             "improvement",
             "improvement-propose",
@@ -1031,7 +1046,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
         with metrics.timed("decision.capture"):
             capture_token = CURRENT.set(
-                decision_capture.begin(args, store, gh.repo, parent)
+                decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
                 if capture_source
                 else None
             )
@@ -1162,7 +1177,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             return 0
         operation = (
             nullcontext()
-            if read_only(args) or args.command == "reconcile"
+            if read_only(args) or (args.command == "reconcile" and not args.repair_progress)
             else store.operation(f"{gh.repo.casefold()}#{parent}")
         )
         project_operation = (
@@ -1291,15 +1306,20 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
                 result = notify(session, read_object(args.spec))
             elif command == "workflow-report":
-                from .development import load, report
+                from .development import report
 
-                spec = load(Path(args.spec))
-                if spec.get("schema_version") == 2 and "acceptance" in spec:
-                    from .completion import submit
+                spec = args.submission
+                if spec.get("schema_version") == 3:
+                    from .completion import submit_acceptance
 
-                    result = submit(session, spec, managed_report=True)
+                    result = submit_acceptance(session, spec, managed_report=True)
                 else:
                     result = report(session, spec)
+            elif command == "acceptance-template":
+                from .completion import acceptance_template
+
+                session.session = recipient
+                result = acceptance_template(session)
             elif command == "record-cancellation":
                 from .development import load, record_cancellation
 
@@ -1316,23 +1336,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "release":
                 with continuation.ending_assignment():
                     if args.spec:
-                        if not args.ended:
-                            raise ValueError(
-                                "structured finish requires release --ended"
-                            )
-                        from .completion import release
+                        from .completion import submit_acceptance
 
-                        spec = read_object(args.spec)
-                        if spec.get("schema_version") == 2:
-                            from .completion import submit
-
-                            result = submit(session, spec, managed_report=False)
-                        else:
-                            result = release(session, spec)
+                        result = submit_acceptance(
+                            session, args.submission, managed_report=False
+                        )
                     else:
                         result = session.lifecycle(
-                            "ended" if args.ended else "released",
-                            read_text(args.note_file),
+                            "released", read_text(args.note_file)
                         )
             elif command == "handoff":
                 if args.summary is not None and not args.accept:
@@ -1357,13 +1368,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "receive-proposal":
                 result = receive(session, args.report, args.proposal)
             elif command == "reconcile":
-                result = session.reconcile()
-            elif command == "sync":
-                session.owner()
-                result = {
-                    "progress": session.sync_progress(),
-                    "launch_plan": session.launch_plan(),
-                }
+                if args.repair_progress:
+                    session.owner()
+                    result = {
+                        "progress": session.sync_progress(),
+                        "launch_plan": session.launch_plan(),
+                    }
+                else:
+                    result = session.reconcile()
             elif command == "configure-delegation":
                 if args.max_parallel_children != "all" and not re.fullmatch(
                     r"[1-9][0-9]*", args.max_parallel_children
@@ -1461,7 +1473,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     number(args.child),
                     read_text(args.evidence_file),
                 )
-            elif command == "record-result":
+            elif command == "verify-result":
                 result = session.record_result(
                     number(args.child), read_text(args.evidence_file)
                 )
@@ -1484,13 +1496,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     result = handoff_review(
                         session,
                         args.prs,
-                        args.instruction
-                        if args.instruction is not None
-                        else read_text(args.instruction_file),
-                        saved_note(session, args.evidence_ref)
-                        if args.evidence_ref is not None
-                        else read_text(args.evidence_file),
-                        read_text(args.reason_file) if args.reason_file else None,
+                        read_text(args.instruction_file)
+                        if args.instruction_file is not None else args.instruction,
+                        args.reason or (read_text(args.reason_file) if args.reason_file else None),
                         review_selection=review_choice(session, args),
                         options=options,
                     )
@@ -1564,7 +1572,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 }
             )
             integration_failed = result["stop"]["state"] == "stopping"
-        if command == "release" and args.ended:
+        if command == "release" and args.ended and result.get("state") != "incomplete":
             from .improvements import candidates
 
             with store.locked():
@@ -1584,7 +1592,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             "register",
             "summary",
             "reconcile",
-            "sync",
             "release",
             "handoff",
         }:
@@ -1755,7 +1762,8 @@ def main(argv: list[str] | None = None) -> int:
         streams = [
             key
             for key, value in vars(args).items()
-            if (key == "spec" or key.endswith("_file")) and str(value) == "-"
+            if (key in {"spec", "blocker_decisions"} or key.endswith("_file"))
+            and str(value) == "-"
         ]
         if len(streams) > 1:
             print("parent: only one input may consume stdin (-)", file=sys.stderr)

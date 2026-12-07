@@ -1,9 +1,10 @@
 """Small author-supplied contracts, shared by improvement unit and CLI tests."""
 
 import hashlib
+import importlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 def extraction_receipt(
@@ -93,3 +94,82 @@ def finish_for(
         "improvements": {"reviewed": True, "candidates": candidates or []},
         "summary": "全体受入を照合した。",
     }
+
+
+def acceptance_for(p: Any, *, parent: int = 1) -> dict[str, Any]:
+    spec = json.loads(p.cli("acceptance-template", parent=str(parent)).stdout)["input"]
+    for criterion in spec["acceptance"]:
+        criterion.update(
+            state="met",
+            evidence="親がこの条件を差分・回帰試験・保存済みの受入根拠で確認した。",
+        )
+    return cast(dict[str, Any], spec)
+
+
+def fixture_acceptance(
+    p: Any, *, parent: int = 1, extra: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Provide agreed criteria for callers that exercise post-acceptance side effects."""
+    replace_section = importlib.import_module("parent.policy").replace_section
+
+    def requirements() -> dict[str, Any]:
+        status = p.cli("status", parent=str(parent), extra=extra)
+        return cast(
+            dict[str, Any], json.loads(status.stdout)["completion"]["requirements"]
+        )
+
+    required = requirements()
+    if not required["available"]:
+        state = p.state()
+        issue = state["issues"][str(parent)]
+        issue["body"] = replace_section(
+            issue["body"], "全体の完了条件", "- [ ] 成果を確認する。"
+        )
+        p.save(state)
+        p.cli(
+            "agree",
+            "--spec",
+            p.spec(
+                {
+                    "purpose": "成果を確認する",
+                    "scope": "現在の担当",
+                    "behavior": "受入結果を保存する",
+                    "acceptance": "担当終了まで照合する",
+                    "human_confirmation": "この条件で進めてください。",
+                }
+            ),
+            parent=str(parent),
+            extra=extra,
+        )
+        required = requirements()
+    assert required["available"], required
+    return {
+        "schema_version": 3,
+        "basis_ref": required["basis_ref"],
+        "acceptance": [
+            {
+                "id": criterion["id"],
+                "state": "met",
+                "evidence": "検証fixtureで確認した。",
+            }
+            for criterion in required["criteria"]
+        ],
+    }
+
+
+def end_after_verified_merge(p: Any, *, extra: dict[str, str] | None = None) -> Any:
+    """Run the real release CLI with a fixed input from the merge verifier."""
+    spec = p.spec(fixture_acceptance(p, extra=extra))
+    return p.cli(
+        "release",
+        "--ended",
+        "--spec",
+        spec,
+        extra=extra,
+        entry=(
+            "-c",
+            "from parent import cli_impl, development; "
+            "development.verify_completion = lambda session: [100]; "
+            "raise SystemExit(cli_impl.main())",
+        ),
+    )

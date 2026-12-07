@@ -119,6 +119,16 @@ labelerにはpushイベントを追加しない。ログ実装のREADMEやPython
 欠落時にはfail-closedで止まる。未検証のコードが静かにmergeされる例外へ広げない。
 mainにGitHub側の必須checkが導入された場合は、Pendingを無視せずmerge失敗を記録し、親が設定と契約を確認する。
 
+## 通常操作と自動回収
+
+CLIは委任・レビュー・マージや担当終了で監査記録を捕捉する。公開待ちの記録はローカルに保持し、`parent status` の
+`remaining_publications` と `publication_recovery` に出す。担当終了時は同じ残件が `publication_exit` に残る。
+公開の失敗は委任・レビュー依頼・マージの成否から独立して記録する。
+
+運用の導入時に `spin ops install parent-publications` と `spin ops on parent-publications` を実行する。
+`tennis-lab-parent-publications.service` が5分ごとに、担当中と終了済みのワーカーログと判断ログを回収する。
+記録の照合が必要なエラーは `parent status` に残る。原因を直した上で、以下の復旧手順で対象を照合できる。
+
 ## 状態と復旧CLI
 
 各ターンの終了後は `ready`、公開後は `saved_to_main` を手動応答の `log_publication` または次のCLIで確認する。
@@ -165,8 +175,6 @@ commit直後のjournal中断は期待した親・内容からcommitを再利用�
 PRのbase SHA・固定base・観測したmainを残す。他のidentity不一致はその項目を診断に残して拒否する。
 汎用 `publication_failed` のprivate `diagnostic` には例外の型、固定の要約、利用可能なerrno名を記録する。
 診断原文は通常出力には含めない。
-
-定期poll、新しいtimer、追加agent、通常gateの変更は導入しない。
 
 ## 続行・一括回収・終了checkpoint
 
@@ -249,7 +257,7 @@ remaining_complete=falseを残す。判断ログの公開入口も、未公開�
 | pr_number / pr_head | PR番号・固定HEAD、欠測はNone | 現在のbatchのPR・最新revision、欠測はNone |
 | unpublished_count / batch_key | 両方None | 未公開記録数、batch keyまたはNone |
 
-`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・再開先を保存する。公開は明示的な再開操作で行う。
+`release --ended` は担当終了を確定したロック内で担当世代を照合し、その世代の終了結果と残件・回収先を保存する。保留中の公開は定期サービスが引き継ぐ。
 `--ended` なしのrelease・handoffは担当変更を確定後、worker続行→終了結果のcapture完了→判断ログ公開の順で処理する。
 typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕捉する。
 同世代の構造化completion・終了コメントへ結び、supervisorは既存の世代別終了結果も参照する。
@@ -279,7 +287,7 @@ resume_commandはworkerログ、decision_resume_commandは判断ログの再開�
 担当なし親の判断ログは、担当を変えずに[明示的な公開入口](../decision_logs/README.ja.md#git公開と閲覧)から回収できる。
 公開の未完了・破損・取得失敗で担当終了／引継ぎを拒否せず、errorと残件・再開先を残す。
 
-次の書込みも終了イベントも発生しない強制終了の後は、明示的な一括続行を使う。
+次の書込みも終了イベントも発生しない強制終了の後も、定期サービスが保存済みのjournalを照合する。
 過去の失敗runnerを成功へ書き換えたり、失われたjournalをPRから復元したりしない。
 
 ## 検証

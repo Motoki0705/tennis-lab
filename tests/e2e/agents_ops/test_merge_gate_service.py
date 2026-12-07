@@ -219,8 +219,6 @@ def review_args(
         *p.review_flags(model),
         "--instruction-file",
         p.note("変更をレビューする。"),
-        "--evidence-file",
-        p.note("現HEADの受入結果を確認した。"),
         "--agent-exec",
         str(runner),
     )

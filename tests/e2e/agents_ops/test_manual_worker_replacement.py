@@ -338,8 +338,6 @@ def test_legacy_session_replacement_retries_rejected_launch_and_requests_review(
         "100",
         "--instruction-file",
         p.note(),
-        "--evidence-file",
-        p.note(),
         ok=False,
     )
     assert "no non-cancelled worker turn" in refused.stderr
@@ -362,8 +360,6 @@ def test_legacy_session_replacement_retries_rejected_launch_and_requests_review(
         "--prs",
         "100",
         "--instruction-file",
-        p.note(),
-        "--evidence-file",
         p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",
@@ -548,8 +544,6 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
             "100",
             "--instruction-file",
             p.note(),
-            "--evidence-file",
-            p.note(),
             ok=False,
             runner=RUNNER,
         )
@@ -588,8 +582,6 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
         "--prs",
         "100",
         "--instruction-file",
-        p.note(),
-        "--evidence-file",
         p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",

@@ -10,7 +10,8 @@
 | 手動ワーカーの結果が返らない | `status` の担当名・委任IDと `tl worker-status` のrun | `receive-worker` の124は待機時間満了。同じ指定で待ち直せる。終了記録が見つからない場合は `worker-diagnostics` でrunnerと子孫の終了・回収を照合し、確認できてから同じ担当を再開する。[runnerの回収手順](../../../ops/lib/README.md#状態確認停止中断からの復旧) |
 | 自律親の起動応答が失われた | `delegate` が返した予約・起動記録と結果ID | 元の `delegate` と同じ入力で、保存済みの予約または起動記録を確認する。起動結果欠落の通知は `receive-worker` で受領する。[registry欠落時の復旧](../../../ops/dispatcher/README.md#registry欠落からの復旧) |
 | 正式レビュー・専用マージが中断した | `merge-status --run-id RUN`、対象PRの現在のHEAD・merged状態 | 同じrunの `merge-continue` で有効な保存結果と終了を回収する。正式レビューの一時障害には下記の手順を使う。記録専用runの送信前は [受入確認JSON](review.md#記録専用prをマージする) を渡す。マージ応答を失ったときはmerge commitを照合して後確認へ進む。切替前にすでにマージ済みのPRと、親待ちで止まったrunから手動でマージしたPRには `merge-confirm --prs` を使う。 |
-| ログの公開だけが未完了 | `worker-log-status` / `decision-log-status` の対象と理由 | `pending` は同じ記録から公開を続ける。`blocked` は原因を直して再照合。担当終了時の残件は保存された再開コマンドで回収する。[ワーカーログ](../../../ops/worker_logs/README.md#状態と復旧cli)・[判断ログ](../../../ops/decision_logs/README.ja.md#捕捉失敗と復旧) |
+| ログの公開だけが未完了 | `status.remaining_publications` と `publication_recovery` | `pending` は定期サービスが再試行する。`blocked` は原因を直して再照合する。[ワーカーログ](../../../ops/worker_logs/README.md#状態と復旧cli)・[判断ログ](../../../ops/decision_logs/README.ja.md#捕捉失敗と復旧) |
+| Issueの進捗概要が古い | 現在の子Issue・PRと親本文 | `reconcile --repair-progress` で以前の書き込み失敗を修復する。 |
 
 ## 同じ run を結び直す
 

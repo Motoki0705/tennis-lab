@@ -10,7 +10,7 @@
 
 親は [receive-worker](workers.md#委任と受領) で統合担当の終了と回収を確認し、PRのclosing対象・branch・HEADを元の受入条件と照合する。ローカル検証済みのready PRに `review-request` を出し、正式レビューとマージ進行へ渡す。ドラフトは準備が整ってからreadyにして依頼する。
 
-原要件・影響先を `--instruction` または `--instruction-file` で渡す。対象HEADの検証結果・未確認事項は `--evidence-file -` で標準入力から、保存済みnoteは `--evidence-ref` にSHAまたはURLで指定する。依頼と同時に成果を記録する。`review-request --prs … --wait` で依頼すると、最初の通知または完了まで待つ。正式reviewerはSol（[agents.conf](../../../ops/lib/agents.conf) の `REVIEW_AGENT` が選ぶ）。複数PRをまとめる場合も、各PRの正式レビューは有効な結果1回で確定し、依頼の再送には既存runが返る。
+`review-request --prs PR …` で依頼する。CLIが親・子の要件、PR本文の検証記載、PRと完全HEADが一致する受領済みワーカー結果を揃える。重点があれば `--instruction` または `--instruction-file`、依頼理由は `--reason` で添える。`--wait` は最初の通知または完了まで待つ。正式reviewerはSol（[agents.conf](../../../ops/lib/agents.conf) の `REVIEW_AGENT` が選ぶ）。各PRの有効な正式レビューは1回で、依頼の再送には既存runが返る。
 
 ## 記録専用PRをマージする
 
@@ -51,7 +51,7 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 | `blocker_objection` | PRと指摘IDごとに理由を読み、`withdraw` で取り下げるか、`request_fix` で修正を求める。受入条件・範囲・合意の変更は人間に確認する。 |
 | `parent_wait` | 理由と `next_actions` を読む。作成ワーカー不在・再開不能・報告欠落でも未解決の指摘が残る。親が修正を取りまとめた場合は、確認したHEADと検証を `confirm_fix` で渡す。再合意やbaseの付替えは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) を使う。 |
 
-判断は `merge-continue --run-id RUN --blocker-decisions decisions.json` で渡す。PRを絞る場合は判断の対象PRをJSONに記す。
+判断は `merge-continue --run-id RUN --blocker-decisions decisions.json` で渡す。CLIが指摘ごとの判断と理由を判断ログにも保存する。PRを絞る場合は判断の対象PRをJSONに記す。
 
 ```json
 {

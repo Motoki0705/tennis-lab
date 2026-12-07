@@ -114,6 +114,7 @@ TARGETS = {
     "ci-watch": timer_target("ci-watch", "tennis-lab-ci-watch"),
     "proposal-expiry": timer_target("proposal-expiry", "tennis-lab-improvement-expire"),
     "parent-feedback": timer_target("parent-feedback", "tennis-lab-parent-feedback"),
+    "parent-publications": timer_target("parent-publications", "tennis-lab-parent-publications"),
     "memory-autodream": timer_target(
         "memory-autodream",
         "tennis-lab-memory-autodream",

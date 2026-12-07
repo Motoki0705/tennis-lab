@@ -23,7 +23,7 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import fake_reviewer, request
 from tests.support.agents_ops.decision_logs import navigation_snapshot
-from tests.support.agents_ops.improvements import finish_for
+from tests.support.agents_ops.improvements import acceptance_for, finish_for
 from tests.support.agents_ops.runtime_dev import use_repository
 
 
@@ -87,7 +87,7 @@ def test_labelled_parent_resolves_once_and_sync_preserves_requirements(
     status = json.loads(p.cli("status").stdout)
     assert status["launch_plan"]["launchable_children"] == [1]
     assert [t["child"] for t in status["launch_plan"]["tasks"]] == [1]
-    synced = json.loads(p.cli("sync").stdout)
+    synced = json.loads(p.cli("reconcile", "--repair-progress").stdout)
     assert synced["progress"] == {"1": "continue"}
     after = p.state()["issues"]["1"]["body"]
     assert execution.requirement_body(before) == execution.requirement_body(after)
@@ -134,7 +134,7 @@ def test_completed_children_do_not_reopen_parent_as_work(parent_env: ParentEnv) 
     state = p.state()
     state["issues"]["10"].update(state="closed", state_reason="completed")
     p.save(state)
-    planned = json.loads(p.cli("sync").stdout)
+    planned = json.loads(p.cli("reconcile", "--repair-progress").stdout)
     assert planned["progress"] == {"10": "completed"}
     assert [t["child"] for t in planned["launch_plan"]["tasks"]] == [10]
     assert planned["launch_plan"]["launchable_children"] == []
@@ -168,6 +168,7 @@ def test_split_preserves_self_reservation_and_allows_only_stopping_it(
     )  # A legacy reservation without termination proof must retain its slot.
     args = (
         "delegate",
+        "--reserve-only",
         "--agent",
         "codex",
         "--branch",
@@ -289,8 +290,6 @@ def test_review_only_history_prevents_silent_target_switch(
         "100",
         "--instruction-file",
         p.note(),
-        "--evidence-file",
-        p.note(),
         "--wait",
         extra={"AGENT_AUTO_MERGE": "0"},
     )
@@ -330,15 +329,13 @@ def test_unregistered_self_pr_blocks_new_child_execution_and_acceptance(
             "--worktree",
             str(tree),
         ),
-        ("record-result", "--child", "10", "--evidence-file", p.note()),
+        ("verify-result", "--child", "10", "--evidence-file", p.note()),
         (
             "review-request",
             *p.review_flags(),
             "--prs",
             "100",
             "--instruction-file",
-            p.note(),
-            "--evidence-file",
             p.note(),
         ),
         ("workflow-report", "--spec", completion_spec(p)),
@@ -427,13 +424,13 @@ def test_self_result_review_merge_completion_without_creating_children(
     merged = g.cli("merge")
     assert merged.returncode == 0, merged.stderr + merged.stdout
     assert p.state()["issues"]["1"]["state_reason"] == "completed"
-    p.announce_completion()
-    completed = p.cli("workflow-report", "--spec", completion_spec(p, accepted=True))
+    spec = p.spec(acceptance_for(p))
+    completed = p.cli("workflow-report", "--spec", spec)
     assert json.loads(completed.stdout)["state"] == "completed"
     if task.get("delegated"):
         assert task["preflight"]["accepted_turn_id"] == turn["snapshot"]["turn_id"]
-    p.cli("release", "--ended", "--note-file", p.note("全体受入と実行終了を照合した。"))
-    p.cli("release", "--ended", "--note-file", p.note("全体受入と実行終了を照合した。"))
+    p.cli("release", "--ended", "--spec", spec)
+    p.cli("release", "--ended", "--spec", spec)
     notices = p.state()["comments"]["1"]
     assert len(notices) == 1 and '"key": "completion"' in notices[0]["body"]
     assert store(p).read_data()["parents"]["o/r#1"]["status"] == "ended"
@@ -565,20 +562,7 @@ def test_three_assignments_run_self_work_and_finish_independently(
             assert result["status"] == "completed", result
             assert [pr["stage"] for pr in result["prs"]] == ["completed"]
             assert p.state()["issues"][str(number)]["state_reason"] == "completed"
-            evidence = json.loads(
-                p.cli(
-                    "note",
-                    "--body-file",
-                    "-",
-                    stdin="実mergeを確認した。",
-                    parent=str(number),
-                ).stdout
-            )
-            spec = {
-                **finish_for(p, parent=number),
-                "schema_version": 2,
-                "evidence": [evidence["url"]],
-            }
+            spec = acceptance_for(p, parent=number)
             result = json.loads(
                 p.cli(
                     "release", "--ended", "--spec", p.spec(spec), parent=str(number)
@@ -668,7 +652,7 @@ def test_postmerge_worker_check_requires_parent_acceptance(gate_env: GateEnv) ->
     assert "current result verification missing" in denied.stderr
     manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",

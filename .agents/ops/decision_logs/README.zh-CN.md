@@ -99,7 +99,7 @@ outbox只保存私有投递输入，不是发布单元。
 | `delegate --resume` | CLI请求、拒绝和预留；dispatcher job绑定、持久化取消/runner返回及runner写入。预留不代表观察到启动 |
 | dispatcher直接启动子任务 | 包括bootstrap子任务，使用相同job绑定和runner callback；不虚构父级判断 |
 | `record-worker-run` / `record-worker-ended` | 显式登记已有runner证据 / 父级显式确认终止 |
-| `record-result` | 已保存的验证与PR/证据字段；显式验证引用已捕获结果。组合命令 `review-request --prs` 使用相同方法 |
+| `review-request` / `verify-result` | 正式审查记录目标HEAD的验证。恢复时的显式验证可引用已捕获的结果 |
 | `note` / `delegate --plan-action` | 原始评论引用 / 保存的计划回答结果。不会自动虚构通用判断，`decide` 可引用原始理由 |
 | `improvement` / `improvement-propose` / `improvement-decide` / `improvement-extract` | 候选观察和明确的拆分判断引用原始评论，再连接提案发布、会话决策和批量提取的请求/结果。仅捕获原父级仍负责期间的操作 |
 | `agree` / `basis-record` / `create-child` / `workflow-report` | 现有依据、创建和验收结果。后继父级的agree通过来源评论记录观察到的人类批准，不将批准视为已执行 |
@@ -131,7 +131,7 @@ CLI的审查、CI、修复、merge及合并后确认记录为 `machine`，不视
 
 ## 显式记录父级判断
 
-使用同一parent state和当前负责session：
+委任和请求审查时使用 `--reason` 保存理由，验收时保存每项判断和证据。对于研究等独立判断，可在同一parent state和当前负责session使用 `decide`：
 
 ```bash
 tl parent --repo OWNER/REPO --parent N decision-log-status
@@ -236,7 +236,7 @@ status列出来源、行动/结果ID、待投递/未结束receipt、缺失诊断
 
 ## Git发布与导航
 
-父级记录判断或收到一组结果后，由当前负责人显式执行：
+[定期发布服务](../worker_logs/README.md#通常操作と自動回収) 重试已保存的判断日志。需要恢复个别发布时，由当前负责人执行：
 
 ```bash
 tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
@@ -245,8 +245,7 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log
 tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
-没有定时器、轮询或每次捕获自动发布。普通入口使用已配置的parent state并检查原负责session，
-原负责人也可在担当结束后继续发布，不授予新的实现权限。
+恢复入口使用已配置的parent state并检查原负责session，原负责人也可在担当结束后继续发布。
 通过 `Journal.prepare_many()` 批量准备固定的一组捕获，将 `Journal.public_payloads()` 中ready且
 未发布的记录固定到该父issue的一个批次。blocked仍在状态中显示，独立安全的记录可以发布。
 一次显式调用先核对未完成批次，再发布固定边界内的剩余记录。调用期间新增的捕获由下一次调用处理。
@@ -330,7 +329,7 @@ initial/resume为键。清单是经过验证的worker三个文件与event轮次�
 
 失败轮次可以有README，但不假装final已发布。私有发布残项只有通过已公开的类型化观察才能显示；
 否则 **公開待ち** 提示指向 `decision-log-status`。公开PR标注为观察时点的状态，后到达的main文件
-经过验证后更新所在位置。刷新使用既有 `publish-decision-log --retry` 后到文件修复，不增加timer或轮询。
+经过验证后更新所在位置。定期服务检查迟到文件，个别修复可使用 `publish-decision-log --retry`。
 
 ### 轮次与担当结束的类型化观察
 

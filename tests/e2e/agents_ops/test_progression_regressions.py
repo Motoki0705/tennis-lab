@@ -95,7 +95,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
     numbers, _, calls = prepared(p, count=2)
     for n in (10, 11):
         p.cli(
-            "record-result",
+            "verify-result",
             "--child",
             str(n),
             "--evidence-file",

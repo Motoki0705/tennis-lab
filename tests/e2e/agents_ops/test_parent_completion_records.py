@@ -5,17 +5,16 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from tests.e2e.agents_ops.test_merge_gate import GateEnv, make_gate_env
 from tests.e2e.agents_ops.test_merge_gate import gate_env as gate_env
 from tests.e2e.agents_ops.test_parent_improvements import decision_spec
-from tests.e2e.agents_ops.test_parent_session import ParentEnv
+from tests.e2e.agents_ops.test_parent_session import ParentEnv, legacy_ended
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.decision_logs import navigation_snapshot
-from tests.support.agents_ops.improvements import candidate_spec, finish_for
+from tests.support.agents_ops.improvements import acceptance_for, candidate_spec
 
 
 def agree(p: ParentEnv) -> None:
@@ -30,42 +29,11 @@ def agree(p: ParentEnv) -> None:
     p.agreed()
 
 
-def finish_spec(p: ParentEnv, candidates: list[str] | None = None) -> dict[str, Any]:
-    required = json.loads(p.cli("status").stdout)["completion"]["requirements"]
-    assert required["available"]
-    assert [r["id"] for r in required["criteria"]] == ["agreement", "ac-1", "ac-2"]
-    return {
-        "schema_version": 1,
-        "state": "completed",
-        "basis_ref": required["basis_ref"],
-        "acceptance": [
-            {
-                "id": "agreement",
-                "state": "met",
-                "evidence": "合意したfakeでの検証を完了。",
-            },
-            {
-                "id": "ac-1",
-                "state": "met",
-                "evidence": "保存された結果を再読込して照合。",
-            },
-            {
-                "id": "ac-2",
-                "state": "met",
-                "evidence": "意図した失敗を注入し表示を確認。",
-            },
-        ],
-        "remaining_required": [],
-        "improvements": {"reviewed": True, "candidates": candidates or []},
-        "summary": "親が全条件の結果と根拠を確認した。",
-    }
-
-
-@pytest.mark.parametrize("combined", [False, True])
+@pytest.mark.parametrize("previous_notification", ["none", "published", "pending"])
 @pytest.mark.parametrize("gate_env", ["parent_self"], indirect=True)
 def test_unsplit_manual_parent_finishes_with_no_candidate_and_retries_without_reactivation(
     gate_env: GateEnv,
-    combined: bool,
+    previous_notification: str,
 ) -> None:
     g, p = gate_env, gate_env.review.p
     requirement_body = importlib.import_module("parent.execution").requirement_body
@@ -79,14 +47,23 @@ def test_unsplit_manual_parent_finishes_with_no_candidate_and_retries_without_re
     assert row["locks"]["controller:ex"]["acquisitions"] >= 1
     assert row["locks"]["controller:ex"]["held_at_exit"] == 0
     assert row["files"]["progression_state"]["count"] >= 1
-    spec = finish_for(p)
-    if combined:
-        evidence = json.loads(
-            p.cli("note", "--body-file", "-", stdin="実mergeを確認した。").stdout
-        )
-        spec.update(schema_version=2, evidence=[evidence["url"]])
-    else:
-        p.announce_completion()
+    spec = acceptance_for(p)
+    if previous_notification != "none":
+        from tests.e2e.agents_ops.test_parent_notifications import notification, notify
+
+        previous = notification(p, "completion", "completion")
+        previous["details"]["artifacts"] = ["https://github.com/o/r/pull/99"]
+        if previous_notification == "pending":
+            p.env["PARENT_REJECT_COMMENT"] = "1"
+            notify(p, previous, ok=False)
+            del p.env["PARENT_REJECT_COMMENT"]
+            old = next(
+                row for row in json.loads(p.cli("status").stdout)["notifications"]
+                if row["key"] == "completion"
+            )
+            assert old["state"] == "pending"
+        else:
+            old = json.loads(notify(p, previous).stdout)
     response = json.loads(
         p.cli("release", "--ended", "--spec", "-", stdin=json.dumps(spec)).stdout
     )
@@ -94,6 +71,22 @@ def test_unsplit_manual_parent_finishes_with_no_candidate_and_retries_without_re
         response["assignment"] == "ended"
         and response["completion"]["acceptance"] == "completed"
     )
+    notice = next(
+        row for row in response["notifications"] if row["key"] == "completion"
+    )
+    notices = p.state()["comments"]["1"]
+    published = next(
+        c["body"] for c in notices if notice["url"].endswith(f"-{c['id']}")
+    )
+    assert notice["state"] == "published"
+    assert "https://github.com/o/r/pull/100" in published
+    assert "https://github.com/o/r/pull/99" not in published
+    assert "Human demonstration unverified" not in published
+    assert all(row["evidence"] in published for row in spec["acceptance"])
+    ended = next(c["body"] for c in p.comments() if '"event": "ended"' in c["body"])
+    assert notice["record_url"] in ended
+    if previous_notification != "none":
+        assert old["record_url"] not in ended and old["url"] != notice["url"]
     count = len(p.state()["comments"]["1"])
     response = json.loads(p.cli("release", "--ended", "--spec", p.spec(spec)).stdout)
     assert (
@@ -191,7 +184,7 @@ def test_extracted_candidate_groups_complete_through_structured_finish(
         assert "- [ ] 保存できる。\n  再読込して内容が一致する。" in extracted_body[0]
         state["next"] = next_number
         p.save(state)
-        p.cli("release", "--ended", "--note-file", p.note(), parent="2")
+        legacy_ended(p, parent=2)
         p.cli("register")
         p.cli("agree", "--improvement-approval", approved)
         required = json.loads(p.cli("status").stdout)["completion"]["requirements"]
@@ -214,21 +207,11 @@ def test_extracted_candidate_groups_complete_through_structured_finish(
     g = make_gate_env(p, monkeypatch, "parent_self")
     merged = g.cli("merge")
     assert merged.returncode == 0, merged.stderr
-    p.announce_completion()
-    spec = finish_for(p)
+    spec = acceptance_for(p)
     p.cli(
         "workflow-report",
         "--spec",
-        p.spec(
-            {
-                "schema_version": 2,
-                "state": "completed",
-                "finish": spec,
-                "reason": "取り出した全候補の受入を確認した。",
-                "resume_condition": "完了。",
-                "evidence": "PR #100 の実merge・closeと各候補の検証を確認した。",
-            }
-        ),
+        p.spec(spec),
     )
     result = json.loads(p.cli("release", "--ended", "--spec", p.spec(spec)).stdout)
     assert result["completion"]["acceptance"] == "completed"
@@ -246,7 +229,7 @@ def test_unmet_acceptance_exported_to_candidate_cannot_finish(
     candidate = candidate_spec()
     candidate["unmet_acceptance"] = ["ac-2"]
     p.cli("improvement", "--key", "failure-display", "--spec", p.spec(candidate))
-    spec = finish_spec(p, ["I-1-failure-display"])
+    spec = acceptance_for(p)
     denied = p.cli("release", "--ended", "--spec", p.spec(spec), ok=False)
     assert "unfinished acceptance" in denied.stderr
     status = json.loads(p.cli("status").stdout)
@@ -266,7 +249,7 @@ def test_recorded_completion_and_failed_proposal_publication_are_independent(
     p.cli("improvement-propose", ok=False)
     del p.env["PARENT_FAIL_AFTER_CREATE"]
     p.announce_completion()
-    spec = finish_for(p, candidates=["I-1-next"])
+    spec = acceptance_for(p)
     status = json.loads(p.cli("release", "--ended", "--spec", p.spec(spec)).stdout)
     assert (
         status["completion"]["acceptance"] == "completed"
@@ -282,14 +265,19 @@ def test_recorded_completion_and_failed_proposal_publication_are_independent(
     assert len(g.merge_calls()) == len(g.review.calls()) == 1
 
 
-def test_note_only_end_remains_unverified_and_unknown_legacy_criteria_are_not_migrated(
+def test_note_only_end_is_rejected_and_legacy_criteria_remain_unverified(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
     p.agreed()
     status = json.loads(p.cli("status").stdout)
     assert not status["completion"]["requirements"]["available"]
-    status = json.loads(p.cli("release", "--ended", "--note-file", p.note()).stdout)
+    rejected = p.cli("release", "--ended", "--note-file", p.note(), ok=False)
+    assert "release --ended --spec" in rejected.stderr
+    status = json.loads(p.cli("status").stdout)
+    assert status["assignment"] == "active" and status["completion"]["record"] is None
+    legacy_ended(p)
+    status = json.loads(p.cli("status").stdout)
     assert (
         status["assignment"] == "ended"
         and status["completion"]["acceptance"] == "unverified"

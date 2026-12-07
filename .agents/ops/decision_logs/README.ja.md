@@ -100,7 +100,7 @@ outboxは非公開の配送入力であり、公開単位ではない。
 | `delegate --resume` | CLIの要求・拒否・予約、dispatcherのjob対応・永続化した取消/runner終了、runnerの保存。予約を起動と推定しない |
 | dispatcherからの直接の子起動 | bootstrapの子を含む同じjob対応・runner callback。親の判断を捏造しない |
 | `record-worker-run` / `record-worker-ended` | 既存runner根拠の明示登録 / 親による終了確認 |
-| `record-result` | 保存された検証とPR・証拠。明示検証が捕捉済み結果を参照する。`review-request --prs` 内も同じメソッドを使う |
+| `review-request` / `verify-result` | 正式レビューは対象HEADの検証を捕捉する。復旧での明示検証は確認した捕捉済み結果を参照する |
 | `note` / `delegate --plan-action` | 正本コメントへの参照 / 保存済み計画回答の結果。共通判断を自動で作らず、`decide` から理由の正本を参照できる |
 | `improvement` / `improvement-propose` / `improvement-decide` / `improvement-extract` | 候補観測・明示的な切り出し判断を正本コメント参照で記録し、提案公開・会話判断・まとめた取り出しの要求/結果へ接続。元親の担当中の操作だけを捕捉する |
 | `agree` / `basis-record` / `create-child` / `workflow-report` | 根拠記録・子作成・全体受入の既存結果。改善親のagreeは人間承認を観測した結果として出典コメントを参照し、実行済みと扱わない |
@@ -132,7 +132,8 @@ CLIのレビュー・CI・修正・merge・merge後確認は `machine` として
 
 ## 親の判断を明示記録する
 
-同じparent stateを使い、担当sessionから実行する。
+委任・レビュー依頼では `--reason`、受入では条件ごとの判定と根拠を操作と同時に保存する。
+`decide` は操作から独立した研究判断などを同じparent stateに残す場合に使う。
 
 ```bash
 tl parent --repo OWNER/REPO --parent N decision-log-status
@@ -240,7 +241,7 @@ entry配列は追加だけ。flock・ファイル/ディレクトリfsync・atom
 
 ## Git公開と閲覧
 
-親の判断を記録した後や、まとまった結果を受領した区切りで、担当親が明示実行する。
+捕捉済みの判断ログは[定期サービス](../worker_logs/README.md#通常操作と自動回収)が回収する。個別の公開障害を復旧する場合は担当sessionから次を使う。
 
 ```bash
 tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
@@ -249,8 +250,7 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log
 tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
-timer・定期poll・捕捉ごとの自動公開は追加しない。通常入口は既存parent stateと元の担当sessionを照合し、
-担当終了後も元担当による公開続行を認める。新しい実装権限は与えない。
+復旧入口は既存parent stateと元の担当sessionを照合し、担当終了後も元担当による公開続行を認める。
 `Journal.prepare_many()` で固定した捕捉を一括変換し、`Journal.public_payloads()` のうちreadyかつ
 未公開の全記録を親ごとの1 batchへ固定する。blockedは状態に残し、独立して安全な記録は公開できる。
 1回の明示呼出しで未完了batchを照合し、固定した残りの記録を次のbatchで公開する。
@@ -343,7 +343,7 @@ activity、phase、initial/resumeはキーにしない。検証済みworker3フ�
 失敗ターンにも、公開finalがあると装わずREADMEを置ける。非公開の待機件数は公開された型付き
 観測がある場合だけ表示し、それ以外の **公開待ち** は `decision-log-status` での照合へ案内する。
 公開PRは観測時点の表示とし、後からmainの3ファイルが入力へ届けば検証して所在を更新する。
-再生成は既存の `publish-decision-log --retry` による後着ファイル修復を使い、timer・pollを追加しない。
+後着ファイルの照合は定期サービスが行い、個別の修復には `publish-decision-log --retry` を使える。
 
 ### ターンと担当終了の型付き観測
 

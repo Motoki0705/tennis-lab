@@ -1462,10 +1462,10 @@ def test_completed_parent_distinguishes_confirmed_cancellation_from_success(
     state = p.state()
     state["issues"]["11"].update(state="closed", state_reason="not_planned")
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     for n in (10,):
         p.cli(
-            "record-result",
+            "verify-result",
             "--child",
             str(n),
             "--evidence-file",
@@ -1730,7 +1730,7 @@ def test_completed_report_requires_gate_real_merge_close_and_parent_verification
 ) -> None:
     g, p = gate_env, gate_env.review.p
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",

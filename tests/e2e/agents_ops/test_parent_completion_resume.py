@@ -354,7 +354,7 @@ def completion_workflow(
     assert control.claim("o/r#1", parent["id"]) is not None
     flow.accept(parent)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",
@@ -451,7 +451,10 @@ def test_closed_standalone_parent_resumes_same_session_and_finishes(
         extra=flow.environment(resumed),
         ok=False,
     )
-    assert "existing worker" in blocked.stdout
+    failure = json.loads(blocked.stdout)
+    assert failure["launch_state"] == "rejected"
+    assert failure["applied"] == "reservation_exists"
+    assert "location differs from the saved worker" in failure["reason"]
     development = importlib.import_module("parent.development")
     assert len(flow.row()["dispatch"]["jobs"]) == len(row["dispatch"]["jobs"])
     p.announce_completion()
@@ -665,13 +668,13 @@ def test_legacy_result_migration_preserves_review_and_completion(
     unclean["cleanup_complete"] = False
     result_path.write_text(json.dumps(unclean))
     rejected = p.cli(
-        "record-result", "--child", "1", "--evidence-file", p.note(), ok=False
+        "verify-result", "--child", "1", "--evidence-file", p.note(), ok=False
     )
     assert "termination" in rejected.stderr
     assert flow.row() == before
     result_path.write_bytes(old_result)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",

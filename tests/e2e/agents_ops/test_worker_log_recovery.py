@@ -22,6 +22,10 @@ from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_manual_worker_runs import run, state_dir, task
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.support.agents_ops.improvements import (
+    end_after_verified_merge,
+    fixture_acceptance,
+)
 from tests.support.agents_ops.runtime_dev import use_repository
 from tests.support.agents_ops.worker_logs import (
     FakeGitHub,
@@ -35,6 +39,19 @@ recovery: Any = importlib.import_module("worker_logs.reconciliation")
 orphans: Any = importlib.import_module("worker_logs.orphans")
 publication: Any = importlib.import_module("worker_logs.publication")
 service: Any = importlib.import_module("worker_logs.service")
+
+
+def use_parent_cli_environment(
+    p: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key in (
+        "CODEX_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
+        "CLAUDE_CODE_PARENT_SESSION_ID", "CLAUDE_CODE_AGENT_ID",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in p.env.items():
+        monkeypatch.setenv(key, value)
+    use_repository(monkeypatch, p.repo)
 
 
 class PublicGitHub(FakeGitHub):
@@ -675,9 +692,7 @@ def test_cancel_and_publish_retry_leaves_no_publication_at_parent_exit(
             status=lambda: [],
         ),
     )
-    for key, value in p.env.items():
-        monkeypatch.setenv(key, value)
-    use_repository(monkeypatch, p.repo)
+    use_parent_cli_environment(p, monkeypatch)
     cli = importlib.import_module("parent.cli_impl")
 
     def invoke(*args: str) -> dict[str, Any]:
@@ -703,7 +718,12 @@ def test_cancel_and_publish_retry_leaves_no_publication_at_parent_exit(
     ]
     assert recovery.remaining_publications("o/r", 1, state_dir=state_dir(p)) == []
     assert invoke("status")["remaining_publications"] == []
-    checkpoint = invoke("release", "--ended", "--note-file", p.note())[
+    monkeypatch.setattr(
+        importlib.import_module("parent.development"),
+        "verify_completion",
+        lambda _: [100],
+    )
+    checkpoint = invoke("release", "--ended", "--spec", p.spec(fixture_acceptance(p)))[
         "publication_exit"
     ]
     assert checkpoint["remaining_complete"] and checkpoint["remaining"] == []
@@ -1883,7 +1903,7 @@ def test_ended_release_records_reregistered_generation_under_lock(
 ) -> None:
     p = parent_env
     p.cli("register")
-    p.cli("release", "--ended", "--note-file", p.note("最初の担当を終了する。"))
+    end_after_verified_merge(p)
     directory = state_dir(p)
     schema = importlib.import_module("worker_logs.schema")
     checkpoints = directory / "publication-exits" / schema.sha(b"o/r") / "1"
@@ -1899,13 +1919,16 @@ def test_ended_release_records_reregistered_generation_under_lock(
         assert json.loads(p.cli("register").stdout)["assignment"] == "active"
         return owner
 
-    for key, value in p.env.items():
-        monkeypatch.setenv(key, value)
-    use_repository(monkeypatch, p.repo)
+    use_parent_cli_environment(p, monkeypatch)
     monkeypatch.setattr(
         cli.Continuation, "_owner_snapshot", reregister_after_initial_read
     )
-    note = p.note("再登録した担当を終了する。")
+    monkeypatch.setattr(
+        importlib.import_module("parent.development"),
+        "verify_completion",
+        lambda _: [100],
+    )
+    spec = p.spec(fixture_acceptance(p))
     assert (
         cli.main(
             [
@@ -1915,8 +1938,8 @@ def test_ended_release_records_reregistered_generation_under_lock(
                 "1",
                 "release",
                 "--ended",
-                "--note-file",
-                note,
+                "--spec",
+                spec,
             ]
         )
         == 0

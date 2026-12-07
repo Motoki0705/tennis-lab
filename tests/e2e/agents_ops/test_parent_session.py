@@ -37,6 +37,33 @@ def untracked_legacy_fixture(p: ParentEnv) -> None:
             shutil.rmtree(path)
 
 
+def legacy_ended(p: ParentEnv, *, parent: int = 1) -> None:
+    """Load a pre-structured-acceptance assignment into the fixture."""
+    policy = importlib.import_module("parent.policy")
+    state = importlib.import_module("parent.state")
+    store = state.Store(
+        Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    )
+    with store.locked():
+        row = store.parents[f"o/r#{parent}"]
+        state.set_assignment_status(row, "ended")
+        event = {"parent": parent, "event": "ended", "generation": row["generation"]}
+        store.save()
+    remote = p.state()
+    comment_id = 1 + max(
+        (c["id"] for comments in remote["comments"].values() for c in comments),
+        default=0,
+    )
+    remote["comments"].setdefault(str(parent), []).append(
+        {
+            "id": comment_id,
+            "user": {"login": "operator"},
+            "body": policy.marker(event) + "\n\n旧運用で担当終了を記録した。",
+        }
+    )
+    p.save(remote)
+
+
 FAKE_GH = r"""
 import json, os, re, sys
 from urllib.parse import parse_qs
@@ -568,6 +595,7 @@ class ParentEnv:
         extra: dict[str, str] | None = None,
         summary: str | None = "テスト親の要約",
         stdin: str | None = None,
+        entry: tuple[str, ...] = ("-m", "parent"),
     ) -> subprocess.CompletedProcess[str]:
         # Most callers exercise other parent contracts. Tests of missing/saved
         # summaries pass summary=None to send the command exactly as written.
@@ -579,8 +607,7 @@ class ParentEnv:
         result = subprocess.run(
             [
                 sys.executable,
-                "-m",
-                "parent",
+                *entry,
                 "--repo",
                 repo,
                 *(("--parent", parent) if parent is not None else ()),
@@ -731,7 +758,7 @@ class ParentEnv:
             "title": f"子issue #{child} の実装",
             "state": "open",
             "draft": False,
-            "body": f"Closes #{child}",
+            "body": f"Closes #{child}\n\n## Testing\nFixture regression checks passed.",
             "merged_at": None,
             "head": {
                 "sha": head or run_git(self.repo, "rev-parse", "HEAD"),
@@ -1032,7 +1059,7 @@ def test_sync_cannot_patch_parent_during_supplement_even_without_agreement(
         state["issues"]["1"]["labels"].append({"name": state_label})
     p.save(state)
     offset = len(p.calls())
-    result = p.cli("sync", ok=state_label is not None)
+    result = p.cli("reconcile", "--repair-progress", ok=state_label is not None)
     if state_label is None:
         assert "pending" in result.stderr and "wait-supplement" in result.stderr
         assert not any("PATCH" in call for call in p.calls()[offset:])
@@ -1308,6 +1335,8 @@ def test_identity_errors_precede_io_and_codex_uses_environment(
 
 
 def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -> None:
+    from tests.support.agents_ops.improvements import end_after_verified_merge
+
     p = parent_env
     p.agreed()
     assert "require board schema 8" in p.cli("register", parent="2", ok=False).stderr
@@ -1319,7 +1348,7 @@ def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -
     p.child("pending-rejected", ok=False)
     p.cli("handoff", "--accept", "--note-file", p.note(), extra=second)
     p.cli("checking", ok=False)  # previous session lost ownership
-    p.cli("release", "--ended", "--note-file", p.note(), extra=second)
+    end_after_verified_merge(p, extra=second)
     assert json.loads(p.cli("status").stdout)["assignment"] == "ended"
     p.cli("register", ok=False)
     p.cli("handoff", "--accept", "--note-file", p.note())
@@ -2071,7 +2100,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     assert state["issues"]["11"]["title"].endswith("] b")
     state["issues"]["11"]["title"] += "改名"
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     assert titles() == ("a", "b改名")
     assert "- [ ] #11 b改名" in p.state()["issues"]["1"]["body"]
     result = json.loads(p.cli("reconcile").stdout)
@@ -2081,7 +2110,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     p.save(state)
     completed_implementation(p)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
@@ -2107,7 +2136,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     state = p.state()
     state["issues"]["10"].update(state="closed", state_reason="completed")
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     result = json.loads(p.cli("reconcile").stdout)
     assert result["tasks"][0]["state"] == "completed"
     assert result["tasks"][0]["prs"][0]["number"] == 100
@@ -2317,7 +2346,7 @@ def test_nested_manual_parent_keeps_status_reconcile_and_result_commands(
     tasks = json.loads(p.cli("reconcile", parent="10", extra=identity).stdout)["tasks"]
     assert len(tasks) == 1 and tasks[0]["child"] == 20
     result = p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "20",
         "--evidence-file",
@@ -2344,16 +2373,16 @@ def test_cancelled_is_not_success_and_missing_pr_verification_is_rejected(
     p.agreed()
     p.child("a")
     p.child("b", deps=[10])
-    p.cli("record-result", "--child", "10", "--evidence-file", p.note(), ok=False)
+    p.cli("verify-result", "--child", "10", "--evidence-file", p.note(), ok=False)
     state = p.state()
     state["issues"]["10"].update(state="closed", state_reason="not_planned")
     p.save(state)
-    statuses = json.loads(p.cli("sync").stdout)["progress"]
+    statuses = json.loads(p.cli("reconcile", "--repair-progress").stdout)["progress"]
     assert statuses == {"10": "cancelled", "11": "held"}
     assert "- [ ] #10 a（取消）" in p.state()["issues"]["1"]["body"]
     state["issues"]["10"]["state_reason"] = None
     p.save(state)
-    p.cli("sync", ok=False)
+    p.cli("reconcile", "--repair-progress", ok=False)
 
 
 def test_fake_or_quoted_agreement_cannot_unlock_split(parent_env: ParentEnv) -> None:
@@ -2627,8 +2656,6 @@ def make_review_env(
         *p.review_flags(),
         "--instruction-file",
         p.note("Review this fixture"),
-        "--evidence-file",
-        p.note("Accepted implementation fixture"),
         "--agent-exec",
         str(fake),
         "--wait",

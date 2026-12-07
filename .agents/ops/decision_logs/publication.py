@@ -652,10 +652,12 @@ class Publisher:
         )
         retry_merge = bool(
             active
-            and active.get("stage") == "merge_rejected"
-            and active.get("merge_http_status") == 405
             and active["error"] == "merge_conflict"
             and active["merge_attempted"] is False
+            and (
+                active.get("stage") != "merge_rejected"
+                or active.get("merge_http_status") == 405
+            )
         )
         if active and active["state"] == "blocked" and not retry and not retry_merge:
             return self.view(active)

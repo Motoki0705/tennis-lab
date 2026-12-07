@@ -202,6 +202,12 @@ def comparison_snapshot(
         raise ValueError(
             f"PR #{entry['number']}: reviewed comparison changed; use merge-rebind"
         )
+    if "verification" in target:
+        entry["verification"] = (
+            target["verification"]
+            if entry["head_sha"] == target["head_sha"]
+            else "登録時からHEADが変わったため、受領済みの検証結果は未確認。"
+        )
     return entry, diff
 
 

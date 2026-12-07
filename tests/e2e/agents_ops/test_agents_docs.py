@@ -287,23 +287,16 @@ def test_parent_cli_help_examples_match_the_parser(
             assert args.review_model is None and args.model_reason_file is None
 
 
-def test_parent_cli_completion_examples_cover_the_agreement_and_issue(
+def test_parent_cli_completion_examples_direct_parents_to_the_generated_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     examples = importlib.import_module("parent.cli_help").EXAMPLES
     notifications = importlib.import_module("parent.notifications")
-    completion = importlib.import_module("parent.completion")
     notice = json.loads(examples["notify"].splitlines()[-1])
     assert notifications.validate(notice)["kind"] == "completion"
-    finish = json.loads(examples["release"].splitlines()[-1])
-    assert finish.pop("evidence") and finish["schema_version"] == 2
-    finish["schema_version"] = 1
-    requirements = {
-        "basis_ref": finish["basis_ref"],
-        "criteria": [{"id": "agreement"}, {"id": "ac-1"}],
-    }
-    completion.validate_finish(finish, requirements, {}, 1216)
+    assert "acceptance-template" in examples["release"]
+    assert "acceptance-template" in examples["workflow-report"]
 
 
 def test_skill_routes_each_cli_topic_to_a_reference(

@@ -17,7 +17,11 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
+from tests.e2e.agents_ops.test_parent_session import (
+    ParentEnv,
+    evidence_number,
+    legacy_ended,
+)
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.capacity_admission import REAL_RUNNER
 from tests.support.agents_ops.improvements import candidate_spec
@@ -85,7 +89,7 @@ def decide(
 
 
 def source_finished(p: ParentEnv) -> None:
-    p.cli("release", "--ended", "--note-file", p.note("担当終了。成果受入は未確認。"))
+    legacy_ended(p)
     state = p.state()
     state["issues"]["1"].update(state="closed", state_reason="completed")
     p.save(state)

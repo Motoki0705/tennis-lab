@@ -25,7 +25,11 @@ from tests.e2e.agents_ops.test_parent_improvements import (
 )
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.support.agents_ops.improvements import candidate_spec, finish_for
+from tests.support.agents_ops.improvements import (
+    acceptance_for,
+    candidate_spec,
+    finish_for,
+)
 from tests.support.agents_ops.runtime_dev import use_repository
 
 
@@ -176,7 +180,7 @@ def test_finish_response_loss_repairs_only_missing_record(
     merged = g.cli("merge")
     assert merged.returncode == 0, merged.stderr
     p.announce_completion()
-    spec = finish_for(p)
+    spec = acceptance_for(p)
     p.env["PARENT_FAIL_AFTER_COMMENT_CONTAINING"] = f'"event": "{lost_event}"'
     p.cli("release", "--ended", "--spec", p.spec(spec), ok=False)
     del p.env["PARENT_FAIL_AFTER_COMMENT_CONTAINING"]
@@ -464,7 +468,7 @@ def test_completed_first_generation_does_not_authorize_the_next(
     p = parent_env
     g, first_approval = approved_gate(p, monkeypatch)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
@@ -476,21 +480,12 @@ def test_completed_first_generation_does_not_authorize_the_next(
     record(p)
     assert post_count(p) == before  # Organizing never recursively publishes.
     p.announce_completion()
-    finish = finish_for(p, candidates=["I-1-result-access"])
+    finish = acceptance_for(p)
     p.announce_completion()
     p.cli(
         "workflow-report",
         "--spec",
-        p.spec(
-            {
-                "schema_version": 2,
-                "state": "completed",
-                "finish": finish,
-                "reason": "第1世代の受入完了。",
-                "resume_condition": "次世代は独立した人間判断。",
-                "evidence": "PR #100 の実merge・子close・全体受入を照合。",
-            }
-        ),
+        p.spec(finish),
     )
     status = json.loads(p.cli("release", "--ended", "--spec", p.spec(finish)).stdout)
     assert status["completion"]["acceptance"] == "completed"

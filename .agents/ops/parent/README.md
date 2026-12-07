@@ -11,6 +11,14 @@
 | 証拠用Issue | 機械イベントと人間の元発言への参照。保存先のbindingと公開再送を照合する。[evidence.py](evidence.py) |
 | ワーカー・親のログ | [ワーカーの各ターン](../worker_logs/README.md) と [親の判断](../decision_logs/README.ja.md) を別々に保存する。 |
 
+## 実装結果のレビューと受入
+
+`delegate` で委任し、`receive-worker` で結果を受領する。`review-request --prs PR` が対象HEADの検証結果とPR本文を正式レビューに渡し、レビューからマージ後の確認まで進める。委任・依頼の `--reason` は操作と同じ判断ログに残る。
+
+`acceptance-template` は機械照合した `facts` と、その時点の合意に対応する `input` を返す。`input.acceptance` の各判定と根拠を埋め、手動親は `release --ended --spec`、自律親は `workflow-report --spec` へ渡す。[全体受入の手順](../../skills/parent-session/references/finish.md#全体の受入)
+
+公開待ちは `status.remaining_publications` と終了時の `publication_exit` に出る。[自動回収の運用](../worker_logs/README.md#通常操作と自動回収)
+
 ## セッションの要約と担当一覧
 
 ```bash

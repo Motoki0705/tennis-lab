@@ -147,7 +147,7 @@ def test_parent_can_verify_artifacts_from_an_ended_failed_turn(
     p.save(state)
     manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",

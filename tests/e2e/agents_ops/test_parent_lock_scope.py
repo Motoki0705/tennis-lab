@@ -152,7 +152,7 @@ def wait_for(path: Path) -> None:
         time.sleep(0.01)
 
 
-@pytest.mark.parametrize("command", ["register", "reconcile", "sync", "status"])
+@pytest.mark.parametrize("command", ["register", "reconcile", "repair-progress", "status"])
 def test_github_reads_do_not_hold_registry_lock(
     parent_env: ParentEnv, command: str
 ) -> None:
@@ -160,8 +160,11 @@ def test_github_reads_do_not_hold_registry_lock(
     if command != "register":
         p.cli("register")
     instrument(p)
-    args = ("--summary", "ロック検査の担当") if command == "register" else ()
-    result, elapsed = traced_cli(p, command, *args, extra={"PARENT_GET_DELAY": "0.05"})
+    args = {
+        "register": ("register", "--summary", "ロック検査の担当"),
+        "repair-progress": ("reconcile", "--repair-progress"),
+    }.get(command, (command,))
+    result, elapsed = traced_cli(p, *args, extra={"PARENT_GET_DELAY": "0.05"})
     assert result.returncode == 0, result.stderr + result.stdout
     spans = [] if command == "status" else intervals(p)
     if command == "status":

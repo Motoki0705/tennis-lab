@@ -15,8 +15,8 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 
-def plan(p: ParentEnv, command: str = "status") -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(p.cli(command).stdout)["launch_plan"])
+def plan(p: ParentEnv, *args: str) -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads(p.cli(*(args or ("status",))).stdout)["launch_plan"])
 
 
 def reserve(
@@ -52,8 +52,8 @@ def test_default_launches_all_independent_children_and_explains_exceptions(
     for name in ("decision", "independent-a", "independent-b", "independent-c"):
         p.child(name)
     p.cli("stop", "--child", "12", "--spec", p.detail())
-    for command in ("status", "reconcile", "sync"):
-        selected = plan(p, command)
+    for args in (("status",), ("reconcile",), ("reconcile", "--repair-progress")):
+        selected = plan(p, *args)
         assert selected["launchable_children"] == [10, 13, 14, 15]
         assert selected["policy"]["max_parallel_children"] is None
         reasons = {
@@ -257,7 +257,7 @@ def test_transitive_dependency_and_stopped_pr_do_not_hold_independent_children(
     p.save(state)
     assert plan(p)["launchable_children"] == [12, 13]
     p.cli("stop", "--child", "10", "--spec", p.detail())
-    selected = plan(p, "sync")
+    selected = plan(p, "reconcile", "--repair-progress")
     assert selected["launchable_children"] == [13]
     assert selected["tasks"][2]["state"] == "held"
     p.cli("resume", "--child", "10", "--spec", p.detail())
