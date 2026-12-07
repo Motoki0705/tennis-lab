@@ -275,10 +275,7 @@ def statistics_generation_matches(
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
-    if require_current_version:
-        return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION,
-                                          fact_policy_sha256=fact_policy_sha256)
-    if fact_policy_sha256 is not None:
+    if require_current_version or fact_policy_sha256 is not None:
         return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION,
                                           fact_policy_sha256=fact_policy_sha256)
     versions: tuple[str, ...]

@@ -646,6 +646,43 @@ def _annotated_event(row_id: int, source_id: str, frame: int, kind: str) -> Reco
     }
 
 
+@pytest.mark.parametrize(
+    ("annotated_side", "correct"), [(0, None), (None, None), (-1, False), (1, True)]
+)
+def test_court_side_reference_requires_a_known_side(
+    point_oracle: dict[str, list[Record]],
+    annotated_side: int | None,
+    correct: bool | None,
+) -> None:
+    annotation = _annotated_event(20, "e1", 8, "shot")
+    point_oracle["ball_events"] = [{**annotation, "court_side": annotated_side}]
+    target = {
+        **point_oracle,
+        "ball_events": [
+            {
+                **annotation,
+                "id": 10,
+                "event_source": "rule",
+                "adopted_in_v4": None,
+                "court_side": 1,
+            }
+        ],
+    }
+    fact = _row(1, kind=FactKind.CONTACT_COURT_SIDE, value=1)
+    fact = replace(
+        fact,
+        subject=replace(fact.subject, event_id=10),
+        source=FactSource("ball_events", 10, SourceKind.RULE, "court_side"),
+    )
+    refs = References(target, point_oracle, {}, "c" * 64, _POLICY)
+    reference = refs.for_record(fact)
+    expected = (
+        ReferenceStatus.MISSING if correct is None else ReferenceStatus.INDEPENDENT
+    )
+    assert reference.status == expected
+    assert judge(fact, reference).correct is correct
+
+
 def _gt_serve(**updates: Any) -> Record:
     return {
         "id": 4,

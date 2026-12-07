@@ -2,16 +2,42 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import Engine, update
 from sqlalchemy.dialects.postgresql import insert
 
 from src.tennis_scene.analytics.db.models import FactTestScoreReceipt
-from src.tennis_scene.analytics.export import Record
+from src.tennis_scene.analytics.export import Record, json_export_sha256
+from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
 from src.tennis_scene.analytics.facts.policy import FactPolicy
 
 _TABLE = FactTestScoreReceipt.__table__
+_QA_EXTENSION = frozenset(
+    (
+        FactKind.CONTACT_COURT_SIDE,
+        FactKind.FIRST_BOUNCE,
+        FactKind.NET_CROSSING_TIME,
+        FactKind.PLAYER_POSITION_ZONE,
+    )
+)
+
+
+def ledger_for_test_policy(
+    ledger: FactLedger, pinned_sha256: str | None
+) -> tuple[FactLedger, str]:
+    """Keep the scoring population of policies frozen before the QA extension."""
+    digest = json_export_sha256(ledger.to_record())
+    if pinned_sha256 is None or digest == pinned_sha256:
+        return ledger, digest
+    before_qa = replace(
+        ledger,
+        records=tuple(row for row in ledger.records if row.kind not in _QA_EXTENSION),
+    )
+    before_qa_digest = json_export_sha256(before_qa.to_record())
+    if before_qa_digest == pinned_sha256:
+        return before_qa, before_qa_digest
+    return ledger, digest
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""Parse the final line of an ordinary implementation worker's report."""
+"""Validate worker reports and continuation evidence."""
 
 from __future__ import annotations
 
@@ -31,6 +31,16 @@ PUBLIC_REASONS = frozenset(
         "worker_stopped",
     }
 )
+
+
+def has_resumable_session(record: dict[str, Any]) -> bool:
+    runtime = record.get("runtime")
+    session = runtime.get("session_id") if isinstance(runtime, dict) else None
+    return (
+        isinstance(session, str)
+        and bool(session.strip())
+        and not record.get("recovery_error")
+    )
 
 
 def notice_reason(reason: str | None) -> str | None:

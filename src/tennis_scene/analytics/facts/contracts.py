@@ -15,6 +15,7 @@ _SHOT_OUTCOMES = ("legal", "net_error", "out_long", "out_wide", "out_both")
 class FactKind(StrEnum):
     CONTACT_KIND = "contact_kind"
     CONTACT_SUBTYPE = "contact_subtype"
+    CONTACT_COURT_SIDE = "contact_court_side"
     SHOT_HITTER = "shot_hitter"
     PLAYER_IDENTITY = "player_identity"
     COURT_PAIR = "court_pair"
@@ -23,6 +24,9 @@ class FactKind(StrEnum):
     LANDING_LANE = "landing_lane"
     LANDING_DEPTH = "landing_depth"
     LANDING_COURSE = "landing_course"
+    FIRST_BOUNCE = "first_bounce"
+    NET_CROSSING_TIME = "net_crossing_time"
+    PLAYER_POSITION_ZONE = "player_position_zone"
     CONTACT_ZONE = "contact_zone"
     CONTACT_HEIGHT = "contact_height"
     OUTGOING_SPEED = "outgoing_speed"

@@ -1,0 +1,1483 @@
+{
+  "audit_sha256": "a14d3602a37bcc0e5a9e2d71aacd4fe5ac1667e846dbe9731a4caac12f4321ec",
+  "diagnostics": {
+    "unknown_groups": []
+  },
+  "downstream_with_adopted_blockers": [
+    {
+      "count": 2,
+      "kind": "serve_number",
+      "mode": "practical",
+      "record_ids": [
+        "serve_attempts/31/serve_number/serve_number",
+        "serve_attempts/4/serve_number/serve_number"
+      ],
+      "split": "val"
+    }
+  ],
+  "groups": [
+    {
+      "adopted": 92,
+      "kind": "contact_kind",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 92,
+      "kind": "contact_subtype",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 24,
+      "kind": "contact_zone",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "court_pair",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 33,
+      "kind": "landing_course",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "landing_depth",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 35,
+      "kind": "landing_lane",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 30,
+      "kind": "landing_result",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "player_identity",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_correspondence",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_server_pair",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 10,
+      "kind": "point_server_player",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "point_server_team",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "point_winner",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 8,
+      "kind": "point_winner_pair",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 18,
+      "kind": "score_after",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "score_before",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 0,
+      "kind": "scoring_team",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 29,
+      "kind": "serve_number",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 27,
+      "kind": "serve_result",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 51,
+      "kind": "shot_hitter",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 16,
+      "kind": "terminal_cause",
+      "mode": "strict",
+      "split": "test"
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 112,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 174,
+      "evaluated": 164,
+      "kind": "court_pair",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 140,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 110,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 144,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 136,
+      "evaluated": 107,
+      "kind": "landing_result",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 188,
+      "evaluated": 186,
+      "kind": "player_identity",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 2
+    },
+    {
+      "adopted": 47,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 46,
+      "evaluated": 46,
+      "kind": "point_server_pair",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 45,
+      "evaluated": 0,
+      "kind": "point_server_player",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 94,
+      "evaluated": 47,
+      "kind": "point_server_team",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 81,
+      "evaluated": 34,
+      "kind": "point_winner",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 33,
+      "kind": "point_winner_pair",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 77,
+      "evaluated": 30,
+      "kind": "score_after",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 76,
+      "evaluated": 29,
+      "kind": "score_before",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 107,
+      "evaluated": 50,
+      "kind": "serve_number",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 98,
+      "evaluated": 41,
+      "kind": "serve_result",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 215,
+      "evaluated": 0,
+      "kind": "shot_hitter",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 65,
+      "evaluated": 1,
+      "kind": "terminal_cause",
+      "mode": "strict",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 30,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 38,
+      "kind": "court_pair",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 39,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 26,
+      "kind": "landing_result",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 44,
+      "evaluated": 44,
+      "kind": "player_identity",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_pair",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_player",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 22,
+      "evaluated": 11,
+      "kind": "point_server_team",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "point_winner",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 4,
+      "evaluated": 4,
+      "kind": "point_winner_pair",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "score_after",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 17,
+      "evaluated": 6,
+      "kind": "score_before",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 31,
+      "evaluated": 15,
+      "kind": "serve_number",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 25,
+      "evaluated": 9,
+      "kind": "serve_result",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 60,
+      "evaluated": 60,
+      "kind": "shot_hitter",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 12,
+      "evaluated": 0,
+      "kind": "terminal_cause",
+      "mode": "strict",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 92,
+      "kind": "contact_kind",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 92,
+      "kind": "contact_subtype",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 24,
+      "kind": "contact_zone",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "court_pair",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 33,
+      "kind": "landing_course",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "landing_depth",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 35,
+      "kind": "landing_lane",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 30,
+      "kind": "landing_result",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "player_identity",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_correspondence",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_server_pair",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 10,
+      "kind": "point_server_player",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "point_server_team",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "point_winner",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 8,
+      "kind": "point_winner_pair",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 18,
+      "kind": "score_after",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "score_before",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 0,
+      "kind": "scoring_team",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 29,
+      "kind": "serve_number",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 27,
+      "kind": "serve_result",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 51,
+      "kind": "shot_hitter",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 16,
+      "kind": "terminal_cause",
+      "mode": "teacher",
+      "split": "test"
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 112,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 174,
+      "evaluated": 164,
+      "kind": "court_pair",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 140,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 110,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 144,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 136,
+      "evaluated": 107,
+      "kind": "landing_result",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 188,
+      "evaluated": 186,
+      "kind": "player_identity",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 2
+    },
+    {
+      "adopted": 47,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 46,
+      "evaluated": 46,
+      "kind": "point_server_pair",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 45,
+      "evaluated": 0,
+      "kind": "point_server_player",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 94,
+      "evaluated": 47,
+      "kind": "point_server_team",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 81,
+      "evaluated": 34,
+      "kind": "point_winner",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 33,
+      "kind": "point_winner_pair",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 77,
+      "evaluated": 30,
+      "kind": "score_after",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 76,
+      "evaluated": 29,
+      "kind": "score_before",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 107,
+      "evaluated": 50,
+      "kind": "serve_number",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 98,
+      "evaluated": 41,
+      "kind": "serve_result",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 215,
+      "evaluated": 0,
+      "kind": "shot_hitter",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 65,
+      "evaluated": 1,
+      "kind": "terminal_cause",
+      "mode": "teacher",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 30,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 38,
+      "kind": "court_pair",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 39,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 26,
+      "kind": "landing_result",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 44,
+      "evaluated": 44,
+      "kind": "player_identity",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_pair",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_player",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 22,
+      "evaluated": 11,
+      "kind": "point_server_team",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "point_winner",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 4,
+      "evaluated": 4,
+      "kind": "point_winner_pair",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "score_after",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 17,
+      "evaluated": 6,
+      "kind": "score_before",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 31,
+      "evaluated": 15,
+      "kind": "serve_number",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 25,
+      "evaluated": 9,
+      "kind": "serve_result",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 60,
+      "evaluated": 60,
+      "kind": "shot_hitter",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 12,
+      "evaluated": 0,
+      "kind": "terminal_cause",
+      "mode": "teacher",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 92,
+      "kind": "contact_kind",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 92,
+      "kind": "contact_subtype",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 24,
+      "kind": "contact_zone",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "court_pair",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 33,
+      "kind": "landing_course",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "landing_depth",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 35,
+      "kind": "landing_lane",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 34,
+      "kind": "landing_result",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 44,
+      "kind": "player_identity",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_correspondence",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 11,
+      "kind": "point_server_pair",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 10,
+      "kind": "point_server_player",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 22,
+      "kind": "point_server_team",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "point_winner",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 8,
+      "kind": "point_winner_pair",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 18,
+      "kind": "score_after",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 19,
+      "kind": "score_before",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 0,
+      "kind": "scoring_team",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 29,
+      "kind": "serve_number",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 28,
+      "kind": "serve_result",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 51,
+      "kind": "shot_hitter",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 16,
+      "kind": "terminal_cause",
+      "mode": "practical",
+      "split": "test"
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 396,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 112,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 174,
+      "evaluated": 164,
+      "kind": "court_pair",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 140,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 110,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 144,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 149,
+      "evaluated": 114,
+      "kind": "landing_result",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 1
+    },
+    {
+      "adopted": 188,
+      "evaluated": 186,
+      "kind": "player_identity",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 2
+    },
+    {
+      "adopted": 47,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 46,
+      "evaluated": 46,
+      "kind": "point_server_pair",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 45,
+      "evaluated": 0,
+      "kind": "point_server_player",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 94,
+      "evaluated": 47,
+      "kind": "point_server_team",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 81,
+      "evaluated": 34,
+      "kind": "point_winner",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 35,
+      "evaluated": 35,
+      "kind": "point_winner_pair",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 77,
+      "evaluated": 30,
+      "kind": "score_after",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 76,
+      "evaluated": 29,
+      "kind": "score_before",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 107,
+      "evaluated": 50,
+      "kind": "serve_number",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 105,
+      "evaluated": 48,
+      "kind": "serve_result",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 1
+    },
+    {
+      "adopted": 215,
+      "evaluated": 0,
+      "kind": "shot_hitter",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 65,
+      "evaluated": 1,
+      "kind": "terminal_cause",
+      "mode": "practical",
+      "split": "train",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_kind",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 104,
+      "evaluated": 0,
+      "kind": "contact_subtype",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 30,
+      "evaluated": 0,
+      "kind": "contact_zone",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 38,
+      "kind": "court_pair",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 38,
+      "evaluated": 0,
+      "kind": "landing_course",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 33,
+      "evaluated": 0,
+      "kind": "landing_depth",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 39,
+      "evaluated": 0,
+      "kind": "landing_lane",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 39,
+      "evaluated": 30,
+      "kind": "landing_result",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 1
+    },
+    {
+      "adopted": 44,
+      "evaluated": 44,
+      "kind": "player_identity",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 0,
+      "kind": "point_correspondence",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_pair",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 11,
+      "evaluated": 11,
+      "kind": "point_server_player",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 22,
+      "evaluated": 11,
+      "kind": "point_server_team",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "point_winner",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 5,
+      "evaluated": 5,
+      "kind": "point_winner_pair",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 16,
+      "evaluated": 5,
+      "kind": "score_after",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 17,
+      "evaluated": 6,
+      "kind": "score_before",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 0,
+      "evaluated": 0,
+      "kind": "scoring_team",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 31,
+      "evaluated": 15,
+      "kind": "serve_number",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 32,
+      "evaluated": 14,
+      "kind": "serve_result",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 1
+    },
+    {
+      "adopted": 60,
+      "evaluated": 60,
+      "kind": "shot_hitter",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    },
+    {
+      "adopted": 12,
+      "evaluated": 0,
+      "kind": "terminal_cause",
+      "mode": "practical",
+      "split": "val",
+      "wrong": 0
+    }
+  ],
+  "policy_sha256": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
+  "schema_version": "analytics_fact_policy_comparison.v1",
+  "scope": {
+    "ingest_run_id": 1,
+    "match_context_id": 1,
+    "owner_team_id": 1
+  },
+  "scored_splits": [
+    "train",
+    "val"
+  ]
+}

@@ -413,6 +413,10 @@ def _serve(
         if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
     )
     course_sources = landing.sources if landing is not None and practical_course.value is not None else ()
+    if course.value is not None and course.value == practical_course.value and (
+        result.value in ("in", "fault") and course_sources == ("observed_landing",)
+    ):
+        course_sources = ()
     speed = _speed(geometry)
     speed_sources: tuple[PracticalSource, ...] = ()
     if reading is not None and reading.practical and geometry is not None:

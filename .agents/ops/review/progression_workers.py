@@ -22,7 +22,7 @@ def source(
     delegation = task["delegation_id"]
     dispatch = session.row.get("dispatch")
     if dispatch:
-        from dispatcher.supervisor import Supervisor
+        from dispatcher.supervisor import Supervisor, resume_job
 
         jobs = [
             j
@@ -32,7 +32,10 @@ def source(
         if not jobs or any(j["phase"] != "ended" for j in jobs):
             raise ValueError("creating worker termination is unconfirmed")
         job = max(jobs, key=lambda j: j["sequence"])
-        if job.get("cancelled_before_start") or job["delegation_id"] != delegation:
+        if job["delegation_id"] != delegation:
+            raise ValueError("creating worker has no completed current turn")
+        job = resume_job(session.row, job)
+        if job is None:
             raise ValueError("creating worker has no completed current turn")
         directory = Path(job["directory"]) / "runtime"
         runner = Path(job["runner"])

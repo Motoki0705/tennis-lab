@@ -22,6 +22,10 @@ from src.tennis_scene.analytics.facts.reviewed_teams import (
     reviewed_team_spans,
     team_segments,
 )
+from src.tennis_scene.analytics.facts.spatial import (
+    project_bounce,
+    project_contact_side,
+)
 from src.tennis_scene.analytics.geometry import nominal_landing_bins
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
@@ -104,6 +108,7 @@ def project_contacts(projection: Projection) -> dict[int, FactRecord]:
             if fact_kind == FactKind.CONTACT_KIND:
                 contacts[row_id] = fact
                 parent = (fact,)
+                project_contact_side(projection, fact, event)
     return contacts
 
 
@@ -476,6 +481,7 @@ def project_geometry(
         contact = contacts[row["ball_event_id"]]
         landing = _landing(projection, row, contact)
         result[row["ball_event_id"]].append(landing)
+        project_bounce(projection, row, contact, landing)
         _project_bins(
             projection, row, contact, landing, nominal_landing_bins(row, profiles)
         )

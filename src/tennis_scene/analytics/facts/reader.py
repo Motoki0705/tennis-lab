@@ -28,6 +28,11 @@ from src.tennis_scene.analytics.facts.reviewed_teams import bound_reviewed_label
 from src.tennis_scene.analytics.facts.saved_predictions import add_saved_predictions
 from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+from src.tennis_scene.analytics.facts.spatial import (
+    project_crossing_times,
+    project_position_zones,
+)
+from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -38,10 +43,13 @@ _FACT_TABLES = (
     "match_contexts",
     "clips",
     "points",
+    "event_streams",
     "ball_events",
     "shot_hitter_estimates",
     "court_net_profiles",
     "shot_geometry_features",
+    "net_plane_crossings",
+    POSITION_TABLE,
     "player_identity_maps",
     "team_pair_assignments",
     "serve_attempts",
@@ -75,6 +83,8 @@ def project_facts(
     )
     pairs = project_pairs(projection, reviewed_labels=reviewed_labels)
     landings = project_geometry(projection, contacts)
+    project_crossing_times(projection, contacts)
+    project_position_zones(projection, contacts)
     sequence = project_points(projection, pairs)
     project_serves(projection, sequence, contacts, landings)
     statistics_labels: set[int] = set()

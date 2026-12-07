@@ -6,9 +6,8 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
     FactLedger,
@@ -21,6 +20,9 @@ from src.tennis_scene.analytics.facts.policy import (
     group_fields,
     group_key,
 )
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.export import Record
 
 READING_VERSION = "analytics_fact_reading.v2"
 

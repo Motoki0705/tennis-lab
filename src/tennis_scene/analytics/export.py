@@ -266,6 +266,7 @@ def export_scopes(
         "shot_geometry_features": geometry.c.ball_event_id.in_(event_ids),
         "net_plane_crossings": crossing_scope,
         "player_identity_maps": tables["player_identity_maps"].c.clip_id.in_(clip_ids),
+        POSITION_TABLE: tables[POSITION_TABLE].c.clip_id.in_(clip_ids),
         "team_pair_assignments": tables["team_pair_assignments"].c.clip_id.in_(
             clip_ids
         ),

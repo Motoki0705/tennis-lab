@@ -20,7 +20,7 @@ from src.tasks.event_vlm.sft.adapters import (
 )
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 
-from .schema import AnswerSpec, DbQaRecord
+from .schema import AnswerSpec, QaRecord
 
 
 def sha256_file_stream(path: Path, chunk_size: int = 8 * 1024 * 1024) -> str:
@@ -48,7 +48,7 @@ def format_assistant_answer(spec: AnswerSpec) -> str:
     raise ValueError(f"Unsupported answer_type: {spec.answer_type}")
 
 
-def build_db_qa_messages(record: DbQaRecord) -> list[dict[str, Any]]:
+def build_db_qa_messages(record: QaRecord) -> list[dict[str, Any]]:
     """Build multimodal user chat messages matching the record's camera layout."""
     num_videos = video_item_count(len(record.window.camera_ids), record.window.layout)
     return [
@@ -63,7 +63,7 @@ def build_db_qa_messages(record: DbQaRecord) -> list[dict[str, Any]]:
 
 
 def build_video_payloads_from_camera_frames(
-    record: DbQaRecord,
+    record: QaRecord,
     per_frame_camera_rgb: Sequence[Sequence[np.ndarray[Any, Any]]],
 ) -> tuple[VideoFrames, ...]:
     """Compose per-frame camera RGB arrays into VideoFrames according to record.window.layout."""
@@ -89,7 +89,7 @@ def build_video_payloads_from_camera_frames(
     )
 
 
-def build_synthetic_video_payloads(record: DbQaRecord) -> tuple[VideoFrames, ...]:
+def build_synthetic_video_payloads(record: QaRecord) -> tuple[VideoFrames, ...]:
     """Create zero-filled RGB VideoFrames with exact layout/dimensions for tokenizer tests."""
     cell_w, cell_h = record.window.cell_size
     n_cams = len(record.window.camera_ids)
@@ -102,7 +102,7 @@ def build_synthetic_video_payloads(record: DbQaRecord) -> tuple[VideoFrames, ...
 
 
 def encode_db_qa_for_sft(
-    record: DbQaRecord,
+    record: QaRecord,
     adapter: ModelAdapter,
     videos: Sequence[VideoFrames],
     *,
@@ -172,7 +172,7 @@ def encode_db_qa_for_sft(
 
 
 def decode_raw_video_payloads(
-    record: DbQaRecord,
+    record: QaRecord,
     raw_video_dir: Path,
     *,
     verify_media_sha256: bool = True,

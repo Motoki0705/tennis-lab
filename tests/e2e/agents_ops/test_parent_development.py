@@ -2222,6 +2222,14 @@ def test_managed_worker_can_resume_after_merge(
                 },
             }
         )
+        d.h.gh.prs.append(
+            {
+                **d.h.gh.prs[-1],
+                "number": 101,
+                "state": "open",
+                "merged_at": None,
+            }
+        )
         continued = mod.start_worker(
             session,
             d.schedule.directory,
