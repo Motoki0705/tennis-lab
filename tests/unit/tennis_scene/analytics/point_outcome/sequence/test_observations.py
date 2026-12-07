@@ -1,21 +1,44 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.ingest.v4_reader import V4Event
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    ClipObservation,
     CourtRoster,
     annotation_events,
+    court_rosters,
     excluded_contact_windows,
     measured_service_court,
     opening_pair_end,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from tests.support.tennis_scene.analytics_identity import make_identity_fixture
+from tests.support.tennis_scene.analytics_ingest import digest, make_ingest_fixture
+
+
+def test_sequence_roster_covers_a_serve_window_through_a_short_gap(tmp_path: Path) -> None:
+    root = make_identity_fixture(make_ingest_fixture(tmp_path), court_gap=True)
+    benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
+    clip_id = "video_000/clip_012"
+    scene, _ = benchmark.clips[clip_id].read_scene(benchmark.sidecars)
+    valid: NDArray[np.bool_] = np.ones(36, dtype=np.bool_)
+    ball: NDArray[np.float32] = np.zeros((36, 3), dtype=np.float32)
+    serve = GeometryEvent("serve", 18, "shot", "serve_underhand", 1, -1, "certain")
+    timing = ContactTiming("serve", 18, 17, 19, 1, None, "unmeasured", None, ())
+    observation = ClipObservation(
+        clip_id, 0, 1.2, BallTrajectory(ball, valid, scene.fps, valid), (serve,),
+        court_rosters(clip_id, scene, benchmark.sidecars), timing={"serve": timing},
+    )
+    assert observation.contact_roster(serve) == CourtRoster(0, 36, (("p2", "p4"), ("p1", "p3")))
 
 
 def test_annotation_adapter_uses_contact_observations_only() -> None:
