@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${OUT:?Output directory}" "${DATA_ROOT:?Meiji data root}"
-implementation=5521b96c8a2a838f25a2d9a83a57890be0fb61db
+implementation=248b8de0c2ee88146e278577cd62e27fc0b24c86
 test "$(git rev-parse HEAD)" = "$implementation"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
@@ -47,6 +47,6 @@ hitter="$PWD/knowledge/runs/run-i3276-meiji-v6-analytics/hitter-reference-v6.csv
 .venv/bin/python "$SCRIPT_DIR/tables.py" "$OUT"
 (
     cd "$OUT"
-    sha256sum reference-snapshot.json before_after.json line_review.json statistics_changed.json facts.csv report.md \
+    sha256sum reference-snapshot.json before_after.json line_review.json statistics_changed.json facts.csv point-comparison.csv report.md \
         > comparison.sha256
 )

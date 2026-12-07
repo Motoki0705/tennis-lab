@@ -220,7 +220,7 @@
     {
       "cause": "GT v2 は176フレームの試行を目視でレットとした。Auto の174フレームのサーブにはネット接触が結び付かず、331フレームのバウンドを使いワイドのフォールトを確定した。",
       "clip": "clip_035",
-      "fact_id": "serve_attempts/42/result/serve_result",
+      "fact_id": "serve_attempts/43/result/serve_result",
       "frame": 174,
       "kind": "serve_result",
       "new_in_after": false,
@@ -245,7 +245,7 @@
     {
       "cause": "Auto は174フレームの前試行をフォールトとしたため試行番号を進めた。目視参照の前試行はレットで、1108フレームの再試行では1本目のまま。",
       "clip": "clip_035",
-      "fact_id": "serve_attempts/43/serve_number/serve_number",
+      "fact_id": "serve_attempts/44/serve_number/serve_number",
       "frame": 1106,
       "kind": "serve_number",
       "new_in_after": false,

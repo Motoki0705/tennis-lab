@@ -7,6 +7,9 @@ from collections import Counter
 from pathlib import Path
 
 SPLITS = ("train", "val", "test")
+FITTED_POINT_RESULTS = (
+    Path(__file__).parent / "measured" / "fitted-point-landings" / "point-winners.json"
+)
 
 
 def delta(old, new):
@@ -16,15 +19,15 @@ def delta(old, new):
 def fact_rows(configurations):
     for mode, config in configurations.items():
         for fact in config["facts"]:
-            old, new = fact["before"], fact["after"]
+            old, new = fact["before"] or {}, fact["after"]
             checked = fact.get("confirmed_checked", {})
             yield {
                 "configuration": mode,
                 "kind": fact["kind"],
                 "split": fact["split"],
-                "confirmed_before": old["confirmed"],
+                "confirmed_before": old.get("confirmed"),
                 "confirmed_after": new["confirmed"],
-                "held_before": old["held"],
+                "held_before": old.get("held"),
                 "held_after": new["held"],
                 "hold_rate_before": old.get("hold_rate"),
                 "hold_rate_after": new.get("hold_rate"),
@@ -32,6 +35,7 @@ def fact_rows(configurations):
                 "evaluated_after": checked.get("after", {}).get("evaluated"),
                 "wrong_before": checked.get("before", {}).get("wrong"),
                 "wrong_after": checked.get("after", {}).get("wrong"),
+                "before_missing_reason": fact.get("before_missing_reason"),
             }
 
 
@@ -41,7 +45,10 @@ def split_totals(mode, config, split):
     qa = [row for row in config["qa"] if row["split"] == split]
     decisions = {
         field: delta(
-            *(sum(row[phase][field] for row in facts) for phase in ("before", "after"))
+            *(
+                sum(row[phase][field] for row in facts if row[phase] is not None)
+                for phase in ("before", "after")
+            )
         )
         for field in ("confirmed", "held")
     }
@@ -109,7 +116,31 @@ def table(header, rows):
     )
 
 
-def report(configurations, line):
+def point_comparison(configurations, fitted):
+    for mode, config in configurations.items():
+        archive = fitted[mode]["points"]
+        by_point = {(row["clip"], row["split"]): row for row in archive}
+        points = [row for row in config["points"] if row["split"] in ("train", "val")]
+        if len(by_point) != len(archive) or by_point.keys() != {
+            (row["clip"], row["split"]) for row in points
+        }:
+            raise ValueError(f"{mode}: the fitted and main point populations differ")
+        for row in points:
+            previous = by_point[row["clip"], row["split"]]
+            yield {
+                "configuration": mode,
+                "split": row["split"],
+                "clip": row["clip"],
+                "before_local_winner": row["before"]["local_winner"],
+                "before_local_hold": row["before"]["local_hold"],
+                "main_local_winner": row["after"]["local_winner"],
+                "main_local_hold": row["after"]["local_hold"],
+                "fitted_local_winner": previous["local_winner"],
+                "fitted_local_hold": previous["local_hold"],
+            }
+
+
+def report(configurations, line, point_rows, fitted):
     counts = []
     policies = []
     statistics = []
@@ -168,6 +199,32 @@ def report(configurations, line):
                 ),
             ]
         )
+    winner_counts = []
+    for mode, config in configurations.items():
+        for split in SPLITS:
+            selected = [row for row in config["points"] if row["split"] == split]
+            winner_counts.append(
+                [
+                    mode,
+                    split,
+                    sum(row["before"]["local_winner"] for row in selected),
+                    sum(row["after"]["local_winner"] for row in selected),
+                    (
+                        fitted[mode]["test_counts"]["local_winners"]
+                        if split == "test"
+                        else sum(
+                            row["fitted_local_winner"]
+                            for row in point_rows
+                            if row["configuration"] == mode and row["split"] == split
+                        )
+                    ),
+                ]
+            )
+    held_with_fit = [
+        [row["configuration"], row["split"], row["clip"], row["fitted_local_hold"]]
+        for row in point_rows
+        if row["main_local_winner"] and not row["fitted_local_winner"]
+    ]
     return (
         "\n\n".join(
             [
@@ -193,6 +250,13 @@ def report(configurations, line):
                     ],
                     counts,
                 ),
+                "## クリップ内の勝者確定と着弾判定の比較",
+                table(
+                    ["構成", "split", "改善前", "main の点判定", "当てはめ接続あり"],
+                    winner_counts,
+                ),
+                "当てはめを接続した構成で保留に移った点。",
+                table(["構成", "split", "クリップ", "接続時の保留理由"], held_with_fit),
                 "## train から導出した方針",
                 table(
                     [
@@ -242,13 +306,21 @@ def report(configurations, line):
 def main(output):
     data = json.loads((output / "before_after.json").read_bytes())
     configurations = data["configurations"]
+    fitted = json.loads(FITTED_POINT_RESULTS.read_bytes())["configurations"]
     rows = list(fact_rows(configurations))
     with (output / "facts.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     line = json.loads((output / "line_review.json").read_bytes())
-    (output / "report.md").write_text(report(configurations, line))
+    point_rows = list(point_comparison(configurations, fitted))
+    with (output / "point-comparison.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(
+            stream, fieldnames=list(point_rows[0]), lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(point_rows)
+    (output / "report.md").write_text(report(configurations, line, point_rows, fitted))
 
 
 if __name__ == "__main__":

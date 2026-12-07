@@ -72,14 +72,17 @@ def rate(held, confirmed):
 
 
 def fact_summary(before, after):
-    counts, checks, reasons = {}, {}, {}
+    counts, checks, reasons, kinds_by_phase = {}, {}, {}, {}
     for phase, audit in (("before", before), ("after", after)):
         check_splits(audit)
         counts[phase] = Counter()
         checks[phase] = Counter()
         reasons[phase] = Counter()
+        kinds_by_phase[phase] = set()
         for row in audit["groups"]:
             kind, split, decision = row["kind"], row["split"], row["decision"]
+            if row["count"] > 0:
+                kinds_by_phase[phase].add(kind)
             counts[phase][kind, split, decision] += row["count"]
             if decision == "held":
                 reasons[phase][kind, row["reason"], split] += row["count"]
@@ -87,12 +90,18 @@ def fact_summary(before, after):
                 for count in ("evaluated", "wrong"):
                     checks[phase][kind, split, count] += row[f"confirmed_{count}"]
 
-    kinds = sorted({key[0] for by_phase in counts.values() for key in by_phase})
+    kinds = sorted(kinds_by_phase["before"] | kinds_by_phase["after"])
     facts, holds = [], []
     for split in SPLITS:
         for kind in kinds:
             row = {"kind": kind, "split": split}
             for phase in ("before", "after"):
+                if phase == "before" and kind not in kinds_by_phase["before"]:
+                    row["before"] = None
+                    row["before_missing_reason"] = (
+                        "fact_kind_absent_from_baseline_ledger"
+                    )
+                    continue
                 confirmed = counts[phase][kind, split, "confirmed"]
                 held = counts[phase][kind, split, "held"]
                 row[phase] = {"confirmed": confirmed, "held": held}
@@ -811,7 +820,7 @@ def run(args):
                 .read_text()
                 .strip(),
                 "outcome_gt_sha256": after_gt_sha,
-                "description": "Meiji V6 rebuilt in a dedicated PostgreSQL container. Only train and val are scored.",
+                "description": "Meiji V6 rebuilt in a dedicated PostgreSQL container with main's point rules. Only train and val are scored.",
             },
             "configurations": configurations,
         },

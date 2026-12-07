@@ -1,5 +1,5 @@
 {
-  "after_outputs_manifest_sha256": "c2d86f12b0ee7e43cf54967e200e073a0a754744eb7491d763cf767b3effcd9c",
+  "after_outputs_manifest_sha256": "1c911d73f6975a6b148e9701c8325f0f3089866d1e56c3a1f506b463b1bc5793",
   "before_artifacts_sha256": {
     "annotated_sequence/audit.json": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
     "annotated_sequence/comparison.json": "e90859ebea51fecefa345268c2a3ccf01319e77aae529e39b210f9845887b620",
@@ -44,17 +44,17 @@
     "truth/snapshot.json": "6dbb955100bd5c1415c07a5ddd5819c9d09fd7b5ec6c99c36c0a4c6bc1ca50b9"
   },
   "commands": {
-    "before": "BEFORE=\"$OUT/before\" bash \"$RUN_DIR/capture-before.sh\"",
     "comparison": "bash \"$RUN_DIR/repro.sh\" --compare-only",
     "remeasurement": "bash scripts/prepare_meiji_v6_analytics.sh --complete"
   },
   "comparison_sha256": {
-    "before_after.json": "5e45d40e3f03382846c7c7e8e0481a665ab4c08a6e8ee2f1ec71dc014cac2451",
-    "facts.csv": "695007e4a8d35bf2f8f560c5e13c9b51a1460d1c4d362daf28634fd4522c0676",
+    "before_after.json": "39796431dd9098ff64a8d6536023f606d3fe99902e1a95f1455621af58a72fb6",
+    "facts.csv": "bb1c67540a598a35ad6f648a4e6ca5f795fc7ca6d47b7044e96b01405150ac47",
     "line_review.json": "d267d831d10444f1069350ee3f64c606024f9bcbec8b960a8aac2b04afaa66cf",
-    "reference-snapshot.json": "e38c646ed3bb610204277e626b57c8219521a0fbce10ecb88fa35ece2e6d1d3d",
-    "report.md": "8e9ccc37ed3ce9752aef9a585ef37c8a3c51fceff1af3470e37e628e0879f61e",
-    "statistics_changed.json": "58a00cc8855539be145208b9b9f92ba2c1a29de410f3a8fa9a73deba45b2f1d6"
+    "point-comparison.csv": "fa356f19e2cfa19311b2b13469272bf7225f50976925666b6ec71f14a6b1e4cb",
+    "reference-snapshot.json": "9f417862c4f712644a2bae82b665a3d4a82c30010b5b12f6e03b08a90548e2aa",
+    "report.md": "94edf4be41e48c35892d5b4948a15ba798b7f117c0c308a884c6b9fe3a543070",
+    "statistics_changed.json": "ab0e5c7cda9552a0e22f75ad380934096f745b0859cf35da4cd83cfd53ff0da6"
   },
   "configurations": {
     "annotated_sequence": {
@@ -63,14 +63,14 @@
         "train": 47,
         "val": 11
       },
-      "held_scenes_with_origins": 1134,
-      "policy_sha256": "439300a217bd9beeae7f584e7a12e2074f619504a8873db39dd97a615e6c33e1",
+      "held_scenes_with_origins": 1124,
+      "policy_sha256": "ed7a5eb5836f37da8ac065cefb51cf4799ec93b24b84d766af8bce4a2a7ab4d0",
       "qa_counts": {
-        "train": 1493,
+        "train": 1494,
         "val": 400
       },
-      "scenes": 1137,
-      "scenes_sha256": "2a09f03bbb4ddcfea046d03fae6523900b7c1c98e18621e58aea6401b9c6d57d"
+      "scenes": 1127,
+      "scenes_sha256": "f7e35db9a2fa65a382eca8e2123d21999170164d91db79099194bbe7746d1689"
     },
     "auto": {
       "clips_by_split": {
@@ -78,14 +78,14 @@
         "train": 47,
         "val": 11
       },
-      "held_scenes_with_origins": 3030,
-      "policy_sha256": "342afec937b945fd9294c2b3ac2b364067c760fcfd230dcccab58a29df06144c",
+      "held_scenes_with_origins": 3015,
+      "policy_sha256": "6948d5a1cee6442b212740f8ce948738227e2ef1dcd64d4db023cc8a1c2a250b",
       "qa_counts": {
         "train": 807,
-        "val": 220
+        "val": 224
       },
-      "scenes": 3036,
-      "scenes_sha256": "9ae66aa814b5318f16d498118d42bc76f46fe72f5bd4143fc35f7e21d439a94e"
+      "scenes": 3021,
+      "scenes_sha256": "3ffd6b0908328bab80de6048e8910ef6ff4fbabbd7d51d9c7cdc2c3c6e7b603e"
     },
     "reviewed_sequence": {
       "clips_by_split": {
@@ -93,95 +93,77 @@
         "train": 47,
         "val": 11
       },
-      "held_scenes_with_origins": 1260,
-      "policy_sha256": "5d1967ec03d3494d67370d49f0407710ec7631d68de36c9ebe7733ea50fe4264",
+      "held_scenes_with_origins": 1246,
+      "policy_sha256": "ba007ffac10110cd597a6a843cd5b8a85748513eb9a748d97e828b9d18e93baa",
       "qa_counts": {
-        "train": 1493,
+        "train": 1494,
         "val": 400
       },
-      "scenes": 1263,
-      "scenes_sha256": "49f62cc2574a07b6a3fdc81fb5a6977c754b8d9a293ae547412fd66cafe3af7c"
+      "scenes": 1249,
+      "scenes_sha256": "5c7d2d689d8c579081c616b21ca2e368f83e5b75963a0b08bf3ebb90dbdb43a5"
     }
   },
   "database": {
-    "auto": {
-      "database": "tennis_analytics",
-      "ingest_run_id": 1,
-      "match_context_id": 1,
-      "owner_team_id": 1
-    },
-    "container": "tennis-lab-3714-3808-final-v6",
-    "owner": "parent-3714",
-    "reference": {
-      "database": "tennis_analytics",
-      "ingest_run_id": 2,
-      "match_context_id": 2,
-      "owner_team_id": 1
-    },
-    "reviewed": {
-      "database": "tennis_web_dev",
-      "ingest_run_id": 1,
-      "match_context_id": 1,
-      "owner_team_id": 1
-    }
+    "auto_database": "tennis_analytics",
+    "container": "tennis-lab-3714-3808-main-rules-v6",
+    "container_id": "10e43bbfbd8c20a8a0f2a47b397d9405e5c80644940ab51775db644d74021e76",
+    "port": 32846,
+    "reviewed_database": "tennis_web_dev"
   },
   "elapsed_seconds": {
-    "baseline_capture": 207.72,
-    "comparison": 24.95,
-    "prepush": 246.05,
-    "regression_pytest": 100.39,
-    "remeasurement": 976.48,
+    "comparison": 24.91,
+    "remeasurement": 953.04,
     "stages": {
-      "annotated_sequence/audit": 12.04,
-      "annotated_sequence/audit-with-policy": 40.42,
-      "annotated_sequence/derive-policy": 3.42,
-      "annotated_sequence/facts": 5.82,
-      "annotated_sequence/practical": 5.83,
-      "annotated_sequence/qa-generation": 12.09,
-      "annotated_sequence/qa-snapshot": 9.63,
-      "annotated_sequence/statistics": 38.97,
-      "annotated_sequence/strict": 5.56,
-      "annotated_sequence/teacher": 5.82,
-      "auto-gt-schema": 3.86,
-      "auto-gt-upgrade": 3.95,
-      "auto-ingest": 20.35,
-      "auto/audit": 12.15,
-      "auto/audit-with-policy": 44.89,
-      "auto/derive-policy": 3.35,
-      "auto/facts": 6.4,
-      "auto/practical": 5.15,
-      "auto/qa-generation": 11.14,
-      "auto/qa-snapshot": 9.71,
-      "auto/statistics": 34.35,
-      "auto/strict": 4.9,
-      "auto/teacher": 4.93,
-      "gt-geometry": 21.44,
-      "gt-hitter": 30.82,
-      "gt-identity": 17.23,
-      "gt-ingest": 105.05,
-      "gt-outcome-gt": 19.97,
-      "reviewed-prepare": 301.92,
-      "reviewed/geometry": 34.81,
-      "reviewed/hitter": 89.3,
-      "reviewed/identity": 17.16,
-      "reviewed/ingest": 45.74,
-      "reviewed/outcome-gt": 26.14,
-      "reviewed/positioning": 72.13,
-      "reviewed/schema": 4.07,
-      "reviewed/upgrade": 4.24,
-      "reviewed_sequence/audit": 12.11,
-      "reviewed_sequence/audit-with-policy": 60.21,
-      "reviewed_sequence/derive-policy": 3.49,
-      "reviewed_sequence/facts": 6.15,
-      "reviewed_sequence/practical": 5.68,
-      "reviewed_sequence/qa-generation": 11.57,
-      "reviewed_sequence/qa-snapshot": 10.21,
-      "reviewed_sequence/statistics": 41.52,
-      "reviewed_sequence/strict": 5.89,
-      "reviewed_sequence/teacher": 5.53
+      "annotated_sequence/audit": 11.51,
+      "annotated_sequence/audit-with-policy": 26.92,
+      "annotated_sequence/derive-policy": 3.25,
+      "annotated_sequence/facts": 5.57,
+      "annotated_sequence/practical": 5.53,
+      "annotated_sequence/qa-generation": 11.39,
+      "annotated_sequence/qa-snapshot": 9.35,
+      "annotated_sequence/statistics": 37.95,
+      "annotated_sequence/strict": 5.22,
+      "annotated_sequence/teacher": 5.22,
+      "auto-gt-schema": 3.78,
+      "auto-gt-upgrade": 3.89,
+      "auto-ingest": 20.55,
+      "auto/audit": 11.52,
+      "auto/audit-with-policy": 27.75,
+      "auto/derive-policy": 3.31,
+      "auto/facts": 5.88,
+      "auto/practical": 5.1,
+      "auto/qa-generation": 11.05,
+      "auto/qa-snapshot": 9.2,
+      "auto/statistics": 31.7,
+      "auto/strict": 4.73,
+      "auto/teacher": 4.98,
+      "gt-geometry": 25.79,
+      "gt-hitter": 29.46,
+      "gt-identity": 20.78,
+      "gt-ingest": 25.14,
+      "gt-outcome-gt": 19.76,
+      "reviewed-prepare": 428.56,
+      "reviewed/geometry": 107.0,
+      "reviewed/hitter": 96.83,
+      "reviewed/identity": 102.25,
+      "reviewed/ingest": 23.25,
+      "reviewed/outcome-gt": 25.62,
+      "reviewed/positioning": 56.14,
+      "reviewed/schema": 4.32,
+      "reviewed/upgrade": 4.72,
+      "reviewed_sequence/audit": 12.41,
+      "reviewed_sequence/audit-with-policy": 26.91,
+      "reviewed_sequence/derive-policy": 3.15,
+      "reviewed_sequence/facts": 5.64,
+      "reviewed_sequence/practical": 5.48,
+      "reviewed_sequence/qa-generation": 11.28,
+      "reviewed_sequence/qa-snapshot": 9.61,
+      "reviewed_sequence/statistics": 40.14,
+      "reviewed_sequence/strict": 5.34,
+      "reviewed_sequence/teacher": 5.47
     }
   },
-  "implementation_head": "5521b96c8a2a838f25a2d9a83a57890be0fb61db",
+  "implementation_head": "248b8de0c2ee88146e278577cd62e27fc0b24c86",
   "inputs_sha256": {
     "auto_link_inputs.json": "009da84a81243b0f78e4e612ff67916fa50267fd36fffcb967879f9b656b6bc4",
     "binding.json": "d61bd7538591d4904108aec00341568b654673d3206b2bd2b1d7091d934f72bd",
@@ -200,15 +182,99 @@
     "outcome_gt": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
     "visual_hitter": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2"
   },
-  "reference_scopes": {
-    "baseline_outcome_gt_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
-    "remeasured_outcome_gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
-    "serve_basis_changed": [
-      "clip_041:151",
-      "clip_041:552"
-    ],
-    "unchanged_development_score_points": 58,
-    "unchanged_development_serve_values": 78,
-    "unchanged_development_terminal_labels": 58
+  "point_counts_and_parent_comparison": {
+    "configurations": {
+      "annotated_sequence": {
+        "confirmed_wrong": {
+          "after": 3,
+          "before": 2
+        },
+        "local_check": {
+          "after": {
+            "correct": 43,
+            "held": 15
+          },
+          "before": {
+            "correct": 29,
+            "held": 29
+          }
+        },
+        "local_winner": {
+          "after": 43,
+          "before": 29
+        },
+        "qa": {
+          "after": 1894,
+          "before": 1895
+        },
+        "series_winner": {
+          "after": 50,
+          "before": 39
+        }
+      },
+      "auto": {
+        "confirmed_wrong": {
+          "after": 6,
+          "before": 6
+        },
+        "local_check": {
+          "after": {
+            "correct": 31,
+            "held": 27
+          },
+          "before": {
+            "correct": 30,
+            "held": 28
+          }
+        },
+        "local_winner": {
+          "after": 31,
+          "before": 30
+        },
+        "qa": {
+          "after": 1031,
+          "before": 1043
+        },
+        "series_winner": {
+          "after": 36,
+          "before": 36
+        }
+      },
+      "reviewed_sequence": {
+        "confirmed_wrong": {
+          "after": 3,
+          "before": 2
+        },
+        "local_check": {
+          "after": {
+            "correct": 43,
+            "held": 15
+          },
+          "before": {
+            "correct": 29,
+            "held": 29
+          }
+        },
+        "local_winner": {
+          "after": 43,
+          "before": 29
+        },
+        "qa": {
+          "after": 1894,
+          "before": 1892
+        },
+        "series_winner": {
+          "after": 50,
+          "before": 39
+        }
+      }
+    },
+    "fixed_line_reference": {
+      "confirmed_after": 161,
+      "confirmed_before": 162,
+      "population": 173,
+      "wrong_after": 0
+    },
+    "point_differences_from_parent": []
   }
 }
