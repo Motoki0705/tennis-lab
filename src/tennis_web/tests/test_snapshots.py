@@ -5,6 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from src.tennis_scene.analytics.db.statistics import saved_fact_policy
+from src.tennis_scene.analytics.export import json_export_bytes
+from src.tennis_scene.analytics.facts.policy import FactPolicy, derive_policy
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Row
@@ -18,6 +21,20 @@ from src.tennis_web.backend.snapshots import (
 from src.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.unit
+
+
+def test_statistics_generation_loads_the_exact_saved_fact_policy() -> None:
+    policy_bytes = derive_policy(json_export_bytes({
+        "scope": {"match_context_id": 1}, "inputs": {"ingest": {"input_mode": "gt"}},
+        "scored_splits": ["train"], "held_prediction_groups": [],
+    }))
+    policy = FactPolicy.load(policy_bytes)
+    assert saved_fact_policy(policy.sha256, [policy_bytes.decode()]) == policy
+    assert saved_fact_policy(None, []) is None
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        saved_fact_policy(policy.sha256, [(policy_bytes + b"\n").decode()])
+    with pytest.raises(ValueError, match="one pinned"):
+        saved_fact_policy(policy.sha256, [])
 
 
 def _snapshot(**overrides: object) -> Row:

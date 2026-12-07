@@ -8,11 +8,18 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.facts.contracts import (
+    Candidate,
     Chain,
     Decision,
     FactLedger,
     MissingPrediction,
     Scope,
+    SourceKind,
+)
+from src.tennis_scene.analytics.facts.policy import (
+    FactPolicy,
+    PolicyDecision,
+    group_key,
 )
 from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -37,8 +44,6 @@ from src.tennis_scene.analytics.statistics import (
     Cell,
     Sample,
     Subject,
-    _score_identity_holds,
-    _score_path_sample,
     aggregate_cells,
     aggregate_statistics,
 )
@@ -108,6 +113,37 @@ def test_strict_point_rate_consumes_the_ledger_winner() -> None:
     _, after = aggregate_statistics(fixture.tables, generation="fixture", ledger=held)
     assert _metric(before, "point.win_rate", "A").value == 1.0
     assert _metric(after, "point.win_rate", "A").value is None
+
+
+@pytest.mark.parametrize(
+    ("decision", "source"),
+    [(PolicyDecision.REJECT, None), (PolicyDecision.ESTIMATE, "measured_estimate"),
+     (PolicyDecision.RELAX, "policy_relax"), (None, "unverified_estimate")],
+)
+def test_practical_win_rate_uses_winner_policy_and_retains_rejected_points_in_bounds(
+    decision: PolicyDecision | None, source: str | None,
+) -> None:
+    fixture = MatchFixture()
+    fixture.point(fixture.clip(), winner="A", score_source="projects_json")
+    fixture.point(fixture.clip(), winner="B", score_source="projects_json")
+    ledger = project_facts(fixture.tables, Scope(1, 1, 1))
+    original = next(row for row in ledger.records if row.kind == "point_winner" and row.value == "B")
+    candidate = Candidate("B", replace(original.source, kind=SourceKind.MATCH_SEQUENCE))
+    held = replace(original, decision=Decision.HELD, value=None, hold_reason="multiple_candidates",
+                   candidates=(candidate,), prediction=candidate, chain=Chain.ROOT)
+    ledger = replace(ledger, records=tuple(held if row == original else row for row in ledger.records))
+    policy = FactPolicy("a" * 64, {}, {"ingest": None}, {group_key(held): decision})
+    _, cells = aggregate_statistics(fixture.tables, generation="fixture", ledger=ledger, fact_policy=policy)
+    rate = _metric(cells, "point.win_rate", "A")
+    assert (rate.value, rate.denominator) == (1.0, 1)
+    assert rate.practical_estimate is not None
+    result = rate.practical_estimate
+    if source is None:
+        assert (result.value, result.lower_bound, result.upper_bound, result.unresolved_point_count) == (1.0, 0.5, 1.0, 1)
+        assert result.by_source == {}
+    else:
+        assert (result.value, result.lower_bound, result.upper_bound, result.unresolved_point_count) == (0.5, 0.5, 0.5, 0)
+        assert result.by_source == {source: 1}
 
 
 @pytest.mark.parametrize(
@@ -561,7 +597,7 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
         landing_source_kind="observed", landing_missing_reason=None, landing_result="in",
         quality_json={"landing_region": "opponent_half"},
     )
-    data, cells = fixture.aggregate()
+    data, cells = fixture.aggregate(practical=True)
     assert data.local_points[1].diagnostics == (
         {
             "reason": "geometry_outcome_conflict",
@@ -588,7 +624,7 @@ def test_geometry_conflict_and_observed_only_landing_population() -> None:
             practical = estimated.practical_estimate
             assert practical is not None
             assert (practical.value, practical.numerator, practical.denominator) == (expected, int(expected), 1)
-            assert practical.by_source == {"estimated_landing": 1}
+            assert practical.by_source == {"estimated_landing": 1, "unverified_estimate": 1}
     assert (
         _metric(
             cells,
@@ -1364,8 +1400,8 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert game.unknown_by_reason == {first_hold: 1}
     practical = game.record.practical_estimate
     assert practical is not None
-    assert (practical.value, practical.denominator, practical.unknown_count) == (1.0, 1, 1)
-    assert practical.by_source == {"most_likely_path": 1}
+    assert (practical.value, practical.denominator, practical.unknown_count) == (None, 0, 2)
+    assert practical.by_source == {}
     converted = _cell(cells, "score.break_point_conversion_rate", "B")
     assert (converted.record.numerator, converted.record.denominator) == (0, 0)
     assert (converted.record.estimate_kind, converted.record.lower_bound, converted.record.upper_bound) == (
@@ -1379,10 +1415,10 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
         player = _metric(cells, metric, "a1", kind="player")
         assert (player.estimate_kind, player.lower_bound, player.upper_bound) == ("bounds", 0, 1)
         assert player.practical_estimate is not None
-        assert (player.practical_estimate.value, player.practical_estimate.denominator) == (0, 1)
+        assert (player.practical_estimate.value, player.practical_estimate.denominator) == (None, 0)
 
 
-def test_sequence_point_estimate_uses_a_connected_weighted_path() -> None:
+def test_saved_sequence_prediction_uses_a_connected_weighted_path() -> None:
     def edge(
         key: int, start: int, before: int, after: int, *,
         players: float = 0.0, repairs: int = 0, rejected: int = 0,
@@ -1521,13 +1557,11 @@ def test_sequence_split_game_rates_keep_whole_supported_games_and_attribution_ho
     transitions = fixture.tables["match_sequence_transitions"]
     conflicting = {**transitions[-1], "id": 9, "facts": {**transitions[-1]["facts"], "server_player": "b2"}}
     ambiguous = SequenceRatePopulation(
-        fixture.tables, projected, ScoringRules.soft_tennis(3),
-        clip_subset=frozenset({4, 5, 6, 7, 8}), transitions=[*transitions, conflicting],
+        {**fixture.tables, "match_sequence_transitions": [*transitions, conflicting]},
+        projected, ScoringRules.soft_tennis(3), clip_subset=frozenset({4, 5, 6, 7, 8}),
     )
     [(_, disputed)] = ambiguous.units("game.service_win_rate", "player", "b1")
     assert disputed.hold_reason == "game_server_player_unresolved"
-    sample = _score_path_sample(service, _score_identity_holds([disputed]))
-    assert sample.reason == disputed.hold_reason and sample.numerator_ids is None
     assert [
         point.clip_id for point, _ in split.units("score.game_point_conversion_rate", "team", "B")
     ] == [4, 5, 6, 7, 8]
@@ -1783,7 +1817,7 @@ def test_conditioned_inferred_win_uses_the_winners_outcome_dependent_route() -> 
         shot, bins_json={"contact_height": "1.0-1.5m", "landing_depth": "0-2m"},
         landing_source_kind="observed", landing_result="in",
     )
-    _, cells = fixture.aggregate()
+    _, cells = fixture.aggregate(practical=True)
     for metric, bins in (
         ("conditional.point_win_rate", {"contact_height": "1.0-1.5m"}),
         ("conditional.landing_point_win_rate", {"landing_depth": "0-2m"}),

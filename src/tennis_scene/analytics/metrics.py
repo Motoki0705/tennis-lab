@@ -10,11 +10,11 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalEstimate
 from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
     ZONE_VERSION,
 )
-from src.tennis_scene.analytics.practical_estimates import PracticalEstimate
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
     SERVE_BIN_VALUES,

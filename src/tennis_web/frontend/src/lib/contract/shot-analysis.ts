@@ -474,9 +474,10 @@ function checkPracticalRate(
   const { numerator, denominator, unknownCount, estimatedCount, bySource } = cell.evidence.practical;
   const counted = rows.flatMap((row) => row.practicalOutcome === null ? [] : [{
     result: row.practicalOutcome.result,
-    sources: zone !== undefined && row.zone === null
-      ? [...row.practicalOutcome.sources, "nearest_bin" as const]
-      : row.practicalOutcome.sources,
+    sources: zone === undefined ? row.practicalOutcome.sources : [
+      ...row.practicalOutcome.sources,
+      ...(row.practicalZoneSources ?? (row.zone === null ? ["nearest_bin" as const] : [])),
+    ],
   }]);
   const hits = counted.filter(({ result }) => (errors as readonly string[]).includes(result)).length;
   const sources = counted.map((row) => row.sources);
@@ -505,8 +506,18 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
   for (const side of Object.keys(table) as MetricSubject[]) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
-      const under = rowsUnder(rows, side, condition);
-      const strictRows = condition.zone === undefined ? under : under.filter((row) => row.zone === condition.zone);
+      const under = rows.filter((row) => {
+        const candidate = row.practicalPopulation ?? (
+          row.practicalZoneSources === undefined ? { ...row.hitter, stroke: row.stroke } : null
+        );
+        return candidate !== null && matchesSubject(side, candidate.side, candidate.playerId)
+          && (condition.stroke === undefined || candidate.stroke === condition.stroke)
+          && (condition.zone === undefined || row.practicalZone === condition.zone);
+      });
+      const strictRows = rows.filter((row) => row.strictCandidate !== false
+        && matchesSubject(side, row.hitter.side, row.hitter.playerId)
+        && (condition.stroke === undefined || row.stroke === condition.stroke)
+        && (condition.zone === undefined || row.zone === condition.zone));
       const cells = table[side][key];
       const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
       for (const [rate, errors] of Object.entries(ERROR_RATE)) {

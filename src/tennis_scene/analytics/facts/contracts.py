@@ -24,6 +24,8 @@ class FactKind(StrEnum):
     LANDING_DEPTH = "landing_depth"
     LANDING_COURSE = "landing_course"
     CONTACT_ZONE = "contact_zone"
+    CONTACT_HEIGHT = "contact_height"
+    OUTGOING_SPEED = "outgoing_speed"
     SHOT_OUTCOME = "shot_outcome"
     SERVE_NUMBER = "serve_number"
     SERVE_RESULT = "serve_result"

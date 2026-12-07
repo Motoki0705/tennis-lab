@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from math import isfinite
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
@@ -478,4 +479,25 @@ def project_geometry(
         _project_bins(
             projection, row, contact, landing, nominal_landing_bins(row, profiles)
         )
+        _project_measurements(projection, row, contact)
     return result
+
+
+def _project_measurements(projection: Projection, row: Record, contact: FactRecord) -> None:
+    quality = row["quality_json"]
+    for fact, field, observed in (
+        (FactKind.CONTACT_HEIGHT, "contact_height_m", quality.get("contact", {}).get("position_source_kind")),
+        (FactKind.OUTGOING_SPEED, "outgoing_speed_mps", quality.get("speed_source_kind", {}).get("outgoing")),
+    ):
+        value = row.get(field)
+        if value is None or not isfinite(value):
+            continue
+        kind = SourceKind.GEOMETRY_OBSERVED if observed == "observed" else SourceKind.GEOMETRY_ESTIMATED
+        source = FactSource("shot_geometry_features", row["id"], kind, field)
+        prediction = Candidate(value, source) if kind == SourceKind.GEOMETRY_ESTIMATED else None
+        projection.add(
+            fact, contact.subject, source, value=value if prediction is None else None,
+            prediction=prediction, candidates=(prediction,) if prediction is not None else (),
+            reason="measurement_estimated", excluded=contact.exclusion_reason,
+            dependencies=(contact,),
+        )

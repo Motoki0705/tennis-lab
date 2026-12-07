@@ -9,6 +9,10 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
+from src.tennis_scene.analytics.facts.metric_evidence import (
+    PracticalSource,
+    PracticalVersion,
+)
 from src.tennis_scene.analytics.metrics import EstimateKind, MetricStatus, SubjectType
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthConfidence,
@@ -19,10 +23,6 @@ from src.tennis_scene.analytics.positioning_contract import (
     PositionOutcome,
     PositionPhase,
     PositionZone,
-)
-from src.tennis_scene.analytics.practical_estimates import (
-    PracticalSource,
-    PracticalVersion,
 )
 from src.tennis_scene.analytics.serve_analysis import (
     ServeNumber,
@@ -435,6 +435,12 @@ class PracticalShotResult(ResponseModel):
     sources: list[PracticalSource]
 
 
+class PracticalShotPopulation(ResponseModel):
+    side: Side | None
+    player_id: str | None
+    stroke: StrokeType | None
+
+
 class ShotAnalysisRow(Shot):
     point_id: str | None
     zone: ContactZone | None
@@ -444,6 +450,9 @@ class ShotAnalysisRow(Shot):
     practical_outcome: PracticalShotResult | None
     trajectory: ShotTrajectory | None
     trajectory_missing_reason: str | None
+    strict_candidate: Literal[False] | None = Field(default=None, exclude_if=lambda value: value is None)
+    practical_population: PracticalShotPopulation | None = Field(default=None, exclude_if=lambda value: value is None)
+    practical_zone_sources: list[PracticalSource] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ShotAnalysisCoverage(ResponseModel):
@@ -515,6 +524,18 @@ class ServeAnalysisOutcome(ResponseModel):
     hold_reason: str | None
 
 
+class PracticalServePopulation(ResponseModel):
+    server_team: Side | None
+    player_id: str | None
+    serve_side: ServeSide | None
+    point_outcome: ServePointOutcome | None
+    serve_type: ServeType | None
+    result: ServeResult | None
+    speed_kmh: float | None
+    speed_sources: list[PracticalSource]
+    result_sources: list[PracticalSource]
+
+
 class ServeAnalysisRow(ResponseModel):
     id: str
     point_id: str | None
@@ -546,6 +567,8 @@ class ServeAnalysisRow(ResponseModel):
     landing_missing_reason: str | None
     trajectory: ShotTrajectory | None
     trajectory_missing_reason: str | None
+    strict_candidate: Literal[False] | None = Field(default=None, exclude_if=lambda value: value is None)
+    practical_population: PracticalServePopulation | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence: ServeEvidence
 
 

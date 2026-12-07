@@ -7,13 +7,25 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.tennis_scene.analytics.export import OUTCOME_GT_TABLES
+from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.policy import (
+    FactPolicy,
+    GroupKey,
+    PolicyDecision,
+    group_key,
+)
+from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
-from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+from src.tennis_scene.analytics.statistics_inputs import (
+    StatisticsInput,
+    practical_input,
+    statistics_input,
+)
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.utils.tennis_scoring import Side
 
@@ -348,11 +360,45 @@ class MatchFixture:
             result_evidence_json={"reason": result_reason} if result_reason else {},
         )
 
-    def aggregate(self, *, geometry_line_call_reference: bool = False) -> tuple[StatisticsInput, list[Cell]]:
+    def ledger(self, policy: InputPolicy) -> FactLedger:
+        rows = {
+            **self.tables,
+            "ball_events": [{"event_source": "annotation", **row} for row in self.tables["ball_events"]],
+            "points": [{"score_source": None, **row} for row in self.tables["points"]],
+            "shot_geometry_features": [
+                {"first_bounce_frame": None, "profile_id": None, **row}
+                for row in self.tables["shot_geometry_features"]
+            ],
+            "player_identity_maps": [{"evidence_json": {}, **row} for row in self.tables["player_identity_maps"]],
+            "team_pair_assignments": [{"evidence_json": {}, **row} for row in self.tables["team_pair_assignments"]],
+            "point_outcome_gt_labels": [
+                {"winner_consistency": "consistent", "undetermined_reason": None, **row}
+                for row in self.tables["point_outcome_gt_labels"]
+            ],
+        }
+        ledger: FactLedger = project_facts(
+            rows, Scope(1, 1, 1), reviewed=False, statistics=statistics_input(self.tables, input_policy=policy),
+        )
+        return ledger
+
+    def practical(
+        self, input_policy: InputPolicy, *, groups: Mapping[GroupKey, PolicyDecision | None] | None = None,
+    ) -> StatisticsInput:
+        ledger = self.ledger(input_policy)
+        policy = FactPolicy(
+            "a" * 64, {}, {"ingest": ledger.input_configuration},
+            groups if groups is not None else {group_key(row): None for row in ledger.records if row.prediction is not None},
+        )
+        return practical_input(self.tables, ledger, input_policy, policy)
+
+    def aggregate(
+        self, *, geometry_line_call_reference: bool = False, practical: bool = False,
+    ) -> tuple[StatisticsInput, list[Cell]]:
+        policy = InputPolicy.for_mode(
+            "gt", outcome_gt=self.outcome_gt, geometry_line_call_reference=geometry_line_call_reference,
+        )
         data: tuple[StatisticsInput, list[Cell]] = aggregate_statistics(
-            self.tables, generation="fixture",
-            input_policy=InputPolicy.for_mode(
-                "gt", outcome_gt=self.outcome_gt, geometry_line_call_reference=geometry_line_call_reference,
-            ),
+            self.tables, generation="fixture", input_policy=policy,
+            practical=self.practical(policy) if practical else None,
         )
         return data

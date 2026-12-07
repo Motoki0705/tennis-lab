@@ -23,6 +23,7 @@ from src.tennis_scene.analytics.facts.sequence_path import (
     select_candidate,
 )
 from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.statistics_serves import serve_number_evidence
 
 SERVE_ATTEMPTS = "serve_attempts"
 GT_ATTEMPTS = "point_outcome_gt_serve_attempts"
@@ -128,6 +129,7 @@ def _project_attempt(
     path: SelectedPoint | None,
     prior: PreviousAttempt,
     prior_conflicts: tuple[FactRecord, ...] = (),
+    second_attempt_ids: tuple[int, ...] = (),
 ) -> tuple[FactRecord, FactRecord]:
     row, sequence = attempt.row, attempt.sequence
     subject = attempt.subject
@@ -204,6 +206,11 @@ def _project_attempt(
                 assert subject.event_id is not None
                 land = landings.get(subject.event_id, [])
                 candidates = _landing_candidates(land)
+                if row is not None and row["serve_number"] == 1 and second_attempt_ids:
+                    surviving = tuple(candidate for candidate in candidates if candidate.value != "in")
+                    if candidates and not surviving:
+                        reason = "geometry_first_serve_conflicts_with_confirmed_second"
+                    candidates = surviving
                 if candidates:
                     deps = (*deps, *land)
         first = _unanimous_candidate(candidates)
@@ -355,6 +362,11 @@ def project_serves(
             )
         previous: dict[int, tuple[FactRecord, FactRecord]] = {}
         conflicts: tuple[FactRecord, ...] = ()
+        second_attempt_ids = tuple(
+            item.row["id"] for item in attempts if item.row is not None
+            and item.row["serve_number"] == 2 and item.row["result"] != "let"
+            and serve_number_evidence(item.row)[1] is None
+        )
         for attempt in attempts:
             point_id = attempt.subject.point_id
             assert point_id is not None
@@ -368,6 +380,7 @@ def project_serves(
                 chosen_path,
                 previous.get(point_id),
                 conflicts,
+                second_attempt_ids,
             )
             previous[point_id] = (number, result)
             conflicts += _conflicting_attempt_facts(

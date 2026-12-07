@@ -105,6 +105,8 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
         "input_policy",
         "mode",
         "comparison_estimator",
+        "fact_policy_sha256",
+        "fact_policy",
     ):
         filters.pop(provenance, None)
     if evidence["filters"] != filters:
@@ -392,14 +394,17 @@ def _compare_practical_miss_rates(
         bins = filters["bins"]
         hitter_field = "side" if snapshot["subject_type"] == "team" else "playerId"
         adopted = [
-            shot["practicalOutcome"]["result"]
+            shot
             for shot in shots
-            if shot["hitter"][hitter_field] == snapshot["subject_id"]
-            and all(shot["practicalZone" if axis == "zone" else axis] == member for axis, member in bins.items())
+            if (population := shot.get("practicalPopulation", {**shot["hitter"], "stroke": shot["stroke"]}))[hitter_field] == snapshot["subject_id"]
+            and all((shot["practicalZone"] if axis == "zone" else population[axis]) == member for axis, member in bins.items())
             and shot["practicalOutcome"] is not None
         ]
         target = SHOT_MISS_RESULTS[metric_id]
-        hits = sum(result in SHOT_ERRORS if target is None else result == target for result in adopted)
+        hits = sum(
+            shot["practicalOutcome"]["result"] in SHOT_ERRORS if target is None
+            else shot["practicalOutcome"]["result"] == target for shot in adopted
+        )
         practical = filters["confirmation_evidence"]["practical_estimate"]
         if (hits, len(adopted)) != (practical["numerator"], practical["denominator"]):
             raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
@@ -623,13 +628,18 @@ def _compare_serve_analysis(
         if metric == "serve.course_share":
             adopted = [
                 row for row in rows if row["practicalCourse"] is not None
-                and row[server_field] == snapshot["subject_id"] and row["serveSide"] == bins["serve_side"]
-                and row["pointOutcome"] == bins["point_outcome"]
+                and (population := row.get("practicalPopulation", row))[server_field] == snapshot["subject_id"]
+                and population["serveSide"] == bins["serve_side"]
+                and population["pointOutcome"] == bins["point_outcome"]
             ]
             estimate = snapshot["filters"]["confirmation_evidence"]["practical_estimate"]
             if (estimate["numerator"], estimate["denominator"], estimate["by_source"]) != (
                 sum(row["practicalCourse"] == bins["serve_course"] for row in adopted),
-                len(adopted), Counter(source for row in adopted for source in row["practicalCourseSources"]),
+                len(adopted), Counter(
+                    source for row in adopted for source in set(
+                        row["practicalCourseSources"] + row.get("practicalPopulation", {}).get("resultSources", [])
+                    )
+                ),
             ):
                 raise ValueError(f"Serve cell {snapshot['id']} differs from the practical course inventory")
     return {

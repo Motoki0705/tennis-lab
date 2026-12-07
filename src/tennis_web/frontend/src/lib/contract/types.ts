@@ -161,10 +161,13 @@ export type PracticalSource =
   | "estimated_landing"
   | "nominal_line_call"
   | "nearest_bin"
-  | "estimated_measurement";
+  | "estimated_measurement"
+  | "policy_relax"
+  | "measured_estimate"
+  | "unverified_estimate";
 
 export interface PracticalMetricEvidence {
-  version: "practical.v1";
+  version: components["schemas"]["PracticalMetricEvidence"]["version"];
   value: number | null;
   numerator: number;
   denominator: number;
@@ -393,6 +396,8 @@ export interface ServeAnalysisRow {
   landingMissingReason: string | null;
   trajectory: ShotTrajectory | null;
   trajectoryMissingReason: string | null;
+  strictCandidate?: false | null;
+  practicalPopulation?: components["schemas"]["PracticalServePopulation"] | null;
   evidence: ServeEvidence;
 }
 
@@ -413,6 +418,9 @@ export interface ShotAnalysisRow extends Shot {
   practicalOutcome: { result: NonNullable<ShotAnalysisOutcome["result"]>; sources: PracticalSource[] } | null;
   trajectory: ShotTrajectory | null;
   trajectoryMissingReason: string | null;
+  strictCandidate?: false | null;
+  practicalPopulation?: components["schemas"]["PracticalShotPopulation"] | null;
+  practicalZoneSources?: PracticalSource[] | null;
 }
 
 export type ShotAnalysisCoverage = components["schemas"]["ShotAnalysisCoverage"];

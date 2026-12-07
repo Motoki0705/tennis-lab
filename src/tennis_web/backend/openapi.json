@@ -426,7 +426,10 @@
                 "estimated_landing",
                 "nominal_line_call",
                 "nearest_bin",
-                "estimated_measurement"
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
               ],
               "type": "string"
             },
@@ -2518,7 +2521,10 @@
                 "estimated_landing",
                 "nominal_line_call",
                 "nearest_bin",
-                "estimated_measurement"
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
               ]
             },
             "title": "Bysource",
@@ -2600,7 +2606,10 @@
             "title": "Value"
           },
           "version": {
-            "const": "practical.v1",
+            "enum": [
+              "ledger_practical.v2",
+              "practical.v1"
+            ],
             "title": "Version",
             "type": "string"
           }
@@ -2617,6 +2626,221 @@
           "measurementSum"
         ],
         "title": "PracticalMetricEvidence",
+        "type": "object"
+      },
+      "PracticalServePopulation": {
+        "additionalProperties": false,
+        "properties": {
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "pointOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "won",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointoutcome"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in",
+                  "fault",
+                  "let"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "resultSources": {
+            "items": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
+              ],
+              "type": "string"
+            },
+            "title": "Resultsources",
+            "type": "array"
+          },
+          "serveSide": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deuce",
+                  "ad"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serveside"
+          },
+          "serveType": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serve_overhead",
+                  "serve_underhand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servetype"
+          },
+          "serverTeam": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serverteam"
+          },
+          "speedKmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedkmh"
+          },
+          "speedSources": {
+            "items": {
+              "enum": [
+                "outcome_dependent",
+                "inferred_winner",
+                "most_likely_path",
+                "observed_landing",
+                "estimated_landing",
+                "nominal_line_call",
+                "nearest_bin",
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
+              ],
+              "type": "string"
+            },
+            "title": "Speedsources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "serverTeam",
+          "playerId",
+          "serveSide",
+          "pointOutcome",
+          "serveType",
+          "result",
+          "speedKmh",
+          "speedSources",
+          "resultSources"
+        ],
+        "title": "PracticalServePopulation",
+        "type": "object"
+      },
+      "PracticalShotPopulation": {
+        "additionalProperties": false,
+        "properties": {
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "stroke": {
+            "anyOf": [
+              {
+                "enum": [
+                  "forehand",
+                  "backhand",
+                  "volley_forehand",
+                  "volley_backhand",
+                  "smash",
+                  "volley_center",
+                  "serve_overhead",
+                  "serve_underhand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stroke"
+          }
+        },
+        "required": [
+          "side",
+          "playerId",
+          "stroke"
+        ],
+        "title": "PracticalShotPopulation",
         "type": "object"
       },
       "PracticalShotResult": {
@@ -2643,7 +2867,10 @@
                 "estimated_landing",
                 "nominal_line_call",
                 "nearest_bin",
-                "estimated_measurement"
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
               ],
               "type": "string"
             },
@@ -2979,12 +3206,25 @@
                 "estimated_landing",
                 "nominal_line_call",
                 "nearest_bin",
-                "estimated_measurement"
+                "estimated_measurement",
+                "policy_relax",
+                "measured_estimate",
+                "unverified_estimate"
               ],
               "type": "string"
             },
             "title": "Practicalcoursesources",
             "type": "array"
+          },
+          "practicalPopulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticalServePopulation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "result": {
             "anyOf": [
@@ -3138,6 +3378,18 @@
               }
             ],
             "title": "Speedmissingreason"
+          },
+          "strictCandidate": {
+            "anyOf": [
+              {
+                "const": false,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strictcandidate"
           },
           "trajectory": {
             "anyOf": [
@@ -3929,6 +4181,16 @@
               }
             ]
           },
+          "practicalPopulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PracticalShotPopulation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "practicalZone": {
             "anyOf": [
               {
@@ -3946,6 +4208,33 @@
               }
             ],
             "title": "Practicalzone"
+          },
+          "practicalZoneSources": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "outcome_dependent",
+                    "inferred_winner",
+                    "most_likely_path",
+                    "observed_landing",
+                    "estimated_landing",
+                    "nominal_line_call",
+                    "nearest_bin",
+                    "estimated_measurement",
+                    "policy_relax",
+                    "measured_estimate",
+                    "unverified_estimate"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Practicalzonesources"
           },
           "role": {
             "anyOf": [
@@ -3973,6 +4262,18 @@
               }
             ],
             "title": "Speedkmh"
+          },
+          "strictCandidate": {
+            "anyOf": [
+              {
+                "const": false,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strictcandidate"
           },
           "stroke": {
             "anyOf": [

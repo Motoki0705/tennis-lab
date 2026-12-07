@@ -24,7 +24,10 @@ test("the wire response has no page parameters or metadata and the demo fills th
   const sameKeys = (obj: object, required: string[]) => assert.deepEqual(Object.keys(obj).sort(), [...required].sort());
   sameKeys(response, schema.ServeAnalysis.required);
   for (const row of response.serves) {
-    sameKeys(row, schema.ServeAnalysisRow.required);
+    assert.ok(!schema.ServeAnalysisRow.required.includes("practicalPopulation"));
+    sameKeys(row, [...schema.ServeAnalysisRow.required, "practicalPopulation"]);
+    assert.ok(row.practicalPopulation);
+    sameKeys(row.practicalPopulation, schema.PracticalServePopulation.required);
     sameKeys(row.outcome, schema.ServeAnalysisOutcome.required);
     sameKeys(row.evidence, schema.ServeEvidence.required);
   }
@@ -63,6 +66,15 @@ test("demo serves cover the same attempts, points and generation as match detail
     assert.equal(held?.pointOutcomeMissingReason, "human_winner_not_confirmed");
   }
   assert.equal(demoServeAnalysis("no-such-match"), null);
+});
+
+test("a course's source in a serve row must agree with the saved practical cell", () => {
+  const changed = structuredClone(response);
+  const row = changed.serves.find((item) => item.practicalCourse !== null
+    && item.practicalPopulation?.serveSide && item.practicalPopulation.pointOutcome);
+  assert.ok(row);
+  row.practicalCourseSources.push("measured_estimate");
+  assert.throws(() => checkServeAnalysis(demoMatches()[0], changed), /Serve rows disagree with the practical serve.course_share/);
 });
 
 test("the serve lab uses the match's attempt IDs, flight segments and bounce marks", () => {

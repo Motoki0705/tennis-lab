@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.profiles import (
     SOFT_TENNIS_STANDARD,
     TENNIS_ITF_STANDARD,
 )
+from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
 
 
 def _shot(
@@ -553,6 +554,16 @@ def test_shot_trajectory_keeps_run_endpoints_and_stops_at_first_bounce() -> None
     (held,) = _axis(ys, events, unlabelable=(4,)).shots
     points = held.quality["trajectory"]["segments"][0]
     assert [point[0] for point in points] == [0.0, 0.05, 0.1]
+
+
+def test_trajectory_without_scene_provenance_is_held() -> None:
+    geometry = {
+        "clip_id": 1, "definition_version": "geometry.v1",
+        "quality_json": {"trajectory": {"segments": []}, "scene_schema_version": 5},
+    }
+    assert shot_trajectory_record(geometry, {1: {"scene_npz_sha256": None}}) == (
+        None, "trajectory_scene_provenance_missing",
+    )
 
 
 def test_itf_clearance_matches_existing_blcs_simulator_and_its_ball_radius() -> None:

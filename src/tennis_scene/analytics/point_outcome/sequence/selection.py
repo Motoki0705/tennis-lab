@@ -45,7 +45,7 @@ def most_likely_transitions(transitions: Sequence[Row]) -> list[Row]:
         tuple(sorted({arc.before for arc in layers[0]})),
         tuple(tuple(layer) for layer in layers),
     )
-    # The post-review match-sequence weights are fixed for practical.v1.
+    # The ledger predictions use the post-review match-sequence weights.
     path = weighted_paths(
         lattice, reachability(lattice), players=PLAYER_WEIGHT, repairs=REPAIR_WEIGHT
     )

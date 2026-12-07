@@ -6,6 +6,9 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
+from src.tennis_scene.analytics.facts.contracts import FactKind
+from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
@@ -77,21 +80,32 @@ def _service_outcomes(
     return outcomes
 
 
-def pair_point(point: CanonicalPoint) -> CanonicalPoint:
+def pair_point(point: CanonicalPoint, reading: StatisticsReading | None = None) -> CanonicalPoint:
     """Use two local labels for resolved pairs without assigning absolute teams."""
     if point.sequence is None or not point.local or len(point.pairs) != 2:
         return point
     left, right = sorted(point.pairs)
     labels: dict[str, Side] = {left: "A", right: "B"}
     facts = point.sequence["facts"]
+    adopted = ()
+    if reading is None:
+        winner, server = facts["winner_pair"]["confirmed"], facts["server_pair"]["confirmed"]
+    else:
+        winner_fact = reading.admission(FactKind.POINT_WINNER_PAIR, SEQUENCE_POINTS, point.sequence["id"])
+        server_fact = reading.admission(FactKind.POINT_SERVER_PAIR, SEQUENCE_POINTS, point.sequence["id"])
+        winner = winner_fact.value if winner_fact is not None else None
+        server = server_fact.value if server_fact is not None else None
+        adopted = tuple(row.original.id for row in (winner_fact, server_fact) if row is not None)
     return replace(
         point,
         local=tuple(
             replace(
                 view,
+                row={**view.row, "ledger_fact_ids": (*view.row.get("ledger_fact_ids", ()), *adopted)}
+                if reading is not None and reading.practical else view.row,
                 pairs=labels,
-                winner=labels.get(facts["winner_pair"]["confirmed"]),
-                server=labels.get(facts["server_pair"]["confirmed"]),
+                winner=labels.get(winner),
+                server=labels.get(server),
             )
             for view in point.local
         ),
@@ -102,7 +116,6 @@ class SequenceRatePopulation:
     def __init__(
         self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
         *, clip_subset: frozenset[int] | None = None,
-        transitions: list[Row] | None = None,
     ):
         self.points = (
             points if clip_subset is None
@@ -110,8 +123,7 @@ class SequenceRatePopulation:
         )
         self.clip_subset = clip_subset
         self.rules = rules
-        if transitions is None:
-            transitions = tables["match_sequence_transitions"]
+        transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
         self.by_choice = {
             option["option_index"]: rows
@@ -195,15 +207,6 @@ class SequenceRatePopulation:
             for choice in projection["evidence"]["option_indices"]
             for edge in self.by_choice.get(choice, ())
         ]
-
-    def point_facts(self, point: CanonicalPoint) -> Row | None:
-        """Read the facts of a matched point from this population's single path."""
-        if point.sequence is not None:
-            edges = self._point_edges(point.sequence)
-            if len(edges) == 1:
-                facts: Row = edges[0]["facts"]
-                return facts
-        return None
 
     def service_units(
         self,

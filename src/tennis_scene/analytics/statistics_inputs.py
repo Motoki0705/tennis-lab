@@ -8,8 +8,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.facts.context import Projection
-from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
+from src.tennis_scene.analytics.facts.contracts import Decision, FactKind, FactLedger
 from src.tennis_scene.analytics.facts.observations import project_pairs
+from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.readings import (
     ReadingMode,
     confirmed_facts,
@@ -23,6 +24,7 @@ from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     nominal_landing_bins,
 )
+from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
@@ -41,11 +43,9 @@ from src.tennis_scene.analytics.sequence_outcomes import (
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONES,
-    ContactZone,
     ContactZoneEvidence,
     StrokeType,
     merged_contact_zone,
-    nearest_contact_zone,
     stroke_type,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -114,14 +114,7 @@ class Contact:
     shot_analysis_line_call: GeometryLineCall | None = None
     shot_analysis_line_hold: str | None = None
     nominal_landing_bins: dict[str, str] = field(default_factory=dict)
-    practical_line_hold: str | None = None
     first_serve_has_second_opportunity: bool = False
-
-    @property
-    def practical_zone(self) -> ContactZone | None:
-        return nearest_contact_zone(
-            self.zone, self.geometry.get("contact_y_m") if self.geometry is not None else None
-        )
 
     @property
     def id(self) -> int:
@@ -415,6 +408,7 @@ class StatisticsInput:
     players: tuple[str, ...]
     outcome_gt_policy: OutcomeGtPolicy | None = None
     outcome_gt_diagnostics: tuple[dict[str, Any], ...] = ()
+    reading: StatisticsReading | None = None
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -558,7 +552,6 @@ def _contact(
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
         nominal_landing_bins=nominal_landing_bins(representative, profiles),
-        practical_line_hold=line_hold,
     )
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
@@ -738,14 +731,14 @@ def statistics_input(
     confirmed_outcomes: frozenset[int] = frozenset(),
     line_sources: tuple[str, ...] | None = None,
     ledger: FactLedger | None = None,
+    reading: StatisticsReading | None = None,
 ) -> StatisticsInput:
     """Bind points and contacts to the selected observations and outcome GT."""
-    reading = (
-        StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
-        if ledger is not None else None
-    )
+    if ledger is not None:
+        if reading is not None:
+            raise ValueError("Supply a fact ledger or an existing statistics reading")
+        reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
     clips = {row["id"]: row for row in tables["clips"]}
-    reader = AttributionReader(tables, reading)
     geometry = shot_geometry_by_event(tables)
     if reading is not None:
         geometry = {key: reading.landing(row) for key, row in geometry.items()}
@@ -756,6 +749,8 @@ def statistics_input(
     event_rows = tables["ball_events"]
     if reading is not None:
         event_rows = [reading.contact(event) for event in event_rows]
+    attribution_inputs = _practical_attributions(tables, event_rows, reading)
+    reader = AttributionReader(attribution_inputs, reading)
     events = group_rows(event_rows, "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:
@@ -774,12 +769,12 @@ def statistics_input(
     if reviewed:
         [reviewed_release] = tables["point_outcome_gt_releases"]
         reviewed_by_clip = {label["clip_id"]: label for label in tables["point_outcome_gt_labels"]}
-        if ledger is None:
+        if reading is None:
             projection = Projection(tables)
             project_pairs(projection, reviewed_labels=reviewed_by_clip.values())
             reviewed_pairs = opening_team_reading(confirmed_facts(projection.records.values()))
         else:
-            reviewed_pairs = opening_team_reading(read_view(ledger, ReadingMode.STRICT).records)
+            reviewed_pairs = opening_team_reading(reading.adopted.values())
         for point_id, picked in gt_points.items():
             binding = picked.label["evidence_json"][SEQUENCE_BINDING]
             if binding["hold_reason"] is not None:
@@ -960,4 +955,45 @@ def statistics_input(
         tuple(sorted(reader.players)),
         outcome_gt,
         tuple(gt_diagnostics),
+        reading,
     )
+
+
+def practical_input(
+    tables: Tables, ledger: FactLedger, input_policy: InputPolicy | None,
+    policy: FactPolicy | None,
+) -> StatisticsInput:
+    """Bind the practical view once for all the statistics and row projections."""
+    mode = ReadingMode.PRACTICAL if policy is not None else ReadingMode.STRICT
+    reading = StatisticsReading(read_view(ledger, mode, policy), ledger.records, practical=True, policy=policy)
+    return statistics_input(tables, input_policy=input_policy, reading=reading)
+
+
+def _practical_attributions(
+    tables: Tables, events: list[Row], reading: StatisticsReading | None,
+) -> Tables:
+    if reading is None or not reading.practical or not any(
+        entry.original.decision == Decision.HELD and entry.original.kind in (
+            FactKind.SHOT_HITTER, FactKind.PLAYER_IDENTITY, FactKind.COURT_PAIR,
+        ) for entry in reading.adopted.values()
+    ):
+        return tables
+    hitters = []
+    for row in tables["shot_hitter_estimates"]:
+        entry = reading.admission(FactKind.SHOT_HITTER, "shot_hitter_estimates", row["id"])
+        prediction = entry.original.prediction if entry is not None else None
+        if prediction is None:
+            hitters.append(row)
+            continue
+        index = int(prediction.source.field.removeprefix("candidates_json/"))
+        candidate = row["candidates_json"][index]
+        hitters.append({
+            **row, "resolution_status": "resolved", "local_player_id": candidate["local_player_id"],
+            "local_player_index": candidate["local_player_index"],
+        })
+    derived = derive_shot_attributions({
+        **tables, "ball_events": events, "shot_hitter_estimates": hitters,
+        "player_identity_maps": [reading.identity(row) for row in tables["player_identity_maps"]],
+        "team_pair_assignments": [reading.pair(row) for row in tables["team_pair_assignments"]],
+    })
+    return {**tables, "shot_attributions": derived}

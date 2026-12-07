@@ -273,7 +273,7 @@ test("a scalar miss rate keeps counts, estimates and bounds inside the disclosur
   const missing = unknownSample("shot_team_unknown");
   const counts = (errors: readonly ShotError[]): ShotCell => {
     const practical: Sample[] = [
-      { kind: "counted", hit: false, reference: true, measurement: null, sources: ["outcome_dependent"] },
+      { kind: "counted", hit: false, reference: true, measurement: null, sources: ["unverified_estimate"] },
       { kind: "counted", hit: errors.includes("out_wide"), reference: true, measurement: null, sources: ["observed_landing"] },
       missing,
     ];
@@ -575,7 +575,7 @@ test("a continued rally keeps its result and the estimate retains the confirmati
   assert.equal(row?.landing?.source, "estimated");
   assert.deepEqual(row.outcome, { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION });
   assert.equal(shotOutcomeGroup(row.outcome), "unresolved");
-  assert.deepEqual(row.practicalOutcome, { result: "legal", sources: ["outcome_dependent"] });
+  assert.deepEqual(row.practicalOutcome, { result: "legal", sources: ["unverified_estimate"] });
   for (const m of demoMatches()) {
     for (const r of demoShotPage(m.id)?.shots ?? []) {
       if (r.outcome.source !== "geometry_line_call_candidate") continue;

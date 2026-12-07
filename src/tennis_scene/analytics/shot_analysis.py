@@ -143,6 +143,8 @@ def shot_trajectory_record(
     if trajectory is None:
         return None, quality.get("trajectory_missing_reason") or "trajectory_not_generated"
     clip = clips[geometry["clip_id"]]
+    if clip["scene_npz_sha256"] is None:
+        return None, "trajectory_scene_provenance_missing"
     return {
         **trajectory,
         "input": {

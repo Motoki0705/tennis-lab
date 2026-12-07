@@ -202,6 +202,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument("--identity-manifest-sha256")
     generate.add_argument("--mode", choices=MODES, default="gt")
     generate.add_argument("--input-policy", type=Path, help="JSON object mapping facts to allowed sources")
+    generate.add_argument("--fact-policy", type=Path, help="Train-derived policy for the practical fact reading")
     _gt_policy_args(generate, required=False)
     generate.add_argument(
         "--terminal-gt-reference-below-high", action="store_true",
@@ -376,6 +377,7 @@ def _run_metric_snapshots(args: argparse.Namespace) -> None:
                     input_sources=json_object(args.input_policy.read_bytes(), "input policy")
                     if args.input_policy is not None else None,
                     geometry_line_call_reference=args.geometry_line_call_reference,
+                    fact_policy_payload=args.fact_policy.read_bytes() if args.fact_policy is not None else None,
                 ),
             )
         else:
