@@ -40,9 +40,9 @@ REFERENCES = {
 
 def test_analytics_migrations_link_shot_serve_and_positioning_under_one_head() -> None:
     script = ScriptDirectory.from_config(migration_config())
-    assert script.revision_map.heads == ("0015_fact_test_score_receipts",)
+    assert script.revision_map.heads == ("0016_outcome_gt_generations",)
     assert [revision.revision for revision in script.walk_revisions(base="0010")] == [
-        "0015_fact_test_score_receipts", "0014_published_match_summaries",
+        "0016_outcome_gt_generations", "0015_fact_test_score_receipts", "0014_published_match_summaries",
         "0013_positioning", "0012", "0011", "0010",
     ]
 

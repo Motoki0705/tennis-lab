@@ -122,21 +122,8 @@ class MatchBallPositions(Document):
             ):
                 raise ValueError(f"{camera_id}: invalid source timeline")
 
-
-@dataclass(frozen=True)
-class BallPositionObservations:
-    camera_ids: tuple[str, ...]
-    image_size: tuple[int, int]
-    uv_px: NDArray[np.float64]
-    position_present: NDArray[np.bool_]
-    status: NDArray[np.uint8]
-    reported_visibility: NDArray[np.uint8]
-    input_files: tuple[str, ...]
-    sha256: str
-    document: MatchBallPositions
-
     def saved_video_annotation(self, camera_id: str, expected: VideoAnnotationInput) -> VideoBallAnnotation:
-        stream = self.document.cameras[camera_id]
+        stream = self.cameras[camera_id]
         rows = []
         for frame in stream.frames:
             position = None if frame.xy is None else {
@@ -154,12 +141,24 @@ class BallPositionObservations:
             "coordinate_system": "native_pixels_top_left_endpoint",
             "source": None if stream.source is None else stream.source.model_dump(mode="json"),
             "target": None if stream.target is None else stream.target.model_dump(mode="json"),
-            "frame_range": {"start": 0, "stop": self.document.num_frames},
+            "frame_range": {"start": 0, "stop": self.num_frames},
             "frames": rows,
         }))
         if saved.input_identity != expected or any(frame.state == "unprocessed" for frame in saved.frames):
             raise ValueError(f"{camera_id}: match annotation disagrees with the pinned request")
         return saved
+
+
+@dataclass(frozen=True)
+class BallPositionObservations:
+    camera_ids: tuple[str, ...]
+    image_size: tuple[int, int]
+    uv_px: NDArray[np.float64]
+    position_present: NDArray[np.bool_]
+    status: NDArray[np.uint8]
+    reported_visibility: NDArray[np.uint8]
+    input_files: tuple[str, ...]
+    sha256: str
 
     @property
     def rejection(self) -> NDArray[np.uint8]:
@@ -176,6 +175,12 @@ class BallPositionObservations:
         return np.where(self.usable[..., None], self.uv_px, 0).astype(np.float32)
 
 
+@dataclass(frozen=True)
+class LoadedBallPositions:
+    document: MatchBallPositions
+    observations: BallPositionObservations
+
+
 def _visibility_code(value: ReportedVisibility | None) -> int:
     if value is True or value in ("yes", "verified", "visible"):
         return 0
@@ -187,6 +192,12 @@ def _visibility_code(value: ReportedVisibility | None) -> int:
 def read_ball_positions(
     path: Path, clip: ClipManifest, *, media_sha256: Mapping[str, str] | None = None,
 ) -> BallPositionObservations:
+    return load_ball_positions(path, clip, media_sha256=media_sha256).observations
+
+
+def load_ball_positions(
+    path: Path, clip: ClipManifest, *, media_sha256: Mapping[str, str] | None = None,
+) -> LoadedBallPositions:
     raw = path.read_bytes()
     annotation: MatchBallPositions = MatchBallPositions.model_validate_json(raw)
     ids = clip.camera_ids
@@ -204,7 +215,7 @@ def read_ball_positions(
     ):
         raise ValueError("Ball positions disagree with the clip media SHA-256")
     rows = [stream.frames for stream in streams]
-    return BallPositionObservations(
+    observations = BallPositionObservations(
         ids, (annotation.width, annotation.height),
         np.asarray([[row.xy or (0., 0.) for row in camera] for camera in rows], np.float64),
         np.asarray([[row.xy is not None for row in camera] for camera in rows], np.bool_),
@@ -212,8 +223,8 @@ def read_ball_positions(
         np.asarray([[_visibility_code(row.reported_visibility) for row in camera] for camera in rows], np.uint8),
         tuple(stream.input_file for stream in streams),
         sha256(raw).hexdigest(),
-        annotation,
     )
+    return LoadedBallPositions(annotation, observations)
 
 
 def export_video_ball_positions(

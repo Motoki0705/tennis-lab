@@ -17,9 +17,9 @@ from src.tasks.ball_detection.annotation.video import (
     usage_masks,
 )
 from src.tennis_scene.ball_positions import (
-    BallPositionObservations,
+    LoadedBallPositions,
     export_video_ball_positions,
-    read_ball_positions,
+    load_ball_positions,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
@@ -51,7 +51,7 @@ class BallAnnotationImporter:
 
     annotations: Mapping[str, Path]
     expected_inputs: Mapping[str, VideoAnnotationInput]
-    match_positions: BallPositionObservations | None = None
+    match_positions: LoadedBallPositions | None = None
 
     def for_match(self, layout: MatchLayout, source: ClipSource, *, created_by: str) -> BallAnnotationImporter:
         self.validate_source(source)
@@ -67,7 +67,7 @@ class BallAnnotationImporter:
         path = export_video_ball_positions(
             layout, name, self.annotations, created_by=created_by, expected_inputs=self.expected_inputs,
         )
-        positions = read_ball_positions(path, clip, media_sha256={v.camera_id: v.sha256 for v in source.videos})
+        positions = load_ball_positions(path, clip, media_sha256={v.camera_id: v.sha256 for v in source.videos})
         return replace(self, annotations=dict.fromkeys(source.camera_ids, path), match_positions=positions)
 
     @property
@@ -77,7 +77,7 @@ class BallAnnotationImporter:
     def saved_annotation(self, camera: str) -> VideoBallAnnotation:
         expected = self.expected_inputs[camera]
         if self.match_positions is not None:
-            return self.match_positions.saved_video_annotation(camera, expected)
+            return self.match_positions.document.saved_video_annotation(camera, expected)
         return read_annotation(self.annotations[camera], expected_input=expected, require_complete=True)
 
     def validate_source(self, source: ClipSource) -> None:
@@ -147,7 +147,7 @@ class BallAnnotationImporter:
             path = self.annotations[camera].resolve()
             digest = dual_sha256(path)
             saved = self.saved_annotation(camera)
-            native = self.match_positions
+            native = None if self.match_positions is None else self.match_positions.observations
             if dual_sha256(path) != digest or (native is not None and native.sha256 != digest):
                 raise ValueError("Annotation changed while being read")
             masks = usage_masks(saved)
