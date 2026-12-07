@@ -18,11 +18,11 @@ Variables APIの追加権限を持たないjobでは `read_enabled_since` を呼
 workflow以外の親CLI・dispatcherの取得契約は変更しない。
 有効化前のissue、親ラベルのないissue、処理済みの自動イベントには何も書き込まない。
 子も兼ねる親は親・子両方の本文書式を検査する。
-改善提案と、承認snapshotから[取り出したparent](../../skills/parent-session/references/finish.md#次回改善)は対象外。起票後の背景追加で承認内容を変えない。
+改善提案と、承認snapshotから[取り出したparent](../parent/README.md#終了時の改善提案)は対象外。起票後の背景追加で承認内容を変えない。
 
 同じissueのrunをconcurrencyで直列化し、実行中のrunは取り消さない。
 workflowファイル名 `issue-supplement.yml` と表示名 `issue-supplement #<番号>` は
-[`parent wait-supplement`](../../skills/parent-session/references/ownership.md)との共有契約。
+[親Issueの補足追加状態](../issues/README.md#親issueの補足追加状態)との共有契約。
 本文競合によるattempt 2も同じrun内で実行し、runの表示名とowner起点の認可を保持する。
 wait-supplementはこの1つのrunが全jobを終えるまで待つ。別runの起動や追跡は行わない。
 

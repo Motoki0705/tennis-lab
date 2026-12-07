@@ -126,7 +126,7 @@ outbox只保存私有投递输入，不是发布单元。
 ## 审查因果链接
 
 使用 `decide` 连接自动流程的观察结果与父级下一步操作，并将判断ID传给 `review-request` 或 `merge-continue`。可选的重试与比较metadata保留明确的因果关系。
-CLI的审查、CI、修复、merge及合并后确认记录为 `machine`，不视为父级验证。`merge-continue` 保存父级指令，只有 `--rereview` 才要求追加整体审查。
+自动流程的审查、修复、合并与合并后确认记录为 `machine`。父级通过 `merge-continue` 提交的指令记录为父级行动。
 状态、恢复与模型选择遵循[自动流程契约](../review/README.md)。capture不会自行启动任务或发布Git。[私有比较](../review/evaluation/README.zh-CN.md)保留独立的历史资料。
 
 ## 显式记录父级判断
@@ -162,7 +162,7 @@ conditions/expected_result字段；CLI分配ID。初始判断须在 `basis` 提�
 
 `improvement-decide` 在候选正本中记录人类判断，不扩大已结束原父级journal的发布权限。
 后继父级通过agree导入批准时捕获观察结果。跨父级引用使用来源评论URL，不直接连接其他graph的记录ID。
-操作与人类确认的信任边界见 [结束时改进](../../skills/parent-session/references/finish.md#次回改善)。
+操作与人类确认的信任边界见 [结束时改进](../parent/README.md#終了時の改善提案)。
 
 ## 捕获失败与恢复
 
@@ -459,14 +459,8 @@ commit后中断会复用完全核对的commit；push、PR创建和merge响应丢
 只有当前所有捕获均确认发布，`saved_to_main` 才为true；批次merged仍可能剩余新捕获或blocked。
 exit 0的pending不表示发布成功；有error或blocked返回exit 2。
 
-准确workflow排除模式以 `ci.yml` 和 `pull-request-labeler.yml` 为准，跟踪允许规则以 `.gitignore` 为准。
-范围是原三个文件、新event和各层README，不排除发布实现或任意raw日志。
-`paths-ignore` 仅检查路径，不检查变更类型或内容。仅修改旧event、向README手写追加正文、
-或混合新格式与worker三个文件的普通PR，也可能跳过CI和labeler，但不会因此取得有限发布例外。
-专用发布命令检查完整内容与README再生成的逐字节一致性；常规 `merge_gate.py` 仍要求review及
-该PR HEAD的 `Python` 成功，缺少check就拒绝merge。边界由这两项检查保证，跳过workflow本身不保证内容。
-GitHub原生路径过滤限制仍然存在。
-实际workflow省略及GitHub渲染在实现merge后的 #1817 中验证。
+[标签工作流](../../../.github/workflows/pull-request-labeler.yml) 按路径选择目标。
+本节的内容检查决定PR是否可通过专用流程发布。发布实现的改动遵循 [常规审查与合并](../review/README.md)。
 
 ## 验证
 
