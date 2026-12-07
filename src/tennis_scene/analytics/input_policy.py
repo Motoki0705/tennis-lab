@@ -46,7 +46,7 @@ from src.tennis_scene.analytics.point_outcome.rule_evidence import (
 from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
 from src.tennis_scene.analytics.point_outcome.scoring import POLICIES, AnchorPolicy
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_scene.clip_studio.project import score_rules_from_dict
+from src.tennis_scene.human_annotation.project import score_rules_from_dict
 from src.utils.tennis_rules import ScoringRules
 
 INGEST_MODES = ("gt", "hybrid", "auto", ANNOTATED_SEQUENCE)
@@ -299,7 +299,7 @@ def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
     if mode != "auto" and (
         ingest_mode == "auto" or ingest["projects_json_sha256"] is None
     ):
-        raise ValueError(f"{mode} requires an ingest with a pinned projects.json")
+        raise ValueError(f"{mode} requires an ingest with a pinned match annotation")
 
 
 def _validate_rule_point(
@@ -542,7 +542,7 @@ def validate_inputs(
             )
         if clip["annotation_sha256"] is not None or "annotation_provenance" in metadata:
             policy.require("events", "annotation")
-        if metadata.get("clip_studio_score") is not None:
+        if metadata.get("human_annotation_score") is not None:
             policy.require("score", "projects_json")
         if metadata.get("manual_point_supplement") is not None:
             policy.require("terminal_cause", "manual_confirmed")

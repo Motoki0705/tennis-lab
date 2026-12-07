@@ -42,7 +42,7 @@ A one-clip-video request has this shape.
 {
   "schema": "video_court_side_inputs_v1",
   "clips": {
-    "video_000/clip_000": {
+    "match_001/clip_000": {
       "role": "data",
       "directory": "match/dataset/videos/video_000/clips/clip_000/annotations/tennis_scene",
       "inputs_digest": "<revision digest>"

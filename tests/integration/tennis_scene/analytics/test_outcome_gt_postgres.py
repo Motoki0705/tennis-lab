@@ -123,7 +123,7 @@ def stored(
         inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
     )
     document = outcome_gt_document(
-        read_scores(release, inputs.projects, inputs.resolver())
+        read_scores(release, inputs.match_directory, inputs.resolver())
     )
     # The deciding net error is an AI draft. Drafts still keep their own kind.
     document["points"][0].update(
@@ -224,7 +224,7 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     other = json.loads(json.dumps(stored.document))
     other["inputs"]["projects_sha256"] = "6" * 64
     write_json(unrelated, other)
-    assert "projects.json pin differs from the ingest run" in _fails(
+    assert "annotation pin differs from the ingest run" in _fails(
         capsys, *stored.store_args(unrelated)
     )
     assert "disagrees with the selected ingest run" in _fails(

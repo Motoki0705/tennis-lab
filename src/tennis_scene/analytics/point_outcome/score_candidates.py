@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     initial_position,
     side_for_team,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.human_annotation.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,

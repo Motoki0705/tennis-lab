@@ -128,7 +128,7 @@ def test_domain_balancing_changes_only_train_sampling() -> None:
     assert baseline.data.domain_sampling.enabled is False
     assert candidate.data.domain_sampling.enabled is True
     assert dict(candidate.data.domain_sampling.video_domains) == {
-        "video_000": "meiji",
+        "match_001": "meiji",
         "broadcast_shanghai": "broadcast",
         "broadcast_washington": "broadcast",
     }

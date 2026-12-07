@@ -40,6 +40,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     MAPPING_VERSION,
 )
 from src.tennis_scene.analytics.ingest import sequence_store
+from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
@@ -86,7 +87,6 @@ from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.ball_events.rules import BallEvent
-from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_rules import ScoringRules
@@ -108,7 +108,7 @@ def _assessment_script(name: str):
         return run_path(str(bundle / f"{name}.py"))
 
 
-def _observations(tmp_path: Path) -> MeijiObservations:
+def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MeijiObservations:
     frames, fps = 60, 20.0
     origin = {
         "camera_id": "cam0",
@@ -117,12 +117,12 @@ def _observations(tmp_path: Path) -> MeijiObservations:
         "source_frame_start": 100,
         "source_frame_end": 159,
     }
-    manifest = ClipManifest(
+    manifest = PublishedClipManifest(
         tmp_path,
         "fixture",
-        "video_000/replay",
+        f"video_000/{clip_name}",
         "video_000",
-        "replay",
+        clip_name,
         fps,
         frames,
         30,
@@ -1248,7 +1248,7 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
 @pytest.mark.parametrize(
     ("flag", "value", "message"),
     [
-        ("--projects", "projects.json", "accepts pinned observations only"),
+        ("--match-directory", "projects.json", "accepts pinned observations only"),
         ("--manual-supplement", "supplement.json", "accepts pinned observations only"),
         (
             "--match-settings",

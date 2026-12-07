@@ -89,7 +89,7 @@ from src.tasks.player_association.geometry.footpoints import (
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
-    load_dataset_manifest,
+    load_match_clips,
 )
 from src.tennis_scene.pipeline.components.court.court_calibration import (
     CourtCalibrationOutput,
@@ -535,8 +535,8 @@ def main() -> None:
             parser.error("--phase labels requires --review")
         print(json.dumps({"labels": labels(dataset, report, args.review.resolve())}), flush=True)
         return
-    manifest = load_dataset_manifest(dataset)
-    records = [manifest.clips[key] for key in sorted(manifest.clips) if not args.clip or key in args.clip]
+    manifest = load_match_clips(dataset)
+    records = [manifest[key] for key in sorted(manifest) if not args.clip or key in args.clip]
     if args.clip and len(records) != len(args.clip):
         raise ValueError(f"Unknown clip IDs: {sorted(set(args.clip) - {r.clip_id for r in records})}")
     if args.phase == "sheets":

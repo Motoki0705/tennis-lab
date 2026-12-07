@@ -13,9 +13,9 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from src.tennis_scene.generate_dataset.manifest import (
-    load_dataset_manifest,
-    validate_id_component,
+    load_match_clips,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     PreparedDatasetClip,
     prepare_video_inputs,
@@ -172,15 +172,14 @@ class VideoBatchProgress:
         self.flush()
 
 
-def _require_full_video(dataset_directory: Path, video_id: str, clip_ids: Sequence[str] | None, *, operation: str) -> None:
+def _require_full_video(match_directory: Path, clip_ids: Sequence[str] | None, *, operation: str) -> None:
     if clip_ids is not None:
-        dataset = load_dataset_manifest(dataset_directory)
-        all_ids = {key for key, record in dataset.clips.items() if record.video_id == video_id}
+        all_ids = load_match_clips(match_directory).keys()
         if set(clip_ids) != all_ids:
             raise ValueError(f"{operation} requires every registered clip of the video")
 
 
-def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: TennisSceneOrchestrator, *,
+def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator, *,
                     pipeline_config_yaml: str, clip_ids: Sequence[str] | None = None,
                     overwrite: bool = False, continue_on_error: bool = True,
                     progress_directory: Path | None = None,
@@ -211,9 +210,9 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
         raise ValueError("Video batches require complete clips and the model pipeline")
     if linking is not None and not (cfg.enabled["person_observations"] and cfg.enabled["player_reconstruction"]):
         raise ValueError("player_identity_linking requires person observations and player reconstruction")
-    cfg.resolver.validate(PathRole.DATA, dataset_directory)
-    validate_id_component(video_id, field_name="video_id")
-    video_root = recipe_directory(dataset_directory / "videos" / video_id / "annotations" / "tennis_scene", cfg.recipe,
+    cfg.resolver.validate(PathRole.DATA, match_directory)
+    video_id = MatchLayout(match_directory).match_id
+    video_root = recipe_directory(match_directory / "annotations" / "tennis_scene", cfg.recipe,
                                   people_models=cfg.people.selection)
     publication_directory = video_root / "player_identity"
     directory = video_root / "batch" if progress_directory is None else progress_directory
@@ -243,15 +242,16 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
             progress.document["active_stage"] = "prepare_video_inputs"
             with span("preprocess", operation="prepare_video_inputs"):
                 if linking is not None:
-                    _require_full_video(dataset_directory, video_id, clip_ids, operation="player_identity_linking")
-                dataset_id, prepared = prepare_video_inputs(dataset_directory, video_id, clip_ids)
+                    _require_full_video(match_directory, clip_ids, operation="player_identity_linking")
+                prepared = prepare_video_inputs(match_directory, clip_ids)
+                dataset_id = video_id
                 for clip in prepared:
                     for video in clip.media.source.videos:
                         cfg.resolver.validate(PathRole.DATA, video.path)
             locks.enter_context(clip_store_lock(video_root))
             bound = {clip.inputs.record.clip_id: clip for clip in prepared}
             progress.bind_inputs(dataset_id, prepared)
-            scope = f"{dataset_id}/{video_id}"
+            scope = video_id
             starts: dict[str, float] = {}
             external = None
             if linking is not None:
@@ -316,7 +316,7 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                 recover_video_publication(publication_directory, roots)
                 replace_linked = linking is None and any(has_linked_annotation(root) for root in roots.values())
                 if replace_linked:
-                    _require_full_video(dataset_directory, video_id, clip_ids, operation="Replacing a linked publication")
+                    _require_full_video(match_directory, clip_ids, operation="Replacing a linked publication")
             defer_publication = linking is not None or replace_linked
             if linking is not None:
                 link_state["publication_identity_sha256"] = document_digest(identity)
@@ -363,7 +363,8 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
             def finalize(clip_id: str) -> tuple[SceneResult, Path]:
                 memory = SourceMemory(executor.working_memory) if batching.enabled else None
                 try:
-                    return executor.finalize_clip(clip_id, memory=memory)
+                    result, archive = executor.finalize_clip(clip_id, memory=memory)
+                    return result, archive
                 finally:
                     if memory is not None:
                         memory.close()

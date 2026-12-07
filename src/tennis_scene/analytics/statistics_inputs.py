@@ -855,7 +855,7 @@ def statistics_input(
             )
             groups.setdefault(identity, []).append(bound)
         if not in_clip and not sequence_rows:
-            status = (clip["metadata_json"].get("clip_studio_score") or {}).get(
+            status = (clip["metadata_json"].get("human_annotation_score") or {}).get(
                 "status"
             )
             reason = (

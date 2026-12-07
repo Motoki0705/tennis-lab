@@ -1,6 +1,6 @@
 """Strict SLCS reader for canonical tennis-scene pseudo annotations.
 
-Dataset and clip manifests remain owned by
+Clip metadata and inventory remain owned by
 ``src.tennis_scene.generate_dataset.manifest``.  This module owns only the
 additional completion, archive, and array constraints required before a clip
 can enter the SLCS data pipeline.
@@ -8,7 +8,7 @@ can enter the SLCS data pipeline.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +20,9 @@ from src.tennis_scene.generate_dataset.manifest import (
     DatasetClipRecord,
     DatasetManifestError,
     UnsupportedDatasetVersionError,
-    load_dataset_manifest,
+    load_match_clips,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
 )
@@ -61,16 +62,23 @@ class SLCSDataIndex:
     @classmethod
     def load(cls, dataset_root: str | Path) -> SLCSDataIndex:
         root = Path(dataset_root)
-        manifest = load_dataset_manifest(root)
-        return cls(root=root, clips=tuple(manifest.clips.values()))
+        directories = (root,) if root.name.startswith("match_") else MatchLayout.match_directories(root)
+        if not directories:
+            raise FileNotFoundError(f"No registered matches in {root}")
+        clips = tuple(
+            replace(item, path=(directory.relative_to(root) / item.path).as_posix())
+            for directory in directories
+            for item in load_match_clips(directory).values()
+        )
+        return cls(root=root, clips=clips)
 
     def clip_dir(self, record: DatasetClipRecord) -> Path:
         """Resolve a canonical role-relative record path under this dataset."""
         return self.root / str(record.path)
 
-    def video_ids(self) -> tuple[str, ...]:
-        """Return unique video identifiers in manifest order."""
-        return tuple(dict.fromkeys(record.video_id for record in self.clips))
+    def match_ids(self) -> tuple[str, ...]:
+        """Return unique match identifiers in inventory order."""
+        return tuple(dict.fromkeys(record.match_id for record in self.clips))
 
 
 def slcs_annotation_dir(clip_dir: Path) -> Path:

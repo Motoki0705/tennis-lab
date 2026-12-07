@@ -131,7 +131,7 @@ checkpoint SHA256、教師・mask・weight・window対応の完全一致を検�
 .venv/bin/python -m src.tasks.slcs.scripts.predict_clip \
   predict.checkpoint=slcs/example.ckpt \
   data.dataset_root=slcs/example_v1 \
-  predict.clip_id=video_000/clip_000 predict.camera_id=cam0
+  predict.clip_id=match_001/clip_000 predict.camera_id=cam0
 
 .venv/bin/python -m src.tasks.slcs.scripts.evaluate \
   evaluate.checkpoint=slcs/example.ckpt \

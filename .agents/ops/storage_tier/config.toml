@@ -5,6 +5,7 @@ dataset_containers = [
   "data/blcs", "data/plcs", "data/slcs", "data/ball_refiner", "data/ball_refiner_3d",
   "data/event_vlm",
   "data/tennis_domain_corpus",
+  "data/tennis_multiview/matches",
 ]
 # Nonstandard version roots require an explicit boundary; raw/model assets are unclassified.
 dataset_units = ["data/court_scene_diversity_6000_v1"]

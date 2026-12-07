@@ -30,10 +30,9 @@ For example, add these overrides to the ordinary single-clip command:
 court_kp.mode=video_shared \
 court_kp.video_shared.action=load \
 court_kp.video_shared.directory=tennis_scene/court_shared/match \
-court_kp.video_shared.dataset_id=match \
-court_kp.video_shared.video_id=video_000 \
+court_kp.video_shared.match_id=match_001 \
 court_kp.video_shared.artifact_digest="$ARTIFACT_DIGEST" \
-clip_id=video_000/clip_000
+clip_id=match_001/clip_000
 ```
 
 `run.json` records the chosen bundle and camera digests. A load does not require a
@@ -48,10 +47,9 @@ The build request has exactly these fields:
 
 ```json
 {
-  "schema": "video_court_build_v1",
+  "schema": "video_court_build_v2",
   "profile": "temporal_rgb_candidate_consensus_v1",
-  "dataset_directory": "tennis_multiview/processed/match/dataset",
-  "video_id": "video_000",
+  "match_directory": "tennis_multiview/matches/match_001",
   "candidate_manifests": {},
   "seed_clip_ids": null,
   "fit_clip_ids": null,

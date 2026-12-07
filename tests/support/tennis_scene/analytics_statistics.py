@@ -109,7 +109,7 @@ class MatchFixture:
             num_frames=120,
             split="train",
             metadata_json={
-                "clip_studio_score": {"status": status},
+                "human_annotation_score": {"status": status},
                 "unlabelable_intervals": [{"start": lo, "end": hi} for lo, hi in gaps],
             },
         )

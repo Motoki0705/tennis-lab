@@ -48,7 +48,7 @@ def generate_video_splits(
     weights: dict[str, int] = {}
     for ref in index.clips:
         manifest = ClipManifest.load(index.clip_dir(ref))
-        weights[ref.video_id] = weights.get(ref.video_id, 0) + manifest.num_frames
+        weights[ref.match_id] = weights.get(ref.match_id, 0) + manifest.num_frames
     if not weights:
         raise DatasetManifestError(
             f"dataset at {index.root} contains no clips to split."
@@ -62,7 +62,7 @@ def generate_video_splits(
 
 def generate_overfit_splits(index: SLCSDataIndex) -> dict[str, str]:
     """Assign every video to train for an explicit memorization experiment."""
-    video_ids = index.video_ids()
+    video_ids = index.match_ids()
     if not video_ids:
         raise DatasetManifestError(f"dataset at {index.root} contains no videos.")
     return {video_id: "train" for video_id in video_ids}
@@ -117,7 +117,7 @@ def load_split_assignments(path: str | Path, index: SLCSDataIndex) -> dict[str, 
                 f"{split_path}: {video_id!r} assigned to unknown split {split!r}."
             )
 
-    dataset_videos = set(index.video_ids())
+    dataset_videos = set(index.match_ids())
     split_videos = set(assignments)
     missing = dataset_videos - split_videos
     stale = split_videos - dataset_videos

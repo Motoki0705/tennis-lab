@@ -45,7 +45,7 @@ def main() -> None:
         dest="data_root",
         type=Path,
         required=True,
-        help="Structured dataset root containing dataset.json.",
+        help="One match root or a matches directory containing registered matches.",
     )
     parser.add_argument(
         "--video-id",

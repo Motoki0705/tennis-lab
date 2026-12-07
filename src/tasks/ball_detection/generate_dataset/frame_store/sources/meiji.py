@@ -27,9 +27,9 @@ from src.tasks.ball_detection.generate_dataset.frame_store.clip import (
     SourceFrame,
     VideoFrames,
 )
+from src.tennis_scene.generate_dataset.manifest import ClipManifest, load_match_clips
 
 SCHEMA = "video_ball_annotation.v2"
-DATASET_FILE = "dataset.json"
 EXPECTED_VISIBILITY = {
     "observed": "visible",
     "interpolated": "not_independently_visible",
@@ -116,23 +116,18 @@ def read_camera(annotation_path: Path, video_path: Path, *, video_id: str, clip_
 
 
 def collect_meiji(config: MeijiSourceConfig) -> list[ClipSpec]:
-    """Every camera of every clip listed in ``dataset.json``; each must be annotated."""
+    """Every camera of the match must have an external annotation."""
     root = config.root
-    dataset = json.loads((root / DATASET_FILE).read_text(encoding="utf-8"))
     specs: list[ClipSpec] = []
-    for entry in dataset["clips"]:
-        clip_dir = root / entry["path"]
-        clip = json.loads((clip_dir / "clip.json").read_text(encoding="utf-8"))
-        if clip["clip_id"] != entry["clip_id"] or clip["video_id"] != entry["video_id"]:
-            raise ValueError(f"{clip_dir}: clip.json identity differs from {DATASET_FILE}")
-        for camera in clip["cameras"]:
-            camera_id = camera["camera_id"]
+    for entry in load_match_clips(root).values():
+        clip = ClipManifest.load(root / entry.path)
+        for camera_id in clip.camera_ids:
             specs.append(
                 read_camera(
-                    clip_dir / "outsource" / f"{camera_id}_annotations.json",
-                    clip_dir / camera["video"],
-                    video_id=entry["video_id"],
-                    clip_name=entry["clip_name"],
+                    clip.clip_dir / "outsource" / f"{camera_id}_annotations.json",
+                    clip.media_path(camera_id),
+                    video_id=entry.match_id,
+                    clip_name=entry.clip_name,
                     camera_id=camera_id,
                 )
             )

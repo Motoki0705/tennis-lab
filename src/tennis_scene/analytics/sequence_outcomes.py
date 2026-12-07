@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, replace
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruthPoint
 from src.tennis_scene.analytics.statistics_attribution import Row
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount, Side, other_side
 
 SEQUENCE_BINDING = "sequence_binding"
