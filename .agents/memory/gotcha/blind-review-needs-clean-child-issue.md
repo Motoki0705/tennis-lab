@@ -1,6 +1,6 @@
 ---
 title: 評価先を見せてはいけない目視判定は、結果を含まない別の子Issueで委任する
-summary: run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
+summary: 委任CLIは子Issue本文（review-requestの証拠を含む）を同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 applies_to: all
 source: '2026-12-02 #2882 の #3114 補助担当（visual）が、同梱された #3114 本文の自動連結結果を読んで判定を中止した。新しい子 #3157 で委任し直した。'
 created: &id001 2026-12-02
@@ -16,7 +16,7 @@ citations:
 評価対象（自動連結・モデル出力など）を見ずに作るべきGT・目視判定を、結果が出た後の子Issueの補助担当（`--worker`）に任せると、独立性が崩れる。
 
 - `review-request` の `--evidence-file` は、依頼と同時に子Issue本文の「成果物・関連PR」に記録される。
-- `run-worker` は担当子Issueの本文全体を「担当issueの原文」として指示に同梱するので、指示で「コメントを読まない」と書いても本文経由で結果が届く。
+- 委任CLIは担当子Issueの本文全体を「担当issueの原文」として指示に同梱するので、指示で「コメントを読まない」と書いても本文経由で結果が届く。
 - 子のworkerログは `.agents/logs/parents/parent-N/child-M/` として main に公開されるので、mainから作ったworktreeにも結果が入る。
 
 対処:

@@ -22,14 +22,12 @@ from lib.state_files import StateFileError
 from runtime import skill_notice
 from runtime.context import RuntimeContextError, repo_root
 from runtime.context import response as runtime_response
-from worker_logs.sources import read_original
 
 from . import forwarding, metrics, worker_notifications
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
 from .log_publication import BEFORE_WORKER, Continuation, read_only
-from .manual_workers import RunnerEnvironmentUnavailable, require_runner_environment
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
@@ -83,7 +81,7 @@ def parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     try:
-        models = implementation_models()
+        implementation_models()
     except (OSError, ValueError) as exc:
         root.error(str(exc))
     root.add_argument("--repo", help="対象のowner/repo。省略時はgit remoteから特定")
@@ -177,43 +175,11 @@ def parser() -> argparse.ArgumentParser:
     cancellation = commands.add_parser("record-cancellation")
     cancellation.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     cancellation.add_argument("--spec", required=True)
-    for name in ("start-worker", "continue-worker", "inspect-worker", "stop-worker"):
+    for name in ("worker-diagnostics", "stop-worker"):
         worker = commands.add_parser(name)
         worker.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-        if name in {"start-worker", "continue-worker"}:
-            worker.add_argument(
-                "--prompt-file",
-                required=name == "start-worker",
-                help="task/fix instructions; pending planning answers are sent automatically",
-            )
-            worker.add_argument(
-                "--additional-instruction-file",
-                help="extra instructions appended separately to a pending planning answer",
-            )
-            if name == "start-worker":
-                worker.add_argument("--model", choices=models)
-            else:
-                worker.add_argument("--model", help="must match the saved worker model")
-            worker.add_argument(
-                "--planning",
-                action="store_true",
-                help="investigate and report before implementation",
-            )
-        if name == "start-worker":
-            worker.add_argument("--branch")
-            worker.add_argument("--worktree", type=Path)
-            worker.add_argument(
-                "--from",
-                dest="base_ref",
-                help="基準commitから専用branchとworktreeを準備する",
-            )
-        if name == "continue-worker":
-            worker.add_argument("--evidence-file")
-        if name == "inspect-worker":
-            worker.add_argument("--result-id", help="通知IDで対象の系列とrunを指定する")
         if name == "stop-worker":
             worker.add_argument("--spec", required=True)
-    commands.add_parser("ack-worker-result").add_argument("--id", required=True)
     inputs = commands.add_parser("basis-input")
     inputs.add_argument("--ignored-comments")
     inputs.add_argument("--context")
@@ -254,20 +220,56 @@ def parser() -> argparse.ArgumentParser:
     receipt = commands.add_parser("receive-proposal")
     receipt.add_argument("--report", type=int, required=True)
     receipt.add_argument("--proposal", required=True)
-    delegate = commands.add_parser("delegate")
+    delegate = commands.add_parser(
+        "delegate", help="担当Issueからワーカーを準備して起動を確認する"
+    )
     delegate.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    delegate.add_argument("--agent", choices=("codex",), required=True)
-    delegate.add_argument("--branch", required=True)
+    delegate.add_argument(
+        "--agent", choices=("codex",), default="codex", help=argparse.SUPPRESS
+    )
+    delegate.add_argument("--branch")
     delegate.add_argument(
         "--worktree",
         type=Path,
-        required=True,
         help="メインcheckoutの .claude/worktrees 配下に作成済みの専用worktree",
     )
+    delegate.add_argument("--from", dest="base_ref", help="専用worktreeの基準commit")
+    delegate.add_argument(
+        "--instruction-file", type=Path, help="Issueにない追加の文脈または回答"
+    )
+    delegate.add_argument("--planning", action="store_true", help="調査だけを委任する")
+    mode = delegate.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument(
+        "--reserve-only",
+        action="store_true",
+        help="研究の記録担当など、専用worktreeを予約する",
+    )
+    mode.add_argument(
+        "--replace-session",
+        action="store_true",
+        help="再開不能の証拠を指定してセッションを置換する",
+    )
+    delegate.add_argument("--result-id", help="続きの依頼の起点となる受領済み結果")
+    delegate.add_argument("--plan-action", choices=("approve", "investigate", "reject"))
+    delegate.add_argument("--model", help="初回のモデル。継続は保存したモデルを使う")
+    delegate.add_argument("--model-reason-file", type=Path)
     delegate.add_argument("--dependencies", type=int, nargs="*")
     delegate.add_argument(
         "--restart-evidence-file",
         help="再予約または旧Astraからの引継ぎで、元の担当の終了と引継ぎ内容を記したファイル",
+    )
+    receive_worker = commands.add_parser(
+        "receive-worker", help="担当中の次の出来事を待って受領する"
+    )
+    receive_worker.add_argument("--child", type=int, help=WORK_ITEM_HELP)
+    receive_worker.add_argument("--worker")
+    receive_worker.add_argument("--result-id")
+    receive_worker.add_argument(
+        "--timeout", type=float, help="待ち時間の秒数。0は即時確認"
+    )
+    receive_worker.add_argument(
+        "--park", action="store_true", help="結果がなければ自律親の休止を記録する"
     )
     result = commands.add_parser("record-result")
     result.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
@@ -281,42 +283,6 @@ def parser() -> argparse.ArgumentParser:
     ended.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     ended.add_argument("--delegation-id", required=True)
     ended.add_argument("--evidence-file", required=True)
-    manual = commands.add_parser("run-worker")
-    manual.add_argument(
-        "--from",
-        dest="base_ref",
-        help="新規担当のworktree準備・委任・初回起動をまとめる",
-    )
-    manual.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    manual.add_argument(
-        "--prompt-file",
-        type=Path,
-        help="task/fix instructions; pending planning answers are sent automatically",
-    )
-    manual.add_argument("--additional-instruction-file")
-    continuation = manual.add_mutually_exclusive_group()
-    continuation.add_argument("--resume", action="store_true")
-    continuation.add_argument(
-        "--replace-session",
-        action="store_true",
-        help="start a new session with explicit evidence that the saved session cannot resume",
-    )
-    manual.add_argument(
-        "--planning",
-        action="store_true",
-        help="investigate and report before implementation",
-    )
-    manual.add_argument("--restart-evidence-file")
-    manual.add_argument("--repair-id")
-    manual.add_argument("--repair-pr", type=int)
-    manual.add_argument(
-        "--model",
-        help=f"initial model ({', '.join(models)}); resume inherits the saved model",
-    )
-    manual.add_argument(
-        "--model-reason-file",
-        help="optional note retained with the worker record",
-    )
     cancel_launch = commands.add_parser("cancel-worker-launch")
     cancel_launch.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     cancel_launch.add_argument("--run-dir", type=Path, required=True)
@@ -326,27 +292,6 @@ def parser() -> argparse.ArgumentParser:
     run_record.add_argument(
         "--existing-pr", type=int, help="未登録の作成workerを既存PRと照合する"
     )
-    wait = commands.add_parser(
-        "wait-worker", help="指定ワーカーの終了・回収と手動委任の後続処理を待つ"
-    )
-    wait.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    wait.add_argument(
-        "--after-run",
-        metavar="RUN_DIR|none",
-        help="手動担当の次のrunを待つ。初回は none、再開時は直前の run_dir",
-    )
-    wait.add_argument(
-        "--timeout", type=float, help="finite positive seconds; default: no limit"
-    )
-    decision = commands.add_parser(
-        "decide-worker-plan",
-        help="bind a parent answer to the latest completed planning final",
-    )
-    decision.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
-    decision.add_argument(
-        "--action", choices=("approve", "investigate", "reject"), required=True
-    )
-    decision.add_argument("--answer-file", required=True)
     refresh = commands.add_parser(
         "refresh-worker-plan",
         help="refresh the saved controller; normal continuation does this automatically",
@@ -486,16 +431,11 @@ def parser() -> argparse.ArgumentParser:
     waiting.add_argument("--timeout", type=float)
     for name in (
         "delegate",
-        "run-worker",
         "cancel-worker-launch",
-        "wait-worker",
         "record-worker-ended",
         "record-worker-run",
-        "start-worker",
-        "continue-worker",
-        "inspect-worker",
+        "worker-diagnostics",
         "stop-worker",
-        "decide-worker-plan",
         "refresh-worker-plan",
         "worker-log-status",
         "publish-worker-log",
@@ -504,15 +444,10 @@ def parser() -> argparse.ArgumentParser:
             "--worker",
             help="統合担当はprimary、補助担当は委任時に付けた名前。複数担当の操作時に指定する",
         )
-    for name in ("delegate", "start-worker"):
-        commands.choices[name].add_argument(
-            "--handoff-from-astra",
-            metavar="DELEGATION_ID",
-            help="終了した旧Astra担当の委任ID。同じPR・branch・worktreeを新しいSol担当へ移す",
-        )
-    commands.choices["start-worker"].add_argument(
-        "--handoff-evidence-file",
-        help="旧Astraからの引継ぎ理由・成果と未処理指摘の記録",
+    delegate.add_argument(
+        "--handoff-from-astra",
+        metavar="DELEGATION_ID",
+        help="終了確認済みの旧Astra担当と同じPR・branch・worktreeを引き継ぐ",
     )
     decision_capture.add_parsers(commands)
     for name in forwarding.OWNERS:
@@ -589,8 +524,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         runtime_info, unacknowledged = _runtime_info(
             args, public_session_output=public_session_output
         )
-        if args.command == "run-worker":
-            require_runner_environment()
         if args.command == "publish-worker-log":
             if (args.source_parent and not args.all_parents) or (
                 args.pr and not args.adopt_orphan_prs
@@ -666,7 +599,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "basis-record",
                 "basis-check",
                 "wait-supplement",
-                "wait-worker",
                 "wait-merge",
                 "merge-status",
                 "merge-parked",
@@ -742,9 +674,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 indent=2,
             )
             return int(display["status"] == "error")
-        workers = {"start-worker", "continue-worker", "inspect-worker", "stop-worker"}
+        workers = {"worker-diagnostics", "stop-worker"}
         store: Store
         if args.command in workers | {
+            "delegate",
+            "receive-worker",
             "workflow-report",
             "record-cancellation",
             "improvement-decide",
@@ -765,7 +699,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         gh._read_only_cache = read_only(args) and args.command not in {
             "review-inspect",
             "wait-supplement",
-            "wait-worker",
         }
         if args.command in {"feedback", "feedback-rotate"}:
             from datetime import datetime
@@ -843,36 +776,81 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if recipient is None:
             with suppress(ValueError):
                 recipient = session_identity(os.environ)
-        if recipient is not None and args.command != "wait-worker":
+        if recipient is not None and args.command not in {
+            "receive-worker",
+        }:
             worker_recipient = (store, parent_key, recipient)
             if args.command in {
                 "status",
-                "inspect-worker",
-                "run-worker",
+                "worker-diagnostics",
                 "review-request",
             }:
                 worker_notifications.reconcile(
                     os.environ, store, gh.repo, parent, recipient
                 )
 
-        def accept_worker_result(value: dict[str, Any]) -> None:
-            identifier = value.get("worker_result_id")
-            generation = value.get("worker_result_generation")
-            if recipient is None or identifier is None or generation is None:
-                return
-            # The exact result has already been written to stdout.
-            acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, recipient, identifier, expected_generation=generation
+        if args.command == "receive-worker":
+            from .development import accepted, report
+            from .worker_receipt import receive as receive_worker
+
+            owner = nonempty(identity, "parent identity")
+            row = store.read_record(parent_key) or {}
+            generation = row.get("generation")
+            managed = bool(row.get("dispatch"))
+            if managed or args.park:
+                with store.locked():
+                    session = ParentSession(gh, store, parent, owner)
+                    session.owner()
+                    if args.park and (
+                        not managed
+                        or session.row["dispatch"].get("controller_mode") == "handoff"
+                    ):
+                        raise ValueError("--park requires a running autonomous parent")
+                    accepted(session, dict(os.environ))
+
+            def park() -> dict[str, Any]:
+                with store.operation(parent_key), store.locked():
+                    session = ParentSession(gh, store, parent, owner)
+                    if session.owner()["generation"] != generation:
+                        raise ValueError("parent assignment changed before parking")
+                    accepted(session, dict(os.environ))
+                    return report(
+                        session,
+                        {
+                            "schema_version": 1,
+                            "state": "waiting",
+                            "reason": "委任したワーカーの結果を待つ。",
+                            "resume_condition": "ワーカーの判断が必要な終端結果が確定したら受領する。",
+                            "evidence": "担当中のワーカー結果を確認した。",
+                        },
+                    )
+
+            return receive_worker(
+                store,
+                gh.repo,
+                parent,
+                owner,
+                lambda value: emit(value, indent=2),
+                child=args.child,
+                worker=args.worker,
+                result_id=args.result_id,
+                timeout=args.timeout,
+                park=park if args.park else None,
             )
-            if acknowledgement.get("changed"):
-                worker_notifications.project_display(
-                    os.environ,
-                    store,
-                    gh.repo,
-                    parent,
-                    recipient,
-                    acknowledgement["generation"],
-                )
+        if args.command == "delegate" and not args.reserve_only:
+            from .delegation import delegate
+
+            launch_logs = Continuation(args, store, gh.repo, parent, identity)
+            launch_logs.sweep()
+            capture_token = CURRENT.set(
+                decision_capture.begin(args, store, gh.repo, parent)
+            )
+            code, value = delegate(
+                args, gh, store, parent, nonempty(identity, "parent identity")
+            )
+            result = launch_logs.complete(args, value, exit_code=code)
+            emit(result, indent=2)
+            return code
 
         if args.command in {"merge-status", "wait-merge"}:
             from lib.ops_review.merge_gate_impl import latest, view, wait
@@ -884,37 +862,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 else view(path, store=store)
             )
             emit(value, indent=2)
-            return 0
-        if args.command == "wait-worker":
-            from .worker_wait import wait_worker
-
-            code, value = wait_worker(
-                store,
-                parent_key,
-                number(args.child),
-                timeout=args.timeout,
-                worker=args.worker,
-                after_run=args.after_run,
-                recipient=recipient,
-                progress=lambda detail: print(
-                    json.dumps({"wait_target": detail}, ensure_ascii=False),
-                    file=sys.stderr,
-                    flush=True,
-                ),
-            )
-            emit(value, indent=2)
-            if value["wait_state"] in {"ended", "followup_error"}:
-                accept_worker_result(value)
-            return code
-        if args.command == "ack-worker-result":
-            owner = nonempty(identity, "parent identity")
-            acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, owner, args.id
-            )
-            display = worker_notifications.refresh_display(
-                os.environ, store, gh.repo, parent, owner, acknowledgement["generation"]
-            )
-            emit({**acknowledgement, "display_sync": display}, indent=2)
             return 0
         continuation = Continuation(args, store, gh.repo, parent, identity)
         if args.command == "publish-worker-log" and (
@@ -1078,13 +1025,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             capture_source = capture_source and (
                 owner.get("status") == "active" and owner.get("session") == identity
             )
-        if args.command != "run-worker":
-            with metrics.timed("decision.capture"):
-                capture_token = CURRENT.set(
-                    decision_capture.begin(args, store, gh.repo, parent)
-                    if capture_source
-                    else None
-                )
+        with metrics.timed("decision.capture"):
+            capture_token = CURRENT.set(
+                decision_capture.begin(args, store, gh.repo, parent)
+                if capture_source
+                else None
+            )
         if args.command == "merge-rebind":
             from lib.ops_review.merge_gate_impl import latest, view
             from lib.ops_review.progression_rebind import apply
@@ -1161,64 +1107,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             # Waiting does not need ownership, a registry transaction or an operation lock.
             emit(wait_supplement(gh, parent))
             return 0
-        if args.command == "run-worker":
-            from lib.repair_turn import request as repair_request
-
-            from .manual_workers import run_worker
-
-            capture_started = False
-
-            def begin_capture() -> None:
-                nonlocal capture_token, capture_started
-                if not capture_started:
-                    capture_started = True
-                    capture_token = CURRENT.set(
-                        decision_capture.begin(args, store, gh.repo, parent)
-                    )
-
-            try:
-                code, worker_result = run_worker(
-                    gh,
-                    store,
-                    parent,
-                    nonempty(identity, "parent identity"),
-                    child=number(args.child),
-                    prompt=args.prompt_file,
-                    base_ref=args.base_ref,
-                    resume=args.resume,
-                    worker=args.worker,
-                    repair=repair_request(args.repair_id, args.repair_pr)
-                    if args.repair_id is not None or args.repair_pr is not None
-                    else None,
-                    replace_session=args.replace_session,
-                    planning=args.planning,
-                    model=args.model,
-                    model_reason=read_text(args.model_reason_file)
-                    if args.model_reason_file
-                    else None,
-                    additional=read_original(args.additional_instruction_file)
-                    if args.additional_instruction_file
-                    else None,
-                    restart_evidence=read_text(args.restart_evidence_file)
-                    if args.restart_evidence_file
-                    else None,
-                    begin_capture=begin_capture,
-                )
-            except RunnerEnvironmentUnavailable:
-                raise
-            except (
-                ValueError,
-                OSError,
-                KeyError,
-                TypeError,
-                subprocess.TimeoutExpired,
-            ):
-                begin_capture()
-                raise
-            begin_capture()
-            worker_result = continuation.complete(args, worker_result, exit_code=code)
-            emit(worker_result, indent=2)
-            return code
         if args.command in workers:
             from .development import worker_command
 
@@ -1232,11 +1120,27 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
             worker_result = continuation.complete(args, worker_result)
             emit(worker_result, indent=2)
-            if args.command == "inspect-worker" or (
-                args.command == "stop-worker"
-                and worker_result.get("termination_confirmed")
+            if args.command == "stop-worker" and worker_result.get(
+                "termination_confirmed"
             ):
-                accept_worker_result(worker_result)
+                result_id = worker_result.get("worker_result_id")
+                if result_id and recipient:
+                    ack = worker_notifications.acknowledge(
+                        store,
+                        parent_key,
+                        recipient,
+                        result_id,
+                        expected_generation=worker_result["worker_result_generation"],
+                    )
+                    if ack.get("changed"):
+                        worker_notifications.project_display(
+                            os.environ,
+                            store,
+                            gh.repo,
+                            parent,
+                            recipient,
+                            ack["generation"],
+                        )
             return 0
         operation = (
             nullcontext()
@@ -1477,6 +1381,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
                 result = cancel_worker_launch(session, number(args.child), args.run_dir)
             elif command == "delegate":
+                if not args.branch or args.worktree is None:
+                    raise ValueError("--reserve-only requires --branch and --worktree")
+                if args.instruction_file or args.base_ref or args.planning:
+                    raise ValueError(
+                        "--reserve-only records a worktree without a worker turn"
+                    )
                 result = session.delegate(
                     number(args.child),
                     args.agent,
@@ -1524,28 +1434,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 result = decide(
                     session, args.candidate, args.action, read_object(args.spec)
                 )
-            elif command in {
-                "decide-worker-plan",
-                "refresh-worker-plan",
-            }:
-                from . import worker_preflight
+            elif command == "refresh-worker-plan":
+                from .development import refresh_worker_plan
 
-                if command == "decide-worker-plan":
-                    result = worker_preflight.decide(
-                        session,
-                        number(args.child),
-                        args.action,
-                        read_original(args.answer_file),
-                    )
-                else:
-                    from .development import refresh_worker_plan
-
-                    result = refresh_worker_plan(
-                        session,
-                        args.dispatcher_state_dir,
-                        number(args.child),
-                        read_text(args.evidence_file),
-                    )
+                result = refresh_worker_plan(
+                    session,
+                    args.dispatcher_state_dir,
+                    number(args.child),
+                    read_text(args.evidence_file),
+                )
             elif command == "record-result":
                 result = session.record_result(
                     number(args.child), read_text(args.evidence_file)
@@ -1790,9 +1687,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         )
         emit(result, indent=2)
         return 1 if integration_failed else 0
-    except RunnerEnvironmentUnavailable as exc:
-        print(f"parent-session: {exc}", file=sys.stderr)
-        return 2
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
         with metrics.timed("decision.capture"):
             decision_capture.failed(exc)

@@ -18,6 +18,10 @@ RESUME_LIMIT = 10
 
 def event_key(wait: dict[str, Any]) -> str:
     kind = wait["kind"]
+    if kind == "ci":
+        # A saved automatic launch admitted by the previous generation may
+        # still need to roll back the exact CI event it reserved.
+        return str(digest([kind, wait["pr"], wait["head"]]))
     if kind in ("queue", "local"):
         return str(digest([kind, sorted(wait["job_ids"])]))
     raise ValueError(f"unknown wait kind: {kind}")
@@ -106,7 +110,9 @@ def check_admission(
         ):
             raise ValueError("automatic worker resume no longer owns its reservation")
     elif record and record["state"] in ACTIVE and same_owner(row, record):
-        raise ValueError("worker follow-up is active; use wait-worker or stop-worker")
+        raise ValueError(
+            "worker follow-up is active; use receive-worker or stop-worker"
+        )
 
 
 def reserve(
@@ -163,7 +169,11 @@ def finish(record: dict[str, Any], directory: Path, exit_code: int) -> int:
     except (OSError, ValueError) as exc:
         record.update(state="error", reason=str(exc), wait=None)
         return 2
-    record.update(state=result["state"], wait=result["wait"], reason=None)
+    wait = result["wait"]
+    if wait and wait["kind"] == "ci":
+        record.update(state="needs_parent", wait=wait, reason="legacy_ci_wait")
+    else:
+        record.update(state=result["state"], wait=wait, reason=None)
     return 0
 
 

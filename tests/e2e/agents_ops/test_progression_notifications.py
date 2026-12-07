@@ -541,12 +541,23 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
     incoming = display.context({**p.env, **receiver})
     assert "--parent 1" not in outgoing
     assert "--parent 1 merge-status" in incoming and "#102" in incoming
-    p.cli("ack-worker-result", "--id", receipt_id, ok=False)
-    p.cli("ack-worker-result", "--id", receipt_id, parent="3", extra=receiver, ok=False)
-    ack = json.loads(
-        p.cli("ack-worker-result", "--id", receipt_id, extra=receiver).stdout
+    notices = importlib.import_module("parent.worker_notifications")
+    owner = f"claude:{receiver['CLAUDE_CODE_SESSION_ID']}"
+    assert p.cli("receive-worker", "--result-id", receipt_id, ok=False).returncode == 2
+    assert (
+        p.cli(
+            "receive-worker",
+            "--result-id",
+            receipt_id,
+            parent="3",
+            extra=receiver,
+            ok=False,
+        ).returncode
+        == 2
     )
+    ack = notices.acknowledge(registry, "o/r#1", owner, receipt_id)
     assert ack["acknowledged"] and ack["generation"] == 2
+    notices.refresh_display({**p.env, **receiver}, registry, "o/r", 1, owner, 2)
     assert "#102" not in display.context({**p.env, **receiver})
 
     # Resume at the boundary after merge-continue has rebound the saved run.

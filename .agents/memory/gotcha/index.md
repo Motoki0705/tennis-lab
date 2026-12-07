@@ -21,7 +21,6 @@
 - [pre-commit の mypy は staged ファイルだけを --follow-imports=skip で検査する](precommit-mypy-follow-imports-skip.md)
 - [検証の記録後にworkerを再開すると、releaseが子の検証不足で拒否される](release-rejects-stale-accepted-turn.md)
 - [再現スクリプトの行頭に PYTHONPATH=... を付けると、knowledge のパス検査が未追跡のパスとして拒否する](repro-paths-inline-pythonpath-prefix.md)
-- [run-worker を timeout で包むと、ワーカーが止まり、follow-up が running のまま残る](run-worker-timeout-strands-followup.md)
 - [spin setup-nht は、実行したtreeの third_party/nht に全体共通の nht-render を結び付ける](setup-nht-binds-global-tool-to-checkout.md)
 - [メインtreeの共有 .venv は pyproject.toml / uv.lock の依存追加に自動で追従しない](shared-venv-lags-lockfile.md)
 - [共有venvのpython -m srcは起動したcheckoutのソースを読む](src-imported-from-cwd.md)

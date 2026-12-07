@@ -83,7 +83,7 @@ def parser() -> argparse.ArgumentParser:
     child = sub.add_parser(
         "start-child",
         help="保存済み委任の起動を予約する",
-        description="delegate済みの委任IDを使う復旧入口。通常の自律親は parent start-worker を使う。",
+        description="delegate済みの委任IDを使う復旧入口。通常の自律親は parent delegate を使う。",
     )
     child.add_argument("--parent", type=int, required=True)
     child.add_argument("--child", type=int, required=True)

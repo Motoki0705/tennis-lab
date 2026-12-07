@@ -215,6 +215,7 @@ def test_adoption_receipt_and_agreement_are_three_distinct_states(ops_env: Any) 
     _parent(
         ops,
         "delegate",
+        "--reserve-only",
         "--child",
         "101",
         "--agent",
@@ -377,6 +378,7 @@ def test_pending_proposal_preserves_independent_creation_and_delegation(
     delegated = _parent(
         ops,
         "delegate",
+        "--reserve-only",
         "--child",
         str(child),
         "--agent",
@@ -399,6 +401,7 @@ def test_pending_proposal_preserves_independent_creation_and_delegation(
     rejected = _parent(
         ops,
         "delegate",
+        "--reserve-only",
         "--child",
         str(child),
         "--agent",

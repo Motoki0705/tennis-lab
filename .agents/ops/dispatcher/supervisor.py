@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -41,7 +42,7 @@ from worker_logs import service as worker_logs
 from worker_logs import sources as log_sources
 from worker_logs.ownership import publication_owner
 
-from . import judgement
+from . import judgement, worker_followups
 from .collect import (
     assert_material_fresh,
     collect,
@@ -480,6 +481,7 @@ class Supervisor:
         self.gh, self.store, self.schedule = gh, store, schedule
         # Reservations whose last launch ended unstarted, reported once each.
         self.launch_failures: set[str] = set()
+        self.worker_wait_observers: dict[str, Callable[[], dict[str, Any] | None]] = {}
 
     def _session(
         self, key: str, row: dict[str, Any], worker: str = "primary"
@@ -931,6 +933,9 @@ class Supervisor:
             dispatch.update(phase="recovery_required", reason=job["diagnostic"])
             return
         job.update(phase="ended", cancelled_before_start=True, diagnostic=reason)
+        if job["role"] == "implementation" and not job.get("repair"):
+            job["finished_at"] = time.time()
+            worker_followups.wake(dispatch)
         event(dispatch, "runtime_cancelled", job_id=job["id"], reason=reason)
         task = worker_slots.job_record(row, job)
         if (
@@ -1369,6 +1374,7 @@ class Supervisor:
         model: str | None = None,
         *,
         worker: str | None = None,
+        request_id: str | None = None,
     ) -> str:
         with self.store.locked():
             key = f"{self.gh.repo.casefold()}#{parent}"
@@ -1392,6 +1398,15 @@ class Supervisor:
             check_handoff_capacity(self.store.parents, self.schedule, key)
             worker = worker_slots.select(row, child, worker)
             task = worker_slots.record(row, child, worker)
+            if request_id is not None:
+                for job in dispatch["jobs"].values():
+                    if job.get("launch_request_id") == request_id:
+                        return str(job["id"])
+                pending_launch = task.get("pending_worker_launch")
+                if pending_launch and pending_launch["id"] != request_id:
+                    raise ValueError(
+                        "the prepared worker turn belongs to another launch"
+                    )
             if (
                 not task.get("delegated")
                 or task.get("delegation_id") != delegation_id
@@ -1495,6 +1510,11 @@ class Supervisor:
                 model=model,
                 resume_from=resume_from,
             )
+            pending = task.pop("pending_worker_launch", None)
+            if pending is not None:
+                job["launch_request_id"] = pending["id"]
+            elif request_id is not None:
+                job["launch_request_id"] = request_id
             self.store.save()
             return str(job["id"])
 
@@ -1610,16 +1630,8 @@ class Supervisor:
                 # The progression consumes the repair report; it wakes the
                 # parent only for a decision or final notification.
                 return
-            dispatch["wake_requested"] = True
-            if dispatch.get("controller_mode") == "handoff":
-                dispatch["wake_requested"] = False
-                if dispatch["phase"] not in {"stopped", "recovery_required"}:
-                    dispatch["phase"] = "waiting"
-                return
-            if dispatch["phase"] == "waiting":
-                dispatch.update(
-                    phase="resume_pending", reason="子runtimeの終了イベントを確認する"
-                )
+            if worker_followups.record(job, record):
+                worker_followups.wake(dispatch)
             return
         if (
             dispatch.get("controller_mode") == "handoff"
@@ -1846,6 +1858,8 @@ class Supervisor:
             publication = self._observe_job(key, identifier, stop=stop)
             if publication:
                 publications.append((key, *publication))
+        if keys and not stop:
+            worker_followups.observe(self, keys, self.worker_wait_observers)
         # The owner change is durable. Reconcile the common board before any
         # fallible publication, and retry on subsequent reconciliation passes.
         if shared_registry(os.environ, self.store):

@@ -268,7 +268,7 @@ def test_gate_recovers_retargeted_pr_with_verified_creator(reserved: ParentEnv) 
             "reason": target["reason"],
             "operations": [
                 "merge-status",
-                "inspect-worker",
+                "worker-diagnostics",
                 "merge-rebind",
                 "merge-continue",
             ],

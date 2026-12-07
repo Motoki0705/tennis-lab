@@ -48,34 +48,12 @@ def test_implementation_choices_follow_runner_config_without_parser_defaults(
 
     cli = importlib.import_module("parent.cli_impl")
     root = cli.parser()
-    for command, required in (
-        ("run-worker", []),
-        ("start-worker", ["--branch", "codex/worker", "--worktree", "/fixture"]),
-        ("continue-worker", ["--evidence-file", "evidence.md"]),
-    ):
-        args = [
-            "--parent",
-            "1",
-            command,
-            "--child",
-            "10",
-            "--prompt-file",
-            "task.md",
-            *required,
-        ]
-        assert (
-            root.parse_args(args).model is None
-        )  # Resume must never acquire a parser default.
-        assert (
-            root.parse_args([*args, "--model", "configured-sol"]).model
-            == "configured-sol"
-        )
-        if command == "start-worker":
-            with pytest.raises(SystemExit) as rejected:
-                root.parse_args([*args, "--model", OLD_ASTRA])
-            assert rejected.value.code == 2
-        else:
-            assert root.parse_args([*args, "--model", OLD_ASTRA]).model == OLD_ASTRA
+    args = ["--parent", "1", "delegate", "--child", "10"]
+    assert root.parse_args(args).model is None
+    assert root.parse_args([*args, "--resume"]).model is None
+    assert (
+        root.parse_args([*args, "--model", "configured-sol"]).model == "configured-sol"
+    )
 
     dispatcher = importlib.import_module("dispatcher.cli_impl").parser()
     args = [
@@ -160,10 +138,10 @@ def test_selectable_models_are_explicit_new_worker_choices_only(
     start = [
         "--parent",
         "1",
-        "start-worker",
+        "delegate",
         "--child",
         "10",
-        "--prompt-file",
+        "--instruction-file",
         "task.md",
         "--branch",
         "codex/worker",

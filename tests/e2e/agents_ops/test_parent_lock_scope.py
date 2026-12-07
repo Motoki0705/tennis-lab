@@ -274,6 +274,7 @@ def test_changed_registry_rejects_stale_delegation(
             traced_cli,
             p,
             "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--agent",

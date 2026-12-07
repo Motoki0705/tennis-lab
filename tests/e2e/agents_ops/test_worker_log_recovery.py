@@ -1469,7 +1469,8 @@ def test_uncertain_merge_remains_pending_without_blind_retry(
 
 
 @pytest.mark.parametrize(
-    "command", ["status", "worker-log-status", "inspect-worker", "publish-worker-log"]
+    "command",
+    ["status", "worker-log-status", "worker-diagnostics", "publish-worker-log"],
 )
 def test_read_only_completion_never_creates_or_changes_state(
     logs: LogEnv, command: str
@@ -1490,9 +1491,7 @@ def test_read_only_completion_never_creates_or_changes_state(
         "note",
         "release",
         "handoff",
-        "run-worker",
-        "start-worker",
-        "continue-worker",
+        "delegate",
         "workflow-report",
         "improvement-propose",
         "improvement-extract",
@@ -1786,7 +1785,7 @@ def test_ops_tests_cannot_write_default_state_outside_their_private_root(
         ["publish-decision-log", "--dry-run"],
         ["publish-worker-log", "--child", "11", "--dry-run"],
         ["publish-worker-log", "--all-parents", "--dry-run"],
-        ["inspect-worker", "--child", "11"],
+        ["worker-diagnostics", "--child", "11"],
         ["improvement-expire", "--dry-run"],
     ],
 )
@@ -1801,7 +1800,7 @@ def test_status_and_dry_run_cli_preserve_every_state_file(
     value = p.cli(*command, ok=None)
     expected = (
         2
-        if command[0] in {"inspect-worker", "publish-decision-log"}
+        if command[0] in {"worker-diagnostics", "publish-decision-log"}
         or command[:2] == ["publish-worker-log", "--child"]
         else 0
     )

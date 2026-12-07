@@ -41,11 +41,14 @@ from tests.support.time_limit import time_limit
 from tests.unit.agents_ops.test_repair_turn import report as repair_report
 
 ROOT = Path(__file__).resolve().parents[3]
-WAIT_SLEEP_PROBE = """
+
+
+def poll_sleep_probe(module: str, function: str) -> str:
+    return f"""
 import os, socket, time
 if os.environ.get("WAIT_PENDING_SOCKET"):
-    from parent import worker_wait
-    original_wait = worker_wait.wait_worker
+    from parent import {module}
+    original_wait = {module}.{function}
     def wait(*args, **kwargs):
         def pause(seconds):
             address = os.environ.pop("WAIT_PENDING_SOCKET", None)
@@ -57,17 +60,18 @@ if os.environ.get("WAIT_PENDING_SOCKET"):
                 connection.sendall(b"pending\\n")
                 assert connection.recv(1) == b"C"
         return original_wait(*args, sleep=pause, **kwargs)
-    worker_wait.wait_worker = wait
+    {module}.{function} = wait
 """
+
+
 WAIT_ENTRY = (
     """
 import os, sys
 if os.environ.get("WAIT_LAUNCH_GATED"):
     assert sys.stdin.buffer.read(1) == b"S"
 """
-    + WAIT_SLEEP_PROBE
+    + poll_sleep_probe("worker_wait", "wait_worker")
     + ENTRY
-    + "\n# run-worker --child 10 --resume\n"
 )
 
 
@@ -123,7 +127,7 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
             'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
         ),
     )
-    args: tuple[str, ...] = ("run-worker", "--child", "10", "--prompt-file", p.note())
+    args: tuple[str, ...] = ("fixture-run", "--child", "10", "--prompt-file", p.note())
     delegation = task(p)["delegation_id"]
     interrupted = mode == "initial-interrupted"
     resume = mode in {"resume", "repair"}
@@ -163,7 +167,9 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     assert refused["agent_spawned"] is False
     if interrupted:
         assert task(p)["manual_followup"]["state"] == "running"
-        waited = manual(p, "wait-worker", "--child", "10", runner=REAL_RUNNER, ok=False)
+        waited = manual(
+            p, "fixture-observe", "--child", "10", runner=REAL_RUNNER, ok=False
+        )
         assert waited.returncode == 2
         response = json.loads(waited.stdout)
         assert response["wait_state"] == "launch_rejected"
@@ -185,7 +191,13 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     if previous is not None:
         assert (previous / "session.json").read_bytes() == session
         waited = manual(
-            p, "wait-worker", "--child", "10", "--after-run", "none", runner=REAL_RUNNER
+            p,
+            "fixture-observe",
+            "--child",
+            "10",
+            "--after-run",
+            "none",
+            runner=REAL_RUNNER,
         )
         assert json.loads(waited.stdout)["run_dir"] == str(previous)
     assert len(calls.read_text().splitlines() if calls.exists() else []) == int(resume)
@@ -217,7 +229,7 @@ class Running:
 
     def wait(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            command(self.runner, "wait-worker", "--child", "10", *args),
+            command(self.runner, "fixture-observe", "--child", "10", *args),
             cwd=self.p.repo,
             env={**self.env, **env},
             text=True,
@@ -243,7 +255,7 @@ def running(
         "from fake_wait_worker_runner import main\nraise SystemExit(main())\n"
     )
     runner.chmod(0o700)
-    with tempfile.TemporaryDirectory(prefix="wait-worker-") as short:
+    with tempfile.TemporaryDirectory(prefix="worker-wait-") as short:
         env = {
             **p.env,
             "MANUAL_STATE_DIR": str(state_dir(p)),
@@ -257,7 +269,7 @@ def running(
             process = subprocess.Popen(
                 command(
                     runner,
-                    "run-worker",
+                    "fixture-run",
                     "--child",
                     "10",
                     "--prompt-file",
@@ -306,7 +318,7 @@ def test_wait_uses_latest_run_and_releases_locks_even_with_matching_command_line
             address = Path(short) / "status.sock"
             with listening(address) as server:
                 waiter = subprocess.Popen(
-                    command(worker.runner, "wait-worker", "--child", "10"),
+                    command(worker.runner, "fixture-observe", "--child", "10"),
                     cwd=p.repo,
                     env={**worker.env, "WAIT_STATUS_SOCKET": str(address)},
                     text=True,
@@ -320,7 +332,7 @@ def test_wait_uses_latest_run_and_releases_locks_even_with_matching_command_line
                         assert observed["runner_alive"] is True
                         assert waiter.poll() is None
                         assert (
-                            b"run-worker --child 10 --resume"
+                            b"delegate --child 10 --resume"
                             in Path(f"/proc/{waiter.pid}/cmdline").read_bytes()
                         )
                         # A real mutation needs both the parent operation and
@@ -393,7 +405,7 @@ def test_already_ended_returns_without_wait_or_state_writes(
     gh_calls = p.calls()
     result = manual(
         p,
-        "wait-worker",
+        "fixture-observe",
         "--child",
         "10",
         "--timeout",
@@ -416,7 +428,7 @@ def test_wait_reports_when_the_current_run_finishes_without_a_successor(
         waiter = subprocess.Popen(
             command(
                 worker.runner,
-                "wait-worker",
+                "fixture-observe",
                 "--child",
                 "10",
                 "--after-run",
@@ -457,11 +469,12 @@ def test_no_current_run_requires_explicit_wait_for_first_run(
     reserved: ParentEnv,
 ) -> None:
     p = reserved
-    result = p.cli("wait-worker", "--child", "10", ok=False)
+    result = manual(p, "fixture-observe", "--child", "10", ok=False)
     assert result.returncode == 2
     assert "no recorded run" in result.stderr
-    result = p.cli(
-        "wait-worker",
+    result = manual(
+        p,
+        "fixture-observe",
         "--child",
         "10",
         "--after-run",
@@ -497,7 +510,9 @@ def test_wait_after_run_starts_before_new_run_is_recorded(
             nonlocal waiter, pending, after_run
             if mode == "resume":
                 # The old run is already terminal but the new one is unrecorded.
-                previous = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
+                previous = json.loads(
+                    p.cli("worker-diagnostics", "--child", "10").stdout
+                )
                 after_run = previous["run_dir"]
                 assert previous["termination_confirmed"]
             else:
@@ -507,7 +522,7 @@ def test_wait_after_run_starts_before_new_run_is_recorded(
                 subprocess.Popen(
                     command(
                         runner,
-                        "wait-worker",
+                        "fixture-observe",
                         "--child",
                         "10",
                         "--after-run",
@@ -584,7 +599,7 @@ def test_killed_runner_is_liveness_unknown_without_rewriting_evidence(
                     waiter = subprocess.Popen(
                         command(
                             worker.runner,
-                            "wait-worker",
+                            "fixture-observe",
                             "--child",
                             "10",
                             "--timeout",
@@ -638,7 +653,12 @@ def test_timeout_does_not_stop_worker_or_release_reservation(
             with listening(address) as server:
                 waiter = subprocess.Popen(
                     command(
-                        worker.runner, "wait-worker", "--child", "10", "--timeout", "2"
+                        worker.runner,
+                        "fixture-observe",
+                        "--child",
+                        "10",
+                        "--timeout",
+                        "2",
                     ),
                     cwd=p.repo,
                     env={**worker.env, "WAIT_STATUS_SOCKET": str(address)},

@@ -63,7 +63,7 @@ def test_same_repair_reservation_before_during_and_after_launch(
     assert len(task(p)["worker_runs"]) == 2
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 1
     args = (
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--resume",
@@ -81,7 +81,12 @@ def test_same_repair_reservation_before_during_and_after_launch(
         with listening(pending) as waiting_server, listening(socket_path) as listener:
             waiter = subprocess.Popen(
                 command(
-                    runner, "wait-worker", "--child", "10", "--after-run", str(first)
+                    runner,
+                    "fixture-observe",
+                    "--child",
+                    "10",
+                    "--after-run",
+                    str(first),
                 ),
                 cwd=p.repo,
                 env={**p.env, "WAIT_PENDING_SOCKET": str(pending)},
@@ -265,7 +270,7 @@ def test_confirmed_unstarted_repair_can_retry_only_the_same_request(
     assert latest(p) == first
     changed = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",

@@ -27,4 +27,4 @@ training queueのworkerはsystemdのtransient unitとして動き、Environment�
 復旧の手順:
 1. `training_queue.sh status` で `worker: stopped` を確かめ、`start --idle-timeout 2147483647` で起動し直す。
 2. 中断したjobの後段でqueuedに残ったものはcancelし、前段からまとめて投入し直す。
-3. 止まった手動ワーカーは、boot IDが変わったことを根拠に `agent_exec.sh stop --cleanup-confirmation` で回収を確認してから再開する（確認しないと `run-worker` は「follow-up is active」で拒否する）。
+3. 止まった手動ワーカーは、boot IDが変わったことを根拠に `agent_exec.sh stop --cleanup-confirmation` で回収を確認してから再開する（未回収の実行を照合せずに再開すると「follow-up is active」で拒否される）。

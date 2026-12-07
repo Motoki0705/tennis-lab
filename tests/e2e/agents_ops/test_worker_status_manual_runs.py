@@ -77,7 +77,7 @@ def test_manual_cli_records_are_observed_across_launch_registration_and_redelega
                     "o/r",
                     "--parent",
                     "1",
-                    "run-worker",
+                    "fixture-run",
                     "--child",
                     "10",
                     "--prompt-file",
@@ -124,7 +124,7 @@ def test_manual_cli_records_are_observed_across_launch_registration_and_redelega
         "cli_error" if exit_code else "completed"
     )
     # Also exercise creation of a registered entry, rather than only the
-    # idempotent registration of run-worker's initial entry.
+    # idempotent registration of the worker's initial run.
     external = p.root / "external-run"
     shutil.copytree(current_run, external)
     result = json.loads((external / "result.json").read_text())

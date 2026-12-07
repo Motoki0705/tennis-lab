@@ -128,8 +128,18 @@ if address := os.environ.get("MANUAL_ACK_SOCKET"):
         return acknowledge(*args, **kwargs)
     worker_notifications.acknowledge = gated_ack
 from parent.cli_impl import main
-sys.exit(main(sys.argv[2:]))
-"""
+import runpy
+result = runpy.run_path(BACKEND_FIXTURE)["exercise"](sys.argv[2:])
+sys.exit(main(sys.argv[2:]) if result is None else result)
+""".replace(
+    "BACKEND_FIXTURE",
+    repr(
+        str(
+            Path(__file__).resolve().parents[3]
+            / "tests/support/agents_ops/worker_backend.py"
+        )
+    ),
+)
 MANUAL_SEED = pytest.StashKey[DirectorySeed]()
 WORKER_PROMPT = OPS / "parent/worker_prompt.md"
 
@@ -206,7 +216,7 @@ def run(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",
@@ -239,7 +249,7 @@ def planning_answer(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "decide-worker-plan",
+        "fixture-plan",
         "--child",
         "10",
         "--action",
@@ -254,7 +264,7 @@ def resume_answer(
 ) -> subprocess.CompletedProcess[str]:
     return manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--resume",
@@ -923,7 +933,7 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
     saved = state_files()
     result = manual(
         p,
-        "run-worker",
+        "fixture-run",
         "--child",
         "10",
         "--prompt-file",
@@ -956,7 +966,7 @@ def test_cancel_unstarted_launch_closes_log_and_retries_same_delegation(
     assert json.loads(log.read_text())["stage"] == "awaiting_final"
     assert run(p, ok=False).returncode == 2
     assert task(p) == current
-    inspection = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
+    inspection = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
     assert inspection["run_dir"] == str(directory)
     assert inspection["result"] == "runtime_unconfirmed"
 
@@ -1250,7 +1260,7 @@ def test_review_request_uses_current_registry_run(
 def test_removed_or_unsupported_overrides_are_not_cli_options(
     parent_env: ParentEnv, option: str
 ) -> None:
-    command = "review-request" if option == "--worker-runs" else "run-worker"
+    command = "review-request" if option == "--worker-runs" else "delegate"
     required = (
         (
             "--prs",
@@ -1261,7 +1271,7 @@ def test_removed_or_unsupported_overrides_are_not_cli_options(
             parent_env.note(),
         )
         if command == "review-request"
-        else ("--child", "10", "--prompt-file", parent_env.note())
+        else ("--child", "10")
     )
     result = parent_env.cli(command, *required, option, "override", ok=False)
     assert result.returncode == 2
@@ -1469,6 +1479,7 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     tree = p.worktree("quality")
     args = (
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -1489,7 +1500,7 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     assert helper["worker_ended"]["delegation_id"] == helper["delegation_id"]
     assert helper["worker_runs"][-1]["model"] == WORKER_DEFAULT_MODEL
     wait = json.loads(
-        manual(p, "wait-worker", "--child", "10", "--worker", "quality").stdout
+        manual(p, "fixture-observe", "--child", "10", "--worker", "quality").stdout
     )
     assert wait["delegation_id"] == helper["delegation_id"]
     another = p.worktree("verify")
@@ -1574,9 +1585,12 @@ def test_retired_creator_handoff_reuses_branch_without_resuming_astra(
 def test_from_commit_prepares_and_starts_separate_manual_workers(
     parent_env: ParentEnv,
 ) -> None:
+    from tests.e2e.agents_ops.test_worker_followup import FAKE_SERVICE
+
     p = parent_env
     p.agreed()
     p.child("worker")
+    p.child("another-worker")
     for name in ("data", "outputs", "ckpt", ".venv"):
         (p.repo / name).mkdir(exist_ok=True)
     python = p.repo / ".venv/bin/python"
@@ -1610,24 +1624,59 @@ def test_from_commit_prepares_and_starts_separate_manual_workers(
     p.env["PYTHONPATH"] = str(ops)
     p.env.update(dev_source(p.repo))
     base = run_git(p.repo, "rev-parse", "HEAD")
-    for worker in ("primary", "quality"):
-        args = (
-            "run-worker",
-            "--child",
-            "10",
-            "--worker",
-            worker,
-            "--from",
-            base,
-            "--prompt-file",
-            p.note("Compare recorded observations."),
-        )
-        manual(p, *args)
-        assert "already" in manual(p, *args, ok=False).stderr
-        checkout = p.repo / ".claude/worktrees" / f"parent-1-issue-10-{worker}"
+    run_git(p.repo, "update-ref", "refs/remotes/origin/main", base)
+    service = p.root / "bin/systemd-run"
+    service.write_text(f"#!{sys.executable}\n" + FAKE_SERVICE)
+    service.chmod(0o700)
+    runner = p.root / "fake-runner"
+    runner.write_text(
+        f"#!{sys.executable}\n"
+        + Path(__file__).with_name("fake_manual_worker_runner.py").read_text()
+    )
+    runner.chmod(0o700)
+    p.env.update(
+        FAKE_SERVICE_ROOT=str(p.root),
+        FAKE_SERVICE_HTTP_BOOTSTRAP=str(
+            OPS.parents[1] / "tests/support/agents_ops/http_bootstrap"
+        ),
+        MANUAL_STATE_DIR=str(state_dir(p)),
+        MANUAL_PARENT_KEY="o/r#1",
+        MANUAL_RUNNER_CALLS=str(p.root / "runner-calls.jsonl"),
+        MANUAL_RUNNER_PROMPTS=str(p.root / "runner-prompts.jsonl"),
+        MANUAL_FINAL_SEQUENCE=json.dumps(
+            ['完了。\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}']
+        ),
+    )
+    calls = []
+    extra = "Compare recorded observations."
+    for child, worker in ((10, "primary"), (10, "quality"), (11, "primary")):
+        args: tuple[str, ...] = ("delegate", "--child", str(child), "--worker", worker)
+        if worker == "quality":
+            args += ("--from", base, "--instruction-file", p.note(extra))
+        first = json.loads(p.cli(*args).stdout)
+        assert first["launch_state"] == "started"
+        assert json.loads(p.cli(*args).stdout)["run_id"] == first["run_id"]
+        calls.append(first["run_id"])
+        checkout = p.repo / ".claude/worktrees" / f"parent-1-issue-{child}-{worker}"
         assert run_git(checkout, "rev-parse", "HEAD") == base
         assert (checkout / ".venv").resolve() == p.repo / ".venv"
         output = checkout / "outputs"
         assert output.readlink() == local_outputs / checkout.name
         assert output.resolve(strict=True) == mirror_outputs / checkout.name
-    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 3
+    events = [
+        json.loads(p.cli("receive-worker", "--timeout", "10").stdout)["event"]
+        for _ in calls
+    ]
+    assert {(event["child"], event["worker"]) for event in events} == {
+        (10, "primary"),
+        (10, "quality"),
+        (11, "primary"),
+    }
+    assert len({event["id"] for event in events}) == 3
+    assert p.cli("receive-worker", "--timeout", "0", ok=False).returncode == 124
+    prompts = [
+        json.loads(line)["prompt"]
+        for line in (p.root / "runner-prompts.jsonl").read_text().splitlines()
+    ]
+    assert extra not in prompts[0] and extra in prompts[1]

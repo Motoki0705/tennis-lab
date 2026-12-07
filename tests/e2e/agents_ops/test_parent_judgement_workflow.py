@@ -103,7 +103,7 @@ def test_failed_prelaunch_can_be_retried_without_a_phantom_run(
         run(p, "--planning")
         manual(
             p,
-            "decide-worker-plan",
+            "fixture-plan",
             "--child",
             "10",
             "--action",
@@ -112,9 +112,9 @@ def test_failed_prelaunch_can_be_retried_without_a_phantom_run(
             p.note("既存の根拠で実装を進める。"),
         )
     command = (
-        ("run-worker", "--child", "10", "--resume")
+        ("fixture-run", "--child", "10", "--resume")
         if after_planning
-        else ("run-worker", "--child", "10", "--prompt-file", p.note())
+        else ("fixture-run", "--child", "10", "--prompt-file", p.note())
     )
     # A known prelaunch rejection is retained as an attempt, not a worker run.
     failed = manual(p, *command, ok=False, MANUAL_ADMISSION_FAILURE="1")

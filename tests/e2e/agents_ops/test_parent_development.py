@@ -113,6 +113,126 @@ def launch(d: DispatchHarness, monkeypatch: pytest.MonkeyPatch) -> None:
     d.control.launch_reserved()
 
 
+def test_delegate_managed_wait_resumes_before_result_delivery(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, _, env = workflow(d, monkeypatch)
+    tree = child_tree(d)
+    cli = importlib.import_module("parent.cli_impl")
+    delegation = importlib.import_module("parent.delegation")
+    followups = importlib.import_module("dispatcher.worker_followups")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    Git = type(d.h.gh)
+
+    def github(repo: str, *, store: Any) -> Any:
+        client = Git()
+        client.__dict__.update(d.h.gh.__dict__)
+        client._store = store
+        return client
+
+    monkeypatch.setattr(cli, "GitHub", github)
+    original = delegation._managed_job
+    launched = False
+    waiting = {
+        "schema_version": 2,
+        "state": "waiting",
+        "wait": {"kind": "local", "job_ids": ["20261207T071000Z_0123456789ab_verify"]},
+        "pr": None,
+        "head": None,
+        "verification": [],
+    }
+    monkeypatch.setenv(
+        "FAKE_PLANNING_FINAL", "検証を待つ。\nPARENT_RESULT " + json.dumps(waiting)
+    )
+    monkeypatch.setenv("FAKE_DISPATCH_HOLD", "1")
+
+    def start_reserved(store: Any, request: dict[str, Any], launch_id: str) -> Any:
+        nonlocal launched
+        job = original(store, request, launch_id)
+        if job is not None and not launched:
+            launched = True
+            launch(d, monkeypatch)
+        return job
+
+    monkeypatch.setattr(delegation, "_managed_job", start_reserved)
+    args = [
+        "--repo",
+        "o/r",
+        "--parent",
+        "1",
+        "--state-dir",
+        str(d.h.store.directory),
+        "--dispatcher-state-dir",
+        str(d.schedule.directory),
+    ]
+    assert (
+        cli.main(
+            [
+                *args,
+                "delegate",
+                "--child",
+                "1",
+                "--branch",
+                "codex/parser",
+                "--worktree",
+                str(tree),
+            ]
+        )
+        == 0
+    )
+    start = json.loads(capsys.readouterr().out)
+    assert start["launch_state"] == "started"
+    first_id = start["job_id"]
+    first = d.row()["dispatch"]["jobs"][first_id]
+    (Path(first["directory"]) / "release").touch()
+
+    ready = False
+
+    def wait_result() -> dict[str, Any] | None:
+        return {"kind": "local", "jobs": [{"exit_code": 0}]} if ready else None
+
+    monkeypatch.setattr(followups, "wait_observer", lambda *_: wait_result)
+    assert drain(d, first_id)["worker_result"]["state"] == "waiting"
+    assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 124
+    assert json.loads(capsys.readouterr().out)["event"] is None
+    assert cli.main([*args, "receive-worker", "--park"]) == 0
+    parked = json.loads(capsys.readouterr().out)
+    assert parked["status"] == "parked"
+    assert parked["workflow_report"]["state"] == "waiting"
+    ready = True
+    d.control.reconcile()
+    dispatch = d.row()["dispatch"]
+    jobs = [job for job in dispatch["jobs"].values() if job["role"] == "implementation"]
+    assert len(jobs) == 2
+    second = max(jobs, key=lambda job: job["sequence"])
+    assert (
+        second["resume_from"] == start["run_dir"]
+        and second["automatic_resume_count"] == 1
+    )
+    assert dispatch["jobs"][first_id]["worker_result"]["state"] == "continued"
+
+    monkeypatch.delenv("FAKE_DISPATCH_HOLD")
+    final = {
+        **waiting,
+        "state": "done",
+        "wait": None,
+        "verification": [{"status": "passed", "summary": "検証ジョブ成功"}],
+    }
+    monkeypatch.setenv(
+        "FAKE_PLANNING_FINAL", "検証完了。\nPARENT_RESULT " + json.dumps(final)
+    )
+    launch(d, monkeypatch)
+    drain(d, second["id"])
+    assert cli.main([*args, "receive-worker", "--timeout", "1"]) == 0
+    result = json.loads(capsys.readouterr().out)["event"]
+    assert result["job_id"] == second["id"] and result["result"] == "done"
+    assert result["followup"]["auto_resumes"] == 1
+    assert result["verification"] == final["verification"]
+
+
 @pytest.mark.parametrize("model", [None, WORKER_DEFAULT_MODEL])
 @pytest.mark.parametrize("family", [False, True])
 def test_bootstrap_delegates_standalone_sol_and_does_not_trust_exit_zero(
@@ -680,20 +800,21 @@ def test_workflow_cli_never_recreates_registry_with_dispatcher_history(
         d.h.store.path.write_bytes(damaged)
     for command in (
         [
-            "start-worker",
+            "delegate",
             "--child",
             "1",
             "--branch",
             "codex/parser",
             "--worktree",
             str(tree),
-            "--prompt-file",
+            "--instruction-file",
             str(prompt),
         ],
         ["workflow-report", "--spec", str(report)],
     ):
         assert cli.main([*common, *command]) == 2
-        assert "registry" in capsys.readouterr().err
+        response = capsys.readouterr()
+        assert "registry" in response.out + response.err
         assert (
             d.h.store.path.read_bytes() if d.h.store.path.exists() else None
         ) == damaged
@@ -762,7 +883,7 @@ def test_parent_cli_uses_bootstrap_state_for_start_inspect_and_targeted_stop(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    development, _, env = workflow(d, monkeypatch)
+    development, session, env = workflow(d, monkeypatch)
     tree = child_tree(d)
     cli = importlib.import_module("parent.cli_impl")
     original_get = d.h.gh.get
@@ -832,26 +953,16 @@ def test_parent_cli_uses_bootstrap_state_for_start_inspect_and_targeted_stop(
         "--dispatcher-state-dir",
         str(d.schedule.directory),
     ]
-    task = d.h.root / "task.md"
-    task.write_text("境界を実装し検証する。")
-    assert (
-        cli.main(
-            [
-                *common,
-                "start-worker",
-                "--child",
-                "1",
-                "--branch",
-                "codex/parser",
-                "--worktree",
-                str(tree),
-                "--prompt-file",
-                str(task),
-            ]
-        )
-        == 0
+    result = development.start_worker(
+        session,
+        d.schedule.directory,
+        env,
+        child=1,
+        prompt="境界を実装し検証する。",
+        model=None,
+        branch="codex/parser",
+        worktree=tree,
     )
-    result = json.loads(capsys.readouterr().out)
     assert result["result"] == "reserved"
     assert writes == ["reserve"]
     assert "o/r#1" in operations
@@ -864,7 +975,7 @@ def test_parent_cli_uses_bootstrap_state_for_start_inspect_and_targeted_stop(
         for path in d.h.store.directory.rglob("*")
         if path.is_file()
     }
-    assert cli.main([*common, "inspect-worker", "--child", "1"]) == 0
+    assert cli.main([*common, "worker-diagnostics", "--child", "1"]) == 0
     assert operations == before_inspection
     assert not registry_lock.exists()
     assert before_state == {
@@ -982,6 +1093,7 @@ def test_stop_propagates_only_to_dependencies_and_reserved_worker_is_cancelled(
             completed_implementation(p)
         p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             str(n),
             "--agent",
@@ -1276,6 +1388,7 @@ def test_cancellation_confirmation_never_hides_unresolved_work(
     if problem == "worker":
         p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             "10",
             "--agent",
@@ -1367,6 +1480,7 @@ def test_explicit_state_path_and_report_keep_owner_and_use_note(
         "--state-dir",
         str(alternate),
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",
@@ -1395,6 +1509,7 @@ def test_standalone_external_dependency_is_rechecked_without_a_fake_child(
     assert planned["tasks"][0]["dependencies"] == [2]
     p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "1",
         "--agent",
@@ -1576,6 +1691,7 @@ def test_delegate_checks_context_adoption_on_parent_and_child(
     p.save(state)
     response = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "10",
         "--agent",

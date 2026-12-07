@@ -8,7 +8,7 @@ p=(tl parent --repo "$repo" --parent "$parent" --state-dir "$parent_state_dir" -
 "${p[@]}" status
 ```
 
-受理した予約の自律根拠を使う。親・子のopen状態、正式な依存、既存PRと保存済み委任を照合し、`launch_plan` から作業を選ぶ。`start-worker` が返す `job_id` と `delegation_id` は予約の証拠。実際の起動はsupervisorに任せ、終了イベントが来たら `inspect-worker` の結果と成果物を読む。[作業の分担と統合](workers.md)
+受理した予約の自律根拠を使い、親・子のopen状態、依存、既存PRと保存済み委任から作業を選ぶ。`delegate --child N` が起動を確認する。`receive-worker` で終端結果を受領する。作業枠を返して待つ場合は `receive-worker --park` の `workflow_report` を最終文に返す。 [ワーカーの委任と受領](workers.md#委任と受領)
 
 | 現在の状態 | 親が返すもの |
 |---|---|

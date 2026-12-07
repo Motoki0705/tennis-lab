@@ -27,6 +27,7 @@ def reserve(
         json.loads(
             p.cli(
                 "delegate",
+                "--reserve-only",
                 "--child",
                 str(child),
                 "--agent",
@@ -97,6 +98,7 @@ def test_configured_limit_serializes_reservations_and_requires_worker_end_eviden
     def invoke(n: int) -> Any:
         return p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             str(n),
             "--agent",
@@ -203,6 +205,7 @@ def test_stacked_launch_checks_head_and_rebases_after_squash_merge(
     ]
     failed = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -317,6 +320,7 @@ def test_dependency_override_cannot_bypass_missing_pr(parent_env: ParentEnv) -> 
     path = p.worktree("b")
     failed = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -367,6 +371,7 @@ os.execv(os.environ["FAKE_REAL_GIT"], ["git", *sys.argv[1:]])
     wrapper.chmod(0o755)
     result = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",

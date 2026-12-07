@@ -188,7 +188,11 @@ def test_relative_links_resolve(doc: Path) -> None:
 def test_worker_prepush_guidance_handles_undeployed_worktrees() -> None:
     module_path = "`scripts/ci_metrics/prepush.py`"
     guidance = next(
-        (block for block in WORKER_PROMPT.read_text().split("\n\n") if module_path in block),
+        (
+            block
+            for block in WORKER_PROMPT.read_text().split("\n\n")
+            if module_path in block
+        ),
         "",
     )
     assert re.search(
@@ -196,7 +200,9 @@ def test_worker_prepush_guidance_handles_undeployed_worktrees() -> None:
         r"`git fetch origin main`[^。]*`origin/main`[^。]*取り込",
         guidance,
     )
-    assert re.search(r"未導入のため未実行[^。]*理由|理由[^。]*未導入のため未実行", guidance)
+    assert re.search(
+        r"未導入のため未実行[^。]*理由|理由[^。]*未導入のため未実行", guidance
+    )
     assert 'kind: "local"' in guidance
 
 
@@ -250,10 +256,10 @@ def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
     assert proof["status"] == "passed"
 
 
-def test_agy_manual_worker_launch_is_reachable_from_parent_readme() -> None:
+def test_common_worker_workflow_is_reachable_from_parent_readme() -> None:
     parent_readme = ROOT / ".agents/ops/parent/README.md"
     workers = ROOT / ".agents/skills/parent-session/references/workers.md"
-    anchor = "agy手動親での起動と監視"
+    anchor = "委任と受領"
     assert "agyの手動親" in _anchors(parent_readme)
     assert anchor in _anchors(workers)
     assert any(

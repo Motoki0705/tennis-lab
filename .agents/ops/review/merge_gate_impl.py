@@ -293,7 +293,7 @@ def parked_operations(state: dict[str, Any], reason: str) -> list[str]:
     if reason.startswith("target_stopped:"):
         operations.append("resume")
     if "creating" in reason and "worker" in reason:
-        operations.append("inspect-worker")
+        operations.append("worker-diagnostics")
     if reason.startswith("needs-human:"):
         return operations
     if reason == "PR merged outside this progression":

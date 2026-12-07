@@ -60,7 +60,7 @@ awk '
    この起点で研究ループの子の `primary` に予約する。親が日々の記録を更新し、`primary` は終了時の記録PRを担当する。
 
    ```bash
-   tl parent --parent "$research_issue" delegate --child "$loop_issue" \
+   tl parent --parent "$research_issue" delegate --reserve-only --child "$loop_issue" \
      --worker primary --agent codex --branch "$record_branch" --worktree "$record_tree"
    ```
 

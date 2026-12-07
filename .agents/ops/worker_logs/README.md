@@ -1,7 +1,7 @@
 # workerターンのGit保存
 
 親の具体指示とworkerの最終報告を、実装PRとは別の追記専用ログPRへ保存する。
-手動 `run-worker`、自律 `start-worker` / `continue-worker`、dispatcherの直接入口が同じ保存処理を使う。
+手動 `delegate`、自律 `delegate`、dispatcherの直接入口が同じ保存処理を使う。
 runnerの契約・終了判定・終了値は共通ランナーの記録に従う。公開ログは担当registry、実行証拠、成果の受理を置き換えない。
 
 ## 保存する内容と送受信の境界
@@ -171,7 +171,7 @@ PRのbase SHA・固定base・観測したmainを残す。他のidentity不一致
 ## 続行・一括回収・終了checkpoint
 
 新規turnの公開時点は上記の節目に集約する。移行前のturnは親の書込み操作で続行する。
-手動 `run-worker` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
+手動 `delegate` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
 所有確認は親operation lock→registry lockで行い、公開中は両方を解放する。
 各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。準備済みjournalを直接公開する場合、この照合は `service.publish` の入口で行う。
 同じ照合をsupervisorと明示的な一括回収にも渡し、orphan PRの巡回も世代変更で停止する。
@@ -193,7 +193,7 @@ worker公開の最終入口は `service.publish(owner_check=...)`。
 | 明示的な `--all-parents` | 回収親の担当・世代を固定し、元の親を変更せず `continue_workers` → `service.publish` |
 | `--adopt-orphan-prs`（元journalあり） | 回収親の照合を通常の `continue_workers` → `service.publish` へ渡す |
 | `--adopt-orphan-prs`（元journalなし） | `recover_orphans` の各PRと `OrphanRecovery.recover` の検査後・merge処理開始前で照合。元turnのlock取得前に行い、registryとturnのlock順序を反転させない |
-| 通常の `run-worker` 終了後 | 起動予約時の世代を `finish_manual` → `finish` → `service.publish` へ渡す。新規turnは受信・固定まで、旧turnは公開まで。workerの終了値は保持 |
+| 通常の `delegate` 終了後 | 起動予約時の世代を `finish_manual` → `finish` → `service.publish` へ渡す。新規turnは受信・固定まで、旧turnは公開まで。workerの終了値は保持 |
 | supervisorの通常の子終了 | 新規turnは受信まで。旧turnはregistry内で担当・世代を固定し、lock解放後の各 `service.publish` で照合。不一致の親の残りを停止 |
 
 worker/decisionの公開はいずれもmergeable=nullなら固定HEADのmerge要求へ進み、falseなら拒否する。
@@ -261,7 +261,7 @@ typed終了観測は `record_exit(persist=False)` の公開直前snapshotを捕�
 判断ログの各batchの公開開始前と終了記録前にも所有者・generationを照合する。引継ぎ済みなら旧世代から新たな
 公開を始めず、旧世代のprivate checkpointにlog_owner_mismatchと現在の再開担当を残す。
 supervisorの旧世代markerは照合して消費するが、後任のregistryへ旧世代の終了結果を上書きしない。
-start/continue-workerのsupervisor照合は親operation lockの前に行い、予約だけをoperation lockで保護する。
+delegateのsupervisor照合は親operation lockの前に行い、予約だけをoperation lockで保護する。
 `worker_logs.lifecycle.record_exit()` がprivateな
 `publication-exits/<repo digest>/<parent>/<generation>-<event>.json` にcheckpointを保存し、CLIの
 `publication_exit` へ返す。supervisorではregistryにも保存しstatusから参照できる。

@@ -138,6 +138,55 @@ def _observe_jobs(
     return observe
 
 
+def wait_observer(
+    store: Store, task: dict[str, Any], request: dict[str, Any]
+) -> Callable[[], dict[str, Any] | None]:
+    observe: Callable[[], dict[str, Any] | None]
+    if request["kind"] == "queue":
+        configured = os.environ.get("TRAINING_QUEUE_DIR")
+        root = (
+            Path(configured)
+            if configured
+            else Path(
+                git(
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-common-dir",
+                    cwd=Path(task["worktree"]),
+                )
+                .decode()
+                .strip()
+            ).parent
+            / ".training_queue"
+        )
+        observe = _observe_jobs(
+            "queue",
+            request["job_ids"],
+            lambda job, now, missing: queue_result(
+                root, job, now=now, missing_completion_since=missing
+            ),
+        )
+    elif request["kind"] == "local":
+        configured = os.environ.get(LOCAL_JOB_ENV_VAR)
+        if configured:
+            root = Path(configured)
+            if not root.is_absolute():
+                raise ValueError(f"{LOCAL_JOB_ENV_VAR} must be absolute")
+        else:
+            root = store.directory / "local-jobs"
+        observe = _observe_jobs(
+            "local",
+            request["job_ids"],
+            lambda job, now, missing: local_result(
+                root, job, now=now, missing_completion_since=missing
+            ),
+        )
+    else:
+        raise ValueError(f"unknown wait kind: {request['kind']}")
+
+    return observe
+
+
 @dataclass(frozen=True)
 class Monitor:
     store: Store
@@ -202,49 +251,7 @@ class Monitor:
     def observe(
         self, task: dict[str, Any], record: dict[str, Any]
     ) -> dict[str, Any] | None:
-        request = record["wait"]
-        observe: Callable[[], dict[str, Any] | None]
-        if request["kind"] == "queue":
-            configured = os.environ.get("TRAINING_QUEUE_DIR")
-            root = (
-                Path(configured)
-                if configured
-                else Path(
-                    git(
-                        "rev-parse",
-                        "--path-format=absolute",
-                        "--git-common-dir",
-                        cwd=Path(task["worktree"]),
-                    )
-                    .decode()
-                    .strip()
-                ).parent
-                / ".training_queue"
-            )
-            observe = _observe_jobs(
-                "queue",
-                request["job_ids"],
-                lambda job, now, missing: queue_result(
-                    root, job, now=now, missing_completion_since=missing
-                ),
-            )
-        elif request["kind"] == "local":
-            configured = os.environ.get(LOCAL_JOB_ENV_VAR)
-            if configured:
-                root = Path(configured)
-                if not root.is_absolute():
-                    raise ValueError(f"{LOCAL_JOB_ENV_VAR} must be absolute")
-            else:
-                root = self.store.directory / "local-jobs"
-            observe = _observe_jobs(
-                "local",
-                request["job_ids"],
-                lambda job, now, missing: local_result(
-                    root, job, now=now, missing_completion_since=missing
-                ),
-            )
-        else:
-            raise ValueError(f"unknown wait kind: {request['kind']}")
+        observe = wait_observer(self.store, task, record["wait"])
 
         next_check = time.monotonic()
         while self.pending() is not None:

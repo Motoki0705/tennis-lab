@@ -1511,6 +1511,10 @@ def run_worker(
     worker: str | None = None,
     automatic: str | None = None,
     begin_capture: Callable[[], None] | None = None,
+    location: tuple[str, Path] | None = None,
+    expected_generation: int | None = None,
+    prepare_decision: Callable[[ParentSession], None] | None = None,
+    on_reservation: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if automatic is not None and (not resume or repair or replace_session):
         raise ValueError("automatic follow-up requires a normal session resume")
@@ -1521,13 +1525,23 @@ def run_worker(
     with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
         session = ParentSession(gh, store, parent, identity)
         worker = worker_slots.select(
-            session.row, child, worker, creating=base_ref is not None
+            session.row,
+            child,
+            worker,
+            creating=base_ref is not None or location is not None,
         )
         session.worker = worker
-        previous_task = copy.deepcopy(session.worker_task(child))
         if automatic is None:
             session.agreed()
-        if base_ref is not None:
+        if (
+            expected_generation is not None
+            and session.row["generation"] != expected_generation
+        ):
+            raise ValueError("parent assignment changed before worker launch")
+        if prepare_decision is not None:
+            prepare_decision(session)
+        previous_task = copy.deepcopy(session.worker_task(child))
+        if base_ref is not None or location is not None:
             from .snapshot import worker_location
 
             if (
@@ -1540,11 +1554,8 @@ def run_worker(
                 raise ValueError(
                     "--from is for a new manual worker; continue an existing session with --resume"
                 )
-            if prompt is None:
-                raise ValueError("initial worker requires --prompt-file")
-            nonempty(read_original(prompt), "worker instruction")
             implementation_model(model)
-            branch, tree = worker_location(parent, child, worker)
+            branch, tree = location or worker_location(parent, child, worker)
             existing = session.worker_task(child)
             if not existing.get("delegated"):
                 session.delegate(
@@ -1563,9 +1574,9 @@ def run_worker(
                 or existing.get("branch") != branch
             ):
                 raise ValueError(
-                    "worker already reserved or started; inspect-worker before continuing"
+                    "worker already reserved or started; receive its result before continuing"
                 )
-            else:
+            elif base_ref is not None:
                 from .snapshot import prepare_worker_tree
 
                 with session.gh.io_scope():
@@ -1669,8 +1680,18 @@ def run_worker(
             log_path = turn.get("log", {}).get("journal")
             store.save()
             committed = True
-            for announce in announcements:
-                announce()
+        if admitted and on_reservation is not None:
+            on_reservation(
+                {
+                    "run_dir": str(run_directory(store, reserved_run)),
+                    "turn_id": reserved_turn["snapshot"]["turn_id"],
+                    "delegation_id": delegation,
+                    "branch": reserved_task["branch"],
+                    "base_commit": reserved_task.get("base_commit"),
+                }
+            )
+        for announce in announcements:
+            announce()
         from decision_logs.observations import bind_worker_task
 
         bind_worker_task(session.worker_task(child))
@@ -1740,6 +1761,9 @@ def run_worker(
                 "exit_code": code,
                 "launch_state": "rejected_before_start",
                 "reason": proc.stderr.decode(errors="replace"),
+                **(
+                    {"retryable_conflict": True} if admission.retryable_conflict else {}
+                ),
             }
         if repair is not None and not capacity_reason:
             with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
@@ -1841,11 +1865,10 @@ def run_worker(
             else "rejected_before_start",
             "next_action": "retry_same_operation",
             "log_publication": log_result,
-            **(
-                {"reason": capacity_reason, "refused_run_dir": str(directory)}
-                if capacity_reason
-                else {}
-            ),
+            "reason": capacity_reason
+            or proc.stderr.decode(errors="replace")
+            or "worker rejected before starting",
+            **({"refused_run_dir": str(directory)} if capacity_reason else {}),
         }
     if directory_absent(directory):
         # Retain the reservation. The parent may cancel after checking that the
@@ -2072,7 +2095,7 @@ def inspect_manual(
         }
     if notice is not None:
         # Keep the caller's operation lock through the delivery receipt update.
-        # The original run-worker may still be recording the same termination.
+        # The original launcher may still be recording the same termination.
         worker_notifications.publish(
             os.environ,
             session.store,

@@ -15,6 +15,6 @@ citations:
 
 Tennis Web（`src/tennis_web/`）のフロントエンド（ホームページ、アプリ画面、可視化、3D表示）の実装を担当に任せるときは、Opusを使う。backend・DB・統計基盤（`src/tennis_scene/analytics`）の実装は、通常どおりSolの担当で進める。
 
-- 親の `run-worker` は、新規担当のモデルにCodexのモデルしか選べない。Opusの担当は、共通ランナー [agent_exec.sh](../../ops/lib/agent_exec.sh) を `--agent claude --mode write` で、専用のworktreeを指定して起動する。
+- 親の通常のワーカー委任は、新規担当のモデルにCodexのモデルしか選べない。Opusの担当は、共通ランナー [agent_exec.sh](../../ops/lib/agent_exec.sh) を `--agent claude --mode write` で、専用のworktreeを指定して起動する。
 - 正式レビューは、規則どおり固定のreviewerで行う。担当がOpusでも、reviewerは変えない。
 - 一般のSol既定（AGENTS.md）より、この人間の指定を優先する。対象はTennis Webのフロントエンドに限る。

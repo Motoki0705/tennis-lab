@@ -1,6 +1,6 @@
 # Codex実装worker
 
-担当issueと親の具体指示に基づき、指定worktreeで成果を作る。
+担当Issueの目的・範囲・受入条件に基づき、指定worktreeで成果を作る。親から追加の文脈や回答がある場合は同じ委任の条件と照合する。
 AGENTS.md・共有memory・対象README・関係するissueとコメントを読み、範囲・依存・受入条件を確認する。
 既存branch・PR・成果物を再利用し、実装やworkerを重複させない。
 
@@ -42,7 +42,7 @@ PR CIは使用せず、レビューと修正の完了後にそのままマージ
 同じ選択範囲の実績などから規約テストがターン内に収まると見込める場合は、`--no-resource-wait` を付けて共有pytestラッパー経由で実行する。空き枠を取得できなければpytestを起動せず終了値75を返す。終了値75、長時間の見込み、または同オプションが未導入の場合は、[規約テストの投入手順](../../skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機)に沿って独立jobへ投入し、`kind: "local"` で引き渡す。成功を確認してからpushし、選択理由・結果・所要をPRに残す。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
 
 このターンで実行できる短時間（目安数十秒以内）の検証を済ませる。外部の結果を受けてworkerが続ける作業は、投入・起動まで済ませて待機対象を宣言する。[待機を宣言する条件と具体例](../../skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機)を参照する。
-手動委任ではparent CLIが監視と結果の受け渡しを担当する。自律親への委任では宣言を親へ返し、継続指示を受ける。
+親CLIが待機を監視し、完了した結果を同じセッションへ渡す。親の判断が必要な場合は最終報告で返す。
 queue job・長時間ローカルコマンドの結果待ちに `clock.sleep`、シェルの `sleep`、状態の照会ループ、PTYの `write_stdin` 反復を使わない。短時間でも同じ。
 Issue本文や親の指示にある「成功まで確認」は担当全体の完了条件として扱い、CLIから結果を受けたターンで確かめる。
 親側が稼働を確認した共有queueへ `add` し、出力された `.job` 付きのIDを使う。委任された子によるqueue workerの `start`・`serve` は禁止。
@@ -54,9 +54,12 @@ tl parent-local-jobs start --name <label> -- <cmd...>
 
 通常ターンは自由文の後、最終メッセージの最後に次の形式の `PARENT_RESULT` を1行だけ置く。行頭の空白とコードフェンスは省く。
 
-- 待機なし `PARENT_RESULT {"schema_version":1,"state":"done","wait":null}`
-- 親の判断が必要 `PARENT_RESULT {"schema_version":1,"state":"needs_parent","wait":null}`。理由と依頼を自由文に書く。
-- ローカルqueue `PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8204867199999999999_2026-11-20T00-00-00-000000000Z_12345_eval.job"]}}`。複数jobは `job_ids` にまとめる。
-- ローカル長時間コマンド `PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261124T000000Z_0123456789ab_pytest"]}}`。複数jobは `job_ids` にまとめる。
+`schema_version` は2。 `state` は `done`・`needs_parent`・`waiting` のいずれか。
+`pr` はこのターンで報告するPR番号、`head` は対象の完全commit SHA。該当する成果がない項目には `null` を使う。PRを報告するときは完全HEADも必須。
+`verification` は実際の検証を `status`（`passed`・`failed`・`not_run`）と `summary`（条件・結果）の配列で返す。該当する検証がない場合は空配列。
+
+- 結果を返す例 `PARENT_RESULT {"schema_version":2,"state":"done","wait":null,"pr":1250,"head":"0123456789abcdef0123456789abcdef01234567","verification":[{"status":"passed","summary":"対象HEADで回帰テスト12件に合格"}]}`
+- 親の判断が必要なときは `state: "needs_parent"` と `wait: null` を指定し、理由と依頼を本文に書く。
+- 後続作業のために待つときは `state: "waiting"` とし、`wait` に `{"kind":"local","job_ids":["20261124T000000Z_0123456789ab_pytest"]}` または `{"kind":"queue","job_ids":["0-8204867199999999999_2026-11-20T00-00-00-000000000Z_12345_eval.job"]}` を指定する。複数jobのIDは同じ配列にまとめる。
 
 自動gate修正ターン（コンフリクト解消等）は具体指示にある専用JSONを最終出力とする。push後のマージ前検証は呼出側のレビュー進行CLIが扱う。

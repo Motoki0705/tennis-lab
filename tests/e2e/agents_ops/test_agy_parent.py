@@ -1081,13 +1081,24 @@ def _prepare_agy_manual_worker(
     runner.chmod(0o700)
     entry = p.root / "agy_manual_entry.py"
     entry.write_text(
-        "import os, sys\n"
+        "import os, subprocess, sys, uuid\n"
         "from pathlib import Path\n"
         'sys.path[:] = [os.environ["TEST_OPS_DIR"], '
         '*(path for path in sys.path if Path(path).name != "agents_ops")]\n'
-        "from parent import manual_workers\n"
+        "from parent import manual_workers, worker_launch\n"
         "from parent.cli_impl import main\n"
         'manual_workers.RUNNER = Path(os.environ["TEST_MANUAL_RUNNER"])\n'
+        "def service(store, request_id):\n"
+        '    env = {key: value for key, value in os.environ.items() if not key.startswith("ANTIGRAVITY_")}\n'
+        "    env.update(INVOCATION_ID=uuid.uuid4().hex, TL_REPO_ROOT=str(Path.cwd()))\n"
+        "    env.pop('TL_RUNTIME_LAUNCH_PID', None)\n"
+        '    argv = [sys.executable, __file__, "--service", str(store.directory), request_id]\n'
+        "    subprocess.Popen(argv, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        '    return subprocess.CompletedProcess(argv, 0, "", "")\n'
+        'if sys.argv[1] == "--service":\n'
+        "    sys.argv.pop(1)\n"
+        "    raise SystemExit(worker_launch.main())\n"
+        "worker_launch._start_service = service\n"
         "raise SystemExit(main(sys.argv[1:]))\n"
     )
     calls_log = p.root / "agy-runner-calls.jsonl"
@@ -1098,11 +1109,17 @@ def _prepare_agy_manual_worker(
         "TEST_MANUAL_RUNNER": str(runner),
         "MANUAL_STATE_DIR": str(state_dir),
         "MANUAL_RUNNER_CALLS": str(calls_log),
+        "MANUAL_FINAL_SEQUENCE": json.dumps(
+            [
+                "作業完了。\n"
+                + 'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
+            ]
+        ),
     }
     return entry, calls_log, env
 
 
-def test_agy_manual_worker_rejects_detached_setsid_and_runs_directly_under_tui(
+def test_agy_delegates_under_tui_then_receives_from_detached_service(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
@@ -1124,8 +1141,8 @@ def test_agy_manual_worker_rejects_detached_setsid_and_runs_directly_under_tui(
         }
         detached_prompt = p.note("切り離し実行は拒否される。")
         for subcommand in (
-            ("run-worker", "--child", "10", "--prompt-file", detached_prompt),
-            ("inspect-worker", "--child", "10"),
+            ("delegate", "--child", "10", "--instruction-file", detached_prompt),
+            ("worker-diagnostics", "--child", "10"),
         ):
             refused = subprocess.run(
                 [
@@ -1170,20 +1187,11 @@ def test_agy_manual_worker_rejects_detached_setsid_and_runs_directly_under_tui(
                 )
             )
 
-        run_result = invoke(
-            "run-worker", "--child", "10", "--prompt-file", p.note("実装する。")
-        )
-        assert run_result["exit_code"] == 0
-        assert run_result["runner_summary"]["result"] == "completed"
-        assert run_result["final_file"] and Path(run_result["final_file"]).is_file()
+        started = invoke("delegate", "--child", "10")
+        assert started["launch_state"] == "started"
+        event = invoke("receive-worker", "--child", "10", "--timeout", "10")["event"]
+        assert event["kind"] == "worker_result" and event["result"] == "done"
+        assert event["final_report"].startswith("作業完了。")
+        assert event["verification_source"] == "unconfirmed"
+        assert event["run_dir"] == started["run_dir"]
         assert len(calls_log.read_text().splitlines()) == 1
-
-        inspected = invoke("inspect-worker", "--child", "10")
-        assert inspected["result"] == "completed"
-        assert inspected["termination_confirmed"] is True
-        assert inspected["final_file"] == run_result["final_file"]
-
-        waited = invoke("wait-worker", "--child", "10", "--timeout", "10")
-        assert waited["wait_state"] == "ended"
-        assert waited["runner_summary"]["result"] == "completed"
-        assert waited["final_file"] == run_result["final_file"]
