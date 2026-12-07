@@ -19,17 +19,17 @@ config:
 metrics:
   reviewed_contact_zone_held: {before: 164, after: 48, total: 330}
   reviewed_landing_depth_held: {before: 61, after: 18, total: 226}
-  reviewed_lines_decided: {train_before: 130, train_after: 131, val_before: 32, val_after: 32}
+  reviewed_lines_decided: {train_before: 130, train_after: 129, val_before: 32, val_after: 32}
   reviewed_lines_wrong: {train: 0, val: 0}
   auto_contact_zone_decided: {before: 425, after: 336}
 artifacts:
   run_dir: knowledge/runs/run-i3802-meiji-v6-trajectory-localization
   report: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/README.md
-  counts: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/report.json
-  line_references: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/line-references.csv
-  receipts: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/receipts.json
+  counts: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/line-review/report.json
+  line_references: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/line-review/line-references.csv
+  receipts: knowledge/runs/run-i3802-meiji-v6-trajectory-localization/line-review/receipts.json
 repro:
-  commit: ea2cbd9c2d0968d4224e3e2b7e4672ee7a1c919d
+  commit: 4d30b328039fc3f31f74e4f1abf8829abb21c63a
   command: 'bash "$RUN_DIR/repro.sh"'
 parents:
 - run-i3718-meiji-v6-fact-hold-audit
@@ -45,4 +45,4 @@ tags:
 
 ## 考察 / Findings
 
-前後の飛行から打点と着弾を推定した。レビュー済み系列の打点ゾーン保留は49.7%から14.5%、旧版で着弾位置がある行の深さ保留は27.0%から8.0%。train・valのライン照合は誤り0で、確定162件から163件になった。Auto では打点ゾーンが確定した数が425件から336件になり、両版で確定したうち3件のゾーンが変わった。1試合の計測であり、採用判断は親のレビューで行う。 [集計と再現手順](../../runs/run-i3802-meiji-v6-trajectory-localization/README.md)
+前後の飛行から打点と着弾を推定した。レビュー済み系列の打点ゾーン保留は49.7%から14.5%、旧版で着弾位置がある行の深さ保留は27.0%から8.0%。train・valのライン照合は誤り0で、確定162件から161件になった。前後の軌道で接地点の区間を絞る案は合成で誤確定が増え、従前の幅に戻した。valは開発データで、独立した実データでの確認は親の1回限りのtest採点に残した。Auto では打点ゾーンが確定した数が425件から336件になり、両版で確定したうち3件のゾーンが変わった。1試合の計測であり、採用判断は親のレビューで行う。 [集計と再現手順](../../runs/run-i3802-meiji-v6-trajectory-localization/README.md)

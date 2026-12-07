@@ -1,0 +1,30 @@
+{
+  "implementation_head": "4d30b328039fc3f31f74e4f1abf8829abb21c63a",
+  "main_commit": "bc2e9113291c86652aea2e749e870d3320a1974b",
+  "candidate_base": "2f5f7244af7269bccb291c86eae78668f9b1575f",
+  "v6_and_retained_synthetic": {
+    "job": "20261207T174334Z_904cdef104b7_issue-3802-b2-finish-v6",
+    "exit_code": 0,
+    "elapsed_with_resource_wait_s": 203.051
+  },
+  "candidate_reproduction": {
+    "job": "20261207T174514Z_6f65c9a634e4_issue-3802-b2-candidate-repro",
+    "exit_code": 0,
+    "elapsed_with_resource_wait_s": 262.479,
+    "matching_output_hashes": 4
+  },
+  "regression": {
+    "job": "20261207T174334Z_598344b21fbb_issue-3802-b2-finish-regression",
+    "exit_code": 0,
+    "passed": 881,
+    "duration_s": 83.87
+  },
+  "prepush": {
+    "job": "20261207T174334Z_2b1268be6c4d_issue-3802-b2-finish-prepush",
+    "exit_code": 0,
+    "passed": 296,
+    "duration_s": 262.8
+  },
+  "development_splits_scored": ["train", "val"],
+  "test_split": "counts_only"
+}

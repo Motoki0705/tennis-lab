@@ -4,7 +4,7 @@
 
 ## レビュー後の追試
 
-初回val、接地投影のtrain比較、合成格子、修正後のV6を追試した。修正後はV6のライン参照173件で161件確定・誤り0件。旧S4の162件に1件届かなかった。独立した実データでの確認は親 #3714 の最終test採点で行う。以下は初回の実装版の記録。 [追試の結果と再現手順](line-review/README.md)
+初回val、接地投影のtrain比較、合成格子、修正後のV6を追試した。修正後はV6のライン参照173件で161件確定・誤り0件。前後の飛行の接地点区間を絞る試作は拡張した合成格子で誤確定が増えたため、従前の規則を使った。旧S4の162件に1件届かなかった。独立した実データでの確認は親 #3714 の最終test採点で行う。以下は初回の実装版の記録。 [追試の結果と再現手順](line-review/README.md)
 
 ## 確定と保留
 
@@ -50,10 +50,10 @@ Auto の train・val で注釈の打点と着弾の両方が対応した125件�
 
 ## 再現
 
-[ノード](../../nodes/tennis_scene/000210-run-i3802-meiji-v6-trajectory-localization.md) の `repro.commit` をチェックアウトして、analytics と PostgreSQL の依存を用意する。`DATA_ROOT` はデータルート、`OUT` は新しいローカル出力先。`REVIEWED_DB_URL` は旧S4、レビュー済み系列とGT v2を持つ専用DB、`AUTO_DB_URL` は旧S4とAutoを持つ専用比較DB。どちらも owner team 1、match context 1を読み取り専用トランザクションで取得する。比較DBの用意は[先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md#再現)を参照。実装チェックアウトから、この記録の `RUN_DIR` にあるスクリプトを実行する。
+[ノード](../../nodes/tennis_scene/000210-run-i3802-meiji-v6-trajectory-localization.md) を参照し、初回の実装版 `ea2cbd9c2d0968d4224e3e2b7e4672ee7a1c919d` をチェックアウトして analytics と PostgreSQL の依存を用意する。`DATA_ROOT` はデータルート、`OUT` は新しいローカル出力先。`REVIEWED_DB_URL` は旧S4、レビュー済み系列とGT v2を持つ専用DB、`AUTO_DB_URL` は旧S4とAutoを持つ専用比較DB。どちらも owner team 1、match context 1を読み取り専用トランザクションで取得する。比較DBの用意は[先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md#再現)を参照。実装チェックアウトから、この記録の `RUN_DIR` にあるスクリプトを実行する。
 
 ```bash
-bash "$RUN_DIR/repro.sh"
+bash "$RUN_DIR/repro-initial.sh"
 ```
 
 V6 の再生成と出力の SHA-256 は実行記録に収録した。作業中に使った DB は読み取り専用で、保存・読み出しの回帰には専用の `tennis-lab-3714-3802-tests` を使用した。 [実行記録](receipts.json)
