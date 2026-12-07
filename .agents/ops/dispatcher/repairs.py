@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from lib.agent_settings import implementation_model, session_contract
 from lib.repair_turn import instruction, request
-from parent import worker_preflight
+from parent import worker_preflight, worker_prs
 from parent.execution import authorization
 from parent.policy import digest, nonempty
 from parent.session import ParentSession
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 def source(
     control: Supervisor, row: dict[str, Any], child: int
 ) -> tuple[str, dict[str, Any]]:
+    from .supervisor import resume_job
+
     jobs = [
         j
         for j in row["dispatch"]["jobs"].values()
@@ -31,11 +33,12 @@ def source(
     ]
     if not jobs or any(j["phase"] != "ended" for j in jobs):
         raise ValueError("repair requires the creating worker to have ended")
-    previous = max(jobs, key=lambda j: j["sequence"])
-    directory = control.resume_source(row, previous)
-    if directory is None:
+    previous = resume_job(row, max(jobs, key=lambda j: j["sequence"]))
+    if previous is None:
         raise ValueError("repair requires a resumable creating worker")
+    directory = str(Path(previous["directory"]) / "runtime")
     record = load(Path(directory) / "result.json")
+    nonempty(record.get("runtime", {}).get("session_id"), "creating worker session")
     control._check_contract(previous, record)
     # Runtime inspection is supplied by the configured runner, as for normal resumes.
     from .runtime import Runtime
@@ -63,6 +66,8 @@ def register_progression(
     review_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Called by the actual owner while registering automatic progression."""
+    from .supervisor import resume_job
+
     request(progression_id, pr)
     row = session.owner()
     dispatch = row.get("dispatch")
@@ -96,7 +101,10 @@ def register_progression(
         or previous["delegation_id"] != task["delegation_id"]
     ):
         raise ValueError("creating worker runtime differs from the delegation")
-    record = load(Path(previous["directory"]) / "runtime/result.json")
+    origin = resume_job(row, previous)
+    if origin is None:
+        raise ValueError("creating worker has no completed current turn")
+    record = load(Path(origin["directory"]) / "runtime/result.json")
     value = {
         "owner": row["session"],
         "generation": row["generation"],
@@ -218,13 +226,13 @@ def reserve(
         _, items = session.work_items()
         if child not in items:
             raise ValueError("repair target is no longer a child of this parent")
-        prs = [p for p in control.gh.pulls({child}) if p["number"] == saved["pr"]]
-        if (
-            len(prs) != 1
-            or prs[0]["state"] != "open"
-            or prs[0]["head"]["ref"] != task["branch"]
-        ):
-            raise ValueError("repair requires the creating worker's open PR")
+        worker_prs.require_current_pr(
+            control.gh.repo,
+            child,
+            task["branch"],
+            control.gh.pulls({child}),
+            repair_pr=saved["pr"],
+        )
         if (
             sum(
                 j["role"] == "implementation" and j["phase"] != "ended"

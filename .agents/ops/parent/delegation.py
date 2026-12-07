@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from dispatcher.supervisor import resume_job
 from worker_logs.sources import read_original
 
 from . import development, worker_launch, worker_preflight, worker_receipt, worker_slots
@@ -15,6 +16,7 @@ from .github import GitHub
 from .session import ParentSession
 from .snapshot import git, worker_location
 from .state import RegistryConflict, Store
+from .worker_prs import OpenPRConflict
 
 
 def _turn_id(turn: dict[str, Any]) -> str | None:
@@ -198,6 +200,10 @@ def prepare_continuation(session: ParentSession, request: dict[str, Any]) -> Non
     if dispatch := session.row.get("dispatch"):
         jobs = development.worker_jobs(dispatch, child, session.worker)
         source = Path(jobs[-1]["directory"]) / "runtime" if jobs else None
+        if jobs and jobs[-1].get("cancelled_before_start"):
+            previous = resume_job(session.row, jobs[-1])
+            if previous is not None and directory != source:
+                source = Path(previous["directory"]) / "runtime"
     else:
         from .manual_workers import run_directories
 
@@ -340,6 +346,12 @@ def _launch_managed(
                 if job.get("cancelled_before_start")
                 else "runtime_unconfirmed",
                 "reason": job.get("diagnostic"),
+                "next_actions": job.get("admission_next_actions")
+                or [
+                    worker_launch.inspect_action(
+                        request["parent"], job["child"], request["worker"]
+                    )
+                ],
             }
         if time.monotonic() >= deadline:
             return 124, {
@@ -401,7 +413,9 @@ def delegate(
             "branch": task.get("branch"),
             "worktree": task.get("worktree"),
             "reason": str(exc),
-            "next_actions": [worker_launch.inspect_action(parent, args.child, worker)]
+            "next_actions": exc.next_actions
+            if isinstance(exc, OpenPRConflict)
+            else [worker_launch.inspect_action(parent, args.child, worker)]
             if task.get("delegated") and (args.resume or args.replace_session)
             else [
                 {

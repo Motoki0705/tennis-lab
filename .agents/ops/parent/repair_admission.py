@@ -34,5 +34,6 @@ def require_repair_labels(session: ParentSession, child: int, pr: int) -> None:
             }
             if "needs-human" in names:
                 raise ValueError(
-                    f"repair launch blocked by needs-human on {kind} #{number}"
+                    f"repair launch blocked by needs-human on {kind} #{number}. "
+                    "Resolve the human decision and clear the label, then continue the review."
                 )

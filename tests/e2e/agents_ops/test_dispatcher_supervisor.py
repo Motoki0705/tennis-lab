@@ -2065,6 +2065,59 @@ def test_dispatch_repair_rechecks_registration_after_claim(
     assert (d.row()["session"], d.row()["generation"]) == owner
 
 
+def test_unstarted_repair_keeps_previous_result_usable(
+    registered_repair: tuple[DispatchHarness, Any],
+) -> None:
+    d, runtime_type = registered_repair
+    development = importlib.import_module("parent.development")
+    delegation = importlib.import_module("parent.delegation")
+    progression_workers = importlib.import_module("lib.ops_review.progression_workers")
+    pr = d.h.gh.prs[0]
+    d.h.gh.prs.append(
+        {**pr, "number": 41, "state": "closed", "merged_at": "2026-10-22"}
+    )
+    d.h.gh.issues[10].update(state="closed", state_reason="completed")
+    with d.h.store.snapshot():
+        session = d.control._session("o/r#1", d.row())
+    original = development.inspect_worker(session, 10)
+    result_id = original["worker_result_id"]
+    cancelled_id = d.control.start_repair(1, "pipeline-1", "ignored", "Fix regression")
+    claimed = d.control.claim("o/r#1", cancelled_id)
+    assert claimed is not None
+    pr["labels"].append({"name": "needs-human"})
+    runtime = runtime_type(Path(claimed["runner"]))
+    runtime.launch_context = lambda: d.control.launch_admission("o/r#1", cancelled_id)
+    with pytest.raises(ValueError, match="needs-human"):
+        runtime.execute(claimed, 0)
+    pr["labels"].clear()
+
+    before = d.row()
+    diagnosis = development.inspect_worker(session, 10)
+    assert diagnosis["job_id"] == cancelled_id and diagnosis["cancelled_before_start"]
+    assert "needs-human" in diagnosis["reason"]
+    assert diagnosis["resume_source_job_id"] == original["job_id"]
+    assert diagnosis["worker_result_id"] == result_id
+    creator = before["dispatch"]["jobs"][original["job_id"]]
+    source = str(Path(creator["directory"]) / "runtime")
+    with d.h.store.locked():
+        delegation.prepare_continuation(
+            session,
+            {
+                "resume": True,
+                "replace_session": False,
+                "child": 10,
+                "result_id": result_id,
+                "plan_action": None,
+            },
+        )
+        assert progression_workers.source(session, 10)["directory"] == source
+    assert d.row() == before
+
+    resumed = d.control.start_repair(1, "pipeline-1", "retry", "Fix regression")
+    claimed = d.control.claim("o/r#1", resumed)
+    assert claimed is not None and claimed["resume_from"] == source
+
+
 def test_cancelled_resume_reservation_reuses_original_session(
     d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

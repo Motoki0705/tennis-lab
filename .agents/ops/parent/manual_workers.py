@@ -47,6 +47,7 @@ from . import (
     worker_followup,
     worker_notifications,
     worker_preflight,
+    worker_prs,
     worker_result,
     worker_slots,
 )
@@ -55,7 +56,6 @@ from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
 from .policy import (
     child_stopped,
-    closing_issues,
     closing_references,
     dependencies,
     digest,
@@ -219,7 +219,9 @@ def repair_for_run(task: dict[str, Any], directory: Path) -> dict[str, Any] | No
 
 
 def repair_result_id(attempt: dict[str, Any], directory: Path) -> str | None:
-    if attempt["launch_state"] != "ended":
+    # The controller can stop after the runtime ends but before it saves its
+    # receipt. Callers confirm the runner's termination before using this ID.
+    if attempt["launch_state"] not in {"starting", "ended"}:
         return None
     return digest(
         [
@@ -1107,25 +1109,13 @@ def prepare_run(
         )
     migration = task.get("astra_handoff", {}).get("to") == task["delegation_id"]
     if (continuation or migration) and session.worker == "primary":
-        prs = [
-            p
-            for p in session.gh.pulls()
-            if child in closing_issues(p.get("body") or "", session.gh.repo)
-        ]
-        if len(prs) > 1 or any(
-            (p["state"] != "open" and not p.get("merged_at"))
-            or p["head"]["ref"] != task["branch"]
-            for p in prs
-        ):
-            raise ValueError(
-                "worker continuation requires a unique open or merged PR on the reserved branch"
-            )
-        if repair is not None and (
-            len(prs) != 1
-            or prs[0]["number"] != repair["pr"]
-            or prs[0]["state"] != "open"
-        ):
-            raise ValueError("repair requires the creating worker's open PR")
+        worker_prs.require_current_pr(
+            session.gh.repo,
+            child,
+            task["branch"],
+            session.gh.pulls({child}),
+            repair_pr=repair["pr"] if repair else None,
+        )
     with session.gh.io_scope():
         validate_worktree(Path(task["worktree"]), task["branch"])
         for base in planned["stacked_on"]:
@@ -1178,6 +1168,10 @@ def prepare_run(
             raise ValueError(
                 "worker termination and cleanup must be confirmed before resume"
             )
+        if (source_repair := repair_for_run(task, previous)) and (
+            previous_record["contract"].get("repair") != source_repair["request"]
+        ):
+            raise ValueError("repair runtime does not match the saved request")
         if resume and previous_record.get("recovery_error"):
             raise ValueError(
                 "previous turn evidence is unconfirmed; inspect stop recovery or use --replace-session"
@@ -2124,7 +2118,7 @@ def inspect_manual(
             else None,
         }
         if not stop and terminated and (repair := repair_for_run(task, directory)):
-            record = proof["record"]
+            record = confirmed_result(task, directory, proof)
             if record["contract"].get("repair") != repair["request"]:
                 raise ValueError("repair runtime does not match the saved request")
             if worker_result.has_resumable_session(record) and (

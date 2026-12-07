@@ -124,7 +124,9 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 手動の起動サービスと待機監視は起動元のruntime世代で動く。自律側はdispatcherで保存した予約と系列を引き継ぐ。
 `delegate --resume --result-id ID` は受領した結果に継続を結び付け、終了と回収を照合して同じセッションに指示を渡す。応答を失った場合は同じ結果IDと同じ入力で再送する。
-レビュー進行が作成ワーカーを自動修正に使った後は、`worker-diagnostics --child N` の `worker_result_id` を `delegate --resume --result-id ID` に渡す。担当名が複数あるときは両方の操作に `--worker NAME` を付ける。以前の結果IDが最新ターンと一致せず再開できない場合は、応答の `next_actions` にある対象ワーカーの照会を行う。
+レビュー進行が作成ワーカーを自動修正に使った後は、`worker-diagnostics --child N` の `worker_result_id` を `delegate --resume --result-id ID` に渡す。担当名が複数あるときは両方の操作に `--worker NAME` を付ける。手動ワーカーの修正起動記録が `starting` のままでも、ランナーの終了・回収と修正依頼の一致を確認できればIDを返す。dispatcherが起動前に予約を取り消した場合は、照会に予約と `resume_source_job_id` が出る。停止理由を解消した後は、その再開元のIDで続行できる。以前の結果IDが最新ターンと一致しない場合は、応答の `next_actions` にある対象ワーカーの照会を行う。
+
+マージ済みの子にも同じセッションで続きの実装を依頼できる。続きのPRは、既存のworktreeと同じリポジトリ・ブランチから作成し、子を閉じる指定を付ける。同じ子を閉じる開いているPRは1本までで、レビュー進行は指定されたPRへ修正を直送する。
 通常の手順は [ワーカーの委任と受領](../../skills/parent-session/references/workers.md#委任と受領) を参照する。
 
 ## 自動再開の上限

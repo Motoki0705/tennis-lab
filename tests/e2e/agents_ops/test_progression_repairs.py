@@ -210,3 +210,32 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
         assert recovered["reason"] == (
             "repair launch failed before its reservation; no runtime started"
         )
+
+
+def test_direct_repair_reports_conflicting_open_prs_before_launch(
+    reserved: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p = reserved
+    live = live_adapter(p, monkeypatch)
+    remote = p.state()
+    remote["prs"].append(p.pr(43, 10, branch="codex/unrelated"))
+    p.save(remote)
+
+    report = live.backend.repair(
+        live.state,
+        live.target,
+        {
+            "id": "repair-1",
+            "details": {"reason": "merge_conflict"},
+        },
+    )
+
+    assert report["outcome"] == "needs_parent"
+    assert "Open PR conflict for Issue #10 (#42, #43)" in report["parent_request"]
+    assert "codex/worker" in report["parent_request"]
+    assert report["next_actions"] == [
+        {"command": "gh pr view", "arguments": {"repo": "o/r", "pr": n}}
+        for n in (42, 43)
+    ]
+    assert not task(p).get("repair_attempts")

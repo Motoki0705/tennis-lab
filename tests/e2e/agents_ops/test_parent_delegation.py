@@ -27,6 +27,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     join_controller,
     progression_path,
     request,
+    run_review_controller,
 )
 from tests.e2e.agents_ops.test_worker_followup import service as service
 from tests.e2e.agents_ops.test_worker_receipt import connected, listening, message
@@ -169,8 +170,17 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     hook = p.root / "repair-runner-hook"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(
-        "import os\nfrom pathlib import Path\nfrom parent import manual_workers\n"
+        "import os\nfrom pathlib import Path\n"
+        "from parent import improvement_runtime, manual_workers\n"
         'manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"\n'
+        "if os.environ.get('INTERRUPT_REPAIR_AFTER_RUNNER_EXIT'):\n"
+        "    execute = improvement_runtime.execute_manual\n"
+        "    def interrupted(*args, **kwargs):\n"
+        "        result = execute(*args, **kwargs)\n"
+        "        if '--repair-id' in result.completed.args and result.spawned:\n"
+        "            os._exit(75)\n"
+        "        return result\n"
+        "    improvement_runtime.execute_manual = interrupted\n"
     )
     p.env.update(
         {
@@ -179,6 +189,7 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
             "MANUAL_STATE_DIR": str(state_dir(p)),
             "MANUAL_PARENT_KEY": "o/r#1",
             "MANUAL_RUNNER_CALLS": str(p.root / "runner-calls.jsonl"),
+            "PARENT_MERGE_ADVANCE_BASE": "1",
         }
     )
 
@@ -223,49 +234,50 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     )
     assert original["event"]["pr"] == 42 and original["event"]["head"] == head
 
-    change.write_text("Corrected implementation\n")
-    run_git(tree, "commit", "-am", "Correct reviewed behavior")
-    fixed = run_git(tree, "rev-parse", "HEAD")
     reviewer, review_calls = fake_reviewer(p)
-    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
-        json.dumps(
-            {
-                "summary": "One blocker",
-                "blockers": [
-                    {
-                        "prs": [42],
-                        "title": "Incorrect behavior",
-                        "detail": "Fix and verify",
-                    }
-                ],
-                "minors": [],
-                "unchecked": [],
-            }
+
+    def repair_inputs(number: int, turn: int) -> dict[str, str]:
+        change.write_text(f"Corrected implementation for PR {number}\n")
+        run_git(tree, "commit", "-am", "Correct reviewed behavior")
+        fixed = run_git(tree, "rev-parse", "HEAD")
+        Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+            json.dumps(
+                {
+                    "summary": "One blocker",
+                    "blockers": [
+                        {
+                            "prs": [number],
+                            "title": "Incorrect behavior",
+                            "detail": "Fix and verify",
+                        }
+                    ],
+                    "minors": [],
+                    "unchecked": [],
+                }
+            )
         )
-    )
-    progress = request(
-        p,
-        [42],
-        reviewer,
-        MANUAL_PR_UPDATES_SEQUENCE=json.dumps(
-            {"2": {"number": 42, "head": {**pr["head"], "sha": fixed}}}
-        ),
-        MANUAL_BLOCKER_REPORT=json.dumps(
-            {
-                "schema_version": 2,
-                "pr": 42,
-                "head_sha": fixed,
-                "wait": None,
-                "responses": [
-                    {
-                        "id": "B1",
-                        "status": "fixed",
-                        "verification": report["verification"],
-                    }
-                ],
-            }
-        ),
-    )
+        return {
+            "MANUAL_PR_UPDATES_SEQUENCE": json.dumps(
+                {str(turn): {"number": number, "head": {**pr["head"], "sha": fixed}}}
+            ),
+            "MANUAL_BLOCKER_REPORT": json.dumps(
+                {
+                    "schema_version": 2,
+                    "pr": number,
+                    "head_sha": fixed,
+                    "wait": None,
+                    "responses": [
+                        {
+                            "id": "B1",
+                            "status": "fixed",
+                            "verification": report["verification"],
+                        }
+                    ],
+                }
+            ),
+        }
+
+    progress = request(p, [42], reviewer, **repair_inputs(42, 2))
     join_controller(progression_path(p, progress))
     status = json.loads(
         p.cli("merge-status", "--run-id", progress["review_run_id"]).stdout
@@ -280,7 +292,7 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
         )
         assert received["event"]["kind"] == expected
 
-    reply = "同じ担当でマージ後の追加確認を行う。"
+    reply = "同じ担当でマージ後の追加修正を行う。"
     resume = (
         "delegate",
         "--child",
@@ -314,13 +326,57 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     assert repair != Path(initial["run_dir"])
     identifier = diagnosed["worker_result_id"]
     assert identifier != original["event"]["id"]
-    resumed = json.loads(p.cli(*resume, identifier).stdout)
+
+    remote = p.state()
+    remote["prs"].append(p.pr(44, 10, branch="codex/unrelated"))
+    p.save(remote)
+    conflict = json.loads(p.cli(*resume, identifier, ok=False).stdout)
+    assert "Open PR conflict for Issue #10 (#44)" in conflict["reason"]
+    assert conflict["next_actions"] == [
+        {"command": "gh pr view", "arguments": {"repo": "o/r", "pr": 44}},
+    ]
+    assert len(task(p)["worker_runs"]) == 2
+    remote = p.state()
+    remote["prs"][-1]["body"] = "Refs #10"
+    p.save(remote)
+
+    run_git(tree, "merge", "--ff-only", "main")
+    change.write_text("Follow-up implementation\n")
+    run_git(tree, "commit", "-am", "Implement follow-up")
+    second = p.pr(43, 10, run_git(tree, "rev-parse", "HEAD"), "codex/worker")
+    second.update(mergeable=True, labels=[])
+    resumed = json.loads(
+        p.cli(
+            *resume,
+            identifier,
+            extra={
+                "MANUAL_PR_AFTER_START": json.dumps(second),
+                "MANUAL_FINAL_SEQUENCE": json.dumps(
+                    [
+                        "",
+                        "",
+                        "PARENT_RESULT "
+                        + json.dumps(
+                            {
+                                **report,
+                                "pr": 43,
+                                "head": second["head"]["sha"],
+                            }
+                        ),
+                    ]
+                ),
+            },
+        ).stdout
+    )
     assert resumed["launch_state"] == "started"
     assert resumed["delegation_id"] == initial["delegation_id"]
     ended = json.loads(
         p.cli("receive-worker", "--child", "10", "--timeout", "10").stdout
     )
     assert ended["event"]["run_dir"] == resumed["run_dir"]
+    assert (
+        ended["event"]["pr"] == 43 and ended["event"]["head"] == second["head"]["sha"]
+    )
     assert json.loads(p.cli(*resume, identifier).stdout)["run_id"] == resumed["run_id"]
     runs = [
         json.loads((directory / "result.json").read_text())
@@ -330,6 +386,44 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     assert runs[-1]["previous_run"] == str(repair)
     assert reply in (Path(resumed["run_dir"]) / "prompt.md").read_text()
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 3
+
+    # Cut the detached controller after the repair runner exits and before the
+    # repair receipt commits. The restarted controller reads the saved report.
+    pending = request(p, [43], reviewer, AGENT_AUTO_MERGE="0")
+    state_file = progression_path(p, pending)
+    join_controller(state_file)
+    p.env.update(repair_inputs(43, 4))
+    p.env["INTERRUPT_REPAIR_AFTER_RUNNER_EXIT"] = "1"
+    interrupted = run_review_controller(p, state_file, boundary="")
+    assert interrupted.returncode == 75, interrupted.stdout + interrupted.stderr
+    del p.env["INTERRUPT_REPAIR_AFTER_RUNNER_EXIT"]
+    assert (
+        json.loads(state_file.read_text())["targets"]["43"]["stage"] == "repair_pending"
+    )
+    second_repair = latest(p)
+    assert (second_repair / "final.md").is_file()
+    assert "worker_ended" not in task(p)
+    assert any(
+        attempt["launch_state"] == "starting"
+        for attempt in task(p)["repair_attempts"].values()
+    )
+
+    recovered = run_review_controller(p, state_file, boundary="")
+    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
+    assert json.loads(recovered.stdout)["status"] == "completed"
+    assert all(pr["merged_at"] for pr in p.state()["prs"] if pr["number"] in {42, 43})
+    assert len(review_calls.read_text().splitlines()) == 2
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 4
+    diagnosed = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+    assert diagnosed["termination_confirmed"] and diagnosed["run_dir"] == str(
+        second_repair
+    )
+    continued = json.loads(p.cli(*resume, diagnosed["worker_result_id"]).stdout)
+    p.cli("receive-worker", "--child", "10", "--timeout", "10")
+    final = json.loads((Path(continued["run_dir"]) / "result.json").read_text())
+    assert final["previous_run"] == str(second_repair)
+    assert final["runtime"]["session_id"] == runs[0]["runtime"]["session_id"]
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 5
 
 
 @pytest.mark.parametrize("exit_evidence", ["pid_identity", "reaped"])

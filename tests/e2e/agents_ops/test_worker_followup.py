@@ -697,7 +697,7 @@ def test_auto_resume_records_admission_refusal_for_parent(
     result = receive_result(p)
     followup = result["followup"]
     assert followup["state"] == "needs_parent"
-    assert "continuation requires a unique open or merged PR" in followup["reason"]
+    assert "Open PR conflict for Issue #10 (#123)" in followup["reason"]
     assert followup["auto_resumes"] == 0
     assert followup["observation"]["jobs"][0]["job_id"] == job
     (notice,) = saved_worker_results(p)

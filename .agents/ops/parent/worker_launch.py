@@ -45,6 +45,7 @@ from .manual_workers import (  # noqa: E402
 )
 from .policy import digest, object_value  # noqa: E402
 from .state import RegistryConflict, Store  # noqa: E402
+from .worker_prs import OpenPRConflict  # noqa: E402
 
 START_TIMEOUT = 120.0
 POLL_SECONDS = 0.1
@@ -248,7 +249,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             "runtime_unconfirmed",
             "capacity_deferred",
         }:
-            actions = (
+            actions = receipt.get("next_actions") or (
                 [inspect]
                 if phase == "runtime_unconfirmed"
                 or phase == "rejected_before_start"
@@ -375,6 +376,8 @@ def _run(store: Store, request_id: str) -> int:
                     75,
                     {"reason": str(exc), "launch_state": "capacity_deferred"},
                 )
+            except OpenPRConflict as exc:
+                code, result = 2, {"reason": str(exc), "next_actions": exc.next_actions}
             except (
                 ValueError,
                 OSError,
@@ -423,6 +426,11 @@ def _run(store: Store, request_id: str) -> int:
                 "applied": applied,
                 "exit_code": code,
                 "reason": result.get("reason"),
+                **(
+                    {"next_actions": result["next_actions"]}
+                    if "next_actions" in result
+                    else {}
+                ),
             },
         )
         return code

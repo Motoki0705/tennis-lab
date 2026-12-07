@@ -40,6 +40,7 @@ from parent.snapshot import comparison
 from parent.state import Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
+from parent.worker_prs import OpenPRConflict
 
 NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
 ERROR_CHARS = 300
@@ -464,6 +465,12 @@ class LiveBackend:
         except InstructionTooLarge as exc:
             # Raised before the turn is reserved; no runtime started.
             return failed(f"repair prompt rejected before launch: {exc}")
+        except OpenPRConflict as exc:
+            return {
+                "outcome": "needs_parent",
+                "parent_request": str(exc),
+                "next_actions": exc.next_actions,
+            }
         except ValueError as exc:
             if not attempt["details"].get("blockers"):
                 raise
@@ -526,6 +533,11 @@ class LiveBackend:
                         "outcome": "needs_parent",
                         "parent_request": job.get("diagnostic")
                         or "creating worker launch was refused",
+                        **(
+                            {"next_actions": actions}
+                            if (actions := job.get("admission_next_actions"))
+                            else {}
+                        ),
                     }
                 directory = Path(job["directory"]) / "runtime"
                 runner = Path(job["runner"])

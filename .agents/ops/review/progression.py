@@ -458,10 +458,19 @@ class Engine:
         save(self.path, self.state)
 
     def emit(
-        self, kind: str, *, pr: int | None = None, reason: str | None = None
+        self,
+        kind: str,
+        *,
+        pr: int | None = None,
+        reason: str | None = None,
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         self._record_event(
-            kind, pr, reason, self.backend.notification_changes(self.state, pr)
+            kind,
+            pr,
+            reason,
+            self.backend.notification_changes(self.state, pr),
+            next_actions=next_actions,
         )
         self.deliver()
 
@@ -471,6 +480,8 @@ class Engine:
         pr: int | None,
         reason: str | None,
         changes: dict[str, Any],
+        *,
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         event = {
             "id": len(self.state["events"]) + 1,
@@ -481,6 +492,8 @@ class Engine:
             "changes": changes,
             "at": self.clock(),
         }
+        if next_actions:
+            event["next_actions"] = next_actions
         if kind in {
             "blocker_objection",
             "blockers_resolved",
@@ -511,13 +524,14 @@ class Engine:
         *,
         resume: str | None = None,
         kind: str = "parent_wait",
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         target.update(
             resume_stage=resume or target["stage"], stage="parent_wait", reason=reason
         )
         if all(t["stage"] in INACTIVE_STAGES for t in self.state["targets"].values()):
             self.state["status"] = "parent_wait"
-        self.emit(kind, pr=target["number"], reason=reason)
+        self.emit(kind, pr=target["number"], reason=reason, next_actions=next_actions)
 
     def block_start(self, pr: int | None, reason: str) -> None:
         if self.state["status"] in {"completed", "transferred"}:
@@ -1113,7 +1127,12 @@ class Engine:
             self.blocker_repaired(target, report)
             return
         if report["outcome"] == "needs_parent":
-            self.pause(target, report["parent_request"], resume="gate_wait")
+            self.pause(
+                target,
+                report["parent_request"],
+                resume="gate_wait",
+                next_actions=report.get("next_actions"),
+            )
         elif report["outcome"] == "repaired":
             resolution = target.get("blocker_resolution")
             if resolution and blocker_resolution.stale_fixes(
@@ -1156,7 +1175,12 @@ class Engine:
                 if report["outcome"] == "needs_parent"
                 else "blocker_repair_failed"
             )
-            self.pause(target, f"{code}: {detail}", resume=stage)
+            self.pause(
+                target,
+                f"{code}: {detail}",
+                resume=stage,
+                next_actions=report.get("next_actions"),
+            )
             return
         if wait := report["wait"]:
             prior_jobs = {
