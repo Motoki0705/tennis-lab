@@ -86,10 +86,10 @@ def next_action(parent: int, child: int, worker: str) -> dict[str, Any]:
     }
 
 
-def inspect_action(request: dict[str, Any]) -> dict[str, Any]:
+def inspect_action(parent: int, child: int, worker: str) -> dict[str, Any]:
     return {
         "command": "worker-diagnostics",
-        "arguments": {name: request[name] for name in ("parent", "child", "worker")},
+        "arguments": {"parent": parent, "child": child, "worker": worker},
     }
 
 
@@ -182,6 +182,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     request_id = request_key(request)
     directory = _request_directory(store, request_id)
     state_path = directory / "receipt.json"
+    inspect = inspect_action(request["parent"], request["child"], request["worker"])
     base = {
         "schema_version": 1,
         "child": request["child"],
@@ -248,8 +249,10 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             "capacity_deferred",
         }:
             actions = (
-                [inspect_action(request)]
+                [inspect]
                 if phase == "runtime_unconfirmed"
+                or phase == "rejected_before_start"
+                and (request["resume"] or request["replace_session"])
                 else [{"command": "delegate", "repeat_request": True}]
             )
             return int(receipt.get("exit_code") or 2), {
@@ -261,7 +264,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 **value,
                 "launch_state": "runtime_unconfirmed",
                 "applied": "reserved",
-                "next_actions": [inspect_action(request)],
+                "next_actions": [inspect],
             }
         if receipt.get("launcher") and not alive(receipt["launcher"]):
             return 2, {
@@ -269,7 +272,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 "launch_state": "runtime_unconfirmed",
                 "applied": "reserved" if run_dir else "request_saved",
                 "reason": "launch service exited before confirming startup",
-                "next_actions": [inspect_action(request)]
+                "next_actions": [inspect]
                 if run_dir
                 else [{"command": "delegate", "repeat_request": True}],
             }

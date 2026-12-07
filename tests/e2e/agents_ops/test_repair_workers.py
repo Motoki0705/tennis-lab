@@ -88,6 +88,11 @@ def test_same_repair_reservation_before_during_and_after_launch(
         )
         with connected(listener) as connection:
             assert connection.recv(7) == b"started"
+            diagnosis = json.loads(
+                manual(p, "worker-diagnostics", "--child", "10", runner=runner).stdout
+            )
+            assert not diagnosis["termination_confirmed"]
+            assert "worker_result_id" not in diagnosis
             duplicate = json.loads(manual(p, *args, runner=runner).stdout)
             assert duplicate["launch_state"] == "starting"
             assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2

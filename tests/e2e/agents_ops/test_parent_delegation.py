@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -16,9 +17,20 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (  # noqa: F401
     task,
     update,
 )
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, parent_env  # noqa: F401
+from tests.e2e.agents_ops.test_parent_session import (  # noqa: F401
+    ParentEnv,
+    parent_env,
+    run_git,
+)
+from tests.e2e.agents_ops.test_progression_cli import (
+    fake_reviewer,
+    join_controller,
+    progression_path,
+    request,
+)
 from tests.e2e.agents_ops.test_worker_followup import service as service
 from tests.e2e.agents_ops.test_worker_receipt import connected, listening, message
+from tests.support.agents_ops.runtime_dev import INJECTED
 
 
 def install_runner(p: ParentEnv) -> None:
@@ -145,6 +157,179 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
         saved = json.loads((Path(continued["run_dir"]) / "result.json").read_text())
         assert saved["previous_run"] == started["run_dir"]
         assert reply in (Path(continued["run_dir"]) / "prompt.md").read_text()
+
+
+def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
+    service: ParentEnv,
+) -> None:
+    p = service
+    install_runner(p)
+    # Both the public command and its detached review controller use the same
+    # fake runner. The launch service already installs it for delegate.
+    hook = p.root / "repair-runner-hook"
+    hook.mkdir()
+    (hook / "sitecustomize.py").write_text(
+        "import os\nfrom pathlib import Path\nfrom parent import manual_workers\n"
+        'manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"\n'
+    )
+    p.env.update(
+        {
+            INJECTED: str(hook),
+            "PYTHONPATH": os.pathsep.join((str(hook), p.env["PYTHONPATH"])),
+            "MANUAL_STATE_DIR": str(state_dir(p)),
+            "MANUAL_PARENT_KEY": "o/r#1",
+            "MANUAL_RUNNER_CALLS": str(p.root / "runner-calls.jsonl"),
+        }
+    )
+
+    (p.repo / "AGENTS.md").write_text("# Fixture rules\n")
+    run_git(p.repo, "add", "AGENTS.md")
+    run_git(p.repo, "commit", "-m", "Add review rules")
+    tree = p.repo / ".claude/worktrees/worker"
+    run_git(tree, "merge", "--ff-only", "main")
+    change = tree / "change.txt"
+    change.write_text("Original implementation\n")
+    run_git(tree, "add", change.name)
+    run_git(tree, "commit", "-m", "Implement feature")
+    head = run_git(tree, "rev-parse", "HEAD")
+    pr = p.pr(42, 10, head, "codex/worker")
+    pr.update(mergeable=True, labels=[])
+    report = {
+        "schema_version": 2,
+        "state": "done",
+        "wait": None,
+        "pr": 42,
+        "head": head,
+        "verification": [{"status": "passed", "summary": "Verified implementation"}],
+    }
+    initial = json.loads(
+        p.cli(
+            "delegate",
+            "--child",
+            "10",
+            extra={
+                "MANUAL_PR_AFTER_START": json.dumps(pr),
+                "MANUAL_FINAL_SEQUENCE": json.dumps(
+                    [
+                        f"https://github.com/o/r/pull/42 {head}\nPARENT_RESULT "
+                        + json.dumps(report)
+                    ]
+                ),
+            },
+        ).stdout
+    )
+    original = json.loads(
+        p.cli("receive-worker", "--child", "10", "--timeout", "10").stdout
+    )
+    assert original["event"]["pr"] == 42 and original["event"]["head"] == head
+
+    change.write_text("Corrected implementation\n")
+    run_git(tree, "commit", "-am", "Correct reviewed behavior")
+    fixed = run_git(tree, "rev-parse", "HEAD")
+    reviewer, review_calls = fake_reviewer(p)
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps(
+            {
+                "summary": "One blocker",
+                "blockers": [
+                    {
+                        "prs": [42],
+                        "title": "Incorrect behavior",
+                        "detail": "Fix and verify",
+                    }
+                ],
+                "minors": [],
+                "unchecked": [],
+            }
+        )
+    )
+    progress = request(
+        p,
+        [42],
+        reviewer,
+        MANUAL_PR_UPDATES_SEQUENCE=json.dumps(
+            {"2": {"number": 42, "head": {**pr["head"], "sha": fixed}}}
+        ),
+        MANUAL_BLOCKER_REPORT=json.dumps(
+            {
+                "schema_version": 2,
+                "pr": 42,
+                "head_sha": fixed,
+                "wait": None,
+                "responses": [
+                    {
+                        "id": "B1",
+                        "status": "fixed",
+                        "verification": report["verification"],
+                    }
+                ],
+            }
+        ),
+    )
+    join_controller(progression_path(p, progress))
+    status = json.loads(
+        p.cli("merge-status", "--run-id", progress["review_run_id"]).stdout
+    )
+    assert status["status"] == "completed", status
+    assert p.state()["prs"][0]["merged_at"]
+    assert p.state()["issues"]["10"]["state_reason"] == "completed"
+    assert len(review_calls.read_text().splitlines()) == 1
+    for expected in ("blockers_resolved", "completed"):
+        received = json.loads(
+            p.cli("receive-worker", "--child", "10", "--timeout", "0").stdout
+        )
+        assert received["event"]["kind"] == expected
+
+    reply = "同じ担当でマージ後の追加確認を行う。"
+    resume = (
+        "delegate",
+        "--child",
+        "10",
+        "--resume",
+        "--instruction-file",
+        p.note(reply),
+        "--result-id",
+    )
+    rejected = p.cli(*resume, original["event"]["id"], ok=False)
+    failure = json.loads(rejected.stdout)
+    assert rejected.returncode == 2
+    assert "no longer the latest turn" in failure["reason"]
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
+    (action,) = failure["next_actions"]
+    assert action["command"] == "worker-diagnostics"
+    arguments = action["arguments"]
+    assert arguments["child"] == 10 and arguments["worker"] == "primary"
+    diagnosed = json.loads(
+        p.cli(
+            action["command"],
+            "--child",
+            str(arguments["child"]),
+            "--worker",
+            arguments["worker"],
+            parent=str(arguments["parent"]),
+        ).stdout
+    )
+    assert diagnosed["termination_confirmed"]
+    repair = Path(diagnosed["run_dir"])
+    assert repair != Path(initial["run_dir"])
+    identifier = diagnosed["worker_result_id"]
+    assert identifier != original["event"]["id"]
+    resumed = json.loads(p.cli(*resume, identifier).stdout)
+    assert resumed["launch_state"] == "started"
+    assert resumed["delegation_id"] == initial["delegation_id"]
+    ended = json.loads(
+        p.cli("receive-worker", "--child", "10", "--timeout", "10").stdout
+    )
+    assert ended["event"]["run_dir"] == resumed["run_dir"]
+    assert json.loads(p.cli(*resume, identifier).stdout)["run_id"] == resumed["run_id"]
+    runs = [
+        json.loads((directory / "result.json").read_text())
+        for directory in (Path(initial["run_dir"]), repair, Path(resumed["run_dir"]))
+    ]
+    assert len({r["runtime"]["session_id"] for r in runs}) == 1
+    assert runs[-1]["previous_run"] == str(repair)
+    assert reply in (Path(resumed["run_dir"]) / "prompt.md").read_text()
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 3
 
 
 @pytest.mark.parametrize("exit_evidence", ["pid_identity", "reaped"])

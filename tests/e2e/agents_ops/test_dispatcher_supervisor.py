@@ -3582,6 +3582,23 @@ def test_repair_completion_wakes_progression_and_final_notice_wakes_parent_once(
     assert row["dispatch"]["jobs"][repair_id]["phase"] == "ended"
     assert row["dispatch"]["phase"] == "waiting"
     assert row["dispatch"]["wake_requested"] is False
+    development = importlib.import_module("parent.development")
+    delegation = importlib.import_module("parent.delegation")
+    with d.h.store.snapshot():
+        session = d.control._session("o/r#1", row)
+    result = development.inspect_worker(session, 10)
+    assert result["termination_confirmed"] and result["job_id"] == repair_id
+    with d.h.store.snapshot():
+        delegation.prepare_continuation(
+            session,
+            {
+                "resume": True,
+                "replace_session": False,
+                "child": 10,
+                "result_id": result["worker_result_id"],
+                "plan_action": None,
+            },
+        )
     # A saved final notification is independently idempotent and uses the
     # existing dispatcher wake path for the waiting parent.
     state = {

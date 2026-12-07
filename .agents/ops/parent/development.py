@@ -29,7 +29,7 @@ from issues import Issue, task_status
 from lib.agent_settings import implementation_model
 from worker_logs import service as worker_logs
 
-from . import work_targets, worker_preflight, worker_slots
+from . import work_targets, worker_preflight, worker_result, worker_slots
 from .adopted_tasks import check_task_adoptions
 from .execution import (
     authorization,
@@ -505,6 +505,18 @@ def inspect_worker(session: ParentSession, child: int) -> dict[str, Any]:
                 settings=record["contract"]["settings"],
                 final_file=str(directory / "final.md"),
             )
+            followup = job.get("worker_result")
+            if (
+                result["termination_confirmed"]
+                and worker_result.has_resumable_session(record)
+                and (not followup or followup["state"] in worker_result.TERMINAL_STATES)
+            ):
+                from .worker_receipt import managed_result_id
+
+                result.update(
+                    worker_result_id=managed_result_id(session.row["dispatch"], job),
+                    worker_result_generation=session.row["generation"],
+                )
         return result
 
 

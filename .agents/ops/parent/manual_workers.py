@@ -47,6 +47,7 @@ from . import (
     worker_followup,
     worker_notifications,
     worker_preflight,
+    worker_result,
     worker_slots,
 )
 from .execution import authorization, requirement_body
@@ -215,6 +216,19 @@ def repair_for_run(task: dict[str, Any], directory: Path) -> dict[str, Any] | No
         if command[command.index("--run-dir") + 1] == str(directory):
             return object_value(attempt)
     return None
+
+
+def repair_result_id(attempt: dict[str, Any], directory: Path) -> str | None:
+    if attempt["launch_state"] != "ended":
+        return None
+    return digest(
+        [
+            "manual-repair-result",
+            attempt["delegation_id"],
+            attempt["request"]["repair_id"],
+            directory.name,
+        ]
+    )
 
 
 def matching_contract(task: dict[str, Any], record: dict[str, Any]) -> None:
@@ -2109,6 +2123,17 @@ def inspect_manual(
             if (directory / "final.md").is_file()
             else None,
         }
+        if not stop and terminated and (repair := repair_for_run(task, directory)):
+            record = proof["record"]
+            if record["contract"].get("repair") != repair["request"]:
+                raise ValueError("repair runtime does not match the saved request")
+            if worker_result.has_resumable_session(record) and (
+                identifier := repair_result_id(repair, directory)
+            ):
+                response.update(
+                    worker_result_id=identifier,
+                    worker_result_generation=generation,
+                )
     if notice is not None:
         # Keep the caller's operation lock through the delivery receipt update.
         # The original launcher may still be recording the same termination.
