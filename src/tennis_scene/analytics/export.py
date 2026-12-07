@@ -18,7 +18,10 @@ from src.tennis_scene.analytics.identity.attribution import (
     SHOT_ATTRIBUTION_FIELDS,
     derive_shot_attributions,
 )
-from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
+from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSIONS,
+    active_pair_assignments,
+)
 from src.tennis_scene.analytics.input_policy import (
     snapshot_policy,
     validate_input_scope,
@@ -349,6 +352,7 @@ def export_records(
             connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
             point_ids=select(points.c.id).where(conditions["points"]),
         ))
+    records["team_pair_assignments"] = active_pair_assignments(records["team_pair_assignments"])
     if mode is None and any(
         row["assignment_version"] in ASSIGNMENT_VERSIONS
         for row in records["team_pair_assignments"]

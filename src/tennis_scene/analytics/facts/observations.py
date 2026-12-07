@@ -218,6 +218,8 @@ def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRec
             "assignment_version": row["assignment_version"],
             "global_player_ids": evidence.get("global_player_ids"),
         }
+        if "bridged_gaps" in evidence:
+            metadata["bridged_gaps"] = evidence["bridged_gaps"]
         table = "team_pair_assignments"
         source = FactSource(table, row_id, SourceKind.COURT_PAIR, "pair_key")
         pair_candidate = (

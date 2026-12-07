@@ -14,6 +14,7 @@ from sqlalchemy import Engine, insert, select, update
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.statistics_attribution import AttributionReader
 from tests.support.tennis_scene.analytics_identity import make_identity_fixture
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
@@ -286,6 +287,40 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
     assert len(upgraded["team_pair_assignments"]) == len(legacy["team_pair_assignments"])
     assert {row["assignment_version"] for row in upgraded["team_pair_assignments"]} == {"s3_court_pairs.v2"}
     _verify_export(upgraded)
+
+    clips = {row["clip_name"]: row["id"] for row in upgraded["clips"]}
+    duplicate_clip, legacy_clip = clips["clip_012"], clips["clip_030"]
+    with postgres_db.begin() as connection:
+        current = connection.execute(
+            select(pair_table).where(pair_table.c.clip_id == duplicate_clip)
+        ).mappings()
+        for row in list(current):
+            legacy_row = {key: value for key, value in row.items()
+                          if key not in ("id", "created_at", "updated_at")}
+            legacy_row["assignment_version"] = "s3_court_pairs.v1"
+            legacy_row["evidence_json"] = {
+                key: value for key, value in row["evidence_json"].items() if key != "bridged_gaps"
+            }
+            connection.execute(insert(pair_table).values(**legacy_row))
+        connection.execute(update(pair_table).where(pair_table.c.clip_id == legacy_clip)
+                           .values(assignment_version="s3_court_pairs.v1"))
+
+    mixed = json.loads(_call(capsys, ["export", *scope]))
+    assert len(mixed["team_pair_assignments"]) == len(upgraded["team_pair_assignments"])
+    assert mixed["shot_attributions"] == upgraded["shot_attributions"]
+    assert {row["assignment_version"] for row in AttributionReader(mixed).pairs[legacy_clip]} == {
+        "s3_court_pairs.v1"
+    }
+    for command in (["export"], ["read", "--mode", "strict"]):
+        ledger = json.loads(_call(capsys, ["facts", *command, *scope]))
+        records = [row for row in ledger["records"]
+                   if row["kind"] in ("court_pair", "scoring_team")
+                   and row["subject"]["clip_db_id"] == duplicate_clip]
+        assert len(records) == 4
+        for row in records:
+            assert (row["subject"]["frame"], row["subject"]["end_frame"]) == (0, 36)
+            assert row["metadata"]["assignment_version"] == "s3_court_pairs.v2"
+            assert row["metadata"]["bridged_gaps"] == [{"start_frame": 18, "end_frame": 20}]
     _call(capsys, ["db", "check"])
 
 

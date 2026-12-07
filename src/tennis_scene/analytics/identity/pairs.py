@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import groupby
 from math import ceil
@@ -22,7 +22,8 @@ from src.tennis_scene.schema import SceneResult
 
 MAPPING_VERSION = "s3_identity.v1"
 ASSIGNMENT_VERSION = "s3_court_pairs.v2"
-ASSIGNMENT_VERSIONS = ("s3_court_pairs.v1", ASSIGNMENT_VERSION)
+PREVIOUS_ASSIGNMENT_VERSION = "s3_court_pairs.v1"
+ASSIGNMENT_VERSIONS = (PREVIOUS_ASSIGNMENT_VERSION, ASSIGNMENT_VERSION)
 NET_DEADBAND_M = 0.35
 MIN_STABLE_SECONDS = 0.25
 MAX_BRIDGED_GAP_SECONDS = 0.25
@@ -31,6 +32,15 @@ MAX_PLAYER_SPEED_MPS = 12.0
 
 Members = tuple[str, ...]
 Partition = tuple[Members, Members]
+
+
+def active_pair_assignments(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Use the complete v2 assignment for each clip that has been upgraded."""
+    upgraded = {row["clip_id"] for row in rows if row["assignment_version"] == ASSIGNMENT_VERSION}
+    return [
+        row for row in rows
+        if row["assignment_version"] != PREVIOUS_ASSIGNMENT_VERSION or row["clip_id"] not in upgraded
+    ]
 
 
 @dataclass(frozen=True)
