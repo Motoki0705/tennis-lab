@@ -70,6 +70,7 @@ class ObservationClip:
     assembly_sha256: str
     arrays: Mapping[str, Any]
     projected_ball_sha256: str | None = None
+    ball_direct_support: NDArray[np.bool_] | None = None
 
     @property
     def observation_sha256(self) -> str:
@@ -134,6 +135,7 @@ def _read_assembly(
 def _decode_observations(
     directory: Path, index: dict[str, Any], base: dict[str, Any],
     row: dict[str, Any], names: tuple[str, ...],
+    *, read_ball_support: bool = False,
 ) -> ObservationClip:
     ref = index["artifacts"]["scene_assembly"]
     payload = base["payload"]
@@ -144,14 +146,46 @@ def _decode_observations(
     )
     if arrays["ball_3d"].shape != (row["frames"], 3) or arrays["ball_3d"].dtype != np.float32:
         raise ValueError(f"{row['clip_id']}: invalid ball observations")
+    direct = None
+    if read_ball_support and payload.get("ball_vis") is not None:
+        metadata = payload["metadata"]
+        external = metadata.get("external_ball")
+        has_status_codes = external is not None and "status_codes" in external
+        detected_views = (
+            external is None
+            and "reused_ball" not in metadata
+            and metadata.get("ball_observation_contract") == "single_detection_per_camera_frame"
+        )
+        if has_status_codes or detected_views:
+            views = np.asarray(
+                unpack_value(
+                    payload["ball_vis"], (directory / ref["path"]).resolve().parent, base["arrays"]
+                )
+            )
+            if views.dtype != np.bool_ or views.ndim != 2 or views.shape[1] != row["frames"]:
+                raise ValueError(f"{row['clip_id']}: invalid per-view ball observations")
+            if has_status_codes:
+                statuses = np.asarray(external["status_codes"])
+                labels = external["status_labels"]
+                if (
+                    statuses.shape != views.shape
+                    or not np.issubdtype(statuses.dtype, np.integer)
+                    or "observed" not in labels
+                    or ((statuses < 0) | (statuses >= len(labels))).any()
+                ):
+                    raise ValueError(f"{row['clip_id']}: invalid ball observation status")
+                views = views & (statuses == labels.index("observed"))
+            direct = views.sum(axis=0) >= 2
     return ObservationClip(
-        row["clip_id"], row["frames"], float(row["fps"]), ref["sha256"], arrays
+        row["clip_id"], row["frames"], float(row["fps"]), ref["sha256"], arrays,
+        ball_direct_support=direct,
     )
 
 
 def read_unlabeled_observations(
     root: Path, row: dict[str, Any], *, extra_columns: tuple[str, ...] = (),
     required_scene_version: int | None = None,
+    read_ball_support: bool = False,
 ) -> ObservationClip:
     """Read selected columns from scene assembly without opening annotation assets."""
     directory, index, base = _read_assembly(root, row)
@@ -159,9 +193,10 @@ def read_unlabeled_observations(
         version = base["payload"]["metadata"].get("scene_schema_version")
         if type(version) is not int or version != required_scene_version or base["output_version"] != required_scene_version:
             raise ValueError(f"{row['clip_id']}: scene assembly requires SceneResult v{required_scene_version} metadata and descriptor")
-    return _decode_observations(
-        directory, index, base, row, (*_BALL_COLUMNS, *_PLAYER_COLUMNS, *extra_columns)
-    )
+    columns = (*_BALL_COLUMNS, *_PLAYER_COLUMNS, *extra_columns)
+    if read_ball_support and "ball_3d_estimated" in base["payload"]:
+        columns = (*columns, "ball_3d_estimated")
+    return _decode_observations(directory, index, base, row, tuple(dict.fromkeys(columns)), read_ball_support=read_ball_support)
 
 
 def read_observations(
@@ -329,6 +364,7 @@ def auto_geometry_events(
             ),
             court_side=side,
             status="uncertain" if not UNSUPPORTED_CONTACT.isdisjoint(event.flags) else None,
+            fractional_frame=cast(float | None, event.features.get("refined_contact_time")),
             in_point=not rejected and (started or event.kind == "shot"),
             excluded_reason=CONTACT_KIND_UNSUPPORTED if rejected else None,
         )

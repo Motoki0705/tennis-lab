@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_stream_fingerprints,
     resolve_stream_evidence,
 )
+from src.tennis_scene.analytics.contact_refinement import REFINED_SOURCE
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
@@ -742,6 +743,7 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     sidecars = read_auto_identities(links, links_pin)
     release = read_auto_release(root, pin, settings, sidecars)
     [clip] = release.clips
+    assert clip.stream.producer == REFINED_SOURCE
     originally_available = clip.observed.arrays["ball_3d_valid"]
     positions = clip.observed.arrays["ball_3d"]
     unedited = project_auto_clip(
@@ -784,6 +786,19 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
             )
         [event_stream] = tables["event_streams"]
         assert event_stream["input_sha256"] == source.observed.observation_sha256
+        if name == "control":
+            [stored_clip] = tables["clips"]
+            other_clip = {**stored_clip, "id": stored_clip["id"] + 1}
+            mixed = {
+                **tables,
+                "clips": [stored_clip, other_clip],
+                "event_streams": [event_stream, {
+                    **event_stream, "id": event_stream["id"] + 1, "clip_id": other_clip["id"],
+                    "producer": deletion.stream.producer, "producer_version": deletion.stream.producer_version,
+                }],
+            }
+            with pytest.raises(ValueError, match="cannot mix contact refinement"):
+                validate_inputs(mixed, policy)
         _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
         indexes[name] = index_cells(cells, tables)
         [point] = tables["points"]
@@ -1048,6 +1063,8 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
             point_id=point_id, provenance_json=provenance,
         ))
         changed = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+        with pytest.raises(ValueError, match="rule stream contact digest"):
+            read_statistics_tables(connection, context, owner, "auto", None, None, pin)
     assert changed.keys() == references[1].keys()
     assert resolve_stream_evidence(indexes[1], changed, units[1]) != expected
 

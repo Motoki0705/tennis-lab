@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from src.tennis_scene.analytics.events import StreamEvent, stream_coverage
@@ -23,12 +25,14 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
 )
 from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
+    _decode_observations,
     detect_events,
     digest_json,
 )
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.ball_events.rules import EventKind
+from src.tennis_scene.pipeline.storage.codec import encode_value
 from tests.support.tennis_scene.auto_scene import (
     FPS,
     FRAMES,
@@ -44,6 +48,35 @@ _PROFILE = resolve_profile(dataset_id="meiji_4cam", sport_type="soft_tennis")
 
 def _clip() -> ObservationClip:
     return ObservationClip("video_000/clip_000", FRAMES, FPS, "a" * 64, ace_arrays())
+
+
+def test_direct_ball_support_counts_only_used_and_observed_views(tmp_path: Path) -> None:
+    # Frame 1 has an estimated view and frame 2 has an observed position outside the image.
+    arrays: dict[str, Any] = {}
+    payload = encode_value(
+        {
+            "ball_3d": np.zeros((3, 3), dtype=np.float32),
+            "ball_vis": np.array([[True, True, True], [True, True, False]]),
+            "metadata": {
+                "external_ball": {
+                    "status_labels": ["observed", "estimated"],
+                    "status_codes": [[0, 0, 0], [0, 1, 0]],
+                },
+            },
+        },
+        tmp_path,
+        arrays,
+    )
+    observed = _decode_observations(
+        tmp_path,
+        {"artifacts": {"scene_assembly": {"sha256": "a" * 64, "path": "artifact.json"}}},
+        {"payload": payload, "arrays": arrays},
+        {"clip_id": "synthetic/clip", "frames": 3, "fps": FPS},
+        ("ball_3d",),
+        read_ball_support=True,
+    )
+    assert observed.ball_direct_support is not None
+    assert observed.ball_direct_support.tolist() == [True, False, False]
 
 
 def test_segments_open_only_at_serves_after_a_pause_in_play() -> None:

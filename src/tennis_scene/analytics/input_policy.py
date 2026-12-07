@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from src.tennis_scene.analytics.contact_refinement import REFINED_SOURCE
 from src.tennis_scene.analytics.events import (
     coverage_status,
     frame_in_coverage,
@@ -554,6 +555,12 @@ def validate_inputs(
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
+    editions = {
+        (stream.get("producer"), stream.get("producer_version"))
+        for stream in streams.values()
+    }
+    if any(producer == REFINED_SOURCE for producer, _ in editions) and len(editions) != 1:
+        raise ValueError("An Auto ingest cannot mix contact refinement producers or versions")
     for stream in streams.values():
         source_kind = stream["source_kind"]
         policy.require("events", source_kind)
@@ -563,6 +570,10 @@ def validate_inputs(
                 f"{clip['clip_id']}: Unsupported rule stream producer {stream['producer']!r}. "
                 "Reingest the pinned observations."
             )
+        if stream.get("producer") == REFINED_SOURCE:
+            configuration = stream.get("provenance_json", {}).get("configuration")
+            if not isinstance(configuration, dict) or stream.get("producer_version") != digest_json(configuration):
+                raise ValueError("Contact refinement configuration disagrees with its saved producer version")
         frames = clip["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):
