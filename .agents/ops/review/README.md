@@ -1,6 +1,6 @@
 # 正式レビューとマージの自動進行
 
-親が使う操作は [レビューとマージ](../../skills/parent-session/references/review.md)、中断後の照合は [復旧](../../skills/parent-session/references/recovery.md) を参照。
+親の判断は [レビューと受入](../../skills/parent-session/SKILL.md#レビューと受入)、現在の操作と入力は親CLIの応答とヘルプを参照する。
 
 ## 実行と保存
 
@@ -18,8 +18,7 @@
 controllerと標準review runnerは固定した版を使い、保存済みの `checkout` でGit照会・fetch・レビュー用worktree作成を行う。
 `git-sync` と共有するlockはレジストリ処理の区間で取得する。
 
-起動の失敗は `controller_start_failed` として進行に記録する。CLIのエラーと `controller.log` で原因を確認し、
-`merge-continue --run-id RUN --instruction-file FILE` で再開できる。
+起動の失敗は `controller_start_failed` として進行に記録する。CLIのエラーと `controller.log` に原因が残る。
 稼働中のcontrollerからの結果は [親CLIの受領](../parent/README.md#ワーカーの起動と受領) に届く。
 
 メインcheckoutから `merge_gate.py --state` を直接実行した場合は、同じcheckoutの版を保護する。
@@ -54,7 +53,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 ## マージ前検証とmainの前進
 
-- PR CIは使用しない。正式レビューが完了し、すべてのblockerの対応が確定したら、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存を確認してそのHEADを指定してマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。
+- PR CIは使用しない。正式レビューが完了し、すべてのblockerの対応が確定したら、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存を確認してそのHEADを指定してマージする。自動マージは人間が有効にした `AGENT_AUTO_MERGE=1` のもとで行い、`needs-human` や停止指定が残る対象を保留する。コンフリクトがなければ `main` の前進で取り込みをやり直さない。
 - コンフリクトやPR形状エラーがある場合は作成ワーカーの自動修正へ進み、push後は新HEADのマージ前検証（`gate_wait`）へ戻る。
 - マージ後はmerge commitと対象Issueの `closed/completed` を確認して完了にする。
 
@@ -73,15 +72,43 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 進行readerや候補のstate検査を変更すると、push前の規約テストで保存済み段階の読み取りを確認する。
 
+## 記録専用PRの実行証拠
+
+独立した実験・文献の記録と、それを再現する同梱スクリプトを記録専用PRにまとめる。実装・検査器・スキーマ・運用設定の変更は通常PRで扱う。記録だけでIssueの受入条件を満たすときは `Closes #<issue>`、実装に付随する記録は `Refs #<issue>, #<実装PR>` を使う。PR本文に閉鎖対象を明記する。
+
+[検査器](knowledge_evidence.py) は `## 実行証拠` の本文を1つの `json` コードブロックとして読み、PRの完全HEADと照合する。補足は別の節に書く。実行が受入条件にあるか、再現スクリプトに変更がある場合は、その版でのコマンド、終了値、観測した結果を示す。
+
+````markdown
+## 実行証拠
+
+```json
+{
+  "head_sha": "0123456789abcdef0123456789abcdef01234567",
+  "status": "passed",
+  "command": "bash knowledge/runs/example/repro.sh",
+  "exit_code": 0,
+  "result": "評価32件が完了し、指定された全出力を生成した。"
+}
+```
+
+## 実行の補足
+
+評価条件とログの保存先は記録ノードに記載した。
+````
+
+実行を伴わない受入では `head_sha` と `"status": "not_required"` を記す。HEADを更新したら実行証拠と親の受入確認を結び直す。親が提出する受入確認の入力は `tl parent merge-knowledge --help` を参照する。
+
 ## 自動修正の入力と失敗
 
 - dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
-- blockerはレビュー結果の順に `B1`、`B2` と採番し、影響を受ける各PRの作成ワーカーの同じsessionへ対象HEADと一緒に渡す。結び直しでレビュー入力が変わった場合は、指摘IDにラウンドを含める（例 `R2-B1`）。未対応の指摘と親の判断理由を次の修正ターンに引き継ぐ。修正は新しいpush済みHEADと指摘ごとの成功した検証を照合する。異議や受入条件・範囲・合意の変更依頼は `blocker_objection`、作成ワーカー不在・再開不能・報告欠落・上限到達は理由付きの `parent_wait` になる。親の操作は [レビューとマージ](../../skills/parent-session/references/review.md#通知を受けたら) を参照する。
-- blocker対応はPRとレビュアーの判定ラウンドごとに、作成ワーカーが開始した新規修正を3回まで行う。起動前に拒否された回と検証待ちからの再開は別に数える。起動した修正の報告を回収できなかった場合は修正に含める。検証結果はレビューcontrollerが読み、同じ作成ワーカーへ最大6回渡す。上限の応答に現在の枠と累計の `repair_usage`（新規修正・未起動・検証待ち・検証結果での再開）が残る。親が `merge-continue` で続行を判断すると、指摘・修正・待機の履歴を保持したまま回数枠を開き、同じ作成ワーカーを続ける。応答の書式は [修正ターンの指示](../lib/repair_turn.py) にある。
+- blockerはレビュー結果の順に `B1`、`B2` と採番し、影響を受ける各PRの作成ワーカーの同じsessionへ対象HEADと一緒に渡す。結び直しでレビュー入力が変わった場合は、指摘IDにラウンドを含める（例 `R2-B1`）。未対応の指摘と親の判断理由を次の修正ターンに引き継ぐ。修正は新しいpush済みHEADと指摘ごとの成功した検証を照合する。異議や受入条件・範囲・合意の変更依頼は `blocker_objection`、作成ワーカー不在・再開不能・報告欠落・上限到達は理由付きの `parent_wait` になる。
+- blocker対応はPRとレビュアーの判定ラウンドごとに、作成ワーカーが開始した新規修正を3回まで行う。未起動と検証待ちからの再開は別に数える。起動した修正の報告を回収できなかった場合は修正に含める。検証結果はレビューcontrollerが読み、同じ作成ワーカーへ最大6回渡す。上限の応答は現在の枠と累計を `repair_usage` に記録する。修正の続行は `merge-continue` の `request_fix`、検証待ちの続行は `--instruction-file` で指示できる。親が続行を判断すると履歴を保持したまま回数枠を開く。応答の書式は [修正ターンの指示](../lib/repair_turn.py) にある。
 - 修正直送中に親の台帳が競合すると、担当・世代と保存済みの起動証拠を照合し、同じ修正依頼の起動を最大3回再試行する。dispatcherは起動直前の競合でも同じ予約を次の起動周期に戻す。この再試行は修正ターン数に加算しない。競合が続けば `repair_registry_busy` を含む理由で停止する。台帳の更新が落ち着いた後に、受領した案内に沿って `merge-continue` でレビューを続けられる。
 - 修正の起動直前に `needs-human` が確認できた場合は起動前に取り消し、直前に実行した作成ワーカーのターンを再開元にする。人間の判断を反映してラベルを解除した後、`merge-continue` でレビューを続けられる。
-- コンフリクト・PR形状の修正には停止理由と対象HEADを渡す。この修正にも新規修正3回と検証結果での再開6回の枠を個別に設ける。修正済みのblockerがある場合、後続のblocker修正と競合・PR形状修正にも指摘別の再検証を含める。更新後のHEADと検証したcommitを全件照合し、証拠が揃うとマージ前検証を進める。親が競合を引き取った場合は [同じレビューを続ける判断JSON](../../skills/parent-session/references/review.md#通知を受けたら) で新HEADの検証を渡す。すべての自動修正で共通の指示入力上限を適用する。
+- コンフリクト・PR形状の修正には停止理由と対象HEADを渡す。この修正にも新規修正3回と検証結果での再開6回の枠を個別に設ける。修正済みのblockerがある場合、後続のblocker修正と競合・PR形状修正にも指摘別の再検証を含める。親が競合を引き取った場合も、更新後のHEADと指摘ごとの検証を全件照合する。証拠が揃うとマージ前検証を進める。すべての自動修正で共通の指示入力上限を適用する。
 - `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
+
+GitHubで未マージのPRを閉じ、controllerが止まった後は `merge-abandon --run-id RUN --pr 1250 --reason '取り下げ理由'` でそのPRの進行を取り下げる。`merge-status` の対象は `withdrawn` になり、未解決の指摘に `pr_withdrawn` と理由が残る。同じrunのほかのPRは続行できる。受入証拠が取り下げたPRに付いていた場合は、マージ済み成果を確認し、`verify-result --child CHILD --pr MERGED_PR --evidence-file FILE` にその検証を登録する。
 
 ## GitHub の再観測
 
@@ -92,7 +119,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 有効な結果を得たrunの正式レビューは1回で確定する。`review-request` を再送すると既存runを返す。通常の `merge-continue` は元のラウンドを継続し、完了済みのrunner出力から保存結果を回収する。
 
-[結び直し](../../skills/parent-session/references/recovery.md#同じ-run-を結び直す)で正式レビューの入力が変わった場合は、旧ラウンドを履歴に残し、同じrun内で新しいラウンドを予約する。再試行の上限は新しい入力の初回起動から数える。
+`merge-rebind` で正式レビューの入力が変わった場合は、旧ラウンドを履歴に残し、同じrun内で新しいラウンドを予約する。再試行の上限は新しい入力の初回起動から数える。
 
 障害時は `merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md` で、`merge-status` の `review.round` にある失敗ラウンドを指定する。run単位で明示再試行は最大2回、初回を含めて最大3ラウンド。全対象PRと前回から同じHEAD、現在の担当・世代・実行根拠を照合して、次のラウンドを保存する。同じラウンドへの指示の再送は拒否する。
 

@@ -127,7 +127,7 @@ commitが同じだけで作業中コードも同じとは認定せず、未観�
 ## レビューの因果リンク
 
 `decide` で観測した自動進行の結果と親の次の操作を結び、返された判断IDを `review-request` または `merge-continue` へ渡す。前回結果と比較のmetadataを指定すれば、その因果関係を明示して保存する。
-CLIのレビュー・CI・修正・merge・merge後確認は `machine` として捕捉し、親の確認に読み替えない。`merge-continue` は親の指示を記録し、`--rereview` が追加の大局レビューの明示要求になる。
+自動進行のレビュー・修正・マージ・マージ後確認は `machine` として捕捉する。親が `merge-continue` で渡した指示は親の行動として記録する。
 状態・復旧・モデル選択は [自動進行の契約](../review/README.md) に従う。capture自体は作業起動やGit公開を行わない。[非公開比較](../review/evaluation/README.ja.md)の歴史資料は分離して保持する。
 
 ## 親の判断を明示記録する
@@ -164,7 +164,7 @@ conditions/expected_resultを指定し、IDはCLIが割り当てる。初回判�
 
 終了時改善の `improvement-decide` は候補正本への人間判断を記録するが、終了済み元親のjournal公開権限を広げない。
 改善親側のagreeで承認を観測し、別graphの記録IDを直接つなぐ代わりに元コメントURLを参照する。
-手順・人間確認の保証範囲は [終了時改善](../../skills/parent-session/references/finish.md#次回改善)を参照する。
+手順・人間確認の保証範囲は [終了時改善](../parent/README.md#終了時の改善提案)を参照する。
 
 ## 捕捉失敗と復旧
 
@@ -489,15 +489,8 @@ readyなenvelopeは固定版を保持し、未準備の捕捉は同じrenderer/g
 batchがmergedでも、新しい捕捉やblockedが残れば未公開となる。exit 0のpendingを成功と扱わず、
 errorかblockedがあればexit 2。
 
-workflowの正確な除外パターンは `ci.yml`・`pull-request-labeler.yml`、追跡許可は
-`.gitignore` を正本とする。既存3ファイル、新event、各階層READMEだけを扱い、
-公開実装や任意のrawログを除外しない。`paths-ignore` はパスだけを見て、変更種別や内容は
-検査しない。既存eventの編集、READMEへの手書き追加、新形式とworker 3ファイルの混在だけの
-通常PRでもCIとlabelerは省略され得るが、限定公開例外を得るわけではない。
-専用公開コマンドが全内容とREADME再生成のバイト単位一致を検査し、通常の `merge_gate.py` は
-レビューと対象HEADの `Python` 成功を要求して、check欠落を拒否する。
-この2つの検査が境界を保証する。workflowの省略自体は内容の保証ではない。
-GitHub native path filterの制約は残る。実workflowの省略とGitHub表示は実装merge後の #1817 で確認する。
+[labeler](../../../.github/workflows/pull-request-labeler.yml) はパスで対象を選ぶ。専用マージの可否は
+この節の内容検査で判断する。公開実装を変更するPRは [通常の正式レビューとマージ](../review/README.md) の対象。
 
 ## 検証
 

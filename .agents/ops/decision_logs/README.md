@@ -188,7 +188,7 @@ command (or review/merge command); its later results reference the linked action
 
 `improvement-decide` records human judgment in the canonical candidate without extending publication authority over an ended source journal.
 The successor captures approval when importing it through agree. Cross-parent references use the source comment URL, not a foreign graph record ID.
-See [end-of-task improvements](../../skills/parent-session/references/finish.md#次回改善) for the operation and human-confirmation trust boundary.
+See [end-of-task improvements](../parent/README.md#終了時の改善提案) for the operation and human-confirmation trust boundary.
 
 ## Capture failure and recovery
 
@@ -585,18 +585,9 @@ captures have confirmed published facts; a merged batch can still leave newer or
 blocked captures unpublished. Pending with exit 0 is not publication success;
 errors or blocked captures return exit 2.
 
-The exact workflow patterns live in `ci.yml` and `pull-request-labeler.yml`; ignore
-rules live in `.gitignore`. They cover the existing three files and the new event
-and hierarchy README paths, never the publisher implementation or arbitrary raw
-logs. `paths-ignore` checks paths only, not change status or contents: an ordinary
-PR editing an existing event, adding hand-written README text, or mixing the new
-format with the worker three files can also skip CI and labeler. This grants no
-publication exception. The dedicated publication command checks the complete
-contents and exact regenerated README bytes; the normal `merge_gate.py` still
-requires review and successful `Python` at that PR's HEAD, and rejects a missing
-check. These two checks enforce the boundary, not workflow suppression. Native
-GitHub path-filter limits still apply. Live workflow suppression and GitHub
-rendering must be checked after the implementation merges, as part of #1817.
+The [labeler](../../../.github/workflows/pull-request-labeler.yml) selects by path.
+The checks in this section determine eligibility for dedicated publication.
+Changes to the publisher follow [ordinary review and merge](../review/README.md).
 
 ## Validation
 
