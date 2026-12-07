@@ -42,7 +42,7 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
 )
 
 
-def second_clip_balls(stages, kind):
+def second_clip_calls(stages, kind):
     # The first clip retains the fixture's fully observed 24-frame rally.
     frames = 24
     xyz = np.c_[1 + np.arange(frames) * .05, -8 + np.arange(frames) * .3, np.full(frames, 1.4)]
@@ -88,7 +88,7 @@ def prefix_stores(tmp_path, monkeypatch, kind, *, uncertain_drift=False):
     pins = {}
     for i, source in enumerate(sources):
         if i == 1:
-            second_clip_balls(pipeline.components, kind)
+            second_clip_calls(pipeline.components, kind)
         store = ClipStore(tmp_path / f"clip-{i}", json_value(source))
         nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity, video_court=court,
                                     overrides=pipeline.components)
@@ -108,7 +108,7 @@ def build(pipeline, court, pins, tmp_path, **options):
 
 
 def acquisition(tmp_path, **kwargs):
-    return VideoArtifactConfig(directory=tmp_path / "side", dataset_id="fixture", video_id="video_000", rebuild=False, **kwargs)
+    return VideoArtifactConfig(directory=tmp_path / "side", dataset_id="match_001", video_id="match_001", rebuild=False, **kwargs)
 
 
 def build_request(tmp_path, pins, selection=None):
@@ -160,7 +160,7 @@ def assert_retired_side_input_cannot_reuse_build(
 
 def republish_second_ball_stream(pipeline, court, store, source):
     previous = {name: stage.result for name, stage in pipeline.components.items() if name.startswith('ball_detection/')}
-    second_clip_balls(pipeline.components, "static")
+    second_clip_calls(pipeline.components, "static")
     nodes = standard_definition(replace(pipeline.config, video_court_side=None), source, code_identity=pipeline.code_identity,
                                 overrides=pipeline.components, video_court=court)
     ComponentRunner(nodes, ClipStore(store, json_value(source)), overwrite=True).run([f"ball_points/{c}" for c in CAMERAS])
@@ -220,7 +220,7 @@ def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch
     assert pipeline.last_receipt["video_court_side"]["evidence"] == "player"
 
     make_build_request(tmp_path, paths)
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     inputs = resolve_dataset_clip(dataset, select_dataset_clips(dataset, CLIPS[:1])[0])
     directory = inputs.clip_dir / ANNOTATION_RELATIVE_DIR
     shutil.copytree(pins[CLIPS[0]].directory, directory)
@@ -278,7 +278,7 @@ def test_clip_verdict_and_full_video_decision(tmp_path, monkeypatch, kind, statu
         assert not (store / "exports").exists()
     else:
         # Only execute the side target: a static/ambiguous ball may independently fail a later 3D gate.
-        second_clip_balls(pipeline.components, kind)
+        second_clip_calls(pipeline.components, kind)
         nodes = standard_definition(pipeline.config, pins[CLIPS[1]].source, code_identity=pipeline.code_identity,
                                     overrides=pipeline.components, video_court=court, video_court_side=artifact)
         runner = ComponentRunner(nodes, ClipStore(store, json_value(pins[CLIPS[1]].source)))
@@ -315,7 +315,7 @@ def test_build_once_load_and_invalidate_only_side_consumers(tmp_path, monkeypatc
     request = build_request(tmp_path, pins).request
     cfg = runtime(tmp_path, overrides=(
         "court_kp.mode=video_shared", "court_kp.video_shared.action=load", "court_kp.video_shared.directory=shared",
-        "court_kp.video_shared.dataset_id=fixture", "court_kp.video_shared.video_id=video_000",
+        "court_kp.video_shared.match_id=match_001",
         f"court_kp.video_shared.artifact_digest={court.digest}", "court_side.mode=video_shared",
         "court_side.video_shared.action=build", "court_side.video_shared.directory=side",
         "court_side.video_shared.request=inputs.json", f"court_side.video_shared.request_sha256={dual_sha256(request)}",
@@ -435,7 +435,7 @@ def test_reject_foreign_missing_and_stale_inputs(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="all clips"):
         build(pipeline, court, {CLIPS[0]: pins[CLIPS[0]]}, tmp_path)
     with pytest.raises(ValueError, match="membership"):
-        build(pipeline, court, {**pins, CLIPS[1]: replace(pins[CLIPS[1]], source=replace(sources[1], clip_id="other/clip_a"))}, tmp_path)
+        build(pipeline, court, {**pins, CLIPS[1]: replace(pins[CLIPS[1]], source=replace(sources[1], clip_id="other/clip_000"))}, tmp_path)
     with pytest.raises(ValueError, match="repeated"):
         build(pipeline, court, pins, tmp_path, evidence_clip_ids=[CLIPS[0], CLIPS[0]])
     artifact = build(pipeline, court, pins, tmp_path)
@@ -485,7 +485,7 @@ def test_reject_foreign_missing_and_stale_inputs(tmp_path, monkeypatch):
     (("court_side.mode=guess",), "must be clip or video_shared"),
     (("court_side.video_shared.action=build",), "require court_side.mode=video_shared"),
     (("court_kp.mode=video_shared", "court_kp.video_shared.action=load", "court_kp.video_shared.directory=shared",
-      "court_kp.video_shared.dataset_id=fixture", "court_kp.video_shared.video_id=video_000",
+      "court_kp.video_shared.match_id=match_001",
       "court_kp.video_shared.artifact_digest=" + "a" * 64, "court_side.mode=video_shared",
       "court_side.video_shared.directory=side"), "acquisition and scope must be explicit"),
 ])
@@ -636,7 +636,7 @@ def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp
 
     pipeline, paths, sources, court, pins = prefix_stores(tmp_path, monkeypatch, "conflict")
     make_build_request(tmp_path, paths)
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     a, b = [resolve_dataset_clip(dataset, record) for record in select_dataset_clips(dataset, CLIPS)]
     cfg = replace(pipeline.config, video_court_side=build_request(tmp_path, pins))
     pipeline.config = cfg

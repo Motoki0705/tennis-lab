@@ -10,9 +10,13 @@ from typing import Literal
 import numpy as np
 
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.auto import read_auto_identities
+from src.tennis_scene.analytics.ingest.published_clip import (
+    MATCH_ANNOTATION_SHA256,
+    MATCH_ID,
+)
 from src.tennis_scene.analytics.ingest.score_adapter import (
-    MEIJI_PROJECTS_SHA256,
     ScoredVideo,
     read_scores,
 )
@@ -33,6 +37,9 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    ball_out_of_player_reach,
+)
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     load_ground_truth,
@@ -53,8 +60,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
     court_rosters,
     excluded_contact_windows,
+    residual_ball_windows,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
@@ -140,7 +149,7 @@ def read_meiji_observations(
             release_root,
             rows[clip.clip_id],
             with_players=False,
-            extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else (),
+            extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else ("player_position", "player_valid"),
         )
         track = session.trajectory(clip.coverage)
         for array in (track.positions, track.valid, clip.coverage):
@@ -172,6 +181,29 @@ def read_meiji_observations(
                 excluded_contact_windows=excluded_contact_windows(
                     clip.events, num_frames=session.frames
                 ),
+                dead_ball_windows=residual_ball_windows(
+                    clip.provenance["unlabelable_intervals"]
+                ),
+                restart_blockers=tuple(
+                    event.frame
+                    for event in clip.events
+                    if not event.adopted_in_v4
+                    and (
+                        event.kind == "unknown"
+                        or event.kind == "shot"
+                        and event.evidence.get("old_subtype") in (
+                            None, "serve", "serve_overhead", "serve_underhand"
+                        )
+                    )
+                ),
+                unadopted_shot_frames=tuple(
+                    event.frame
+                    for event in clip.events
+                    if not event.adopted_in_v4 and event.kind in ("shot", "unknown")
+                ),
+                ball_out_of_reach=ball_out_of_player_reach(
+                    track, session.arrays["player_position"], session.arrays["player_valid"], 4
+                ),
             )
         )
     pins = {"v6_manifest_sha256": V6_MANIFEST, "v6_sums_sha256": V6_SUMS}
@@ -179,6 +211,7 @@ def read_meiji_observations(
         pins.update(
             player_identity_links_sha256=sidecars.links_sha256,
             player_identity_registry_sha256=sidecars.links["identity_registry_sha256"],
+            court_pair_assignment_version=ASSIGNMENT_VERSION,
         )
     return MeijiObservations(
         MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries), release, pins
@@ -350,7 +383,8 @@ def read_meiji_references(
     v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
     _check_reference_timeline(v4, loaded.release)
     video = read_scores(
-        v4, root / "projects.json", resolver, projects_sha256=MEIJI_PROJECTS_SHA256
+        v4, MatchLayout.under(resolver.roots.data_root, MATCH_ID).root, resolver,
+        annotation_sha256=MATCH_ANNOTATION_SHA256,
     )
     gt_root = root / "point_outcome_gt"
     original_path = gt_root / "terminal_cause_gt.v1.json"

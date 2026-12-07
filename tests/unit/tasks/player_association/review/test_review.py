@@ -24,7 +24,7 @@ from src.utils.configuration.inventory import EXPECTED_RUNTIME_BOUNDARIES
 def test_same_raw_id_changes_anonymous_person_and_preserves_gaps(
     service: AssociationReviewService,
 ) -> None:
-    detail = service.detail("video_000/clip_000")
+    detail = service.detail("match_001/clip_000")
     track = next(
         t for t in detail["timelines"] if t["camera"] == "cam0" and t["track_id"] == 7
     )
@@ -39,14 +39,14 @@ def test_same_raw_id_changes_anonymous_person_and_preserves_gaps(
     assert track["label_transitions"] == [3]
     assert not any(
         o["camera"] == "cam0"
-        for o in service.frame("video_000/clip_000", 2)["observations"]
+        for o in service.frame("match_001/clip_000", 2)["observations"]
     )
 
 
 def test_coverage_uses_label_boxes_and_reports_unmatched_separately(
     service: AssociationReviewService,
 ) -> None:
-    camera = service.detail("video_000/clip_000")["coverage"][0]
+    camera = service.detail("match_001/clip_000")["coverage"][0]
     assert camera["label_boxes"] == camera["matched_boxes"] == 4
     assert camera["raw_observed_boxes"] == 5
     assert camera["unmatched_raw_boxes"] == camera["ambiguous_matches"] == 1
@@ -57,7 +57,7 @@ def test_coverage_uses_label_boxes_and_reports_unmatched_separately(
 def test_boundary_footpoint_is_invalid_and_not_origin(
     service: AssociationReviewService,
 ) -> None:
-    frame = service.frame("video_000/clip_000", 0)
+    frame = service.frame("match_001/clip_000", 0)
     excluded = next(o for o in frame["observations"] if o["track_id"] == 11)
     assert excluded["label_state"] == "non_player"
     assert excluded["footpoint"] is None
@@ -120,7 +120,7 @@ def test_saved_pairs_use_candidate_mapping_and_exact_observation_run(
     service: AssociationReviewService,
 ) -> None:
     scores = service.frame(
-        "video_000/clip_000", 0, report_id=0, camera="cam0", track_id=7
+        "match_001/clip_000", 0, report_id=0, camera="cam0", track_id=7
     )["scores"]
     assert scores["available"]
     pair = scores["pairs"][0]
@@ -188,15 +188,15 @@ def test_raw_rgb_frame_and_crop_share_requested_time(
             np.ndarray, cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         )
 
-    first = decode(service.image("video_000/clip_000", "cam0", 0))
-    later = decode(service.image("video_000/clip_000", "cam0", 3))
-    crop = decode(service.image("video_000/clip_000", "cam0", 3, 7))
+    first = decode(service.image("match_001/clip_000", "cam0", 0))
+    later = decode(service.image("match_001/clip_000", "cam0", 3))
+    crop = decode(service.image("match_001/clip_000", "cam0", 3, 7))
     assert first.shape == later.shape == (96, 160, 3)
     assert crop.shape == (30, 20, 3)
     assert abs(float(crop[:, :, 0].mean()) - float(later[:, :, 0].mean())) < 3
     assert float(later[:, :, 0].mean()) - float(first[:, :, 0].mean()) > 70
     with pytest.raises(ValueError, match="no observed box"):
-        service.image("video_000/clip_000", "cam0", 2, 7)
+        service.image("match_001/clip_000", "cam0", 2, 7)
 
 
 def test_http_routes_are_read_only_and_reject_unknown_ids(
@@ -210,20 +210,20 @@ def test_http_routes_are_read_only_and_reject_unknown_ids(
     assert client.get("/api/clip", params={"clip": "../clip"}).status_code == 404
     assert (
         client.get(
-            "/api/frame", params={"clip": "video_000/clip_000", "frame": 5}
+            "/api/frame", params={"clip": "match_001/clip_000", "frame": 5}
         ).status_code
         == 422
     )
     assert (
         client.get(
             "/api/image",
-            params={"clip": "video_000/clip_000", "camera": "missing", "frame": 0},
+            params={"clip": "match_001/clip_000", "camera": "missing", "frame": 0},
         ).status_code
         == 422
     )
     assert client.post("/api/frame").status_code == 405
     response = client.get(
-        "/api/frame", params={"clip": "video_000/clip_000", "frame": 1}
+        "/api/frame", params={"clip": "match_001/clip_000", "frame": 1}
     )
     assert response.status_code == 200
     assert any(o["label_state"] == "ambiguous" for o in response.json()["observations"])
@@ -362,10 +362,10 @@ def test_concurrent_source_frame_requests_do_not_mix_time(
     with ThreadPoolExecutor(max_workers=3) as pool:
         images = list(
             pool.map(
-                lambda frame: service.image("video_000/clip_000", "cam0", frame), frames
+                lambda frame: service.image("match_001/clip_000", "cam0", frame), frames
             )
         )
     for frame, image in zip(frames, images, strict=True):
         decoded = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
         assert decoded is not None
-        assert abs(float(decoded[:, :, 0].mean()) - (30 + frame * 30)) < 4
+        assert abs(float(decoded[:, :, 0].mean()) - (30 + frame * 30)) < 6

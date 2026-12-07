@@ -16,7 +16,9 @@ from src.tasks.player_association.association.config import (
     LEGACY_CONFIG,
     load_association_config,
 )
-from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
+from src.tennis_scene.configuration.human_annotation import (
+    parse_human_annotation_config,
+)
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.configuration.visualization import parse_visualize_tasks_config
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -91,8 +93,8 @@ def _visualize_tasks_config(root: Path, *overrides: str) -> DictConfig:
         return config
 
 
-def _clip_studio_config(root: Path) -> dict[str, object]:
-    source = root / "data/tennis_multiview/raw/match01/video_000"
+def _human_annotation_config(root: Path) -> dict[str, object]:
+    source = root / "data/tennis_multiview/matches/match_001/raw"
     source.mkdir(parents=True, exist_ok=True)
     (source / "cam0.mp4").touch()
     (source / "cam1.mp4").touch()
@@ -106,13 +108,13 @@ def _clip_studio_config(root: Path) -> dict[str, object]:
             "cache_root": ".cache",
             "external_asset_root": "third_party",
         },
-        "source_directory": "tennis_multiview/raw/match01/video_000",
+        "match_id": "match_001",
         "gui": {
             "canvas_width": 1600,
             "tile_width": 640,
             "cache_frames": 96,
             "seek_grab_threshold": 24,
-            "window_name": "Tennis Clip Studio",
+            "window_name": "Tennis Human Annotation",
             "zoom_step": 1.5,
             "port": 8765,
         },
@@ -131,32 +133,24 @@ def _clip_studio_config(root: Path) -> dict[str, object]:
     }
 
 
-def test_clip_studio_config_resolves_each_path_from_its_declared_root(
+def test_human_annotation_config_resolves_each_path_from_its_declared_root(
     tmp_path: Path,
 ) -> None:
-    runtime = parse_clip_studio_config(OmegaConf.create(_clip_studio_config(tmp_path)))
+    runtime = parse_human_annotation_config(OmegaConf.create(_human_annotation_config(tmp_path)))
 
-    assert (
-        runtime.export.projects_path
-        == (tmp_path / "data/tennis_multiview/processed/match01/projects.json").resolve()
-    )
-    assert (
-        runtime.export.output_dir
-        == (tmp_path / "data/tennis_multiview/processed/match01/dataset").resolve()
-    )
+    assert runtime.export.layout.root == tmp_path / "data/tennis_multiview/matches/match_001"
     assert runtime.video_paths == (
-        (tmp_path / "data/tennis_multiview/raw/match01/video_000/cam0.mp4").resolve(),
-        (tmp_path / "data/tennis_multiview/raw/match01/video_000/cam1.mp4").resolve(),
+        (tmp_path / "data/tennis_multiview/matches/match_001/raw/cam0.mp4").resolve(),
+        (tmp_path / "data/tennis_multiview/matches/match_001/raw/cam1.mp4").resolve(),
     )
     assert runtime.camera_ids == ("cam0", "cam1")
-    assert runtime.dataset_id == "match01"
-    assert runtime.video_id == "video_000"
+    assert runtime.export.layout.match_id == "match_001"
 
 
 @pytest.mark.parametrize(
     "former_key",
     [
-        "match_id",
+        "source_directory",
         "dataset_root",
         "project_path",
         "recording_id",
@@ -164,28 +158,28 @@ def test_clip_studio_config_resolves_each_path_from_its_declared_root(
         "camera_ids",
     ],
 )
-def test_clip_studio_config_rejects_removed_path_aliases(
+def test_human_annotation_config_rejects_removed_path_aliases(
     tmp_path: Path,
     former_key: str,
 ) -> None:
-    config = _clip_studio_config(tmp_path)
+    config = _human_annotation_config(tmp_path)
     config[former_key] = "legacy"
 
     with pytest.raises(
         UnknownConfigurationKeyError,
-        match=rf"tennis_scene\.clip_studio\.{former_key}",
+        match=rf"tennis_scene\.human_annotation\.{former_key}",
     ):
-        parse_clip_studio_config(OmegaConf.create(config))
+        parse_human_annotation_config(OmegaConf.create(config))
 
 
 @pytest.mark.parametrize("port", [0, 65536, -1])
-def test_clip_studio_rejects_invalid_port(tmp_path: Path, port: int) -> None:
-    config = _clip_studio_config(tmp_path)
+def test_human_annotation_rejects_invalid_port(tmp_path: Path, port: int) -> None:
+    config = _human_annotation_config(tmp_path)
     gui = config["gui"]
     assert isinstance(gui, dict)
     gui["port"] = port
     with pytest.raises(ValueError, match="gui.port"):
-        parse_clip_studio_config(OmegaConf.create(config))
+        parse_human_annotation_config(OmegaConf.create(config))
 
 
 @pytest.mark.parametrize("override", [

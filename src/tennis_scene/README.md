@@ -46,7 +46,7 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 | 場所 | 責務 |
 |---|---|
 | [scripts/](scripts/) | 単一clip・video batch・dataset生成、モデル資産の [preflight](scripts/preflight.py)、アプリ操作のCLI |
-| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Clip Studioは [`clip_studio`](configuration/clip_studio.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
+| [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Human Annotationは [`human_annotation`](configuration/human_annotation.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
 | [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
 | [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
 | [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | v5の選手同一性サイドカー、明治4カメラ派生版の生成・検証、SceneResultの同一性フィールドの検証 |
@@ -66,7 +66,7 @@ source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認�
 
 ## 登録済みvideoの一括再構成
 
-`run_video_batch`は`dataset.json`に登録された同じ`video_id`の全clipを1つの
+`run_video_batch`は指定した試合の書き出し済みclipを1つの
 `ExecutionPlan`へまとめます。モデルを段階ごとに共有し、各推論はclip・cameraごとの
 既存windowとbatch設定を使うのが既定です。`batching.enabled=true`で互換なframe・検出crop・
 時間窓を複数clip/cameraから集めます。各上限と比較条件は
@@ -94,8 +94,7 @@ meiji_4camの例です。
 ```bash
 # GPU実行はこのコマンドを共有training queueへ登録する。
 .venv/bin/python -m src.tennis_scene.scripts.run_video_batch \
-  dataset_directory=tennis_multiview/processed/meiji_4cam/dataset \
-  video_id=video_000 \
+  match_directory=tennis_multiview/matches/match_001 \
   batching.enabled=true \
   pipeline_config=pipeline \
   'pipeline_overrides=["event_detection.method=rule","court_kp.mode=clip","court_side.mode=clip","court_side.evidence=player","ball_detection.enabled=false","ball_reconstruction.enabled=false","player_association.players_per_side=2"]'
@@ -103,14 +102,14 @@ meiji_4camの例です。
 
 `court_kp.mode=video_shared`では、計画を組む前に`prepare_video_court`でvideo全体の
 共有コートをbuildまたはloadし、同じ成果物を全clipへ束縛します。次は準備済みbundleを
-ARTIFACT rootの`tennis_scene/court_shared/meiji_4cam`からloadする例です。
+ARTIFACT rootの`tennis_scene/court_shared/match_001`からloadする例です。
 `VIDEO_COURT_ARTIFACT_DIGEST`へ準備APIが返したdigestを設定して実行します。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.run_video_batch \
-  dataset_directory=tennis_multiview/processed/meiji_4cam/dataset \
-  video_id=video_000 batching.enabled=true pipeline_config=pipeline \
-  "pipeline_overrides=[\"event_detection.method=rule\",\"court_kp.mode=video_shared\",\"court_kp.video_shared.action=load\",\"court_kp.video_shared.directory=tennis_scene/court_shared/meiji_4cam\",\"court_kp.video_shared.dataset_id=meiji_4cam\",\"court_kp.video_shared.video_id=video_000\",\"court_kp.video_shared.artifact_digest=$VIDEO_COURT_ARTIFACT_DIGEST\",\"court_side.mode=clip\",\"court_side.evidence=player\",\"ball_detection.enabled=false\",\"ball_reconstruction.enabled=false\",\"player_association.players_per_side=2\"]"
+  match_directory=tennis_multiview/matches/match_001 \
+  batching.enabled=true pipeline_config=pipeline \
+  "pipeline_overrides=[\"event_detection.method=rule\",\"court_kp.mode=video_shared\",\"court_kp.video_shared.action=load\",\"court_kp.video_shared.directory=tennis_scene/court_shared/match_001\",\"court_kp.video_shared.match_id=match_001\",\"court_kp.video_shared.artifact_digest=$VIDEO_COURT_ARTIFACT_DIGEST\",\"court_side.mode=clip\",\"court_side.evidence=player\",\"ball_detection.enabled=false\",\"ball_reconstruction.enabled=false\",\"player_association.players_per_side=2\"]"
 ```
 
 dataset/videoのscopeと各clipのmediaを共有成果物へ照合します。build用request、診断成果物の
@@ -131,7 +130,7 @@ meiji_4camでは、同じoverridesへ`people_models.runtime.dino_detector.precis
 `people_models.runtime.vitpose.precision=fp16`も明示します。両方の既定値は`fp32`です。
 精度を変更すると対応するcomponentと下流のcacheが更新されます。
 
-`clip_ids=[video_000/clip_000,video_000/clip_001]`で明示subsetを指定できます。
+`clip_ids=[match_001/clip_000,match_001/clip_001]`で明示subsetを指定できます。
 別video・未知・重複・空の指定、manifestと実mediaのcamera対応・FPS・解像度・frame数の
 不一致は、推論の開始前に拒否します。対象と展開済み設定は開始時に固定します。
 実行中に登録されたclipは次回の対象になります。
@@ -431,6 +430,6 @@ README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 - [player pose evaluation](evaluation/player_pose/README.md): 固定SMPL再射影データによる人物検出・2D pose採点。
 - [ground_truth](ground_truth/README.md): 人間提供の評価用正解の厳格な reader（再構成入力への接続なし）。
 - [generate_dataset](generate_dataset/README.md): 構造化clipへの増分疑似アノテーション。
-- [clip_studio](clip_studio/README.md): 同期・ラリーclip切り出し。
+- [human_annotation](human_annotation/README.md): 同期・ラリーclip切り出し。
 - [motion_alignment](motion_alignment/README.md): COCO17への身体配置。
 - [synthetic_data_generation](../synthetic_data_generation/README.md): 合成データ生成。

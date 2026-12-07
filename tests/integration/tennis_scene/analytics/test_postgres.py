@@ -13,10 +13,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from psycopg import Error
-from sqlalchemy import Connection, Engine, Table, inspect, select
+from sqlalchemy import Connection, Engine, Table, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.tasks.event_vlm.db_qa.snapshot import export_snapshot
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
@@ -527,6 +528,49 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     with postgres_db.connect() as connection:
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0015_fact_test_score_receipts"
         assert _row(connection, positions, position_id) == position
+
+
+def test_qa_snapshot_selects_one_position_generation_after_pair_upgrade(migrated_db: Engine) -> None:
+    def store_positions(connection: Connection, input_sha: str, pair_id: int) -> list[int]:
+        return [
+            _insert(
+                connection, "player_position_samples", owner_team_id=team,
+                match_context_id=match, clip_id=graph["clips"], point_id=graph["points"],
+                event_id=graph["ball_events"], phase="shot_contact", frame=9, slot=slot,
+                input_sha256=input_sha, player_id=f"p{slot}", side="A", x=0.0, y=4.0,
+                zone="net_to_service_line", outcome_missing_reason="winner_unresolved",
+                quality_json={}, evidence_json={"pair": {"id": str(pair_id)}},
+            )
+            for slot in range(4)
+        ]
+
+    pairs = TABLES["team_pair_assignments"]
+    with migrated_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+        graph = _graph(connection, team)
+        match, old_pair = graph["match_contexts"], graph["team_pair_assignments"]
+        connection.execute(update(pairs).where(pairs.c.id == old_pair)
+                           .values(assignment_version="s3_court_pairs.v1"))
+        old_ids = store_positions(connection, "f" * 64, old_pair)
+
+    saved = json.loads(export_snapshot(match, team))["tables"]["player_position_samples"]
+    assert [row["id"] for row in saved] == old_ids
+
+    with migrated_db.begin() as connection:
+        current = {key: value for key, value in _row(connection, pairs, old_pair).items()
+                   if key not in ("id", "created_at", "updated_at")}
+        current["assignment_version"] = "s3_court_pairs.v2"
+        new_pair = _insert(connection, "team_pair_assignments", **current)
+
+    assert json.loads(export_snapshot(match, team))["tables"]["player_position_samples"] == []
+
+    with migrated_db.begin() as connection:
+        new_ids = store_positions(connection, "1" * 64, new_pair)
+    saved = json.loads(export_snapshot(match, team))["tables"]["player_position_samples"]
+    assert [row["id"] for row in saved] == new_ids
+    assert [row["slot"] for row in saved] == [0, 1, 2, 3]
+    with migrated_db.connect() as connection:
+        assert set(connection.scalars(select(TABLES["player_position_samples"].c.id))) == set(old_ids + new_ids)
 
 
 def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> None:

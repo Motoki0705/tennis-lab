@@ -15,12 +15,17 @@ from sqlalchemy.orm import Session
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import (
     BallEvent,
+    IngestRun,
     Organization,
     PointOutcomeGtLabel,
     PointOutcomeGtRelease,
     PointOutcomeGtServeAttempt,
     ServeAttempt,
     Team,
+)
+from src.tennis_scene.analytics.ingest.published_clip import (
+    MATCH_ANNOTATION_SHA256,
+    PUBLISHED_SCORE_SHA256,
 )
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
@@ -123,7 +128,7 @@ def stored(
         inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
     )
     document = outcome_gt_document(
-        read_scores(release, inputs.projects, inputs.resolver())
+        read_scores(release, inputs.match_directory, inputs.resolver())
     )
     # The deciding net error is an AI draft. Drafts still keep their own kind.
     document["points"][0].update(
@@ -224,7 +229,7 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     other = json.loads(json.dumps(stored.document))
     other["inputs"]["projects_sha256"] = "6" * 64
     write_json(unrelated, other)
-    assert "projects.json pin differs from the ingest run" in _fails(
+    assert "annotation pin differs from the ingest run" in _fails(
         capsys, *stored.store_args(unrelated)
     )
     assert "disagrees with the selected ingest run" in _fails(
@@ -244,6 +249,42 @@ def test_store_is_idempotent_and_rejects_tampered_or_conflicting_gt(
     assert _counts(postgres_db) == (1, clips, 2)
     assert main(["db", "upgrade"]) == 0
     assert _counts(postgres_db) == (1, clips, 2)
+
+
+def test_replay_fixed_gt_across_verified_match_migration(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stored.document["inputs"]["projects_sha256"] = PUBLISHED_SCORE_SHA256
+    write_json(stored.gt, stored.document)
+    run = update(IngestRun).where(IngestRun.id == stored.ids["ingest_run_id"])
+    with postgres_db.begin() as connection:
+        connection.execute(run.values(projects_json_sha256=PUBLISHED_SCORE_SHA256))
+
+    first = _cli(capsys, *stored.store_args())
+    assert first["created"] is True
+    assert first["projects_json_sha256"] == PUBLISHED_SCORE_SHA256
+    legacy_replay = _cli(capsys, *stored.store_args())
+    assert legacy_replay == {**first, "created": False}
+
+    with postgres_db.begin() as connection:
+        connection.execute(run.values(projects_json_sha256=MATCH_ANNOTATION_SHA256))
+    assert _cli(capsys, *stored.store_args()) == legacy_replay
+
+    release = update(PointOutcomeGtRelease).where(
+        PointOutcomeGtRelease.id == first["point_outcome_gt_release_id"]
+    )
+    with postgres_db.begin() as connection:
+        connection.execute(release.values(projects_json_sha256=MATCH_ANNOTATION_SHA256))
+    assert _cli(capsys, *stored.store_args()) == {
+        **legacy_replay, "projects_json_sha256": MATCH_ANNOTATION_SHA256,
+    }
+
+    with postgres_db.begin() as connection:
+        connection.execute(release.values(projects_json_sha256="6" * 64))
+    assert "Stored outcome GT of the same version differs: projects_json_sha256" in _fails(
+        capsys, *stored.store_args()
+    )
+    assert _counts(postgres_db) == (1, len(stored.document["points"]), 2)
 
 
 @pytest.mark.parametrize(

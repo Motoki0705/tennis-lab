@@ -15,7 +15,7 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
 from tests.support.tennis_scene.annotations import publish_scene_to_clip_store
 
-CLIP_ID = "video_000/clip_000"
+CLIP_ID = "match_001/clip_000"
 IDENTITY = {"checkpoint": "sha-one"}
 
 
@@ -149,7 +149,7 @@ def test_current_body_publication_can_resume_and_reuse_without_inference(
 
 
 def _clip(dataset: Path) -> Path:
-    return dataset / "videos/video_000/clips/clip_000"
+    return dataset / "clips/clip_000"
 
 
 def _publishing_runner(scene: SceneResult, calls: list[int] | None = None) -> SceneRunner:
@@ -283,20 +283,10 @@ def test_input_change_during_run_cannot_publish_completion_marker(
 def test_failure_and_overwrite_markers_are_clip_local(
     structured_dataset: Path, valid_scene_result: SceneResult,
 ) -> None:
-    import shutil
+    from src.tennis_scene.generate_dataset.manifest import ClipManifest
+    from tests.support.tennis_scene.video_dataset import add_clip
 
-    from src.tennis_scene.generate_dataset.manifest import (
-        ClipManifest,
-        register_exported_clip,
-    )
-    from src.utils.io import save_json_atomic
-
-    other = _clip(structured_dataset).with_name("clip_001")
-    shutil.copytree(_clip(structured_dataset), other)
-    manifest = load_json(other / "clip.json")
-    manifest.update(clip_name="clip_001", clip_id="video_000/clip_001")
-    save_json_atomic(manifest, other / "clip.json")
-    register_exported_clip(structured_dataset, other / "clip.json")
+    other = add_clip(structured_dataset, "match_001/clip_001", frames=3, cameras=1, width=64, height=36)
     fail = True
     def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:
         clip_id = ClipManifest.load(directory).clip_id
@@ -305,7 +295,7 @@ def test_failure_and_overwrite_markers_are_clip_local(
         publish_scene_to_clip_store(directory, clip_id, valid_scene_result)
         return valid_scene_result
     first = generate_pseudo_annotations(structured_dataset, run, pipeline_config_yaml="test: true", publication_identity=IDENTITY)
-    assert [(r.clip_id, r.status) for r in first] == [(CLIP_ID, "failed"), ("video_000/clip_001", "generated")]
+    assert [(r.clip_id, r.status) for r in first] == [(CLIP_ID, "failed"), ("match_001/clip_001", "generated")]
     failed_marker = _clip(structured_dataset) / "annotations/tennis_scene.failure.json"
     assert failed_marker.is_file()
     assert not (_clip(structured_dataset) / "annotations/tennis_scene/annotation.json").exists()
@@ -318,15 +308,24 @@ def test_failure_and_overwrite_markers_are_clip_local(
 
 
 @pytest.mark.parametrize("field,value", [("num_frames", 4), ("fps", 29.), ("width", 65)])
-def test_manifest_timeline_mismatch_fails_before_runner(
-    structured_dataset: Path, field: str, value: object,
+def test_manifest_change_after_selection_fails_before_runner(
+    structured_dataset: Path, field: str, value: object, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.utils.io import save_json_atomic
 
     path = _clip(structured_dataset) / "clip.json"
     manifest = load_json(path)
-    manifest[field] = value
-    save_json_atomic(manifest, path)
+    from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
+
+    def change_after_selection(match_directory, clip_ids):
+        records = select_dataset_clips(match_directory, clip_ids)
+        manifest[field] = value
+        save_json_atomic(manifest, path)
+        return records
+
+    monkeypatch.setattr(
+        "src.tennis_scene.generate_dataset.pseudo_annotation.select_dataset_clips", change_after_selection
+    )
     calls: list[int] = []
     def forbidden(*args: object) -> SceneResult:
         calls.append(1)

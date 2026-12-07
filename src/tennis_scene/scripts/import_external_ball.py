@@ -7,10 +7,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.generate_dataset.manifest import (
-    load_dataset_manifest,
-    validate_id_component,
-)
+from src.tennis_scene.generate_dataset.manifest import load_match_clips
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
 from src.tennis_scene.pipeline.imports.external_ball_publication import (
     restore_publication,
@@ -104,8 +102,7 @@ def _parser() -> argparse.ArgumentParser:
         "restore", help="Restore the recorded previous clip pointers"
     )
     for command in (publish, restore):
-        command.add_argument("--dataset", type=Path, required=True)
-        command.add_argument("--video", required=True)
+        command.add_argument("--match-directory", type=Path, required=True)
         command.add_argument(
             "--clip",
             action="append",
@@ -124,7 +121,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     start = time.perf_counter()
-    arguments: dict[str, Path] = {"dataset": args.dataset.expanduser().absolute()}
+    arguments: dict[str, Path] = {"dataset": args.match_directory.expanduser().absolute()}
     if args.command == "publish":
         arguments.update(
             positions=args.positions.expanduser().absolute(),
@@ -151,33 +148,11 @@ def main(argv: list[str] | None = None) -> int:
         arguments, resolver=PathResolver(roots), independent_artifact_inputs=True
     )
     dataset = paths.declared("dataset").path
-    dataset_sha256 = dual_sha256(dataset / "dataset.json")
-    video = validate_id_component(args.video, field_name="video")
-    requested = (
-        tuple(
-            f"{video}/{validate_id_component(c, field_name='clip')}" for c in args.clip
-        )
-        if args.clip
-        else None
-    )
-    selected = tuple(
-        sorted(
-            key
-            for key, record in load_dataset_manifest(dataset).clips.items()
-            if record.video_id == video
-        )
-    )
-    if not selected or (
-        requested
-        and (
-            len(set(requested)) != len(requested)
-            or not set(requested).issubset(selected)
-        )
-    ):
-        raise ValueError(
-            "Select one or more distinct clips from the declared dataset video"
-        )
-    records = select_dataset_clips(dataset, requested or selected)
+    layout = MatchLayout(dataset)
+    snapshot = load_match_clips(dataset)
+    match_sha256 = dual_sha256(layout.match_json)
+    requested = tuple(layout.clip_id(name) for name in args.clip) if args.clip else None
+    records = select_dataset_clips(dataset, requested)
     if args.command == "restore":
         for record in records:
             restored = restore_publication(
@@ -198,9 +173,9 @@ def main(argv: list[str] | None = None) -> int:
         paths.declared("court_store").path,
         paths.declared("drift_store").path if "drift_store" in paths else None,
     )
-    if requested is None and set(selected) != set(court.side.clips):
+    if requested is None and snapshot.keys() != court.side.clips.keys():
         raise ValueError(
-            "The selected dataset video differs from the pinned side clip membership"
+            "The selected match differs from the pinned side clip membership"
         )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
     positions = paths.declared("positions").path
@@ -231,13 +206,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         outputs.append(result)
 
-    dataset_unchanged = dual_sha256(dataset / "dataset.json") == dataset_sha256
+    match_unchanged = dual_sha256(layout.match_json) == match_sha256 and load_match_clips(dataset) == snapshot
     write_json_atomic(
         report,
         {
-            "dataset_sha256": dataset_sha256,
-            "dataset_unchanged": dataset_unchanged,
-            "video": video,
+            "match_sha256": match_sha256,
+            "match_unchanged": match_unchanged,
+            "match_id": layout.match_id,
             "side_digest": court.side.digest,
             "code_sha256": implementation,
             "wall_seconds": time.perf_counter() - start,
@@ -245,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         },
     )
     return int(
-        not dataset_unchanged or any(output["status"] == "failed" for output in outputs)
+        not match_unchanged or any(output["status"] == "failed" for output in outputs)
     )
 
 

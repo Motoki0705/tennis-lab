@@ -83,6 +83,8 @@ from tests.support.tennis_scene.analytics_ingest import (
     _event,
     digest,
     make_ingest_fixture,
+    read_fixture_annotation,
+    write_fixture_annotation,
     write_json,
     write_sums,
 )
@@ -338,7 +340,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "observed",
     ]
     assert "rejects projects.json" in _call(
-        capsys, *ingest, "--projects", "missing.json", expected=1
+        capsys, *ingest, "--match-directory", "missing.json", expected=1
     )
     assert "Match settings accept only" in _call(capsys, *ingest, expected=1)
     write_json(settings, operator_settings)
@@ -818,8 +820,7 @@ def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
     profile = resolve_profile(dataset_id=release.dataset_id, sport_type="soft_tennis")
     pilot = import_module("knowledge.runs.run-meiji-v6-error-propagation-pilot.pilot")
     reference = make_ingest_fixture(tmp_path / "reference")
-    projects = json.loads(reference.projects.read_bytes())
-    match = projects["projects"][release.video_id]
+    match = read_fixture_annotation(reference.match_directory)
     fixture_score = next(row for row in match["clips"] if row["name"] == "clip_009")
 
     inferences = []
@@ -866,8 +867,8 @@ def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
                 "score": {**fixture_score["score"], "winner": winner},
             }
         ]
-        projects_path = annotations / "projects.json"
-        write_json(projects_path, projects)
+        match_directory = annotations / "match_001"
+        write_fixture_annotation(match_directory, match)
         [scored] = read_scores(
             V4Release(
                 "fixture",
@@ -879,7 +880,7 @@ def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
                 0,
                 (annotated,),
             ),
-            projects_path,
+            match_directory,
             reference.resolver(),
         ).clips
         e01 = annotated.events[0]

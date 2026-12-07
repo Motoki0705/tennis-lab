@@ -27,7 +27,7 @@ def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     release = read_v4(
         asset.root, manifest_sha256=asset.manifest_sha256, verify_scene_exports=False
     )
-    video = read_scores(release, asset.projects, asset.resolver())
+    video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     truth = {}
     splits = ("train", "val")
@@ -140,7 +140,7 @@ def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> Non
 def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
     asset = make_ingest_fixture(tmp_path, full_match=True)
     release = read_v4(asset.root, manifest_sha256=asset.manifest_sha256)
-    video = read_scores(release, asset.projects, asset.resolver())
+    video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     for index, scored in enumerate(video.clips):
         clip_id = scored.v4.clip_id

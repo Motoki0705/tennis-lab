@@ -1,5 +1,5 @@
 defaults:
 - base
 - _self_
-dataset_root: tennis_scene_dataset
-split_file: tennis_scene_dataset/splits.json
+dataset_root: tennis_multiview/matches
+split_file: ${data.dataset_root}/splits.json

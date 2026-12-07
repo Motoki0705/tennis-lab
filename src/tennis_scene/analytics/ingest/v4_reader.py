@@ -15,6 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
+from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,
@@ -24,7 +25,7 @@ from src.tennis_scene.ball_event_schema import (
     BALL_EVENT_FIELDS,
     validate_ball_event_columns,
 )
-from src.tennis_scene.generate_dataset.manifest import ClipManifest, split_clip_id
+from src.tennis_scene.generate_dataset.manifest import split_clip_id
 
 SPLITS = ("train", "val", "test")
 SERVE_SUBTYPES = ("serve_overhead", "serve_underhand")
@@ -55,7 +56,7 @@ class V4Event:
 
 @dataclass(frozen=True)
 class V4Clip:
-    clip: ClipManifest
+    clip: PublishedClipManifest
     split: str
     global_start_sec: float
     global_end_sec: float
@@ -281,7 +282,7 @@ def validate_annotation_coverage(
 
 def _validate_scene_metadata(
     metadata: dict[str, Any],
-    clip: ClipManifest,
+    clip: PublishedClipManifest,
     scene_schema_version: int,
 ) -> None:
     if (
@@ -299,7 +300,7 @@ def _read_scene_columns(
     files: _BenchmarkFiles,
     archive_path: Path,
     metadata: dict[str, Any],
-    clip: ClipManifest,
+    clip: PublishedClipManifest,
     scene_schema_version: int,
 ) -> dict[str, NDArray[Any]]:
     _validate_scene_metadata(metadata, clip, scene_schema_version)
@@ -352,7 +353,7 @@ def _camera_lineage(
     row: dict[str, Any],
     index: dict[str, Any],
     directory: Path,
-    clip: ClipManifest,
+    clip: PublishedClipManifest,
 ) -> None:
     cameras = row["cameras"]
     videos = index["source"]["videos"]
@@ -379,7 +380,7 @@ def _camera_lineage(
 
 def _clip_timeline(
     files: _BenchmarkFiles, row: dict[str, Any], dataset_id: str
-) -> tuple[ClipManifest, float, float, Path, dict[str, Any]]:
+) -> tuple[PublishedClipManifest, float, float, Path, dict[str, Any]]:
     """Read the pinned clip timeline and camera origins shared by both paths."""
     video_id, clip_name = split_clip_id(row["clip_id"])
     directory = Path("videos") / video_id / "clips" / clip_name
@@ -387,7 +388,7 @@ def _clip_timeline(
     if clip_path != directory / "clip.json":
         raise ValueError("Manifest clip.json path disagrees with clip ID")
     raw_clip = files.json(clip_path)
-    clip = ClipManifest.from_dict(raw_clip, clip_dir=files.root / directory)
+    clip = PublishedClipManifest.from_dict(raw_clip, clip_dir=files.root / directory)
     if (clip.dataset_id, clip.clip_id, clip.fps, clip.num_frames) != (
         dataset_id,
         row["clip_id"],

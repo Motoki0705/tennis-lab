@@ -50,7 +50,7 @@ Auto の train・val で注釈の打点と着弾の両方が対応した125件�
 
 ## 再現
 
-[ノード](../../nodes/tennis_scene/000207-run-i3802-meiji-v6-trajectory-localization.md) の `repro.commit` をチェックアウトして、analytics と PostgreSQL の依存を用意する。`DATA_ROOT` はデータルート、`OUT` は新しいローカル出力先。`REVIEWED_DB_URL` は旧S4、レビュー済み系列とGT v2を持つ専用DB、`AUTO_DB_URL` は旧S4とAutoを持つ専用比較DB。どちらも owner team 1、match context 1を読み取り専用トランザクションで取得する。比較DBの用意は[先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md#再現)を参照。実装チェックアウトから、この記録の `RUN_DIR` にあるスクリプトを実行する。
+[ノード](../../nodes/tennis_scene/000210-run-i3802-meiji-v6-trajectory-localization.md) の `repro.commit` をチェックアウトして、analytics と PostgreSQL の依存を用意する。`DATA_ROOT` はデータルート、`OUT` は新しいローカル出力先。`REVIEWED_DB_URL` は旧S4、レビュー済み系列とGT v2を持つ専用DB、`AUTO_DB_URL` は旧S4とAutoを持つ専用比較DB。どちらも owner team 1、match context 1を読み取り専用トランザクションで取得する。比較DBの用意は[先行監査](../run-i3718-meiji-v6-fact-hold-audit/README.md#再現)を参照。実装チェックアウトから、この記録の `RUN_DIR` にあるスクリプトを実行する。
 
 ```bash
 bash "$RUN_DIR/repro.sh"

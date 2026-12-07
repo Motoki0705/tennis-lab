@@ -189,8 +189,8 @@ class TrainBallMean:
         assignments = load_split_assignments(runtime.split_file, index)
         for record in index.clips:
             manifest = ClipManifest.load(index.clip_dir(record))
-            if (manifest.video_id, manifest.clip_id, manifest.fps) != (
-                record.video_id,
+            if (manifest.match_id, manifest.clip_id, manifest.fps) != (
+                record.match_id,
                 record.clip_id,
                 record.fps,
             ):

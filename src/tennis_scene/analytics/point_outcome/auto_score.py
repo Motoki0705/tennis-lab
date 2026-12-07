@@ -21,7 +21,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
     side_for_team,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.human_annotation.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
@@ -54,6 +54,9 @@ _SCORE_STOP_BY_POINT_HOLD: dict[str | None, bool] = {
     "serve_result_unknown": False,
     "service_box_side_unknown": False,
     "tracking_gap": False,
+    "flight_gap_boundary_uncertain": False,
+    "flight_gap_contact_possible": False,
+    "flight_gap_missing_measured_anchors": False,
     "uncertain_contact": False,
     "uncertain_landing": False,
     "ambiguous_event_order": True,
@@ -157,7 +160,9 @@ def _candidate_input(
         stop = stops_on_point_hold(hold)
     except ValueError as exc:
         raise ValueError(f"{key}: {exc}") from exc
-    observations = {"point_inference_hold": hold}
+    observations: dict[str, Any] = {"point_inference_hold": hold}
+    if hold is not None and (decision := evidence.get("point_decision")) is not None:
+        observations["point_prediction"] = decision
     if stop and not oracle:
         return ScoreInput(key, hold_reason=hold), observations
     if point["match_point_key"] is None:
@@ -206,6 +211,24 @@ class CandidateScoreState:
 class AutoScoreLedger:
     points: dict[int, CandidateScoreState]
     empty_clips: dict[int, CandidateScoreState]
+
+
+def _point_prediction_weights(
+    transitions: Sequence[ScoreTransition], evidence: Mapping[str, Any]
+) -> list[float] | None:
+    decision = evidence.get("point_prediction")
+    if decision is None:
+        return None
+    scores: dict[int, float] = {}
+    for row in decision["hypotheses"]:
+        if (side := row["winner_side"]) is not None:
+            scores[side] = max(row["weight"], scores.get(side, 0.0))
+
+    def preference(edge: ScoreTransition) -> float:
+        side = side_for_team(edge.winner, edge.before.team_a_court_side)
+        return scores.get(side, 0.0)
+
+    return [preference(edge) for edge in transitions]
 
 
 def reconstruct_auto_ledger(
@@ -285,7 +308,8 @@ def reconstruct_auto_ledger(
         observation_policy=config["observation_policy"], limit=config["candidate_limit"],
     )
     states = [
-        CandidateScoreState(step, evidence) for step, evidence in zip(steps, observations, strict=True)
+        CandidateScoreState(step, evidence)
+        for step, evidence in zip(steps, observations, strict=True)
     ]
     return AutoScoreLedger(
         {
@@ -327,6 +351,7 @@ def _game_count_estimate(counts: set[CountPair]) -> dict[str, Any]:
 
 def score_evidence(state: CandidateScoreState) -> dict[str, Any]:
     step = state.step
+    weights = _point_prediction_weights(step.transitions, state.observations)
     return {
         "source": AUTO_SCORE_SOURCE,
         "hold_reason": step.hold_reason,
@@ -343,4 +368,5 @@ def score_evidence(state: CandidateScoreState) -> dict[str, Any]:
             ),
         },
         "transitions": [edge.to_record() for edge in step.transitions],
+        **({"transition_weights": weights} if weights is not None else {}),
     }
