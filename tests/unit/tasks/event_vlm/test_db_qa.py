@@ -25,6 +25,17 @@ from src.tasks.event_vlm.db_qa import (
 )
 from src.tasks.event_vlm.sft.adapters import ModelAdapter, pack_chats
 from src.tasks.event_vlm.vlm_inputs import TokenCounts
+from src.tennis_scene.analytics.facts.contracts import (
+    Decision,
+    FactKind,
+    FactLedger,
+    FactRecord,
+    FactSource,
+    FactSubject,
+    Scope,
+    SourceKind,
+)
+from src.tennis_scene.analytics.facts.qa_exclusions import qa_exclusion_reasons
 
 _FAKE_SHA = "a" * 64
 _GT_SHA_V1 = "c" * 64
@@ -372,6 +383,52 @@ def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
     snap_gap["clips"][0]["metadata_json"]["unlabelable_intervals"] = [[100, 110]]
     recs_gap, _ = generate_db_qa_records(snap_gap, snapshot_sha256=_FAKE_SHA)
     assert not any(r.question_type == "interval_shot_count" for r in recs_gap)
+
+
+def test_qa_landing_exclusions_follow_the_generated_question() -> None:
+    snapshot = _minimal_snapshot()
+    observed, estimated = snapshot["shot_geometry_features"]
+    observed.update(first_bounce_frame=105, first_bounce_time_s=1.75)
+    estimated["landing_course"] = "crosscourt"
+    generated, _ = generate_db_qa_records(snapshot, snapshot_sha256=_FAKE_SHA)
+    assert any(
+        q.question_type == "shot_course" and q.target_frames == (120,)
+        for q in generated
+    )
+    assert any(
+        q.question_type == "landing_line_call" and q.target_frames == (60, 105)
+        for q in generated
+    )
+    assert not any(
+        q.question_type == "bounce_within_fixed_window" and q.target_frames == (60,)
+        for q in generated
+    )
+    assert not any(
+        q.question_type == "landing_line_call" and q.target_frames[0] == 120
+        for q in generated
+    )
+
+    rows = tuple(
+        FactRecord(
+            kind,
+            FactSubject(1, 10, "video_000/clip_000", "train", str(geometry["id"]),
+                        event_id=geometry["ball_event_id"]),
+            FactSource("shot_geometry_features", geometry["id"], SourceKind.GEOMETRY, kind),
+            Decision.CONFIRMED,
+            value="in",
+        )
+        for kind in (FactKind.LANDING_RESULT, FactKind.LANDING_COURSE,
+                     FactKind.LANDING_DEPTH, FactKind.LANDING_LANE)
+        for geometry in (observed, estimated)
+    )
+    ledger = FactLedger(Scope(1, 1, 1), rows)
+    estimated_line = next(
+        row.id for row in rows
+        if row.kind == FactKind.LANDING_RESULT and row.source.row_id == estimated["id"]
+    )
+    assert qa_exclusion_reasons(ledger, snapshot, 1) == {
+        estimated_line: ("landing_not_observed",),
+    }
 
 
 def test_major3_guard_only_caps_extension_never_trims_normal_window() -> None:
