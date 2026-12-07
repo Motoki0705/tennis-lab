@@ -15,6 +15,7 @@ from typing import Any
 from lib.agent_events import parse_cli_event, parse_json
 from lib.opsproc import process_identity
 
+from .action_summary import summarize_actions
 from .safety import Guard
 from .task_view import run_settings
 
@@ -309,14 +310,11 @@ def summarize(
             if end <= event_size:
                 times[key] = (receipt["sha256"], received)
     message: tuple[str | None, str | None] = (None, None)
-    messages: deque[tuple[str, str | None]] = deque(maxlen=message_limit)
-    previous: str | None = None
+    messages: deque[tuple[str, str, str | None]] = deque(maxlen=message_limit)
 
-    def append(value: str, when: str | None) -> None:
-        nonlocal previous
-        if value.strip() and value != previous:
-            messages.append((value, when))
-            previous = value
+    def append(kind: str, value: str, when: str | None) -> None:
+        if value.strip() and (not messages or messages[-1][:2] != (kind, value)):
+            messages.append((kind, value, when))
 
     tools: dict[str, dict[str, Any]] = {}
     # Activity also includes receipts for oversized events outside the tail;
@@ -336,12 +334,13 @@ def summarize(
         if agent == "claude":
             guard.remember(event.get("session_id"))
             for message_kind, claude_text in claude_messages(event):
-                append(claude_text, when)
+                kind = "action" if message_kind == "text" else "reasoning"
+                append(kind, claude_text, when)
                 if message_kind == "text":
                     message = (claude_text, when)
             result = event.get("result") if event["type"] == "result" else None
             if isinstance(result, str) and result.strip():
-                append(result, when)
+                append("action", result, when)
                 message = (result, when)
         if not event["type"].startswith("item."):
             continue
@@ -356,7 +355,8 @@ def summarize(
             if kind == "agent_message":
                 message = (value, when)
             if value is not None:
-                append(value, when)
+                message_kind = "action" if kind == "agent_message" else "reasoning"
+                append(message_kind, value, when)
         elif kind in {"command_execution", "mcp_tool_call", "file_change"}:
             tool: dict[str, Any] = {
                 "kind": kind,
@@ -378,10 +378,23 @@ def summarize(
                 raise ValueError("invalid item identity")
             tools.pop(key, None)
             tools[key] = tool
+    actions: list[tuple[str | None, str | None]] = [
+        (value, when) for kind, value, when in messages if kind == "action"
+    ]
+    if actions and actions[-1][0] == message[0]:
+        # Identical consecutive speech can have a newer receipt than its
+        # history entry. Use the latest receipt without counting it twice.
+        actions[-1] = message
+    elif actions or message != (None, None):
+        actions.append(message)
     return {
         "summary": {
-            "message": timed_text(guard, *message),
-            "messages": [timed_text(guard, value, when) for value, when in messages],
+            "message": {"kind": "action", **timed_text(guard, *message)},
+            "messages": [
+                {"kind": kind, **timed_text(guard, value, when)}
+                for kind, value, when in messages
+            ],
+            "action": summarize_actions(guard, actions),
             "tools": list(tools.values())[-tool_limit:],
             "tail_truncated": truncated,
         },

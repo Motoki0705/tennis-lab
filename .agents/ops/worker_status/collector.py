@@ -19,6 +19,7 @@ from parent.worker_preflight import summary as planning_summary
 from parent.worker_preflight import validate_snapshot
 
 from . import task_view
+from .action_summary import summarize_actions
 from .github import parent_snapshot
 from .records import RecordError, inspect_run, timestamp
 from .safety import Guard, StatusError
@@ -255,11 +256,13 @@ def child_status(
         "updates_stalled": None,
         "summary": {
             "message": {
+                "kind": "action",
                 **guard.text(None),
                 "received_at": None,
                 "time_status": "unavailable",
             },
             "messages": [],
+            "action": summarize_actions(guard, ()),
             "tools": [],
             "tail_truncated": False,
         },

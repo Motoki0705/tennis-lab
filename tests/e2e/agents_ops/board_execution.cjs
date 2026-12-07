@@ -247,6 +247,15 @@ const shortMessage = (text, {
 } = {}) => ({
   text, kind, status, received_at: receivedAt,
 });
+const checkedAction = (text, {
+  status = text === null ? "unavailable" : "visible",
+  receivedAt = text === null ? null : input.local.observed_at,
+  hiddenAfter = 0,
+  unavailableAfter = 0,
+} = {}) => ({
+  text, status, received_at: receivedAt, hidden_after: hiddenAfter,
+  unavailable_after: unavailableAfter,
+});
 const withClass = (node, name) => descendants(node).find((part) => part.className === name);
 const actionTime = (node) => withClass(node, "execution-action-meta").querySelectorAll("time")[0]?.dateTime;
 
@@ -268,12 +277,20 @@ async function testRows() {
     shortMessage(null, { status: "unavailable" }),
     shortMessage("この思考は詳細で読む", { kind: "reasoning" }),
   ];
+  first.summary.action = checkedAction("子の進捗を pytest で確認しています。 次の結果も確認します。", {
+    receivedAt: earlier, hiddenAfter: 1, unavailableAfter: 1,
+  });
   second.summary.messages = [shortMessage("連携の動作を確認 | 対応中\n--- | ---\n次のセル | 省略")];
+  second.summary.action = checkedAction("連携の動作を確認 対応中");
   third.summary.messages = [shortMessage(null)];
+  third.summary.action = checkedAction(null, { status: "hidden" });
   session.summary.messages = [
     shortMessage("> 1. __ブラウザ__を確認しています。\n\n別の段落", { receivedAt: earlier }),
     shortMessage(null, { receivedAt: later }),
   ];
+  session.summary.action = checkedAction("ブラウザを確認しています。", {
+    receivedAt: earlier, hiddenAfter: 1,
+  });
   const attach = (number, children) => {
     const parent = structuredClone(third);
     parent.parent = number;
@@ -281,6 +298,7 @@ async function testRows() {
     parent.roster.name = `親${number}`;
     parent.herdr.session.state = "idle";
     parent.summary.messages = [];
+    parent.summary.action = checkedAction(null);
     local.parents.push(parent);
     return parent;
   };
@@ -302,9 +320,13 @@ async function testRows() {
     hidden,
     { ...failedAction, text: "発言後の記録を行の説明にしない", received_at: input.local.observed_at },
   ];
+  failed.summary.action = checkedAction("学習ログを確認しました。", {
+    receivedAt: earlier, hiddenAfter: 2,
+  });
   const stopped = first.children.find((entry) => entry.child === 14);
   stopped.summary.messages = [{ ...stopped.summary.message, text: "依存PRの確認を待ちます。" }];
   stopped.summary.message = { ...stopped.summary.message, text: null, status: "unavailable", received_at: null };
+  stopped.summary.action = checkedAction("依存PRの確認を待ちます。", { unavailableAfter: 1 });
   assert.deepEqual(requests, [], "hidden pages do not request data");
   document.visibilityState = "visible";
 
@@ -408,6 +430,7 @@ async function testRows() {
   first.herdr.session.state = "working";
   second.herdr.session.state = "idle";
   first.summary.messages.push(shortMessage("回帰テストを実行しています"));
+  first.summary.action = checkedAction("回帰テストを実行しています");
   await poll();
   assert.deepEqual(parents.children.map((node) => node.dataset.row),
     [1, 4, 3, 2, 5].map((number) => `parent:o/r#${number}`));
@@ -427,8 +450,9 @@ async function testRefreshAndFailures() {
   assert.equal(update.disabled, true);
   assert.match(status.textContent, /GitHub・Herdrを取得中/);
   const before = executionRequests().length;
-  const action = local.parents[0].summary.messages;
-  action.push(shortMessage("GitHub取得中も新しいローカル観測"));
+  const summary = local.parents[0].summary;
+  summary.messages.push(shortMessage("GitHub取得中も新しいローカル観測"));
+  summary.action = checkedAction("GitHub取得中も新しいローカル観測");
   await poll();
   update.events.click();
   await poll();

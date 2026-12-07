@@ -98,6 +98,12 @@ async function executionWorkflow(page) {
     text: "更新後はテスト結果を確認しています。",
     received_at: newer.observed_at,
   });
+  newer.parents[0].summary.action = {
+    ...newer.parents[0].summary.action,
+    text: "更新後はテスト結果を確認しています。",
+    received_at: newer.observed_at,
+    hidden_after: 0,
+  };
   newer.parents[0].children[0].summary.messages.push({
     ...newer.parents[0].children[0].summary.messages[0],
     text: "更新後の子の実行記録",

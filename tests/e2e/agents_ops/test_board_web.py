@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import sqlite3
@@ -140,27 +141,37 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                 ],
                 "summary": {
                     "message": {
+                        "kind": "action",
                         **text("<img src=x onerror=alert(1)> を文字として表示"),
                         "received_at": now,
                         "time_status": "observed",
                     },
                     "messages": [
                         {
+                            "kind": "action",
                             **text("先に入力を確認します"),
                             "received_at": now,
                             "time_status": "observed",
                         },
                         {
+                            "kind": "reasoning",
                             **text(None, "hidden"),
                             "received_at": None,
                             "time_status": "unavailable",
                         },
                         {
+                            "kind": "action",
                             **text("<img src=x onerror=alert(1)> を文字として表示"),
                             "received_at": now,
                             "time_status": "observed",
                         },
                     ],
+                    "action": {
+                        **text("<img src=x onerror=alert(1)> を文字として表示"),
+                        "received_at": now,
+                        "hidden_after": 0,
+                        "unavailable_after": 0,
+                    },
                     "tools": [
                         {
                             "kind": "command_execution",
@@ -787,6 +798,11 @@ def test_execution_session_summaries_follow_current_herdr_identity(
             for event in events:
                 stream.write(json.dumps(event, ensure_ascii=False) + "\n")
 
+    parent_action = (
+        "```text\n先にあるコード例\n```\n\n"
+        "対象の[記録](https://example.test/check(2))を**確認**しました。\n\n追記"
+    )
+    split_pane = "端末 w1:`p1` を確認します"
     append(
         claude,
         {
@@ -796,9 +812,14 @@ def test_execution_session_summaries_follow_current_herdr_identity(
                 "content": [
                     {"type": "thinking", "thinking": "依存の状態を確認する"},
                     {"type": "text", "text": "途中報告 " * 70 + "w1:p1"},
-                    {"type": "text", "text": "対象の記録を確認しました"},
+                    {"type": "text", "text": parent_action},
                 ]
             },
+        },
+        {
+            "type": "assistant",
+            "timestamp": "2026-11-22T20:01:00+09:00",
+            "message": {"content": [{"type": "text", "text": split_pane}]},
         },
     )
     append(
@@ -880,15 +901,26 @@ def test_execution_session_summaries_follow_current_herdr_identity(
             ["--session", "default", "pane", "process-info", "--pane", "w1:p2"],
         ]
         assert observed["parents"][0]["herdr"]["status"] == "matched"
-        messages = observed["parents"][0]["summary"]["messages"]
+        parent_summary = observed["parents"][0]["summary"]
+        messages = parent_summary["messages"]
         assert [step["text"] for step in messages] == [
             "依存の状態を確認する",
             None,
-            "対象の記録を確認しました",
+            parent_action,
+            split_pane,
         ]
-        assert [step["kind"] for step in messages] == ["reasoning", "action", "action"]
+        assert [step["kind"] for step in messages] == ["reasoning", "action", "action", "action"]
         assert messages[1]["status"] == "hidden"
+        assert messages[-1]["status"] == "visible"
         assert messages[0]["received_at"] == "2026-11-22T11:00:00+00:00"
+        assert parent_summary["action"] == {
+            "status": "visible",
+            "text": "対象の記録を確認しました。",
+            "truncated": False,
+            "received_at": "2026-11-22T11:00:00+00:00",
+            "hidden_after": 1,
+            "unavailable_after": 0,
+        }
         by_title = {row["title"]: row for row in observed["sessions"] if row["title"]}
         codex_steps = by_title["調査メモ"]["summary"]["messages"]
         assert [step["text"] for step in codex_steps] == [
@@ -899,6 +931,8 @@ def test_execution_session_summaries_follow_current_herdr_identity(
         assert [step["kind"] for step in codex_steps] == ["reasoning", "action", "action"]
         assert codex_steps[-1]["status"] == "hidden"
         assert codex_steps[0]["time_status"] == "unavailable"
+        assert by_title["調査メモ"]["summary"]["action"]["text"] == "次に確認します"
+        assert by_title["調査メモ"]["summary"]["action"]["hidden_after"] == 1
         assert [
             (step["kind"], step["text"])
             for step in by_title["CI確認"]["summary"]["messages"]
@@ -1123,26 +1157,41 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
         )
     )
     late_pane = "記録を確認中 " * 60 + "w1:p1"
-    texts = (
-        ["/private/hidden-output", late_pane]
+    child_action = "~~~text\n先にあるコード例\n~~~~\n\n[収集](https://example.test/observe)を再確認します。"
+    split_session = "作業中 private-child-`session` の履歴を確認します"
+    entries = (
+        [
+            ("agent_message", child_action),
+            ("reasoning", "今後の調査方針を整理する"),
+            ("agent_message", split_session),
+            ("agent_message", late_pane),
+        ]
         if case == "matching"
-        else ["/private/hidden-output"]
+        else [("agent_message", "/private/hidden-output")]
     )
-    (run / "events.jsonl").write_text(
-        "".join(
-            json.dumps(
-                {
-                    "type": "item.completed",
-                    "item": {
-                        "id": f"message-{index}",
-                        "type": "agent_message",
-                        "text": text,
-                    },
-                }
-            )
-            + "\n"
-            for index, text in enumerate(texts)
+    raw = bytearray()
+    receipts = []
+    for index, (kind, text) in enumerate(entries):
+        line = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {"id": f"message-{index}", "type": kind, "text": text},
+            }
+        ).encode()
+        start = len(raw)
+        raw.extend(line + b"\n")
+        receipts.append(
+            {
+                "schema_version": 1,
+                "event_start": start,
+                "event_end": len(raw),
+                "sha256": hashlib.sha256(line).hexdigest(),
+                "received_at": (NOW + timedelta(seconds=index)).isoformat(),
+            }
         )
+    (run / "events.jsonl").write_bytes(raw)
+    (run / "event-receipts.jsonl").write_text(
+        "".join(json.dumps(receipt) + "\n" for receipt in receipts)
     )
     parents = json.loads(world.labels.registry.read_text())["parents"]
     parents["o/r#1"]["tasks"]["11"] = {
@@ -1231,9 +1280,22 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
             assert "w1:p1" not in response.text
             summary = response.json()["parents"][0]["children"][0]["summary"]
             assert [entry["status"] for entry in summary["messages"]] == [
-                "hidden",
-                "hidden",
+                "visible", "visible", "visible", "hidden",
             ]
+            assert [entry["kind"] for entry in summary["messages"]] == [
+                "action", "reasoning", "action", "action",
+            ]
+            assert [entry["text"] for entry in summary["messages"]][:3] == [
+                child_action, "今後の調査方針を整理する", split_session,
+            ]
+            assert summary["action"] == {
+                "status": "visible",
+                "text": "収集を再確認します。",
+                "truncated": False,
+                "received_at": NOW.isoformat(),
+                "hidden_after": 2,
+                "unavailable_after": 0,
+            }
             assert summary["messages"][-1] == summary["message"]
             assert summary["message"]["text"] is None
         for private in (
@@ -3494,8 +3556,10 @@ def test_browser_human_conversation_workflow(
         child["observed_at"] = when
         child["last_activity_at"] = (now - timedelta(minutes=2)).isoformat()
         child["summary"]["message"]["received_at"] = child["last_activity_at"]
+        child["summary"]["action"]["received_at"] = child["last_activity_at"]
         if child["child"] in actions:
             child["summary"]["message"]["text"] = actions[child["child"]]
+            child["summary"]["action"]["text"] = actions[child["child"]]
     running = parent["children"][0]
     running["run"]["started_at"] = (now - timedelta(minutes=12)).isoformat()
     steps = running["summary"]["messages"]
@@ -3524,6 +3588,10 @@ def test_browser_human_conversation_workflow(
     stalled["summary"]["message"]["text"] = "取得結果の確認を始めます。"
     stalled["summary"]["message"]["received_at"] = stalled["last_activity_at"]
     stalled["summary"]["messages"] = [stalled["summary"]["message"]]
+    stalled["summary"]["action"].update(
+        text=stalled["summary"]["message"]["text"],
+        received_at=stalled["last_activity_at"],
+    )
     failed = parent["children"].pop(2)
     failed_action = {
         **failed["summary"]["message"],
@@ -3536,6 +3604,11 @@ def test_browser_human_conversation_workflow(
         "received_at": when,
     }
     failed["summary"]["messages"] = [failed_action, failed["summary"]["message"]]
+    failed["summary"]["action"].update(
+        text="学習ジョブの終了理由をログで確認しました。",
+        received_at=failed_action["received_at"],
+        hidden_after=1,
+    )
     failed["last_activity_at"] = when
     archived = parent["children"].pop()
     parent["children"].append(stalled)

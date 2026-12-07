@@ -28,83 +28,16 @@ const EVIDENCE_LABELS = {
   reserved: "現在の委任に実行記録なし",
   not_delegated: "委任予約なし",
 };
-const ACTION_HEADING = /^#{1,6}(?:\s+|$)/;
-const ACTION_PREFIX = /^(?:>\s*|(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)+/;
-const TABLE_SEPARATOR = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)+\s*\|?$/;
-const INLINE_MARKUP = /(`+)(.*?)\1|(\*{1,3})(?!\s)(.+?)(?<!\s)\3|(?<!\w)(_{1,3})(?!\s)(.+?)(?<!\s)\5(?!\w)/g;
-
-function actionLead(text) {
-  const lines = text.trim().split(/\r?\n/);
-  const paragraph = [];
-  let heading = "";
-  for (const [index, raw] of lines.entries()) {
-    const line = raw.trim().replace(ACTION_PREFIX, "");
-    if (!line || TABLE_SEPARATOR.test(line) || /^(?:`{3,}|~{3,})/.test(line)) {
-      if (paragraph.length) break;
-      continue;
-    }
-    if (ACTION_HEADING.test(line)) {
-      if (paragraph.length) break;
-      heading ||= line.replace(ACTION_HEADING, "").replace(/\s+#+$/, "");
-      continue;
-    }
-    const table = line.startsWith("|") || line.endsWith("|") ||
-      TABLE_SEPARATOR.test(lines[index + 1]?.trim() ?? "");
-    paragraph.push(table ? line.replace(/(?<!\\)\|/g, " ") : line);
-  }
-  return (paragraph.join(" ") || heading)
-    .replace(INLINE_MARKUP, (_, _ticks, code, _stars, emphasis, _underscores, italic) =>
-      code ?? emphasis ?? italic,
-    )
-    .replace(/`+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function actionPreview(messages) {
-  let hidden = 0;
-  let unavailable = 0;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.status === "hidden") {
-      hidden += 1;
-      continue;
-    }
-    const text = message.status === "visible" ? actionLead(message.text) : "";
-    if (text) {
-      const omitted = [];
-      if (hidden) omitted.push(`${hidden}件非表示`);
-      if (unavailable) omitted.push(`${unavailable}件未取得`);
-      return {
-        text,
-        receivedAt: message.received_at,
-        notice: omitted.length ? `以降${omitted.join("・")}` : "",
-      };
-    }
-    unavailable += 1;
-  }
+function actionPreview(action) {
+  const omitted = [];
+  if (action.hidden_after) omitted.push(`${action.hidden_after}件非表示`);
+  if (action.unavailable_after) omitted.push(`${action.unavailable_after}件未取得`);
+  const labels = { hidden: "行動非表示", unavailable: "行動未取得" };
   return {
-    text: hidden ? "行動非表示" : "行動未取得",
-    receivedAt: messages.at(-1)?.received_at,
+    text: action.status === "visible" ? action.text : labels[action.status],
+    receivedAt: action.received_at,
+    notice: omitted.length ? `以降${omitted.join("・")}` : "",
   };
-}
-
-function workerActions({ message, messages }) {
-  if (message.status === "visible" && actionLead(message.text)) return [message];
-
-  // The worker history mixes speech and summaries. Use its recorded order
-  // up to the last known speech, with the separate latest message counted once.
-  const latest = messages.findLastIndex((entry) =>
-    entry.received_at === message.received_at &&
-    entry.status === message.status &&
-    entry.text === message.text,
-  );
-  if (latest !== -1) return [...messages.slice(0, latest), message];
-  const before = Date.parse(message.received_at);
-  const earlier = Number.isFinite(before)
-    ? messages.filter((entry) => !entry.received_at || Date.parse(entry.received_at) <= before)
-    : messages;
-  return [...earlier, message];
 }
 
 class ExecutionView {
@@ -371,7 +304,7 @@ class ExecutionView {
     const key = `child:${parent.repo}#${parent.parent}/${child.child}`;
     const item = { key, kind: "child", parent, child, status };
     const label = status === "stalled" ? "更新途絶" : GROUPED_CHILDREN.get(status) ?? child.label;
-    const activity = grouped ? null : actionPreview(workerActions(child.summary));
+    const activity = grouped ? null : actionPreview(child.summary.action);
     const row = element("li");
     row.append(this.row(
       item, `#${child.child}　${this.childTitle(child)}`, status, label,
@@ -387,7 +320,7 @@ class ExecutionView {
     row.dataset.row = key;
     row.append(this.row(
       { key, kind: "parent", parent }, this.parentTitle(parent), state, labels[state],
-      actionPreview(parent.summary.messages.filter((message) => message.kind === "action")),
+      actionPreview(parent.summary.action),
     ));
     if (children.children.length) row.append(children);
     return row;
@@ -400,7 +333,7 @@ class ExecutionView {
     row.append(this.row(
       { key, kind: "session", session }, this.sessionTitle(session), session.state,
       labels[session.state],
-      actionPreview(session.summary.messages.filter((message) => message.kind === "action")),
+      actionPreview(session.summary.action),
     ));
     return row;
   }

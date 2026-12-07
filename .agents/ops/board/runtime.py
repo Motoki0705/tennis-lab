@@ -25,6 +25,7 @@ from lib.agent_events import parse_json
 from lib.agy_session import AgyTui
 from parent.policy import ACTIVE
 from runtime.context import repo_root
+from worker_status.action_summary import summarize_actions
 from worker_status.records import claude_messages, tail, timed_text, timestamp
 from worker_status.safety import Guard
 
@@ -190,7 +191,11 @@ def session_summary(
     limit: int = 20,
 ) -> dict[str, Any]:
     """Publish a bounded chronological tail of the assistant's text and summaries."""
-    empty: dict[str, Any] = {"messages": [], "tail_truncated": False}
+    empty: dict[str, Any] = {
+        "messages": [],
+        "action": summarize_actions(guard, ()),
+        "tail_truncated": False,
+    }
     if (
         engine not in {"agy", "claude", "codex"}
         or not session_id
@@ -237,11 +242,15 @@ def session_summary(
         for kind, text in parts:
             if text.strip() and (not messages or messages[-1][:2] != (text, kind)):
                 messages.append((text, kind, when))
+    recent = messages[-limit:]
     return {
         "messages": [
             {"kind": kind, **timed_text(guard, text, when)}
-            for text, kind, when in messages[-limit:]
+            for text, kind, when in recent
         ],
+        "action": summarize_actions(
+            guard, [(text, when) for text, kind, when in recent if kind == "action"]
+        ),
         "tail_truncated": truncated or len(messages) > limit,
     }
 
