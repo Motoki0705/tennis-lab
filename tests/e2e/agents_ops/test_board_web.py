@@ -1620,6 +1620,107 @@ def test_attention_cursor_tracks_assignment_retirement_and_restoration(
         assert w.board.activity.has_pending(connection, w.assignments[2].id)
 
 
+def test_attention_cursor_tracks_recipient_presence_without_writing(
+    world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    monkeypatch.setattr(
+        importlib.import_module("board.display"), "update", lambda _env, _ids: []
+    )
+    stopped, live = (w.assignments[parent] for parent in (2, 3))
+    retired_post = w.post(to=[w.assignments[4].name], kind="request")
+    w.change(2, status="handoff_pending")
+    held = w.post(kind="request")
+    w.change(2, status="active")
+    w.fake.fail_once_for.add(stopped.id)
+    failed = w.post(kind="request")
+    w.fake.fail_once_for.update((stopped.id, live.id))
+    mixed = w.post(to=[stopped.name, live.name], kind="request")
+    human = w.question_for_human()
+    assert held["recipients"][0]["delivery_state"] == "held"
+    assert failed["recipients"][0]["delivery_state"] == "delivery_failed"
+    w.migrate_sessions()
+
+    runtime = w.labels.read()
+    del runtime["panes"]["w1:board-1"], runtime["panes"]["w1:board-2"]
+    w.labels.write(runtime)
+    saved = saved_rows(w)
+    registry_before = w.labels.registry.read_bytes()
+    archived = {"waiting": "history", "issues": "history"}
+    open_attention = {"waiting": "open", "issues": "open"}
+    inactive_reason = {"waiting": "recipient_inactive", "issues": "recipient_inactive"}
+    with TestClient(web.app.create_app(w.env()), base_url="http://127.0.0.1") as client:
+        initial = client.get("/api/changes?include_questions=true").json()
+        assert [row["name"] for row in initial["agents"]] == [live.name]
+        initial_posts = {post["id"]: post for post in initial["posts"]}
+        for post in (held, failed):
+            view = initial_posts[post["id"]]
+            assert view["attention"] == archived
+            assert view["recipients"][0]["attention"] == inactive_reason
+        retired = initial_posts[retired_post["id"]]
+        assert retired["attention"] == archived
+        assert retired["recipients"][0]["attention"] == {
+            "waiting": "recipient_retired",
+            "issues": "recipient_retired",
+        }
+        view = initial_posts[mixed["id"]]
+        assert view["attention"] == open_attention
+        assert {row["name"]: row["attention"] for row in view["recipients"]} == {
+            stopped.name: inactive_reason,
+            live.name: open_attention,
+        }
+        assert initial_posts[human["id"]]["attention"] == {
+            "waiting": "open",
+            "issues": None,
+        }
+        assert [question["id"] for question in initial["questions"]] == [human["id"]]
+        assert client.get(f"/api/thread/{held['id']}").json()["posts"] == [
+            initial_posts[held["id"]]
+        ]
+
+        pane = w.live_parent(2, status="blocked")
+        cached = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
+        assert cached["cursor"] == initial["cursor"] and cached["posts"] == []
+        resumed = client.get(
+            "/api/changes", params={"refresh_roster": True, "cursor": initial["cursor"]}
+        ).json()
+        changed_ids = [mixed["id"], failed["id"], held["id"]]
+        assert not resumed["reset"] and resumed["cursor"] != initial["cursor"]
+        assert resumed["changed_threads"] == sorted(changed_ids)
+        assert [post["id"] for post in resumed["posts"]] == changed_ids
+        assert all(post["attention"] == open_attention for post in resumed["posts"])
+
+        runtime = w.labels.read()
+        del runtime["panes"][pane]
+        w.labels.write(runtime)
+        stopped_again = client.get(
+            "/api/changes", params={"refresh_roster": True, "cursor": resumed["cursor"]}
+        ).json()
+        assert (
+            not stopped_again["reset"] and stopped_again["cursor"] != resumed["cursor"]
+        )
+        assert stopped_again["changed_threads"] == sorted(changed_ids)
+        assert stopped_again["posts"] == [
+            initial_posts[post_id] for post_id in changed_ids
+        ]
+    assert saved_rows(w) == saved
+    assert w.labels.registry.read_bytes() == registry_before
+
+    run_board_rendering(
+        w,
+        {
+            "changes": [initial, resumed, stopped_again],
+            "presence": {
+                "held": held["id"],
+                "failed": failed["id"],
+                "retired": retired_post["id"],
+                "mixed": mixed["id"],
+                "human": human["id"],
+            },
+        },
+    )
+
+
 def test_cursor_reports_new_posts_and_old_recipient_changes(
     world: World, client: TestClient, web: SimpleNamespace
 ) -> None:
@@ -1921,7 +2022,7 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     )
     initial = client.get("/api/changes").json()
     initial_posts = {post["id"]: post for post in initial["posts"]}
-    assert initial_posts[held["id"]]["attention"]["issues"] == "open"
+    assert initial_posts[held["id"]]["attention"]["issues"] == "history"
     assert initial_posts[uncertain["id"]]["recipients"][0]["retryable"] is False
     assert initial_posts[uncertain["id"]]["attention"]["waiting"] is None
     assert initial_posts[uncertain["id"]]["attention"]["issues"] == "open"
@@ -2186,26 +2287,62 @@ def test_explicit_roster_refresh_updates_registry_and_runtime_read_only(
         private_output_absent(json.dumps(reloaded), world.labels.env)
 
 
+@pytest.mark.parametrize("fail_at_start", [False, True])
 def test_herdr_outage_is_explicit_and_keeps_last_observed_roster(
-    world: World, web: SimpleNamespace
+    world: World, web: SimpleNamespace, fail_at_start: bool
 ) -> None:
-    prepare_roster(world.board, world.labels)
-    with TestClient(
-        web.app.create_app(world.labels.env), base_url="http://localhost"
-    ) as client:
+    w = world
+    w.fake.fail_once_for.add(w.assignments[2].id)
+    post = w.post()
+    runtime = w.labels.read()
+    del runtime["panes"]["w1:board-2"]
+    if fail_at_start:
+        runtime["server_panes"] = {"default": []}
+    w.labels.write(runtime)
+    herdr = w.labels.root / "bin/herdr"
+    available = herdr.read_text()
+    unavailable = "#!/bin/sh\necho 'private runtime details' >&2\nexit 3\n"
+    if fail_at_start:
+        herdr.write_text(unavailable)
+
+    with TestClient(web.app.create_app(w.env()), base_url="http://localhost") as client:
         initial = client.get("/api/changes").json()
-        assert initial["agents"][0]["state"] == "working"
-        (world.labels.root / "bin/herdr").write_text(
-            "#!/bin/sh\necho 'private runtime details' >&2\nexit 3\n"
+        expected = "open" if fail_at_start else "history"
+        assert initial["posts"][0]["attention"] == {
+            "waiting": expected,
+            "issues": expected,
+        }
+        assert (initial["roster_observed_at"] is None) == fail_at_start
+        assert [row["name"] for row in initial["agents"]] == (
+            [] if fail_at_start else [w.assignments[n].name for n in (1, 3)]
         )
-        before = world.labels.registry.read_bytes()
+        herdr.write_text(unavailable)
+        before = w.labels.registry.read_bytes()
         response = client.get("/api/changes", params={"refresh_roster": "true"})
         assert response.status_code == 503
+        assert "private runtime details" not in response.text
+        delta = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
+        assert delta["changed_threads"] == ([] if fail_at_start else [post["id"]])
         cached = client.get("/api/changes").json()
         assert cached["agents"] == initial["agents"]
         assert cached["roster_observed_at"] == initial["roster_observed_at"]
-        assert "private runtime details" not in response.text
-        assert world.labels.registry.read_bytes() == before
+        assert cached["posts"][0]["attention"] == {"waiting": "open", "issues": "open"}
+        assert delta["posts"] == ([] if fail_at_start else cached["posts"])
+
+        herdr.write_text(available)
+        response = client.get(
+            "/api/changes",
+            params={"cursor": cached["cursor"], "refresh_roster": "true"},
+        )
+        assert response.status_code == 200
+        recovered = response.json()
+        assert recovered["roster_observed_at"] is not None
+        assert recovered["agents"] == initial["agents"]
+        assert recovered["posts"][0]["attention"] == {
+            "waiting": "history",
+            "issues": "history",
+        }
+        assert w.labels.registry.read_bytes() == before
 
 
 def test_failed_roster_refresh_is_explicit_and_preserves_last_observation(

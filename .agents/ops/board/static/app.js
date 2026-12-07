@@ -44,6 +44,7 @@ const labels = {
 const historyReasons = {
   responded: "応答済み",
   recipient_retired: "宛先の担当終了",
+  recipient_inactive: "宛先の会話が停止中",
   sender_retired: "送信者の担当終了",
   read_or_answered: "既読・応答済み",
 };
