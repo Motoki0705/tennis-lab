@@ -1248,7 +1248,47 @@ def write_registry(state: Path, parents: dict[str, Any], version: int = 1) -> No
 
 
 @pytest.mark.parametrize("github", [False, True])
-@pytest.mark.parametrize("excluded_by", ["parent", "repo", "inactive"])
+def test_selected_assignments_reread_only_their_split_records(
+    fixture: Any, monkeypatch: pytest.MonkeyPatch, github: bool
+) -> None:
+    f = fixture
+    collector = importlib.import_module("worker_status.collector")
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    parents = {
+        f"o/r#{number}": {**f.row, "session": f"claude:private-parent-{number}"}
+        for number in (1, 2, 3)
+    }
+    write_registry(f.state, parents, version=2)
+    reads = []
+    snapshots = []
+    original = native.request
+
+    def request(self: Any, op: str, **fields: Any) -> Any:
+        if op == "get":
+            reads.append(fields["key"])
+        return original(self, op, **fields)
+
+    def snapshot(repo: str, parent: int, store: Any, guard: Any) -> dict[int, Any]:
+        snapshots.append(parent)
+        return {}
+
+    monkeypatch.setattr(native, "request", request)
+    monkeypatch.setattr(collector, "parent_snapshot", snapshot)
+    assignments = {
+        "o/r#1": {**parents["o/r#1"]},
+        "o/r#2": {**parents["o/r#2"], "generation": 1},
+    }
+    result = f.api.collect_status(state_dir=f.state, assignments=assignments, github=github)
+    assert [row["parent"] for row in result["parents"]] == [1]
+    assert reads == [*parents, "o/r#1", "o/r#1"]
+    assert snapshots == ([1] if github else [])
+    reads.clear()
+    assert f.api.collect_status(state_dir=f.state, assignments={})["parents"] == []
+    assert reads == list(parents)  # Excluded records still contribute private values.
+
+
+@pytest.mark.parametrize("github", [False, True])
+@pytest.mark.parametrize("excluded_by", ["parent", "repo", "inactive", "assignments"])
 def test_updates_to_excluded_parents_do_not_invalidate_observation(
     fixture: Any, monkeypatch: pytest.MonkeyPatch, github: bool, excluded_by: str
 ) -> None:
@@ -1266,6 +1306,8 @@ def test_updates_to_excluded_parents_do_not_invalidate_observation(
         if excluded_by == "parent"
         else {"repo": "o/r"}
         if excluded_by == "repo"
+        else {"assignments": {"o/r#1": f.row}}
+        if excluded_by == "assignments"
         else {}
     )
     calls = []

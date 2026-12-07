@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -29,7 +29,7 @@ from worker_status.safety import Guard
 
 from .access import registry
 from .errors import BoardError
-from .safety import public, truncate
+from .safety import PublicGuard, truncate
 from .service import STATES, _runtime_state
 
 PRIVATE_KEYS = ("pane_id", "terminal_id", "cwd", "foreground_cwd")
@@ -230,7 +230,7 @@ def session_summary(
 
 
 def _project(
-    rows: list[dict[str, Any]], secrets: Mapping[str, Any], env: Mapping[str, str]
+    rows: list[dict[str, Any]], guard: PublicGuard
 ) -> list[dict[str, Any]]:
     """Public agent rows. Titles with private values are redacted, never shown."""
     counts: Counter[str] = Counter()
@@ -249,10 +249,10 @@ def _project(
             raise ValueError("invalid agent title")
         title_status = "available"
         try:
-            public(title, secrets, env)
+            guard.check(title)
             shortened = truncate(title, 200)
             if shortened != title:
-                public(shortened, secrets, env)
+                guard.check(shortened)
             title = shortened
         except BoardError:
             title, title_status = "", "redacted"
@@ -273,9 +273,9 @@ def snapshot(env: Mapping[str, str]) -> dict[str, Any]:
     """Observe all running local Herdr servers without assigning board identities."""
     try:
         rows = [agent for server in _servers(env) for agent in server.agents]
-        secrets = _private(rows)
-        result = _project(rows, secrets, env)
-        public(result, secrets, env)
+        guard = PublicGuard(_private(rows), env)
+        result = _project(rows, guard)
+        guard.check(result)
         return {"agents": result, "observed_at": datetime.now(UTC).isoformat()}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         raise BoardError("Herdr runtime overview unavailable or inconsistent") from None
@@ -317,13 +317,13 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
     A parent joins one agent when its confirmed owner record (herdr_labels) or
     Herdr's native session reference identifies exactly one terminal. The same
     session open in several terminals, disagreeing sources, or one terminal claimed
-    by several sessions are reported as ambiguous instead of choosing one. Titles,
-    focus and working directories are never used for joining.
+    by several sessions are left unmatched. Titles, focus and working directories
+    are never used for joining.
 
     The result is private to the server process: `parents[*].index` points into
     `sessions`, whose rows are public. Keys are one-way digests of Herdr scope and
     terminal, stable across observations for UI selection. Conversation references
-    and redaction inputs stay here so local polling can read new transcript lines.
+    and redaction inputs stay here so each observation can read transcript tails.
     """
     try:
         parents = registry(env)
@@ -376,44 +376,26 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
                 if native_id == session and rows[index]["agent"] == engine
             }
             found = owned | opened
-            if (
-                len(opened) > 1
-                or len(owned) > 1
-                or (owned and opened and owned != opened)
-            ):
-                status, method, index_ = "ambiguous", None, None
-            elif found:
-                status, index_ = "matched", next(iter(found))
-                method = (
-                    "owner_native"
-                    if owned and opened
-                    else "owner"
-                    if owned
-                    else "native"
-                )
-            else:
-                status, method, index_ = "absent", None, None
+            if len(found) != 1:
+                continue
+            method = "owner_native" if owned and opened else "owner" if owned else "native"
             observed[identity] = {
-                "status": status,
                 "method": method,
-                "index": index_,
+                "index": next(iter(found)),
             }
-        claimed: dict[int, set[str]] = defaultdict(set)
-        for identity, match in observed.items():
-            if match["index"] is not None:
-                claimed[match["index"]].add(identity)
-        for match in observed.values():
-            if match["index"] is not None and len(claimed[match["index"]]) > 1:
-                match.update(status="ambiguous", method=None, index=None)
+        claimed = Counter(match["index"] for match in observed.values())
+        matched = {
+            identity: match
+            for identity, match in observed.items()
+            if claimed[match["index"]] == 1
+        }
         session_ids = {
             row_key: session_id
             for row_key, session_id in zip(keys, native, strict=True)
             if session_id is not None
         }
-        for identity, match in observed.items():
-            if match["index"] is not None:
-                row_key = keys[match["index"]]
-                session_ids[row_key] = identity.partition(":")[2]
+        for identity, match in matched.items():
+            session_ids[keys[match["index"]]] = identity.partition(":")[2]
         for (server, agent), row_key in zip(located, keys, strict=True):
             if agent.get("agent") != "agy" or row_key in session_ids:
                 continue
@@ -424,22 +406,30 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
         secrets = {**parents, **private}
         if registry(env) != parents:
             raise BoardError("parent registry changed during Herdr lookup; retry")
-        public_rows = _project(rows, secrets, env)
+        guard = PublicGuard(secrets, env)
+        public_rows = _project(rows, guard)
         for row, row_key in zip(public_rows, keys, strict=True):
             row["key"] = row_key
-        public(public_rows, secrets, env)
+        guard.check(public_rows)
+        live = {
+            key: {**match, "owner": row}
+            for key, row in assignments.items()
+            if (match := matched.get(row["session"])) is not None
+            and public_rows[match["index"]]["state"] in STATES
+        }
+        unconfirmed = {
+            row["session"] for key, row in assignments.items() if key not in live
+        }
         return {
             "observed_at": datetime.now(UTC).isoformat(),
             "sessions": public_rows,
-            "parents": {
-                key: {
-                    **observed[row["session"]],
-                    "generation": row["generation"],
-                    "assignment": row["status"],
-                }
-                for key, row in assignments.items()
+            "parents": live,
+            "session_ids": {
+                key: session_id
+                for key, row in zip(keys, public_rows, strict=True)
+                if (session_id := session_ids.get(key)) is not None
+                and f"{row['engine']}:{session_id}" not in unconfirmed
             },
-            "session_ids": session_ids,
             "private": private,
         }
     except BoardError:

@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from board.errors import BoardError
-from board.safety import public, truncate
+from board.literal_matcher import LiteralMatcher
+from board.safety import PublicGuard, truncate
 from parent.worker_slots import workers
 
 PRIVATE_ENV_KEYS = (
@@ -21,6 +22,11 @@ PRIVATE_ENV_KEYS = (
     "AGENT_RUNTIME_RUN_DIR",
     "AGENT_RUNTIME_TASK_ID",
 )
+_CREDENTIAL = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{20,})\b"
+    r"|\b(?:token|password|secret|api[_-]?key)\s*[:=]",
+    re.IGNORECASE,
+)
 
 
 class StatusError(ValueError):
@@ -31,54 +37,49 @@ class Guard:
     def __init__(
         self, parents: Mapping[str, Any], env: Mapping[str, str] | None = None
     ) -> None:
-        self.parents = parents
-        self.env = dict(os.environ if env is None else env)
-        self.private: set[str] = set()
+        env = os.environ if env is None else env
+        self._public = PublicGuard(parents, env)
+        self._private = LiteralMatcher()
         # Logs can quote arbitrary environment values. Do not expose them just
         # because their variable name is not one of the board's identity keys.
-        self.text_environment = {v for v in self.env.values() if len(v) >= 8}
-        self.remember(*(self.env.get(key) for key in PRIVATE_ENV_KEYS))
-        self.observe_parents(parents)
-
-    def observe_parents(self, parents: Mapping[str, Any]) -> None:
-        """Keep all observed owners/run references private across a handoff retry."""
+        self._text_environment = LiteralMatcher(v for v in env.values() if len(v) >= 8)
+        self.remember(*(env.get(key) for key in PRIVATE_ENV_KEYS))
         for row in parents.values():
-            self.remember(row["session"].partition(":")[2])
-            for _, _, task in workers(row.get("tasks", {})):
-                self.remember(task.get("delegation_id"))
-                self.remember_path(task.get("worktree"))
-                runs = task.get("worker_runs", [])
-                for run in runs if isinstance(runs, list) else []:
-                    if isinstance(run, dict):
-                        self.remember_path(run.get("run_dir"))
-                        self.remember(run.get("delegation_id"))
+            self.observe_parent(row)
+
+    def observe_parent(self, row: Mapping[str, Any]) -> None:
+        """Keep all observed owners/run references private across a handoff retry."""
+        self.remember(row["session"].partition(":")[2])
+        for _, _, task in workers(row.get("tasks", {})):
+            self.remember(task.get("delegation_id"))
+            self.remember_path(task.get("worktree"))
+            runs = task.get("worker_runs", [])
+            for run in runs if isinstance(runs, list) else []:
+                if isinstance(run, dict):
+                    self.remember_path(run.get("run_dir"))
+                    self.remember(run.get("delegation_id"))
 
     def remember(self, *values: Any) -> None:
-        self.private.update(v for v in values if isinstance(v, str) and v)
+        self._private.add(*(v for v in values if isinstance(v, str)))
 
     def remember_path(self, value: Any) -> None:
         if not isinstance(value, str) or not value:
             return
         name = Path(value).name
         if "/" in value or "\\" in value:
-            self.private.add(value)
+            self._private.add(value)
         if len(name) >= 8 and name != "registered":
-            self.private.add(name)
+            self._private.add(name)
 
     def check(self, value: Any) -> None:
         try:
-            public(value, self.parents, self.env)
+            self._public.check(value)
         except BoardError as exc:
             raise StatusError("unsafe_public_field") from exc
 
         def visit(item: Any) -> None:
             if isinstance(item, str):
-                if any(secret in item for secret in self.private) or re.search(
-                    r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{20,})\b"
-                    r"|\b(?:token|password|secret|api[_-]?key)\s*[:=]",
-                    item,
-                    re.IGNORECASE,
-                ):
+                if self._private.search(item) or _CREDENTIAL.search(item):
                     raise StatusError("unsafe_public_field")
             elif isinstance(item, Mapping):
                 for key, entry in item.items():
@@ -98,7 +99,7 @@ class Guard:
         if not isinstance(value, str):
             raise ValueError("invalid free text")
         hidden = {"status": "hidden", "text": None, "truncated": False}
-        if any(secret in value for secret in self.text_environment):
+        if self._text_environment.search(value):
             return hidden
         try:
             self.check(value)

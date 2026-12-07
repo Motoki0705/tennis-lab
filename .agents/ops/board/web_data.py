@@ -293,48 +293,38 @@ class BoardReader:
         }
 
     def execution_names(
-        self, observation: dict[str, Any], herdr: dict[str, Any] | None
+        self, observation: dict[str, Any], herdr: dict[str, Any]
     ) -> dict[str, Any]:
         """Join board names and read transcript tails using private session references."""
         parents = registry(self.env)
-        private = herdr["private"] if herdr else {}
-        session_ids = herdr["session_ids"] if herdr else {}
-        secrets = {**parents, **private}
+        if any(
+            parents.get(key) != match["owner"]
+            for key, match in herdr["parents"].items()
+        ):
+            raise BoardError("parent assignment changed during execution lookup; retry")
+        secrets = {**parents, **herdr["private"]}
         guard = Guard(secrets, self.env)
         summaries = []
         with self.store.read() as connection:
             for parent in observation["parents"]:
                 repo, number = parent["repo"].casefold(), parent["parent"]
-                row = parents.get(f"{repo}#{number}")
-                engine, session_id, identifier = None, None, None
-                assignment = None
-                if (
-                    row is not None
-                    and row["generation"] == parent["generation"]
-                    and row["status"] == parent["assignment"]
-                ):
-                    engine, _, session_id = row["session"].partition(":")
-                    assignment = session_name(connection, parents, row["session"])
-                    identifier = identifier_for(connection, repo, number, assignment)
+                identity = parents[f"{repo}#{number}"]["session"]
+                engine, _, session_id = identity.partition(":")
+                assignment = session_name(connection, parents, identity)
                 parent["roster"] = {
                     "name": assignment.name if assignment else None,
-                    "identifier": identifier,
+                    "identifier": identifier_for(connection, repo, number, assignment),
                     "source": "board_names / parent_registry",
                 }
                 parent["engine"] = engine
                 summaries.append((parent, session_id))
         for parent, session_id in summaries:
             parent["summary"] = session_summary(
-                parent["engine"],
-                session_id
-                if parent["herdr"]["status"] in {"matched", "not_requested"}
-                else None,
-                guard,
-                self.env,
+                parent["engine"], session_id, guard, self.env
             )
         for session in observation["sessions"]:
             session["summary"] = session_summary(
-                session["engine"], session_ids.get(session["key"]), guard, self.env
+                session["engine"], herdr["session_ids"].get(session["key"]), guard, self.env
             )
         public(observation, secrets, self.env)
         return observation
