@@ -8,7 +8,7 @@ from math import isclose
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, RowMapping, Table, delete, select
+from sqlalchemy import Connection, RowMapping, Table, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from src.tennis_scene.analytics import geometry_v4
@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
     READABLE_DEFINITION_VERSIONS,
+    TIMING_COMPARISON,
     BallTrajectory,
     FlightArc,
     GeometryEvent,
@@ -49,6 +50,21 @@ from src.tennis_scene.analytics.ingest.v4_reader import validate_annotation_cove
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 
 _S4_DEFINITIONS = ("s4_geometry.v1", *READABLE_DEFINITION_VERSIONS)
+
+
+def _adds_timing_comparison(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    """Allow a retry to add diagnostics while preserving the saved result and row ID."""
+    comparable = current.copy()
+    for field in ("contact", "first_bounce_evidence"):
+        if (
+            isinstance(current.get(field), dict)
+            and isinstance(before := previous.get(field), dict)
+            and TIMING_COMPARISON not in before
+        ):
+            comparable[field] = {
+                key: value for key, value in current[field].items() if key != TIMING_COMPARISON
+            }
+    return comparable == previous
 
 
 def _write_once(
@@ -68,6 +84,15 @@ def _write_once(
     predicate = [table.c[key] == values[key] for key in keys]
     existing = connection.execute(select(table).where(*predicate)).mappings().one()
     differences = sorted(key for key, value in values.items() if existing[key] != value)
+    if (
+        table is ShotGeometryFeature.__table__
+        and differences == ["quality_json"]
+        and _adds_timing_comparison(existing["quality_json"], values["quality_json"])
+    ):
+        connection.execute(
+            update(table).where(table.c.id == existing["id"]).values(quality_json=values["quality_json"])
+        )
+        differences = []
     if differences:
         raise ValueError(
             f"Conflicting {table.name} evidence for {dict((key, values[key]) for key in keys)} "

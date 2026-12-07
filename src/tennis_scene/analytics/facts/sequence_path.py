@@ -13,7 +13,7 @@ from src.tennis_scene.analytics.facts.contracts import Candidate, FactSource, So
 from src.tennis_scene.analytics.point_outcome.sequence.selection import (
     PLAYER_WEIGHT,
     REPAIR_WEIGHT,
-    most_likely_transitions,
+    rank_transitions,
 )
 
 
@@ -58,14 +58,31 @@ class SelectedPoint:
         }
 
 
-def selected_points(tables: Tables, *, frozen_policy: bool = False) -> dict[int, SelectedPoint]:
+@dataclass(frozen=True)
+class SequencePaths:
+    selected: dict[int, SelectedPoint]
+    transitions: dict[int, list[Record]]
+    optimal_ids: frozenset[int]
+    shared_ids: frozenset[int]
+
+
+def sequence_paths(tables: Tables, *, frozen_policy: bool = False) -> SequencePaths:
     by_run: dict[int, list[Record]] = defaultdict(list)
+    by_option: dict[int, list[Record]] = defaultdict(list)
     for edge in tables.get("match_sequence_transitions", ()):
         by_run[edge["sequence_run_id"]].append(edge)
+        by_option[edge["option_id"]].append(edge)
     options = {row["id"]: row for row in tables.get("match_sequence_options", ())}
     choices = {}
+    optimal_ids: set[int] = set()
+    shared_ids: set[int] = set()
     for run, transitions in by_run.items():
-        for edge in most_likely_transitions(transitions, frozen_policy=frozen_policy):
+        selected, optimal = rank_transitions(transitions, frozen_policy=frozen_policy)
+        optimal_ids.update(edge["id"] for edge in optimal)
+        # In a historical ranking the selected path can break ties.
+        shared = rank_transitions(transitions)[0] if frozen_policy else selected
+        shared_ids.update(edge["id"] for edge in shared)
+        for edge in selected:
             option = options[edge["option_id"]]
             choices[run, option["option_index"]] = SelectedPoint(edge, option)
     result = {}
@@ -77,7 +94,7 @@ def selected_points(tables: Tables, *, frozen_policy: bool = False) -> dict[int,
         ]
         if len(picks) == 1:
             result[point["id"]] = picks[0]
-    return result
+    return SequencePaths(result, dict(by_option), frozenset(optimal_ids), frozenset(shared_ids))
 
 
 def select_candidate(

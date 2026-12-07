@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from itertools import accumulate
 from math import exp, inf, isclose, log1p
 
+PATH_TIE_ABS_TOLERANCE = 1e-12
+
 
 @dataclass(frozen=True, slots=True)
 class EvidenceCost:
@@ -123,6 +125,7 @@ class WeightedPaths:
     # The sum of the masses for an event can be below one when it is optional.
     log_normalizer: float
     marginal: tuple[tuple[float, ...], ...]
+    optimal: tuple[tuple[int, Arc], ...]
 
 
 def weighted_paths(
@@ -155,7 +158,8 @@ def weighted_paths(
     peak = max(best[-1].values())
     optimal: list[set[int]] = [set() for _ in lattice.layers]
     optimal[-1].update(
-        state for state, score in best[-1].items() if isclose(score, peak, rel_tol=0, abs_tol=1e-12)
+        state for state, score in best[-1].items()
+        if isclose(score, peak, rel_tol=0, abs_tol=PATH_TIE_ABS_TOLERANCE)
     )
     crossings = [0] * len(lattice.layers)
     choices = []
@@ -163,7 +167,7 @@ def weighted_paths(
         for arc, weight in zip(support.connected[start], weights[start], strict=True):
             if arc.after in optimal[arc.stop] and isclose(
                 best[start][arc.before] + weight, best[arc.stop][arc.after],
-                rel_tol=0, abs_tol=1e-12,
+                rel_tol=0, abs_tol=PATH_TIE_ABS_TOLERANCE,
             ):
                 optimal[start].add(arc.before)
                 crossings[start] += 1
@@ -196,4 +200,4 @@ def weighted_paths(
             )
             row.append(exp(alpha[start][arc.before] + suffix - normalizer))
         marginal[start] = tuple(row)
-    return WeightedPaths(agreed, normalizer, tuple(marginal))
+    return WeightedPaths(agreed, normalizer, tuple(marginal), tuple(reversed(choices)))

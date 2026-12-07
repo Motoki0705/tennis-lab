@@ -31,6 +31,7 @@ from src.tennis_scene.ball_event_labels import (
 from src.utils.physics.ball.localization import EventEstimate, EventFit, fit_ball_event
 
 DEFINITION_VERSION = "s4_geometry.v5"
+TIMING_COMPARISON = "timing_comparison"
 LEGACY_DEFINITION_VERSIONS = ("s4_geometry.v2", "s4_geometry.v3", "s4_geometry.v4")
 READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, DEFINITION_VERSION)
 LEGACY_BIN_VERSION = "s4_bins.v2"
@@ -918,6 +919,10 @@ def _event_quality(
         "used_frames": [] if position is None else list(position.used_frames),
         "fit": fit_record,
         "fit_missing_reason": fit.missing_reason,
+        **(
+            {TIMING_COMPARISON: asdict(fit.timing_comparison)}
+            if fit.timing_comparison is not None else {}
+        ),
     }
 
 

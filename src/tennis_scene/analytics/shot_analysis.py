@@ -31,7 +31,7 @@ TRAJECTORY_VERSION: Literal["shot_trajectory.v1"] = "shot_trajectory.v1"
 TrajectoryPoint = tuple[float, float, float, float]
 CONTACT_ZONES = get_args(ContactZone)
 ANALYSIS_STROKES = get_args(AnalysisStroke)
-_ZONE_EDGES_M: tuple[float, ...] = (
+CONTACT_ZONE_EDGES_M: tuple[float, ...] = (
     SERVICE_LINE_DISTANCE - 1.0,
     SERVICE_LINE_DISTANCE + 1.0,
     HALF_LENGTH - 1.0,
@@ -78,20 +78,20 @@ def nearest_contact_zone(evidence: ContactZoneEvidence, y: float | None) -> Cont
         and evidence.missing_reason in ("contact_zone_boundary_spanned", "contact_zone_window_incomplete")
         and y is not None and isfinite(y)
     ):
-        return cast(ContactZone, CONTACT_ZONES[bisect_right(_ZONE_EDGES_M, abs(y))])
+        return cast(ContactZone, CONTACT_ZONES[bisect_right(CONTACT_ZONE_EDGES_M, abs(y))])
     return None
 
 
 def contact_zone_boundary_distance(y: float) -> float:
-    return min(abs(abs(y) - edge) for edge in _ZONE_EDGES_M)
+    return min(abs(abs(y) - edge) for edge in CONTACT_ZONE_EDGES_M)
 
 
 def contact_zone(y: float, error_m: float) -> ContactZoneEvidence:
     low, high = y - error_m, y + error_m
     nearest = 0.0 if low <= 0 <= high else min(abs(low), abs(high))
     farthest = max(abs(low), abs(high))
-    first = bisect_right(_ZONE_EDGES_M, nearest)
-    last = bisect_right(_ZONE_EDGES_M, farthest)
+    first = bisect_right(CONTACT_ZONE_EDGES_M, nearest)
+    last = bisect_right(CONTACT_ZONE_EDGES_M, farthest)
     if first != last:
         return ContactZoneEvidence(
             None, "contact_zone_boundary_spanned", CONTACT_ZONE_VERSION,
