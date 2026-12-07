@@ -34,6 +34,7 @@ def sequence_rule_settings(sequence_rules: SequenceRules) -> dict[str, str | flo
     if bounded_contacts_enabled(sequence_rules):
         return {
             "clip_policy": "one_point_per_clip",
+            "point_evidence": "whole_clip.v1",
             "flight_measurement_error_m": FLIGHT_MEASUREMENT_ERROR_M,
             "flight_residual_acceleration_mps2": SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2,
             "detailed_service_line_error_m": DETAILED_SERVICE_LINE_ERROR_M,
