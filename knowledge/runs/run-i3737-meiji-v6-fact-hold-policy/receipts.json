@@ -1,0 +1,70 @@
+{
+  "configurations": {
+    "auto": {
+      "audit_elapsed_seconds": 10.62,
+      "baseline_audit_sha256": "76a14234bbadf76ffe28611c3f87d0c7681eac5edb73f49a7d5be15733bc198e",
+      "head": "b6328478df76c38d2ff50c685550233e587c33ab",
+      "ledger_records": 5821,
+      "policy_comparison_scenes_elapsed_seconds": 42.25,
+      "scenes": 2342,
+      "sha256": {
+        "audit": "0ff4cc4aecc436d2938869d662391429def9e6fefdfb0118fc079a24338835b7",
+        "comparison": "c3bfb3d097cddbd720541387f2a1ee68cc2e4083b83c907a7834e7b7714322d5",
+        "facts": "338a3d3a35df69ce6bce17355f17d8096da9efdfc366a09b38a5ed360c5fd6ed",
+        "policy": "4ae98a39ba15801272470336c54ff1f384003b2b5e9492683136060606328d66",
+        "practical": "bfd696a13bbe2d5975e20b4677da7259bef9e7f8fad20bc7677286b78aa65277",
+        "scenes": "5e6adb4c760a8bef7e4c9daea082de68ca71728025c5d6a2aa13c89a814c8e7a",
+        "strict": "0a411a6d37e154f163a664844c413e49ad0cb3df6fcbf5b17c1376de75c6d713",
+        "teacher": "4c9c2386d44fe45acdeac8faf1fcb31f9c3b71209cd118ce8e8c91bfe0b691bd"
+      },
+      "strict_records": 2761
+    },
+    "reviewed_sequence": {
+      "audit_elapsed_seconds": 13.32,
+      "baseline_audit_sha256": "61a36ddbfa23139e60c8b1d8ecf5b1f613507c799be8422c3fe9e1b1b4a72591",
+      "head": "b6328478df76c38d2ff50c685550233e587c33ab",
+      "ledger_records": 6266,
+      "policy_comparison_scenes_elapsed_seconds": 100.9,
+      "scenes": 1174,
+      "sha256": {
+        "audit": "34b6b393796b8163cf8b978acce910ea039f856ab7996fd1c85c5fe8781714ed",
+        "comparison": "664bce82a1eefc773ee905f5a3909d35ae18cbcf47ce0ba28f37506597b0817a",
+        "facts": "7f3c5ee80c05a86e2f5cceaf2e4aae2431ba9dd3febcce1b1c6fd7573c1089b4",
+        "policy": "74a1cb77ba3fa445bd4349a80cde7fa33b536bc5310189cb56488e4cbd15b10c",
+        "practical": "d6c46bb026050a4d47c4bd4f3b0d42c415866ad33ac1db0b894bb27a40bf4477",
+        "scenes": "8b72506348aa38f60f43a95ca7609c1aaabd4a145f98212f2fcb5a2cbe905e45",
+        "strict": "5b18a82b7df0046848b45cfccc0b33f7967268d019b76a5a9f2836e5e724b817",
+        "teacher": "99803411fa8c5209bb61fcb8ac4239f00086935945fc032f6533def58f28de93"
+      },
+      "strict_records": 4136
+    }
+  },
+  "issue_3694": {
+    "historical_qa_exclusions_now_asked": 8,
+    "qa_train_sha256": "f83b5c815bd6608ce2cc52ba0da46e5e3d4374200512e8131ae1d4b148f9c159",
+    "records_by_item": {
+      "1": 256,
+      "2": 165,
+      "3": 116,
+      "4": 14
+    }
+  },
+  "scored_splits": [
+    "train",
+    "val"
+  ],
+  "statistics_cells": {
+    "annotated_sequence": {
+      "count": 3304,
+      "sha256": "5fe35e8d9be5cc1a55828557deef8e44f4cacea0f7e065c0acc3775a74521a41"
+    },
+    "auto": {
+      "count": 3344,
+      "sha256": "8c44713d683dfb3bf5858817f51c871e58f1d80f05e813d45486159d8fbece96"
+    },
+    "reviewed_sequence": {
+      "count": 3412,
+      "sha256": "36daf06d8263d2806eba77ddd9ee4c9d47d25f77d8a7f3b38022d66b7a542555"
+    }
+  }
+}
