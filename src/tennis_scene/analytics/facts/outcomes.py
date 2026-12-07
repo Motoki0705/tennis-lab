@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from math import isclose
 from typing import Any
 
 from src.tennis_scene.analytics.export import Record
@@ -65,6 +66,36 @@ def _auto_values(evidence: Record, field: str) -> Iterable[Any]:
             yield edge[field.removeprefix("score_")]["count"]
         elif field in ("server_team", "winner_team"):
             yield edge[field.removesuffix("_team")]
+
+
+def _terminal_hypotheses(
+    point: Record, decision: Record
+) -> tuple[Candidate | None, tuple[Candidate, ...]]:
+    by_cause: dict[str, Candidate] = {}
+    hypotheses = decision["hypotheses"]
+    if not hypotheses:
+        return None, ()
+    top = max(row["weight"] for row in hypotheses)
+    preferred = {
+        row["terminal_cause"] for row in hypotheses
+        if isclose(row["weight"], top, rel_tol=0, abs_tol=1e-12)
+    }
+    for index, row in enumerate(hypotheses):
+        cause, weight = row["terminal_cause"], row["weight"]
+        if cause in ("unknown", "other"):
+            continue
+        previous = by_cause.get(cause)
+        if previous is None or (previous.score is not None and weight > previous.score):
+            by_cause[cause] = Candidate(
+                cause,
+                FactSource(
+                    "points", point["id"], SourceKind.POINT_RULE,
+                    f"evidence_json/point_decision/hypotheses/{index}/terminal_cause",
+                ),
+                score=weight,
+            )
+    prediction = by_cause.get(next(iter(preferred))) if len(preferred) == 1 else None
+    return prediction, tuple(by_cause.values())
 
 
 def _terminal_subject(
@@ -181,6 +212,7 @@ def _raw_point(
         if point is not None and point["score_status"] == "multiple_points":
             reason = reason or "point_correspondence_unresolved"
         candidates: tuple[Candidate, ...] = ()
+        automatic_cause: tuple[Candidate | None, tuple[Candidate, ...]] | None = None
         if sequence is not None:
             candidate_source = FactSource(
                 SEQUENCE_POINTS,
@@ -191,6 +223,13 @@ def _raw_point(
             candidates = candidate_values(
                 support.get("candidates", ()), candidate_source
             )
+        elif (
+            kind == FactKind.TERMINAL_CAUSE
+            and point is not None
+            and (decision := evidence.get("point_decision")) is not None
+        ):
+            automatic_cause = _terminal_hypotheses(point, decision)
+            candidates = automatic_cause[1]
         elif auto_score and field != "terminal_cause":
             candidates = candidate_values(
                 _auto_values(auto_score, field),
@@ -220,6 +259,8 @@ def _raw_point(
         prediction, candidates, path_evidence = select_candidate(
             path if value is None and field in PATH_FIELDS else None, candidates, field,
         )
+        if automatic_cause is not None:
+            prediction = automatic_cause[0] if value is None else None
         projection.add(
             kind,
             target,

@@ -350,7 +350,6 @@ def _validate_rule_point(
         or point["terminal_cause"] != outcome.terminal_cause
         or evidence.get("server_side") != outcome.server_side
         or evidence.get("winner_side") != outcome.winner_side
-        or evidence.get("winner_frame") != terminal
         or any(
             field not in evidence or evidence[field] != getattr(outcome, field)
             for field in ("cause_detail", "confidence", "hold_reason", "cause_hold_reason")
@@ -399,8 +398,13 @@ def _validate_rule_point(
         contact(outcome.serve_attempts[0].source_event_id)["frame"]
         if outcome.serve_attempts else None
     )
+    source = outcome.winner_attribution_event_id
+    winner_attribution = contact(source, covered=True, member=True)["frame"] if source else None
+    if evidence.get("winner_attribution_frame") != winner_attribution:
+        raise ValueError("Winner attribution frame disagrees with the rule evidence")
     teams, team_evidence = resolve_rule_teams(
-        pairs, outcome.server_side, first_serve, outcome.winner_side, terminal,
+        pairs, outcome.server_side, first_serve, outcome.winner_side,
+        terminal if terminal is not None else winner_attribution,
     )
     if (
         any(point[field] != value for field, value in teams.items())

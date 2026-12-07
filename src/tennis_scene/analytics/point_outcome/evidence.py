@@ -7,6 +7,7 @@ from itertools import pairwise
 from math import ceil, floor
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
@@ -22,10 +23,13 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_CONTACT_POSSIBLE,
     GAP_MISSING_ANCHORS,
     FlightGaps,
+    continuous_motion,
     measured_frames,
+    observed_positions,
 )
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
+    FLIGHT_MEASUREMENT_ERROR_M,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import (
@@ -50,12 +54,20 @@ class FlightEvidence:
         flight_error_m: float | None = None,
         excluded_contact_windows: Sequence[tuple[float, float]] = (),
         interval_timing: bool = False,
+        use_uncovered_motion: bool = False,
+        ball_out_of_reach: NDArray[np.bool_] | None = None,
+        unadopted_shot_frames: Sequence[int] | None = None,
     ) -> None:
         self.track = track
         self.profile = profile
         self.events = events
         self.interval_timing = interval_timing
+        self.use_uncovered_motion = use_uncovered_motion
         self.measured = measured_frames(track)
+        self.positions_observed = observed_positions(track)
+        self.contact_windows = excluded_contact_windows
+        self.unadopted_shot_frames = unadopted_shot_frames
+        self.ball_out_of_reach = ball_out_of_reach
         self.gaps = (
             FlightGaps(
                 track,
@@ -101,10 +113,80 @@ class FlightEvidence:
     def contact_gap_reason(self) -> str:
         return GAP_CONTACT_POSSIBLE if self.gaps is not None else "tracking_gap"
 
+    def _unadopted_shot_in(
+        self, first: float, last: float, frames: Sequence[int] | None
+    ) -> bool:
+        if frames is not None:
+            return any(first <= frame <= last for frame in frames)
+        # Callers with only interval evidence cannot tell where in it an
+        # unclassified contact occurred.
+        return any(low <= last and first <= high for low, high in self.contact_windows)
+
+    def observed_until_last_possible_serve(
+        self, serve: GeometryEvent, possible_restarts: Sequence[int] | None
+    ) -> bool:
+        """Exclude a hidden retry with an observed outcome on the same frame grid."""
+        last_frame = len(self.measured) - 1
+        # A new shot on the final frame cannot have a later deciding contact.
+        frames = (
+            self.unadopted_shot_frames if possible_restarts is None else possible_restarts
+        )
+        return (
+            not self._unadopted_shot_in(serve.upper, last_frame - 1, frames)
+            and bool(self.positions_observed[last_frame])
+            and self.covers(ceil(serve.lower), last_frame - 1)
+        )
+
     def gap_error(self, first: int, last: int) -> float | None:
         if self.gaps is not None and not self.covers(first, last):
             error_m: float = self.gaps.error_m
             return error_m
+        return None
+
+    def _motion_hold(
+        self, first: int, last: int, *, allow_ground: bool = False
+    ) -> str | None:
+        if not 0 <= first <= last < len(self.measured):
+            return GAP_MISSING_ANCHORS
+        window = max(1, round(self.track.fps * DEFAULT_THRESHOLDS.velocity_window_s))
+        start, stop = max(0, first - window), min(len(self.measured), last + window + 1)
+        if not self.positions_observed[start:stop].all():
+            return GAP_MISSING_ANCHORS
+        if any(low <= last and first <= high for low, high in self.contact_windows):
+            return GAP_CONTACT_POSSIBLE
+        if not continuous_motion(
+            self.track,
+            first,
+            last,
+            window=window,
+            measurement_error_m=FLIGHT_MEASUREMENT_ERROR_M,
+            ball_radius_m=self.profile.ball_radius_m,
+            allow_ground=allow_ground,
+        ):
+            return GAP_CONTACT_POSSIBLE
+        return None
+
+    def unreturned_tail_hold(self, bounce: GeometryEvent) -> str | None:
+        """Check the tail after the observed first legal bounce."""
+        first, last = floor(bounce.upper) + 1, len(self.measured) - 1
+        if first > last:
+            return "no_decisive_contact"
+        if self._unadopted_shot_in(bounce.lower, last, self.unadopted_shot_frames):
+            return GAP_CONTACT_POSSIBLE
+        if not self.positions_observed[first : last + 1].all():
+            return GAP_MISSING_ANCHORS
+        coverage = self.track.event_coverage
+        if coverage is None:
+            return self._motion_hold(first, last, allow_ground=True)
+        missing = np.flatnonzero(~coverage[first : last + 1]) + first
+        if len(missing):
+            for group in np.split(missing, np.flatnonzero(np.diff(missing) != 1) + 1):
+                low, high = int(group[0]), int(group[-1])
+                reach = self.ball_out_of_reach
+                if reach is not None and reach[low : high + 1].all():
+                    continue
+                if reason := self._motion_hold(low, high, allow_ground=True):
+                    return reason
         return None
 
     def tracking_hold(
@@ -112,13 +194,27 @@ class FlightEvidence:
     ) -> str | None:
         if self.covers(first, last):
             return None
-        if self.gaps is None:
-            return "tracking_gap"
         if not 0 <= first <= last < len(self.measured):
-            missing_anchors: str = GAP_MISSING_ANCHORS
-            return missing_anchors
-        reason: str | None
+            return GAP_MISSING_ANCHORS if self.gaps is not None else "tracking_gap"
+        if self.gaps is None:
+            if self.use_uncovered_motion and y_limit is None:
+                return self._motion_hold(first, last)
+            return "tracking_gap"
         for low, high in self.gaps.runs(first, last):
+            coverage = self.track.event_coverage
+            if (
+                self.use_uncovered_motion
+                and coverage is not None
+                and not coverage[low : high + 1].all()
+            ):
+                if reason := self._motion_hold(low, high):
+                    return reason
+                if y_limit is not None:
+                    sign, limit = y_limit
+                    y = self.track.positions[low : high + 1, 1]
+                    if (sign * y + FLIGHT_MEASUREMENT_ERROR_M >= limit).any():
+                        return GAP_BOUNDARY_UNCERTAIN
+                continue
             _, reason = self.gaps.certify(low, high, y_limit=y_limit)
             if reason is not None:
                 return reason

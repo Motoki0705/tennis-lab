@@ -331,3 +331,21 @@ def test_auto_score_rejects_a_clip_with_conflicting_boundaries() -> None:
         reconstruct_auto_ledger(
             _settings(boundaries="oracle_clip"), [_clip(1, 0)], [_point(1, 1)],
         )
+
+
+@pytest.mark.parametrize("hypotheses", [
+    [],
+    [{"winner_side": 1, "weight": 0.5}, {"winner_side": -1, "weight": 0.5}],
+], ids=["no-observation", "equal-support"])
+def test_auto_score_persists_tied_weights_with_both_winners(
+    hypotheses: list[dict[str, float]],
+) -> None:
+    point = _point(1, 1)
+    point["evidence_json"].update(
+        hold_reason="near_line", point_decision={"hypotheses": hypotheses},
+    )
+    ledger = reconstruct_auto_ledger(_settings(), [_clip(1, 0)], [point])
+    evidence = score_evidence(ledger.points[1])
+    assert {edge["winner"] for edge in evidence["transitions"]} == {"A", "B"}
+    expected = 0.5 if hypotheses else 0.0
+    assert evidence["transition_weights"] == [expected, expected]

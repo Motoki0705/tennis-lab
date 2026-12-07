@@ -37,6 +37,9 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    ball_out_of_player_reach,
+)
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     load_ground_truth,
@@ -57,6 +60,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
     court_rosters,
     excluded_contact_windows,
+    residual_ball_windows,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.match_layout import MatchLayout
@@ -145,7 +149,7 @@ def read_meiji_observations(
             release_root,
             rows[clip.clip_id],
             with_players=False,
-            extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else (),
+            extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else ("player_position", "player_valid"),
         )
         track = session.trajectory(clip.coverage)
         for array in (track.positions, track.valid, clip.coverage):
@@ -176,6 +180,29 @@ def read_meiji_observations(
                 rosters,
                 excluded_contact_windows=excluded_contact_windows(
                     clip.events, num_frames=session.frames
+                ),
+                dead_ball_windows=residual_ball_windows(
+                    clip.provenance["unlabelable_intervals"]
+                ),
+                restart_blockers=tuple(
+                    event.frame
+                    for event in clip.events
+                    if not event.adopted_in_v4
+                    and (
+                        event.kind == "unknown"
+                        or event.kind == "shot"
+                        and event.evidence.get("old_subtype") in (
+                            None, "serve", "serve_overhead", "serve_underhand"
+                        )
+                    )
+                ),
+                unadopted_shot_frames=tuple(
+                    event.frame
+                    for event in clip.events
+                    if not event.adopted_in_v4 and event.kind in ("shot", "unknown")
+                ),
+                ball_out_of_reach=ball_out_of_player_reach(
+                    track, session.arrays["player_position"], session.arrays["player_valid"], 4
                 ),
             )
         )
