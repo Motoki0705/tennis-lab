@@ -513,7 +513,15 @@ def main(argv: list[str] | None = None) -> None:
     pak.add_argument("--sha256", required=True)
     pak.add_argument("--cache", type=_project_path, required=True)
     pak.add_argument("--model", choices=sorted(EVALUATION_MODEL_SPECS), default="M2")
+    pak.add_argument("--engine", choices=("vllm", "transformers"), default="vllm")
     pak.add_argument("--checkpoint", type=_project_path, default=None)
+    pak.add_argument(
+        "--adapter-spec",
+        action="append",
+        default=[],
+        help="name=path pair for transformers LoRA pass@k (repeatable)",
+    )
+    pak.add_argument("--limit", type=int, default=None)
     pak.add_argument("--n-samples", type=int, default=16)
     pak.add_argument("--temperature", type=float, default=0.7)
     pak.add_argument("--top-p", type=float, default=0.8)
@@ -575,26 +583,56 @@ def main(argv: list[str] | None = None) -> None:
             )
         )
     elif args.command == "pass-at-k":
-        from .pass_at_k import evaluate_pass_at_k_vllm
-
-        summary = evaluate_pass_at_k_vllm(
-            dataset=args.dataset,
-            inputs_root=args.inputs,
-            dataset_sha256=args.sha256,
-            cache=args.cache,
-            model=args.model,
-            checkpoint=args.checkpoint,
-            output_dir=args.output_dir,
-            n_samples=args.n_samples,
-            temperature=args.temperature,
-            top_p=args.top_p,
-            top_k=args.top_k,
-            seed=args.seed,
-            batch_size=args.batch_size,
-            max_length=args.max_length,
-            max_new_tokens=args.max_new_tokens,
-            max_num_batched_tokens=args.max_num_batched_tokens,
+        from .pass_at_k import (
+            evaluate_pass_at_k_transformers,
+            evaluate_pass_at_k_vllm,
         )
+
+        if args.engine == "transformers":
+            specs: list[tuple[str, Path]] = []
+            for raw_spec in args.adapter_spec:
+                if "=" not in raw_spec:
+                    parser.error(f"--adapter-spec must be name=path, got {raw_spec!r}")
+                name, path_str = raw_spec.split("=", 1)
+                specs.append((name, _project_path(path_str)))
+            if not specs:
+                parser.error("--engine transformers requires at least one --adapter-spec")
+            summary = evaluate_pass_at_k_transformers(
+                dataset=args.dataset,
+                inputs_root=args.inputs,
+                dataset_sha256=args.sha256,
+                cache=args.cache,
+                model_id=args.model,
+                adapter_specs=specs,
+                output_dir=args.output_dir,
+                n_samples=args.n_samples,
+                temperature=args.temperature,
+                top_p=args.top_p,
+                top_k=args.top_k,
+                seed=args.seed,
+                max_length=args.max_length,
+                max_new_tokens=args.max_new_tokens,
+                limit=args.limit,
+            )
+        else:
+            summary = evaluate_pass_at_k_vllm(
+                dataset=args.dataset,
+                inputs_root=args.inputs,
+                dataset_sha256=args.sha256,
+                cache=args.cache,
+                model=args.model,
+                checkpoint=args.checkpoint,
+                output_dir=args.output_dir,
+                n_samples=args.n_samples,
+                temperature=args.temperature,
+                top_p=args.top_p,
+                top_k=args.top_k,
+                seed=args.seed,
+                batch_size=args.batch_size,
+                max_length=args.max_length,
+                max_new_tokens=args.max_new_tokens,
+                max_num_batched_tokens=args.max_num_batched_tokens,
+            )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         unpack_val(
