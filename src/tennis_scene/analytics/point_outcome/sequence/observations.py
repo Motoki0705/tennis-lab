@@ -229,7 +229,7 @@ def court_rosters(
         )
     return tuple(
         CourtRoster(span.start, span.end, span.members(identities))
-        for span in stable_court_spans(scene, identities)
+        for span in stable_court_spans(scene, identities, bridge_short_gaps=True)
         if span.reason is None
     )
 
