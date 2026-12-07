@@ -231,6 +231,11 @@ if commit:
         parents = subprocess.check_output(["git", "show", "-s", "--format=%P", commit[1]], text=True).split()
         response({"sha": commit[1], "parents": [{"sha": sha} for sha in parents]})
     response({"sha": commit[1]})
+comparison = re.fullmatch(r"repos/o/r/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})", path)
+if comparison:
+    import subprocess
+    base = subprocess.check_output(["git", "merge-base", *comparison.groups()], text=True).strip()
+    response({"merge_base_commit": {"sha": base}})
 checks = re.fullmatch(r"repos/o/r/commits/([0-9a-f]{40})/check-runs", path)
 if checks:
     assert method == "GET" and "check_name=Python&filter=latest" in query

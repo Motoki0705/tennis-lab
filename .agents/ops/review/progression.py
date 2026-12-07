@@ -352,7 +352,7 @@ def validate_state(state: dict[str, Any]) -> bool:
         stamp = target.get("next_poll")
         if type(stamp) not in (int, float) or not math.isfinite(stamp):
             raise ValueError("invalid progression target next_poll")
-        if confirmation and stage not in {"post_merge_wait", "parent_wait", "completed"}:
+        if confirmation and effective_stage not in {"post_merge_wait", "completed"}:
             raise ValueError("confirmation cannot authorize review, repair or merge")
         if knowledge and (stage == "repair_pending" or target["attempts"]):
             raise ValueError("knowledge merge forbids repair runs")
@@ -1010,7 +1010,10 @@ class Engine:
         if target.get("merged_at") is None:
             target["merged_at"] = self.clock()
             self.save()
-        if self.knowledge:
+        if self.knowledge or (
+            self.state["request"].get("kind") == "post_merge_confirmation"
+            and target.get("implementation_pr")
+        ):
             states = self.backend.issue_states(target["related_issues"])
             target["issue_states"] = states
             if not all(

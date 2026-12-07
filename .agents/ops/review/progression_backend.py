@@ -706,43 +706,20 @@ class LiveBackend:
                     )
 
     def confirm_knowledge(self, target: dict[str, Any], pr: dict[str, Any]) -> None:
-        if (
-            pr.get("state") != "closed"
-            or not pr.get("merged_at")
-            or pr["base"]["ref"] != "main"
-        ):
-            raise ValueError("knowledge PR is not confirmed merged into main")
-        commit = knowledge_records.commit_sha(
-            pr.get("merge_commit_sha"), "merge commit"
+        comparison = knowledge_records.merged_comparison(
+            self.gh, pr, head=target["merge_head"]
         )
-        actual = object_value(self.gh.get(f"repos/{self.repo}/commits/{commit}"))
-        parents = actual.get("parents")
-        mismatch = "knowledge merge parents differ from the verified comparison"
-        if (
-            actual.get("sha") != commit
-            or not isinstance(parents, list)
-            or len(parents) != 2
-            or not all(isinstance(parent, dict) for parent in parents)
-            or parents[1].get("sha") != target["merge_head"]
-        ):
-            raise ValueError(mismatch)
-        actual_base = parents[0].get("sha")
-        if actual_base != target["merge_base"]:
+        if comparison.base != target["merge_base"]:
             # In older intents merge_base was also the base verified by CI.
             verified_base = target.get("verified_base", target["merge_base"])
             try:
                 knowledge_ci.require_ancestor_base(
-                    Path(self.state["checkout"]), verified_base, actual_base
+                    Path(self.state["checkout"]), verified_base, comparison.base
                 )
             except ValueError as exc:
-                raise ValueError(mismatch) from exc
-        main = knowledge_records.base_tip(self.gh, "main")
-        if commit != main:
-            comparison = object_value(
-                self.gh.get(f"repos/{self.repo}/compare/{commit}...{main}")
-            )
-            if object_value(comparison.get("merge_base_commit")).get("sha") != commit:
-                raise ValueError("knowledge merge commit is not on main")
+                raise ValueError(
+                    "knowledge merge parents differ from the verified comparison"
+                ) from exc
 
     def issue_states(self, issues: list[int]) -> dict[str, Any]:
         states = {}

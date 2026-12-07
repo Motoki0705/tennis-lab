@@ -654,7 +654,8 @@ def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
             and (
                 target.get("issues_confirmed")
                 or (
-                    state["request"].get("kind") == KNOWLEDGE_MERGE
+                    state["request"].get("kind")
+                    in {KNOWLEDGE_MERGE, "post_merge_confirmation"}
                     and target.get("implementation_pr")
                     and not target["issues"]
                 )

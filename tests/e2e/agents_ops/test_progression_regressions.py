@@ -391,7 +391,7 @@ from parent.state import Store, state_directory
 
 @contextlib.contextmanager
 def before_takeover(*args):
-    yield lambda: None
+    yield (lambda: None), {{}}
 
 post_merge.parked_claims = before_takeover
 store = Store(state_directory())
