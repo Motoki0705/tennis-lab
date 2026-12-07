@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from math import hypot
 from pathlib import Path
@@ -13,7 +13,11 @@ from typing import Any, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    FittedRacketContact,
+    GeometryEvent,
+)
 from src.tennis_scene.analytics.geometry_v4 import (
     MEIJI_V4_MANIFEST_SHA256,
     SPLIT_COUNTS,
@@ -21,7 +25,11 @@ from src.tennis_scene.analytics.geometry_v4 import (
 from src.tennis_scene.analytics.hitter import (
     DEFAULT_THRESHOLDS as HITTER_THRESHOLDS,
 )
-from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
+from src.tennis_scene.analytics.hitter import (
+    HitterScene,
+    estimate_hitter,
+    fitted_court_side,
+)
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
@@ -271,12 +279,17 @@ def auto_event_provenance() -> dict[str, Any]:
     }
 
 
-def _shot_side(scene: HitterScene, event: BallEvent) -> int:
+def _shot_side(
+    scene: HitterScene, event: BallEvent, fitted: FittedRacketContact | None
+) -> int:
     if not UNSUPPORTED_CONTACT.isdisjoint(event.flags):
         return 0
     hitter = estimate_hitter(
-        scene, frame=event.frame, frame_uncertainty=0, court_side=0
+        scene, frame=event.frame, frame_uncertainty=0, court_side=0,
+        contact_fit=None if fitted is None else fitted.fit,
     )
+    if fitted is not None:
+        return fitted_court_side(hitter, fitted.fit)
     if hitter.resolution_status == "resolved":
         side = int(hitter.evidence_json["best_contact"]["player_side"])
         if side:
@@ -323,20 +336,22 @@ def auto_point_settings() -> dict[str, Any]:
 
 
 def serve_candidates(
-    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
+    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile,
+    fitted: Mapping[int, FittedRacketContact],
 ) -> tuple[tuple[int, int], ...]:
     """Return the frame and court side of every shot that can open a service."""
     return tuple(
         (event.frame, side)
         for event in events
         if event.kind == "shot"
-        and (side := _shot_side(scene, event))
+        and (side := _shot_side(scene, event, fitted.get(event.frame)))
         and _serve_candidate(event, side, profile)
     )
 
 
 def auto_geometry_events(
-    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile
+    scene: HitterScene, events: Sequence[BallEvent], profile: CourtNetProfile,
+    fitted: Mapping[int, FittedRacketContact],
 ) -> AutomaticPointEvents:
     """Adapt the three-class rule without oracle point bounds or contact labels."""
     result: list[GeometryEvent] = []
@@ -346,7 +361,8 @@ def auto_geometry_events(
         # Unsupported hypotheses remain interruptions without becoming
         # geometric contacts that could explain the end of a point.
         rejected = CONTACT_KIND_UNSUPPORTED in event.flags
-        side = _shot_side(scene, event) if event.kind == "shot" else 0
+        anchor = fitted.get(event.frame) if event.kind == "shot" else None
+        side = _shot_side(scene, event, anchor) if event.kind == "shot" else 0
         subtype = None
         source_id = f"rule:{event.frame}:{event.kind}"
         if event.kind == "shot" and side and _serve_candidate(event, side, profile):
@@ -364,10 +380,11 @@ def auto_geometry_events(
             ),
             court_side=side,
             status="uncertain" if not UNSUPPORTED_CONTACT.isdisjoint(event.flags) else None,
-            fractional_frame=cast(float | None, event.features.get("refined_contact_time")),
             in_point=not rejected and (started or event.kind == "shot"),
             excluded_reason=CONTACT_KIND_UNSUPPORTED if rejected else None,
         )
+        if anchor is not None:
+            geometry_event = replace(anchor, subtype=subtype, court_side=side, status=None)
         started |= subtype is not None
         result.append(geometry_event)
     return AutomaticPointEvents(tuple(result), frozenset(retries))

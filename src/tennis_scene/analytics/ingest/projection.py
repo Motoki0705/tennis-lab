@@ -78,6 +78,7 @@ def project_auto_clip(
                 rule_stream(observed),
                 CourtNetProfile.from_record(configuration["profile"]),
                 RefinementRules(**configuration["rules"]),
+                expected_players=configuration.get("expected_players"),
             )
     else:
         stream = replay_contacts(observed, contacts)

@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from src.tennis_scene.analytics.contact_refinement import REFINED_SOURCE
 from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     coverage_status,
     frame_in_coverage,
     statistically_eligible,
+    validate_contact_refinement_scope,
     validate_coverage,
 )
 from src.tennis_scene.analytics.metrics import (
@@ -338,6 +339,10 @@ def _validate_rule_point(
             for key in ("producer", "producer_version", "input_sha256")
         )
         or provenance.get("coverage") != stream["coverage"]
+        or (
+            "unconfirmed_refinement" in provenance
+            and provenance["unconfirmed_refinement"] != stream["provenance_json"].get("unconfirmed_refinement")
+        )
     ):
         raise ValueError("State-machine point provenance disagrees with its rule stream")
 
@@ -555,12 +560,10 @@ def validate_inputs(
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
-    editions = {
+    validate_contact_refinement_scope(
         (stream.get("producer"), stream.get("producer_version"))
         for stream in streams.values()
-    }
-    if any(producer == REFINED_SOURCE for producer, _ in editions) and len(editions) != 1:
-        raise ValueError("An Auto ingest cannot mix contact refinement producers or versions")
+    )
     for stream in streams.values():
         source_kind = stream["source_kind"]
         policy.require("events", source_kind)

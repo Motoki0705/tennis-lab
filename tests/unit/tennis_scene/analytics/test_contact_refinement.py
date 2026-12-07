@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.contact_refinement import (
 )
 from src.tennis_scene.analytics.events import EventStream, StreamEvent
 from src.tennis_scene.analytics.geometry import GeometryEvent
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, ObservationClip
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD as PROFILE
 
@@ -116,6 +117,43 @@ def test_common_flight_merges_two_automatic_candidates_and_cites_both() -> None:
     )
 
 
+def test_triangulated_estimated_views_do_not_support_deleting_a_candidate() -> None:
+    xyz = _one_contact((1.4, 11.0, 1.1), ((0.2, 6.0, -0.6), (-2.0, -25.0, 1.4)))
+    detected = _detected((17, "shot"), (22, "shot"))
+    direct: NDArray[np.bool_] = np.ones(FRAMES, dtype=bool)
+    direct[19:21] = False  # Valid triangulation from estimated 2D inputs.
+    observed = replace(_observed(xyz), ball_direct_support=direct)
+    assert observed.arrays["ball_3d_valid"].all()
+    assert "ball_3d_estimated" not in observed.arrays
+    adjusted = refine_contacts(observed, detected, PROFILE)
+    assert adjusted.events == detected.events
+    assert any(
+        row["reason"] == "trajectory_direct_observation_gap"
+        and row["start"] <= 19 < row["stop"]
+        for row in adjusted.provenance["unconfirmed_refinement"]
+    )
+
+
+def test_two_rackets_are_preserved_when_a_teammate_can_reach_the_second() -> None:
+    origin = (1.4, 11.0, 1.1)
+    after = (-2.0, -25.0, 1.4)
+    xyz = _one_contact(origin, ((0.2, 6.0, -0.6), after))
+    later = 22.5
+    seconds = (later - CONTACT) / FPS
+    point = tuple(_positions(origin, after, np.array([seconds]))[0])
+    frames = np.arange(23, FRAMES)
+    # The second racket changes speed only slightly and both detectors cite track 10.
+    xyz[frames] = _positions(point, (-2.0, -21.0, 0.9), (frames - later) / FPS)
+    observed = _observed(xyz)
+    players = observed.arrays["player_position"]
+    players[1] = [1.4, 7.8, 1.1]
+    observed.arrays["player_kp_3d"][1] = players[1, :, None, :]
+    detected = _detected((19, "shot"), (23, "shot"))
+    # The second player is farther than the first at the second candidate.
+    assert np.linalg.norm(xyz[23] - players[0, 23]) < np.linalg.norm(xyz[23] - players[1, 23])
+    assert refine_contacts(observed, detected, PROFILE).events == detected.events
+
+
 @pytest.mark.parametrize("other_track", [20, None], ids=["different", "unassigned"])
 def test_common_flight_keeps_a_pair_without_incompatible_travel_times(
     other_track: int | None,
@@ -157,10 +195,20 @@ def test_unconfirmed_observations_preserve_the_detector_candidates(
         xyz[17:23, 2] = [3, -3, 3, -3, 3, -3]
     adjusted = refine_contacts(_observed(xyz, valid), detected, PROFILE)
     assert adjusted.events == detected.events
-    assert adjusted.provenance["unconfirmed_refinement"] == [
-        "rule:17:shot",
-        "rule:22:shot",
+    gaps = adjusted.provenance["unconfirmed_refinement"]
+    assert [(r["source_event_id"], r["start"], r["stop"]) for r in gaps] == [
+        ("rule:17:shot", 15, 20), ("rule:22:shot", 20, 25),
     ]
+    reason = gaps[0]["reason"]
+    if missing:
+        assert reason == "trajectory_missing_3d"
+    else:
+        assert reason in {"trajectory_residual_too_large", "trajectory_flights_disagree"}
+    track = replace(_observed(xyz, valid).trajectory(valid), refinement_gaps=tuple(
+        (row["start"], row["stop"], row["reason"]) for row in gaps
+    ))
+    context = FlightEvidence(track, (), PROFILE, corroborate=False)
+    assert context.tracking_hold(10, 29) == reason
 
 
 def test_two_supported_contacts_survive_a_short_intervening_flight() -> None:

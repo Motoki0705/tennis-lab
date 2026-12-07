@@ -11,8 +11,22 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.events import EventStream, StreamEvent, stream_coverage
-from src.tennis_scene.analytics.geometry import _DRAG_PER_M
+from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE as REFINED_SOURCE,
+)
+from src.tennis_scene.analytics.events import (
+    EventStream,
+    StreamEvent,
+    stream_coverage,
+)
+from src.tennis_scene.analytics.geometry import (
+    _DRAG_PER_M,
+    BallTrajectory,
+    FittedRacketContact,
+)
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    ball_out_of_player_reach,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip, digest_json
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
@@ -24,11 +38,11 @@ from src.utils.physics.ball.drag_flight import fit_drag_flight
 from src.utils.physics.ball.kinematics import MAX_RECONSTRUCTED_BALL_SPEED_MPS
 from src.utils.physics.ball.localization import (
     EventEstimate,
+    EventFit,
     FlightEvidence,
     fit_ball_event,
 )
 
-REFINED_SOURCE = "analytics.rule_contact_refinement.v2"
 # The candidate evidence uses short windows. The extended fit includes at
 # least one measurement outside each candidate's guarded time.
 FIT_WINDOW_S = 0.10
@@ -65,6 +79,7 @@ class _Trajectory:
     players: PlayerEvidence
     profile: CourtNetProfile
     direct: NDArray[np.bool_] | None
+    expected_players: int | None = None
 
     def fit(
         self,
@@ -74,7 +89,7 @@ class _Trajectory:
         last: int,
         *,
         ground: bool = False,
-    ) -> EventEstimate | None:
+    ) -> EventFit:
         return fit_ball_event(
             self.xyz,
             self.valid,
@@ -86,7 +101,7 @@ class _Trajectory:
             last_frame=last,
             drag_per_m=_DRAG_PER_M[self.profile.sport_type],
             bounce_height_m=self.profile.ball_radius_m if ground else None,
-        ).estimate
+        )
 
     def racket_tracks(self, fit: EventEstimate) -> tuple[int, ...]:
         frame = round(fit.fractional_frame)
@@ -124,6 +139,25 @@ class _Trajectory:
             self.explains_flight(samples)
             for samples in (self.xyz[start:cut], self.xyz[cut : end + 1])
         )
+
+    def excludes_other_rackets(self, frame: int, hitter: int) -> bool:
+        ids = self.players.track_ids
+        if ids is None or hitter not in ids:
+            return False
+        rivals = ids != hitter
+        guard = CONTACT_TIME_GUARD_FRAMES + 1
+        first, last = frame - guard - 1, frame + guard + 1
+        if first < 0 or last >= len(self.valid):
+            return False
+        window = slice(first, last + 1)
+        roots = self.players.positions[:, window, 0][rivals]
+        valid = self.players.valid[:, window, 0][rivals]
+        opponents = (self.expected_players or len(ids)) - 1
+        outside = ball_out_of_player_reach(
+            BallTrajectory(self.xyz[window], self.valid[window], self.fps),
+            roots, valid, opponents,
+        )
+        return bool(outside[1:-1].all())
 
     def explains_flight(self, samples: NDArray[np.float64]) -> bool:
         if len(samples) < 4:
@@ -191,21 +225,25 @@ def _racket_boundary(track: _Trajectory, fit: EventEstimate) -> tuple[int, ...]:
 
 def _boundary(
     track: _Trajectory, center: float, radius: float, first: int, last: int
-) -> _Boundary | None:
-    free = track.fit(center, radius, first, last)
+) -> tuple[_Boundary | None, str | None]:
+    result = track.fit(center, radius, first, last)
+    free = result.estimate
     if free is None:
-        return None
+        return None, result.missing_reason
     racket = _racket_boundary(track, free)
     ground = None
+    ground_failure = None
     if abs(free.position_xyz_m[2] - track.profile.ball_radius_m) <= 0.24:
-        ground = track.fit(center, radius, first, last, ground=True)
+        result = track.fit(center, radius, first, last, ground=True)
+        ground = result.estimate
+        ground_failure = result.missing_reason
         if ground is not None and not _ground_boundary(ground):
             ground = None
     if racket and ground is None:
-        return _Boundary("shot", free, racket)
+        return _Boundary("shot", free, racket), None
     if ground is not None and not racket:
-        return _Boundary("bounce", ground)
-    return None
+        return _Boundary("bounce", ground), None
+    return None, ground_failure or "contact_type_unconfirmed"
 
 
 def _compatible_racket_tracks(
@@ -236,16 +274,19 @@ def _merge_boundary(
         or right.contact.kind != "shot"
         or not (left.statistical_eligible and right.statistical_eligible)
         or b - a > 2 * FIT_WINDOW_S * track.fps
-        or not track.valid[a : b + 1].all()
+        or track.direct is None
     ):
+        return None
+    track = replace(track, valid=track.valid & track.direct)
+    if not track.valid[a : b + 1].all():
         return None
     candidate_tracks = _compatible_racket_tracks(track, left, right)
     if not candidate_tracks:
         return None
     # Give each candidate a flight ending before the other contact. Two
     # independently supported impulses must survive even if close in time.
-    independent_a = _boundary(track, a, 1.0, first, b - 1)
-    independent_b = _boundary(track, b, 1.0, a + 1, last)
+    independent_a, _ = _boundary(track, a, 1.0, first, b - 1)
+    independent_b, _ = _boundary(track, b, 1.0, a + 1, last)
     if (
         independent_a
         and independent_b
@@ -262,10 +303,17 @@ def _merge_boundary(
     available = tuple(
         candidate
         for center, radius in ((a, 1.0), (b, 1.0), ((a + b) / 2, (b - a) / 2 + 1.0))
-        if (candidate := _boundary(track, center, radius, first, last)) is not None
+        if (candidate := _boundary(track, center, radius, first, last)[0]) is not None
         and len(candidate.racket_tracks) == 1
         and candidate.racket_tracks[0] in candidate_tracks
         and track.explains_both_candidates(candidate.fit, a, b, first, last)
+        and (
+            len(candidate_tracks) > 1
+            or track.excludes_other_rackets(
+                max((a, b), key=lambda frame: abs(frame - candidate.fit.fractional_frame)),
+                candidate.racket_tracks[0],
+            )
+        )
     )
     if not available:
         return None
@@ -340,14 +388,16 @@ def _record(
         features["refinement_merged_candidates"] = ",".join(
             item.contact.source_event_id for item in joint
         )
+    contact = (
+        FittedRacketContact(
+            f"rule:{frame}:shot", frame, "shot", status=status,
+            fractional_frame=fit.fractional_frame, fit=fit,
+        )
+        if joint else replace(event, status=status)
+    )
     return replace(
         row,
-        contact=replace(
-            event,
-            source_event_id=f"rule:{frame}:{event.kind}",
-            frame=frame,
-            status=status,
-        ),
+        contact=contact,
         evidence={"features": features, "flags": row.evidence["flags"]},
     )
 
@@ -357,6 +407,8 @@ def refine_contacts(
     stream: EventStream,
     profile: CourtNetProfile,
     rules: RefinementRules = DEFAULT_REFINEMENT,
+    *,
+    expected_players: int | None = None,
 ) -> EventStream:
     """Conserve detector candidates whenever the observations leave competing explanations."""
     scene = observed.hitter_scene()
@@ -373,6 +425,7 @@ def refine_contacts(
         observed.ball_direct_support
         if observed.projected_ball_sha256 is None
         else None,
+        expected_players,
     )
     original = stream.events
     candidates = {row.contact.source_event_id: row for row in original}
@@ -420,12 +473,27 @@ def refine_contacts(
         ):
             continue
         first, last = bounds(index, index)
-        boundary = _boundary(track, event.frame, 1.0, first, last)
-        if boundary is None or boundary.kind != event.kind:
-            unconfirmed.append(identifier)
-            continue
+        boundary, reason = _boundary(track, event.frame, 1.0, first, last)
+        guard = CONTACT_TIME_GUARD_FRAMES + 1
+        low, high = max(0, event.frame - guard), min(len(valid), event.frame + guard + 1)
+        if not valid[low:high].all():
+            reason = "trajectory_missing_3d"
+        elif (
+            reason in (None, "contact_type_unconfirmed")
+            and track.direct is not None
+            and not track.direct[low:high].all()
+        ):
+            reason = "trajectory_direct_observation_gap"
+        if reason is not None or boundary is None or boundary.kind != event.kind:
+            unconfirmed.append({
+                "source_event_id": identifier, "start": low, "stop": high,
+                "reason": reason or "contact_type_unconfirmed",
+            })
         if (
             rules.certain_bounce
+            and reason is None
+            and boundary is not None
+            and event.kind == "bounce"
             and boundary.kind == "bounce"
             and _certain_bounce(track, boundary.fit)
         ):
@@ -434,9 +502,12 @@ def refine_contacts(
         "rules": asdict(rules),
         "profile": profile.to_record(),
         "detector_version": stream.producer_version,
+        "expected_players": expected_players,
         "guards": {
             "short_window_s": FIT_WINDOW_S,
             "max_reconstructed_ball_speed_mps": MAX_RECONSTRUCTED_BALL_SPEED_MPS,
+            "racket_window_requires_direct_views": True,
+            "same_track_requires_excluding_rivals": True,
             "flight_rms_m": FIT_RMS_M,
             "flight_sample_error_m": FIT_SAMPLE_ERROR_M,
             "certain_rms_m": CERTAIN_RMS_M,
