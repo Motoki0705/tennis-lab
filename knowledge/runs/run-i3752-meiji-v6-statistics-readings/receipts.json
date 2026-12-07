@@ -1,0 +1,88 @@
+{
+  "modes": {
+    "annotated_sequence": {
+      "strict_cells": {
+        "after_cells": 3304,
+        "before_cells": 3304,
+        "byte_equal": true,
+        "sha_after": "a87537aa319a182ced3bfcade6ec150ec7094428ba20788d040e7b9e919886d9",
+        "sha_before": "a87537aa319a182ced3bfcade6ec150ec7094428ba20788d040e7b9e919886d9"
+      },
+      "old_sha256": {
+        "statistics": "90fcc676cbbd950b8dce5ea8517fa3dc3f92153a40f70b2dc3ddfdb6ddbe6785"
+      },
+      "current_statistics_sha256": "a6ae62b7d7eb872f0539e4e04117bab8fb766baaf87d8f5549ce42a16b25265a",
+      "new_sha256": {
+        "audit": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
+        "facts": "833c7a77bc549f4607b25d7c366b86bcb157dc164a76f541d6b8c8d40e15d8a0",
+        "policy": "63ba103a8c72ee791cf9c37adc25b5d7507a290e341d5a3713561d7de955e1d2",
+        "practical": "683625498ed08e9dd3bfd534f5e5a1386267c3503c0c365d16fcbd30acafc779",
+        "strict": "c75619cef10042b97ca915c5b2120264c0f16ad336ff5ef6334c87eae9c9a4c6",
+        "teacher": "80159d57413829eaa52c33574f84a2000eb583b13fc1c36f1d317cd8cb9504b6"
+      }
+    },
+    "auto": {
+      "strict_cells": {
+        "after_cells": 3344,
+        "before_cells": 3344,
+        "byte_equal": true,
+        "sha_after": "0748e9b8300780077679231ded1676902369ec7618b328391f438b54f4beaaf8",
+        "sha_before": "0748e9b8300780077679231ded1676902369ec7618b328391f438b54f4beaaf8"
+      },
+      "old_sha256": {
+        "statistics": "c29ebd827cfea873e4dbd69fd102973f179cbd6e86ea477a238ee136e2e97a99"
+      },
+      "current_statistics_sha256": "ce83d7a2fdde21c905716f3686159a02869614cf8a3ff4010f1ae491709e3660",
+      "new_sha256": {
+        "audit": "54be972cb58596f3cb601a0d00d324296d685f874438018a432ec46c4415a5c4",
+        "facts": "a2ca175f71c108f90e210f7233a1a26f02ca87b6c31a0abea30edca2d5d1f9a9",
+        "policy": "3bc558414c9846474fc68913de80917ffacf6a6aae782dc2dc9ce0a3fce02566",
+        "practical": "d548216bec9931d70794f08624490058df96c9adf82330427c4d1e1e96885aff",
+        "strict": "99e4b023e12d117836ca7acb5746099729d3083e7237a95c2c7d06a4db719354",
+        "teacher": "f17444730ec2105caa8d9e748c6c7002c0dc62b5c06256a6fd1fa4805ca50dc4"
+      }
+    },
+    "reviewed_sequence": {
+      "strict_cells": {
+        "after_cells": 3412,
+        "before_cells": 3412,
+        "byte_equal": true,
+        "sha_after": "2c65b6320c817ce2b8bb576bfadd7d93e9c902da5bdddb54d4f84ccfdb5a59d7",
+        "sha_before": "2c65b6320c817ce2b8bb576bfadd7d93e9c902da5bdddb54d4f84ccfdb5a59d7"
+      },
+      "old_sha256": {
+        "statistics": "ed46cb8eba6cfbe3291213e4d489db587861022c9cb736bca2ae1eeaa1447784"
+      },
+      "current_statistics_sha256": "f22ad9a04b2b313a4958c4e2c19e72f7bd1a3d667d9bcdc9fed5ee8b9d24e3dd",
+      "new_sha256": {
+        "audit": "f4dd223cb0e9ec9d83351c12240ef57477572f62751c5cb6ebcdf95a9cde9870",
+        "facts": "02ccfdb1be412725c59d4e6f13eeaadc9cee31479449c4da3997204d93e78aa9",
+        "policy": "c2de5507e88c34cf8b2184a3dfeb1586a485d887966e77e581cdb383f972251e",
+        "practical": "8357ceae11ce6ebe715a87d486e127fcad66bf7e39621048cc3cdb4d0fd7febd",
+        "strict": "3ff5afcf16b7332602b671533630da060c547376dc41eedf1d9f6de4217d571a",
+        "teacher": "615217b57f431f9d539274cf73366e4805debc1198222dcba06d15b2e43d7a85"
+      }
+    }
+  },
+  "strict_verified_cells": 10060,
+  "baseline_head": "bb65d0a7fb6590872e0cf3b487cb14f4db5ba308",
+  "implementation_head": "80da7a4cf20ecd34fc964fc6d2273fca6cf3566c",
+  "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "terminal_gt_v2_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
+  "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+  "comparison_files_sha256": {
+    "annotated_sequence-practical-cells.json": "26c99935d9dbd94b18644624804b10f53a11dba1e91791bd88859b933891d7cd",
+    "auto-practical-cells.json": "4488d0cd745bc6214fa42ef353721f561577619a2bc86e1ea4cc0581be2c3d74",
+    "practical-summary.json": "87c38a5066b651ec43897046e7ebf592be0989385272d7189b5469a167294022",
+    "reviewed_sequence-practical-cells.json": "727ac69cbef8bcb77539cee9a50857c589acd12ef43915ba620908e777f4790d",
+    "strict-diff.json": "146a82f1500dbf83f0eabe8005a74b8c3d169446d568bba456b444d522b16385",
+    "summary.json": "5e2125a783c30d99aebedb7bc66c19fb95e509c626432fe58878422b1d12d2e5",
+    "disappeared-cells.csv": "2c3fa9266fdb86c45f4af78ab634ee634b84b8a10df73066ac5455e133a4618d",
+    "practical-cell-diff.csv": "32bbe3d871ba7468f78e19875d7d7e4b1b4d1c851719c34bac25e2b7a7b3fbec"
+  },
+  "frozen_preflight_sha256": {
+    "reviewed_sequence": "6a437854aaa6347dafe9a338d9db01516acee95ef1fd81aeebb2175af4baf67a",
+    "auto": "507febb90fec0b5119f879dba219d37f6190027598a3cab5a1aa87546a104537"
+  }
+}
