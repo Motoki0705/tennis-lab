@@ -275,7 +275,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         refs,
         Counter(row["split"] for row in tables["clips"]),
         scored_splits=scored,
-        qa_exclusions=qa_exclusion_reasons(ledger, tables, target_release_id),
+        qa_exclusions=qa_exclusion_reasons(ledger, tables, target_release_id, hold_policy),
         normalize=partial(comparison_identity_value, mapping=identity_mapping),
     )
     report.update(

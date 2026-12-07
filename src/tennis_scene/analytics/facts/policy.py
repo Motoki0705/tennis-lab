@@ -8,10 +8,12 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from fractions import Fraction
 from hashlib import sha256
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.tennis_scene.analytics.export import Record, json_export_bytes
 from src.tennis_scene.analytics.facts.contracts import FactRecord
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.export import Record
 
 POLICY_VERSION = "analytics_fact_policy.v1"
 GroupKey = tuple[str, str, str | None]
@@ -142,6 +144,8 @@ def derive_policy(
         )
     if not audit["inputs"]["ingest"]["input_mode"]:
         raise ValueError("Audit does not identify the input configuration")
+    from src.tennis_scene.analytics.export import json_export_bytes
+
     return json_export_bytes(
         {
             "schema_version": POLICY_VERSION,
