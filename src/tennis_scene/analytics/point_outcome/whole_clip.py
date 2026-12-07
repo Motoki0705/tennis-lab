@@ -123,7 +123,7 @@ def _restart(
         return next_serve, RestartEvidence(
             shot.source_event_id, next_serve.source_event_id, "same_side_replay"
         )
-    problem = _serve_restart_problem(
+    problem: tuple[str, tuple[GeometryEvent, ...]] | None = _serve_restart_problem(
         evidence, events, outcome, next_serve, dead_ball_ids
     )
     if problem is None:
@@ -292,6 +292,15 @@ def explain_clip(
 ) -> PointOutcome:
     contacts = list(events)
     saved = {attempt.source_event_id: attempt for attempt in original.serve_attempts}
+    if mode == "auto_events":
+        # The ordered pass can admit a retry candidate after a proven fault
+        # without editing the rule stream that supplied the original contact.
+        contacts = [
+            replace(event, subtype=SERVE_SUBTYPES[0])
+            if event.source_event_id in saved and event.subtype is None
+            else event
+            for event in contacts
+        ]
     if mode == "auto_events" and original.hold_reason == "serve_restart_tracking_gap":
         failed = original.serve_attempts[-1]
         stop = next(

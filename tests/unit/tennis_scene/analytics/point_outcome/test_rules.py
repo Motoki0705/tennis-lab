@@ -1045,6 +1045,37 @@ def test_automatic_fault_can_resume_only_with_same_side_serve_candidate() -> Non
     assert unresolved.hold_reason == "serve_restart_unknown_contact"
 
 
+def test_bounded_auto_uses_a_replay_already_supported_by_the_rule_stream() -> None:
+    retry = event(70, "shot", side=1)
+    events = [_SERVE, event(36, "bounce"), retry, event(89, "bounce")]
+    ball = track(
+        {
+            20: _START_POS[20],
+            36: (-2.0, -7.7, 0.04),
+            70: (2.0, 11.0, 2),
+            89: (-2.0, -4.0, 0.04),
+            139: (-2.0, -8.0, 0.6),
+        }
+    )
+    result = predict_point(
+        ball,
+        events,
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        retry_candidates={retry.source_event_id},
+        one_point_per_clip=True,
+    )
+    assert (result.winner_side, result.terminal_cause) == (1, "unreturned")
+    assert [
+        (a.source_event_id, a.serve_number, a.result) for a in result.serve_attempts
+    ] == [
+        ("e20", 1, "fault"),
+        ("e70", 2, "in"),
+    ]
+    assert retry.subtype is None
+
+
 def test_proven_out_precedes_an_unassigned_automatic_shot() -> None:
     candidate = event(96, "shot", side=0)
     bounce = event(72, "bounce", "bounce")
