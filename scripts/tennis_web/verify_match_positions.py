@@ -1,4 +1,4 @@
-"""Check the saved positions and the API pages of the pinned V6 match."""
+"""Check the saved positions and the API pages of a reconstructed match."""
 
 from collections import Counter
 from collections.abc import Mapping
@@ -12,7 +12,6 @@ from src.tennis_scene.analytics.positioning import position_coverage
 from src.tennis_scene.analytics.positioning_contract import COORDINATE_SYSTEM
 from src.tennis_scene.analytics.statistics_attribution import Row
 
-_V6_PHASE_ROWS = {"serve_contact": 360, "shot_contact": 944, "point_end": 276}
 _POSITION_FIELDS = (
     "phase", "frame", "slot", "local_track_id", "player_id", "side", "winner_side",
     "outcome", "outcome_missing_reason", "missing_reason", "zone", "zone_missing_reason",
@@ -75,13 +74,11 @@ def compare_position_pages(
     names: Mapping[str, str],
 ) -> Row:
     by_phase = Counter(row["phase"] for row in saved)
-    if by_phase != _V6_PHASE_ROWS:
-        raise ValueError(f"Saved V6 position rows must match the phase inventory, got {dict(by_phase)!r}")
     coverage = position_coverage(saved)
     if receipt["coverage"] != coverage or {
         phase: counts["rows"] for phase, counts in receipt["by_phase"].items()
     } != by_phase:
-        raise ValueError("Saved V6 positions differ from the positioning receipt")
+        raise ValueError("Saved positions differ from the positioning receipt")
 
     limit = 500
     expected = {

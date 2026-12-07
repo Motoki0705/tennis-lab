@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, TextIO
 
 from src.tennis_scene.analytics.export import write_csv, write_json
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.ingest.score_adapter import (
     TIME_TOLERANCE_SEC,
     ScoredClip,
@@ -20,7 +21,6 @@ from src.tennis_scene.analytics.ingest.terminal_cause import (
     TerminalEvidence,
     derive_terminal_cause,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.metrics import (
     ErrorAssessment,
     TerminalCause,

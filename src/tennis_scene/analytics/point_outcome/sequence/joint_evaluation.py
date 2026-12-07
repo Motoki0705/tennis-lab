@@ -9,7 +9,7 @@ from math import log
 from statistics import median
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     CONTACT_TIME_ORDER_UNRESOLVED,
 )

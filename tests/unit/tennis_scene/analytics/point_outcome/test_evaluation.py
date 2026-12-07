@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.point_outcome.evaluation import (
     Prediction,
     evaluate,
@@ -23,10 +23,8 @@ from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 def test_split_gap_abstention_and_a_b_metrics_have_separate_denominators(
     tmp_path: Path,
 ) -> None:
-    asset = make_ingest_fixture(tmp_path, full_match=True)
-    release = read_v4(
-        asset.root, manifest_sha256=asset.manifest_sha256, verify_scene_exports=False
-    )
+    asset = make_ingest_fixture(tmp_path, full_match=True, native=True)
+    release = read_annotated_match(asset.root, manifest_sha256=asset.manifest_sha256)
     video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     truth = {}
@@ -138,8 +136,8 @@ def test_terminal_error_quantiles_use_absolute_offsets_in_each_timebase() -> Non
 
 
 def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
-    asset = make_ingest_fixture(tmp_path, full_match=True)
-    release = read_v4(asset.root, manifest_sha256=asset.manifest_sha256)
+    asset = make_ingest_fixture(tmp_path, full_match=True, native=True)
+    release = read_annotated_match(asset.root, manifest_sha256=asset.manifest_sha256)
     video = read_scores(release, asset.match_directory, asset.resolver())
     predictions = {}
     for index, scored in enumerate(video.clips):

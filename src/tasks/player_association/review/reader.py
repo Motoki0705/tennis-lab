@@ -22,7 +22,10 @@ from src.tasks.player_association.geometry.footpoints import (
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.pipeline.storage.codec import unpack_value
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PinholeCamera
 
@@ -239,7 +242,7 @@ def load_review_clip(
         index_path = within(store, store / "scene.json")
         index = json.loads(index_path.read_text())
         if (
-            index.get("schema") != "tennis_scene_index_v1"
+            not has_scene_index_schema(index)
             or index["source"]["clip_id"] != clip.clip_id
         ):
             raise ValueError("Scene index source/schema mismatch")

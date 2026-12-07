@@ -39,5 +39,13 @@ mediaとmanifestのhashを固定します。実mediaの同期条件はorchestrat
 SLCSとSLCS reviewはこのlayoutの `scene_index` を使って保存済みsceneを読みます。
 markerが`scene.npz`を直接指す旧layout（v1）は読めないため、この入口で新しい出力先へ再生成してください。
 
+試合内の全クリップが完成したら、試合相対パスの `manifest.json` と `SHA256SUMS` を作成できます。
+`verify` はファイルの増減や変更、完成マーカー、採用したexportから上流の配列までの参照を照合します。
+
+```bash
+.venv/bin/python -m src.tennis_scene.match_manifest generate data/tennis_multiview/matches/match_001
+.venv/bin/python -m src.tennis_scene.match_manifest verify data/tennis_multiview/matches/match_001
+```
+
 partialやemptyもmaskとともに保存します。教師に使える範囲は下流が3D validityで判定します。
 失敗はfailure markerへ記録し、continue_on_errorに従って次へ進みます。失敗があればCLIは非0終了です。

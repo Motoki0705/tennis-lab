@@ -42,7 +42,8 @@ from src.tennis_scene.pipeline.observation_types import (
     group_observations,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.triangulation import PointRejection
@@ -238,10 +239,10 @@ def read_payload(
 
 
 def legacy_source(legacy: StoreReader, clip: DatasetClipInputs) -> ClipSource:
-    source: ClipSource = restore_type(legacy.source, ClipSource)
+    source = read_scene_source(legacy.root, legacy.source)
     record = clip.record
     if (
-        document_digest(source) != legacy.source_sha256
+        document_digest(legacy.source) != legacy.source_sha256
         or (source.clip_id, source.num_frames, *source.size, source.fps)
         != (record.clip_id, record.num_frames, record.width, record.height, record.fps)
         or source.camera_ids != clip.camera_ids
@@ -268,7 +269,8 @@ def read_inputs(
     track_doc = tracks.descriptor(TRACK_NODE)
     provenance = track_doc["provenance"]
     if (
-        tracks.source_sha256 != legacy.source_sha256
+        document_digest(tracks.source) != tracks.source_sha256
+        or read_scene_source(tracks.root, tracks.source) != source
         or provenance.get("fragment_integration") is None
     ):
         raise ValueError(

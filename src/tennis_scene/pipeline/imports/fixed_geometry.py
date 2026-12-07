@@ -26,11 +26,13 @@ from src.tennis_scene.pipeline.imports.publish import bind_import, publish_impor
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.utils.checksum import dual_sha256
 from src.utils.io import json_value
 
@@ -125,11 +127,11 @@ class FixedGeometryImporter:
         if dual_sha256(index_path) != manifest["source_index_sha256"]:
             raise ValueError("Fixed bundle scene index checksum mismatch")
         index = json.loads(index_path.read_text())
-        if (index.get("schema") != "tennis_scene_index_v1"
+        if (not has_scene_index_schema(index)
                 or document_digest(index["source"]) != index["source_sha256"]
                 or manifest["source_sha256"] != index["source_sha256"]):
             raise ValueError("Fixed bundle source identity mismatch")
-        original = restore_type(index["source"], ClipSource)
+        original = read_scene_source(index_path.parent, index["source"])
         if (manifest["clip_id"] != source.clip_id or manifest["camera_ids"] != list(source.camera_ids)
                 or original.camera_ids != source.camera_ids):
             raise ValueError("Fixed bundle clip/camera axis mismatch")

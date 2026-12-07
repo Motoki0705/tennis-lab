@@ -37,16 +37,18 @@ from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
-from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
-from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
-from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    shot_attribution_row,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -374,7 +376,7 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
     ids = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
     _, attribution_rows = _persist_fixture_attribution(postgres_db, owner, inputs.manifest_sha256)
     with Session(postgres_db) as session, session.begin():
@@ -438,7 +440,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, other = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
@@ -675,7 +677,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path)
+    inputs = make_ingest_fixture(tmp_path, native=True)
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
@@ -704,7 +706,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
                 filters={
                     "mode": "gt",
                     "input_policy": InputPolicy.for_mode(
-                        "gt", outcome_gt=DEFAULT_OUTCOME_GT_POLICY
+                        "gt", outcome_gt=FIXTURE_GT_POLICY
                     ).to_record(),
                 },
                 bin_version=None, numerator=3, denominator=3, value=3.0,
@@ -732,7 +734,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
         )
         conn.execute(update(runs).values(definition_version="5"))
         legacy_filters = conn.scalar(select(snapshots.c.filters).where(snapshots.c.id == exact_id))
-        assert legacy_filters == {"outcome_gt_policy": DEFAULT_OUTCOME_GT_POLICY.to_json()}
+        assert legacy_filters == {"outcome_gt_policy": FIXTURE_GT_POLICY.to_json()}
         shot = conn.execute(select(events).where(events.c.source_event_id == "e004")).mappings().one()
         clip = conn.execute(select(clips).where(clips.c.id == shot["clip_id"])).mappings().one()
         # The frozen V4 ledger can establish a particular contact in an
@@ -823,7 +825,7 @@ def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
 ) -> None:
     _cli(capsys, "db", "upgrade", "0006")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path)
+    inputs = make_ingest_fixture(tmp_path, native=True)
     scope = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
     table = Base.metadata.tables["metric_snapshots"]
     filters = {"mode": "gt", "input_policy": InputPolicy.for_mode("gt").to_record()}
@@ -854,7 +856,7 @@ def test_unprovable_legacy_events_require_a_new_ingest(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path)
+    inputs = make_ingest_fixture(tmp_path, native=True)
     ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
     old = json.loads(_cli(capsys, *ingest))
     _cli(capsys, "db", "downgrade", "0004")

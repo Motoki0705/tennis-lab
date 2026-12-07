@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.reader import statistics_ledger
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import readable_geometry
-from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
@@ -149,7 +149,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
     if len(versions) > 1:
         raise ValueError("Ingest run mixes SceneResult versions")
     summary = ingest["summary_json"]
-    allowed = {2} if summary.get("input_mode") == "auto" and summary.get("detector_window_release") is True else {4, 5}
+    allowed = {2, 4, 5} if summary.get("input_mode") == "auto" else {4, 5}
     if versions - allowed:
         raise ValueError("Ingest run has an unsupported SceneResult version")
     expected = {key: geometry_provenance(clip, pin) for key, clip in clips.items()}
@@ -836,7 +836,7 @@ def _validate_sequence_projection(tables: Tables) -> None:
         or run["rule_version"] != match["rules_json"].get("version")
         or run["settings"]["rules"] != match["rules_json"]
         or run["input_pins"]["player_identity_links_sha256"] != ingest["summary_json"]["identity_links_sha256"]
-        or run["input_pins"]["v6_manifest_sha256"] != ingest["v4_manifest_sha256"]
+        or run["input_pins"]["reconstruction_manifest_sha256"] != ingest["v4_manifest_sha256"]
     ):
         raise ValueError("Annotated sequence result disagrees with its pinned ingest")
     comparison = ingest["summary_json"].get("comparison_estimator")

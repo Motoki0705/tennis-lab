@@ -141,7 +141,7 @@ def test_loader_checks_the_service_transition(
         return
 
     first = load_ground_truth(path, video, expected_sha256=checksum).points[
-        "video_000/clip_009"
+        "match_001/clip_009"
     ]
     assert [
         (attempt.serve_number, attempt.replay_index, attempt.result)

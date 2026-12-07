@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Clip, V4Event
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip, V4Event
 from src.tennis_scene.analytics.metrics import TerminalCause
 
 

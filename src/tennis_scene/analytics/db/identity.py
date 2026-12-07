@@ -39,9 +39,9 @@ from src.tennis_scene.analytics.identity.pairs import (
     TeamAnchor,
     TeamResolution,
     auto_link_spans,
-    identity_spans,
     pair_key,
     resolve_teams,
+    sidecar_identity_spans,
     stable_court_spans,
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
@@ -51,17 +51,17 @@ from src.tennis_scene.analytics.identity.serves import (
     ServeEvent,
     derive_serve_attempts,
 )
-from src.tennis_scene.analytics.ingest.supplement import ManualServe
-from src.tennis_scene.analytics.ingest.v4_reader import (
+from src.tennis_scene.analytics.ingest.annotation import (
     SERVE_SUBTYPES,
     validate_annotation_coverage,
 )
+from src.tennis_scene.analytics.ingest.supplement import ManualServe
 from src.tennis_scene.analytics.metrics import (
     ANNOTATED_SEQUENCE,
     MATCH_SEQUENCE_SOURCE,
     MatchPointId,
 )
-from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.human_annotation.project import count_from_dict
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
@@ -123,11 +123,10 @@ def _load_clip(
     benchmark: IdentityBenchmark,
     events: list[RowMapping],
     points: list[RowMapping],
-    *,
-    external_auto_link: bool = False,
 ) -> _Clip:
     clip.validate_ingest(row)
-    scene, signatures = clip.read_scene(benchmark.sidecars, external_auto_link=external_auto_link)
+    using_reference = benchmark.sidecars.links["source"] == "annotation"
+    scene, signatures = clip.read_scene(benchmark.sidecars, external_auto_link=using_reference)
     coverage = scene.ball_event_coverage
     assert coverage is not None
     try:
@@ -168,9 +167,10 @@ def _load_clip(
             and event["point_id"] is not None
         ):
             by_point[event["point_id"]].append(event)
+    assert scene.player_track_ids is not None
     identities = (
-        auto_link_spans(clip.clip_id, scene, benchmark.sidecars)
-        if external_auto_link else identity_spans(scene)
+        sidecar_identity_spans(clip.clip_id, scene.num_frames, scene.player_track_ids.tolist(), benchmark.sidecars)
+        if using_reference else auto_link_spans(clip.clip_id, scene, benchmark.sidecars)
     )
     return _Clip(
         row,
@@ -775,7 +775,6 @@ def store_identity(
     manifest_sha256: str,
     ingest_run_id: int,
     owner_team_id: int,
-    external_sidecars: PlayerIdentitySidecars | None = None,
 ) -> dict[str, Any]:
     """Replace this run's S3 evidence atomically, retaining unchanged rows and reviews."""
     run = (
@@ -793,41 +792,19 @@ def store_identity(
         )
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto identities are supplied by the pinned auto_link sidecars at ingest")
-    sequence = run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE
-    ingest_pin = run["v4_manifest_sha256"]
-    if external_sidecars is not None and (
-        external_sidecars.links["source"] != "auto_link"
-        or external_sidecars.links["base_manifest_sha256"] != manifest_sha256
-        or ingest_pin != manifest_sha256
-    ):
-        raise ValueError("Hybrid identity links must use auto_link and the native ingest manifest")
-    selected_links = run["summary_json"].get("identity_links_sha256")
-    supplied_links = external_sidecars.links_sha256 if external_sidecars is not None else None
-    if sequence:
-        condition = run["summary_json"]["identity_condition"]
-        if condition not in ("match_default", "gt_id") or (
-            (condition == "match_default") != (external_sidecars is not None)
-        ):
-            raise ValueError("Identity source differs from the annotated sequence condition")
-        if external_sidecars is not None and selected_links != supplied_links:
-            raise ValueError("Auto links differ from the annotated sequence digest")
-    elif selected_links != supplied_links:
-        raise ValueError("Supply the auto_link sidecars selected by this ingest run")
-    benchmark = IdentityBenchmark.load(root, manifest_sha256, sidecars=external_sidecars)
-    if sequence and (
-        ingest_pin != benchmark.manifest_sha256 or selected_links != benchmark.sidecars.links_sha256
-    ):
-        raise ValueError("Identity benchmark differs from the annotated sequence ingest")
-    native_scene = ingest_pin == benchmark.manifest_sha256
-    if (
-        not native_scene
-        and ingest_pin != benchmark.sidecars.links["base_manifest_sha256"]
-    ):
-        raise ValueError(
-            "Identity links base_manifest_sha256 differs from the V4 ingest run"
-        )
-    if run["dataset_id"] != benchmark.dataset_id:
-        raise ValueError("Identity benchmark dataset differs from the V4 ingest run")
+    summary = run["summary_json"]
+    mode = summary.get("input_mode", "gt")
+    sequence = mode == ANNOTATED_SEQUENCE
+    if run["v4_manifest_sha256"] != manifest_sha256:
+        raise ValueError("Identity manifest SHA-256 must match the ingest run")
+    reference = mode == "gt" or sequence and summary["identity_condition"] == "gt_id"
+    sidecars = FrozenInputs.read(root, manifest_sha256).identity("gt_id").sidecars if reference else None
+    benchmark = IdentityBenchmark.load(root, manifest_sha256, sidecars=sidecars)
+    selected_links = summary.get("identity_links_sha256")
+    if (sequence or mode == "hybrid") and selected_links != benchmark.sidecars.links_sha256:
+        raise ValueError("Identity links differ from the ingest run")
+    if run["dataset_id"] != benchmark.dataset_id or run["video_id"] != benchmark.dataset_id:
+        raise ValueError("Identity and ingest must belong to the same match")
     match = (
         connection.execute(
             select(_TABLES["match_contexts"]).filter_by(
@@ -844,19 +821,10 @@ def store_identity(
             .order_by(_TABLES["clips"].c.global_start_sec, _TABLES["clips"].c.id)
         ).mappings()
     )
-    expected = {
-        clip_id
-        for clip_id in benchmark.clips
-        if split_clip_id(clip_id)[0] == run["video_id"]
-    }
-    if not expected or {row["clip_id"] for row in clip_rows} != expected:
-        raise ValueError(
-            "Ingest clips differ from the identity benchmark's video inventory"
-        )
-    if {row["scene_schema_version"] for row in clip_rows} != {5 if native_scene else 4}:
-        raise ValueError(
-            "Ingest scene version disagrees with the identity benchmark lineage"
-        )
+    if {row["clip_id"] for row in clip_rows} != benchmark.clips.keys():
+        raise ValueError("Ingest clips differ from the match identity inventory")
+    if {row["scene_schema_version"] for row in clip_rows} != {5}:
+        raise ValueError("Ingest requires the adopted scene with player identities")
     clip_ids = [row["id"] for row in clip_rows]
     point_rows = _owned_rows(connection, "points", owner_team_id, "clip_id", clip_ids)
     points = _group_rows(point_rows, "clip_id")
@@ -883,7 +851,6 @@ def store_identity(
             benchmark,
             by_clip[row["id"]],
             points[row["id"]],
-            external_auto_link=external_sidecars is not None,
         )
         for row in clip_rows
     ]

@@ -21,11 +21,11 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactRecord,
 )
 from src.tennis_scene.analytics.facts.readings import Admission
-from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
     IdentityClip,
 )
+from src.tennis_scene.analytics.ingest.input_files import FileRef
 
 SCENE_EXPORT_VERSION = "analytics_fact_audit_scenes.v1"
 _PADDING_SECONDS = 0.5
@@ -204,7 +204,7 @@ def export_scenes(
     judgments: Mapping[str, Judgment],
     tables: Tables,
     benchmark: IdentityBenchmark,
-    manifest_clips: Mapping[str, Record],
+    clip_videos: Mapping[str, Sequence[Record]],
     benchmark_root: Path,
     data_root: Path,
     *,
@@ -231,7 +231,7 @@ def export_scenes(
             scenes[record.id]["policy"] = admissions[record.id].to_record()
         if clip_id not in contexts:
             videos = _video(
-                benchmark_root, data_root, clip, manifest_clips[clip_id]["cameras"]
+                benchmark_root, data_root, clip, clip_videos[clip_id]
             )
             contexts[clip_id] = _clip_context(
                 benchmark.clips[clip_id], clip, by_clip[clip["id"]], videos

@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.identity.benchmark import IdentityClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.positioning_contract import PositionPhase, PositionZone
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.statistics_attribution import (

@@ -46,6 +46,11 @@ class IngestFixture:
         return digest(self.root / "manifest.json")
 
     def cli_args(self, *, alternate: bool = True) -> list[str]:
+        if self.root == self.match_directory:
+            paths = ["--match-directory", str(self.root)]
+            if alternate:
+                paths.extend(("--manifest-sha256", self.manifest_sha256))
+            return paths
         paths = [
             "--release-root",
             str(self.root),
@@ -64,7 +69,8 @@ class IngestFixture:
 
     @property
     def annotation_sha256(self) -> str:
-        return load_annotation(self.layout)[1]
+        _, digest = load_annotation(self.layout)
+        return str(digest)
 
     def resolver(self) -> PathResolver:
         return PathResolver(RuntimePathRoots(*(self.data_root,) * 7))
@@ -347,7 +353,8 @@ def _create_clip(
     write_json(
         index_path,
         {
-            "schema": "tennis_scene_index_v1",
+            "schema": "tennis_scene_index",
+            "schema_version": 1,
             "revision": 4,
             "source_sha256": source_sha,
             "source": {"clip_id": clip_id, "videos": [camera]},
@@ -393,6 +400,7 @@ def make_ingest_fixture(
     duplicate_split: str = "train",
     full_match: bool = False,
     clip_002_coverage: bool = False,
+    native: bool = False,
 ) -> IngestFixture:
     root = data_root / "frozen"
     times = [10.0, 20.0, 30.0]
@@ -562,4 +570,17 @@ def make_ingest_fixture(
         "sources": [{"path": "raw/cam0.mp4", "camera_id": "cam0", "offset_sec": 1.25}],
         "clips": list(reversed(project_clips)),
     })
+    if native:
+        from src.tennis_scene.match_manifest import generate_match_manifest
+        from tests.support.tennis_scene.match_scene_fixture import place_scene
+
+        layout = MatchLayout(match_root)
+        for clip in clips:
+            place_scene(root, layout, clip)
+        write_json(layout.evaluation_splits_json, {
+            "schema_version": 1, "match_id": layout.match_id,
+            "splits": {key: [item.split("/")[1] for item in value] for key, value in splits.items()},
+        })
+        generate_match_manifest(match_root)
+        return IngestFixture(match_root, match_root, data_root)
     return IngestFixture(root, match_root, data_root)

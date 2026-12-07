@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.events import statistically_eligible
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     POINT_RULE_SOURCE,

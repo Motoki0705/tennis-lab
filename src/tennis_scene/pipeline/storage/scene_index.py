@@ -15,6 +15,19 @@ from src.tennis_scene.pipeline.storage.scene_pointers import (
 )
 from src.utils.checksum import dual_sha256
 
+SCENE_INDEX_SCHEMA = "tennis_scene_index"
+SCENE_INDEX_VERSION = 1
+COMPONENT_SCHEMA = "component_artifact"
+COMPONENT_VERSION = 1
+
+
+def has_scene_index_schema(index: Mapping[str, Any]) -> bool:
+    return (
+        index.get("schema") == SCENE_INDEX_SCHEMA
+        and type(index.get("schema_version")) is int
+        and index["schema_version"] == SCENE_INDEX_VERSION
+    )
+
 
 def read_component_descriptor(root: Path, reference: Mapping[str, Any], *, node: str | None, source_sha256: str) -> dict[str, Any]:
     """Read one component descriptor after checking its path, checksum and index entry.
@@ -37,7 +50,10 @@ def read_component_descriptor(root: Path, reference: Mapping[str, Any], *, node:
     return descriptor
 
 
-def assert_current_component_lineage(document: dict[str, Any], root: Path, inputs: dict[str, Any]) -> set[str]:
+def assert_current_component_lineage(
+    document: dict[str, Any], root: Path, inputs: dict[str, Any], *,
+    file_checksums: Mapping[Path, str] | None = None,
+) -> set[str]:
     """Reject an old export even if its file checksum still matches."""
     artifacts = document.get("artifacts")
     if not isinstance(artifacts, dict) or not isinstance(inputs, dict) or not inputs:
@@ -55,6 +71,11 @@ def assert_current_component_lineage(document: dict[str, Any], root: Path, input
         if not isinstance(reference, dict):
             raise ValueError(f"Scene export missing active component: {node}")
         descriptor = read_component_descriptor(root, reference, node=node, source_sha256=str(document.get("source_sha256")))
+        if file_checksums is not None:
+            directory = (root / reference["path"]).parent
+            for name, array in descriptor["arrays"].items():
+                if Path(name).name != name or file_checksums.get(directory / name) != array["sha256"]:
+                    raise ValueError(f"Component array checksum mismatch: {node}/{name}")
         dependencies = descriptor.get("dependencies")
         if not isinstance(dependencies, dict):
             raise ValueError(f"Scene export component has invalid dependencies: {node}")
@@ -85,9 +106,13 @@ def indexed_scene_path(index_path: Path, *, required_components: Mapping[str, An
     )
 
 
-def resolve_indexed_scene(document: dict[str, Any], root: Path, *, required_components: Mapping[str, Any] | None = None) -> Path:
+def resolve_indexed_scene(
+    document: dict[str, Any], root: Path, *,
+    required_components: Mapping[str, Any] | None = None,
+    file_checksums: Mapping[Path, str] | None = None,
+) -> Path:
     """Verify a scene index snapshot, including one staged for publication."""
-    if document.get("schema") != "tennis_scene_index_v1":
+    if not has_scene_index_schema(document):
         raise ValueError("Unsupported scene index schema")
     export = document.get("exports", {}).get("scene")
     if not isinstance(export, dict):
@@ -95,7 +120,7 @@ def resolve_indexed_scene(document: dict[str, Any], root: Path, *, required_comp
     inputs = export.get("inputs")
     if not isinstance(inputs, dict):
         raise ValueError("Scene export has no component input lineage")
-    included = assert_current_component_lineage(document, root, inputs)
+    included = assert_current_component_lineage(document, root, inputs, file_checksums=file_checksums)
     for name, ref in (required_components or {}).items():
         if name not in included or document["artifacts"][name] != ref:
             raise ValueError(f"Scene export does not use the required component: {name}")
@@ -103,7 +128,10 @@ def resolve_indexed_scene(document: dict[str, Any], root: Path, *, required_comp
     for role in ("scene", "metadata"):
         record = export["files"][role]
         path = (root / record["path"]).resolve()
-        if not path.is_relative_to(root) or not path.is_file() or dual_sha256(path) != record["sha256"]:
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ValueError(f"Scene export {role} path/checksum mismatch")
+        digest = dual_sha256(path) if file_checksums is None else file_checksums.get(path)
+        if digest != record["sha256"]:
             raise ValueError(f"Scene export {role} path/checksum mismatch")
         paths[role] = path
     if paths["scene"].with_suffix(".metadata.json") != paths["metadata"]:

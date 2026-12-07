@@ -7,15 +7,11 @@ from math import isclose
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.input_files import sha256_value
-from src.tennis_scene.analytics.ingest.published_clip import (
-    match_clip_key,
-    published_raw_suffix,
-)
-from src.tennis_scene.analytics.ingest.v4_reader import (
+from src.tennis_scene.analytics.ingest.annotation import (
     V4Clip,
     V4Release,
 )
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.human_annotation.project import (
     Clip,
@@ -121,12 +117,9 @@ def _project_sources(clip: V4Clip, sources: tuple[dict[str, str | float], ...]) 
         raise ValueError(f"{clip.clip_id}: camera IDs disagree with match registration")
     for camera in clip.clip.cameras:
         saved = by_camera[camera["camera_id"]]
-        relative = published_raw_suffix(camera["camera_id"])
         raw_path, offset = camera.get("source_path"), camera.get("offset_sec")
         if (
-            not isinstance(raw_path, str)
-            or not Path(raw_path).is_absolute()
-            or Path(raw_path).parts[-len(relative) :] != relative
+            raw_path != saved["path"]
             or (type(offset) is not int and type(offset) is not float)
             or not isclose(
                 offset,
@@ -279,15 +272,15 @@ def read_evaluation_scores(
     *,
     annotation_sha256: str | None = None,
 ) -> tuple[ScoredVideo, str]:
-    """Join the published timeline to the match's evaluation split and scores."""
+    """Join the reconstruction timeline to the match's evaluation split and scores."""
     split_document, split_sha256 = read_match_splits(layout)
     assignments = split_document.assignments()
     clip_names = {
-        clip.clip_id: match_clip_key(release.dataset_id, clip.clip_id, match_id=layout.match_id)
+        clip.clip_id: layout.clip_name(clip.clip_id)
         for clip in release.clips
     }
     if set(clip_names.values()) != assignments.keys():
-        raise ValueError("Evaluation splits disagree with the published clip inventory")
+        raise ValueError("Evaluation splits disagree with the reconstructed clip inventory")
     evaluation_release = replace(release, clips=tuple(
         replace(clip, split=assignments[clip_names[clip.clip_id]]) for clip in release.clips
     ))
@@ -304,6 +297,8 @@ def read_scores(
     annotation_sha256: str | None = None,
 ) -> ScoredVideo:
     layout = MatchLayout(resolver.validate(PathRole.DATA, match_directory))
+    if release.dataset_id != layout.match_id or release.video_id != layout.match_id:
+        raise ValueError("The reconstruction and score ledger must belong to the same match")
     project, digest = load_annotation(layout)
     if annotation_sha256 is not None and digest != sha256_value(
         annotation_sha256, "annotation_sha256"
@@ -316,14 +311,11 @@ def read_scores(
         (replace(clip, name=clip.clip_key) for clip in project.clips),
         key=lambda clip: (clip.start_sec, clip.end_sec, clip.name),
     )
-    by_name = {
-        match_clip_key(release.dataset_id, clip.clip_id, match_id=layout.match_id): clip
-        for clip in release.clips
-    }
+    by_name = {layout.clip_name(clip.clip_id): clip for clip in release.clips}
     clip_names = {clip.name for clip in timeline}
     if clip_names != by_name.keys():
         raise ValueError(
-            "Match clip IDs differ from the published release "
+            "Match clip IDs differ from the reconstruction "
             f"(missing={sorted(by_name.keys() - clip_names)}, extra={sorted(clip_names - by_name.keys())})"
         )
 

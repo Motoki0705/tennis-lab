@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, insert, select, update
 
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.ingest.annotation import V4Clip
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.store import (
     _insert,
@@ -17,11 +18,10 @@ from src.tennis_scene.analytics.ingest.store import (
     ensure_ingest_run,
     store_annotation_events,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENCE_SOURCE
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.match import MatchObservations
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     resolve_clip_timing,
 )
@@ -29,7 +29,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.opening import OpeningEnd
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     BOUNDED_RESULT_VERSION,
     ESTIMATOR,
-    PLAYER_PINS,
     RESULT_VERSION,
     JointProjection,
     SequenceProjection,
@@ -322,7 +321,7 @@ def _stored_projection(connection: Connection, run: Mapping[str, Any]) -> str:
 def persist_annotated_sequence(
     engine: Engine,
     owner_team_id: int,
-    observed: MeijiObservations,
+    observed: MatchObservations,
     result: SequenceProjection,
     *,
     identity_condition: str,
@@ -373,7 +372,7 @@ def persist_annotated_sequence(
     pins = {
         **observed.pins,
         "c16": (
-            PLAYER_PINS[identity_condition]
+            observed.pins["c16"]
             if comparison is None
             else comparison.player_evidence_sha256
         ),

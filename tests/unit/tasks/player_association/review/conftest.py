@@ -104,7 +104,8 @@ def review_inputs(tmp_path: Path) -> dict[str, Any]:
         ],
     }
     index: dict[str, Any] = {
-        "schema": "tennis_scene_index_v1",
+        "schema": "tennis_scene_index",
+        "schema_version": 1,
         "source": source,
         "source_sha256": "test-source",
         "artifacts": {},

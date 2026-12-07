@@ -1337,18 +1337,18 @@
     "attribution": "ATTRIBUTION.txt"
   },
   "source": {
-    "benchmark_id": "meiji_4cam/multiview-v6",
-    "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
-    "clip_id": "video_000/clip_002",
-    "scene_npz": "videos/video_000/clips/clip_002/scene/exports/384793201816f73e688a401b19cdf67f4c68a58e93eba615630dd2be7ff8a509/scene.npz",
-    "scene_npz_sha256": "087fab056d34283bb1abe684ea0056b099fb17523257bf44714badfebc807a78",
-    "scene_metadata_sha256": "bc174c80c8ad2d12f279ccb21e98c892541f7eba791e6c1721b1cb476d24628d",
+    "match_id": "match_001",
+    "manifest_sha256": "c3ee49b4fcc22caae339472cd7a9e4501a28c8de9e61eee981890a3e6a3d3f2a",
+    "clip_id": "match_001/clip_002",
+    "scene_npz": "clips/clip_002/scene/exports/922acfb68721121e6ea73ed2aea04ed585a4d5700f9794d7d5f044132394e4ba/scene.npz",
+    "scene_npz_sha256": "9c97fbd94ab6143bb13b34584aca378e17b2655af172aa12cdca5e98718bbfe5",
+    "scene_metadata_sha256": "05e0bcae75b2a29a864373ad13422e0305e0d5c37b20007bf7120c42196e1533",
     "source_fps": 59.94005994005994,
     "joint_regressor_sha256": "70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf",
     "body_model_sha256": "a60a7e29d33f09ef1a6352907e2f485e161f471330ca40592764374063e751df"
   },
   "config": {
-    "clip_id": "video_000/clip_002",
+    "clip_id": "match_001/clip_002",
     "start_frame": 855,
     "end_frame": 1275,
     "stride": 2,

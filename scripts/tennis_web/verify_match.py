@@ -1,4 +1,4 @@
-"""Check Web API metrics and saved observations for the pinned V6 match."""
+"""Check Web API metrics and saved observations for a reconstructed match."""
 
 from __future__ import annotations
 
@@ -14,11 +14,20 @@ from fastapi.testclient import TestClient
 from pydantic.alias_generators import to_camel
 from sqlalchemy import Connection, select
 
-from scripts.tennis_web.verify_v6_positions import (
+from scripts.tennis_web.verify_match_positions import (
     compare_position_pages,
     stored_positions,
 )
 from src.tennis_scene.analytics.db.models import Clip, ServeAttempt
+from src.tennis_scene.analytics.db.statistics import (
+    _contact_result,
+    read_statistics_tables,
+)
+from src.tennis_scene.analytics.facts.reader import statistics_ledger
+from src.tennis_scene.analytics.geometry import (
+    contact_zone_version,
+    geometry_bin_version,
+)
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
@@ -26,9 +35,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     SourceWindow,
     check_source_windows,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-    read_meiji_observations,
-    read_meiji_references,
+from src.tennis_scene.analytics.point_outcome.sequence.match import (
+    read_match_observations,
+    read_match_references,
 )
 from src.tennis_scene.analytics.positioning_contract import (
     POSITION_METRIC,
@@ -43,14 +52,25 @@ from src.tennis_scene.analytics.shot_analysis import (
     SHOT_ANALYSIS_METRICS,
     SHOT_MISS_RESULTS,
 )
+from src.tennis_scene.analytics.shot_outcomes import (
+    practical_shot_outcome,
+    practical_zone,
+)
+from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
+from src.tennis_scene.analytics.statistics_inputs import (
+    align_practical_contacts,
+    practical_input,
+    statistics_input,
+)
 from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 from src.tennis_scene.human_annotation.project import count_to_dict
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_web.backend.app import app
+from src.tennis_web.backend.snapshots import read_generation
 from src.utils.configuration import PathResolver, RuntimePathRoots
-from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import other_side
 
@@ -79,14 +99,7 @@ _EVIDENCE_FIELDS = {
     "excludedByReason": "excluded_by_reason",
 }
 _HUMAN_CAUSES = ("human_reviewed", "human_corrected")
-_V6_CAUSE_REVIEW_PENDING = "video_000/clip_006"
-_V6_POSITION_CELL_COUNT = 36
-_V6_SERVE_COUNT = 94
-_V6_SERVE_TRAJECTORIES = 91
-_V6_SERVE_TRAJECTORY_HOLDS = {
-    "contact_coordinates_missing": 2,
-    "trajectory_no_contiguous_samples": 1,
-}
+
 
 
 def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
@@ -192,24 +205,26 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
 
 
 def _compare_outcomes(
-    detail: dict[str, Any], report: dict[str, Any], data_root: Path,
+    detail: dict[str, Any], report: dict[str, Any], match_directory: Path,
 ) -> dict[str, Any]:
-    root = data_root / "tennis_multiview/processed/meiji_4cam"
-    observed = read_meiji_observations(root, boundaries="observed", opening="unknown")
+    observed = read_match_observations(
+        match_directory, boundaries="observed", opening="unknown",
+        manifest_sha256=report["manifest_sha256"],
+    )
     resolver = PathResolver(RuntimePathRoots(
-        project_root=PROJECT_ROOT, data_root=data_root, checkpoint_root=PROJECT_ROOT,
+        project_root=PROJECT_ROOT, data_root=match_directory.parent, checkpoint_root=PROJECT_ROOT,
         artifact_root=PROJECT_ROOT, output_root=PROJECT_ROOT, cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
     ))
-    reference = read_meiji_references(
-        root, observed, resolver=resolver, first_server_is_a=True,
+    reference = read_match_references(
+        match_directory, observed, resolver=resolver, first_server_is_a=True,
     )
     if report["outcome_gt_policy"] != {
         "gt_sha256": reference.audit["terminal_gt_sha256"],
         "sources": list(_HUMAN_CAUSES),
         "min_confidence": "high",
     }:
-        raise ValueError("V6 requires the composed human-reviewed/high selection")
+        raise ValueError("The match requires the composed human-reviewed/high selection")
     check_source_windows(observed.match, reference, tuple(
         SourceWindow(clip.clip_id, index, 0, len(clip.track.valid))
         for index, clip in enumerate(observed.match.clips)
@@ -218,7 +233,7 @@ def _compare_outcomes(
 
 
 def _reference_cause_hold(point: ReferencePoint, reference: References) -> str | None:
-    if point.clip_id == _V6_CAUSE_REVIEW_PENDING and point.clip_id in reference.audit["terminal_cause_exclusions"]:
+    if point.clip_id in reference.audit["terminal_cause_review_conflicts"]:
         return "human_review_conflict"
     if point.provenance not in _HUMAN_CAUSES:
         return "terminal_gt_source_not_selected"
@@ -233,7 +248,7 @@ def _compare_point_outcomes(
     rows = {row["clip_id"]: row for row in report["point_outcomes"]}
     points = {row["media"]["clipId"]: row for row in detail["points"]}
     if None in points:
-        raise ValueError("V6 point verification requires clip IDs from a media-consented account")
+        raise ValueError("Point verification requires clip IDs from a media-consented account")
     if len(rows) != len(report["point_outcomes"]) or rows.keys() != {p.clip_id for p in reference.points}:
         raise ValueError("Analytics and evaluation have different point inventories")
     if len(points) != len(detail["points"]) or points.keys() != rows.keys():
@@ -364,7 +379,10 @@ def _compare_miss_numerators(
         numerator = set()
         for event_id in snapshot["source_ids"].get("denominator_ball_event_ids", ()):
             shot = by_id.get(event_id)
-            if shot is None or shot["hitter"][hitter_field] != snapshot["subject_id"]:
+            if (
+                shot is None or shot.get("strictCandidate") is False
+                or shot["hitter"][hitter_field] != snapshot["subject_id"]
+            ):
                 raise ValueError(f"Miss rate subject or shot row differs for s-{event_id}")
             outcome = shot["outcome"]
             result = outcome["result"]
@@ -394,7 +412,8 @@ def _compare_practical_miss_rates(
         adopted = [
             shot
             for shot in shots
-            if (population := shot.get("practicalPopulation", {**shot["hitter"], "stroke": shot["stroke"]}))[hitter_field] == snapshot["subject_id"]
+            if (population := shot.get("practicalPopulation")) is not None
+            and population[hitter_field] == snapshot["subject_id"]
             and all((shot["practicalZone"] if axis == "zone" else population[axis]) == member for axis, member in bins.items())
             and shot["practicalOutcome"] is not None
         ]
@@ -408,23 +427,75 @@ def _compare_practical_miss_rates(
             raise ValueError(f"Shot page decisions differ from practical miss counts for snapshot {snapshot['id']}")
 
 
-def _compare_shot_analysis(
-    client: TestClient, route: str, report: dict[str, Any], detail: dict[str, Any],
-) -> dict[str, Any]:
-    coverage = {to_camel(key): value for key, value in report["shot_analysis"].items()}
-    expected = {
-        f"s-{row['ball_event_id']}": row for row in report["shot_results"]
+def _shot_page_expectations(
+    connection: Connection, report: Row,
+) -> tuple[str, dict[str, Row]]:
+    match_id, owner = report["match_context_id"], report["owner_team_id"]
+    saved = read_generation(connection, {"id": match_id, "owner_team_id": owner})
+    policy = saved.policy
+    if saved.id != report["generation"] or policy.to_record() != report["input_policy"]:
+        raise ValueError("Stored shot generation differs from the statistics receipt")
+    tables, actual_policy = read_statistics_tables(
+        connection, match_id, owner, policy.mode, dict(policy.sources), policy.outcome_gt,
+        report["manifest_sha256"], geometry_line_call_reference=policy.geometry_line_call_reference,
+        comparison_estimator=saved.comparison_estimator,
+    )
+    if actual_policy != policy:
+        raise ValueError("Shot input policy differs from the stored generation")
+    ledger = statistics_ledger(tables, policy)
+    strict = statistics_input(tables, input_policy=policy, ledger=ledger)
+    practical = practical_input(tables, ledger, policy, saved.fact_policy)
+    aligned = align_practical_contacts(strict.contacts, practical.contacts)
+    receipted = {
+        row["ball_event_id"]: row for row in report["shot_results"]
         if row["shot_analysis_exclusion"] is None
     }
+    candidates = {row.id: row for row in strict.contacts if row.analysis_exclusion is None}
+    if candidates.keys() != receipted.keys():
+        raise ValueError("Stored strict shot inventory differs from the statistics receipt")
+    candidates.update(
+        (row.id, row) for key, row in aligned.items()
+        if key not in receipted and row.analysis_exclusion is None
+    )
+    clips = {row["id"]: row for row in tables["clips"]}
+    expected = {}
+    for event_id, contact in sorted(candidates.items()):
+        adopted = aligned.get(event_id)
+        population, result, zone, sources = None, None, None, ()
+        if adopted is not None and adopted.analysis_exclusion is None:
+            population = {"side": adopted.team, "playerId": adopted.player, "stroke": adopted.stroke}
+            result = practical_shot_outcome(adopted, practical.reading)
+            zone, sources = practical_zone(adopted, practical.reading)
+        raw = receipted.get(event_id)
+        if raw is None:
+            raw = _contact_result(contact, clips, practical_contact=None, reading=None)
+        expected[f"s-{event_id}"] = {
+            **raw,
+            "strict_candidate": None if event_id in receipted else False,
+            "practical_population": population,
+            "practical_contact_zone": zone,
+            "practical_zone_sources": list(sources),
+            "practical_shot_analysis_outcome": (
+                {"result": result.result, "sources": list(result.sources)} if result else None
+            ),
+        }
+    return contact_zone_version(geometry_bin_version(tables["shot_geometry_features"])), expected
+
+
+def _compare_shot_analysis(
+    client: TestClient, route: str, report: Row, detail: Row,
+    zone_version: str, expected: dict[str, Row],
+) -> dict[str, Any]:
+    coverage = {to_camel(key): value for key, value in report["shot_analysis"].items()}
     point_ids = {
         shot["id"]: point["id"] for point in detail["points"] for shot in point["shots"]
     }
     shots = []
-    for offset in range(0, len(expected), 100):
+    for offset in range(0, max(len(expected), 1), 100):
         page = client.get(route, params={"offset": offset}).raise_for_status().json()
         if (
             page["total"] != len(expected) or page["coverage"] != coverage
-            or page["zoneVersion"] != "contact_zone.v1"
+            or page["zoneVersion"] != zone_version
             or page["generation"] != report["generation"]
         ):
             raise ValueError("Shot page coverage or provenance differs from the statistics receipt")
@@ -433,15 +504,17 @@ def _compare_shot_analysis(
         raise ValueError("Shot page membership or order differs from the statistics receipt")
     for shot in shots:
         raw = expected[shot["id"]]
-        practical_outcome = raw["practical_shot_analysis_outcome"]
         if (
             shot["stroke"] != raw["stroke"] or shot["zone"] != raw["contact_zone"]
             or shot["zoneMissingReason"] != raw["contact_zone_missing_reason"]
             or shot["practicalZone"] != raw["practical_contact_zone"]
             or shot["pointId"] != point_ids.get(shot["id"])
+            or shot.get("strictCandidate") is not raw["strict_candidate"]
             or shot["hitter"]["side"] != raw["shot_analysis_team"]
             or shot["outcome"] != {to_camel(key): value for key, value in raw["shot_analysis_outcome"].items()}
-            or shot["practicalOutcome"] != practical_outcome
+            or shot["practicalOutcome"] != raw["practical_shot_analysis_outcome"]
+            or shot.get("practicalPopulation") != raw["practical_population"]
+            or shot["practicalZoneSources"] != raw["practical_zone_sources"]
         ):
             raise ValueError(f"Shot page evidence differs for {shot['id']}")
         _compare_shot_trajectory(shot, raw)
@@ -450,24 +523,23 @@ def _compare_shot_analysis(
     trajectory_holds = Counter(
         shot["trajectoryMissingReason"] for shot in shots if shot["trajectory"] is None
     )
-    if report["mode"] == REVIEWED_SEQUENCE and (
-        trajectories_served != 235 or trajectory_holds != {"contact_coordinates_missing": 1}
-    ):
-        raise ValueError("Expected 235 V6 trajectories and one shot with missing contact coordinates")
-
     overlap = next(
-        shot for shot in shots if shot["stroke"] in ANALYSIS_STROKES and shot["practicalZone"] is not None
+        (shot for shot in shots if (population := shot.get("practicalPopulation"))
+         and population["stroke"] in ANALYSIS_STROKES and shot["practicalZone"] is not None),
+        None,
     )
-    for filters in (
-        {"stroke": overlap["stroke"]}, {"zone": overlap["practicalZone"]},
-        {"stroke": overlap["stroke"], "zone": overlap["practicalZone"]},
-        {"side": "A"}, {"side": "B"},
-    ):
+    filters_to_check = [{"side": "A"}, {"side": "B"}]
+    if overlap is not None:
+        stroke, zone = overlap["practicalPopulation"]["stroke"], overlap["practicalZone"]
+        filters_to_check.extend((
+            {"stroke": stroke}, {"zone": zone}, {"stroke": stroke, "zone": zone},
+        ))
+    for filters in filters_to_check:
         page = client.get(route, params={**filters, "limit": 2}).raise_for_status().json()
         cohort = [
             shot for shot in shots
-            if all(
-                (shot["hitter"]["side"] if key == "side" else shot["practicalZone" if key == "zone" else key]) == value
+            if (population := shot.get("practicalPopulation")) is not None and all(
+                (shot["practicalZone"] if key == "zone" else population[key]) == value
                 for key, value in filters.items()
             )
         ]
@@ -492,6 +564,7 @@ def _compare_shot_analysis(
         **_compare_miss_numerators(shots, report["metric_snapshots"]),
         "matching_cells": len(cells),
         "value_kinds": Counter(cell["value"]["kind"] for cell in cells),
+        "practical_only_shots": sum(shot.get("strictCandidate") is False for shot in shots),
         "trajectories_saved": sum(row["trajectory_saved"] for row in expected.values()),
         "trajectories_served": trajectories_served,
         "trajectory_missing_by_reason": trajectory_holds,
@@ -511,8 +584,8 @@ def _stored_serve_attempts(
         )
     ).tuples().all()
     attempts = {event_id: attempt_id for attempt_id, event_id in rows if event_id is not None}
-    if len(rows) != _V6_SERVE_COUNT or len(attempts) != _V6_SERVE_COUNT:
-        raise ValueError("Expected 94 stored V6 serve attempts with distinct ball events")
+    if len(attempts) != len(rows):
+        raise ValueError("Stored serve attempts require distinct ball events")
     return attempts
 
 
@@ -522,21 +595,18 @@ def _require_serve_inventory(rows: list[dict[str, Any]], stored: dict[int, int])
         events = row["evidence"]["ballEventIds"]
         attempts = row["evidence"]["serveAttemptIds"]
         if len(events) != 1 or len(attempts) != 1 or row["shotId"] != f"s-{events[0]}":
-            raise ValueError(f"{row['id']}: invalid V6 serve contact or attempt evidence")
+            raise ValueError(f"{row['id']}: invalid serve contact or attempt evidence")
         observed[events[0]] = attempts[0]
-    if len(rows) != _V6_SERVE_COUNT or len(stored) != _V6_SERVE_COUNT or observed != stored:
-        raise ValueError("Serve API inventory differs from the 94 stored V6 attempts")
-    holds = Counter(row["trajectoryMissingReason"] for row in rows if row["trajectory"] is None)
-    if (
-        sum(row["trajectory"] is not None for row in rows) != _V6_SERVE_TRAJECTORIES
-        or holds != _V6_SERVE_TRAJECTORY_HOLDS
-    ):
-        raise ValueError(f"Expected 91 V6 serve trajectories and the fixed missing reasons, got {dict(holds)!r}")
+    if len(rows) != len(stored) or observed != stored:
+        raise ValueError("Serve API inventory differs from the stored attempts")
+    if any((row["trajectory"] is None) != (row["trajectoryMissingReason"] is not None) for row in rows):
+        raise ValueError("Serve trajectories and their missing reasons disagree")
+
 
 
 def _compare_serve_analysis(
     analysis: dict[str, Any], report: dict[str, Any], detail: dict[str, Any],
-    data_root: Path, stored_attempts: dict[int, int],
+    match_directory: Path, stored_attempts: dict[int, int],
 ) -> dict[str, Any]:
     cells = [cell for cell in detail["metrics"] if cell["metricId"] in SERVE_METRIC_AXES]
     if (
@@ -549,10 +619,10 @@ def _compare_serve_analysis(
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("The serve API repeated a physical serve")
     points = {point["id"]: point for point in detail["points"]}
-    manifest = data_root / "tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6/manifest.json"
+    inventory = read_match_inventory(match_directory, manifest_sha256=report["manifest_sha256"])
     scene_by_clip = {
-        clip["clip_id"]: clip["exports"]["scene/scene"]["sha256"]
-        for clip in read_pinned_json(manifest, report["manifest_sha256"])["clips"]
+        clip_id: inventory.scene_index(clip_id)[1]["exports"]["scene"]["files"]["scene"]["sha256"]
+        for clip_id in inventory.clips
     }
     reasons = {
         "playerId": "playerMissingReason",
@@ -668,8 +738,8 @@ def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
         for cell in position_cells
         for filters in (cell["evidence"]["filters"],)
     }
-    if len(position_cells) != _V6_POSITION_CELL_COUNT or observed != expected:
-        raise ValueError("Expected all 36 V6 position zone cells by phase, side, outcome and zone")
+    if len(position_cells) != len(expected) or observed != expected:
+        raise ValueError("Expected all position zone cells by phase, side, outcome and zone")
     expected_players = set(product(
         (player["id"] for player in detail["players"]), get_args(PositionPhase),
         get_args(PositionOutcome), get_args(PositionZone),
@@ -682,7 +752,7 @@ def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
         for cell in player_cells for filters in (cell["evidence"]["filters"],)
     }
     if len(player_cells) != len(expected_players) or observed_players != expected_players:
-        raise ValueError("Missing V6 position zone cells for an individual player")
+        raise ValueError("Missing position zone cells for an individual player")
     wins = Counter(
         point["winner"]["side"]
         for point in detail["points"]
@@ -711,20 +781,18 @@ def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
             counts[f"{side}/{outcome}"] = {
                 "candidates": candidates, "denominator": denominator, "unknown": unknown,
             }
-    if counts["A/won"] != {"candidates": 64, "denominator": 17, "unknown": 47}:
-        raise ValueError("V6 point-end coverage for A wins must be 64 candidates, 17 resolved and 47 unknown")
     return counts
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
-    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument("--match-directory", required=True, type=Path)
     args = parser.parse_args()
     token = os.environ.get("TENNIS_WEB_VERIFY_TOKEN")
     if not token:
         parser.error(
-            "Set TENNIS_WEB_VERIFY_TOKEN to a fresh token for an approved V6 account"
+            "Set TENNIS_WEB_VERIFY_TOKEN to a fresh token for an account with access to the match"
         )
     report = json.loads(args.statistics.read_text(encoding="utf-8"))
     positioning = json.loads(args.statistics.with_name("positioning.json").read_text(encoding="utf-8"))
@@ -735,10 +803,8 @@ def main() -> None:
         listed = client.get("/v0/matches").raise_for_status().json()
         detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
         position_point_end_slots = _compare_position_point_ends(detail)
-        shot_analysis = _compare_shot_analysis(
-            client, f"/v0/matches/{match_id}/shots", report, detail
-        )
         with app.state.engine.connect() as connection:
+            zone_version, expected_shots = _shot_page_expectations(connection, report)
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
@@ -746,6 +812,9 @@ def main() -> None:
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
                 input_sha256=positioning["input_sha256"],
             )
+        shot_analysis = _compare_shot_analysis(
+            client, f"/v0/matches/{match_id}/shots", report, detail, zone_version, expected_shots,
+        )
         position_analysis = compare_position_pages(
             client, f"/v0/matches/{match_id}/positions", generation=detail["source"]["generation"],
             saved=saved_positions, receipt=positioning,
@@ -754,10 +823,10 @@ def main() -> None:
         position_analysis["matching_cells"] = sum(cell["metricId"] == POSITION_METRIC for cell in detail["metrics"])
         serve_analysis = _compare_serve_analysis(
             client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
-            report, detail, args.data_root.resolve(), stored_attempts,
+            report, detail, args.match_directory.resolve(), stored_attempts,
         )
-    if [row["id"] for row in listed] != [match_id]:
-        raise ValueError("Expected the dedicated V6 match in the API list")
+    if sum(row["id"] == match_id for row in listed) != 1:
+        raise ValueError("The match is missing or duplicated in the API list")
     if (
         detail["source"]["generation"] != report["generation"]
         or detail["source"]["manifestSha256"] != report["manifest_sha256"]
@@ -795,9 +864,9 @@ def main() -> None:
         for metric, side, _, condition in keys
         if side is not None and condition is None
     ):
-        raise ValueError("A V6 comparison metric is missing an unconditioned side")
+        raise ValueError("A comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
-    outcomes = _compare_outcomes(detail, report, args.data_root.resolve()) if report["mode"] == REVIEWED_SEQUENCE else {}
+    outcomes = _compare_outcomes(detail, report, args.match_directory.resolve()) if report["mode"] == REVIEWED_SEQUENCE else {}
     print(
         json.dumps(
             {

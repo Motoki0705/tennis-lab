@@ -1,4 +1,4 @@
-"""Promote small analytics ingest fixtures to a pinned v5 identity release."""
+"""Publish small match scenes with identity links for analytics tests."""
 
 from __future__ import annotations
 
@@ -10,17 +10,22 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import generate_match_manifest
+from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.sidecars import (
     IDENTITY_REGISTRY_SCHEMA,
     PLAYER_IDENTITY_LINKS_SCHEMA,
 )
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
+from src.utils.io import json_value
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
     write_json,
-    write_sums,
 )
+from tests.support.tennis_scene.match_scene_fixture import place_scene
 
 REGISTRY_IDS = ["p1", "p2", "p3", "p4"]
 TRACK_IDS = [15, 6, 24, 37]
@@ -185,6 +190,7 @@ def make_identity_fixture(
     rebuilt: bool = False,
     damage: str | None = None,
     court_gap: bool = False,
+    automatic_only: bool = False,
 ) -> Path:
     root: Path = inputs.root.with_name("identity-release")
     copytree(inputs.root, root)
@@ -194,7 +200,7 @@ def make_identity_fixture(
     links = root / "player_identity_links.json"
     shared = {
         "registry_version": 1,
-        "identity_scope": "fixture/match",
+        "identity_scope": "match_001",
         "registry_ids": REGISTRY_IDS,
     }
     identity = {
@@ -214,8 +220,14 @@ def make_identity_fixture(
         for rows in rows_by_clip.values():
             for row in rows:
                 row["player_track_id"] += 100
+    reference_rows = {clip_id: [row.copy() for row in rows] for clip_id, rows in rows_by_clip.items()}
+    if automatic_only:
+        for rows in rows_by_clip.values():
+            for row in rows:
+                if row["status"] == "mixed_track":
+                    row.update(status="accepted", global_player_id="p1", purity="pure", frame_intervals=[])
     sidecar_rows = [
-        {"clip_id": cid, **row}
+        {"clip_id": f"match_001/{cid.split('/')[1]}", **row}
         for cid, rows in rows_by_clip.items()
         for row in (list(reversed(rows)) if bad_order else rows)
     ]
@@ -240,18 +252,43 @@ def make_identity_fixture(
             damage=damage,
             court_gap=court_gap,
         )
-    if rebuilt:
-        manifest["ball_events"]["unlabelable_frames"] = sum(
-            clip["ball_events"]["unlabelable_frames"] for clip in manifest["clips"]
+    layout = MatchLayout(root / "match_001")
+    copytree(inputs.match_directory, layout.root)
+    links_sha = digest(links)
+    sidecars = layout.player_identity_store / links_sha
+    sidecars.mkdir(parents=True)
+    for path in (registry, links):
+        (sidecars / path.name).write_bytes(path.read_bytes())
+    tracked_refs = {}
+    for clip in manifest["clips"]:
+        place_scene(root, layout, clip, links_sha256=links_sha)
+        name = clip["clip_id"].split("/")[1]
+        scene = layout.clip_scene_dir(name)
+        index = scene / "scene.json"
+        document = json.loads(index.read_bytes())
+        store = ClipStore(scene, document["source"])
+        tracking = store.publish(
+            "multiview_tracking", {"fixture": name}, ArtifactCodec(dict),
+            schema="multiview_tracking", version=1, dependencies={},
+            identity={"fixture": name}, provenance={}, adopt=False,
         )
-    manifest.update(
-        benchmark_id="meiji_4cam/multiview-v6",
-        scene_schema_version=5,
-        player_identities={
-            "identity_registry": _ref(root, registry),
-            "player_identity_links": _ref(root, links),
+        document["artifacts"]["multiview_tracking"] = json_value(tracking)
+        write_json(index, document)
+        tracked_refs[name] = {
+            "num_frames": clip["frames"], "tracking_artifact_id": tracking.artifact_id,
+            "tracking_sha256": tracking.sha256, "per_player": reference_rows[clip["clip_id"]],
+        }
+    write_json(layout.evaluation_splits_json, {
+        "schema_version": 1, "match_id": layout.match_id,
+        "splits": {
+            name: [clip_id.split("/")[1] for clip_id in row["clip_ids"]]
+            for name, row in manifest["splits"].items()
         },
-    )
-    write_json(manifest_path, manifest)
-    write_sums(root)
-    return root
+    })
+    write_json(layout.evaluation_player_identity_json, {
+        "schema_version": 1, "match_id": layout.match_id, "source": "annotation",
+        "method": "fixture", "registry_ids": REGISTRY_IDS, "clips": tracked_refs,
+        "source_annotation_sha256": "a" * 64, "visual_review_sha256": "b" * 64,
+    })
+    generate_match_manifest(layout.root)
+    return layout.root

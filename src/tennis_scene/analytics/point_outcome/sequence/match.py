@@ -1,4 +1,4 @@
-"""Load the fixed Meiji V6 observations and its separately pinned references."""
+"""Read match observations and keep evaluation references out of inference."""
 
 from __future__ import annotations
 
@@ -7,26 +7,21 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
-from src.tennis_scene.analytics.ingest.auto import read_auto_identities
-from src.tennis_scene.analytics.ingest.published_clip import (
-    MATCH_ANNOTATION_SHA256,
-    MATCH_ID,
-)
+from src.tennis_scene.analytics.ingest.annotation import V4Release
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredVideo,
     read_evaluation_scores,
-)
-from src.tennis_scene.analytics.ingest.v4_reader import (
-    V4Release,
-    read_annotation_components,
 )
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     ServeObservations,
     classify_serve_attempts,
 )
-from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
+from src.tennis_scene.analytics.player_observations.inputs import (
+    FrozenInputs,
+    IdentityCondition,
+    IdentityInput,
+)
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     ball_out_of_player_reach,
@@ -36,7 +31,10 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     load_match_ground_truth,
     scored_clip_timeline,
 )
-from src.tennis_scene.analytics.point_outcome.inputs import read_observations
+from src.tennis_scene.analytics.point_outcome.inputs import (
+    read_observations,
+    reconstruction_row,
+)
 from src.tennis_scene.analytics.point_outcome.rules import court_side
 from src.tennis_scene.analytics.point_outcome.scoring import side_for_team
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
@@ -53,11 +51,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     excluded_contact_windows,
     residual_ball_windows,
 )
-from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.human_annotation.project import score_rules_from_dict
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathResolver
-from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_match import (
     InitialCondition,
     MatchSetup,
@@ -66,12 +64,8 @@ from src.utils.tennis_match import (
     point_context,
     transition,
 )
-from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount, game_ended, other_side, require_side
 
-V6_MANIFEST = "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955"
-V6_SUMS = "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
-V6_IDENTITY_LINKS = "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10"
 Opening = Literal["unknown", "c2"]
 _ROSTER_SCENE_COLUMNS = (
     "player_position",
@@ -84,64 +78,57 @@ _ROSTER_SCENE_COLUMNS = (
 
 
 @dataclass(frozen=True, slots=True)
-class MeijiObservations:
+class MatchObservations:
     match: MatchInput
     release: V4Release
     pins: dict[str, str]
 
 
-def read_meiji_observations(
-    root: Path,
+def read_match_observations(
+    directory: Path,
     *,
     boundaries: BoundaryKind,
     opening: Opening,
-    identity: Literal["match_default", "gt_id"] | None = "match_default",
-) -> MeijiObservations:
-    release_root = root / "benchmarks" / "multiview-v6"
-    release = read_annotation_components(release_root, manifest_sha256=V6_MANIFEST)
-    if (
-        release.benchmark_id != "meiji_4cam/multiview-v6"
-        or release.sha256sums_sha256 != V6_SUMS
-        or Counter(clip.split for clip in release.clips) != SPLIT_COUNTS
-    ):
-        raise ValueError("Expected the pinned 47/11/11 Meiji V6 release")
-    manifest = read_pinned_json(release_root / "manifest.json", V6_MANIFEST)
-    rows = {row["clip_id"]: row for row in manifest["clips"]}
-    if identity is None:
-        sidecars = None
-    elif identity == "match_default":
-        links_dir = (
-            release_root.with_name("multiview-v6-identity")
-            / V6_MANIFEST
-            / "match_default"
-        )
-        sidecars = read_auto_identities(links_dir, V6_IDENTITY_LINKS, V6_MANIFEST)
-    elif identity == "gt_id":
-        sidecars = (
-            FrozenInputs.read(release_root, V6_MANIFEST).identity("gt_id").sidecars
-        )
-    else:
-        raise ValueError("Unknown identity condition")
-    if sidecars is not None and sidecars.per_clip.keys() != rows.keys():
-        raise ValueError("V6 automatic player links must cover the same clips")
+    identity: IdentityCondition | None = "match_default",
+    manifest_sha256: str | None = None,
+) -> MatchObservations:
+    inputs = FrozenInputs.read(directory, manifest_sha256)
+    links = None if identity is None else inputs.identity(identity)
+    return observe_match(inputs, links, boundaries=boundaries, opening=opening)
 
+
+def observe_match(
+    inputs: FrozenInputs,
+    identity: IdentityInput | None,
+    *,
+    boundaries: BoundaryKind,
+    opening: Opening,
+) -> MatchObservations:
+    inventory = inputs.inventory
+    release = inputs.release
+    sidecars = None if identity is None else identity.sidecars
+    rules = score_rules_from_dict(inventory.read_json(inventory.layout.match_json)["rules"])
+    profile = resolve_profile(dataset_id=release.dataset_id, sport_type=rules.sport)
+    count = ScoreCount(sets=(0, 0) if rules.sets_to_win is not None else None)
     setups = {
-        "unknown": InitialCondition(ScoreCount()),
-        "c2": InitialCondition(ScoreCount(), first_server="A", team_a_end=1),
+        "unknown": InitialCondition(count),
+        "c2": InitialCondition(count, first_server="A", team_a_end=1),
     }
-    setup = MatchSetup(ScoringRules.soft_tennis(9), "doubles", (setups[opening],))
     ordered = sorted(
         release.clips,
         key=lambda clip: (clip.global_start_sec, clip.global_end_sec, clip.clip_id),
     )
     clips = []
+    player_counts = set()
     for clip in ordered:
         session = read_observations(
-            release_root,
-            rows[clip.clip_id],
+            inputs.root,
+            reconstruction_row(clip),
             with_players=False,
             extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else ("player_position", "player_valid"),
         )
+        player_count = session.arrays["player_position"].shape[0]
+        player_counts.add(player_count)
         track = session.trajectory(clip.coverage)
         for array in (track.positions, track.valid, clip.coverage):
             array.flags.writeable = False
@@ -158,7 +145,7 @@ def read_meiji_observations(
                 player_valid=session.arrays["player_valid"],
                 player_yaw=session.arrays["player_yaw"],
                 player_track_ids=session.arrays["player_track_ids"],
-                metadata={"players_per_side": 2},
+                metadata={"players_per_side": player_count // 2},
             )
             rosters = court_rosters(clip.clip_id, scene, sidecars)
         clips.append(
@@ -193,19 +180,28 @@ def read_meiji_observations(
                     if not event.adopted_in_v4 and event.kind in ("shot", "unknown")
                 ),
                 ball_out_of_reach=ball_out_of_player_reach(
-                    track, session.arrays["player_position"], session.arrays["player_valid"], 4
+                    track, session.arrays["player_position"], session.arrays["player_valid"], player_count
                 ),
             )
         )
-    pins = {"v6_manifest_sha256": V6_MANIFEST, "v6_sums_sha256": V6_SUMS}
+    if player_counts == {4}:
+        setup = MatchSetup(rules, "doubles", (setups[opening],))
+    elif player_counts == {2}:
+        setup = MatchSetup(rules, "singles", (setups[opening],))
+    else:
+        raise ValueError("Match observations require a consistent player count")
+    pins = {
+        "reconstruction_manifest_sha256": inventory.manifest_sha256,
+        "reconstruction_checksums_sha256": inventory.checksums_sha256,
+    }
     if sidecars is not None:
         pins.update(
             player_identity_links_sha256=sidecars.links_sha256,
             player_identity_registry_sha256=sidecars.links["identity_registry_sha256"],
             court_pair_assignment_version=ASSIGNMENT_VERSION,
         )
-    return MeijiObservations(
-        MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries), release, pins
+    return MatchObservations(
+        MatchInput(setup, profile, tuple(clips), boundaries), release, pins
     )
 
 
@@ -219,7 +215,7 @@ def _reference_points(
 ) -> tuple[ReferencePoint, ...]:
     if not video.match_complete or video.match.rules != setup.rules:
         raise ValueError(
-            "Require a complete confirmed Meiji ledger with matching rules"
+            "Require a complete confirmed match ledger with matching rules"
         )
     first = video.clips[0]
     attempts_at_open = ground_truth.points[first.v4.clip_id].serve_attempts
@@ -233,7 +229,7 @@ def _reference_points(
         None,
     )
     if first_end is None:
-        raise ValueError("The Meiji reference lacks an opening serving end")
+        raise ValueError("The reference lacks an opening serving end")
     flip = first_server_is_a and video.match.first_server == "B"
     first_server = "A" if flip else video.match.first_server
     opening_end = side_for_team(first_server, first_end)
@@ -336,20 +332,17 @@ def _swap_score_teams(count: ScoreCount) -> ScoreCount:
     )
 
 
-def read_meiji_references(
-    _root: Path,
-    loaded: MeijiObservations,
+def read_match_references(
+    directory: Path,
+    loaded: MatchObservations,
     *,
     resolver: PathResolver,
     terminal_reference_sha256: str | None = None,
     through_review: int | None = None,
     first_server_is_a: bool = False,
 ) -> References:
-    layout = MatchLayout.under(resolver.roots.data_root, MATCH_ID)
-    video, split_pin = read_evaluation_scores(
-        loaded.release, layout, resolver,
-        annotation_sha256=MATCH_ANNOTATION_SHA256,
-    )
+    layout = MatchLayout(directory)
+    video, split_pin = read_evaluation_scores(loaded.release, layout, resolver)
     timelines = tuple(scored_clip_timeline(clip) for clip in video.clips)
     native = load_match_ground_truth(
         layout, timelines, release_dataset_id=loaded.release.dataset_id, through_review=through_review,
@@ -392,6 +385,7 @@ def read_meiji_references(
             "known_terminal_causes": sum(
                 point.terminal_cause is not None for point in points
             ),
+            "terminal_cause_review_conflicts": sorted(cause_reference.review_conflicts),
             **({
                 "terminal_cause_exclusions": {
                     clip_id: cause_reference.review_conflicts.get(clip_id, label.undetermined_reason)

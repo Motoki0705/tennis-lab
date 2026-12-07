@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
 from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
 

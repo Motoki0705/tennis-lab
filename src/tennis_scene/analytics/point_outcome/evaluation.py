@@ -12,12 +12,12 @@ import numpy as np
 
 from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
     ScoredVideo,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.auto_point import (
     infer_points,

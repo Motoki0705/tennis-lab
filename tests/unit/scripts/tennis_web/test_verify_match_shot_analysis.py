@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from scripts.tennis_web.verify_v6 import (
+from scripts.tennis_web.verify_match import (
     _compare_miss_numerators,
     _compare_shot_trajectory,
 )

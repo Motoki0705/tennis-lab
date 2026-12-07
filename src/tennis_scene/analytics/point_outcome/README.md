@@ -1,10 +1,10 @@
 # Point outcomes and score reconstruction
 
-This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Human Annotation match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Human Annotation ledger and, when supplied, to the separately frozen point outcome labels.
+This baseline uses the adopted reconstruction and the match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Human Annotation ledger and, when supplied, to the separately frozen point outcome labels.
 
 ## Match sequence benchmark with detailed annotations
 
-The offline `detailed_annotations` condition takes the Meiji V6 adopted contact labels, frame uncertainties, annotation coverage, ball trajectory and detached `match_default` player links. Inference reads the sparse annotation components and the scene assembly. The V6 scene export and its human identity metadata stay unopened. The S3 court pair assignments connect opening and terminal court sides to team candidates. The annotation adapter passes contact labels into the C3 state machine. The C4 score prefix uses the C12 match state, branches over unresolved winners, and stops when a missing or contradictory observation makes the scored point uncertain. Later observations can prune edges inside the accepted prefix.
+The offline `detailed_annotations` condition takes the adopted contact labels, frame uncertainties, annotation coverage, ball trajectory and automatic player links. Inference reads the sparse annotation components and the scene assembly. The inference inputs come from reconstruction components and automatic identity sidecars. Reference identities and scores are used during evaluation. The S3 court pair assignments connect opening and terminal court sides to team candidates. The annotation adapter passes contact labels into the C3 state machine. The C4 score prefix uses the C12 match state, branches over unresolved winners, and stops when a missing or contradictory observation makes the scored point uncertain. Later observations can prune edges inside the accepted prefix.
 
 The service call uses the measured samples in the contact window. Under `bounded_single_point`, a supported same-side retry can establish a non-scoring trial. A legal two-bounce ending or an opposing return label that could belong to the earlier play prevents that interpretation. The rule keeps an unresolved prior call and any dependent attempt number open. An annotated in call first encountered on the recovered replay stays open as a separate serve fact. Tracking gaps after a confirmed fault or let can occur on a dead ball. For an annotated retry after a fault, a documented old-ball interval can overlap the leading edge of the serve window. The nominal frame and the remaining window must have measured coverage, and both serves must be attributed to the same player.
 
@@ -16,7 +16,7 @@ Run from the repository root. `--opening unknown` starts the match at 0–0 with
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence \
-  --boundaries observed --opening unknown
+  --match-directory "$match" --boundaries observed --opening unknown
 ```
 
 To evaluate another estimator, pass a callable taking `MatchInput` and returning `MatchPrediction` to `evaluate_sequence`. Return one clip prediction per input clip, including empty clips, and retain candidate edges with their before and after states. The evaluator reads the reference callback after inference. A point matches the segment containing its reference opening frame, or its reference terminal frame when the opening is missing. Serve attempts are paired one to one across all segments in the clip, nearest first within 0.425 s, as in C3. The evaluator counts connected score paths and computes the same metrics for the full match and the original splits. The [V6 run record](../../../../knowledge/runs/run-meiji-v6-annotated-sequence/README.md) documents reference provenance and the results.
@@ -31,14 +31,14 @@ The confirmation evaluator names the first serving team A and passes that initia
 
 Choose `--sequence-rules bounded_single_point` for labeled soft-tennis footage with one point per clip. The DP constrains each clip to one scored transition. It holds the match with `one_point_per_clip_infeasible` if no path satisfies that constraint and the selected terminal mode. The rules bound free flight over 3D gaps, hold gaps that could contain an excluded contact, resolve contact times from measured 3D, and check measured service landings against the clearance for the service box. The evaluator reports the selected settings and per-point scoring status. The C18–C23 reproduction scripts use the `legacy` rules with variable points per clip.
 
-The evaluator infers the full 69-clip match for each input and scores the requested splits after inference. Supply the frozen C16 `match-default.json`, a terminal-cause reference and its SHA-256. The `evaluate` command writes JSON to stdout.
+The evaluator infers the full match and scores the requested splits after inference. Supply the match directory and the composed terminal reference SHA-256. The `evaluate` command writes JSON to stdout.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.confirmation evaluate \
   --terminal-mode unconstrained --terminal-mode match_complete \
   --sequence-rules bounded_single_point \
   --split train --split val --candidate E012 \
-  --players "$c16_candidates" \
+  --match-directory "$match" \
   --terminal-reference-sha256 "$terminal_sha256" \
   > "$report"
 ```
@@ -81,15 +81,14 @@ A court-side winner maps to A/B using the observed serve side and the serving te
 From the repository root:
 
 ```bash
-meiji=data/tennis_multiview/processed/meiji_4cam
-benchmark="$meiji/benchmarks/multiview-v4"
+match="$PWD/data/tennis_multiview/matches/match_001"
 mkdir -p outputs/point-outcome
 
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome auto-events \
-  --benchmark "$benchmark" > outputs/point-outcome/auto-events.json
+  --match-directory "$match" > outputs/point-outcome/auto-events.json
 
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate \
-  --benchmark "$benchmark" --match-directory "$data_root/tennis_multiview/matches/match_001" \
+  --match-directory "$match" \
   --scope development \
   --rows-csv outputs/point-outcome/development.csv \
   > outputs/point-outcome/development.json
@@ -107,11 +106,11 @@ Production Auto ingest stores the rule points itself (see [Infer points from the
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate-stored \
-  --benchmark "$benchmark" --match-directory "$data_root/tennis_multiview/matches/match_001" \
+  --match-directory "$match" \
   --ingest-run <auto run id> --owner-team <id> > outputs/point-outcome/stored.json
 ```
 
-The evaluator reads the GT-free scope with the statistics export and checks it against the Auto input policy. It rebuilds each prediction's outcome from its columns and evidence and checks that the stored serve attempts match it. The references come from the V4 release named by the frozen GT, so the Auto clips must have the same clip IDs, frame counts, rates and splits. Outcome eligibility matches the evaluation above. Every report groups the results by train, val, test and overall.
+The evaluator reads the GT-free scope with the statistics export and checks it against the Auto input policy. It rebuilds each prediction's outcome from its columns and evidence and checks that the stored serve attempts match it. The reference and Auto clips must have the same clip IDs, timebases and splits. Outcome eligibility matches the evaluation above. Every report groups the results by train, val, test and overall.
 
 - Both boundary modes use the same winner, terminal cause and terminal time metrics. Oracle clip evaluation also reports the (A)/(B) score chains for comparison with the original benchmark.
 - Serve attempts are paired with the GT attempts one to one, nearest first. The matching tolerance is 0.425 s. The report gives recall, precision, frame errors, serve number, `in/fault/let` and fault cause. An unmatched reference attempt counts as undecided. The saved serve observations supply per-attempt evidence for serve-result accuracy by evidence basis.

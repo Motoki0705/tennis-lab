@@ -42,10 +42,6 @@ from src.utils.tennis_scoring import ScoreCount
 RESULT_VERSION = "match_sequence.v2"
 BOUNDED_RESULT_VERSION = "match_sequence.v4"
 ESTIMATOR = "connected_dp"
-PLAYER_PINS = {
-    "match_default": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
-    "gt_id": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
-}
 FIELDS = (
     "point_start",
     "point_end",

@@ -1,4 +1,4 @@
-"""Read-only audit contracts for the frozen release and the score ledger."""
+"""Read-only audit contracts for the reconstructed match and the score ledger."""
 
 from __future__ import annotations
 
@@ -12,12 +12,11 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.__main__ import main
-from src.tennis_scene.analytics.ingest import v4_reader
 from src.tennis_scene.analytics.ingest.audit import audit_report, prepare_ingest
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.ingest.supplement import read_supplement
 from src.tennis_scene.analytics.ingest.terminal_cause import derive_terminal_cause
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
@@ -31,12 +30,12 @@ from tests.support.tennis_scene.analytics_ingest import (
 
 @pytest.fixture
 def inputs(tmp_path: Path) -> IngestFixture:
-    return make_ingest_fixture(tmp_path)
+    return make_ingest_fixture(tmp_path, native=True)
 
 
 def _scores(inputs: IngestFixture) -> ScoredVideo:
     return read_scores(
-        read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256),
+        read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256),
         inputs.match_directory,
         inputs.resolver(),
     )
@@ -53,20 +52,17 @@ def _project_clips(
     )
 
 
-def test_v4_preserves_original_event_ids_adoption_and_split(
+def test_match_preserves_source_event_ids_adoption_and_split(
     inputs: IngestFixture,
 ) -> None:
-    release = read_v4(
+    release = read_annotated_match(
         inputs.root, manifest_sha256=digest(inputs.root / "manifest.json")
     )
     assert [(clip.clip_id, clip.split) for clip in release.clips] == [
-        ("video_000/clip_009", "train"),
-        ("video_000/clip_012", "val"),
-        ("video_000/clip_030", "test"),
+        ("match_001/clip_009", "train"),
+        ("match_001/clip_012", "val"),
+        ("match_001/clip_030", "test"),
     ]
-    assert release.verified_files == 37
-    # The fixture lists six geometry arrays that the ingest does not read.
-    assert release.listed_files == 46
     early = release.clips[0]
     first = early.events[0]
     assert (first.source_event_id, first.frame, first.subtype, first.court_side) == (
@@ -107,68 +103,58 @@ def test_v4_preserves_original_event_ids_adoption_and_split(
         "clip.json",
     ],
 )
-def test_corrupted_v4_files_fail_before_decoding(
+def test_corrupted_scene_files_fail_before_decoding(
     inputs: IngestFixture, pattern: str
 ) -> None:
     path = next(inputs.root.rglob(pattern))
     path.write_bytes(path.read_bytes() + b"extra unrecorded bytes")
-    with pytest.raises(ValueError, match=r"SHA-256 mismatch"):
-        read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    with pytest.raises(ValueError, match=r"(?i)SHA-256 mismatch|checksum mismatch"):
+        read_annotated_match(
+            inputs.root, manifest_sha256=inputs.manifest_sha256, verify_exports=True
+        )
 
 
-def test_sha256_inventory_must_agree_with_manifest(inputs: IngestFixture) -> None:
+def test_sha256_inventory_must_agree_with_the_index(inputs: IngestFixture) -> None:
     path = next(inputs.root.rglob("scene.npz"))
     path.write_bytes(path.read_bytes() + b"updated inventory without updating manifest")
     write_sums(inputs.root)
-    with pytest.raises(ValueError, match=r"SHA256SUMS disagrees.*scene\.npz"):
-        read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    with pytest.raises(ValueError, match=r"disagrees with SHA256SUMS: .*scene\.npz"):
+        read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
 
 
 def test_split_cannot_assign_a_clip_twice(inputs: IngestFixture) -> None:
-    path = inputs.root / "manifest.json"
-    manifest = json.loads(path.read_bytes())
-    manifest["splits"]["val"]["clip_ids"] = ["video_000/clip_009"]
-    write_json(path, manifest)
+    path = inputs.layout.evaluation_splits_json
+    document = json.loads(path.read_bytes())
+    document["splits"]["val"] = ["clip_009"]
+    write_json(path, document)
     write_sums(inputs.root)
-    with pytest.raises(ValueError, match="repeated split assignment"):
-        read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    with pytest.raises(ValueError, match="require unique clip names"):
+        read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
 
 
-def test_default_cli_rejects_a_split_swap_even_with_rewritten_checksums(
+def test_cli_rejects_a_changed_match_with_the_original_pin(
     inputs: IngestFixture,
-    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     path = inputs.root / "manifest.json"
-    sums = inputs.root / "SHA256SUMS"
-    monkeypatch.setattr(v4_reader, "MEIJI_V4_MANIFEST_SHA256", inputs.manifest_sha256)
-    monkeypatch.setattr(v4_reader, "MEIJI_V4_SHA256SUMS_SHA256", digest(sums))
-    assert main(["audit", *inputs.cli_args(alternate=False)]) == 0
+    checked = inputs.cli_args()
+    assert main(["audit", *checked]) == 0
     capsys.readouterr()
 
-    manifest = json.loads(path.read_bytes())
-    manifest["splits"]["train"]["clip_ids"] = ["video_000/clip_030"]
-    manifest["splits"]["test"]["clip_ids"] = ["video_000/clip_009"]
-    write_json(path, manifest)
+    path.write_bytes(path.read_bytes() + b"\n")
     write_sums(inputs.root)
     for command, extra in (("audit", []), ("ingest", ["--owner-team", "1"])):
-        assert main([command, *inputs.cli_args(alternate=False), *extra]) == 1
-        assert "V4 manifest SHA-256 mismatch" in capsys.readouterr().err
-    assert main(["audit", *inputs.cli_args()]) == 0
-    report = json.loads(capsys.readouterr().out)
-    assert report["split_counts"] == {"train": 1, "val": 1, "test": 1}
-    assert report["clips"][0]["split"] == "test"
+        assert main([command, *checked, *extra]) == 1
+        assert "Match manifest SHA-256 mismatch" in capsys.readouterr().err
 
 
-def test_frozen_pin_also_checks_the_checksum_inventory(
-    inputs: IngestFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_checksum_inventory_must_identify_the_match_manifest(inputs: IngestFixture) -> None:
     sums = inputs.root / "SHA256SUMS"
-    monkeypatch.setattr(v4_reader, "MEIJI_V4_MANIFEST_SHA256", inputs.manifest_sha256)
-    monkeypatch.setattr(v4_reader, "MEIJI_V4_SHA256SUMS_SHA256", digest(sums))
-    sums.write_bytes(sums.read_bytes() + f"{'0' * 64}  other.txt\n".encode())
-    with pytest.raises(ValueError, match="SHA256SUMS SHA-256 mismatch"):
-        read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    sums.write_text(sums.read_text().replace(
+        f"{inputs.manifest_sha256}  manifest.json", f"{'0' * 64}  manifest.json"
+    ))
+    with pytest.raises(ValueError, match="SHA256SUMS does not identify this match manifest"):
+        read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
 
 
 @pytest.mark.parametrize(
@@ -208,7 +194,7 @@ def test_projects_digest_is_checked_against_the_bytes_used_for_scores(
     path.write_bytes(path.read_bytes() + b"\n")
     with pytest.raises(ValueError, match=r"Match annotation SHA-256 mismatch"):
         read_scores(
-            read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256),
+            read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256),
             inputs.match_directory,
             inputs.resolver(),
             annotation_sha256=old_hash,
@@ -247,7 +233,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
 def test_terminal_score_and_complete_match_ledger_are_independent(
     tmp_path: Path, missing: tuple[int, ...], links: int, opens: bool
 ) -> None:
-    inputs = make_ingest_fixture(tmp_path, full_match=True)
+    inputs = make_ingest_fixture(tmp_path, full_match=True, native=True)
     document, _, clips = _project_clips(inputs)
     for index in missing:
         clips[index]["score"] = None
@@ -321,7 +307,7 @@ def test_unconfirmed_clips_are_audited_without_inventing_a_point(
 def test_overlap_deduplicates_the_point_without_advancing_the_score_twice(
     tmp_path: Path,
 ) -> None:
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
     video = _scores(inputs)
     primary, duplicate, following, _ = video.clips
     assert primary.match_point_key == duplicate.match_point_key
@@ -345,7 +331,7 @@ def test_overlap_after_serve_matches_source_events_and_reports_cross_split(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     inputs = make_ingest_fixture(
-        tmp_path, duplicate="after_serve", duplicate_split="test"
+        tmp_path, duplicate="after_serve", duplicate_split="test", native=True
     )
     scored = _scores(inputs)
     original, duplicate = scored.clips[:2]
@@ -376,7 +362,7 @@ def test_overlap_without_certain_shared_events_reports_pending_point_identity(
     tmp_path: Path,
 ) -> None:
     inputs = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test"
+        tmp_path, duplicate="ambiguous", duplicate_split="test", native=True
     )
     report = audit_report(prepare_ingest(_scores(inputs), None, {}))
     duplicate = report["clips"][1]
@@ -385,9 +371,9 @@ def test_overlap_without_certain_shared_events_reports_pending_point_identity(
     assert duplicate["match_point_key"] is None
     assert duplicate["point_identity_hold"] == {
         "reason": "overlapping_same_score_without_shared_event",
-        "candidate_clip_ids": ["video_000/clip_009"],
+        "candidate_clip_ids": ["match_001/clip_009"],
     }
-    assert report["pending_point_identity_clip_ids"] == ["video_000/clip_010"]
+    assert report["pending_point_identity_clip_ids"] == ["match_001/clip_010"]
     assert report["columns"]["match_point_key"]["available"] == 3
     assert report["match_point_count"] == 3
     assert report["cross_split_point_count"] == 0
@@ -439,7 +425,7 @@ def test_manual_point_supplement_overrides_only_reviewed_fields(
 ) -> None:
     path = inputs.data_root / f"reviews.{extension}"
     row = {
-        "clip_id": "video_000/clip_009",
+        "clip_id": "match_001/clip_009",
         "point_key": "point",
         "reviewer": "Reviewer",
         "terminal_cause": "out_wide",
@@ -539,7 +525,7 @@ def test_manual_attempt_input_rejects_invalid_references_and_transitions(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_009",
+                    "clip_id": "match_001/clip_009",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "serve_attempts": attempts,
@@ -575,7 +561,7 @@ def test_manual_attempt_input_checks_the_service_transition(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_009",
+                    "clip_id": "match_001/clip_009",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "serve_attempts": [
@@ -657,7 +643,7 @@ def test_manual_terminal_cause_matches_attempts_and_projects_winner(
             "version": 1,
             "points": [
                 {
-                    "clip_id": f"video_000/{clip}",
+                    "clip_id": f"match_001/{clip}",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "terminal_cause": cause,
@@ -701,7 +687,7 @@ def test_manual_double_fault_can_be_confirmed_for_a_receiver_win(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_012",
+                    "clip_id": "match_001/clip_012",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "terminal_cause": "double_fault",
@@ -762,4 +748,4 @@ def test_cli_audit_is_deterministic_and_recovers_counts_reasons_and_ids(
         json.loads(rows["column", "terminal_cause"])
         == report["columns"]["terminal_cause"]
     )
-    assert json.loads(rows["clip", "video_000/clip_009"]) == report["clips"][0]
+    assert json.loads(rows["clip", "match_001/clip_009"]) == report["clips"][0]

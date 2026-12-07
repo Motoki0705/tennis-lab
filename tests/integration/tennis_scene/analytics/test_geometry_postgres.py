@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -11,10 +12,10 @@ from sqlalchemy import Engine, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.tennis_scene.analytics import geometry_v4
+from src.tennis_scene.analytics import geometry_inputs
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.geometry import (
-    persist_v4_geometry,
+    persist_geometry_observations,
     save_court_net_profile,
 )
 from src.tennis_scene.analytics.db.models import (
@@ -35,13 +36,33 @@ from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
     GeometryEvent,
 )
-from src.tennis_scene.analytics.geometry_v4 import (
-    MEIJI_V4_MANIFEST_SHA256,
+from src.tennis_scene.analytics.geometry_inputs import (
     GeometryClip,
 )
+from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import MatchInventory
+
+MATCH_MANIFEST = "f" * 64
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+
+def _bind_geometry_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clip: GeometryClip) -> None:
+    from src.tennis_scene.analytics import geometry_cli
+    from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
+
+    layout = MatchLayout(tmp_path / "match_001")
+    layout.root.mkdir()
+    layout.match_json.write_text('{"rules": {"type": "soft_tennis"}}', encoding="utf-8")
+    inventory = MatchInventory(
+        layout, MATCH_MANIFEST, "a" * 64, {}, {"match.json": file_sha256(layout.match_json)}
+    )
+    match = SimpleNamespace(clips={clip.clip_id: clip}, dataset_id=layout.match_id)
+    monkeypatch.setattr(geometry_cli, "read_match_inventory", lambda *_args, **_kwargs: inventory)
+    monkeypatch.setattr(IdentityBenchmark, "load", lambda *_args: match)
+    monkeypatch.setattr(geometry_inputs, "read_native_geometry", lambda source: source)
 
 
 def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
@@ -81,7 +102,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
     track[124:, 1] = np.linspace(6.0, 0.4, len(track) - 124)
     track[124:, 2] = 1.0
     clip = GeometryClip(
-        "video_000/clip_000",
+        "match_001/clip_000",
         "train",
         "a" * 64,
         "b" * 64,
@@ -101,9 +122,9 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
         run = add(
             IngestRun(
                 owner_team_id=owner,
-                dataset_id="meiji_4cam",
-                video_id="video_000",
-                v4_manifest_sha256=MEIJI_V4_MANIFEST_SHA256,
+                dataset_id="match_001",
+                video_id="match_001",
+                v4_manifest_sha256=MATCH_MANIFEST,
                 projects_json_sha256="d" * 64,
                 schema_version=1,
                 definition_version="s1_test",
@@ -114,8 +135,8 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
             MatchContext(
                 owner_team_id=owner,
                 ingest_run_id=run,
-                dataset_id="meiji_4cam",
-                video_id="video_000",
+                dataset_id="match_001",
+                video_id="match_001",
                 match_key="example",
                 sport_type="soft_tennis",
                 rules_json={"format": "doubles"},
@@ -216,11 +237,11 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
 
     # Frozen array decoding is exercised by the all-clip audit. Supply the
     # bound trajectory here so the real write/query/export use an isolated DB.
-    monkeypatch.setattr(geometry_v4, "read_frozen_v4", lambda root, digest: (clip,))
+    _bind_geometry_fixture(tmp_path, monkeypatch, clip)
     extract = [
         "geometry",
-        "--benchmark",
-        str(tmp_path),
+        "--match-directory",
+        str(tmp_path / "match_001"),
         "--owner-team",
         str(owner),
         "--ingest-run",
@@ -366,9 +387,9 @@ def test_measured_override_replaces_default_rows_atomically(
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner, run, _, clip = _insert_v4_evidence(postgres_db)
-    monkeypatch.setattr(geometry_v4, "read_frozen_v4", lambda root, digest: (clip,))
+    _bind_geometry_fixture(tmp_path, monkeypatch, clip)
     scope = ["--ingest-run", str(run), "--owner-team", str(owner)]
-    extract = ["geometry", "--benchmark", str(tmp_path), *scope]
+    extract = ["geometry", "--match-directory", str(tmp_path / "match_001"), *scope]
     assert main(extract) == 0
     assert (
         json.loads(capsys.readouterr().out)["profile"]["profile_key"]
@@ -393,13 +414,13 @@ def test_measured_override_replaces_default_rows_atomically(
             )
         )
         with pytest.raises(IntegrityError, match="test_reject_measured_crossings"):
-            persist_v4_geometry(
+            persist_geometry_observations(
                 connection,
                 owner_team_id=owner,
                 ingest_run_id=run,
                 clips=(clip,),
                 overrides=measured_overrides,
-                manifest_sha256=MEIJI_V4_MANIFEST_SHA256,
+                manifest_sha256=MATCH_MANIFEST,
             )
         connection.execute(
             text(
@@ -458,7 +479,7 @@ def test_measured_override_replaces_default_rows_atomically(
         hard_id = save_court_net_profile(
             connection,
             owner,
-            resolve_profile(dataset_id="meiji_4cam", profile_key="tennis_itf_standard"),
+            resolve_profile(dataset_id="match_001", profile_key="tennis_itf_standard"),
         )
     assert main(["query", "court_net_profiles", "--id", str(hard_id)]) == 0
     (hard,) = json.loads(capsys.readouterr().out)
@@ -478,12 +499,12 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     with postgres_db.begin() as connection:
 
         def reextract() -> None:
-            persist_v4_geometry(
+            persist_geometry_observations(
                 connection,
                 owner_team_id=owner,
                 ingest_run_id=run,
                 clips=(clip,),
-                manifest_sha256=MEIJI_V4_MANIFEST_SHA256,
+                manifest_sha256=MATCH_MANIFEST,
             )
 
         reextract()
@@ -515,7 +536,7 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     assert len(updated) == len(old_arcs)
     assert not {row["id"] for row in updated}.intersection(old_arcs)
     assert {row["quality_json"]["manifest_sha256"] for row in updated} == {
-        MEIJI_V4_MANIFEST_SHA256
+        MATCH_MANIFEST
     }
     assert {
         row["definition_version"] for row in refreshed["shot_geometry_features"]

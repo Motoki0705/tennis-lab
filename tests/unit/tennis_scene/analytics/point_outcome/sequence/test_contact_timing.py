@@ -11,8 +11,7 @@ from src.tennis_scene.analytics.comparison.contact_alignment import AlignedConta
 from src.tennis_scene.analytics.comparison.contact_edits import EditedContacts
 from src.tennis_scene.analytics.events import StreamEvent
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
-from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Event
 from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     CONTACT_TIME_ORDER_UNRESOLVED,
@@ -40,6 +39,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.ball_events.rules import BallEvent
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline import (
     BOUNCE,
     LEGAL,
@@ -189,8 +189,8 @@ def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(
     original = V4Event(
         "bounce", 33, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
     )
-    manifest = PublishedClipManifest(
-        Path("clip"), "dataset", "video/clip", "video", "clip", 30, 60, 1, 1, (), (), ()
+    manifest = ClipManifest(
+        Path("clip"), "match_001/clip_000", "match_001", "clip_000", 30, 60, 1, 1, (), (), ()
     )
     clip = V4Clip(manifest, "train", 0, 2, (original,), track.valid, {})
     case = perturbations.Condition("E4", 1, 42)

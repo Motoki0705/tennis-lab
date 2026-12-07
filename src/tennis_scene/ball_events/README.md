@@ -20,21 +20,21 @@
 既定値は [`RuleThresholds`](rules.py) にある。出力するscoreは閾値に対する判定特徴の強さを
 0–1へ変換した値で、欠測を挟む候補は減点する。
 
-## 固定ベンチマークで実行する
+## 試合内の再構成からイベントを推定する
 
 ```bash
 .venv/bin/python -m src.tennis_scene.ball_events \
-  --benchmark data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2 \
+  --match-directory data/tennis_multiview/matches/match_001 \
   --manifest-sha256 "$MANIFEST_SHA256" \
-  --output-root outputs --run-id meiji-multiview-v2-rule
+  --output-root outputs --run-id match_001-rule
 ```
 
-指定したSHA-256にmanifestを照合し、各clipのscene index、アーカイブ、有効性、
-fpsとframe数を検査する。`--clip-id video_000/clip_012` を指定すると対象を選べる。
-複数指定する場合はオプションを繰り返す。
+指定したSHA-256に試合のmanifestを照合し、各クリップの `scene.json`
+から採用中の再構成とフレーム数、fpsを確認します。`--clip-id match_001/clip_012`
+で対象を指定できます。複数を指定する場合はオプションを繰り返します。
 
 `<output-root>/tennis_scene/analyze/rule_ball_events/<run-id>/` 配下に
-`predictions/<video_id>/<clip_id>.json` と `progress.json` を保存する。
+`predictions/<match_id>/<clip_name>.json` と `progress.json` を保存する。
 予測は `ball_event_predictions.v1` で、`inputs.scene_sha256` は `scene.json` のSHA-256、
 `method_version` は実行時checkoutのcommitを指す。再現用の実行はコミット済みのコードを使う。
 clip単位の入力エラーは `status: failed` と理由を保存して続行する。失敗が残れば終了値は1になる。

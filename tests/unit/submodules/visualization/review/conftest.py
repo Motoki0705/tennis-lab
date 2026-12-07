@@ -48,7 +48,7 @@ def snapshot(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
     joint_valid[0, 3, 10] = False
     reasons: np.ndarray = (~joint_valid).astype(np.uint8)
     publish("player_triangulation", "player_skeletons", 1, {"skeleton": {"valid": joint_valid, "reasons": reasons, "positions": np.full((1, 5, 17, 3), 1.5, np.float32)}}, {})
-    document = {"schema": "tennis_scene_index_v1", "source_sha256": "a" * 64, "source": {"clip_id": "unit-test-only", "videos": [{"camera_id": "cam0", "path": str(tmp_path / "missing.mp4"), "sha256": "b" * 64, "num_frames": 5, "width": 100, "height": 80, "fps": 30.0}]}, "artifacts": references}
+    document = {"schema": "tennis_scene_index", "schema_version": 1, "source_sha256": "a" * 64, "source": {"clip_id": "unit-test-only", "videos": [{"camera_id": "cam0", "path": str(tmp_path / "missing.mp4"), "sha256": "b" * 64, "num_frames": 5, "width": 100, "height": 80, "fps": 30.0}]}, "artifacts": references}
     (tmp_path / "scene.json").write_text(json.dumps(document))
     return tmp_path
 

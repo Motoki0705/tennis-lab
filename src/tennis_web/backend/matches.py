@@ -52,6 +52,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
     StatisticsInput,
+    align_practical_contacts,
     practical_input,
     shot_analysis_coverage,
     statistics_input,
@@ -566,16 +567,7 @@ class _MatchInputs:
 
     @cached_property
     def practical_contacts(self) -> dict[int, Contact]:
-        strict = {view.id: contact for contact in self.data.contacts for view in contact.views}
-        by_row: dict[int, Contact] = {}
-        for contact in self.practical_data.contacts:
-            aliases = [strict[view.id] for view in contact.views if view.id in strict]
-            matched = next((row for row in aliases if row.id == contact.id), aliases[0] if aliases else None)
-            key = matched.id if matched is not None else contact.id
-            if key in by_row:
-                raise ValueError("The ledger readings group a contact into incompatible Web rows")
-            by_row[key] = contact
-        return by_row
+        return align_practical_contacts(self.data.contacts, self.practical_data.contacts)
 
     @cached_property
     def shot_candidates(self) -> tuple[tuple[Contact, bool], ...]:

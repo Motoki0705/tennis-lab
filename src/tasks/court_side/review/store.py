@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
 from src.utils.checksum import dual_sha256
@@ -24,8 +25,8 @@ class StoreCase:
         self.root = root.resolve()
         self.index = self.root / "scene.json"
         self.document = json.loads(self.index.read_text())
-        if self.document["schema"] != "tennis_scene_index_v1":
-            raise ValueError("Expected tennis_scene_index_v1")
+        if not has_scene_index_schema(self.document):
+            raise ValueError("Unsupported scene index schema")
         self.index_sha256 = dual_sha256(self.index)
         self.source = self.document["source"]
         self.videos = self.source["videos"]

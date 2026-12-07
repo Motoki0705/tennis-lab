@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +39,7 @@ from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     SequenceOutcomeBinding,
 )
-from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import read_match_inventory
 
 ADAPTER_VERSION = "point_outcome_gt_store.v5"
 _TABLES = Base.metadata.tables
@@ -348,18 +347,19 @@ def store_outcome_gt(
     match_directory: Path,
     *,
     gt_sha256: str | None = None,
-    benchmark: Path,
     manifest_sha256: str,
     ingest_run_id: int,
     owner_team_id: int,
     annotation_sha256: str | None = None,
-    data_root: Path | None = None,
 ) -> dict[str, Any]:
     """Store one row per ingested clip once, or confirm that the stored copy matches."""
     pin = sha256_value(manifest_sha256, "manifest-sha256")
-    layout = MatchLayout(match_directory)
-    if sha256((benchmark / "manifest.json").read_bytes()).hexdigest() != pin:
-        raise ValueError("Release manifest SHA-256 differs from --manifest-sha256")
+    inventory = read_match_inventory(match_directory, manifest_sha256=pin)
+    layout = inventory.layout
+    for path in (*layout.annotation_files, layout.point_outcome_review_json):
+        inventory.verify_file(path)
+    for clip_id in inventory.clips:
+        inventory.verify_file(layout.ball_events_json(layout.clip_name(clip_id)))
     runs = _TABLES["ingest_runs"]
     run = (
         connection.execute(
@@ -376,14 +376,12 @@ def store_outcome_gt(
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     sequence = None
     if run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE:
-        if annotation_sha256 is None or data_root is None:
-            raise ValueError("Reviewing a bounded sequence requires --match-directory, --annotation-sha256 and --data-root")
         sequence = read_stored_sequence(
-            connection, owner=owner_team_id, ingest_run=ingest_run_id, benchmark=benchmark,
-            manifest_sha256=pin, match_directory=match_directory, annotation_sha256=annotation_sha256, data_root=data_root,
+            connection, owner=owner_team_id, ingest_run=ingest_run_id,
+            manifest_sha256=pin, match_directory=layout.root, annotation_sha256=annotation_sha256,
         )
-    elif annotation_sha256 is not None or data_root is not None:
-        raise ValueError("The ledger hash and data root are for bounded sequence ingests")
+    elif annotation_sha256 is not None and annotation_sha256 != run["projects_json_sha256"]:
+        raise ValueError("The ledger digest disagrees with the ingest run")
     clips = _stored_clips(
         connection, owner_team_id, ingest_run_id,
         scored_clips=sequence.scored_clips if sequence is not None else None,

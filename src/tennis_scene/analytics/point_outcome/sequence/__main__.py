@@ -1,4 +1,4 @@
-"""Evaluate the annotated sequence baseline on the frozen Meiji V6 match."""
+"""Evaluate the annotated sequence baseline on a reconstructed match."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from functools import partial
+from pathlib import Path
 
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.point_outcome.rules import RULE_VERSION
@@ -20,9 +21,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     evaluate_sequence,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-    read_meiji_observations,
-    read_meiji_references,
+from src.tennis_scene.analytics.point_outcome.sequence.match import (
+    read_match_observations,
+    read_match_references,
 )
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import (
@@ -40,7 +41,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.point_outcome.sequence",
     fields=(
         BoundaryPathField(
-            "dataset",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -59,8 +60,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=("unknown", "c2"),
         help="Start at 0–0 with unknown serving team and end, or apply the C2 opening prior",
     )
+    parser.add_argument("--match-directory", type=Path, required=True)
     args = parser.parse_args(argv)
-    data_root = (PROJECT_ROOT / "data").resolve()
+    match_directory = args.match_directory.expanduser().resolve()
+    data_root = match_directory.parent
     resolver = PathResolver(
         RuntimePathRoots(
             project_root=PROJECT_ROOT,
@@ -73,15 +76,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     paths = PATH_BOUNDARY.validate(
-        {"dataset": data_root / "tennis_multiview" / "processed" / "meiji_4cam"},
+        {"match_directory": match_directory},
         resolver=resolver,
     )
-    meiji_root = paths.declared("dataset").path
-    observed = read_meiji_observations(
-        meiji_root, boundaries=args.boundaries, opening=args.opening
+    match_directory = paths.declared("match_directory").path
+    observed = read_match_observations(
+        match_directory, boundaries=args.boundaries, opening=args.opening
     )
     report = {
-        "schema": "annotated_sequence_evaluation.v2",
+        "schema": "annotated_sequence_evaluation",
+        "schema_version": 2,
         "source_head": source_commit(),
         "estimator": BASELINE_VERSION,
         "point_rules": RULE_VERSION,
@@ -96,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         **evaluate_sequence(
             infer_baseline,
             observed.match,
-            partial(read_meiji_references, meiji_root, observed, resolver=resolver),
+            partial(read_match_references, match_directory, observed, resolver=resolver),
         ),
     }
     print(json.dumps(report, sort_keys=True, indent=2, allow_nan=False))

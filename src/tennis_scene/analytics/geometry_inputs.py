@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -23,31 +22,18 @@ from src.tennis_scene.analytics.geometry import (
     GeometryResult,
     MatchFormat,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import (
+from src.tennis_scene.analytics.ingest.annotation import (
+    SPLITS,
     decode_annotation_events,
     validate_annotation_coverage,
-)
-from src.tennis_scene.ball_event_labels import (
-    EVENT_CLASSES_V4,
-    EVENT_STATUS,
-    EVENT_SUBTYPES_V4,
 )
 from src.tennis_scene.ball_event_schema import (
     BALL_EVENT_FIELDS,
     validate_ball_event_columns,
 )
-from src.tennis_scene.pipeline.storage.codec import unpack_value
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
-from src.utils.inference_benchmark_inputs import read_pinned_json
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.identity.benchmark import IdentityClip
-
-MEIJI_V4_MANIFEST_SHA256 = (
-    "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
-)
-SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
-
 
 @dataclass(frozen=True, slots=True)
 class GeometryClip:
@@ -137,189 +123,6 @@ def read_native_geometry(clip: IdentityClip) -> GeometryClip:
         match_format="singles" if side_size == 1 else "doubles",
         native_clip=clip,
     )
-
-
-def _pinned_clip(root: Path, row: dict[str, Any], split: str) -> GeometryClip:
-    clip_id = row["clip_id"]
-    index = row["scene"]
-    index_path = (root / index["path"]).resolve()
-    if not index_path.is_relative_to(root) or index_path.name != "scene.json":
-        raise ValueError(f"Invalid V4 scene index path for {clip_id}")
-    document = read_pinned_json(index_path, index["sha256"])
-    annotation = row["ball_events"]
-    reference = annotation["component"]
-    archive = row["exports"]["scene/scene"]
-    export = document["exports"]["scene"]
-    indexed_archive = export["files"]["scene"]
-    if (
-        document["schema"] != "tennis_scene_index_v1"
-        or document["source"]["clip_id"] != clip_id
-        or document["artifacts"]["event_detection"] != reference
-        or export["inputs"]["event_detection"] != reference
-        or indexed_archive["sha256"] != archive["sha256"]
-        or (index_path.parent / indexed_archive["path"]).resolve()
-        != (root / archive["path"]).resolve()
-        or reference["schema"] != "scene_result"
-        or reference["version"] != 4
-    ):
-        raise ValueError(
-            f"V4 scene index does not agree with the manifest for {clip_id}"
-        )
-    descriptor = read_component_descriptor(
-        index_path.parent,
-        reference,
-        node="event_detection",
-        source_sha256=index["source_sha256"],
-    )
-    component_dir = (index_path.parent / reference["path"]).resolve().parent
-    payload = descriptor["payload"]
-    if (
-        payload["metadata"]["scene_schema_version"] != 4
-        or payload["metadata"]["dataset_clip_id"] != clip_id
-        or payload["metadata"]["players_per_side"] != 2
-        or payload["metadata"]["ball_events"]["source"] != "annotation"
-        or payload["metadata"]["ball_events"]["provenance"]["annotation_sha256"]
-        != annotation["annotation_sha256"]
-        or (payload["num_frames"], payload["fps"]) != (row["frames"], row["fps"])
-    ):
-        raise ValueError(f"V4 geometry timeline or provenance mismatch for {clip_id}")
-
-    columns = {
-        "ball_3d": np.float32,
-        "ball_3d_valid": np.bool_,
-        "ball_event_coverage": np.bool_,
-        "ball_event_frame": np.int32,
-        "ball_event_kind": np.uint8,
-        "ball_event_subtype": np.uint8,
-        "ball_event_status": np.uint8,
-        "ball_event_frame_uncertainty": np.uint8,
-        "ball_event_side": np.int8,
-    }
-    arrays: dict[str, Any] = unpack_value(
-        {name: payload[name] for name in columns}, component_dir, descriptor["arrays"]
-    )
-    evidence = payload["event_evidence"]
-    events, excluded = evidence["events"], evidence["excluded_events"]
-    for name, dtype in columns.items():
-        value = arrays[name]
-        shape: tuple[int, ...]
-        if name == "ball_3d":
-            shape = (row["frames"], 3)
-        elif name in ("ball_3d_valid", "ball_event_coverage"):
-            shape = (row["frames"],)
-        else:
-            shape = (len(events),)
-        if (
-            not isinstance(value, np.ndarray)
-            or value.shape != shape
-            or value.dtype != dtype
-        ):
-            raise ValueError(f"V4 geometry array mismatch for {clip_id}: {name}")
-
-    if (
-        len(events) != annotation["events"]
-        or len(excluded) != annotation["excluded_events"]
-        or int(arrays["ball_3d_valid"].sum()) != row["ball"]["valid_3d_frames"]
-    ):
-        raise ValueError(
-            f"V4 geometry event or valid-ball count disagrees with the manifest for {clip_id}"
-        )
-
-    decoded = []
-    for offset, event in enumerate(events):
-        kind, subtype, status = event["kind"], event["subtype"], event["status"]
-        if (
-            int(arrays["ball_event_frame"][offset]) != event["frame"]
-            or int(arrays["ball_event_kind"][offset]) != EVENT_CLASSES_V4.index(kind)
-            or int(arrays["ball_event_subtype"][offset])
-            != EVENT_SUBTYPES_V4.index(subtype)
-            or int(arrays["ball_event_status"][offset]) != EVENT_STATUS.index(status)
-            or int(arrays["ball_event_frame_uncertainty"][offset])
-            != event["frame_uncertainty"]
-            or type(event["old_in_point"]) is not bool
-        ):
-            raise ValueError(
-                f"V4 event arrays disagree with annotation evidence for {clip_id}"
-            )
-        decoded.append(
-            GeometryEvent(
-                event["source_event_id"],
-                event["frame"],
-                kind,
-                subtype,
-                float(event["frame_uncertainty"]),
-                int(arrays["ball_event_side"][offset]),
-                status,
-                in_point=event["old_in_point"],
-            )
-        )
-    decoded.extend(
-        GeometryEvent(
-            event["source_event_id"],
-            event["frame"],
-            event["old_kind"],
-            frame_uncertainty=None,
-            in_point=False,
-            excluded_reason=event["reason"],
-        )
-        for event in excluded
-    )
-    return GeometryClip(
-        clip_id,
-        split,
-        archive["sha256"],
-        annotation["annotation_sha256"],
-        reference["sha256"],
-        BallTrajectory(
-            arrays["ball_3d"],
-            arrays["ball_3d_valid"],
-            float(row["fps"]),
-            arrays["ball_event_coverage"],
-        ),
-        tuple(sorted(decoded, key=lambda event: (event.frame, event.source_event_id))),
-    )
-
-
-def read_frozen_v4(
-    root: Path,
-    manifest_sha256: str = MEIJI_V4_MANIFEST_SHA256,
-) -> tuple[GeometryClip, ...]:
-    """Verify manifest and selected component members, then read only S4 inputs."""
-    root = root.resolve(strict=True)
-    document = read_pinned_json(root / "manifest.json", manifest_sha256)
-    if (
-        document["schema"] != "tennis_multiview_benchmark_v1"
-        or document["benchmark_id"] != "meiji_4cam/multiview-v4"
-        or document["scene_schema_version"] != 4
-    ):
-        raise ValueError("Geometry audit requires the annotated Meiji V4 release")
-    rows = document["clips"]
-    split_by_clip: dict[str, str] = {}
-    for split, count in SPLIT_COUNTS.items():
-        ids = document["splits"][split]["clip_ids"]
-        if (
-            len(ids) != count
-            or len(set(ids)) != count
-            or split_by_clip.keys() & set(ids)
-        ):
-            raise ValueError("Require the fixed, disjoint 47/11/11 V4 split")
-        split_by_clip.update(dict.fromkeys(ids, split))
-    if (
-        len(rows) != document["totals"]["clips"]
-        or len(rows) != len(split_by_clip)
-        or {row["clip_id"] for row in rows} != split_by_clip.keys()
-    ):
-        raise ValueError("V4 manifest clip list and split assignments disagree")
-
-    clips = []
-    for row in rows:
-        try:
-            clips.append(_pinned_clip(root, row, split_by_clip[row["clip_id"]]))
-        except (KeyError, IndexError, OSError, TypeError, ValueError) as error:
-            raise ValueError(
-                f"Cannot load V4 geometry for {row['clip_id']}: {error}"
-            ) from error
-    return tuple(clips)
 
 
 def _bin_counts(
@@ -520,7 +323,7 @@ def audit_geometry(
 ) -> dict[str, Any]:
     by_split = {
         split: [results[clip.clip_id] for clip in clips if clip.split == split]
-        for split in SPLIT_COUNTS
+        for split in SPLITS
     }
     height_ids = {
         height_id
@@ -538,7 +341,6 @@ def audit_geometry(
     }
     scene_version = clips[0].scene_schema_version
     return {
-        **({"benchmark_id": "meiji_4cam/multiview-v4"} if scene_version == 4 else {}),
         "scene_schema_version": scene_version,
         "manifest_sha256": manifest_sha256,
         "ingest_run_id": ingest_run_id,
