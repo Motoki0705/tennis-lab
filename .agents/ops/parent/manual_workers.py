@@ -1779,6 +1779,7 @@ def run_worker(
                 capacity_reason = reason
     if not admission.spawned or capacity_reason:
         repair_conflict = repair is not None and admission.retryable_conflict
+        cancel_unstarted = repair_conflict or admission.repair_held
         if not committed:
             return code, {
                 "child": child,
@@ -1790,7 +1791,7 @@ def run_worker(
                     {"retryable_conflict": True} if admission.retryable_conflict else {}
                 ),
             }
-        if repair is not None and not capacity_reason and not repair_conflict:
+        if repair is not None and not capacity_reason and not cancel_unstarted:
             with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
                 store.focus(session.key)
                 row = store.parents.get(session.key, {})
@@ -1852,9 +1853,9 @@ def run_worker(
                 raise RegistryConflict(
                     "worker reservation changed after rejected launch"
                 )
-            if repair is not None and (capacity_reason or repair_conflict):
+            if repair is not None and (capacity_reason or cancel_unstarted):
                 attempt = current["repair_attempts"][repair["repair_id"]]
-                if repair_conflict:
+                if cancel_unstarted:
                     expected_state = (
                         "reserved" if admission.repair_claim is None else "starting"
                     )
@@ -1872,7 +1873,7 @@ def run_worker(
                         "repair claim changed after capacity refusal"
                     )
                 attempt["launch_state"] = (
-                    "cancelled_unstarted" if repair_conflict else "capacity_deferred"
+                    "cancelled_unstarted" if cancel_unstarted else "capacity_deferred"
                 )
                 attempt.pop("launch_claim", None)
                 attempt.pop("claim_process", None)
@@ -1903,7 +1904,9 @@ def run_worker(
             "launch_state": "capacity_deferred"
             if capacity_reason
             else "rejected_before_start",
-            "next_action": "retry_same_operation",
+            "next_action": "continue_review"
+            if admission.repair_held
+            else "retry_same_operation",
             "log_publication": log_result,
             **({"retryable_conflict": True} if repair_conflict else {}),
             "reason": capacity_reason

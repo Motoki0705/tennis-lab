@@ -753,10 +753,18 @@ def verify_completion(session: ParentSession) -> list[int]:
             for p in pulls
             if n in closing_issues(p.get("body") or "", session.gh.repo)
         ]
+        repair_pr = (latest_turn or {}).get("repair", {}).get("pr")
+        if repair_pr is not None and repair_pr not in verification["prs"]:
+            raise ValueError(
+                f"#{n}: verification evidence for current repair PR #{repair_pr} is missing. "
+                f"Record its verification with verify-result --child {n} --evidence-file <file>."
+            )
         candidates = [
             p
             for p in related
-            if p.get("merged_at") and p["number"] in verification["prs"]
+            if p.get("merged_at")
+            and p["number"] in verification["prs"]
+            and (repair_pr is None or p["number"] == repair_pr)
         ]
         if len(candidates) != 1 or any(p["state"] == "open" for p in related):
             raise ValueError(f"#{n}: merged PR is not unique or an open PR remains")

@@ -20,7 +20,7 @@ from parent import worker_followup, worker_slots
 
 from .execution import authorization
 from .improvements import get, lock_key, require
-from .repair_admission import require_repair_labels
+from .repair_admission import RepairNeedsHuman, require_repair_labels
 from .session import ParentSession
 from .state import RegistryConflict
 
@@ -40,6 +40,7 @@ class ManualExecution:
     reused: bool = False
     repair_claim: str | None = None
     retryable_conflict: bool = False
+    repair_held: bool = False
 
 
 def _stop_repair_launcher(process: subprocess.Popen[bytes]) -> None:
@@ -227,6 +228,7 @@ def execute_manual(
             False,
             repair_claim=repair_claim,
             retryable_conflict=isinstance(exc, RegistryConflict),
+            repair_held=isinstance(exc, RepairNeedsHuman),
         )
 
 

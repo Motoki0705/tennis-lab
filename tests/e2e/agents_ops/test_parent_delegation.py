@@ -170,9 +170,19 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     hook = p.root / "repair-runner-hook"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(
-        "import os\nfrom pathlib import Path\n"
+        "import json, os\nfrom pathlib import Path\n"
         "from parent import improvement_runtime, manual_workers\n"
         'manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"\n'
+        "if os.environ.get('HOLD_REPAIR_ON_LAUNCH'):\n"
+        "    check_labels = improvement_runtime.require_repair_labels\n"
+        "    def hold(session, child, pr):\n"
+        "        path = Path(os.environ['PARENT_GH_STATE'])\n"
+        "        remote = json.loads(path.read_text())\n"
+        "        target = next(item for item in remote['prs'] if item['number'] == pr)\n"
+        "        target['labels'].append({'name': 'needs-human'})\n"
+        "        path.write_text(json.dumps(remote))\n"
+        "        check_labels(session, child, pr)\n"
+        "    improvement_runtime.require_repair_labels = hold\n"
         "if os.environ.get('INTERRUPT_REPAIR_AFTER_RUNNER_EXIT'):\n"
         "    execute = improvement_runtime.execute_manual\n"
         "    def interrupted(*args, **kwargs):\n"
@@ -277,22 +287,51 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
             ),
         }
 
-    progress = request(p, [42], reviewer, **repair_inputs(42, 2))
-    join_controller(progression_path(p, progress))
-    status = json.loads(
-        p.cli("merge-status", "--run-id", progress["review_run_id"]).stdout
+    first_repair_inputs = repair_inputs(42, 2)
+    progress = request(
+        p, [42], reviewer, HOLD_REPAIR_ON_LAUNCH="1", **first_repair_inputs
     )
+    join_controller(progression_path(p, progress))
+    run_id = progress["review_run_id"]
+    receive_review = ("receive-worker", "--run-id", run_id, "--timeout", "0")
+    held = json.loads(p.cli(*receive_review).stdout)
+    assert held["event"]["kind"] == "parent_wait"
+    assert "needs-human on PR #42" in held["event"]["reason"]
+    assert str(latest(p)) == initial["run_dir"]
+    assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 1
+
+    remote = p.state()
+    remote["prs"][0]["labels"] = []
+    p.save(remote)
+    diagnostics = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+    assert diagnostics["worker_result_id"] == original["event"]["id"]
+    p.cli(
+        "merge-continue",
+        "--run-id",
+        run_id,
+        "--blocker-decisions",
+        p.spec(
+            {
+                "schema_version": 1,
+                "decisions": [
+                    {
+                        "pr": 42,
+                        "id": "B1",
+                        "action": "request_fix",
+                        "reason": "Resolved the decision and cleared needs-human.",
+                    }
+                ],
+            }
+        ),
+        "--wait",
+        extra=first_repair_inputs,
+    )
+    join_controller(progression_path(p, progress))
+    status = json.loads(p.cli("merge-status", "--run-id", run_id).stdout)
     assert status["status"] == "completed", status
     assert p.state()["prs"][0]["merged_at"]
     assert p.state()["issues"]["10"]["state_reason"] == "completed"
     assert len(review_calls.read_text().splitlines()) == 1
-    receive_review = (
-        "receive-worker",
-        "--run-id",
-        progress["review_run_id"],
-        "--timeout",
-        "0",
-    )
     received = json.loads(p.cli(*receive_review).stdout)
     if received["event"]["kind"] == "blockers_resolved":
         received = json.loads(p.cli(*receive_review).stdout)
@@ -352,7 +391,7 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     change.write_text("Follow-up implementation\n")
     run_git(tree, "commit", "-am", "Implement follow-up")
     second = p.pr(43, 10, run_git(tree, "rev-parse", "HEAD"), "codex/worker")
-    second.update(mergeable=True, labels=[])
+    second.update(mergeable=True, labels=[], body="Closes #10")
     resumed = json.loads(
         p.cli(
             *resume,
@@ -369,6 +408,7 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
                                 **report,
                                 "pr": 43,
                                 "head": second["head"]["sha"],
+                                "verification": [],
                             }
                         ),
                     ]
@@ -426,6 +466,38 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     assert diagnosed["termination_confirmed"] and diagnosed["run_dir"] == str(
         second_repair
     )
+    # Close the interrupted runner's lifecycle without registering verification
+    # for #43. The only accepted evidence still belongs to #42.
+    p.cli(
+        "record-worker-ended",
+        "--child",
+        "10",
+        "--delegation-id",
+        initial["delegation_id"],
+        "--evidence-file",
+        p.note("The recovered repair runner has terminated."),
+    )
+    assert task(p)["verification"]["prs"] == [42]
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert template["facts"]["verified_prs"] == []
+    missing = "verification evidence for current repair PR #43 is missing"
+    assert missing in template["facts"]["blocked"]
+    spec = template["input"]
+    for criterion in spec["acceptance"]:
+        criterion.update(state="met", evidence="Implementation review passed.")
+    release = p.cli("release", "--ended", "--spec", p.spec(spec), ok=False)
+    assert missing in release.stdout + release.stderr
+    p.cli(
+        "verify-result",
+        "--child",
+        "10",
+        "--evidence-file",
+        p.note("Verified the merged head of PR #43."),
+    )
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert template["facts"]["blocked"] is None
+    assert template["facts"]["verified_prs"] == [43]
+
     continued = json.loads(p.cli(*resume, diagnosed["worker_result_id"]).stdout)
     p.cli("receive-worker", "--child", "10", "--timeout", "10")
     final = json.loads((Path(continued["run_dir"]) / "result.json").read_text())

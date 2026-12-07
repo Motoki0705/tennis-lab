@@ -319,7 +319,7 @@ def test_manual_repair_rechecks_needs_human_immediately_before_popen(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, target: str, timing: str
 ) -> None:
     p = reserved
-    creating_worker(p)
+    first = creating_worker(p)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("MANUAL_STATE_DIR", str(state_dir(p)))
@@ -388,5 +388,22 @@ def test_manual_repair_rechecks_needs_human_immediately_before_popen(
     assert {"parent": "parent issue #1", "child": "child issue #10", "pr": "PR #42"}[
         target
     ] in result["reason"]
-    assert task(p)["repair_attempts"]["ci-needs-human"]["launch_state"] == "reserved"
-    assert not latest(p).exists()
+    assert result["next_action"] == "continue_review"
+    saved = task(p)
+    attempt = saved["repair_attempts"]["ci-needs-human"]
+    assert attempt["launch_state"] == "cancelled_unstarted"
+    assert saved["preflight"]["turns"][-1]["cancelled"]
+    rejected = Path(attempt["command"][attempt["command"].index("--run-dir") + 1])
+    assert not rejected.exists()
+    assert latest(p) == first
+
+    remote = p.state()
+    row = (
+        remote["prs"][0]
+        if target == "pr"
+        else remote["issues"]["1" if target == "parent" else "10"]
+    )
+    row["labels"] = [label for label in row["labels"] if label["name"] != "needs-human"]
+    p.save(remote)
+    diagnostics = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+    assert diagnostics["run_dir"] == str(first) and diagnostics["termination_confirmed"]

@@ -2065,6 +2065,93 @@ def test_dispatch_repair_rechecks_registration_after_claim(
     assert (d.row()["session"], d.row()["generation"]) == owner
 
 
+@pytest.mark.parametrize("boundary", ["claim", "popen"])
+def test_dispatch_repair_defers_after_concurrent_receipt_update(
+    registered_repair: tuple[DispatchHarness, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    boundary: str,
+) -> None:
+    d, runtime_type = registered_repair
+    key = "o/r#1"
+    job_id = d.control.start_repair(1, "pipeline-1", "ci-registry", "Failed import.")
+    row = d.row()
+    reservation = row["dispatch"]["jobs"][job_id]
+    backend_type = importlib.import_module(
+        "lib.ops_review.progression_backend"
+    ).LiveBackend
+    backend = backend_type(
+        {
+            "id": "parent-1-" + "1" * 32,
+            "request": {"repo": "o/r", "parent_issue": 1},
+            "owner": row["session"],
+            "generation": row["generation"],
+            "targets": {},
+        },
+        d.h.store,
+    )
+    admission = importlib.import_module("parent.repair_admission")
+    registry = d.h.store
+    receiver = type(registry)(registry.directory, d.schedule)
+    conflict = importlib.import_module("parent.state").RegistryConflict
+
+    def concurrent_receipt() -> None:
+        # Model the receipt transaction for a different result while the
+        # launch transaction has released its lock to read GitHub.
+        with registry.unlocked_read(), receiver.locked():
+            receiver.parents[key].setdefault("progression_receipts", {})["0" * 64] = (
+                True
+            )
+            receiver.save()
+
+    popen = MagicMock()
+    popen.return_value.wait.return_value = 0
+    monkeypatch.setattr("runtime.context.ChildCommand.popen", popen)
+
+    def execute(job: dict[str, Any]) -> int:
+        runtime = runtime_type(Path(job["runner"]))
+        runtime.launch_context = lambda: d.control.launch_admission(key, job_id)
+        return cast(int, runtime.execute(job, 0))
+
+    with monkeypatch.context() as inject:
+        if boundary == "claim":
+            original = d.control._validate_start
+
+            def check_start(*args: Any) -> None:
+                original(*args)
+                concurrent_receipt()
+
+            inject.setattr(d.control, "_validate_start", check_start)
+            with pytest.raises(conflict):
+                d.control.claim(key, job_id)
+        else:
+            claimed = d.control.claim(key, job_id)
+            assert claimed is not None
+            inject.setattr(
+                admission, "require_repair_labels", lambda *_: concurrent_receipt()
+            )
+            with pytest.raises(conflict):
+                execute(claimed)
+    popen.assert_not_called()
+    after = d.row()
+    deferred = after["dispatch"]["jobs"][job_id]
+    assert (after["session"], after["generation"]) == (
+        row["session"],
+        row["generation"],
+    )
+    assert after["progression_receipts"] == {"0" * 64: True}
+    assert deferred["phase"] == "reserved" and deferred["worker"] is None
+    assert deferred["registry_retries"] == 1
+    assert backend.recover_repair(
+        {}, {"worker": {"child": 10, "kind": "dispatcher"}}, {"id": "ci-registry"}
+    ) == {"outcome": "running"}
+    continued = d.control.claim(key, job_id)
+    assert continued is not None
+    assert continued["resume_from"] == reservation["resume_from"]
+    assert continued["repair"] == reservation["repair"]
+    assert execute(continued) == 0
+    popen.assert_called_once()
+
+
 def test_unstarted_repair_keeps_previous_result_usable(
     registered_repair: tuple[DispatchHarness, Any],
 ) -> None:

@@ -68,6 +68,7 @@ PHASES = {
     "recovery_required",
 }
 JOB_PHASES = {"reserved", "starting", "ended", "recovery_required"}
+REPAIR_REGISTRY_RETRIES = 3
 
 
 def managed(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -741,6 +742,7 @@ class Supervisor:
         *,
         claimed: bool = False,
         retry: bool = False,
+        registry_conflict: bool = False,
         next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         """Rollback only this unstarted job, using no remote authorization."""
@@ -773,10 +775,21 @@ class Supervisor:
                 if (Path(job["directory"]) / "runtime").exists():
                     self.store.conflict("launch evidence appeared during admission")
                 job["worker"] = None
+            if registry_conflict and "repair" in job and unstarted(job):
+                retries = job.get("registry_retries", 0)
+                if retries < REPAIR_REGISTRY_RETRIES:
+                    job["registry_retries"] = retries + 1
+                    retry = True
+                else:
+                    reason = (
+                        "repair_registry_busy: parent registry conflicts continued after "
+                        f"{retries} retries. Let the pending updates finish, then use "
+                        "merge-continue to continue the review."
+                    )
             if retry:
                 if not unstarted(job):
                     self.store.conflict(
-                        "launch evidence appeared during capacity refusal"
+                        "launch evidence appeared during admission refusal"
                     )
                 job.update(phase="reserved", diagnostic=reason)
                 event(dispatch, "runtime_deferred", job_id=job["id"], reason=reason)
@@ -839,7 +852,10 @@ class Supervisor:
                 )
             else:
                 self._rollback_admission(
-                    key, expected, f"{exc}; 次の予定回または明示実行で再判断する"
+                    key,
+                    expected,
+                    f"{exc}; 次の予定回または明示実行で再判断する",
+                    registry_conflict=isinstance(exc, RegistryConflict),
                 )
             if isinstance(exc, RegistryConflict):
                 raise
@@ -906,6 +922,7 @@ class Supervisor:
                     str(exc),
                     claimed=True,
                     retry=isinstance(exc, CapacityError),
+                    registry_conflict=isinstance(exc, RegistryConflict),
                 )
             raise
 
