@@ -36,6 +36,7 @@ from issues.cli import render_spec
 from issues.format import WORK_STATUS_HEADING
 
 from . import (
+    command_attempt,
     execution,
     notification_owners,
     proposals,
@@ -45,6 +46,7 @@ from . import (
     worker_slots,
 )
 from .github import GitHub
+from .guidance import Refusal
 from .launch import DEFAULT_LAUNCH_POLICY, launch_policy, plan_launches, reason
 from .policy import (
     PHASES,
@@ -67,6 +69,7 @@ from .policy import (
 )
 from .state import (
     OwnerMode,
+    RegistryConflict,
     Store,
     confirm_owner_mode,
     set_assignment_status,
@@ -225,6 +228,8 @@ class ParentSession:
         self.gh.parent = parent
         self.gh.evidence_directory = store.directory / "evidence-issues"
         self.store.focus(self.key)
+        if attempt := command_attempt.ACTIVE.get():
+            attempt.observe(self.store.directory, self.key, self.row)
         self.login = gh.authenticated_login()
 
     def detached(self) -> ParentSession:
@@ -255,8 +260,11 @@ class ParentSession:
     def owner(self) -> dict[str, Any]:
         row = self.row
         if not row or row["session"] != self.session or row["status"] != "active":
-            raise ValueError(
-                f"{self.key}: 担当未指定・別セッション・終了済み・引継ぎ待ち ({row.get('status', 'unassigned')})"
+            raise Refusal(
+                "not_assigned",
+                f"{self.key}: 担当未指定・別セッション・終了済み・引継ぎ待ち ({row.get('status', 'unassigned')})",
+                "担当状態を照合する。未担当なら登録し、別担当なら引継ぎを確認する。",
+                assignment=row.get("status", "unassigned"),
             )
         return row
 
@@ -422,6 +430,9 @@ class ParentSession:
             TypeError,
             subprocess.SubprocessError,
         ) as exc:
+            attempt = command_attempt.ACTIVE.get()
+            if isinstance(exc, RegistryConflict) and attempt is not None and attempt.retryable:
+                raise
             receipt["assignment_evidence"] = {
                 "status": "error",
                 "error": str(exc),
@@ -858,9 +869,16 @@ class ParentSession:
             )
         if (report is None) != (pid is None):
             raise ValueError("proposal agreement requires both --report and --proposal")
-        fields = {"purpose", "scope", "behavior", "acceptance", "human_confirmation"}
+        from .input_templates import AGREEMENT_FIELDS as fields
+
         if set(agreement) != fields:
-            raise ValueError(f"agreement requires exactly {sorted(fields)}")
+            raise Refusal(
+                "agreement_fields",
+                f"agreement requires exactly {sorted(fields)}",
+                "雛形の input にある項目を使い、合意した内容と人間の元発言・出典を記入する。",
+                missing=sorted(fields - agreement.keys()),
+                unexpected=sorted(agreement.keys() - fields),
+            )
         from .board_sources import verify_confirmation
 
         confirmation = agreement["human_confirmation"]
@@ -1026,7 +1044,7 @@ class ParentSession:
         if raw["body"] != body:
             self.gh.write("PATCH", f"repos/{self.gh.repo}/issues/{n}", {"body": body})
 
-    def sync_progress(self) -> dict[int, str]:
+    def sync_progress(self, *, plan: dict[str, Any] | None = None) -> dict[int, str]:
         parent, children = self.work_items()
         if PARENT_LABEL not in parent.labels:
             if parent.children:
@@ -1035,7 +1053,7 @@ class ParentSession:
                 )
             if parent.parent is not None:
                 return {t["child"]: t["state"] for t in self.launch_plan()["tasks"]}
-        plan = self.launch_plan()
+        plan = self.launch_plan() if plan is None else plan
         states = {t["child"]: t["state"] for t in plan["tasks"]}
         tasks = [
             ChildTask(
@@ -1125,23 +1143,10 @@ class ParentSession:
         )
         return states
 
-    def create_child(self, value: dict[str, Any]) -> dict[str, Any]:
-        self.agreed()  # Must precede render, search and every possible write.
-        if self.gh.issue(self.parent)["state"] != "open":
-            raise ValueError("parent issue is not open for creating new children")
-        auth = execution.authorization(self)
-        if (
-            set(value) - {"key", "spec", "dependencies"}
-            or not {"key", "spec"} <= value.keys()
-        ):
-            raise ValueError(
-                "child manifest requires key/spec, optional dependencies only"
-            )
-        key = nonempty(value["key"], "task key")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", key):
-            raise ValueError("invalid task key")
-        spec = object_value(value["spec"])
+    def child_creation_context(self) -> tuple[ParentRef, dict[int, Issue]]:
         parent, children = self.family()
+        if parent.state != "open":
+            raise ValueError("parent issue is not open for creating new children")
         previous_self = self.row["tasks"].get(str(self.parent))
         if self.parent in self.reviewed_targets() or (
             previous_self is not None
@@ -1166,23 +1171,61 @@ class ParentSession:
             raise ValueError(
                 f"migrate the parent using issues and remove {STANDALONE_LABEL} before splitting"
             )
-        own = parse_title(parent.title)
-        if spec.get("role") != "child" or spec.get("parent") != {
-            "identifier": own.identifier,
-            "number": self.parent,
-        }:
-            raise ValueError("child spec must name this parent and its identifier")
         if PARENT_LABEL not in parent.labels or validate_body(
             parent.body, is_parent=True, is_child=parent.parent is not None
         ):
             raise ValueError("migrate the parent using issues before splitting")
-        draft = object_value(render_spec(spec))
+        identifier = parse_title(parent.title).identifier
+        if identifier is None:
+            raise ValueError("parent title requires an identifier before splitting")
+        return ParentRef(identifier, self.parent), children
+
+    def create_child(self, value: dict[str, Any]) -> dict[str, Any]:
+        self.agreed()  # Must precede render, search and every possible write.
+        auth = execution.authorization(self)
+        if (
+            set(value) - {"key", "spec", "dependencies"}
+            or not {"key", "spec"} <= value.keys()
+        ):
+            raise ValueError(
+                "child manifest requires key/spec, optional dependencies only"
+            )
+        key = nonempty(value["key"], "task key")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", key):
+            raise ValueError("invalid task key")
+        spec = object_value(value["spec"])
+        parent_ref, children = self.child_creation_context()
+        if spec.get("role") != "child" or spec.get("parent") != {
+            "identifier": parent_ref.identifier,
+            "number": parent_ref.number,
+        }:
+            raise ValueError("child spec must name this parent and its identifier")
+        try:
+            draft = object_value(render_spec(spec))
+        except ValueError as exc:
+            raise Refusal(
+                "child_spec_invalid", str(exc),
+                "雛形にある spec の項目を使い、該当箇所を修正する。",
+            ) from exc
         deps = value.get("dependencies", dependencies(draft["body"]))
-        if not isinstance(deps, list) or len(deps) != len(set(deps)):
-            raise ValueError("dependencies must be unique issue numbers")
-        for dep in deps:
-            if number(dep) not in children:
-                raise ValueError("new child dependency is not an existing child")
+        if (
+            not isinstance(deps, list)
+            or any(type(dep) is not int or dep <= 0 for dep in deps)
+            or len(deps) != len(set(deps))
+        ):
+            raise Refusal(
+                "child_dependency_invalid",
+                "dependencies must be unique issue numbers",
+                "dependencies に既存の直属子の番号を整数で並べる。先行子がなければ空配列を使う。",
+                eligible=sorted(children),
+            )
+        if invalid := sorted(set(deps) - children.keys()):
+            raise Refusal(
+                "child_dependency_invalid",
+                "new child dependency is not an existing child",
+                "dependencies には eligible の番号だけを指定する。他のIssueへの参照は具体的な変更内容に書く。",
+                invalid=invalid, eligible=sorted(children),
+            )
         if "dependencies" in value:
             draft["body"] = replace_section(
                 draft["body"],
@@ -1197,6 +1240,13 @@ class ParentSession:
         self.public({**draft, "body": body})
         found = []
         existing = self.gh.issue_rows()
+        endpoint = f"repos/{self.gh.repo}/issues"
+        created = command_attempt.created_issue(endpoint, task_marker)
+        if created is not None and not any(issue["number"] == created for issue in existing):
+            confirmed = self.gh.issue(created)
+            if task_marker not in (confirmed.get("body") or "").splitlines():
+                raise ValueError("created child no longer matches its saved task marker")
+            existing.append(confirmed)
         source = parse_proposal_source(body)
         if source is not None:
             proposals.require_source(self, source)
@@ -1265,7 +1315,7 @@ class ParentSession:
         if found:
             child = self.gh.issue(number(found[0]["number"]))
             if child["title"] != child_title(
-                ParentRef(str(own.identifier), self.parent), str(spec["summary"])
+                parent_ref, str(spec["summary"])
             ):
                 raise ValueError("existing child title no longer matches its spec")
         else:
@@ -1275,7 +1325,7 @@ class ParentSession:
                 proposals.require_source(self, source)
             child = self.gh.write(
                 "POST",
-                f"repos/{self.gh.repo}/issues",
+                endpoint,
                 {"title": draft["title"], "body": body, "labels": draft["labels"]},
             )
         n = number(child["number"])
@@ -1304,10 +1354,16 @@ class ParentSession:
         task["title"] = parse_title(child["title"]).summary
         task.setdefault("creation_authorization", auth)
         self.store.save()
-        states = self.sync_progress()
+        plan = self.launch_plan()
+        states = self.sync_progress(plan=plan)
         if source is not None:
             proposals.require_source(self, source)
-        return {"child": n, "reused": bool(found), "progress": states}
+        return {
+            "child": n,
+            "reused": bool(found),
+            "progress": states,
+            "launchable": n in plan["launchable_children"],
+        }
 
     def launch_inputs(self) -> LaunchInputs:
         family = self.gh.family(self.parent)

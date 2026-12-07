@@ -208,3 +208,31 @@ def test_failed_output_leaves_the_same_result_unreceived(receipt: Receipt) -> No
     assert receipt.receive(timeout=0, result_id=event["id"]) == 0
     assert receipt.output[-1]["status"] == "already_received"
     assert receipt.output[-1]["event"] == event
+
+
+def test_managed_parent_decision_outlasts_receipt_until_the_next_turn(
+    receipt: Receipt,
+) -> None:
+    job = {
+        "id": "first",
+        "sequence": 1,
+        "child": 10,
+        "role": "implementation",
+        "phase": "ended",
+        "directory": str(receipt.directory),
+        "delegation_id": "a" * 32,
+        "worker_result": {"state": "needs_parent"},
+    }
+    jobs = {"first": job}
+    receipt.row["dispatch"] = {"assignment_id": "assignment", "jobs": jobs}
+    args = (receipt.store, receipt.row, receipt.row["session"])
+    (unread,) = receipt.module.results(*args)
+    assert unread.state == "needs_parent" and unread.received is False
+
+    job["result_received"] = True
+    assert receipt.module.results(*args) == []
+    (pending,) = receipt.module.results(*args, include_received_decisions=True)
+    assert pending.id == unread.id and pending.received is True
+
+    jobs["resumed"] = {**job, "id": "resumed", "sequence": 2, "phase": "running"}
+    assert receipt.module.results(*args, include_received_decisions=True) == []

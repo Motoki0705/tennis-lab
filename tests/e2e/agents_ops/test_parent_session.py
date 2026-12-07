@@ -952,7 +952,10 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
     )
     p.save(state)
     result = p.cli("wait-supplement", extra={"CLAUDE_CODE_SESSION_ID": ""})
-    assert json.loads(result.stdout) == {
+    value = json.loads(result.stdout)
+    (action,) = value.pop("next_actions")
+    assert action["command"] == "inbox" and "--parent 1 inbox" in action["shell"]
+    assert value == {
         "parent": 1,
         "supplement_state": final.removeprefix("supplement:"),
         "run_id": 102,
@@ -1036,7 +1039,10 @@ def test_wait_supplement_pages_runs_once_and_skips_wait_for_final_state(
     assert json.loads(p.cli("wait-supplement").stdout)["run_id"] == 101
     assert any("page=2" in a for c in p.calls() for a in c)
     offset = len(p.calls())
-    assert json.loads(p.cli("wait-supplement").stdout) == {
+    value = json.loads(p.cli("wait-supplement").stdout)
+    (action,) = value.pop("next_actions")
+    assert action["command"] == "inbox" and action["purpose"]
+    assert value == {
         "parent": 1,
         "supplement_state": "done",
         "run_id": None,

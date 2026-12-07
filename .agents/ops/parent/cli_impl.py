@@ -23,7 +23,7 @@ from runtime import skill_notice
 from runtime.context import RuntimeContextError, repo_root
 from runtime.context import response as runtime_response
 
-from . import forwarding, metrics, worker_notifications
+from . import command_attempt, forwarding, guidance, metrics, worker_notifications
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
@@ -31,11 +31,11 @@ from .log_publication import Continuation, read_only
 from .policy import issue_number, nonempty, number, object_value
 from .proposals import receive
 from .session import ParentSession
-from .state import RegistryStateError, Store, state_directory, unique_object
+from .state import RegistryConflict, RegistryStateError, Store, state_directory
 
 
 def read_text(path: str) -> str:
-    return nonempty(Path(path).read_text(encoding="utf-8"), path)
+    return nonempty(command_attempt.read_input(path), path)
 
 
 def saved_note(session: ParentSession, reference: str) -> str:
@@ -64,7 +64,36 @@ def saved_note(session: ParentSession, reference: str) -> str:
 
 
 def read_object(path: str) -> dict[str, Any]:
-    return object_value(json.loads(read_text(path), object_pairs_hook=unique_object))
+    def unique_input(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("duplicate keys in JSON input")
+        return dict(pairs)
+
+    try:
+        return object_value(
+            json.loads(command_attempt.read_input(path), object_pairs_hook=unique_input)
+        )
+    except json.JSONDecodeError as exc:
+        raise guidance.Refusal(
+            "invalid_json", exc.msg,
+            "該当する行・列を修正し、JSONオブジェクトを1個だけ入力に渡す。",
+            line=exc.lineno, column=exc.colno,
+        ) from exc
+    except ValueError as exc:
+        raise guidance.Refusal(
+            "invalid_json", str(exc), "UTF-8のJSONオブジェクトを、重複キーなしで1個だけ渡す。",
+        ) from exc
+
+
+class UsageError(ValueError):
+    def __init__(self, reason: str, parser: argparse.ArgumentParser) -> None:
+        super().__init__(reason)
+        self.parser = parser
+
+
+class ParentArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise UsageError(message, self)
 
 
 WORK_ITEM_HELP = (
@@ -75,8 +104,8 @@ WORK_ITEM_HELP = (
 def parser() -> argparse.ArgumentParser:
     from .cli_help import configure
 
-    root = argparse.ArgumentParser(
-        prog="parent",
+    root = ParentArgumentParser(
+        prog="tl parent",
         description="親Issueの担当、委任、正式レビュー、受入を管理。共通引数は操作名の前に指定する。",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -106,19 +135,22 @@ def parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("summary").add_argument("--text", required=True)
     commands.add_parser("assignments")
+    commands.add_parser("inbox", help="この親の判断待ちと残件を一度に読む")
     for command in (
         "status",
-        "checking",
         "wait-supplement",
         "state-migrate",
     ):
         commands.add_parser(command)
+    commands.add_parser("checking").add_argument("--details", action="store_true")
     commands.add_parser("reconcile").add_argument(
         "--repair-progress", action="store_true", help="現在のIssueから進捗概要を修復する"
     )
     commands.add_parser("note").add_argument("--body-file", required=True)
     commands.add_parser("notify").add_argument("--spec", required=True)
-    commands.add_parser("evidence").add_argument("--create", action="store_true")
+    evidence = commands.add_parser("evidence")
+    evidence.add_argument("--create", action="store_true")
+    evidence.add_argument("--details", action="store_true", help="検証済みの記録URLも表示する")
     evidence_close = commands.add_parser(
         "evidence-close"
     ).add_mutually_exclusive_group()
@@ -173,7 +205,9 @@ def parser() -> argparse.ArgumentParser:
             project.add_argument("--event", choices=EVENTS, required=True)
             project.add_argument("--spec", required=True)
     commands.add_parser("workflow-report").add_argument("--spec", required=True)
-    commands.add_parser("acceptance-template")
+    commands.add_parser("acceptance-template").add_argument(
+        "--details", action="store_true", help="検証済み証拠を全件表示する"
+    )
     commands.add_parser("maintain-publications")
     cancellation = commands.add_parser("record-cancellation")
     cancellation.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
@@ -219,7 +253,10 @@ def parser() -> argparse.ArgumentParser:
     agree_input.add_argument("--improvement-approval")
     agree.add_argument("--report", type=int)
     agree.add_argument("--proposal")
+    agree.add_argument("--details", action="store_true")
+    commands.add_parser("agreement-template")
     commands.add_parser("create-child").add_argument("--spec", required=True)
+    commands.add_parser("create-child-template")
     receipt = commands.add_parser("receive-proposal")
     receipt.add_argument("--report", type=int, required=True)
     receipt.add_argument("--proposal", required=True)
@@ -275,6 +312,9 @@ def parser() -> argparse.ArgumentParser:
     receive_worker.add_argument("--child", type=int, help=WORK_ITEM_HELP)
     receive_worker.add_argument("--worker")
     receive_worker.add_argument("--result-id")
+    receive_worker.add_argument(
+        "--details", action="store_true", help="ワーカーの最終報告の全文を表示する"
+    )
     receive_worker.add_argument(
         "--run-id", help="指定したレビュー・マージ進行の出来事を受領する"
     )
@@ -441,8 +481,12 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("--wait", action="store_true")
     rebind = commands.add_parser("merge-rebind")
     rebind.add_argument("--run-id", required=True)
-    rebind.add_argument(
-        "--spec", required=True, help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    rebind_mode = rebind.add_mutually_exclusive_group(required=True)
+    rebind_mode.add_argument(
+        "--spec", help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    )
+    rebind_mode.add_argument(
+        "--template", action="store_true", help="現在の再結合入力を組み立てる"
     )
     for name in (
         "delegate",
@@ -503,17 +547,29 @@ def _runtime_info(
     return info, observation
 
 
-def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
-    args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
+def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_attempt.Attempt) -> int:
     capture_token = None
     continuation = None
+    gh: GitHub | None = None
     public_session_output = args.command in {"assignments", "summary"}
 
     unacknowledged: skill_notice.Observation | None = None
     worker_recipient: tuple[Store, str, str] | None = None
 
-    def emit(value: dict[str, Any], *, indent: int | None = None) -> None:
+    def capture(store: Store, gh: GitHub, parent: int, enabled: bool = True) -> Any:
+        if enabled and not attempt.audit_started:
+            # Validate and pin the assignment before the detached audit GET.
+            # The mutation must prepare against the same owner after that GET.
+            with store.snapshot():
+                key = f"{gh.repo.casefold()}#{parent}"
+                attempt.observe(store.directory, key, store.parents.get(key, {}))
+            attempt.audit = decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
+            attempt.audit_started = True
+        return attempt.audit if enabled else None
+
+    def emit(value: Any, *, indent: int | None = None, failed: bool = False) -> None:
         nonlocal unacknowledged
+        value = guidance.response(args, scope, value, failed=failed)
         if worker_recipient is not None:
             value = {
                 **value,
@@ -530,6 +586,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             ),
             flush=True,
         )
+        command_attempt.effect("response")
         # The notice counts as delivered only once the response is written out.
         if unacknowledged is not None:
             skill_notice.acknowledge(unacknowledged)
@@ -610,7 +667,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             or args.command
             in {
                 "status",
+                "inbox",
                 "acceptance-template",
+                "agreement-template",
+                "create-child-template",
                 "maintain-publications",
                 "basis-input",
                 "basis-record",
@@ -796,14 +856,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
+        scope = guidance.Scope(
+            gh.repo, parent, scope.state_dir, scope.dispatcher_state_dir, scope.original
+        )
         parent_key = f"{gh.repo.casefold()}#{parent}"
         recipient = identity
         if recipient is None:
             with suppress(ValueError):
                 recipient = session_identity(os.environ)
-        if recipient is not None and args.command not in {
-            "receive-worker",
-        }:
+        if recipient is not None and args.command in {"status", "worker-diagnostics", "review-request", "handoff"}:
             worker_recipient = (store, parent_key, recipient)
             if args.command in {
                 "status",
@@ -855,26 +916,25 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 gh.repo,
                 parent,
                 owner,
-                lambda value: emit(value, indent=2),
+                lambda value: emit(value, indent=2, failed=value["status"] == "timeout"),
                 child=args.child,
                 worker=args.worker,
                 result_id=args.result_id,
                 review_run=args.run_id,
                 timeout=args.timeout,
+                details=args.details,
                 park=park if args.park else None,
             )
         if args.command == "delegate" and not args.reserve_only:
             from .delegation import delegate
 
             launch_logs = Continuation(args, store, gh.repo, parent, identity)
-            capture_token = CURRENT.set(
-                decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
-            )
+            capture_token = CURRENT.set(capture(store, gh, parent))
             code, value = delegate(
                 args, gh, store, parent, nonempty(identity, "parent identity")
             )
             result = launch_logs.complete(args, value, exit_code=code)
-            emit(result, indent=2)
+            emit(result, indent=2, failed=code != 0)
             return code
 
         if args.command == "merge-status":
@@ -974,8 +1034,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "lib.ops_review.review_inspection"
             )
             inspection = inspection_module.inspect_reviews(gh, store, parent, args.prs)
-            emit(inspection, indent=2)
-            return (
+            code = (
                 2
                 if inspection["errors"]
                 or any(
@@ -984,6 +1043,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
                 else 0
             )
+            emit(inspection, indent=2, failed=code != 0)
+            return code
         if args.command == "review-preflight":
             from .review_handoff import preflight
 
@@ -1008,7 +1069,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if evidence_error is not None:
                     outcome["errors"].append(evidence_error)
                     outcome["ready"] = False
-            emit(outcome, indent=2)
+            emit(outcome, indent=2, failed=not outcome["ready"])
             return 0 if outcome["ready"] else 2
         if args.command in {"decision-log-status", "retry-decision-capture"}:
             from decision_logs.capture import status as capture_status
@@ -1054,16 +1115,18 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 owner.get("status") == "active" and owner.get("session") == identity
             )
         with metrics.timed("decision.capture"):
-            capture_token = CURRENT.set(
-                decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
-                if capture_source
-                else None
-            )
+            capture_token = CURRENT.set(capture(store, gh, parent, capture_source))
         if args.command == "merge-rebind":
             from lib.ops_review.merge_gate_impl import latest, view
-            from lib.ops_review.progression_rebind import apply
+            from lib.ops_review.progression_rebind import apply, template
 
             path = latest(store, gh.repo, parent, args.run_id)
+            if args.template:
+                with store.snapshot(), gh.history_read_scope():
+                    session = ParentSession(gh, store, parent, identity)
+                    result = template(path, session)
+                emit(result, indent=2)
+                return 0
             apply(
                 path,
                 store,
@@ -1104,7 +1167,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
             if args.retry_review is not None and args.run_id is None:
                 raise ValueError("--retry-review requires --run-id")
-            path = latest(store, gh.repo, parent, args.run_id)
+            path = latest(store, gh.repo, parent, args.run_id or attempt.review_run)
+            attempt.review_run = path.parent.name
             after = len(view(path)["events"])
             continue_progression(
                 path,
@@ -1314,12 +1378,27 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 # Status works outside a live session; disclose no raw session identifiers.
                 session.session = recipient
                 result = session.status()
+            elif command == "inbox":
+                from .inbox import inspect
+
+                session.session = recipient
+                result = inspect(session)
             elif command == "checking":
                 result = session.checking()
             elif command == "evidence":
                 result = gh.evidence_issues().describe(
                     parent, session.login, create=args.create
                 )
+                if args.details:
+                    history = gh.record_history(parent, session.login)
+                    history.require_valid()
+                    result = {
+                        "evidence_issue": result,
+                        "records": [
+                            {"event": record.payload.get("event"), "url": record.url}
+                            for record in history.records if record.publisher_verified
+                        ],
+                    }
             elif command == "note":
                 result = session.note(read_text(args.body_file))
                 session.sync_progress()
@@ -1337,11 +1416,17 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     result = submit_acceptance(session, spec, managed_report=True)
                 else:
                     result = report(session, spec)
+            elif command in {"agreement-template", "create-child-template"}:
+                from . import input_templates
+
+                session.session = recipient
+                create = input_templates.child if command == "create-child-template" else input_templates.agreement
+                result = create(session)
             elif command == "acceptance-template":
                 from .completion import acceptance_template
 
                 session.session = recipient
-                result = acceptance_template(session)
+                result = acceptance_template(session, details=args.details)
             elif command == "record-cancellation":
                 from .development import load, record_cancellation
 
@@ -1562,7 +1647,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             path = state_path(store, result["review_run_id"])
             if not result["reused"]:
                 with metrics.phase("review_start"):
-                    start(path)
+                    try:
+                        start(path)
+                    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                        raise guidance.Refusal(
+                            "review_controller_start_failed",
+                            str(exc),
+                            "保存済みの進行で起動失敗の原因を確認する。原因を解消してから同じ進行を続ける。",
+                            run_id=result["review_run_id"],
+                        ) from exc
             if args.wait:
                 with metrics.phase("review_wait"):
                     result = wait(path)
@@ -1734,9 +1827,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         result = continuation.complete(
             args, result, exit_code=1 if integration_failed else 0
         )
-        emit(result, indent=2)
+        emit(result, indent=2, failed=integration_failed)
         return 1 if integration_failed else 0
-    except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, RegistryConflict) and attempt.retryable:
+            raise
         with metrics.timed("decision.capture"):
             decision_capture.failed(exc)
         if continuation is not None:
@@ -1752,31 +1847,58 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif isinstance(exc, RuntimeContextError):
                 detail = f"parent CLI runtime unavailable ({exc.code})"
             elif isinstance(
-                exc, (OSError, KeyError, TypeError, subprocess.TimeoutExpired)
+                exc, (OSError, KeyError, TypeError, subprocess.SubprocessError)
             ):
                 detail = "could not read or update parent session state"
-        print(
-            f"parent-session: {reason}{detail}\n操作の説明: parent {args.command} --help",
-            file=sys.stderr,
-        )
+        failure: Exception = exc
+        if isinstance(exc, RegistryConflict):
+            failure = guidance.Refusal(
+                "registry_conflict",
+                "parent registry changed during the operation",
+                "現在の状態を照合し、保存済みの結果や進行から続ける。",
+                attempts=attempt.index,
+                **({"run_id": attempt.review_run} if attempt.review_run is not None else {}),
+            )
+            detail = str(failure)
+        applied = [
+            {key: item for key, item in record.items() if key != "task_marker"}
+            for record in attempt.effects
+            if record["kind"] != "response" and record["state"] != "rejected"
+        ]
+        outcome = guidance.refusal(args, scope, reason + detail, applied or "none", failure)
+        print(json.dumps(outcome, ensure_ascii=False), file=sys.stderr)
         return 2
     finally:
         if capture_token is not None:
             CURRENT.reset(capture_token)
+        if gh is not None:
+            gh.close()
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if arguments and arguments[0] in forwarding.OWNERS:
         return forwarding.forward(arguments[0], arguments[1:])
-    with metrics.phase("parser_build"):
-        root = parser()
-    with metrics.phase("argument_parse"):
-        args, extras = root.parse_known_args(argv)
+    try:
+        with metrics.phase("parser_build"):
+            root = parser()
+        with metrics.phase("argument_parse"):
+            args, extras = root.parse_known_args(argv)
+        if extras and args.command not in forwarding.OWNERS:
+            raise UsageError(f"unrecognized arguments: {' '.join(extras)}", root)
+    except UsageError as exc:
+        print(json.dumps({
+            "error": "invalid_arguments",
+            "reason": str(exc),
+            "applied": "none",
+            "repair": "操作と必須引数を確認して入力を修正する。",
+            "usage": exc.parser.format_usage().strip(),
+            "next_actions": [{"shell": exc.parser.prog + " --help", "purpose": "操作の引数を確認する。"}],
+        }, ensure_ascii=False), file=sys.stderr)
+        raise SystemExit(2) from None
     if args.command in forwarding.OWNERS:
         return forwarding.reject_common_options(args.command)
-    if extras:
-        root.error(f"unrecognized arguments: {' '.join(extras)}")
+    args.original = tuple(arguments)
     destination = os.environ.get("PARENT_METRICS_FILE")
     with metrics.command(
         args.command, Path(destination) if destination else None
@@ -1790,7 +1912,13 @@ def main(argv: list[str] | None = None) -> int:
             and str(value) == "-"
         ]
         if len(streams) > 1:
-            print("parent: only one input may consume stdin (-)", file=sys.stderr)
+            scope = guidance.Scope.from_args(args)
+            error = guidance.Refusal(
+                "multiple_stdin_inputs", "only one input may consume stdin (-)",
+                "1つの入力に - を使い、他の入力はファイル名を指定する。",
+            )
+            print(json.dumps(guidance.refusal(args, scope, str(error), "none", error),
+                             ensure_ascii=False), file=sys.stderr)
             return 2
         with tempfile.TemporaryDirectory() if streams else nullcontext() as directory:
             if streams:
@@ -1802,6 +1930,17 @@ def main(argv: list[str] | None = None) -> int:
                     key,
                     path if isinstance(getattr(args, key), Path) else str(path),
                 )
-            result = _main(args)
+            scope = guidance.Scope.from_args(args)
+            attempt = command_attempt.Attempt(args.command)
+            token = command_attempt.ACTIVE.set(attempt)
+            try:
+                while True:
+                    try:
+                        result = _main(args, scope, attempt)
+                        break
+                    except RegistryConflict:
+                        attempt.index += 1
+            finally:
+                command_attempt.ACTIVE.reset(token)
         row["exit_code"] = result
         return result

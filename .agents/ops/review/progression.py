@@ -147,7 +147,7 @@ class MergeHold(ValueError):
 
 
 def is_transient_read(error: Exception) -> bool:
-    return isinstance(error, GitHubTransportError) or (
+    return isinstance(error, (GitHubTransportError, RegistryConflict)) or (
         isinstance(error, GitHubHTTPError) and error.status in {500, 502, 503, 504}
     )
 

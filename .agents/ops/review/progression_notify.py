@@ -175,6 +175,24 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     return False
 
 
+def requires_parent(state: dict[str, Any], event: dict[str, Any]) -> bool:
+    """Whether a saved event still describes a live decision for this run."""
+    kind, pr = display_event(event)["kind"], event.get("pr")
+    if kind not in {"blocker", "blocker_objection", "parent_wait"}:
+        return False
+    if state["status"] in {"completed", "transferred"}:
+        return False
+    if kind == "blocker":
+        return state["review"]["stage"] == "parent_wait"
+    target = state["targets"].get(str(pr), {})
+    if target.get("stage") in {"completed", "transferred"}:
+        return False
+    return target.get("stage") == "parent_wait" or (
+        state["status"] == "parent_wait"
+        and (pr is None or state["review"]["stage"] in {"requested", "running", "parent_wait"})
+    )
+
+
 def _notice_state(
     store: Store, states: dict[str, dict[str, Any]], identifier: str
 ) -> dict[str, Any]:
@@ -204,7 +222,12 @@ def matches_run(
 
 
 def notifications(
-    store: Store, key: str, row: dict[str, Any], *, state: dict[str, Any] | None = None
+    store: Store,
+    key: str,
+    row: dict[str, Any],
+    *,
+    state: dict[str, Any] | None = None,
+    decisions_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Project current-owner notices and acknowledgements without writing state."""
     if row.get("status") != "active" or dispatcher_owned(row):
@@ -255,7 +278,8 @@ def notifications(
             )
         else:
             notice = saved
-        matched.append((notice, current))
+        if not decisions_only or requires_parent(current, event):
+            matched.append((notice, current))
     if len(owners) > 1:
         from .merge_gate_impl import progression_ids
 
@@ -270,11 +294,20 @@ def notifications(
             for event in current["events"]:
                 if (
                     handles_event(event)
+                    and (not decisions_only or requires_parent(current, event))
                     and f"{identifier}:{event['id']}" not in receipts
                 ):
                     notice = record(current, event, None)
                     if not _resolved(notice, current):
                         matched.append((notice, current))
+    if decisions_only:
+        latest = {}
+        for notice, current in matched:
+            target = notice["progression_id"], notice["pr"]
+            previous = latest.get(target)
+            if previous is None or previous[0]["event_id"] < notice["event_id"]:
+                latest[target] = (notice, current)
+        matched = list(latest.values())
     return sorted(
         (
             {

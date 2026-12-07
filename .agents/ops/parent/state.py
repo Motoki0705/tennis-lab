@@ -22,7 +22,7 @@ from lib.state_files import (
     open_state_lock,
 )
 
-from . import metrics
+from . import command_attempt, metrics
 from .execution import validate_authorization
 from .policy import digest, object_value
 from .registry_native import (
@@ -650,6 +650,11 @@ class Store:
             )
             self._verify_files(files)
             rows.metadata = rows.native.request("publish")
+            command_attempt.effect("registry")
+            attempt = command_attempt.ACTIVE.get()
+            if attempt is not None:
+                for key, row in rows.local.items():
+                    attempt.saved(self.directory, key, row or {})
         self._write_invalid = False
 
     @staticmethod
@@ -658,3 +663,4 @@ class Store:
         with atomic_state_writer(path) as stream, metrics.timed("state.serialize"):
             json.dump(value, stream, ensure_ascii=False, indent=2, sort_keys=True)
             stream.write("\n")
+        command_attempt.effect("local_state", file=path.name)

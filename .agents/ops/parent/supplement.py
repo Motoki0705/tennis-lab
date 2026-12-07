@@ -15,6 +15,7 @@ from issues.supplement_state import (
 )
 
 from .github import GitHub
+from .guidance import Refusal
 from .policy import nonempty, number, object_value
 
 WORKFLOW = "issue-supplement.yml"
@@ -42,9 +43,10 @@ def require_final(gh: GitHub, parent: int) -> dict[str, Any]:
     """Return the fresh issue checked by the gate for same-response body checks."""
     raw, state = _current_issue_state(gh, parent)
     if state == "pending":
-        raise ValueError(
-            f"#{parent}: issue supplement is pending; run parent --parent {parent} "
-            f"wait-supplement, or ask a human to add {SUPPLEMENT_SKIPPED_LABEL} to proceed"
+        raise Refusal(
+            "supplement_pending",
+            f"#{parent}: issue supplement is pending",
+            f"補足の確定を待つ。省略する場合は人間に {SUPPLEMENT_SKIPPED_LABEL} ラベルの追加を依頼する。",
         )
     return raw
 

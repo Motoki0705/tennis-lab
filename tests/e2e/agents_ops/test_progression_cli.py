@@ -446,12 +446,46 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
                 }
             ),
             "--wait",
+            entry=(
+                "-c",
+                """
+from lib.ops_review.progression_backend import ProgressionGitHub
+from parent import command_attempt
+from parent.cli_impl import main
+from parent.state import Store
+
+login = ProgressionGitHub.authenticated_login
+changed = False
+
+def login_during_registry_change(client):
+    global changed
+    if client._store is not None and not changed:
+        changed = True
+        with client.io_scope():
+            token = command_attempt.ACTIVE.set(None)
+            try:
+                with Store(client._store.directory).locked() as peer:
+                    peer.parents["o/r#1"]["launch_policy"] = {
+                        "schema_version": 1, "max_parallel_children": 3, "reason": "同時更新"
+                    }
+                    peer.save()
+            finally:
+                command_attempt.ACTIVE.reset(token)
+    return login(client)
+
+ProgressionGitHub.authenticated_login = login_during_registry_change
+raise SystemExit(main())
+""",
+            ),
         ).stdout
     )
     assert result["status"] == "completed", result
     join_controller(path)
     (target,) = result["prs"]
     assert target["stage"] == "completed"
+    assert len(result["decisions"]) == 1
+    registry_state = importlib.import_module("parent.state").Store(path.parents[2])
+    assert registry_state.read_record("o/r#1")["launch_policy"]["max_parallel_children"] == 3
     status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert "hold" not in status
     notices = status["progression_notifications"]
@@ -982,7 +1016,8 @@ def test_machine_notifications_do_not_claim_parent_verification(
 
     p = parent_env
     numbers, fake, _ = prepared(p)
-    request(p, numbers, fake)
+    result = request(p, numbers, fake)
+    join_controller(progression_path(p, result))
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     entries = captured(directory)
     results = [
@@ -1112,17 +1147,16 @@ def test_private_review_text_is_not_published_or_rereviewed(
         )
     )
     result = request(p, numbers, fake)
-    if result["status"] != "completed":
-        run = result["review_run_id"]
-        kinds = [
-            json.loads(
-                p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
-            )["event"]["kind"]
-            for _ in range(2)
-        ]
-        assert kinds == ["publication_warning", "completed"]
-        result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    run = result["review_run_id"]
+    receipt = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
+    )
+    assert receipt["event"]["kind"] == "completed"
+    result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert result["status"] == "completed", result
+    assert [event["kind"] for event in result["events"]] == [
+        "publication_warning", "completed"
+    ]
     assert result["review"]["result"]["publication_errors"]
     assert not p.comments(100)
     assert len(calls.read_text().splitlines()) == 1
