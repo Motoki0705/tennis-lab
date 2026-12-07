@@ -16,7 +16,7 @@ from runtime.context import ops_root
 from runtime.resident import Watcher, single_owner
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import messages, notifiers, questions, reactions, runtime
+from . import messages, notifiers, questions, reactions
 from .delivery import Notifiers
 from .errors import BoardError, QuestionAlreadyAnswered
 from .execution_data import ExecutionReader
@@ -25,14 +25,7 @@ from .web_data import BoardReader, InvalidQuery, MissingPost, web_post_view
 
 HANDOVER_POLL_SECONDS = 2.0
 STATIC = ops_root() / "board/static"
-ASSETS = {
-    "app.js",
-    "execution.js",
-    "style.css",
-    "icon-claude.svg",
-    "icon-gemini.svg",
-    "icon-codex.svg",
-}
+ASSETS = {"app.js", "execution.js", "style.css"}
 WRITE_PATH = re.compile(r"/api/posts(?:/[^/]+/(?:replies|read|reactions/[^/]+))?")
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -228,7 +221,6 @@ def create_app(
     app.add_api_route("/static/{name}", static, methods=["GET"])
     app.add_api_route("/api/changes", changes, methods=["GET"])
     app.add_api_route("/api/execution", execution, methods=["GET"])
-    app.add_api_route("/api/runtime", lambda: runtime.snapshot(env), methods=["GET"])
     app.add_api_route("/api/thread/{post_id}", thread, methods=["GET"])
     app.add_api_route("/api/posts", post, methods=["POST"])
     app.add_api_route("/api/posts/{post_id}/replies", reply, methods=["POST"])

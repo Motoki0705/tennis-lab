@@ -360,6 +360,11 @@ class BoardReader:
             parent["summary"] = session_summary(
                 parent["engine"], session_id, guard, self.env
             )
+        observation["sessions"] = [
+            session
+            for session in observation["sessions"]
+            if session["key"] in herdr["unregistered"]
+        ]
         for session in observation["sessions"]:
             session["summary"] = session_summary(
                 session["engine"], herdr["session_ids"].get(session["key"]), guard, self.env

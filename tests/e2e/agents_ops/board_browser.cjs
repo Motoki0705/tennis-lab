@@ -9,6 +9,125 @@ const { chromium } = require("playwright");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const { url, rootId, recipient, body } = input;
 
+async function saveExecution(page, name) {
+  const dir = process.env.BOARD_BROWSER_ARTIFACT_DIR;
+  if (dir) await page.screenshot({ path: path.join(dir, name + ".png") });
+}
+
+async function executionWorkflow(page) {
+  const firstRequest = page.waitForResponse(`${url}/api/execution`);
+  await page.locator('[data-view="execution"]').click();
+  const initial = await (await firstRequest).json();
+  assert.deepEqual(
+    await page.locator(".tabs [data-view]").evaluateAll((nodes) => nodes.map((node) => node.dataset.view)),
+    ["timeline", "execution", "questions", "waiting", "issues"],
+  );
+  assert.equal(await page.locator("#thread-pane").isVisible(), false);
+  assert.equal(await page.locator("#compose").isVisible(), false);
+  const toolbar = page.locator(".execution-toolbar");
+  assert.equal(await toolbar.getByRole("button").count(), 1);
+  assert.match(await toolbar.textContent(), /最終更新/);
+  assert.doesNotMatch(await toolbar.textContent(), /ローカル|GitHub|Herdr|dispatcher/);
+
+  const list = page.locator("#execution-list");
+  const parent = list.locator('[data-entry="parent:o/r#1"]');
+  const running = list.locator('[data-entry="child:o/r#1/11"]');
+  const drawer = page.locator("#execution-drawer");
+  const content = page.locator("#execution-drawer-content");
+  const groups = page.locator("#execution-groups");
+  const counts = groups.locator("summary");
+  await parent.waitFor();
+  assert.match(await parent.textContent(), /#1.*掲示板の実況表示.*作業中.*一覧の表示と子の状態判定/);
+  assert.equal(await parent.locator("time").getAttribute("datetime"), initial.parents[0].summary.messages[0].received_at);
+  assert.equal(await parent.locator(".execution-action").evaluate((node) =>
+    node.scrollWidth > node.clientWidth && getComputedStyle(node).whiteSpace === "nowrap"), true);
+  assert.deepEqual(await list.locator(".execution-children button").evaluateAll((nodes) =>
+    nodes.map((node) => node.dataset.entry.split("/").at(-1))), ["11", "14", "20", "13"]);
+  assert.deepEqual(await counts.locator("span").allTextContents(), [
+    "ターン終了 1", "依存待ち 1", "委任予約済み・未起動 1", "未委任 1", "状態不明 1",
+  ]);
+  assert.equal(await page.locator("#execution-grouped-children").isVisible(), false);
+  assert.equal(await drawer.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await saveExecution(page, "board-execution-mobile");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await saveExecution(page, "board-execution");
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Keep both the native disclosure state and the selected detail over a poll.
+  await counts.press("Space");
+  assert.equal(await page.locator("#execution-grouped-children").isVisible(), true);
+  await running.press("Enter");
+  await drawer.waitFor();
+  assert.equal(await drawer.evaluate((node) => getComputedStyle(node).position), "absolute");
+  assert.equal(await list.evaluate((node) => node.inert), true);
+  assert.match(await drawer.textContent(), /gpt-6.1-sol · max/);
+  assert.match(await drawer.textContent(), /判定根拠.*runner.result/s);
+  assert.match(await drawer.textContent(), /時刻未取得.*非表示（秘匿検査）/s);
+  assert.ok((await drawer.textContent()).includes("<img src=x onerror=alert(1)>"));
+  assert.equal(await drawer.locator("img").count(), 0);
+  await saveExecution(page, "board-execution-detail-mobile");
+  const scroll = (locator) => locator.evaluate((node) => {
+    node.scrollTop = 85;
+    return node.scrollTop;
+  });
+  const listScroll = await scroll(list);
+  // Narrow viewport guarantees an independently scrollable details pane.
+  await page.setViewportSize({ width: 390, height: 610 });
+  const detailScroll = await scroll(content);
+  assert.ok(listScroll > 0 && detailScroll > 0, "both regions scroll");
+
+  const newer = structuredClone(initial);
+  newer.observed_at = new Date(Date.parse(initial.observed_at) + 10_000).toISOString();
+  newer.parents[0].herdr.session.state = "idle";
+  newer.parents[0].summary.messages.push({
+    ...newer.parents[0].summary.messages[0],
+    text: "更新後はテスト結果を確認しています。",
+    received_at: newer.observed_at,
+  });
+  newer.parents[0].children[0].summary.messages.push({
+    ...newer.parents[0].children[0].summary.messages[0],
+    text: "更新後の子の実行記録",
+  });
+  const pollRoute = (route) => route.fulfill({ json: newer });
+  await page.route(`${url}/api/execution`, pollRoute);
+  await page.clock.runFor(10_000);
+  await drawer.getByText("更新後の子の実行記録", { exact: true }).waitFor({ state: "attached" });
+  assert.match(await parent.textContent(), /待機中.*更新後はテスト結果を確認/);
+  assert.equal(await running.getAttribute("aria-expanded"), "true");
+  assert.equal(await groups.evaluate((node) => node.open), true);
+  assert.equal(await list.evaluate((node) => node.scrollTop), listScroll);
+  assert.equal(await content.evaluate((node) => node.scrollTop), detailScroll);
+  await page.unroute(`${url}/api/execution`, pollRoute);
+  await page.locator("#close-execution-drawer").press("Escape");
+  assert.equal(await drawer.isVisible(), false);
+  assert.equal(await running.evaluate((node) => document.activeElement === node), true);
+
+  await page.setViewportSize({ width: 1150, height: 844 });
+  const listWidth = await list.evaluate((node) => node.clientWidth);
+  await parent.press("Enter");
+  assert.equal(await list.evaluate((node) => node.clientWidth), listWidth);
+  assert.equal(await drawer.evaluate((node) => getComputedStyle(node).position), "absolute");
+  await page.locator("#close-execution-drawer").click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await counts.press("Enter");
+  await running.click();
+  const [listBox, drawerBox] = await Promise.all([list.boundingBox(), drawer.boundingBox()]);
+  assert.ok(drawerBox.x >= listBox.x + listBox.width - 1);
+  await toolbar.getByRole("button", { name: "更新", exact: true }).click();
+  await drawer.getByText("Issue 未完了（OPEN）", { exact: true }).waitFor();
+  assert.equal(await drawer.getByRole("link", { name: "PR #88" }).getAttribute("href"),
+    "https://github.com/o/r/pull/88");
+  assert.equal(await running.getAttribute("aria-expanded"), "true");
+  await page.locator("#close-execution-drawer").click();
+  await counts.press("Space");
+  assert.match(await counts.textContent(), /完了 2/);
+  await page.setViewportSize({ width: 1440, height: 1050 });
+  await list.evaluate((node) => { node.scrollTop = 0; });
+  await counts.blur();
+  await saveExecution(page, "board-execution-groups");
+}
+
 async function main() {
   const browser = await chromium.launch({
     headless: true,
@@ -23,6 +142,8 @@ async function main() {
     const errors = [],
       external = [],
       writes = [];
+    const apiReads = new Set();
+    await page.clock.install();
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       // Chromium may request an implicit favicon; it is not a board asset.
@@ -39,13 +160,13 @@ async function main() {
     page.on("request", (request) => {
       if (!request.url().startsWith(url + "/")) external.push(request.url());
       if (request.method() === "POST") writes.push(request.url());
+      const pathname = new URL(request.url()).pathname;
+      if (request.method() === "GET" && pathname.startsWith("/api/"))
+        apiReads.add(pathname);
     });
-    const [runtimeResponse] = await Promise.all([
-      page.waitForResponse(`${url}/api/runtime`),
-      page.goto(url),
-    ]);
-    assert.equal(runtimeResponse.status(), 200, "initial Herdr runtime response");
+    await page.goto(url);
     await page.waitForSelector(`#feed article[data-post-id="${rootId}"]`);
+    assert.deepEqual([...apiReads], ["/api/changes"]);
     assert.equal(
       await page.locator(".route, .delivery-summary, .post-footer").count(),
       0,
@@ -374,127 +495,11 @@ async function main() {
       ),
       true,
     );
-    await page.locator('[data-view="execution"]').click();
-    assert.deepEqual(
-      await page.locator(".tabs [data-view]").evaluateAll((nodes) => nodes.map((node) => node.dataset.view)),
-      ["timeline", "execution", "questions", "waiting", "issues"],
-    );
-    assert.equal(await page.locator("#thread-pane").isVisible(), false);
-    assert.equal(await page.locator("#compose").isVisible(), false);
-    const parentNode = page.locator(".graph-parent-node").first();
-    await parentNode.waitFor();
-    assert.ok((await parentNode.textContent()).includes("子の進行管理"));
-    assert.equal(await page.locator(".graph-child-node").count(), 0);
-    await page.locator(".graph-fold.fold-children").click();
-    await page.waitForFunction(() => {
-      const sources = new Set([...document.querySelectorAll("#execution-graph img")]
-        .filter((image) => image.complete && image.naturalWidth > 0)
-        .map((image) => image.getAttribute("src")));
-      return ["claude", "gemini", "codex"].every((engine) => sources.has(`/static/icon-${engine}.svg`));
-    });
-    await page.locator("#toggle-runtime").click();
-    await page.waitForFunction(() => {
-      const icons = [...document.querySelectorAll("#runtime-agents img")];
-      return icons.some((img) => img.getAttribute("src") === "/static/icon-gemini.svg")
-        && icons.every((img) => img.complete && img.naturalWidth > 0);
-    });
-    await page.locator("#toggle-runtime").click();
-    // Tree connector: the first child's branch starts under the parent icon.
-    const icon = await parentNode.locator(".graph-icon").boundingBox();
-    const branch = await page
-      .locator(".graph-leaf")
-      .first()
-      .evaluate((node) => {
-        const box = node.getBoundingClientRect();
-        const style = getComputedStyle(node, "::before");
-        return box.left + parseFloat(style.left);
-      });
-    assert.ok(Math.abs(branch + 1 - (icon.x + icon.width / 2)) <= 2);
-    const child = page.locator(".graph-child-node").first();
-    const drawer = page.locator("#execution-drawer");
-    const resizer = page.locator("#execution-drawer-resizer");
-    // Narrow screens (still 390px here): the drawer overlays the graph and
-    // closes with Escape, without horizontal page scroll.
-    await child.click();
-    await drawer.waitFor();
-    assert.equal(await resizer.isVisible(), false);
-    assert.equal(
-      await drawer.evaluate((node) => getComputedStyle(node).position),
-      "absolute",
-    );
-    assert.equal(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-      true,
-    );
-    if (process.env.BOARD_BROWSER_ARTIFACT_DIR)
-      await page.screenshot({
-        path: path.join(
-          process.env.BOARD_BROWSER_ARTIFACT_DIR,
-          "board-execution-mobile.png",
-        ),
-      });
-    await drawer.press("Escape");
-    assert.equal(await drawer.isVisible(), false);
-    // Desktop: the drawer is a side panel next to the graph.
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await child.click();
-    await drawer.waitFor();
-    const graphBox = await page.locator("#execution-graph").boundingBox();
-    const drawerBox = await drawer.boundingBox();
-    assert.ok(drawerBox.x >= graphBox.x + graphBox.width - 1);
-    const width = () => drawer.evaluate((node) => node.getBoundingClientRect().width);
-    await resizer.press("ArrowLeft");
-    assert.equal(await width(), drawerBox.width + 24);
-    await resizer.press("ArrowRight");
-    assert.equal(await width(), drawerBox.width);
-    const grip = await resizer.boundingBox();
-    const x = grip.x + grip.width / 2;
-    const y = grip.y + grip.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x - 100, y, { steps: 4 });
-    await page.mouse.up();
-    const resized = await width();
-    assert.equal(resized, drawerBox.width + 100);
-    await parentNode.click();
-    assert.equal(await width(), resized);
-    await child.click();
-    assert.equal(await width(), resized);
-    assert.ok(
-      (await drawer.textContent()).includes(
-        "<img src=x onerror=alert(1)> を文字として表示",
-      ),
-    );
-    assert.equal(await drawer.locator("img").count(), 0);
-    assert.equal(await drawer.locator("dl, .execution-evidence").count(), 0);
-    assert.equal(await drawer.locator(".execution-steps li").count(), 3);
-    await page.locator("#refresh-execution").click();
-    await drawer
-      .getByText("Issue 未完了（OPEN）", { exact: true })
-      .first()
-      .waitFor();
-    await page.getByText("+2 完了", { exact: true }).waitFor();
-    assert.equal(await width(), resized);
-    assert.equal(
-      await child.getAttribute("aria-pressed"),
-      "true",
-      "the selected node survives the explicit refresh",
-    );
-    if (process.env.BOARD_BROWSER_ARTIFACT_DIR) {
-      await page.locator(".graph-fold.fold-done").click();
-      await page.screenshot({
-        path: path.join(
-          process.env.BOARD_BROWSER_ARTIFACT_DIR,
-          "board-execution.png",
-        ),
-      });
-    }
+    await executionWorkflow(page);
     assert.deepEqual(external, [], "no external assets or requests");
     assert.deepEqual(errors, [], "no JavaScript or CSP errors");
     console.log(
-      "browser interactions passed: compose, reply, reactions, read, mentions, IME, failure drafts, filters, execution graph, mobile, CSP",
+      "browser interactions passed: compose, reply, reactions, read, mentions, IME, failure drafts, filters, execution list, mobile, CSP",
     );
   } finally {
     await browser.close();

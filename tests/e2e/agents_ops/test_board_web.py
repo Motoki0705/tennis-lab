@@ -11,7 +11,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event
 from types import SimpleNamespace
@@ -63,9 +63,10 @@ def prepare_execution_herdr(world: World) -> None:
     # Herdr reports a status for every agent; the shared fake panes predate it.
     # Parents 1-3 are already live (owner-confirmed) in the world fixture.
     runtime = world.labels.read()
+    repo = importlib.import_module("runtime.context").repo_root()
     for pane, title in (("w1:p1", "調査メモ"), ("w1:p2", "CI確認")):
         runtime["panes"][pane].update(
-            agent_status="idle", terminal_title_stripped=title
+            agent_status="idle", terminal_title_stripped=title, cwd=str(repo)
         )
     world.labels.write(runtime)
 
@@ -123,11 +124,13 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                 if number == 12
                 else {**text(f"子{number}の作業"), "source": "parent_registry.task"},
                 "worker": worker(number, status),
-                "run": None,
+                "run": {"started_at": "2026-10-30T11:48:00+00:00"}
+                if status == "running"
+                else None,
                 "observed_at": now,
                 "last_activity_at": now,
                 "activity_time_status": "observed",
-                "updates_stalled": status == "running",
+                "updates_stalled": False if status == "running" else None,
                 "evidence": [
                     {
                         "source": "runner.result",
@@ -209,7 +212,7 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ],
     }
     fake = SimpleNamespace(
-        api=api, snapshot=snapshot, calls=[], fail=False, fetched_at=now
+        api=api, snapshot=snapshot, calls=[], fail=False, fetched_at=now, live_clock=False
     )
 
     def collect(**kwargs: Any) -> dict[str, Any]:
@@ -218,6 +221,8 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if fake.fail:
             raise ValueError("private runtime details")
         result: dict[str, Any] = deepcopy(fake.snapshot)
+        if fake.live_clock:
+            result["observed_at"] = datetime.now(UTC).isoformat()
         owners = kwargs["assignments"]
         result["parents"] = [
             row
@@ -289,14 +294,7 @@ def test_execution_explicit_refresh_cache_and_fresh_local_state(
     assert child["title"]["source"] == "github.issue"
     assert refreshed["herdr"]["status"] == "observed"
     assert refreshed["parents"][0]["herdr"]["status"] == "matched"
-    # Live parents 2 and 3 are absent from this worker snapshot, so their
-    # terminals are listed like any session not joined to a shown parent.
-    assert [row["title"] for row in refreshed["sessions"]] == [
-        "調査メモ",
-        "CI確認",
-        "",
-        "",
-    ]
+    assert [row["title"] for row in refreshed["sessions"]] == ["調査メモ", "CI確認"]
     assert len(world.labels.read()["calls"]) > calls
     calls = len(world.labels.read()["calls"])
     world.live_parent(1, status="blocked")
@@ -471,7 +469,10 @@ def test_execution_cached_github_children_and_handoff_do_not_reuse_old_identity(
 ) -> None:
     parent = execution.snapshot["parents"][0]
     parent["children"][-1]["delegation"] = None
-    world.live_parent(1, status="working")
+    pane = world.live_parent(1, status="working")
+    runtime = world.labels.read()
+    runtime["panes"][pane]["cwd"] = runtime["panes"]["w1:p1"]["cwd"]
+    world.labels.write(runtime)
     observed = client.get("/api/execution?refresh=true").json()
     matched = observed["parents"][0]["herdr"]
     assert (matched["status"], matched["method"]) == ("matched", "owner")
@@ -505,11 +506,11 @@ def test_execution_cached_github_children_and_handoff_do_not_reuse_old_identity(
     assert all(child["github"]["status"] == "not_requested" for child in fresh["children"])
 
 
-# Herdr join contract: a parent becomes one graph node only through its
+# Herdr join contract: a parent is shown only through its
 # confirmed owner record or Herdr's own session reference naming exactly one
-# terminal. The same reference in two terminals or disagreeing sources stay
-# unmatched, and every terminal remains listed. A title naming the parent never
-# joins. Use the fake Herdr CLI through the normal HTTP polling path.
+# terminal. The same reference in two terminals or disagreeing sources stays
+# unmatched. Terminals with a known assignment never become unregistered
+# sessions. A title naming the parent never joins.
 @pytest.mark.parametrize(
     ("case", "method"),
     [
@@ -540,6 +541,8 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
     native = {"kind": "id", "agent": engine, "value": session}
     pane = world.live_parent(1, status="working")
     runtime = world.labels.read()
+    repo = runtime["panes"]["w1:p1"]["cwd"]
+    runtime["panes"][pane]["cwd"] = repo
     if case == "native_twice":
         # The confirmed terminal is gone; only Herdr's references remain.
         del runtime["panes"][pane]
@@ -557,6 +560,7 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
             "agent": engine,
             "agent_status": "blocked",
             "agent_session": native,
+            "cwd": repo,
         }
     world.labels.write(runtime)
     before = (
@@ -568,22 +572,20 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
     assert response.status_code == 200
     data = response.json()
     assert data["herdr"]["status"] == "observed"
-    keys = [row["key"] for row in data["sessions"]]
+    sessions = {row["title"]: row["key"] for row in data["sessions"]}
+    titled = f"{world.assignments[1].name} · #1 · 親"
     if method is not None:
         joined = data["parents"][0]["herdr"]
         assert (joined["status"], joined["method"]) == ("matched", method)
         assert joined["session"]["state"] == "working"
-        assert joined["session"]["key"] not in keys
-        assert len(keys) == len(runtime["panes"]) - 1
+        assert joined["session"]["key"] not in sessions.values()
+        # This pane resembles the parent by title alone.
+        assert set(sessions) == {titled, "CI確認"}
         assert session in looked_up
     else:
         assert data["parents"] == []
         assert session not in looked_up
-        assert len(keys) == len(runtime["panes"])
-    # The titled terminal is only listed: it never becomes the parent node.
-    assert f"{world.assignments[1].name} · #1 · 親" in {
-        row["title"] for row in data["sessions"]
-    }
+        assert set(sessions) == {"CI確認"}
     for private in (session, "board-terminal-1", "term-a", "term-c", "w1:"):
         assert private not in response.text
     private_output_absent(response.text, world.labels.env)
@@ -721,7 +723,9 @@ def test_execution_session_summaries_follow_current_herdr_identity(
         agent_session={"kind": "id", "value": "native-codex-test"},
     )
     state["panes"]["w1:p2"].update(agent="agy", agent_status="done")
-    state["panes"]["w1:board-1"]["terminal_title_stripped"] = "担当セッション"
+    state["panes"]["w1:board-1"].update(
+        terminal_title_stripped="担当セッション", cwd=state["panes"]["w1:p1"]["cwd"]
+    )
     state["pane_pids"] = {"w1:board-1": 100, "w1:p2": 200}
     world.labels.write(state)
     scope = runtime.owner_token("/fake/herdr.sock")
@@ -882,6 +886,7 @@ def test_execution_session_summaries_follow_current_herdr_identity(
             None,
             "対象の記録を確認しました",
         ]
+        assert [step["kind"] for step in messages] == ["reasoning", "action", "action"]
         assert messages[1]["status"] == "hidden"
         assert messages[0]["received_at"] == "2026-11-22T11:00:00+00:00"
         by_title = {row["title"]: row for row in observed["sessions"] if row["title"]}
@@ -891,13 +896,17 @@ def test_execution_session_summaries_follow_current_herdr_identity(
             "次に確認します",
             None,
         ]
+        assert [step["kind"] for step in codex_steps] == ["reasoning", "action", "action"]
         assert codex_steps[-1]["status"] == "hidden"
         assert codex_steps[0]["time_status"] == "unavailable"
-        assert [step["text"] for step in by_title["CI確認"]["summary"]["messages"]] == [
-            "要件を整理する",
-            "検証を始めます",
-            "テストを比べる",
-            "記録を確認しました",
+        assert [
+            (step["kind"], step["text"])
+            for step in by_title["CI確認"]["summary"]["messages"]
+        ] == [
+            ("reasoning", "要件を整理する"),
+            ("action", "検証を始めます"),
+            ("reasoning", "テストを比べる"),
+            ("action", "記録を確認しました"),
         ]
         for value in (
             "w1:p1",
@@ -993,7 +1002,7 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
     runtime = world.labels.read()
     runtime["panes"]["w1:board-1"]["terminal_title_stripped"] = "子の進行管理"
     runtime["panes"]["w1:board-2"]["agent_status"] = "working"
-    runtime["panes"]["w1:board-3"]["terminal_title_stripped"] = "引継ぎ後の観測待ち"
+    runtime["panes"]["w1:board-3"]["agent_status"] = "blocked"
     runtime["panes"]["w1:p2"]["agent_status"] = "working"
     runtime["panes"]["w1:p1"]["agent_status"] = "done"
     world.labels.write(runtime)
@@ -1001,17 +1010,16 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
     execution.snapshot["parents"].extend(
         [
             {**parent, "parent": 2, "children": []},
+            {**parent, "parent": 3, "children": []},
             {**parent, "parent": 5, "assignment": "handoff_pending", "children": []},
         ]
     )
     parent["children"].append({**deepcopy(parent["children"][6]), "child": 19})
-    # A replacement owner with no live terminal is excluded from the response.
-    world.change(3, generation=2, session="claude:replacement-owner")
-    execution.snapshot["parents"].append(
-        {**parent, "parent": 3, "generation": 2, "children": []}
+    parent["children"].append(
+        {**deepcopy(parent["children"][0]), "child": 20, "updates_stalled": True}
     )
     local = client.get("/api/execution").raise_for_status().json()
-    assert [row["parent"] for row in local["parents"]] == [1, 2]
+    assert [row["parent"] for row in local["parents"]] == [1, 2, 3]
     refreshed = client.get("/api/execution?refresh=true").json()
     world.post()
     post = client.get("/api/changes").raise_for_status().json()["posts"][0]
@@ -1401,99 +1409,67 @@ def test_roster_posts_threads_and_delivery_problems(
     assert thread["posts"][0]["recipients"][1]["response_state"] is None
 
 
-@pytest.mark.parametrize(
-    ("title", "displayed"),
-    [
-        ("実験の確認", "実験の確認"),
-        ("確" * 191 + " `foo`/`bar`", "確" * 191),
-        ("確" * 201 + " /private/title", ""),
-    ],
-    ids=["short-title", "identifier-list-at-limit", "private-path-after-limit"],
-)
-def test_runtime_includes_unregistered_agents_without_changing_membership(
+def test_execution_unregistered_sessions_require_a_repository_directory(
     world: World,
     client: TestClient,
-    web: SimpleNamespace,
+    execution: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
-    title: str,
-    displayed: str,
+    tmp_path: Path,
 ) -> None:
-    observed = []
-    secret = "f08ef56a-0296-4706-9a8c-88a9366ef922"
+    repo = tmp_path / "tennis-lab"
+    worktree = repo / ".claude/worktrees/test-run"
+    sibling = tmp_path / "tennis-lab-other"
+    worktree.mkdir(parents=True)
+    sibling.mkdir()
+    escape = repo / "escape"
+    escape.symlink_to(sibling, target_is_directory=True)
+    monkeypatch.setattr(execution.api.runtime, "repo_root", lambda: repo)
+    state = world.labels.read()
+    long_title = "確" * 191 + " `foo`/`bar`"
+    rows = [
+        ("repo root", {"cwd": str(repo)}),
+        (long_title, {"foreground_cwd": str(worktree), "cwd": str(sibling)}),
+        ("確認" * 103 + f" {repo}", {"cwd": str(repo)}),
+        ("別のリポジトリ", {"foreground_cwd": str(sibling), "cwd": str(repo)}),
+        ("ディレクトリ不明", {}),
+        ("相対パス", {"cwd": "tennis-lab"}),
+        ("削除済み", {"cwd": str(repo / "missing")}),
+        ("repo外へのリンク", {"cwd": str(escape)}),
+    ]
+    for number, (title, directories) in enumerate(rows):
+        pane = f"w1:extra-{number}"
+        state["panes"][pane] = {
+            "pane_id": pane,
+            "terminal_id": f"extra-terminal-{number}",
+            "agent": "codex",
+            "agent_status": "working",
+            "terminal_title_stripped": title,
+            "agent_session": {"kind": "id", "value": f"test-conversation-{number}"},
+            **directories,
+        }
+    state["server_panes"] = {
+        "default": [pane for pane in state["panes"] if pane not in ("w1:p1", "w1:p2")]
+    }
+    world.labels.write(state)
+    read = []
 
-    class RuntimeHerdr:
-        def __init__(self, env: Any, session: str | None = None) -> None:
-            self.session = session
+    def transcript(engine: str, session_id: str, env: Any) -> None:
+        read.append(session_id)
 
-        def call(self, *args: str) -> dict[str, Any]:
-            observed.append((self.session, args))
-            if args[0] == "session":
-                return {
-                    "sessions": [
-                        {"name": "main", "running": True, "socket_path": "/run/a"},
-                        {"name": "other", "running": True, "socket_path": "/run/b"},
-                        {"name": "stopped", "running": False},
-                    ]
-                }
-            return {
-                "agents": [
-                    {
-                        "agent": "codex",
-                        "agent_status": "working",
-                        "terminal_title_stripped": title
-                        if self.session == "main"
-                        else f"/private/work {secret}",
-                        "terminal_id": "private-terminal",
-                        "pane_id": "private-pane",
-                        "agent_session": {"value": secret},
-                    }
-                ]
-            }
-
-    before = world.message_rows()
-    registry = world.labels.registry.read_bytes()
-    monkeypatch.setattr(web.app.runtime, "Herdr", RuntimeHerdr)
-    response = client.get("/api/runtime")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["observed_at"]
-    assert [row["label"] for row in data["agents"]] == ["codex 1", "codex 2"]
-    assert data["agents"][0]["title"] == displayed
-    assert data["agents"][0]["title_status"] == (
-        "available" if displayed else "redacted"
-    )
-    assert data["agents"][1]["title"] == ""
-    assert data["agents"][1]["title_status"] == "redacted"
-    assert all(row["state"] == "working" for row in data["agents"])
-    assert secret not in response.text and "private-" not in response.text
-    assert not any(session == "stopped" for session, _ in observed)
-    assert world.message_rows() == before
-    assert world.labels.registry.read_bytes() == registry
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"sessions": None},
-        {"sessions": [{"running": "yes"}]},
-        {"sessions": [{"running": True, "name": "broken"}]},
-    ],
-)
-def test_runtime_source_failure_is_not_an_empty_success(
-    client: TestClient,
-    web: SimpleNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-    payload: dict[str, Any],
-) -> None:
-    def call(self: Any, *args: str) -> dict[str, Any]:
-        if args[0] == "agent":
-            raise ValueError("private failure details")
-        return payload
-
-    monkeypatch.setattr(web.app.runtime.Herdr, "call", call)
-    response = client.get("/api/runtime")
-    assert response.status_code == 503
-    assert "private failure" not in response.text
+    monkeypatch.setattr(execution.api.runtime, "_transcript_path", transcript)
+    response = client.get("/api/execution").raise_for_status()
+    result = response.json()
+    assert [row["parent"] for row in result["parents"]] == [1]
+    assert [(row["title"], row["title_status"]) for row in result["sessions"]] == [
+        ("repo root", "available"),
+        ("確" * 191, "available"),
+        ("", "redacted"),
+    ]
+    assert read == ["board-owner-1", *(f"test-conversation-{n}" for n in range(3))]
+    for session in [result["parents"][0]["herdr"]["session"], *result["sessions"]]:
+        assert set(session) <= {"key", "label", "engine", "state", "title", "title_status", "summary"}
+    for value in ("cwd", str(repo), str(worktree), str(sibling), "test-conversation-"):
+        assert value not in response.text
 
 
 def test_stopped_parent_is_historical_recipient_but_not_live_roster_or_broadcast(
@@ -2093,11 +2069,6 @@ def test_security_headers_hosts_assets_and_html_text(
         assert refused.status_code == 400
         assert "content-security-policy" in refused.headers
     assert client.get("/", headers={"host": "localhost:8790"}).status_code == 200
-    for icon in ("claude", "gemini", "codex"):
-        asset = client.get(f"/static/icon-{icon}.svg")
-        assert asset.status_code == 200
-        assert asset.headers["content-type"] == "image/svg+xml"
-        assert asset.text.startswith("<svg ")
     for url in (
         "/static/index.html",
         "/static/names.txt",
@@ -3458,7 +3429,11 @@ def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions
 
 
 def test_browser_human_conversation_workflow(
-    world: World, web: SimpleNamespace, tmp_path: Path, execution: SimpleNamespace
+    world: World,
+    web: SimpleNamespace,
+    tmp_path: Path,
+    execution: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Optional real Chromium check; enable with Playwright on NODE_PATH."""
     import os
@@ -3485,8 +3460,117 @@ def test_browser_human_conversation_workflow(
         terminal_title_stripped="子の進行管理",
         agent_session={"kind": "id", "agent": "claude", "value": "board-owner-1"},
     )
-    runtime["panes"]["w1:p2"].update(agent="agy", agent_status="idle")
+    runtime["panes"]["w1:board-2"]["agent_status"] = "blocked"
+    del runtime["panes"]["w1:p1"]["cwd"]
+    runtime["panes"]["w1:p2"].update(
+        agent_status="idle",
+        terminal_title_stripped="端末の操作確認",
+        agent_session={"kind": "id", "value": "browser-unregistered"},
+    )
     world.labels.write(runtime)
+    now = datetime.now(UTC)
+    when = now.isoformat()
+    execution.live_clock = True
+    parent = execution.snapshot["parents"][0]
+    titles = (
+        "収集処理の回帰テスト",
+        "画面の構成案を確認",
+        "学習ジョブの結果を確認",
+        "再開条件の確認",
+        "取得結果の比較",
+        "スクリーンショットの準備",
+        "READMEの記述を更新",
+        "旧記録の対応を確認",
+    )
+    actions = {
+        11: "pytestで収集処理の回帰テストを実行しています。",
+        13: "学習ジョブのログで終了理由を確認しました。",
+        14: "先行PRの確認が終わるまで待機します。",
+    }
+    for child, title in zip(parent["children"], titles, strict=True):
+        child["title"]["text"] = title
+        child["title"]["status"] = "visible"
+        child["title"]["source"] = "parent_registry.task"
+        child["observed_at"] = when
+        child["last_activity_at"] = (now - timedelta(minutes=2)).isoformat()
+        child["summary"]["message"]["received_at"] = child["last_activity_at"]
+        if child["child"] in actions:
+            child["summary"]["message"]["text"] = actions[child["child"]]
+    running = parent["children"][0]
+    running["run"]["started_at"] = (now - timedelta(minutes=12)).isoformat()
+    steps = running["summary"]["messages"]
+    for step in steps:
+        if step["received_at"]:
+            step["received_at"] = when
+    start = steps[0]
+    steps[:0] = [
+        {
+            **start,
+            "received_at": (now - timedelta(minutes=minutes)).isoformat(),
+            "text": message,
+        }
+        for minutes, message in (
+            (12, "変更対象のテストとREADMEを確認します。"),
+            (10, "親と子それぞれの表示状態をテスト用データに揃えました。"),
+            (8, "親の作業状態が10秒更新で追従することを確認します。"),
+            (6, "取得が遅い間は直前の一覧と最終更新時刻を保持します。"),
+            (4, "画面幅を変えて一覧と詳細を開きます。"),
+        )
+    ]
+    stalled = deepcopy(running)
+    stalled.update(child=20, updates_stalled=True)
+    stalled["title"]["text"] = "結果の受信を確認"
+    stalled["summary"]["message"]["text"] = "取得結果の確認を始めます。"
+    stalled["last_activity_at"] = (now - timedelta(minutes=7)).isoformat()
+    failed = parent["children"].pop(2)
+    parent["children"].append(stalled)
+    execution.snapshot["parents"].extend(
+        [{**parent, "parent": 2, "children": [failed]}, {**parent, "parent": 3, "children": []}]
+    )
+    transcripts = {
+        "board-owner-1": (
+            "claude",
+            "一覧の表示と子の状態判定を確認しています。詳細を開いた際のスクロールと"
+            "キーボード操作を確認し、更新後の表示をテストしています。再取得の間も前回の一覧を表示します。",
+        ),
+        "board-owner-2": ("codex", "学習結果の確認を依頼しました。"),
+        "board-owner-3": ("claude", "次のレビュー依頼を待っています。"),
+        "browser-unregistered": ("codex", "操作テストを終えました。"),
+    }
+    for session_id, (engine, action) in transcripts.items():
+        event = (
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": action},
+                        {"type": "thinking", "thinking": "次の確認項目を整理する"},
+                    ],
+                },
+            }
+            if engine == "claude"
+            else {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": action}],
+                },
+            }
+        )
+        (tmp_path / f"{session_id}.jsonl").write_text(
+            json.dumps({**event, "timestamp": when}) + "\n"
+        )
+    monkeypatch.setattr(
+        execution.api.runtime,
+        "_transcript_path",
+        lambda engine, session_id, env: tmp_path / f"{session_id}.jsonl",
+    )
+    with world.store.transaction() as connection:
+        connection.executemany(
+            "UPDATE name_assignments SET identifier=? WHERE repo='o/r' AND parent=?",
+            [("掲示板の実況表示", 1), ("ボール学習の評価", 2), ("Web表示の改善", 3)],
+        )
     root = world.question_for_human(
         to=["human", world.assignments[2].name],
         body='@human <img src=x onerror="alert(1)"> を文字として表示',
