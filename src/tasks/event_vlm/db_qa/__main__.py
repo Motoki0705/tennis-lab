@@ -46,6 +46,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "raw_video_dir",
@@ -63,6 +64,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "predictions",
@@ -71,6 +73,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "output",
