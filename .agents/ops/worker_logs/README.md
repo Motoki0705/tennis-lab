@@ -127,10 +127,14 @@ CLIは委任・レビュー・マージや担当終了で監査記録を捕捉�
 
 運用の導入時に `spin ops install parent-publications` と `spin ops on parent-publications` を実行する。
 `tennis-lab-parent-publications.service` が5分ごとに、担当中と終了済みのワーカーログと判断ログを回収する。
-回収は担当中の親を先に確認し、開始から120秒を過ぎたら次の親の処理を後の回に回す。
-途中で止まった場合、次回は最後に着手した親の次から確認する。
+回収は担当中の親を先に確認する。判断ログは初回に原本を検証し、journal・batch・捕捉ファイルの
+識別情報が同じ間は確認結果を再利用する。`parent status` は現在の原本を読む。
+開始から120秒で処理中の親も中断し、`maintenance_budget_exhausted` を記録する。
+次回は中断した親を先に確認する。確認が1件も進まなかった回の次は中断した親の次に進む。
 `parent status` の `publication_maintenance.sweep` に直近の回収結果、処理段階、親番号、未確認の親数を表示する。
-systemdが時間制限で停止した場合は `service_timeout` を記録する。親を指定した手動回収の結果は `publication_maintenance.targeted` に出る。
+systemdの130秒の制限で停止した場合は `service_timeout` を記録する。親を指定した手動回収の結果は `publication_maintenance.targeted` に出る。
+通常操作に伴う回収はワーカーログに30秒、引継ぎなどで行う判断ログ公開に60秒の上限を設ける。
+上限に達した回の `publication_budget_exhausted` と残件は通常応答または終了checkpointに残る。
 `remaining_publications` で現在の残件と個別の原因を確認し、原因を直した後は以下の復旧手順で対象を照合できる。
 
 ## 状態と復旧CLI

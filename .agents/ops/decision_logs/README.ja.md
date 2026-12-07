@@ -319,8 +319,8 @@ private batchに `publication_actor` を固定し、旧batchは既存の公開�
           # 既存instruction.md・final.md・meta.jsonは変更しない。
 ```
 
-eventの正本は共通の `{record, sanitization}` envelopeそのもの。READMEは、そのHEADに
-ある公開記録と既存workerファイルから生成する。非公開の捕捉・公開stateやLLMを参照しない。
+eventの正本は共通の `{record, sanitization}` envelopeそのもの。各親のREADMEは、そのHEADに
+ある対象親の公開記録と既存workerファイルから生成する。
 因果参照に沿って並べ、独立した記録間だけ時刻・IDで順を固定する。分岐・合流を含む活動を分け、
 **時刻・対象｜結果｜親の判断と理由｜次の行動・実行状態｜根拠** の表にする。
 結果・判断・行動snapshot・訂正はそれぞれの参照と逆参照を残す。原文はescapeし、
@@ -331,7 +331,7 @@ MarkdownリンクやHTMLとして挿入しない。各階層に上下・活動�
 workerファイルが後着したら既存フォルダーのREADMEと相互にリンクし、起動前拒否後の
 initial再試行でも先に公開したターンのアドレスを保つ。指示・最終報告の本文は複製しない。
 
-イベントのない親も含め、入力の全workerに導線を生成する。イベントが一切ない入力も扱う。
+監査用の全体生成は、イベントのない親も含めて全workerに導線を生成する。
 ターンのキーは `(repo.casefold(), parent, issue, delegation_key, sequence)`。
 activity、phase、initial/resumeはキーにしない。検証済みworker3ファイルとイベントのターンの
 和集合を列挙し、公開workerターンを分母とする対応あり・なし、イベントのみ、和集合の数を分ける。
@@ -343,7 +343,7 @@ activity、phase、initial/resumeはキーにしない。検証済みworker3フ�
 失敗ターンにも、公開finalがあると装わずREADMEを置ける。非公開の待機件数は公開された型付き
 観測がある場合だけ表示し、それ以外の **公開待ち** は `decision-log-status` での照合へ案内する。
 公開PRは観測時点の表示とし、後からmainの3ファイルが入力へ届けば検証して所在を更新する。
-後着ファイルの照合は定期サービスが行い、個別の修復には `publish-decision-log --retry` を使える。
+後着ファイルは対象親の次の公開で照合する。個別の修復には `publish-decision-log --retry` を使える。
 
 ### ターンと担当終了の型付き観測
 
@@ -431,8 +431,9 @@ public `Guard` を通す。切詰め後の文章と区切り文字を付けた�
 ## 限定公開例外と復旧
 
 [既存workerの3ファイル例外](../worker_logs/README.md#専用prと限定merge例外)とは別の条件とする。
-専用branchは `decision-log/parent-<P>/<random-batch-key>`。公開用のdetached worktreeは
-元repoの `.claude/worktrees/decision-log-<batch-key>-<revision>` にだけ作る。
+専用branchは `decision-log/parent-<P>/<random-batch-key>`。新しいrevisionは一時Git indexで作り、
+確認まで検査済みcommitをローカルrefに保持する。既存のdetached worktreeがある旧revisionは
+元repoの `.claude/worktrees/decision-log-<batch-key>-<revision>` から続行する。
 各revisionは固定mainを唯一の親とする1 commit。
 以下の機械検査を満たしたこの専用PRだけが、Codexレビュー・`Python`・`AGENT_AUTO_MERGE` を
 要求せずcreate/mergeできる。
@@ -440,16 +441,16 @@ public `Guard` を通す。切詰め後の文章と区切り文字を付けた�
 - 全raw差分、旧/新mode、blobのバイト列を確認する。新規eventは親/活動/IDの正規パスにあり、
   固定したjournal envelopeと一致すること。既存eventとworkerファイルは不変。
   削除・rename・symlink・実行可能ファイル・gitlink・余分なファイル・コード/規則の変更を拒否する。
-- schema・graph・metadata・本文・パス・リンクを検査する。必要なREADMEがすべて存在し、
-  PRのHEADの正本からの再生成とバイト単位で一致すること。任意の文章、欠落ページ、
-  正本から生成されないREADMEの変更を拒否する。
-  公開計画を再利用するのは、検査対象のログツリー全体が生成済みのバイト列と一致する場合に限る。
+- 対象親のschema・graph・metadata・本文・パス・リンクと、全ファイル名に対する新規event IDの一意性を検査する。
+  対象親のREADMEとGitの親ディレクトリ一覧から作る親一覧は、PRのHEADからの再生成とバイト単位で一致すること。
+  既に公開した親のページは、同じパスで読め、その親の次の公開で更新する。
+  旧rendererで作成済みのrevisionは従来の全ツリー検査を適用する。
 - origin/repo、branch、固定marker、HEAD、mainというbase ref、件数と、全ページの
   GitHub PRファイル名/変更種別を確認し、merge直前にPRを再取得する。
 
-merge前に最新mainをfetchし、固定baseとログ配下の木を照合する。baseの子孫でログ配下が同じ場合は検査済みrevisionを再利用する。
-木が変わった場合は全記録の和集合から再生成し、正確なleaseで同じPR branchを更新する。他の親・子の記録とリンクを保持する。
-ログ配下の木の変化を3回観測したら、待機やpollをせず `pending / main_advanced` で後の明示再実行へ返す。
+merge前に最新mainをfetchし、対象親のツリー、親一覧とその入力の親ディレクトリ一覧を固定baseと照合する。
+同じ入力を持つbaseの子孫では検査済みrevisionを再利用する。入力が変わればその範囲を再生成し、正確なleaseで同じPR branchを更新する。
+入力の変化を3回観測したら、待機やpollをせず `pending / main_advanced` で後の明示再実行へ返す。
 GitHubの古い `base.sha` はsnapshotであり、main更新を消す理由にしない。
 HEAD指定でmergeし、実際のmerge treeの生成内容、mainの祖先関係、保存したenvelopeを照合する。
 最終fetchからmergeの間の外部更新もmerge treeで検出する。生成が不一致なら

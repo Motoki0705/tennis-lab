@@ -839,7 +839,8 @@ def test_issue_maintenance_timer_installs_without_starting(
     assert "improvement-extract" not in service
     assert "ExecStart=%h/.local/bin/tl parent " in service
     if target == "parent-publications":
-        assert "TimeoutStartSec=5min" in service
+        assert "TimeoutStartSec=130s" in service
+        assert "TimeoutStopSec=10s" in service
         assert any(
             line.startswith("ExecStopPost=%h/.local/bin/tl parent ")
             and line.endswith("maintain-publications --service-exit")
@@ -851,7 +852,9 @@ def test_issue_maintenance_timer_installs_without_starting(
     ]
 
 
-def test_ci_watch_installs_timer_and_launcher_without_starting(control: ControlEnv) -> None:
+def test_ci_watch_installs_timer_and_launcher_without_starting(
+    control: ControlEnv,
+) -> None:
     assert control.run("install", "ci-watch").returncode == 0
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
     timer = config / "tennis-lab-ci-watch.timer"

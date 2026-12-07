@@ -7,7 +7,14 @@ from typing import Any
 from worker_logs.journal import require
 from worker_logs.schema import integer
 
-from .navigation import EVENT, NavigationSnapshot, event_path, records, render
+from .navigation import (
+    EVENT,
+    NavigationSnapshot,
+    event_path,
+    records,
+    render,
+    render_parent,
+)
 
 
 def changes(raw: bytes) -> dict[str, str]:
@@ -39,6 +46,7 @@ def verify(
     parent: int,
     expected: dict[str, bytes],
     planned: NavigationSnapshot | None = None,
+    parents: frozenset[int] | None = None,
 ) -> None:
     """No code, worker-log edits, old event edits, or handwritten README text."""
     require(bool(diff), "unsafe_diff")
@@ -64,7 +72,12 @@ def verify(
     )
     added = set(new_records) - set(old_records)
     require(added == set(expected) - set(old_records), "unsafe_diff")
-    generated = planned.readmes if planned is not None else render(after, new_rows)
+    if planned is not None:
+        generated = planned.readmes
+    elif parents is not None:
+        generated = render_parent(after, new_rows, parents)
+    else:
+        generated = render(after, new_rows)
     require(
         all(after.get(n) == raw for n, raw in generated.items()),
         "prepared_content_changed",

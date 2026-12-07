@@ -19,6 +19,16 @@ def branch(parent: int, key: str, repairs: int = 0) -> str:
     return f"decision-log/parent-{parent}/{key}{suffix}"
 
 
+def automatic_merge_retry(batch: dict[str, Any]) -> bool:
+    return (
+        batch["error"] == "merge_conflict"
+        and batch["merge_attempted"] is False
+        and (
+            batch["stage"] != "merge_rejected" or batch.get("merge_http_status") == 405
+        )
+    )
+
+
 @contextmanager
 def publication_lock(path: Path) -> Iterator[None]:
     """Do not expose a private storage path when lock or persistence fails."""
@@ -152,10 +162,15 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
         )
         require(isinstance(batch["revisions"], list), "journal_invalid")
         for revision in batch["revisions"]:
-            fields(revision, {"base", "head"})
+            fields(
+                revision,
+                {"base", "head"}
+                | ({"navigation"} if "navigation" in revision else set()),
+            )
             require(
                 digest(revision["base"], 40)
-                and (revision["head"] is None or digest(revision["head"], 40)),
+                and (revision["head"] is None or digest(revision["head"], 40))
+                and revision.get("navigation", "legacy") in {"legacy", "parent"},
                 "journal_invalid",
             )
         if batch["state"] == "merged":

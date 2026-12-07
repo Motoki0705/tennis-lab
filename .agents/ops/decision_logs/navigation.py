@@ -41,6 +41,8 @@ EVENT = re.compile(
     rf"{re.escape(ROOT)}/parent-([1-9][0-9]*)/activity-([a-f0-9]{{32}})"
     r"/event-([a-f0-9]{32})\.json"
 )
+PARENT_DIRECTORY = re.compile(rf"{re.escape(ROOT)}/parent-([1-9][0-9]*)")
+PARENT_INDEX_MARKER = b"<!-- decision-log-parent-index:v1 -->\n"
 KIND = {"result": "結果", "decision": "判断", "action": "行動", "correction": "訂正"}
 STATE = {
     "decided_not_executed": "判断済み未実行",
@@ -132,9 +134,13 @@ class NavigationSnapshot:
     event_paths: tuple[str, ...]
 
 
-def snapshot(files: dict[str, bytes]) -> NavigationSnapshot:
+def snapshot(
+    files: dict[str, bytes], parents: frozenset[int] | None = None
+) -> NavigationSnapshot:
     rows = records(files)
-    readmes = render(files, rows)
+    readmes = (
+        render(files, rows) if parents is None else render_parent(files, rows, parents)
+    )
     # The source envelopes and worker triples are unchanged by the overlay.
     # render() has checked links and anchors against these exact output bytes.
     return NavigationSnapshot(
@@ -146,7 +152,73 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
     return render(files, records(files))
 
 
-def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, bytes]:
+def parent_index_paths(parents: frozenset[int]) -> tuple[str, ...]:
+    pages = (len(parents) + INDEX_ROWS - 1) // INDEX_ROWS
+    if pages <= 1:
+        return (f"{ROOT}/README.md",)
+    return (
+        f"{ROOT}/README.md",
+        *(
+            f"{ROOT}/parent-index-directories-{i:04d}/README.md"
+            for i in range(1, pages + 1)
+        ),
+    )
+
+
+def render_parent(
+    files: dict[str, bytes], rows: list[dict[str, Any]], parents: frozenset[int]
+) -> dict[str, bytes]:
+    """Generate the selected parent's pages and an index backed by Git paths."""
+    root, *chunks = parent_index_paths(parents)
+    directories = [f"{ROOT}/parent-{parent}" for parent in sorted(parents)]
+    index = {}
+
+    def entries(source: str, targets: list[str]) -> str:
+        return "".join(
+            "- " + link(source, path, f"親issue #{path.rpartition('-')[2]}") + "\n"
+            for path in targets
+        )
+
+    lines = (
+        "# 親の結果・判断記録\n\n結果・判断・件数は各親のページを参照してください。\n\n"
+    )
+    if chunks:
+        for i, path in enumerate(chunks):
+            offset = i * INDEX_ROWS
+            links = [link(path, root, "親一覧")]
+            if i:
+                links.append(link(path, chunks[i - 1], "前のページ"))
+            if i + 1 < len(chunks):
+                links.append(link(path, chunks[i + 1], "次のページ"))
+            index[path] = (
+                f"# 親一覧（{i + 1} / {len(chunks)}）\n\n"
+                + " · ".join(links)
+                + "\n\n"
+                + entries(path, directories[offset : offset + INDEX_ROWS])
+            ).encode("utf-8")
+        lines += (
+            link(root, chunks[0], f"全{len(parents)}件の一覧（{len(chunks)}ページ）")
+            + "\n"
+        )
+    else:
+        lines += entries(root, directories)
+    index[root] = PARENT_INDEX_MARKER + lines.encode("utf-8")
+    for path, raw in index.items():
+        require(len(raw) < PAGE_BYTES, "prepared_content_changed")
+        Guard().check([path, raw.removeprefix(PARENT_INDEX_MARKER).decode("utf-8")])
+
+    return render(
+        files, rows, root_pages=index, parent_directories=frozenset(directories)
+    )
+
+
+def render(
+    files: dict[str, bytes],
+    rows: list[dict[str, Any]],
+    *,
+    root_pages: dict[str, bytes] | None = None,
+    parent_directories: frozenset[str] = frozenset(),
+) -> dict[str, bytes]:
     """Return every required README. No clock, private state, Git, or LLM calls.
 
     Rows are the validated records from this exact snapshot.
@@ -154,7 +226,7 @@ def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, byt
     turn_inventory = inventory(files, rows)
     turn_groups = by_prefix(turn_inventory)
     if not rows and not turn_inventory:
-        return {}
+        return root_pages or {}
     by_id = {r["id"]: r for r in rows}
     labels = {r["id"]: f"{KIND[r['kind']]} {i}" for i, r in enumerate(rows, 1)}
     result_states = states(rows)
@@ -178,7 +250,9 @@ def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, byt
 
     event_parents = {r["scope"]["parent"] for r in rows}
     parents = sorted(event_parents | {key[1] for key in turn_inventory})
-    views: dict[str, list[dict[str, Any]]] = {f"{ROOT}/README.md": rows}
+    views: dict[str, list[dict[str, Any]]] = (
+        {f"{ROOT}/README.md": rows} if root_pages is None else {}
+    )
     titles = {f"{ROOT}/README.md": "親の結果・判断記録"}
     turns = {
         key: item.directory
@@ -493,7 +567,7 @@ def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, byt
             + " |"
         )
 
-    generated: dict[str, bytes] = {}
+    generated: dict[str, bytes] = dict(root_pages or {})
     table_header = [
         "| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |",
         "| --- | --- | --- | --- | --- |",
@@ -911,11 +985,16 @@ def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, byt
             ]
         lines += detail_table(path, selected)
         save(path, lines)
-    validate_links({**files, **generated}, generated)
+    validate_links({**files, **generated}, generated, directories=parent_directories)
     return generated
 
 
-def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
+def validate_links(
+    files: dict[str, bytes],
+    readmes: dict[str, bytes],
+    *,
+    directories: frozenset[str] = frozenset(),
+) -> None:
     """Check all generated relative targets and record anchors in the same tree."""
     names: list[str] | None = None
     for source, raw in readmes.items():
@@ -926,7 +1005,7 @@ def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
             path, _, anchor = target.partition("#")
             name = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
             require(name.startswith(ROOT + "/"), "unsafe_reference")
-            if name not in files:
+            if name not in files and name not in directories:
                 if names is None:
                     names = sorted(files)
                 prefix = name + "/"

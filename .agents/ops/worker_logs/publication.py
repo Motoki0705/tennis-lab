@@ -480,6 +480,47 @@ class Publisher:
             f"Publish worker log for issue {source['issue']} turn {source['sequence']}"
         )
 
+    def index_commit(self, base: str, files: dict[str, bytes], message: str) -> str:
+        """Build a one-parent commit using an isolated Git index and exact blobs."""
+        with tempfile.TemporaryDirectory(prefix="publication-index-") as directory:
+            root = Path(directory)
+            index = root / "index"
+            names = sorted(files)
+            self.git("read-tree", base, index=index)
+            entries = []
+            for offset in range(0, len(names), 100):
+                selected = names[offset : offset + 100]
+                paths = []
+                for i, name in enumerate(selected, offset):
+                    path = root / str(i)
+                    path.write_bytes(files[name])
+                    paths.append(str(path))
+                blobs = self.git(
+                    "hash-object", "-w", "--no-filters", "--", *paths
+                ).split()
+                require(len(blobs) == len(selected), "git_failed")
+                entries.extend(
+                    b"100644 " + blob + b"\t" + name.encode() + b"\0"
+                    for name, blob in zip(selected, blobs, strict=True)
+                )
+            self.git(
+                "update-index",
+                "-z",
+                "--index-info",
+                stdin=b"".join(entries),
+                index=index,
+            )
+            tree = self.git("write-tree", index=index).decode().strip()
+        sign = self.git(
+            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
+        ).strip()
+        signing = ("-S",) if sign == b"true" else ()
+        return (
+            self.git("commit-tree", *signing, tree, "-p", base, "-m", message)
+            .decode()
+            .strip()
+        )
+
     def commit_from_index(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
         ref = f"refs/heads/{row['branch']}"
         refs = (
@@ -509,38 +550,7 @@ class Publisher:
             not self.git("ls-tree", row["base"], "--", *directories).strip(),
             "record_already_exists",
         )
-        with tempfile.TemporaryDirectory(prefix="worker-log-index-") as directory:
-            index = Path(directory) / "index"
-            self.git("read-tree", row["base"], index=index)
-            entries = []
-            for name, raw in sorted(targets.items()):
-                blob = self.git("hash-object", "-w", "--stdin", stdin=raw).strip()
-                entries.append(b"100644 " + blob + b"\t" + name.encode() + b"\0")
-            self.git(
-                "update-index",
-                "-z",
-                "--index-info",
-                stdin=b"".join(entries),
-                index=index,
-            )
-            tree = self.git("write-tree", index=index).decode().strip()
-        sign = self.git(
-            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
-        ).strip()
-        signing = ("-S",) if sign == b"true" else ()
-        head = (
-            self.git(
-                "commit-tree",
-                *signing,
-                tree,
-                "-p",
-                row["base"],
-                "-m",
-                self.commit_message(row),
-            )
-            .decode()
-            .strip()
-        )
+        head = self.index_commit(row["base"], targets, self.commit_message(row))
         self.verify(row, files, head)
         self.git("update-ref", ref, head, "0" * 40)
         return head

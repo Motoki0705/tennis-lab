@@ -6,7 +6,6 @@ import fcntl
 import os
 import re
 import subprocess
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,16 +14,20 @@ from typing import Any
 from worker_logs.journal import PublicationError, atomic, decode, locked, require
 from worker_logs.lifecycle import record_exit
 from worker_logs.ownership import publication_owner
-from worker_logs.reconciliation import continue_workers, remaining_publications
+from worker_logs.reconciliation import (
+    RemainingPublication,
+    continue_workers,
+    remaining_worker_publications,
+)
 from worker_logs.safety import Guard
 from worker_logs.schema import sha
 
 from .log_publication import publish_decision_boundary
+from .publication_deadline import PublicationBudgetExpired, publication_budget
+from .publication_inventory import decision_inventory
 from .state import Store
 
 FAILURES = (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError)
-# Stop starting new parents before systemd's five-minute hard limit. A
-# checkpoint before each phase also survives a single slow or killed attempt.
 SWEEP_BUDGET_SECONDS = 120
 REPORT_FIELDS = ("status", "stage", "parent", "checked", "total", "error", "updated_at")
 
@@ -166,21 +169,46 @@ def recover_parent(
         store, repo, parent, owner["session"], owner["generation"]
     )
     error = None
-    workers = []
     pending = None
-    stage("worker_logs")
-    try:
-        workers = continue_workers(
-            repo, parent, state_dir=store.directory, owner_check=current
+    directory = store.directory
+    cache = report_path(repo, directory, None).with_name("inventory") / f"{parent}.json"
+
+    def decisions_remaining() -> RemainingPublication | None:
+        return decision_inventory(
+            repo,
+            parent,
+            state_dir=directory,
+            cache_path=cache,
+            on_miss=lambda: stage("inventory"),
         )
-        error = next((log["error"] for log in workers if log.get("error")), None)
-    except FAILURES as exc:
-        error = failure(exc)
-    stage("inventory")
+
+    def worker_action(item: dict[str, Any]) -> bool:
+        return item["state"] in {"captured", "ready", "pending"} or (
+            item["state"] == "blocked"
+            and "journal_reason" not in item
+            and "next_action" not in item
+        )
+
     try:
-        pending = remaining_publications(repo, parent, state_dir=store.directory)
-        pending_decisions = any(item["kind"] == "decision_log" for item in pending)
-        if pending_decisions:
+        workers = remaining_worker_publications(repo, parent, state_dir=directory)
+        pending = list(workers)
+        attempted = any(worker_action(item) for item in workers)
+        if attempted:
+            stage("worker_logs")
+            logs = continue_workers(
+                repo, parent, state_dir=directory, owner_check=current
+            )
+            error = next((log["error"] for log in logs if log.get("error")), None)
+            pending = remaining_worker_publications(repo, parent, state_dir=directory)
+        decision = decisions_remaining()
+        if decision:
+            pending.append(decision)
+        if (
+            decision
+            and "journal_reason" not in decision
+            and "next_action" not in decision
+        ):
+            attempted = True
             stage("decision_logs")
             decisions = publish_decision_boundary(
                 repo,
@@ -191,12 +219,14 @@ def recover_parent(
                 owner_check=current,
             )
             error = error or decisions.get("error")
-            stage("inventory")
-            pending = remaining_publications(repo, parent, state_dir=store.directory)
+            decision = decisions_remaining()
+            pending.pop()
+            if decision:
+                pending.append(decision)
         error = error or next(
             (item["error"] for item in pending if item.get("error")), None
         )
-        if owner["status"] == "ended" and (workers or pending_decisions or error):
+        if owner["status"] == "ended" and attempted:
             stage("publication_exit")
             record_exit(
                 repo,
@@ -214,8 +244,20 @@ def recover_parent(
 
 
 def maintain(repo: str, store: Store, root: Path, parent: int | None) -> dict[str, Any]:
+    try:
+        with publication_budget(SWEEP_BUDGET_SECONDS):
+            return _maintain(repo, store, root, parent)
+    except PublicationBudgetExpired:
+        # A competing process can hold the sweep lock before our first receipt.
+        report = new_report(None)
+        report.update(status="partial", error="maintenance_budget_exhausted")
+        return {"checked": 0, "remaining": [], "maintenance": public_report(report)}
+
+
+def _maintain(
+    repo: str, store: Store, root: Path, parent: int | None
+) -> dict[str, Any]:
     path = report_path(repo, store.directory, parent)
-    deadline = time.monotonic() + SWEEP_BUDGET_SECONDS
     # Serialize sweeps of the same scope. The exit hook takes only the short
     # report lock, so it can record systemd's result even after a hard kill.
     with locked(path.with_suffix(".run.json")):
@@ -234,6 +276,7 @@ def maintain(repo: str, store: Store, root: Path, parent: int | None) -> dict[st
                 report["stage"] = name
                 save_report(path, report)
 
+        results = []
         try:
             with store.snapshot():
                 owners = {
@@ -254,29 +297,29 @@ def maintain(repo: str, store: Store, root: Path, parent: int | None) -> dict[st
                 and previous["checked"] != previous["total"]
                 and previous["parent"] in owners
             ):
-                # Continue past the last attempted parent, including when it
-                # consumed the hard limit, so later parents still get a turn.
-                pivot = order.index(previous["parent"]) + 1
+                # An interrupted parent can use the first slot next time.
+                # Rotate past it after an entire pass with no progress.
+                pivot = order.index(previous["parent"])
+                if not previous["checked"] or previous["stage"] == "finished":
+                    pivot += 1
                 order = order[pivot:] + order[:pivot]
             report["total"] = len(order)
-            results = []
             for n in order:
-                if report["checked"] and time.monotonic() >= deadline:
-                    break
                 report["parent"] = n
+                report["stage"] = "inventory"
                 result = recover_parent(repo, store, root, n, owners[n], stage)
                 if result["remaining"] or result["error"]:
                     results.append(result)
                 if result["error"]:
                     report["parent_errors"][str(n)] = result["error"]
                 report["checked"] += 1
-            if report["checked"] < len(order):
-                report.update(status="partial", error="maintenance_budget_exhausted")
-            elif report["parent_errors"]:
+            if report["parent_errors"]:
                 report.update(status="failed", error="publication_failed")
             else:
                 report.update(status="completed", error=None)
             report["stage"] = "finished"
+        except PublicationBudgetExpired:
+            report.update(status="partial", error="maintenance_budget_exhausted")
         except FAILURES as exc:
             report.update(status="failed", error=failure(exc))
             raise
