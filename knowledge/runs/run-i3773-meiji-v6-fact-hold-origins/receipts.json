@@ -1,0 +1,16 @@
+{
+  "baseline_head": "1a03aa9a6deab78519c5dfcc88ed1805a9472fe8",
+  "implementation_head": "fd9c8b483f2e963376cc9ccee5808c4e9b25e7d9",
+  "terminal_gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+  "serve_observations_sha256": "ef1092c85b2895723c324fbe8bd0fd7e24a1a71b33fea0ecfe44ea75bd982195",
+  "projects_sha256": "202507f5b69b650c63ab240da76a51805bb06e161503bcccd26d41e9db2d3ab1",
+  "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
+  "c16_sha256": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+  "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+  "scored_splits": [
+    "train",
+    "val"
+  ]
+}

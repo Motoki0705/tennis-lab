@@ -1,0 +1,904 @@
+{
+  "auto": {
+    "confirmed": {
+      "test": 562,
+      "train": 2519,
+      "val": 676
+    },
+    "documented_codes_verified": [
+      "boundary_spanned",
+      "contact_court_side_unresolved",
+      "contact_probable",
+      "contact_side_unknown",
+      "contact_x_side_unresolved",
+      "contact_zone_boundary_spanned",
+      "court_pair_unresolved",
+      "court_roster_incomplete",
+      "court_roster_not_stable",
+      "court_side_undecided",
+      "flight_gap_contact_possible",
+      "hitter_side_unknown",
+      "intercepted_before_bounce",
+      "landing_bin_unresolved",
+      "landing_x_side_unresolved",
+      "line_boundary_spanned",
+      "near_line",
+      "opponent_half_ambiguous",
+      "out_direction_uncertain",
+      "root_only_low_confidence",
+      "rule_serve_within_clip_lead_in",
+      "same_side_competing_players",
+      "same_side_or_unresolved_consecutive_contacts",
+      "score_after_unresolved",
+      "score_before_unresolved",
+      "score_uncertainty_propagated",
+      "self_court_bounce",
+      "serve_not_observed",
+      "service_fault_followed_by_return",
+      "terminal_landing_followed_by_contact",
+      "too_far",
+      "tracking_gap",
+      "trajectory_coverage_gap",
+      "trajectory_flights_disagree",
+      "trajectory_ground_contact_unresolved",
+      "trajectory_residual_too_large",
+      "trajectory_time_unresolved"
+    ],
+    "hold_origin_coverage": [
+      {
+        "available": 465,
+        "held": 465,
+        "missing_by_reason": {},
+        "split": "test"
+      },
+      {
+        "available": 2064,
+        "held": 2064,
+        "missing_by_reason": {},
+        "split": "train"
+      },
+      {
+        "available": 575,
+        "held": 575,
+        "missing_by_reason": {},
+        "split": "val"
+      }
+    ],
+    "policy_groups_equal": 66,
+    "scored_splits": [
+      "train",
+      "val"
+    ],
+    "sha256": {
+      "audit": "1b110d7b9ef0f274986a02ac8175c7a7fd6e3954c3ed343a5c3bfb22950bf7f5",
+      "facts": "854898a0bd1e1fb889a7dfc8e055eb89fc4980335f3db8d3585490c2b5afa873",
+      "scenes": "5f973afad286698da226d45f1c34a07b289a700e4bb41da7844ffe213edefe0e",
+      "statistics": "3ead1d337ceefcc264bbad1129f79746d73c6b50df78197340dbf07a51ad9502"
+    },
+    "strict_cells_byte_equal": 3304,
+    "winner_and_score_causes": [
+      {
+        "count": 2,
+        "kind": "point_winner",
+        "split": "test",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 7,
+        "held_prediction_accuracy": 0.75,
+        "held_prediction_correct": 3,
+        "held_prediction_evaluated": 4,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "val",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 3,
+        "kind": "point_winner",
+        "split": "test",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 3,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 3,
+        "held_prediction_evaluated": 3,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "val",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 0.0,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "val",
+        "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 0.0,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "serve_not_observed"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "service_fault_followed_by_return"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner",
+        "split": "test",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "val",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "tracking_gap"
+      },
+      {
+        "count": 2,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 6,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 3,
+        "held_prediction_evaluated": 3,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 3,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
+      },
+      {
+        "count": 2,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 13,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 11,
+        "held_prediction_evaluated": 11,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 3,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 3,
+        "held_prediction_evaluated": 3,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 0.0,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "serve_not_observed"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "service_fault_followed_by_return"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "tracking_gap"
+      },
+      {
+        "count": 2,
+        "kind": "score_before",
+        "split": "test",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 6,
+        "held_prediction_accuracy": 0.8,
+        "held_prediction_correct": 4,
+        "held_prediction_evaluated": 5,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "contact_side_unknown"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 3,
+        "kind": "score_before",
+        "split": "test",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "intercepted_before_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "same_side_or_unresolved_consecutive_contacts"
+      },
+      {
+        "count": 2,
+        "kind": "score_before",
+        "split": "test",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 13,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 11,
+        "held_prediction_evaluated": 11,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 3,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 3,
+        "held_prediction_evaluated": 3,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "serve_not_observed"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "service_fault_followed_by_return"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "terminal_landing_followed_by_contact"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "tracking_gap"
+      }
+    ]
+  },
+  "reviewed_sequence": {
+    "confirmed": {
+      "test": 1140,
+      "train": 4850,
+      "val": 1270
+    },
+    "documented_codes_verified": [
+      "ambiguous_event_order",
+      "body_position_invalid",
+      "boundary_spanned",
+      "contact_court_side_unresolved",
+      "contact_probable",
+      "contact_uncertain",
+      "contact_x_side_unresolved",
+      "contact_zone_boundary_spanned",
+      "court_pair_unresolved",
+      "court_roster_incomplete",
+      "court_roster_not_stable",
+      "flight_gap_contact_possible",
+      "flight_gap_missing_measured_anchors",
+      "gt_serve_number_unresolved",
+      "human_review_conflict",
+      "landing_x_side_unresolved",
+      "line_boundary_spanned",
+      "multiple_candidates",
+      "near_line",
+      "no_confirmed_scoring_anchor",
+      "opponent_half_ambiguous",
+      "out_direction_uncertain",
+      "outcome_dependent_confirmation",
+      "pair_assignment_unresolved",
+      "player_not_observed",
+      "point_or_value_unobserved",
+      "point_truncated",
+      "prior_serve_result_unresolved",
+      "replay_call_unobserved",
+      "replay_service_line_unconfirmed",
+      "root_only_low_confidence",
+      "same_side_or_unresolved_consecutive_contacts",
+      "score_uncertainty_propagated",
+      "self_court_bounce",
+      "serve_restart_tracking_gap",
+      "serve_result_unobserved",
+      "service_box_side_unknown",
+      "terminal_cause_other",
+      "terminal_gt_visual_serve_result_unknown",
+      "timing_window_crosses_zone",
+      "timing_window_outside_clip",
+      "timing_window_position_missing",
+      "too_far",
+      "tracking_gap",
+      "trajectory_coverage_gap",
+      "trajectory_ground_contact_unresolved",
+      "trajectory_residual_too_large",
+      "trajectory_time_unresolved",
+      "uncertain_contact",
+      "uncertain_landing"
+    ],
+    "hold_origin_coverage": [
+      {
+        "available": 224,
+        "held": 224,
+        "missing_by_reason": {},
+        "split": "test"
+      },
+      {
+        "available": 823,
+        "held": 823,
+        "missing_by_reason": {},
+        "split": "train"
+      },
+      {
+        "available": 199,
+        "held": 199,
+        "missing_by_reason": {},
+        "split": "val"
+      }
+    ],
+    "policy_groups_equal": 79,
+    "scored_splits": [
+      "train",
+      "val"
+    ],
+    "sha256": {
+      "audit": "351c13275af9c40c4a22ba90fea2db7e9098f157a5dbf9bd3fc90188c820f1e0",
+      "facts": "7f83191b859e4a1142ea60f0824a475db1f30d56f3418bad729ddbc150874ab6",
+      "scenes": "beb91168e51f2fcc0bb82c9f2d2bd49ac32507086fc7d4f8078b460d1d36d279",
+      "statistics": "e9db4f7087e6e0f5ae56153f84962f056229967da42ee9ad725f8122a20dca79"
+    },
+    "strict_cells_byte_equal": 3412,
+    "winner_and_score_causes": [
+      {
+        "count": 1,
+        "kind": "point_winner",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "val",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_missing_measured_anchors"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 0.5,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 2,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "serve_restart_tracking_gap"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner",
+        "split": "train",
+        "upstream_reason_code": "uncertain_contact"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner_pair",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner_pair",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner_pair",
+        "split": "val",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner_pair",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_missing_measured_anchors"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 0.5,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 2,
+        "kind": "point_winner_pair",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner_pair",
+        "split": "val",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "point_winner_pair",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "point_winner_pair",
+        "split": "train",
+        "upstream_reason_code": "serve_restart_tracking_gap"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "point_winner_pair",
+        "split": "train",
+        "upstream_reason_code": "uncertain_contact"
+      },
+      {
+        "count": 1,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_missing_measured_anchors"
+      },
+      {
+        "count": 1,
+        "kind": "score_after",
+        "split": "test",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 10,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 10,
+        "held_prediction_evaluated": 10,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_after",
+        "split": "val",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": null,
+        "held_prediction_correct": 0,
+        "held_prediction_evaluated": 0,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "self_court_bounce"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "serve_restart_tracking_gap"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_after",
+        "split": "train",
+        "upstream_reason_code": "uncertain_contact"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "flight_gap_contact_possible"
+      },
+      {
+        "count": 1,
+        "kind": "score_before",
+        "split": "test",
+        "upstream_reason_code": "flight_gap_missing_measured_anchors"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 0.5,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 2,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 1,
+        "kind": "score_before",
+        "split": "test",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 10,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 10,
+        "held_prediction_evaluated": 10,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 2,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 2,
+        "held_prediction_evaluated": 2,
+        "kind": "score_before",
+        "split": "val",
+        "upstream_reason_code": "score_uncertainty_propagated"
+      },
+      {
+        "count": 1,
+        "held_prediction_accuracy": 1.0,
+        "held_prediction_correct": 1,
+        "held_prediction_evaluated": 1,
+        "kind": "score_before",
+        "split": "train",
+        "upstream_reason_code": "uncertain_contact"
+      }
+    ]
+  }
+}
