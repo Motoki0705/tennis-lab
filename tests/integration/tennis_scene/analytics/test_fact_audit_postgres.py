@@ -14,7 +14,7 @@ from sqlalchemy import Engine, select
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import FactTestScoreReceipt
-from src.tennis_scene.analytics.export import Record
+from src.tennis_scene.analytics.export import DOMAIN_TABLES, Record
 from src.tennis_scene.analytics.facts import audit_cli
 from src.tennis_scene.analytics.facts.contracts import Scope
 from src.tennis_scene.analytics.facts.policy import (
@@ -26,6 +26,8 @@ from src.tennis_scene.analytics.facts.test_scoring import (
     TestScoringReceipt as ScoringReceipt,
 )
 
+pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
 
 def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     postgres_db: Engine,
@@ -35,6 +37,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
 ) -> None:
     command.upgrade(migration_config(), "head")
     table = FactTestScoreReceipt.__table__
+    assert table.name not in DOMAIN_TABLES
     benchmark_path = tmp_path / "benchmark"
     benchmark_path.mkdir()
     clips: list[Record] = [

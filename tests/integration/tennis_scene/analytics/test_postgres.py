@@ -539,10 +539,10 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
     with migrated_db.begin() as connection:
         access = _access_rows(connection)
         ids = {**access, **_graph(connection, access["teams"], include_positioning=True)}
-        derived = {*MATCH_SEQUENCE_TABLES, "published_match_summaries"}
-        assert set(ids) == set(TABLES) - derived
+        dedicated = {*MATCH_SEQUENCE_TABLES, "published_match_summaries", "fact_test_score_receipts"}
+        assert set(ids) == set(TABLES) - dedicated
         for table in Base.metadata.sorted_tables:
-            if table.name in derived:
+            if table.name in dedicated:
                 continue
             row_id = ids[table.name]
             row = _row(connection, table, row_id)
