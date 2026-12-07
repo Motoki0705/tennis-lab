@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     stable_roster_spans,
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
+from src.tennis_scene.analytics.profiles import TENNIS_ITF_STANDARD
 
 Row = dict[str, Any]
 
@@ -457,6 +458,207 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
 
 def _fact(value: Any = None, *candidates: Any, hold: str | None = None) -> Row:
     return {"confirmed": value, "candidates": list(candidates), "hold_reason": hold}
+
+
+def _sequence_fixture(row_id: int = 7, point_id: int = 1, **facts: Row) -> Row:
+    return {
+        "id": row_id,
+        "sequence_run_id": 3,
+        "clip_id": 1,
+        "point_id": point_id,
+        "anchor_event_id": 1,
+        "anchor_frame": 20,
+        "evidence": {"same_point": True},
+        "facts": facts,
+        "attempts": {},
+    }
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_scoring_team_uses_the_saved_first_server_assignment(conflict: bool) -> None:
+    rows = [_sequence_fixture(server_pair=_fact("a-pair"), server_team=_fact("B"))]
+    if conflict:
+        rows.append(
+            _sequence_fixture(8, 2, server_pair=_fact("a-pair"), server_team=_fact("A"))
+        )
+    ledger = _ledger(
+        points=[_point(), _point(2, match_point_key="another-point")],
+        ball_events=[_event(point_id=1)],
+        match_sequence_points=rows,
+        match_sequence_runs=[
+            {"id": 3, "match_context_id": 2, "settings": {"opening": "first_server_a"}}
+        ],
+        team_pair_assignments=[
+            _pair(
+                row,
+                pair_key=pair,
+                evidence_json={
+                    "scoring_team_missing_reason": "no_confirmed_scoring_anchor"
+                },
+            )
+            for row, pair in enumerate(("a-pair", "other-pair"), start=1)
+        ],
+    )
+    for row, team in ((1, "B"), (2, "A")):
+        fact = _record(ledger, "scoring_team", row)
+        assert fact.value is None and fact.decision == "held"
+        if conflict:
+            assert fact.prediction is None
+            assert fact.prediction_missing_reason == "ambiguous_saved_candidates"
+        else:
+            assert fact.prediction is not None and fact.prediction.value == team
+            assert (
+                fact.prediction.source.table,
+                fact.prediction.source.row_id,
+                fact.prediction.source.kind,
+            ) == ("match_sequence_points", 7, "match_sequence")
+
+
+def _serve_landing(**quality: Any) -> Row:
+    return {
+        "id": 9,
+        "ball_event_id": 1,
+        "landing_result": "uncertain",
+        "landing_source_kind": "observed",
+        "landing_missing_reason": None,
+        "first_bounce_frame": 42,
+        "first_bounce_x_m": 2.0,
+        "first_bounce_y_m": -4.0,
+        "first_bounce_z_m": 0.04,
+        "profile_id": 5,
+        "line_margin_m": None,
+        "landing_depth_m": 7.885,
+        "definition_version": "geometry.v1",
+        "bins_json": {},
+        "quality_json": {
+            "landing_region": "service_box",
+            "hitter_court_side": 1,
+            **quality,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("scenario", "number", "result", "provenance"),
+    [
+        ("sequence", 2, "fault", "match_sequence_points"),
+        ("landing_only", 2, "fault", "shot_geometry_features"),
+        ("conflicting_values", None, None, None),
+        ("ambiguous_event", None, None, None),
+    ],
+)
+def test_gt_serve_holds_use_only_unambiguous_evidence_from_the_same_ball_event(
+    scenario: str, number: int | None, result: str | None, provenance: str | None
+) -> None:
+    conflicting = scenario == "conflicting_values"
+    support = {
+        "number": _fact(None, 1, 2) if conflicting else _fact(2),
+        "result": _fact()
+        if scenario == "landing_only"
+        else _fact("in" if conflicting else "fault"),
+    }
+    first = _sequence_fixture()
+    first["attempts"]["e1"] = {"frame": 20, "same_point": True, "facts": support}
+    sequences = [first]
+    if scenario == "ambiguous_event":
+        other = _sequence_fixture(8, 2)
+        other["attempts"] = first["attempts"]
+        sequences.append(other)
+
+    ledger = _ledger(
+        points=[_point(), _point(2, match_point_key="other-point")],
+        ball_events=[_event(point_id=1)],
+        match_sequence_points=sequences,
+        shot_geometry_features=[_serve_landing(line_call_nominal="out_long")],
+        point_outcome_gt_labels=[
+            {
+                "id": 11,
+                "clip_id": 1,
+                "point_id": 1,
+                "terminal_frame": 63,
+                "match_point_key": "physical-point",
+                "confidence": "high",
+                "label_source_kind": "human_reviewed",
+                "release_id": 3,
+                "winner_team": "B",
+                "winner_consistency": "consistent",
+                "terminal_cause": "net_error",
+                "undetermined_reason": None,
+                "terminal_event_id": None,
+                "evidence_json": {},
+            }
+        ],
+        point_outcome_gt_serve_attempts=[
+            {
+                "id": 12,
+                "label_id": 11,
+                "ball_event_id": 1,
+                "serve_number": None,
+                "result": "unknown",
+                "attempt_index": 1,
+                "result_basis": "unknown",
+                "replay_index": 0,
+                "result_evidence_json": {
+                    "reason": "terminal_gt_visual_serve_result_unknown"
+                },
+            }
+        ],
+    )
+    for kind, expected, table in (
+        ("serve_number", number, "match_sequence_points"),
+        ("serve_result", result, provenance),
+    ):
+        held = _record(ledger, kind, 12, "point_outcome_gt_serve_attempts")
+        assert held.decision == "held" and held.value is None
+        if expected is None:
+            assert held.prediction is None
+            assert held.prediction_missing_reason == (
+                "ambiguous_saved_candidates"
+                if conflicting
+                else "ambiguous_sequence_link"
+            )
+        else:
+            assert held.prediction is not None
+            assert (held.prediction.value, held.prediction.source.table) == (
+                expected,
+                table,
+            )
+
+
+@pytest.mark.parametrize(
+    ("sides", "expected"),
+    [(("right",), "in"), (("left",), "out_wide"), (("right", "left"), None)],
+)
+def test_landing_uses_the_diagonal_service_box_only_if_the_saved_side_is_unique(
+    sides: tuple[str, ...], expected: str | None
+) -> None:
+    sequence = _sequence_fixture(service_court=_fact(None, *sides))
+    sequence["attempts"]["e1"] = {"frame": 20, "same_point": True, "facts": {}}
+    ledger = _ledger(
+        points=[_point()],
+        ball_events=[_event(point_id=1)],
+        match_sequence_points=[sequence],
+        court_net_profiles=[{"id": 5, **TENNIS_ITF_STANDARD.to_record()}],
+        shot_geometry_features=[
+            _serve_landing(landing_context_reason="service_box_side_unknown")
+        ],
+    )
+    fact = _record(ledger, "landing_result", 9)
+    assert fact.decision == "held" and fact.value is None
+    if expected is None:
+        assert (
+            fact.prediction is None
+            and fact.prediction_missing_reason == "ambiguous_saved_candidates"
+        )
+    else:
+        assert fact.prediction is not None and fact.prediction.value == expected
+        assert fact.prediction.source.field == "facts/service_court/candidates"
+        assert fact.metadata is not None
+        assert fact.metadata["service_box_prediction"]["landing_analysis_xyz_m"] == [
+            -2,
+            4,
+            0.04,
+        ]
 
 
 def _serve_view(

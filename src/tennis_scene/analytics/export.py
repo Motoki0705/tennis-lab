@@ -65,6 +65,10 @@ def write_json(stream: TextIO, value: Any) -> None:
     stream.write(_json_encoder(indent=2).encode(value) + "\n")
 
 
+def json_export_bytes(value: Any) -> bytes:
+    return (_json_encoder(indent=2).encode(value) + "\n").encode("utf-8")
+
+
 def json_export_sha256(value: Any) -> str:
     """Hash the UTF-8 export bytes as the encoder produces them."""
     digest = sha256()

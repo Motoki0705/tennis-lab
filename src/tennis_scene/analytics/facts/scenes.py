@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactLedger,
     FactRecord,
 )
+from src.tennis_scene.analytics.facts.readings import Admission
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
@@ -206,6 +207,8 @@ def export_scenes(
     manifest_clips: Mapping[str, Record],
     benchmark_root: Path,
     data_root: Path,
+    *,
+    admissions: Mapping[str, Admission] | None = None,
 ) -> dict[str, Any]:
     clips = {row["id"]: row for row in tables["clips"]}
     points = {row["id"]: row for row in tables["points"]}
@@ -224,6 +227,8 @@ def export_scenes(
         clip_id = record.subject.clip_id
         start, stop = _window(record, clip, points, geometry)
         scenes[record.id] = _scene_row(record, judgment, clip, start, stop)
+        if admissions is not None:
+            scenes[record.id]["policy"] = admissions[record.id].to_record()
         if clip_id not in contexts:
             videos = _video(
                 benchmark_root, data_root, clip, manifest_clips[clip_id]["cameras"]

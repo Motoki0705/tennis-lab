@@ -13,9 +13,10 @@ from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts import audit_cli
 from src.tennis_scene.analytics.facts.contracts import Scope
+from src.tennis_scene.analytics.facts.policy import Thresholds, derive_policy
 
 
-def test_audit_cli_omits_test_judgments_unless_explicitly_enabled(
+def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -162,10 +163,52 @@ def test_audit_cli_omits_test_judgments_unless_explicitly_enabled(
         "--scenes-output",
         str(scene_path),
     ]
-    for explicit in (False, True):
-        assert main([*args, *(["--score-test"] if explicit else [])]) == 0
-        report = json.loads(capsys.readouterr().out)
-        expected = {"train", "val"} | ({"test"} if explicit else set())
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    assert main(args) == 0
+    raw = capsys.readouterr().out.encode()
+    audit_path = tmp_path / "audit.json"
+    audit_path.write_bytes(raw)
+    policy = tmp_path / "policy.json"
+    second = tmp_path / "same-policy.json"
+    for path in (policy, second):
+        assert (
+            main(
+                [
+                    "facts",
+                    "policy",
+                    "derive",
+                    "--audit",
+                    str(audit_path),
+                    "--output",
+                    str(path),
+                ]
+            )
+            == 0
+        )
+        capsys.readouterr()
+    assert policy.read_bytes() == second.read_bytes()
+    digest = sha256(policy.read_bytes()).hexdigest()
+    comparison = tmp_path / "comparison.json"
+    policy_args = [
+        *args,
+        "--policy",
+        str(policy),
+        "--comparison-output",
+        str(comparison),
+    ]
+    for invalid in (
+        [*args, "--score-test", digest],
+        [*policy_args, "--score-test", "0" * 64],
+    ):
+        assert main(invalid) == 1
+        assert capsys.readouterr().out == ""
+        assert not (tmp_path / "state").exists()
+
+    for score in (False, True):
+        assert main([*policy_args, *(["--score-test", digest] if score else [])]) == 0
+        captured = capsys.readouterr()
+        report = json.loads(captured.out)
+        expected = {"train", "val"} | ({"test"} if score else set())
         assert set(report["scored_splits"]) == expected
         assert report["clips_by_split"] == {"train": 1, "test": 1}
         records = json.loads(scene_path.read_text(encoding="utf-8"))["records"]
@@ -184,8 +227,36 @@ def test_audit_cli_omits_test_judgments_unless_explicitly_enabled(
                     and "held_prediction_correct" not in group
                 )
         for row in records.values():
+            assert row["policy"]["policy_sha256"] == digest
             if row["split"] in expected:
                 assert row["correct"] is True
                 assert row["reference"]["status"] == "independent"
             else:
                 assert {"correct", "reference"}.isdisjoint(row)
+        adoption = json.loads(comparison.read_bytes())
+        test_groups = [
+            entry for entry in adoption["groups"] if entry["split"] == "test"
+        ]
+        assert len(test_groups) == 6
+        assert all(("wrong" in group) == score for group in test_groups)
+        if not score:
+            assert captured.out.encode() == raw
+            assert not (tmp_path / "state").exists()
+
+    [receipt] = (tmp_path / "state").rglob("*.json")
+    settled = receipt.read_bytes()
+    record = json.loads(settled)
+    assert record["policy_sha256"] == digest
+    assert record["status"] == "completed"
+    assert record["inputs"] == report["inputs"]
+    assert record["results"]["readings"] == test_groups
+    alternate = derive_policy(raw, Thresholds(min_comparisons=1))
+    for policy_bytes in (policy.read_bytes(), alternate):
+        policy.write_bytes(policy_bytes)
+        assert (
+            main([*policy_args, "--score-test", sha256(policy_bytes).hexdigest()]) == 1
+        )
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "Test scoring has already been reserved or completed" in captured.err
+        assert receipt.read_bytes() == settled

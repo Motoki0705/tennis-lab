@@ -114,7 +114,7 @@ Select one match context or ingest run. An optional owner filter restricts the s
 Each record has an `id`, `kind`, `subject`, `source`, `decision` and optional `metadata`. The source is a table, row ID, source kind and column or JSON field path. The subject carries the match and clip database IDs, release clip ID, split and local frame when known. It includes the linked point, event, serve attempt or local track when available. An interval's end follows the source row's convention. Identity and pair intervals use an exclusive end. Copies of a match point and uniquely aligned contacts in overlapping clips share a subject `identity_key` while retaining their row IDs. Point keys come from the saved match point key or the uniquely bound reviewed score key. Cross-clip contacts match by kind and source time within half a frame from each view, inside the same point when known. Ambiguous matches keep local keys.
 
 - `confirmed` means the source stored a resolved `value` for that fact.
-- `held` carries a `hold_reason`. The `prediction` is a candidate with a value, source and any saved score or margin. Ordered hitter candidates, explicit nominal observations and a unique known candidate can provide a prediction. For ambiguous sequence or Auto score facts, the reader uses the same connected path as `practical.v1`. The prediction cites the selected transition or serve option. `metadata.prediction_path` records the weights and selected evidence for a weighted sequence or the index for an Auto transition in persisted order. A hold without a prediction has `prediction_missing_reason=no_candidate`.
+- `held` carries a `hold_reason`. The `prediction` is a candidate with a value, source and any saved score or margin. Ordered hitter candidates, explicit nominal observations and a unique known candidate can provide a prediction. For ambiguous sequence or Auto score facts, the reader uses the same connected path as `practical.v1`. The prediction cites the selected transition or serve option. `metadata.prediction_path` records the weights and selected evidence for a weighted sequence or the index for an Auto transition in persisted order. A hold without a prediction carries a `prediction_missing_reason`, such as `no_candidate` or `ambiguous_sequence_link`.
 - `not_applicable` carries an `exclusion_reason` for an out-of-scope observation, such as post-point contact or a net stop without a landing. `metadata.qa_exclusion_reason` identifies the current QA answer vocabulary limit for a resolved `out_both` call.
 
 `dependencies` lists fact IDs in the same export. A `held` record has `chain=root` for a hold in its own evidence or `chain=inherited` when the held IDs in `blocking_dependencies` caused the hold. The reader checks unique IDs, in-scope references and an acyclic dependency graph, so the blocking edges reach a root. Source kinds form a closed vocabulary. It contains `annotation`, `rule`, `model`, `annotation_identity`, `auto_link`, `court_pair`, `geometry`, `geometry_observed`, `geometry_estimated`, `projects_json`, `manual_confirmed`, `derived_v4_score`, `point_rule`, `auto_score`, `match_sequence`, `outcome_gt` and `unknown`. The reserved `vlm` kind has no rows in this version.
@@ -147,7 +147,7 @@ Run against a pinned SceneResult v5 benchmark. `DATABASE_URL` selects the target
   --data-root "$DATA_ROOT" --scenes-output scenes.json > audit.json
 ```
 
-The JSON records the input pins, explicit reference mapping by fact kind, and counts by kind, decision, reason and split. `reference_available` counts independent references. The held prediction numerator is `held_prediction_correct`, and `held_prediction_evaluated` counts cases with both a prediction and independent reference. `held_without_prediction_with_reference` measures the remaining coverage gap. Confirmed values use `confirmed_correct`, `confirmed_wrong` and `confirmed_evaluated`. Missing, same-source and unresolved references have separate counters. Train and val are scored by default. Test entries have only counts unless the caller explicitly passes `--score-test`.
+The JSON records the input pins, explicit reference mapping by fact kind, and counts by kind, decision, reason and split. `reference_available` counts independent references. The held prediction numerator is `held_prediction_correct`, and `held_prediction_evaluated` counts cases with both a prediction and independent reference. `held_without_prediction_with_reference` measures the remaining coverage gap. Confirmed values use `confirmed_correct`, `confirmed_wrong` and `confirmed_evaluated`. Missing, same-source and unresolved references have separate counters. Train and val have scores by default. Test entries have counts.
 
 - Score counts use one independently referenced record for each match, fact kind and physical subject. Representative selection uses split order (train, val, test), decision (confirmed first), availability of a value, then clip and record ID. `duplicate_score_records` counts the remaining independent records. `duplicate_clip_records` counts raw rows outside the first clip of each physical subject and is available for count-only splits.
 - V4 contacts join by original event ID for annotated streams and by one-to-one proximity within two frames for Auto. Hits use the pinned visual labels. Identity and pair intervals compare all covered annotation segments. Anonymous player IDs without an unambiguous train assignment are unresolved. Point winners, servers and scores use the confirmed Clip Studio ledger in the sequence's team order when applicable. Sequence point references require a unique opening-contact match.
@@ -155,6 +155,37 @@ The JSON records the input pins, explicit reference mapping by fact kind, and co
 - DB-QA exclusions share the generator's evidence conditions for contact classification, landing line calls, shot course, serve results and terminal causes.
 - Each root has a `downstream_unblocked` count for records with that sole root and a `downstream_reachable` count that also includes records with additional blocking roots. These counts follow the ledger's blocking edges.
 - `--scenes-output` writes held facts and independently incorrect confirmed facts by ledger ID. `records[id]` gives the clip, times and half-open frame window. `clips[clip_id]` gives the shared ball and player XYZ arrays in court metres, event frames and DATA_ROOT-relative video paths at the clip frame origin. Invalid coordinates are `null`. Scoring fields are absent from count-only split scenes. Both output hashes cover the exact UTF-8 bytes, including the newline.
+
+#### Freeze a hold policy and read facts
+
+`held_prediction_groups` groups held records by fact kind, hold reason and prediction source kind. It counts independent comparisons once per physical fact within each group, with train taking precedence across split copies. Run the audit and derive a policy separately for each input configuration. An annotated sequence uses `annotated_sequence` as its input mode even when the audit includes the reviewed score binding.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics facts policy derive --audit audit.json --output policy.json \
+  --relax-min-accuracy 0.90 --reject-below-accuracy 0.70 --min-comparisons 10
+.venv/bin/python -m src.tennis_scene.analytics facts read --match-context "$MATCH" --owner-team "$OWNER" \
+  --mode teacher --policy policy.json > teacher.json
+```
+
+Derivation uses the train split. A measured group with at least ten comparisons is `relax` at 90% accuracy or higher and `reject` below 70%. Other measured groups are `estimate`, including groups with fewer than ten comparisons. Groups without an independent comparison remain held and have a null policy decision. The policy records the exact audit SHA-256, input pins, thresholds and train counts. The same audit bytes and thresholds yield identical policy bytes.
+
+| Mode | Records |
+| --- | --- |
+| `strict` | Confirmed facts. A policy is optional. |
+| `teacher` | Confirmed facts and held predictions in `relax` groups. |
+| `practical` | Teacher facts and held predictions in `estimate` groups. |
+
+`facts.readings.read_view` provides the same reading for Python callers. Each admitted record retains its original `decision`, the `adopted_value`, and its `policy` with the policy SHA-256 and adoption basis. A downstream hold keeps its own judgment. It requires its own prediction and matching policy group for admission. `diagnostics.unknown_groups` counts held rows whose group did not occur in train.
+
+The ledger supplements some holds from saved evidence. A/B uses consistent sequence server votes under `first_server_a` and two known pairs. GT serve holds use the uniquely linked sequence attempt and available service-box landing evidence. A missing service-box side can use the linked sequence's unique service court and the saved bounce coordinates. Prediction sources identify the saved evidence, and ambiguous matches or competing values retain a missing-prediction reason.
+
+Repeat `facts audit` with `--policy policy.json --comparison-output comparison.json --scenes-output policy-scenes.json` to check the policy on train and val. Comparison groups give raw adoption counts and independently evaluated and wrong counts by split, fact kind and mode. Independent comparisons use one admitted representative per physical fact per mode. `downstream_with_adopted_blockers` lists the still-held records whose recorded blockers were all admitted in that mode. Each scene record gains a `policy` field with its decision and applicable readings.
+
+#### Score a frozen policy on test once
+
+After approval of the threshold and policy, repeat the same audit with `--policy policy.json --score-test "$POLICY_SHA256"`. Supply the SHA-256 of the exact policy file. The target and reference inputs must match the pins used to derive the policy.
+
+Test scoring uses a persistent receipt in `${XDG_STATE_HOME:-$HOME/.local/state}/tennis-lab/fact-test-scores/`, keyed by benchmark and input mode. Use the same state directory across checkouts and invocations. The CLI reserves the receipt before scoring and completes it with the policy digest, input pins and test results. An existing receipt blocks another run for that configuration, including a changed policy or an interrupted run. Keep that receipt with the evaluation results.
 
 ## Attribute annotated shots to local players
 

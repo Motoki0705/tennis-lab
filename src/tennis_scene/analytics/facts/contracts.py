@@ -72,6 +72,10 @@ class Chain(StrEnum):
 class MissingPrediction(StrEnum):
     NO_CANDIDATE = "no_candidate"
     STATISTICS_RUNTIME = "prediction_requires_statistics_runtime"
+    AMBIGUOUS_SAVED_CANDIDATES = "ambiguous_saved_candidates"
+    AMBIGUOUS_SEQUENCE_LINK = "ambiguous_sequence_link"
+    SEQUENCE_LINK_MISSING = "sequence_link_missing"
+    LANDING_INPUTS_MISSING = "landing_inputs_missing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +222,7 @@ class Scope:
 class FactLedger:
     scope: Scope
     records: tuple[FactRecord, ...]
+    input_mode: str | None = None
 
     def __post_init__(self) -> None:
         by_id = {record.id: record for record in self.records}

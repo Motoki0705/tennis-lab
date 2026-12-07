@@ -385,8 +385,10 @@ def test_cli_requires_test_scoring_to_be_explicit() -> None:
         "--hitter-reference-sha256",
         sha,
     ]
-    assert _parser().parse_args(args).score_test is False
-    assert _parser().parse_args([*args, "--score-test"]).score_test is True
+    assert _parser().parse_args(args).score_test is None
+    with pytest.raises(SystemExit):
+        _parser().parse_args([*args, "--score-test"])
+    assert _parser().parse_args([*args, "--score-test", sha]).score_test == sha
     tables: dict[str, list[dict[str, Any]]] = {
         "clips": [{"id": 1, "split": "train"}, {"id": 2, "split": "test"}],
         "ball_events": [{"id": 10, "clip_id": 1}, {"id": 11, "clip_id": 2}],
