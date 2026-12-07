@@ -12,8 +12,6 @@ _REKEYED_DIGESTS = {
     # Existing human scores and outcome labels now use match-local inputs.
     "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0":
         "202507f5b69b650c63ab240da76a51805bb06e161503bcccd26d41e9db2d3ab1",
-    "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654":
-        "75eb7ed7bf7e40d06e5f569708783d1d186022165e45a30b17cf8913c3b47ed6",
 }
 _BASELINE_POSITION_INPUT = "b22127a9947d0d8396d9e541431e802903435bae3ef8e31285e32956b23b566d"
 _TABLES = (
@@ -67,10 +65,21 @@ def _without_regenerated_projection_metadata(row: dict) -> dict:
 def compare(baseline: Path, result: Path) -> bool:
     old = json.loads((baseline / "statistics.json").read_bytes())
     new = json.loads((result / "statistics.json").read_bytes())
-    assert _REKEYED_DIGESTS[old["outcome_gt_policy"]["gt_sha256"]] == new["outcome_gt_policy"]["gt_sha256"]
-    digests = {**_REKEYED_DIGESTS, old["generation"]: new["generation"]}
-    normalized = _normalize(old, digests)
+    initial_gt = "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654"
+    outcome_receipt = json.loads((result / "outcome-gt.json").read_bytes())
     positioning = json.loads((result / "positioning-inputs.json").read_bytes())
+    current_gt = outcome_receipt["gt_sha256"]
+    migration = Path(__file__).with_name("annotation-comparison.jsonl")
+    conversion_receipt = json.loads(migration.read_text().splitlines()[-1])
+    if (
+        old["outcome_gt_policy"]["gt_sha256"] != initial_gt
+        or current_gt != conversion_receipt["point_sha256"]
+        or new["outcome_gt_policy"]["gt_sha256"] != current_gt
+        or positioning["input_policy"]["outcome_gt"]["gt_sha256"] != current_gt
+    ):
+        raise ValueError("The statistics and positioning must identify the verified outcome release")
+    digests = {**_REKEYED_DIGESTS, initial_gt: current_gt, old["generation"]: new["generation"]}
+    normalized = _normalize(old, digests)
     current_position_input = positioning["current_input_sha256"]
     raw_statistics_diffs = sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
     statistics_diffs = sorted(key for key in normalized.keys() | new.keys() if normalized.get(key) != new.get(key))

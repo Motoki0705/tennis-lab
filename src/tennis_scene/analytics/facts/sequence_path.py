@@ -58,14 +58,14 @@ class SelectedPoint:
         }
 
 
-def selected_points(tables: Tables) -> dict[int, SelectedPoint]:
+def selected_points(tables: Tables, *, frozen_policy: bool = False) -> dict[int, SelectedPoint]:
     by_run: dict[int, list[Record]] = defaultdict(list)
     for edge in tables.get("match_sequence_transitions", ()):
         by_run[edge["sequence_run_id"]].append(edge)
     options = {row["id"]: row for row in tables.get("match_sequence_options", ())}
     choices = {}
     for run, transitions in by_run.items():
-        for edge in most_likely_transitions(transitions):
+        for edge in most_likely_transitions(transitions, frozen_policy=frozen_policy):
             option = options[edge["option_id"]]
             choices[run, option["option_index"]] = SelectedPoint(edge, option)
     result = {}

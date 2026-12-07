@@ -62,7 +62,7 @@ done
 comparison=0
 .venv/bin/python -B "$SCRIPT_DIR/positioning_inputs.py" "$OUT" > "$OUT/positioning-inputs.json" || comparison=$?
 if [[ $comparison == 0 ]]; then
-  jq '{only_changed_field, position_inputs:(.inputs | length), historical}' "$OUT/positioning-inputs.json"
+  jq '{changed_inputs, position_inputs:(.inputs | length)}' "$OUT/positioning-inputs.json"
   .venv/bin/python -B "$SCRIPT_DIR/compare_web.py" "$baseline" "$OUT" | tee "$OUT/comparison.json" || comparison=$?
 fi
 # The Web API fixtures configure their own C16 registry and admin database scope.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -636,6 +636,7 @@ def bind_point(
     *,
     confirmed_outcome: bool = False,
     sequence: Row | None = None,
+    reviewed_pairs: Mapping[str, tuple[Side, int]] | None = None,
 ) -> PointFacts:
     confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     reviewed = SEQUENCE_BINDING in point.get("evidence_json", {})
@@ -657,7 +658,10 @@ def bind_point(
         if confirmed
         else None
     )
-    roles = reader.reviewed_point(point, sequence, events) if reviewed and confirmed and sequence is not None else None
+    roles = (
+        reader.reviewed_point(point, sequence, events, reviewed_pairs or {})
+        if reviewed and confirmed and sequence is not None else None
+    )
     attempts = tuple(attempts) if adjudicated else ()
     shots, links = _sequence_shots(
         clip, events, attempts_by_event if adjudicated else {}, reader,

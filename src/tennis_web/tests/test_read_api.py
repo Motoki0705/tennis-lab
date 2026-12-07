@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -36,9 +37,15 @@ from src.tennis_scene.analytics.db.models import (
 )
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
+    read_statistics_tables,
     statistics_evidence,
 )
-from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
+from src.tennis_scene.analytics.export import json_export_bytes
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
+from src.tennis_scene.analytics.facts.policy import derive_policy
+from src.tennis_scene.analytics.geometry import (
+    LEGACY_BIN_VERSION,
+)
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
@@ -175,6 +182,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     "contact_x_side": 1,
                     "landing_window_fully_observed": True,
                     "landing_region": "service_box",
+                    "speed_source_kind": {"outgoing": "observed"},
                 }
             if source_id == "e004":
                 quality = {
@@ -627,10 +635,51 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             )).one()
             attempt.result = "unknown"
         assert client.get(route).status_code == 409
+        with postgres_db.connect() as connection:
+            tables, _ = read_statistics_tables(
+                connection,
+                match_id,
+                owner,
+                "gt",
+                None,
+                None,
+                fixture.manifest_sha256,
+            )
+        ingest = tables["ingest_runs"][0]
+        unmeasured_groups = (
+            ("contact_zone", "contact_zone_boundary_spanned", "geometry"),
+            ("landing_result", "landing_uncertain", "geometry_estimated"),
+            ("landing_result", "landing_estimated", "geometry_estimated"),
+            ("serve_result", "result_unresolved", "geometry_estimated"),
+        )
+        fact_policy = derive_policy(json_export_bytes({
+            "scored_splits": ["train"],
+            "scope": {
+                "owner_team_id": owner,
+                "ingest_run_id": ingest["id"],
+                "match_context_id": match_id,
+            },
+            "inputs": {"ingest": ingest_configuration(ingest)},
+            "held_prediction_groups": [
+                {
+                    "split": "train",
+                    "kind": kind,
+                    "hold_reason": reason,
+                    "prediction_source_kind": source,
+                    "count": 1,
+                    "held_prediction_correct": 0,
+                    "held_prediction_wrong": 0,
+                    "held_prediction_evaluated": 0,
+                }
+                for kind, reason, source in unmeasured_groups
+            ],
+        }))
         updated = generate_statistics(
             postgres_db, match_context_id=match_id, owner_team_id=owner,
             manifest_sha256=fixture.manifest_sha256,
+            fact_policy_payload=fact_policy,
         )
+        assert updated["fact_policy_sha256"] == sha256(fact_policy).hexdigest()
         [previous] = client.get("/v0/matches").raise_for_status().json()
         assert previous["metricsStatus"] == "stale"
         assert previous["source"]["generation"] == report["generation"]
@@ -646,7 +695,8 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert shot["zone"] is None and shot["practicalZone"] == "service_line"
         assert shot["outcome"]["result"] is None
         assert shot["practicalOutcome"] == {
-            "result": "out_long", "sources": ["estimated_landing", "nominal_line_call"],
+            "result": "out_long",
+            "sources": ["estimated_landing", "nominal_line_call", "unverified_estimate"],
         }
         updated_cells = client.get(route).raise_for_status().json()["metrics"]
         [estimate] = [
@@ -661,14 +711,17 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert estimate["evidence"]["practical"]["denominator"] == 1
         assert estimate["evidence"]["practical"]["bySource"] == {
             "estimated_landing": 1, "nearest_bin": 1, "nominal_line_call": 1,
+            "unverified_estimate": 1,
         }
         first_in = next(cell for cell in updated_cells if cell["metricId"] == "serve.first_in_rate" and cell["side"] == "A")
-        assert first_in["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+        estimated_sources = {"estimated_landing": 1, "unverified_estimate": 1}
+        assert first_in["evidence"]["practical"]["bySource"] == estimated_sources
         assert first_in["evidence"]["practical"]["denominator"] == first_in["evidence"]["denominator"] + 1
         refreshed_serves = client.get(f"{route}/serves").raise_for_status().json()
         row = next(row for row in refreshed_serves["serves"] if row["shotId"] == f"s-{shots['e004']}")
         assert (row["result"], row["course"], row["practicalCourse"]) == (None, None, "wide")
-        assert row["practicalCourseSources"] == ["estimated_landing"]
+        assert sorted(row["practicalCourseSources"]) == sorted(estimated_sources)
+        assert row["practicalPopulation"]["result"] == "in"
         course = next(
             cell for cell in refreshed_serves["metrics"] if cell["metricId"] == "serve.course_share"
             and cell["side"] == "A" and cell["condition"] == "serve_side=deuce&point_outcome=won&serve_course=wide"
@@ -676,7 +729,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert course["value"]["value"] == 1.0
         assert course["evidence"]["denominator"] == 0
         assert course["evidence"]["practical"]["denominator"] == 1
-        assert course["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+        assert course["evidence"]["practical"]["bySource"] == estimated_sources
 
         with postgres_db.begin() as writable:
             writable.execute(

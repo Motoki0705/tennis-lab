@@ -142,7 +142,7 @@ export function practicalZone(shot: ContactFacts): ContactZone | null {
 export function practicalOutcome(shot: ContactFacts, strict = adoptOutcome(shot)): ShotAnalysisRow["practicalOutcome"] {
   if (strict.result !== null) {
     const sources: PracticalSource[] = strict.holdReason === OUTCOME_DEPENDENT_CONFIRMATION
-      ? ["outcome_dependent"]
+      ? ["unverified_estimate"]
       : strict.source === "geometry_line_call_candidate" ? ["observed_landing"] : [];
     return { result: strict.result, sources };
   }
@@ -155,6 +155,7 @@ export function practicalOutcome(shot: ContactFacts, strict = adoptOutcome(shot)
   if (result === undefined) return null;
   const sources: PracticalSource[] = [landing.source === "estimated" ? "estimated_landing" : "observed_landing"];
   if (landing.result === "uncertain") sources.push("nominal_line_call");
+  if (landing.source === "estimated" || landing.result === "uncertain") sources.push("unverified_estimate");
   return { result: result === "in" ? "legal" : result, sources };
 }
 
@@ -226,7 +227,8 @@ export function meanSample(metricId: ShotMeanId, shot: ContactFacts): Sample {
 export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, subject: MetricSubject, condition: ShotConditionParts, practical = false): Sample {
   const held = population(shot, subject, condition, practical);
   if (held !== null) return held;
-  const zoneSources: PracticalSource[] = practical && condition.zone !== undefined && shot.zone === null ? ["nearest_bin"] : [];
+  const zoneSources: PracticalSource[] = practical && condition.zone !== undefined && shot.zone === null
+    ? ["nearest_bin", "unverified_estimate"] : [];
   if (isRateId(metricId)) {
     const strict = adoptOutcome(shot);
     const errors: readonly string[] = SHOT_RATE_ERRORS[metricId];
@@ -238,7 +240,7 @@ export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, s
   const sample = meanSample(metricId, shot);
   return practical && sample.kind === "counted" ? {
     ...sample,
-    sources: sample.reference ? [...zoneSources, "estimated_measurement"] : zoneSources,
+    sources: sample.reference ? [...zoneSources, "estimated_measurement", "unverified_estimate"] : zoneSources,
   } : sample;
 }
 
@@ -355,7 +357,7 @@ function practicalEstimate(samples: Sample[], rate: boolean): PracticalMetricEvi
     for (const source of new Set(sample.sources ?? [])) bySource[source] = (bySource[source] ?? 0) + 1;
   }
   return {
-    version: "practical.v1",
+    version: "ledger_practical.v2",
     value: denominator === 0 ? null : (measurementSum ?? numerator) / denominator,
     numerator, denominator, candidateCount: samples.length, unknownCount,
     estimatedCount: counted.filter((sample) => (sample.sources?.length ?? 0) > 0).length,

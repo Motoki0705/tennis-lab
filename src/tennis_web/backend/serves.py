@@ -6,6 +6,7 @@ from src.tennis_scene.analytics.serve_analysis import ANNOTATED_SERVICE_LET, Ser
 from src.tennis_web.backend.player_names import display_name
 from src.tennis_web.backend.schemas import (
     PointScore,
+    PracticalServePopulation,
     ServeAnalysisOutcome,
     ServeAnalysisRow,
     ServeEvidence,
@@ -16,6 +17,7 @@ from src.tennis_web.backend.shots import ShotProjection
 
 def serve_row(
     serve: Serve, point_id: str | None, index: int, projection: ShotProjection,
+    *, practical: Serve | None = None, strict_candidate: bool = True,
 ) -> ServeAnalysisRow:
     point, shot, attempt, score = serve.point, serve.shot, serve.attempt, serve.score
     geometry = shot.geometry if shot is not None else None
@@ -59,14 +61,23 @@ def serve_row(
         ),
         course=serve.course.value,
         course_missing_reason=serve.course.missing_reason,
-        practical_course=serve.practical_course.value,
-        practical_course_sources=list(serve.practical_course_sources),
+        practical_course=practical.practical_course.value if practical is not None else None,
+        practical_course_sources=list(practical.practical_course_sources) if practical is not None else [],
         speed_kmh=serve.speed_kmh.value,
         speed_missing_reason=serve.speed_kmh.missing_reason,
         landing=positions.landing if positions else None,
         landing_missing_reason=positions.landing_missing_reason if positions else "serve_contact_missing",
         trajectory=positions.trajectory if positions else None,
         trajectory_missing_reason=positions.trajectory_missing_reason if positions else "serve_contact_missing",
+        strict_candidate=None if strict_candidate else False,
+        practical_population=PracticalServePopulation(
+            server_team=practical.score.server, player_id=practical.player_id,
+            serve_side=practical.side.value, point_outcome=practical.point_outcome.value,
+            serve_type=practical.serve_type.value, result=practical.result.value,
+            speed_kmh=practical.speed_kmh.value,
+            speed_sources=list(practical.practical_speed_sources),
+            result_sources=list(practical.practical_result_sources),
+        ) if practical is not None else None,
         evidence=ServeEvidence(
             serve_attempt_ids=[row["id"] for row in serve.attempts],
             ball_event_ids=list(serve.event_ids),

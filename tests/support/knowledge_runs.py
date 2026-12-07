@@ -6,6 +6,8 @@ from types import ModuleType
 
 import pytest
 
+from src.tennis_scene.human_annotation import project
+
 RUNS = Path(__file__).resolve().parents[2] / "knowledge/runs"
 
 
@@ -23,6 +25,8 @@ def c23_run_imports() -> Iterator[Path]:
     try:
         with pytest.MonkeyPatch.context() as imports:
             imports.setattr(sys, "dont_write_bytecode", True)
+            # The pinned C23 scripts predate the relocation of the score codecs.
+            imports.setitem(sys.modules, "src.tennis_scene.clip_studio.project", project)
             for directory in directories:
                 imports.syspath_prepend(str(directory))
             yield bundle

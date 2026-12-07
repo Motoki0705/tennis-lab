@@ -5,6 +5,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from src.tennis_scene.analytics.db.statistics import saved_fact_policy
+from src.tennis_scene.analytics.export import json_export_bytes
+from src.tennis_scene.analytics.facts.policy import FactPolicy, derive_policy
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Row
@@ -18,6 +21,20 @@ from src.tennis_web.backend.snapshots import (
 from src.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.unit
+
+
+def test_statistics_generation_loads_the_exact_saved_fact_policy() -> None:
+    policy_bytes = derive_policy(json_export_bytes({
+        "scope": {"match_context_id": 1}, "inputs": {"ingest": {"input_mode": "gt"}},
+        "scored_splits": ["train"], "held_prediction_groups": [],
+    }))
+    policy = FactPolicy.load(policy_bytes)
+    assert saved_fact_policy(policy.sha256, [policy_bytes.decode()]) == policy
+    assert saved_fact_policy(None, []) is None
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        saved_fact_policy(policy.sha256, [(policy_bytes + b"\n").decode()])
+    with pytest.raises(ValueError, match="one pinned"):
+        saved_fact_policy(policy.sha256, [])
 
 
 def _snapshot(**overrides: object) -> Row:
@@ -208,6 +225,66 @@ def test_snapshot_provenance_cannot_create_duplicate_web_cells() -> None:
     )
     with pytest.raises(ValueError, match="Duplicate Web metric cell"):
         metric_cells(generation)
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "bounds"),
+    [(1, 2, (0.2, 0.8)), (0, 0, (0.0, 1.0)), (1, 2, None)],
+)
+def test_saved_point_rate_interval_is_optional_web_evidence(
+    numerator: int, denominator: int, bounds: tuple[float, float] | None,
+) -> None:
+    basis = METRIC_DEFINITIONS["point.win_rate"]
+    practical: Row = {
+        "version": "practical.v1",
+        "value": numerator / denominator if denominator else None,
+        "numerator": numerator,
+        "denominator": denominator,
+        "candidate_count": denominator + 3,
+        "unknown_count": 3,
+        "estimated_count": 0,
+        "by_source": {},
+        "measurement_sum": None,
+        **(
+            {"lower_bound": bounds[0], "upper_bound": bounds[1], "unresolved_point_count": 3}
+            if bounds is not None else {}
+        ),
+    }
+    snapshot = _snapshot(
+        id=1,
+        metric_id=basis.metric_id,
+        definition_version=basis.definition_version,
+        subject_type="team",
+        subject_id="A",
+        filters={"confirmation_evidence": {"practical_estimate": practical}},
+        bin_version=None,
+        numerator=0,
+        denominator=0,
+        resolved_count=0,
+        candidate_count=3,
+        unknown_count=3,
+        value=None,
+        status="unavailable",
+        estimate_kind="unavailable",
+        source_ids={},
+    )
+    generation = SavedGeneration(
+        "a" * 64, datetime(2026, 12, 5, tzinfo=UTC), InputPolicy.for_mode("gt"),
+        None, [snapshot],
+    )
+    [cell] = metric_cells(generation)
+    assert cell.evidence is not None and cell.evidence.practical is not None
+    evidence = cell.evidence.practical.model_dump(by_alias=True)
+    assert evidence["value"] == practical["value"]
+    assert evidence["unknownCount"] == 3
+    keys = ("lowerBound", "upperBound", "unresolvedPointCount")
+    if bounds is None:
+        assert all(key not in evidence for key in keys)
+    else:
+        assert tuple(evidence[key] for key in keys) == (*bounds, 3)
+        practical["upper_bound"] = 0.9
+        with pytest.raises(ValueError, match="disagrees with its point counts"):
+            metric_cells(generation)
 
 
 def test_openapi_matches_live_routes() -> None:

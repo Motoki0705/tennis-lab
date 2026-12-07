@@ -85,7 +85,7 @@ def selected_auto_points(projection: Projection) -> dict[int, SelectedAutoPoint]
         if match in stopped:
             raise ValueError("Candidate score transitions resume after a hold")
         edges = tuple(ScoreTransition.from_record(row) for row in stored)
-        weights = evidence.get("transition_weights")
+        weights = None if projection.frozen_policy else evidence.get("transition_weights")
         selected = ranked_score_transitions(edges, states.get(match), weights)
         states[match] = {edge.after for _, edge in selected}
         picked[point["id"]] = SelectedAutoPoint(

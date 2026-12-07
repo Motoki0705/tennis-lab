@@ -1,4 +1,4 @@
-"""Account for the positioning fingerprint across the two earlier Web builds."""
+"""Compare the verified positioning inputs with the initial migration build."""
 
 from __future__ import annotations
 
@@ -17,12 +17,6 @@ from src.tennis_scene.analytics.export import json_export_sha256
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
-_OBSERVED = {
-    "a00d8fbfbe2e17401d19716933912056106aa126":
-        "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
-    "c42183e2ff2ba05252255431180e2531573b8149":
-        "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
-}
 _TABLE = "match_sequence_runs"
 
 
@@ -64,30 +58,24 @@ def trace(run: Path) -> dict:
     if sequence["source_head"] != current_head or current_digest != stored["input_sha256"]:
         raise ValueError("The positioning receipt does not match the current inputs or build HEAD")
 
-    historical = {}
-    for head, observed in _OBSERVED.items():
-        revised = [{**sequence, "source_head": head}]
-        candidate = {**payload, "inputs": {**payload["inputs"], _TABLE: revised}}
-        recomputed = json_export_sha256(candidate)
-        if recomputed != observed:
-            raise ValueError(f"The Web build at {head} differs in more than match_sequence_runs.source_head")
-        historical[head] = {
-            "observed_sha256": observed, "recomputed_sha256": recomputed,
-            "sequence_table_sha256": json_export_sha256(revised),
-        }
+    legacy = json.loads(Path(__file__).with_name("positioning-inputs.json").read_bytes())
+    if payload["inputs"].keys() != legacy["inputs"].keys():
+        raise ValueError("The positioning input tables differ from the initial migration comparison")
+    inputs = {
+        name: {"rows": len(records), "sha256": json_export_sha256(records)}
+        for name, records in payload["inputs"].items()
+    }
+    changed = {
+        name: {"before": legacy["inputs"][name]["sha256"], "after": details["sha256"]}
+        for name, details in inputs.items()
+        if legacy["inputs"][name]["sha256"] != details["sha256"]
+    }
     return {
         "current_head": current_head, "current_input_sha256": current_digest,
         "positioning_version": payload["version"], "input_policy": payload["input_policy"],
-        "definitions": payload["definitions"],
-        "only_changed_field": f"{_TABLE}.source_head",
-        "historical": historical,
-        "inputs": {
-            name: {
-                "rows": len(records), "sha256": json_export_sha256(records),
-                "byte_identical_across_heads": name != _TABLE,
-            }
-            for name, records in payload["inputs"].items()
-        },
+        "definitions": payload["definitions"], "initial_comparison_head": legacy["current_head"],
+        "changed_inputs": changed, "historical": legacy["historical"], "inputs": inputs,
+        "initial_input_policy": legacy["input_policy"],
     }
 
 

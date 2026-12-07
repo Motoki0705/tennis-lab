@@ -6,6 +6,7 @@ from pathlib import Path
 import json
 
 import numpy as np
+from migrate_annotations import LEGACY_NOTE_SOURCE, migration_notes
 
 from src.tasks.ball_refiner_3d.post_training.dataset import MeijiBenchmark
 from src.tasks.event_vlm.context import context_report
@@ -75,14 +76,19 @@ def verify() -> None:
         original = json.loads((ORIGINAL / f"{name}_ball_events.json").read_bytes())
         annotation = read_event_annotation(layout.ball_events_json(name))
         raw = annotation.model_dump(mode="json", exclude_unset=True)
-        for field in ("events", "excluded_events", "unlabelable", "notes"):
+        for field in ("events", "excluded_events", "unlabelable"):
             assert raw[field] == original[field], (name, field)
+        notes, removed = migration_notes(original["notes"], name)
+        assert raw["notes"] == notes, name
+        assert LEGACY_NOTE_SOURCE.search(json.dumps(raw, ensure_ascii=False)) is None, name
         counts = {
             "events": len(annotation.events), "excluded": len(annotation.excluded_events),
             "unknown": int((~annotation.coverage()).sum()), "intervals": len(annotation.unlabelable),
+            "removed_note_sentences": removed,
         }
         stats.update(counts)
         stats["clips"] += 1
+        stats["note_files"] += bool(removed)
         print(json.dumps({"clip": name, **counts}, sort_keys=True))
         if name in REPRESENTATIVE:
             assert counts["excluded"] > 0 and counts["unknown"] > 0
@@ -105,7 +111,10 @@ def verify() -> None:
         )
         refiner_labels += len(labels.events)
     assert refiner_labels == 620
-    assert stats == {"clips": 69, "events": 620, "excluded": 293, "unknown": 1885, "intervals": 33}
+    assert stats == {
+        "clips": 69, "events": 620, "excluded": 293, "unknown": 1885, "intervals": 33,
+        "note_files": 54, "removed_note_sentences": 85,
+    }
     assert set(representative) == REPRESENTATIVE
     print(json.dumps({
         **stats, "release_manifest_sha256": RELEASE_SHA, "array_matches": representative,

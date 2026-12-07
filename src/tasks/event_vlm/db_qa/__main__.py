@@ -23,7 +23,7 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
-from .generator import DEFAULT_CAMERAS, generate_db_qa_records
+from .generator import DEFAULT_CAMERAS, generate_db_qa_records, select_gt_release
 from .sampler import sample_balanced_rounds
 from .schema import QA_RECORD_ADAPTER, DbQaManifest, LedgerQaRecord, QaRecord
 from .scoring import score_predictions
@@ -140,7 +140,8 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     tables, scope, snapshot_sha256 = load_snapshot(args.snapshot)
     if args.snapshot_sha256 is not None and args.snapshot_sha256 != snapshot_sha256:
         raise ValueError("Snapshot SHA-256 differs from --snapshot-sha256")
-    ledger = project_facts(tables, scope)
+    _, selected_gt_sha = select_gt_release(tables, args.gt_release_sha256)
+    ledger = project_facts(tables, scope, reviewed_gt_sha256=selected_gt_sha)
     policy = FactPolicy.load(args.policy.read_bytes())
     reading = read_view(ledger, ReadingMode.TEACHER, policy)
     cameras = tuple(args.cameras.split(","))
@@ -164,7 +165,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         max_cameras=args.max_cameras,
         available_cameras=cameras,
         token_budget_max=args.token_budget_max,
-        gt_release_sha256=args.gt_release_sha256,
+        gt_release_sha256=selected_gt_sha,
         media_sha256_by_camera=media_sha256_by_camera,
     )
     output_dir = args.output

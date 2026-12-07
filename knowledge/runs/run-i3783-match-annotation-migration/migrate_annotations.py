@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -12,19 +14,21 @@ from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 from types import ModuleType
 
 import numpy as np
 
-from src.tennis_scene.ball_events.annotation import BallEventAnnotation
+from src.tennis_scene.ball_events.annotation import BallEventAnnotation, LEGACY_NOTE_SOURCE
 from src.tennis_scene.ball_positions import MatchBallPositions, read_ball_positions
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.point_outcomes import (
-    PointOutcomeReview, apply_point_reviews, draft_point, point_sha256, read_match_point_outcomes,
+    PointOutcomeReview, apply_point_reviews, draft_point, outcome_annotation_sha256,
+    point_sha256, read_match_point_outcomes, review_input_sha256, verify_outcome_media,
 )
 from src.tennis_scene.match_layout import MatchLayout, match_lock
+from src.utils.io import sync_directory
 
 PROJECT = Path.cwd()
 C1 = "39353aec192b49430e4a88a6f1f92f7d2808bb1f"
@@ -154,9 +158,42 @@ def native_point(row: dict) -> dict:
     return {**row, "clip_id": f"match_001/{row['clip_id'].split('/')[1]}"}
 
 
-def patches_from_replays(stage: MatchLayout, drafts: dict, finalized: tuple, original_review: dict):
+# Exact source/verification sentences inspected for #3783. An unreviewed
+# sentence containing a legacy name might also carry an observation.
+SOURCE_SENTENCE_SHA256 = {
+    "0a12211b809ca8e29c660be21007d42b2e483b35b0d72e9e8ee7980b22b4b9d6",
+    "1faf2428d093f637d8ff4f89077aa257d0f4c6d439b9bcbe08f2a3088bb35fc4",
+    "211732da885735a69ca858fb1d7518ec53515c5d50972a92c3be6550da0b84db",
+    "383349db1d67988721aa00d8f232486249f8bd41003d9845e9562dad69e9d5bf",
+    "38b15a4c07d87551368054a7b98c1a21cb3e2c7d90ed3463e12a4ea4191de284",
+    "48d015c66c73c8601550ad4b676b446139f189559dbc4eb18d7a417680e0d028",
+    "4c5a1cc1bcb213a87d4d1f64ee0e03cbdec117d1016ce983ab06910116373b71",
+    "6c0834be13dd3080556c7c3c994ad399ac283946160f2537c8e8d969c02a2658",
+    "86fb10dd5dbefcb16b98369fbb36039f5ccf7286ecd83c66f1ac57fbf91c37ba",
+    "d40e13c9679453e75b2d46d353202264bd6b6a0f106c6e2f31dca94d5b074e20",
+    "e7b6d1a120af89c2a038f5414a021c2ec1f99faf20afc1f34b8e4e1f9616ec76",
+    "e7da82b50893747fc2e743e2f01e15450258a3478049b59693d1530d848891ae",
+    "ea1e85cfc782f6d8b14b970e4725018fc3c00c9faf9429e3a36c52542d5ecd16",
+}
+
+
+def migration_notes(notes: str, clip: str) -> tuple[str, int]:
+    remaining = []
+    removed = 0
+    for sentence in re.findall(r"[^。]*。|[^。]+$", notes):
+        if LEGACY_NOTE_SOURCE.search(sentence):
+            if sha256(sentence.encode()).hexdigest() not in SOURCE_SENTENCE_SHA256:
+                raise ValueError(f"{clip}: review the meaning before deleting this sentence: {sentence!r}")
+            removed += 1
+        else:
+            remaining.append(sentence)
+    return "".join(remaining), removed
+
+
+def patches_from_replays(stage: MatchLayout, drafts: dict, finalized: tuple, original_review: dict, digests: dict):
     points = drafts
     rounds = []
+    previous_inputs = {}
     assert original_review["reviewer_id"] == "human"
     raw_review = {entry["clip_id"].split("/")[-1]: entry for entry in original_review["points"]}
     for i, reproduced in enumerate(finalized):
@@ -171,8 +208,10 @@ def patches_from_replays(stage: MatchLayout, drafts: dict, finalized: tuple, ori
                 continue
             assert final["reviewer"] == ACTORS[i]
             assert initial.keys() <= final.keys()
+            previous_inputs[i, leaf] = point_sha256(initial)
             updates.append({
-                "clip_name": leaf, "input_sha256": point_sha256(initial), "provenance": final["provenance"],
+                "clip_name": leaf, "input_sha256": review_input_sha256(initial, digests[clip_id]),
+                "provenance": final["provenance"],
                 "changes": {
                     key: value for key, value in final.items()
                     if key not in ("reviewer", "provenance") and (key not in initial or initial[key] != value)
@@ -187,9 +226,13 @@ def patches_from_replays(stage: MatchLayout, drafts: dict, finalized: tuple, ori
         review = PointOutcomeReview.model_validate_json(json.dumps({
             "schema_version": 1, "match_id": stage.match_id, "created_by": "human", "rounds": rounds,
         }))
-        points = apply_point_reviews(drafts, review)
+        points = apply_point_reviews(drafts, review, digests)
         assert points == expected
-    return review, points
+    installed_before = review.model_dump(mode="json")
+    for i, batch in enumerate(installed_before["rounds"]):
+        for row in batch["points"]:
+            row["input_sha256"] = previous_inputs[i, row["clip_name"]]
+    return review, points, installed_before
 
 
 def check_published(stage: MatchLayout, target: MatchLayout) -> None:
@@ -229,7 +272,62 @@ def publish(stage: MatchLayout, target: MatchLayout) -> None:
             raise
 
 
-def migrate(data: Path, *, write_match: bool, check_match: bool, staging: Path | None) -> None:
+def repair_installed(
+    stage: MatchLayout, target: MatchLayout, previous_notes: dict[str, str], previous_review: dict,
+) -> None:
+    """Compare all preimages before atomically replacing the authorized files."""
+    with match_lock(target):
+        changes = []
+        for name in target.clip_names():
+            installed = target.ball_events_json(name)
+            target.relative(installed)
+            candidate = stage.ball_events_json(name)
+            if installed.read_bytes() != candidate.read_bytes():
+                new = read(candidate)
+                old = {**new, "notes": previous_notes[name]}
+                if old == new or read(installed) != old:
+                    raise ValueError(f"{name}: installed event differs outside the authorized note deletion")
+                changes.append((installed, candidate))
+            ball = target.ball_positions_json(name)
+            if ball.read_bytes() != stage.ball_positions_json(name).read_bytes():
+                raise ValueError(f"{name}: installed ball positions differ")
+        review = target.point_outcome_review_json
+        target.relative(review)
+        if review.read_bytes() != stage.point_outcome_review_json.read_bytes():
+            if read(review) != previous_review:
+                raise ValueError("Installed review differs outside the authorized input digests")
+            changes.append((review, stage.point_outcome_review_json))
+
+        with TemporaryDirectory(dir=target.root, prefix=".annotation-repair-") as path:
+            temporary = Path(path)
+            prepared = []
+            for i, (destination, source) in enumerate(changes):
+                backup = temporary / f"old-{i}"
+                candidate = temporary / f"new-{i}"
+                backup.hardlink_to(destination)
+                copyfile(source, candidate)
+                with candidate.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                prepared.append((destination, candidate, backup))
+            replaced = []
+            try:
+                for destination, candidate, backup in prepared:
+                    candidate.replace(destination)
+                    replaced.append((destination, backup))
+                for directory in {destination.parent for destination, _ in replaced}:
+                    sync_directory(directory)
+                check_published(stage, target)
+                assert read_match_point_outcomes(target).points == read_match_point_outcomes(stage).points
+            except BaseException:
+                for destination, backup in reversed(replaced):
+                    backup.replace(destination)
+                raise
+
+
+def migrate(
+    data: Path, *, write_match: bool, check_match: bool, staging: Path | None,
+    stage_output: Path | None = None, replace_migrated_reviews: bool = False,
+) -> None:
     target = MatchLayout.under(data, "match_001")
     manifest_path = data / MEIJI / "benchmarks/multiview-v6/manifest.json"
     assert sha256(manifest_path.read_bytes()).hexdigest() == RECONSTRUCTION
@@ -244,11 +342,17 @@ def migrate(data: Path, *, write_match: bool, check_match: bool, staging: Path |
     old_reader = old_ball_reader()
     if staging is not None and staging.resolve().is_relative_to(data):
         raise ValueError("Choose a staging directory outside the data root")
+    if stage_output is not None and (
+        stage_output.resolve().is_relative_to(data) or stage_output.name != target.match_id
+    ):
+        raise ValueError("Choose a new staged match_001 directory outside the data root")
     with TemporaryDirectory(prefix="tennis-annotations-", dir=staging) as directory:
         private = Path(directory)
         stage = MatchLayout(private / target.match_id)
         totals = Counter()
         drafts = {}
+        digests = {}
+        previous_notes = {}
         for release in manifest["clips"]:
             archived_id = release["clip_id"]
             name = archived_id.split("/")[-1]
@@ -264,6 +368,8 @@ def migrate(data: Path, *, write_match: bool, check_match: bool, staging: Path |
             counts["clips"] = 1
 
             row = read(events / f"{name}_ball_events.json")
+            previous_notes[name] = row["notes"]
+            notes, removed_sentences = migration_notes(row["notes"], name)
             point = dict(estimates[archived_id])
             model = point.pop("reviewer")
             assert model.startswith("ai:")
@@ -279,7 +385,8 @@ def migrate(data: Path, *, write_match: bool, check_match: bool, staging: Path |
                 "fps": clip.fps, "num_frames": clip.num_frames,
                 "media_sha256": {cam["camera_id"]: cam["sha256"] for cam in release["cameras"]},
                 "player_hint_camera": "cam0" if any(e.get("player_hint") for e in row["events"]) else None,
-                **{key: row[key] for key in ("events", "excluded_events", "notes", "unlabelable")},
+                **{key: row[key] for key in ("events", "excluded_events", "unlabelable")},
+                "notes": notes,
                 "point_outcome": {**point, "created_by": model.removeprefix("ai:"), "serve_observations": observations,
                                   "protocol": raw_draft["protocol"]},
             })
@@ -287,30 +394,47 @@ def migrate(data: Path, *, write_match: bool, check_match: bool, staging: Path |
             event_path.parent.mkdir(parents=True, exist_ok=True)
             event_path.write_bytes(event_file.model_dump_json(exclude_unset=True).encode() + b"\n")
             reread = read(event_path)
-            for key in ("events", "excluded_events", "unlabelable", "notes"):
+            for key in ("events", "excluded_events", "unlabelable"):
                 assert reread[key] == row[key], (name, key)
+            assert reread["notes"] == notes and LEGACY_NOTE_SOURCE.search(notes) is None
+            if replace_migrated_reviews:
+                verify_outcome_media(target, event_file)
+            digests[clip.clip_id] = outcome_annotation_sha256(event_file)
             drafts[clip.clip_id] = draft_point(event_file)
             assert drafts[clip.clip_id] == native_point(estimates[archived_id])
             counts.update(events=len(row["events"]), excluded=len(row["excluded_events"]),
                           unknown=int((~event_file.coverage()).sum()), visual_serves=len(observations))
+            if removed_sentences:
+                counts.update(note_files=1, removed_note_sentences=removed_sentences)
             totals.update(counts)
-            print(json.dumps({"clip": name, **counts}, sort_keys=True))
+            print(json.dumps({
+                "clip": name, **counts, "removed_note_sentences": removed_sentences,
+                "notes_before_sha256": sha256(row["notes"].encode()).hexdigest(),
+                "notes_after_sha256": sha256(notes.encode()).hexdigest(),
+            }, sort_keys=True))
         versions = documented_reviews(data, private)
-        review, verified = patches_from_replays(
-            stage, drafts, versions, read(data / GT / "review_v2/terminal_cause_gt.review.v2.json"),
+        review, verified, previous_review = patches_from_replays(
+            stage, drafts, versions, read(data / GT / "review_v2/terminal_cause_gt.review.v2.json"), digests,
         )
         write(stage.point_outcome_review_json, review)
         result = read_match_point_outcomes(stage)
         assert result.points == verified
-        assert totals == Counter(clips=69,rows=184912,usable=180779,outside=4133,events=620,excluded=293,unknown=1885,visual_serves=25)
+        assert totals == Counter(
+            clips=69, rows=184912, usable=180779, outside=4133, events=620, excluded=293,
+            unknown=1885, visual_serves=25, note_files=54, removed_note_sentences=85,
+        )
         assert len(result.points) == 69 and len(result.serve_observations()) == 23
         if write_match:
             publish(stage, target)
+        if replace_migrated_reviews:
+            repair_installed(stage, target, previous_notes, previous_review)
         if check_match:
             with match_lock(target, exclusive=False):
                 check_published(stage, target)
+        if stage_output is not None:
+            copytree(stage.root, stage_output)
         print(json.dumps({
-            **totals, "published": write_match, "installed_checked": check_match,
+            **totals, "published": write_match, "installed_checked": check_match or replace_migrated_reviews,
             "review_counts": [len(batch.points) for batch in review.rounds],
             "composed_points": len(result.points), "point_sha256": result.sha256,
             "mismatches": 0, "c1_replay": "both frozen references byte-identical",
@@ -324,8 +448,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--publish", action="store_true")
     mode.add_argument("--check-match", action="store_true")
+    mode.add_argument("--stage-output", type=Path)
+    mode.add_argument("--replace-migrated-reviews", action="store_true")
     args = parser.parse_args()
     migrate(
         args.data_root.resolve(), write_match=args.publish, check_match=args.check_match,
-        staging=args.staging_directory,
+        staging=args.staging_directory, stage_output=args.stage_output,
+        replace_migrated_reviews=args.replace_migrated_reviews,
     )

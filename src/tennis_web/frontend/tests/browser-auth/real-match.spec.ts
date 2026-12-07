@@ -95,7 +95,8 @@ test("an approved player sees V6 serve metrics and rows from the API", async ({ 
   const response = await page.request.get(serveUrl, { headers });
   expect(response.status()).toBe(200);
   const analysis: components["schemas"]["ServeAnalysis"] = await response.json();
-  const pairA = analysis.serves.filter(({ serverTeam }) => serverTeam === "A").length;
+  const pairA = analysis.serves.filter(({ practicalPopulation, serverTeam }) =>
+    (practicalPopulation === undefined ? serverTeam : practicalPopulation?.serverTeam) === "A").length;
   expect(pairA).toBeGreaterThan(0);
 
   await page.goto(`${matchUrl}/serve`);

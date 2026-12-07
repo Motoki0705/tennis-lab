@@ -102,6 +102,7 @@ test("a player without a roster side uses the side of each shot on the court", (
   assert.ok(base?.landing && base.trajectory && base.contact);
   const makeRow = (side: "A" | "B" | null, x: number, y: number): ShotAnalysisRow => ({
     ...base, id: `test-shot-${side}`, hitter: { ...base.hitter, side, playerId: player.id },
+    practicalPopulation: { side, playerId: player.id, stroke: base.stroke },
     landing: { ...base.landing!, x, y },
     contact: { ...base.contact!, x: x + 1, y: -y },
     trajectory: { ...base.trajectory!, segments: [[[0, x + 1, -y, 1], [1, x, y, 0]]] },
@@ -164,6 +165,24 @@ test("shot pages are joined in order and rejected when they disagree", () => {
   assert.equal(joinShotPages(legacy).zoneVersion, "contact_zone.v1");
   assert.throws(() => joinShotPages([legacy[0], ...ok.slice(1)]), /changed while they were read/);
   assert.throws(() => joinShotPages([{ ...ok[0], zoneVersion: "contact_zone.v3" as ShotPage["zoneVersion"] }]), /Unsupported contact zone version/);
+});
+
+test("practical-only rows keep their page total and the strict coverage", () => {
+  const original = page.shots[0];
+  const practical: ShotAnalysisRow = {
+    ...original, id: "practical-only", stroke: null, zone: null, zoneMissingReason: "unknown",
+    strictCandidate: false, practicalZone: null, practicalOutcome: null,
+    practicalPopulation: { side: "A", playerId: null, stroke: null },
+  };
+  const paginated = (extra: ShotAnalysisRow) => pages([...page.shots, extra], 100).map((part) => ({ ...part, total: page.total + 1 }));
+  const joined = joinShotPages(paginated(practical));
+  assert.equal(joined.shots.length, page.total + 1);
+  assert.equal(joined.coverage.analyzedShots, page.total);
+  assert.deepEqual(rowsUnder([practical], "A", {}), [practical]);
+  const table = shotMetricTable(match);
+  assert.ok(table);
+  checkRowsAgainstCells(table, joined.shots);
+  assert.throws(() => joinShotPages(paginated({ ...practical, practicalPopulation: null })), /needs a practical population/);
 });
 
 test("demo rows exclude serves and keep unknown strokes and centre volleys with a zone", () => {
@@ -276,7 +295,7 @@ test("a scalar miss rate keeps counts, estimates and bounds inside the disclosur
   const missing = unknownSample("shot_team_unknown");
   const counts = (errors: readonly ShotError[]): ShotCell => {
     const practical: Sample[] = [
-      { kind: "counted", hit: false, reference: true, measurement: null, sources: ["outcome_dependent"] },
+      { kind: "counted", hit: false, reference: true, measurement: null, sources: ["unverified_estimate"] },
       { kind: "counted", hit: errors.includes("out_wide"), reference: true, measurement: null, sources: ["observed_landing"] },
       missing,
     ];
@@ -474,6 +493,22 @@ test("the result filter groups shots as the miss rate counts them", () => {
   assert.doesNotThrow(() => checkRowsAgainstCells(table, rows));
 });
 
+test("the screen selects the practical shot population reported by the API", () => {
+  const base = page.shots.find((row) => row.hitter.side === "B" && row.stroke === "forehand");
+  assert.ok(base);
+  const attributed: ShotAnalysisRow = {
+    ...base, id: "practical", practicalZone: "baseline",
+    practicalPopulation: { side: "A", playerId: "practical-player", stroke: "backhand" },
+  };
+  const held: ShotAnalysisRow = { ...base, id: "held", practicalPopulation: null };
+  const old: ShotAnalysisRow = { ...base, id: "old", practicalPopulation: undefined, practicalZoneSources: undefined };
+  const rows = [attributed, held, old];
+  assert.deepEqual(rowsUnder(rows, "A", { stroke: "backhand", zone: "baseline" }), [attributed]);
+  assert.deepEqual(rowsUnder(rows, playerSubject("practical-player"), {}), [attributed]);
+  assert.deepEqual(rowsUnder(rows, "B", { stroke: "forehand" }), [old]);
+  assert.equal(unattributedShots(rows), 1);
+});
+
 /** The demo cells with one cell replaced. */
 function withCell(cell: MetricCell, replacement: MetricCell): Pick<MatchDetail, "metricDefinitions" | "metrics" | "players"> {
   return { ...match, metrics: match.metrics.map((c) => (c === cell ? replacement : c)) };
@@ -578,7 +613,7 @@ test("a continued rally keeps its result and the estimate retains the confirmati
   assert.equal(row?.landing?.source, "estimated");
   assert.deepEqual(row.outcome, { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION });
   assert.equal(shotOutcomeGroup(row.outcome), "unresolved");
-  assert.deepEqual(row.practicalOutcome, { result: "legal", sources: ["outcome_dependent"] });
+  assert.deepEqual(row.practicalOutcome, { result: "legal", sources: ["unverified_estimate"] });
   for (const m of demoMatches()) {
     for (const r of demoShotPage(m.id)?.shots ?? []) {
       if (r.outcome.source !== "geometry_line_call_candidate") continue;

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import asdict
+from collections.abc import Iterable
+from dataclasses import asdict, replace
 from typing import Any
 
 from sqlalchemy import Connection, Engine, select
@@ -20,6 +21,9 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_records,
     query_records,
 )
+from src.tennis_scene.analytics.facts.policy import FactPolicy
+from src.tennis_scene.analytics.facts.reader import statistics_ledger
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import readable_geometry
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
@@ -52,6 +56,7 @@ from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
 from src.tennis_scene.analytics.shot_outcomes import (
     practical_shot_outcome,
+    practical_zone,
     shot_analysis_outcome,
 )
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
@@ -60,6 +65,7 @@ from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLI
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
     StatisticsInput,
+    practical_input,
     shot_analysis_coverage,
     statistics_input,
 )
@@ -72,8 +78,13 @@ STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
 _ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 _REVIEWED_SEQUENCE_VERSION = "analytics_statistics.v14"
-_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = ("analytics_statistics.v17", "analytics_statistics.v16", "analytics_statistics.v15")
-PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v18"
+_PREVIOUS_PRACTICAL_STATISTICS_VERSIONS = (
+    "analytics_statistics.v18",
+    "analytics_statistics.v17",
+    "analytics_statistics.v16",
+    "analytics_statistics.v15",
+)
+PRACTICAL_STATISTICS_VERSION = "analytics_statistics.v19"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -207,7 +218,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
 
 def _fingerprint(
     tables: Tables, policy: InputPolicy, *, version: str = STATISTICS_VERSION,
-    positioning_input: bool = False,
+    positioning_input: bool = False, fact_policy_sha256: str | None = None,
 ) -> str:
     payload = {
         table: [
@@ -226,6 +237,7 @@ def _fingerprint(
         {
             "version": version,
             "input_policy": policy.to_record(),
+            **({"fact_policy_sha256": fact_policy_sha256} if fact_policy_sha256 is not None else {}),
             "definitions": {} if positioning_input else {
                 key: definition.definition_version
                 for key, definition in METRIC_DEFINITIONS.items()
@@ -252,12 +264,14 @@ def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
 def statistics_generation_matches(
     tables: Tables, current_policy: InputPolicy, saved_policy: InputPolicy,
     generation: str | None, *, require_current_version: bool = False,
+    fact_policy_sha256: str | None = None,
 ) -> bool:
     """Check whether the saved generation still describes these validated inputs."""
     if current_policy != saved_policy:
         return False
-    if require_current_version:
-        return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION)
+    if require_current_version or fact_policy_sha256 is not None:
+        return generation == _fingerprint(tables, saved_policy, version=PRACTICAL_STATISTICS_VERSION,
+                                          fact_policy_sha256=fact_policy_sha256)
     versions: tuple[str, ...]
     if saved_policy.mode == REVIEWED_SEQUENCE:
         versions = (_REVIEWED_SEQUENCE_VERSION,)
@@ -286,6 +300,8 @@ def _store_cells(
     tables: Tables,
     generation: str,
     cells: list[Cell],
+    fact_policy: FactPolicy | None = None,
+    fact_policy_payload: bytes | None = None,
 ) -> list[Row]:
     match = tables["match_contexts"][0]
     match_id, owner_team_id = match["id"], match["owner_team_id"]
@@ -320,13 +336,19 @@ def _store_cells(
             if key in existing:
                 raise ValueError("Duplicate cells for this statistics generation")
             existing[key] = (row["id"], record)
-        if existing and {_cell_key(cell.record) for cell in cells} != existing.keys():
+        records = [cell.record for cell in cells]
+        if fact_policy is not None:
+            assert fact_policy_payload is not None
+            records = [replace(record, filters={**record.filters, "fact_policy_sha256": fact_policy.sha256})
+                       for record in records]
+            first = records[0]
+            records[0] = replace(first, filters={**first.filters, "fact_policy": fact_policy_payload.decode("utf-8")})
+        if existing and {_cell_key(record) for record in records} != existing.keys():
             raise ValueError(
                 "Existing statistics generation has a different cell inventory"
             )
         output = []
-        for cell in cells:
-            record = cell.record
+        for cell, record in zip(cells, records, strict=True):
             found = existing.get(_cell_key(record))
             if found is None:
                 row_id = insert_metric_snapshot(
@@ -350,6 +372,18 @@ def _store_cells(
                 }
             )
     return output
+
+
+def saved_fact_policy(digest: str | None, payloads: Iterable[str]) -> FactPolicy | None:
+    documents = tuple(payloads)
+    if digest is None and not documents:
+        return None
+    if digest is None or len(documents) != 1 or not isinstance(documents[0], str):
+        raise ValueError("A saved statistics generation requires one pinned fact policy document")
+    policy = FactPolicy.load(documents[0].encode("utf-8"))
+    if policy.sha256 != digest:
+        raise ValueError("The saved fact policy SHA-256 differs from its statistics generation")
+    return policy
 
 
 def _point_result(point: PointFacts) -> Row:
@@ -407,11 +441,14 @@ def _point_result(point: PointFacts) -> Row:
     }
 
 
-def _contact_result(contact: Contact, clips: dict[int, Row]) -> Row:
+def _contact_result(
+    contact: Contact, clips: dict[int, Row], *,
+    practical_contact: Contact | None, reading: StatisticsReading | None,
+) -> Row:
     geometry = contact.geometry
     trajectory, trajectory_hold = shot_trajectory_record(geometry, clips)
     outcome = shot_analysis_outcome(contact)
-    practical = practical_shot_outcome(contact, strict=outcome)
+    practical = practical_shot_outcome(practical_contact, reading) if practical_contact is not None else None
     return {
         "ball_event_id": contact.id,
         "point_id": contact.point_id,
@@ -429,7 +466,7 @@ def _contact_result(contact: Contact, clips: dict[int, Row]) -> Row:
         "stroke": contact.stroke,
         "contact_zone": contact.zone.zone,
         "contact_zone_missing_reason": contact.zone.missing_reason,
-        "practical_contact_zone": contact.practical_zone,
+        "practical_contact_zone": practical_zone(practical_contact, reading)[0] if practical_contact is not None else None,
         "shot_analysis_exclusion": contact.analysis_exclusion,
         "shot_analysis_team": contact.team,
         "shot_analysis_outcome": outcome.to_record(),
@@ -873,6 +910,7 @@ def generate_statistics(
     input_sources: dict[str, tuple[str, ...]] | None = None,
     geometry_line_call_reference: bool = False,
     comparison_estimator: str | None = None,
+    fact_policy_payload: bytes | None = None,
 ) -> Row:
     """Generate cells. ``outcome_gt=None`` uses no GT. There is no default policy."""
     pin = sha256_value(manifest_sha256, "manifest-sha256")
@@ -900,12 +938,18 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
+    fact_policy = FactPolicy.load(fact_policy_payload) if fact_policy_payload is not None else None
     version = PRACTICAL_STATISTICS_VERSION
-    generation = _fingerprint(tables, policy, version=version)
+    digest = fact_policy.sha256 if fact_policy is not None else None
+    generation = _fingerprint(tables, policy, version=version, fact_policy_sha256=digest)
+    ledger = statistics_ledger(tables, policy)
+    practical = practical_input(tables, ledger, policy, fact_policy)
     data, cells = aggregate_statistics(
-        tables, generation=generation, input_policy=policy
+        tables, generation=generation, input_policy=policy,
+        ledger=ledger, practical=practical,
     )
-    snapshots = _store_cells(engine, tables, generation, cells)
+    snapshots = _store_cells(engine, tables, generation, cells, fact_policy, fact_policy_payload)
+    practical_contacts = {view.id: contact for contact in practical.contacts for view in contact.views}
     clips = {row["id"]: row for row in tables["clips"]}
     geometry_report = {"geometry_line_call_comparison": compare_geometry_line_calls(
         data.contacts, clips, policy.sources["line_call"],
@@ -916,6 +960,7 @@ def generate_statistics(
         "statistics_version": version,
         "generation": generation,
         "input_policy": policy.to_record(),
+        "fact_policy_sha256": digest,
         "outcome_gt_policy": policy.to_record()["outcome_gt"],
         "outcome_gt_diagnostics": data.outcome_gt_diagnostics,
         "mode": policy.mode,
@@ -972,7 +1017,10 @@ def generate_statistics(
         ],
         "point_results": [_point_result(point) for point in data.local_points.values()],
         "shot_analysis": shot_analysis_coverage(data.contacts),
-        "shot_results": [_contact_result(shot, clips) for shot in data.contacts],
+        "shot_results": [
+            _contact_result(shot, clips, practical_contact=practical_contacts.get(shot.id), reading=practical.reading)
+            for shot in data.contacts
+        ],
         "metric_snapshots": snapshots,
     }
 
@@ -1033,14 +1081,18 @@ def _source_location(clip: Row, match: Row, frame: int | None) -> Row | None:
 
 
 class _Evidence:
-    def __init__(self, tables: Tables, policy: InputPolicy):
+    def __init__(self, tables: Tables, policy: InputPolicy, fact_policy: FactPolicy | None):
         self.tables = tables
         self.rows = {
             table: {row["id"]: row for row in tables[table]}
             for table in _input_tables(tables)
         }
         self.match = tables["match_contexts"][0]
-        self.data = statistics_input(tables, input_policy=policy)
+        ledger = statistics_ledger(tables, policy)
+        self.data = statistics_input(tables, input_policy=policy, ledger=ledger)
+        practical = practical_input(tables, ledger, policy, fact_policy)
+        self.practical_reading = practical.reading
+        self.practical_contacts = {view.id: contact for contact in practical.contacts for view in contact.views}
         self.contacts = {
             view.id: contact for contact in self.data.contacts for view in contact.views
         }
@@ -1084,7 +1136,10 @@ class _Evidence:
         attempts = {view.attempt["id"] for view in contact.views if view.attempt}
         return {
             **record,
-            "binding": _contact_result(contact, self.rows["clips"]),
+            "binding": _contact_result(
+                contact, self.rows["clips"], practical_contact=self.practical_contacts.get(contact.id),
+                reading=self.practical_reading,
+            ),
             "point": self.point(contact.point_id)
             if contact.point_id is not None
             else None,
@@ -1276,13 +1331,28 @@ def statistics_evidence(
         geometry_line_call_reference=policy.geometry_line_call_reference,
         comparison_estimator=snapshot["filters"].get("comparison_estimator"),
     )
+    generation = snapshot["filters"].get("generation")
+    digest = snapshot["filters"].get("fact_policy_sha256")
     if not statistics_generation_matches(
-        tables, current_policy, policy, snapshot["filters"].get("generation")
+        tables, current_policy, policy, generation, require_current_version=True,
+        fact_policy_sha256=digest,
     ):
         raise ValueError(
-            "Metric evidence does not match the current input rows. Generate statistics for the current inputs."
+            "Metric evidence uses a previous generation or does not match the current input rows. "
+            "Generate statistics for the current inputs."
         )
-    evidence = _Evidence(tables, policy)
+    fact_policy = None
+    if digest is not None:
+        table = DOMAIN_TABLES["metric_snapshots"]
+        payloads = connection.execute(select(table.c.filters["fact_policy"].astext).where(
+            table.c.owner_team_id == owner_team_id,
+            table.c.match_context_id == snapshot["match_context_id"],
+            table.c.archived.is_(False),
+            table.c.filters["generation"].astext == generation,
+            table.c.filters.has_key("fact_policy"),
+        )).scalars()
+        fact_policy = saved_fact_policy(digest, payloads)
+    evidence = _Evidence(tables, policy, fact_policy)
     excluded_units = (
         snapshot["filters"].get("confirmation_evidence", {}).get("excluded_units", {})
     )
