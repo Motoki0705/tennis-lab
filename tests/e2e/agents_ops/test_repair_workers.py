@@ -41,6 +41,8 @@ def test_same_repair_reservation_before_during_and_after_launch(
 ) -> None:
     p = reserved
     first = creating_worker(p)
+    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert source["run_dir"] == str(first)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     use_repository(monkeypatch, p.repo)
@@ -75,8 +77,6 @@ def test_same_repair_reservation_before_during_and_after_launch(
     )
     socket_path = p.root / "repair.sock"
     # A socket handshake holds the repair before it creates a runtime receipt.
-    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
-    assert source["run_dir"] == str(first)
     with listening(socket_path) as listener, ThreadPoolExecutor() as executor:
         launched = executor.submit(
             manual,
