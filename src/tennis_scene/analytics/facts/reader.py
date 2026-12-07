@@ -30,6 +30,7 @@ from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_s
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 
 if TYPE_CHECKING:
+    from src.tennis_scene.analytics.input_policy import InputPolicy
     from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
     from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
@@ -56,6 +57,7 @@ def project_facts(
     reviewed_gt_sha256: str | None = None,
     include_shot_outcomes: bool = False, statistics: StatisticsInput | None = None,
     outcome_gt: OutcomeGtPolicy | None = None,
+    statistics_policy: InputPolicy | None = None,
 ) -> FactLedger:
     projection = Projection(tables)
     contacts = project_contacts(projection)
@@ -64,6 +66,8 @@ def project_facts(
         bound_reviewed_labels(tables, gt_sha256=reviewed_gt_sha256)
         if reviewed is not False else ()
     )
+    if reviewed is True and not reviewed_labels:
+        raise ValueError("The selected scope has no reviewed sequence binding")
     pairs = project_pairs(projection, reviewed_labels=reviewed_labels)
     landings = project_geometry(projection, contacts)
     sequence = project_points(projection, pairs)
@@ -76,7 +80,7 @@ def project_facts(
     if include_shot_outcomes and statistics is None:
         statistics = _bind_statistics_observations(
             tables, FactLedger(scope, tuple(projection.records.values()), configuration),
-            reviewed_labels, outcome_gt,
+            reviewed_labels, outcome_gt, statistics_policy,
         )
     if statistics is not None:
         project_shot_outcomes(projection, statistics.contacts, contacts)
@@ -85,7 +89,7 @@ def project_facts(
 
 def _bind_statistics_observations(
     tables: Tables, ledger: FactLedger, reviewed_labels: Sequence[Record],
-    outcome_gt: OutcomeGtPolicy | None,
+    outcome_gt: OutcomeGtPolicy | None, statistics_policy: InputPolicy | None,
 ) -> StatisticsInput:
     from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
     from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -94,9 +98,10 @@ def _bind_statistics_observations(
     from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
     inputs = {name: list(rows) for name, rows in tables.items()}
-    inputs["shot_attributions"] = derive_shot_attributions(tables)
-    policy = None
-    if reviewed_labels:
+    if "shot_attributions" not in inputs:
+        inputs["shot_attributions"] = derive_shot_attributions(tables)
+    policy = statistics_policy
+    if reviewed_labels and policy is None:
         release_ids = {label["release_id"] for label in reviewed_labels}
         [release] = [row for row in tables["point_outcome_gt_releases"] if row["id"] in release_ids]
         selected = [row for row in tables["point_outcome_gt_labels"] if row["release_id"] == release["id"]]
@@ -117,6 +122,19 @@ def _bind_statistics_observations(
             outcome_gt=gt, sequence_identity=run["summary_json"].get("identity_condition"),
         )
     return statistics_input(inputs, input_policy=policy, ledger=ledger)
+
+
+def statistics_ledger(tables: Tables, policy: InputPolicy) -> FactLedger:
+    """Project the same rows and input policy that the statistics reader uses."""
+    from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+
+    [match] = tables["match_contexts"]
+    scope = Scope(match["owner_team_id"], match["ingest_run_id"], match["id"])
+    return project_facts(
+        tables, scope, reviewed=policy.mode == REVIEWED_SEQUENCE,
+        reviewed_gt_sha256=policy.outcome_gt.gt_sha256 if policy.outcome_gt is not None else None,
+        include_shot_outcomes=True, statistics_policy=policy,
+    )
 
 
 def read_facts(

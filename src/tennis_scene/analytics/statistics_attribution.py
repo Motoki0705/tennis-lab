@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from src.utils.tennis_scoring import Side, other_side
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 
 Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
@@ -85,21 +88,25 @@ def opening_pair_assignments(
 
 
 class AttributionReader:
-    def __init__(self, tables: Tables):
+    def __init__(self, tables: Tables, reading: StatisticsReading | None = None):
         identities = tables["player_identity_maps"]
+        assignments = tables["team_pair_assignments"]
+        attributions = tables.get("shot_attributions", [])
+        if reading is not None:
+            identities = [reading.identity(row) for row in identities]
+            assignments = [reading.pair(row) for row in assignments]
+            attributions = [reading.attribution(row) for row in attributions]
         self.players = {
             row["global_player_id"]
             for row in identities
             if row["resolution_status"] == "resolved" and row["global_player_id"]
         }
         self.identities = group_rows(identities, "clip_id")
-        assignments = tables["team_pair_assignments"]
         self.pairs = group_rows(assignments, "clip_id")
         if (identities or assignments) and "shot_attributions" not in tables:
             raise ValueError(
                 "Persisted identities or pairs require S3 shot_attributions"
             )
-        attributions = tables.get("shot_attributions", [])
         self.attributions = {row["ball_event_id"]: row for row in attributions}
         if len(self.attributions) != len(attributions):
             raise ValueError("Multiple S3 shot_attributions rows for one ball event")

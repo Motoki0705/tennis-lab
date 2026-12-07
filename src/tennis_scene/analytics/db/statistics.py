@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_records,
     query_records,
 )
+from src.tennis_scene.analytics.facts.reader import statistics_ledger
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     READABLE_DEFINITION_VERSIONS,
@@ -909,7 +910,8 @@ def generate_statistics(
     version = PRACTICAL_STATISTICS_VERSION
     generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
-        tables, generation=generation, input_policy=policy
+        tables, generation=generation, input_policy=policy,
+        ledger=statistics_ledger(tables, policy),
     )
     snapshots = _store_cells(engine, tables, generation, cells)
     clips = {row["id"]: row for row in tables["clips"]}
@@ -1046,7 +1048,7 @@ class _Evidence:
             for table in _input_tables(tables)
         }
         self.match = tables["match_contexts"][0]
-        self.data = statistics_input(tables, input_policy=policy)
+        self.data = statistics_input(tables, input_policy=policy, ledger=statistics_ledger(tables, policy))
         self.contacts = {
             view.id: contact for contact in self.data.contacts for view in contact.views
         }

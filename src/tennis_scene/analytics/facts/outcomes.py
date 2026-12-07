@@ -25,6 +25,7 @@ from src.tennis_scene.analytics.facts.sequence_path import (
     select_candidate,
     selected_points,
 )
+from src.tennis_scene.analytics.metrics import counted_terminal_cause
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 
@@ -203,7 +204,16 @@ def _raw_point(
             )
             if value is None and field.startswith("score_"):
                 reason = reason or auto_score.get("hold_reason")
-        if value in ("unknown", "other"):
+        counted_other = (
+            kind == FactKind.TERMINAL_CAUSE and value == "other" and point is not None
+            and counted_terminal_cause(point["terminal_cause"], point["terminal_cause_source"]) is not None
+            and (
+                point["score_status"] == "confirmed"
+                or point["outcome_prediction_id"] is not None
+                or sequence is not None
+            )
+        )
+        if value == "unknown" or (value == "other" and not counted_other):
             reason = reason or f"{field}_{value}"
             if value == "other" and not candidates:
                 candidates = (Candidate(value, source),)

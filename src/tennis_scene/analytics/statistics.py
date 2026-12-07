@@ -8,6 +8,9 @@ from dataclasses import asdict, dataclass, replace
 from math import fsum, isfinite
 from typing import Any, get_args
 
+from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
@@ -1377,6 +1380,7 @@ def _shot_population_gt(
 def _shot_sample(
     metric_id: str, subject: Subject, shot: Contact, filters: dict[str, Any],
     *, practical: bool = False,
+    reading: StatisticsReading | None = None,
 ) -> Sample:
     if (hold := _shot_population(shot, subject, metric_id, filters, practical=practical)) is not None:
         return hold
@@ -1402,7 +1406,7 @@ def _shot_sample(
         )
     elif metric_id in SHOT_MISS_RESULTS:
         sample = _with_outcome_gt(
-            _shot_miss_sample(shot, metric_id), shot.outcome_gt
+            _shot_miss_sample(shot, metric_id, reading), shot.outcome_gt
         )
     else:
         attempts = tuple(row["id"] for row in shot.attempts)
@@ -1503,8 +1507,35 @@ def _shot_measurement(shot: Contact, metric_id: str) -> Sample:
     )
 
 
-def _shot_miss_sample(shot: Contact, metric_id: str) -> Sample:
+def _shot_miss_sample(
+    shot: Contact, metric_id: str, reading: StatisticsReading | None = None,
+) -> Sample:
+    if reading is not None:
+        record = reading.fact(FactKind.SHOT_OUTCOME, "ball_events", shot.id)
+        if record is not None:
+            metadata = record.metadata or {}
+            route = ConfirmationRoute(metadata["confirmation_route"])
+            admitted = reading.adopted.get(record.id)
+            if admitted is not None:
+                result = admitted.value
+                requested = SHOT_MISS_RESULTS[metric_id]
+                geometry = tuple(metadata["evidence_geometry_ids"])
+                return _result(
+                    shot.id, result in SHOT_ERRORS if requested is None else result == requested,
+                    route=route, shots=shot.evidence_ids,
+                    geometry_line_call=GeometryLineCall(
+                        "in" if result == "legal" else result, geometry,
+                    ) if geometry else None,
+                )
+            if record.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION:
+                return replace(
+                    _excluded(shot.id, OUTCOME_DEPENDENT_CONFIRMATION),
+                    route=route, shots=shot.evidence_ids,
+                )
+            return _unknown(shot.id, record.hold_reason or "immediate_result_unknown")
     outcome = shot_analysis_outcome(shot)
+    if reading is not None:
+        return _geometry_unresolved(shot.id, outcome.hold_reason or "immediate_result_unknown")
     if outcome.result is None:
         assert outcome.hold_reason is not None
         return _geometry_unresolved(shot.id, outcome.hold_reason)
@@ -1789,9 +1820,10 @@ _SHOT_POINT_METRICS = {
 
 
 def aggregate_statistics(
-    tables: Tables, *, generation: str, input_policy: InputPolicy | None = None
+    tables: Tables, *, generation: str, input_policy: InputPolicy | None = None,
+    ledger: FactLedger | None = None,
 ) -> tuple[StatisticsInput, list[Cell]]:
-    data = statistics_input(tables, input_policy=input_policy)
+    data = statistics_input(tables, input_policy=input_policy, ledger=ledger)
     mode = input_policy.mode if input_policy is not None else "gt"
     scope: dict[str, Any] = {"generation": generation}
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
@@ -1805,6 +1837,7 @@ def aggregate_statistics(
     return data, aggregate_cells(
         tables, data, scope=scope, reference=mode in ("auto", ANNOTATED_SEQUENCE),
         reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
+        ledger=ledger,
     )
 
 
@@ -1952,6 +1985,7 @@ def aggregate_cells(
     inferred_point_reference: bool = False,
     reference_below_high: bool = False,
     clip_subset: frozenset[int] | None = None,
+    ledger: FactLedger | None = None,
 ) -> list[Cell]:
     """Evaluate cells, computing score context before any clip selection."""
     sequence = scope.get("mode") == ANNOTATED_SEQUENCE
@@ -2028,6 +2062,10 @@ def aggregate_cells(
         *(Subject("player", player) for player in data.players),
     )
     predicted_coverage = _predicted_coverage(tables, clip_subset)
+    reading = (
+        StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
+        if ledger is not None else None
+    )
     serves = tuple(observe_serves(tables, data))
     cells: list[Cell] = []
     for definition in METRIC_DEFINITIONS.values():
@@ -2135,7 +2173,7 @@ def aggregate_cells(
                     )
                 elif definition.unit == "shot_attempt":
                     samples = (
-                        _shot_sample(metric_id, subject, shot, filters)
+                        _shot_sample(metric_id, subject, shot, filters, reading=reading)
                         for shot in data.contacts
                     )
                     if metric_id in SHOT_ANALYSIS_METRICS or metric_id in _LANDING_CALL_METRICS or metric_id in (

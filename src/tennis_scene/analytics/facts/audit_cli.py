@@ -227,7 +227,10 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         )
 
     ledger = project_facts(
-        tables, scope, reviewed=args.statistics_mode != ANNOTATED_SEQUENCE,
+        tables, scope, reviewed=(
+            args.statistics_mode != ANNOTATED_SEQUENCE
+            if args.statistics_mode is not None else None
+        ),
         reviewed_gt_sha256=policy.gt_sha256, include_shot_outcomes=True,
         outcome_gt=policy,
     )

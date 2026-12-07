@@ -7,6 +7,14 @@ from typing import Any
 
 import pytest
 
+from src.tennis_scene.analytics.facts.contracts import (
+    Chain,
+    Decision,
+    FactLedger,
+    MissingPrediction,
+    Scope,
+)
+from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.metrics import (
     ANNOTATED_SEQUENCE,
@@ -30,6 +38,7 @@ from src.tennis_scene.analytics.statistics import (
     _score_identity_holds,
     _score_path_sample,
     aggregate_cells,
+    aggregate_statistics,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -79,6 +88,23 @@ def _metric(
         }
         == {"generation": "fixture", **filters}
     )
+
+
+def test_strict_point_rate_consumes_the_ledger_winner() -> None:
+    fixture = MatchFixture()
+    fixture.point(fixture.clip(), winner="A", score_source="projects_json")
+    ledger = project_facts(fixture.tables, Scope(1, 1, 1))
+    held = FactLedger(ledger.scope, tuple(
+        replace(
+            row, decision=Decision.HELD, value=None, hold_reason="fixture_hold",
+            prediction_missing_reason=MissingPrediction.NO_CANDIDATE, chain=Chain.ROOT,
+        ) if row.kind == "point_winner" else row
+        for row in ledger.records
+    ))
+    _, before = aggregate_statistics(fixture.tables, generation="fixture", ledger=ledger)
+    _, after = aggregate_statistics(fixture.tables, generation="fixture", ledger=held)
+    assert _metric(before, "point.win_rate", "A").value == 1.0
+    assert _metric(after, "point.win_rate", "A").value is None
 
 
 @pytest.mark.parametrize(
