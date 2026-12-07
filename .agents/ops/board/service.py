@@ -358,9 +358,7 @@ def _runtime_states(env: Mapping[str, str], identities: list[str]) -> dict[str, 
                 continue
             try:
                 client = Herdr(env, server["name"])
-                agents = client.call("agent", "list").get("agents")
-                if not isinstance(agents, list):
-                    raise BoardError("Herdr agent list is invalid")
+                agents = client.agents()
                 for identity, owner in matching.items():
                     try:
                         result[identity] = _runtime_state(

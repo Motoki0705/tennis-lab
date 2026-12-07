@@ -5,6 +5,7 @@ const state = {
   posts: new Map(),
   submittedPosts: new Map(),
   roster: [],
+  rosterObservedAt: null,
   human: null,
   questions: null,
   name: "",
@@ -44,6 +45,7 @@ const labels = {
 const historyReasons = {
   responded: "応答済み",
   recipient_retired: "宛先の担当終了",
+  recipient_inactive: "宛先の会話が停止中",
   sender_retired: "送信者の担当終了",
   read_or_answered: "既読・応答済み",
 };
@@ -372,9 +374,13 @@ function parentLabels(row) {
 }
 
 function renderRoster() {
-  byId("roster-count").textContent = String(state.roster.length + 1);
+  const observed = state.rosterObservedAt !== null;
+  byId("roster-count").textContent = observed ? String(state.roster.length + 1) : "—";
   byId("roster-summary").textContent =
-    `担当セッション ${state.roster.length} · human 1`;
+    `担当セッション ${observed ? state.roster.length : "未確認"} · human 1`;
+  byId("roster-observed").textContent = observed
+    ? `名簿更新 ${formatTime(state.rosterObservedAt)}`
+    : "名簿未取得";
   const card = (row) => {
     const node = button(
       "",
@@ -1097,9 +1103,8 @@ async function poll() {
     state.human = data.human;
     if (data.questions) state.questions = data.questions;
     if (data.agents) state.roster = data.agents;
+    state.rosterObservedAt = data.roster_observed_at;
     renderRoster();
-    byId("roster-observed").textContent =
-      `名簿更新 ${formatTime(data.roster_observed_at)}`;
     if (state.view === "questions" || data.reset || data.posts.length) {
       renderFeed();
       if (state.view !== "questions" && state.view !== "execution") {
@@ -1110,7 +1115,11 @@ async function poll() {
       renderBadges();
     }
     byId("connection").textContent = `接続中 · ${clockTime(new Date())} 更新`;
-    if (refreshRoster) state.rosterError = null;
+    if (!data.roster_verified) {
+      state.rosterError = new Error("名簿を取得できませんでした。「名簿を更新」で再試行してください。");
+    } else if (refreshRoster) {
+      state.rosterError = null;
+    }
     if (state.rosterError) showError(state.rosterError);
     else if (state.actionError) showError(state.actionError);
     else byId("error").hidden = true;
