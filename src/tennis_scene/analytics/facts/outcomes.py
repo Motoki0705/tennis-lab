@@ -225,7 +225,8 @@ def _raw_point(
                 support.get("candidates", ()), candidate_source
             )
         elif (
-            kind == FactKind.TERMINAL_CAUSE
+            not projection.frozen_policy
+            and kind == FactKind.TERMINAL_CAUSE
             and point is not None
             and (decision := evidence.get("point_decision")) is not None
         ):
@@ -368,7 +369,7 @@ def project_points(
     pairs: dict[int, tuple[FactRecord, FactRecord]],
 ) -> dict[int, tuple[FactRecord, SelectedPoint | None]]:
     tables = projection.tables
-    paths = selected_points(tables)
+    paths = selected_points(tables, frozen_policy=projection.frozen_policy)
     auto_paths = selected_auto_points(projection)
     bound_ids = set()
     sequence_records = {}

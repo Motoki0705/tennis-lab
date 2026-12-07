@@ -484,7 +484,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
         "--identity-manifest-sha256",
         pin,
     ]
-    assert "gt requires an ingest with a pinned projects.json" in _call(
+    assert "gt requires an ingest with a pinned match annotation" in _call(
         capsys, *generate, expected=1
     )
     sql_statements.clear()

@@ -18,7 +18,9 @@ PLAYER_WEIGHT = 0.5
 REPAIR_WEIGHT = 2.0
 
 
-def most_likely_transitions(transitions: Sequence[Row]) -> list[Row]:
+def most_likely_transitions(
+    transitions: Sequence[Row], *, frozen_policy: bool = False,
+) -> list[Row]:
     """Report stored edges shared by the maximum-weight feasible paths."""
     if not transitions:
         return []
@@ -26,7 +28,8 @@ def most_likely_transitions(transitions: Sequence[Row]) -> list[Row]:
         [] for _ in range(1 + max(row["stop_layer"] for row in transitions))
     ]
     rows: dict[tuple[int, Arc], Row] = {}
-    for row in transitions:
+    ordered = sorted(transitions, key=lambda row: row["id"]) if frozen_policy else transitions
+    for row in ordered:
         cost = row["evidence"]["cost"]
         arc = Arc(
             row["before_state"],
@@ -46,6 +49,7 @@ def most_likely_transitions(transitions: Sequence[Row]) -> list[Row]:
     )
     # The ledger predictions use the post-review match-sequence weights.
     path = weighted_paths(
-        lattice, reachability(lattice), players=PLAYER_WEIGHT, repairs=REPAIR_WEIGHT
+        lattice, reachability(lattice), players=PLAYER_WEIGHT, repairs=REPAIR_WEIGHT,
+        frozen_policy=frozen_policy,
     )
     return [rows[edge] for edge in path.best]
