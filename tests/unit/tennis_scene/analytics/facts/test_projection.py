@@ -34,6 +34,7 @@ from src.tennis_scene.analytics.profiles import TENNIS_ITF_STANDARD
 from src.tennis_scene.analytics.statistics_attribution import Attribution
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import Contact
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
 
 Row = dict[str, Any]
@@ -510,6 +511,43 @@ def test_reviewed_opening_replaces_the_team_hold_only_within_the_point() -> None
     ]
     assert opening_team_reading(read_view(ledger, ReadingMode.STRICT).records) == {1: {"home": ("A", 1)}}
     assert teams[1].source.kind == "reviewed_opening_serve"
+
+
+@pytest.mark.parametrize(
+    ("confidence", "source", "reviewed", "decision"),
+    [
+        ("high", "human_reviewed", True, "confirmed"),
+        ("low", "human_reviewed", True, "held"),
+        ("high", "ai_draft", True, "held"),
+        ("high", "human_reviewed", False, "held"),
+    ],
+)
+def test_reviewed_terminal_other_uses_the_statistics_gt_scope(
+    confidence: str, source: str, reviewed: bool, decision: str,
+) -> None:
+    sha = "a" * 64
+    policy = OutcomeGtPolicy.from_args(sha, ("human_reviewed",), "high")
+    label = {
+        "id": 11, "clip_id": 1, "point_id": 1, "terminal_frame": 63,
+        "match_point_key": "physical-point", "confidence": confidence,
+        "label_source_kind": source, "release_id": 3, "winner_team": "B",
+        "winner_consistency": "consistent", "terminal_cause": "other",
+        "undetermined_reason": None, "terminal_event_id": None,
+        "evidence_json": {"sequence_binding": {"projection_id": 7}},
+    }
+    ledger = project_facts(
+        {
+            "clips": [_clip()], "points": [_point()],
+            "ball_events": [_event(point_id=1)],
+            "match_sequence_points": [_sequence_fixture()],
+            "point_outcome_gt_releases": [{"id": 3, "gt_sha256": sha}],
+            "point_outcome_gt_labels": [label],
+        },
+        Scope(1, 1, 2), reviewed=reviewed, outcome_gt=policy,
+    )
+    terminal = _record(ledger, "terminal_cause", 11, "point_outcome_gt_labels")
+    assert terminal.decision == decision
+    assert terminal.value == ("other" if decision == "confirmed" else None)
 
 
 def test_continued_play_is_a_practical_prediction_and_manual_result_is_confirmed() -> None:

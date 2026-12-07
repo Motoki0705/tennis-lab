@@ -68,21 +68,25 @@ def project_facts(
     )
     if reviewed is True and not reviewed_labels:
         raise ValueError("The selected scope has no reviewed sequence binding")
+    selected_gt = (
+        statistics_policy.outcome_gt
+        if statistics_policy is not None
+        else _reviewed_outcome_policy(tables, reviewed_labels, outcome_gt, include_shot_outcomes)
+    )
     pairs = project_pairs(projection, reviewed_labels=reviewed_labels)
     landings = project_geometry(projection, contacts)
     sequence = project_points(projection, pairs)
     project_serves(projection, sequence, contacts, landings)
-    statistics_labels = {row["id"] for row in reviewed_labels if row["point_id"] is not None}
-    if statistics_policy is not None and statistics_policy.outcome_gt is not None:
-        gt = statistics_policy.outcome_gt
+    statistics_labels: set[int] = set()
+    if selected_gt is not None:
         release_ids = {
             row["id"] for row in tables.get("point_outcome_gt_releases", ())
-            if row["gt_sha256"] == gt.gt_sha256
+            if row["gt_sha256"] == selected_gt.gt_sha256
         }
         statistics_labels.update(
             row["id"] for row in tables.get("point_outcome_gt_labels", ())
             if row["release_id"] in release_ids and row["point_id"] is not None
-            and gt.hold(row) is None
+            and selected_gt.hold(row) is None
         )
     labels = project_gt_labels(projection, sequence, statistics_labels=frozenset(statistics_labels))
     project_gt_serves(projection, labels, contacts)
@@ -92,11 +96,28 @@ def project_facts(
     if include_shot_outcomes and statistics is None:
         statistics = _bind_statistics_observations(
             tables, FactLedger(scope, tuple(projection.records.values()), configuration),
-            reviewed_labels, outcome_gt, statistics_policy,
+            reviewed_labels, selected_gt, statistics_policy,
         )
     if statistics is not None:
         project_shot_outcomes(projection, statistics.contacts, contacts)
     return FactLedger(scope, tuple(projection.records.values()), configuration)
+
+
+def _reviewed_outcome_policy(
+    tables: Tables, labels: Sequence[Record], outcome_gt: OutcomeGtPolicy | None,
+    include_shot_outcomes: bool,
+) -> OutcomeGtPolicy | None:
+    if not labels:
+        return None
+    if outcome_gt is not None or not include_shot_outcomes:
+        return outcome_gt
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+    releases = {label["release_id"] for label in labels}
+    [release] = [row for row in tables["point_outcome_gt_releases"] if row["id"] in releases]
+    return OutcomeGtPolicy.from_args(
+        release["gt_sha256"], ("human_reviewed", "human_corrected"), "high",
+    )
 
 
 def _bind_statistics_observations(
@@ -107,7 +128,6 @@ def _bind_statistics_observations(
     from src.tennis_scene.analytics.input_policy import InputPolicy
     from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
     from src.tennis_scene.analytics.statistics_inputs import statistics_input
-    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
     inputs = {name: list(rows) for name, rows in tables.items()}
     if "shot_attributions" not in inputs:
@@ -125,13 +145,10 @@ def _bind_statistics_observations(
                 if row["label_id"] in label_ids
             ],
         )
-        gt = outcome_gt or OutcomeGtPolicy.from_args(
-            release["gt_sha256"], ("human_reviewed", "human_corrected"), "high",
-        )
         [run] = tables["ingest_runs"]
         policy = InputPolicy.for_mode(
             REVIEWED_SEQUENCE, oracle=bool(run["summary_json"].get("oracle_clip_boundaries")),
-            outcome_gt=gt, sequence_identity=run["summary_json"].get("identity_condition"),
+            outcome_gt=outcome_gt, sequence_identity=run["summary_json"].get("identity_condition"),
         )
     return statistics_input(inputs, input_policy=policy, ledger=ledger)
 
