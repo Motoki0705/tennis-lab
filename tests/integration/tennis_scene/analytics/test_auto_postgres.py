@@ -34,14 +34,13 @@ from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_stream_fingerprints,
     resolve_stream_evidence,
 )
-from src.tennis_scene.analytics.contact_refinement import REFINED_SOURCE
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
 )
-from src.tennis_scene.analytics.events import stream_coverage
+from src.tennis_scene.analytics.events import REFINED_SOURCE, stream_coverage
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.facts.reader import read_facts
 from src.tennis_scene.analytics.geometry import (

@@ -10,11 +10,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from typing import Any, Literal, cast
 
-from src.tennis_scene.analytics.contact_refinement import (
-    REFINED_SOURCE,
-    refine_contacts,
-)
+from src.tennis_scene.analytics.contact_refinement import refine_contacts
 from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     EventStream,
     StreamEvent,
     coverage_intervals,

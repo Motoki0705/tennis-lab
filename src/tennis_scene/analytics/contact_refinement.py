@@ -12,9 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.events import (
-    REFINED_SOURCE as REFINED_SOURCE,
-)
-from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     EventStream,
     StreamEvent,
     stream_coverage,

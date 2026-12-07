@@ -12,11 +12,14 @@ from src.tennis_scene.analytics.ball_observation import (
     ball_observation_pin,
 )
 from src.tennis_scene.analytics.contact_refinement import (
-    REFINED_SOURCE,
     RefinementRules,
     refine_contacts,
 )
-from src.tennis_scene.analytics.events import coverage_intervals, stream_coverage
+from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
+    coverage_intervals,
+    stream_coverage,
+)
 from src.tennis_scene.analytics.geometry import BallTrajectory
 from src.tennis_scene.analytics.ingest.auto import AutoClip
 from src.tennis_scene.analytics.point_outcome.auto_point import (
