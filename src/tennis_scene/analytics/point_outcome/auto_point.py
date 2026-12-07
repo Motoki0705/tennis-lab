@@ -7,10 +7,12 @@ evaluation scores exactly what production stores.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any, Literal, cast
 
+from src.tennis_scene.analytics.contact_refinement import refine_contacts
 from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     EventStream,
     StreamEvent,
     coverage_intervals,
@@ -19,6 +21,7 @@ from src.tennis_scene.analytics.events import (
 )
 from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
+    FittedRacketContact,
     GeometryEvent,
     MatchFormat,
 )
@@ -63,7 +66,7 @@ from src.tennis_scene.ball_events.rules import (
 
 POINT_INFERENCE_VERSION = "analytics.point_rule.v3"
 CONTACT_REPLAY_SOURCE = "analytics.observed_contact_replay.v2"
-POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE)
+POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE, REFINED_SOURCE)
 # A serve candidate opens a new segment after this long without any shot.
 # Rally contacts follow each other within a few seconds; a new service
 # requires the ball to be retrieved and the server to set up.
@@ -210,6 +213,15 @@ def rule_stream(observed: ObservationClip) -> EventStream:
     )
 
 
+def refined_rule_stream(
+    observed: ObservationClip, profile: CourtNetProfile, *, match_format: MatchFormat = "doubles"
+) -> EventStream:
+    return refine_contacts(
+        observed, rule_stream(observed), profile,
+        expected_players=2 if match_format == "singles" else 4,
+    )
+
+
 def replay_contacts(
     observed: ObservationClip,
     contacts: Sequence[tuple[int, EventKind]] | None,
@@ -278,7 +290,7 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
         raise ValueError(
             "Point inference requires the V3 rule stream; other producers have no point model"
         )
-    replay = stream.producer != AUTO_SOURCE
+    replay = stream.producer == CONTACT_REPLAY_SOURCE
     if replay and (
         stream.provenance.get("adapter_version") != stream.producer
         or stream.provenance.get("selection_sha256")
@@ -286,6 +298,10 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
         or stream.producer_version != digest_json(stream.provenance)
     ):
         raise ValueError("Contact replay selection disagrees with its stream provenance")
+    refined = stream.producer == REFINED_SOURCE
+    configuration = stream.provenance.get("configuration")
+    if refined and (not isinstance(configuration, dict) or stream.producer_version != digest_json(configuration)):
+        raise ValueError("Contact refinement configuration disagrees with its stream provenance")
     events = []
     for record in stream.events:
         contact, evidence = record.contact, record.evidence
@@ -295,6 +311,12 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
             or contact.source_event_id != f"rule:{contact.frame}:{contact.kind}"
             or contact.kind not in ("shot", "bounce", "net")
             or record.statistical_eligible != UNSUPPORTED_CONTACT.isdisjoint(evidence["flags"])
+            or (refined and contact.status != _detector_status(record.statistical_eligible, evidence))
+            or (refined and contact.fractional_frame != evidence["features"].get("refined_contact_time"))
+            or (
+                isinstance(contact, FittedRacketContact)
+                and evidence["features"].get("ball_position_m") != list(contact.fit.position_xyz_m)
+            )
         ):
             raise ValueError(
                 f"Rule stream event {contact.source_event_id} lacks its detector evidence"
@@ -303,13 +325,19 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
             BallEvent(
                 contact.kind,
                 contact.frame,
-                contact.frame / fps,
+                contact.center / fps,
                 record.confidence if record.confidence is not None else 0.0,
                 dict(evidence["features"]),
                 tuple(evidence["flags"]),
             )
         )
     return tuple(events)
+
+
+def _detector_status(eligible: bool, evidence: Mapping[str, Any]) -> str:
+    if not eligible:
+        return "uncertain"
+    return "certain" if evidence["features"].get("refinement_certain") == 1 else "probable"
 
 
 def _contact_sha256(contacts: Sequence[BallEvent]) -> str:
@@ -328,9 +356,22 @@ def stored_rule_contact_sha256(
     for row in sorted(rows, key=lambda row: row["id"]):
         eligible = statistically_eligible(row)
         is_bounce = row["kind"] == "bounce"
+        evidence = row["provenance_json"]["event_evidence"]
+        fractional = (
+            evidence.get("features", {}).get("refined_contact_time")
+            if stream["producer"] == REFINED_SOURCE else None
+        )
+        contact = GeometryEvent(
+            row["source_event_id"], row["frame"], row["kind"], status=row["status"],
+            fractional_frame=fractional,
+        )
+        status = (
+            _detector_status(eligible, evidence) if stream["producer"] == REFINED_SOURCE
+            else "probable" if eligible else "uncertain"
+        )
         if (
-            row["time_s"] != row["frame"] / fps
-            or row["status"] != ("probable" if eligible else "uncertain")
+            row["time_s"] != contact.center / fps
+            or row["status"] != status
             or row["subtype"] is not None
             or row["court_side"] != 0
             or row["frame_uncertainty"] != (CONTACT_TIME_GUARD_FRAMES if is_bounce else 0)
@@ -339,9 +380,9 @@ def stored_rule_contact_sha256(
         ):
             raise ValueError(f"Stored rule contact {row['id']} disagrees with its detector evidence")
         events.append(StreamEvent(
-            GeometryEvent(row["source_event_id"], row["frame"], row["kind"], status=row["status"]),
+            contact,
             eligible, adopted_in_v4=row["adopted_in_v4"], confidence=row["confidence"],
-            evidence=row["provenance_json"]["event_evidence"],
+            evidence=evidence,
         ))
     rebuilt = EventStream(
         stream["source_kind"], stream["producer"], stream["producer_version"],
@@ -433,11 +474,12 @@ def _infer_segment(
     match_format: MatchFormat,
     settings: dict[str, Any],
     stream_input: dict[str, Any],
+    fitted: Mapping[int, FittedRacketContact],
 ) -> AutoPointInference:
     selected = [
         event for event in contacts if segment.start <= event.frame < segment.end
     ]
-    automatic = auto_geometry_events(scene, selected, profile)
+    automatic = auto_geometry_events(scene, selected, profile, fitted)
     outcome = predict_point(
         trajectory,
         automatic.events,
@@ -485,6 +527,10 @@ def infer_points(
     if boundaries not in BOUNDARY_KINDS:
         raise ValueError(f"Unknown point boundary source: {boundaries}")
     contacts = rule_contacts(stream, scene.fps)
+    fitted = {
+        row.contact.frame: row.contact for row in stream.events
+        if isinstance(row.contact, FittedRacketContact)
+    }
     settings = point_inference_settings(boundaries)
     stream_input = {
         "stream_producer": stream.producer,
@@ -493,6 +539,19 @@ def infer_points(
         "contacts_sha256": _contact_sha256(contacts),
         "coverage": [list(bounds) for bounds in stream.coverage],
     }
+    if stream.producer == REFINED_SOURCE:
+        gaps = stream.provenance.get("unconfirmed_refinement", ())
+        # Missing direct views block deletion. A failed fit or missing 3D also
+        # leaves a flight interval that C3 cannot use to exclude other contacts.
+        trajectory = replace(trajectory, refinement_gaps=tuple(
+            (row["start"], row["stop"], row["reason"])
+            for row in gaps
+            if isinstance(row, dict) and row["reason"] in {
+                "trajectory_missing_3d", "trajectory_coverage_gap",
+                "trajectory_residual_too_large", "trajectory_flights_disagree",
+            }
+        ))
+        stream_input["unconfirmed_refinement"] = gaps
 
     def infer(segment: PointSegment, key: str) -> AutoPointInference:
         return _infer_segment(
@@ -505,6 +564,7 @@ def infer_points(
             match_format,
             settings,
             stream_input,
+            fitted,
         )
 
     if boundaries == "oracle_clip":
@@ -515,7 +575,7 @@ def infer_points(
             row.contact.frame for row in stream.events
             if row.contact.kind == "shot" and row.statistical_eligible
         ],
-        serve_candidates(scene, contacts, profile),
+        serve_candidates(scene, contacts, profile, fitted),
         scene.fps,
     )
     by_id = {f"rule:{event.frame}:{event.kind}": event for event in contacts}
