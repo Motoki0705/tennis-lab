@@ -86,7 +86,7 @@ export function ServeStatistics({ matchId, groups, serves }: {
           const second = rows.filter((row) => row.serveNumber === 2).length;
           const unknown = rows.length - first - second;
           const group = groups?.find((group) => group.serveSide === serveSide && group.outcome === outcome);
-          // Speed and type still require a recorded result. Course uses the saved practical landing.
+          // Speed and type use an admitted result. Course uses the admitted landing.
           const counted = rows.filter(({ result }) => result === "in" || result === "fault");
           return (
             <article key={key} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4">

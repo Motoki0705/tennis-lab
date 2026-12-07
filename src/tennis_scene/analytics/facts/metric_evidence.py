@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import isclose, isfinite
 from typing import Any, Literal, Self, get_args
 
-PracticalVersion = Literal["practical.v1"]
-PRACTICAL_VERSION: PracticalVersion = "practical.v1"
+PracticalVersion = Literal["ledger_practical.v2", "practical.v1"]
+PRACTICAL_VERSION: PracticalVersion = "ledger_practical.v2"
 PracticalSource = Literal[
     "outcome_dependent",
     "inferred_winner",
@@ -18,7 +18,11 @@ PracticalSource = Literal[
     "nominal_line_call",
     "nearest_bin",
     "estimated_measurement",
+    "policy_relax",
+    "measured_estimate",
+    "unverified_estimate",
 ]
+_LEGACY_ONLY_SOURCES = frozenset(("outcome_dependent", "most_likely_path"))
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,16 @@ class PracticalEstimate:
     estimated_count: int
     by_source: dict[PracticalSource, int]
     measurement_sum: float | None = None
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+    unresolved_point_count: int | None = None
+
+    def to_record(self) -> dict[str, Any]:
+        record = asdict(self)
+        for field in ("lower_bound", "upper_bound", "unresolved_point_count"):
+            if record[field] is None:
+                del record[field]
+        return record
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> Self:
@@ -46,7 +60,7 @@ class PracticalEstimate:
             self.unknown_count, self.estimated_count,
         )
         if (
-            self.version != PRACTICAL_VERSION
+            self.version not in get_args(PracticalVersion)
             or any(type(count) is not int or count < 0 for count in counts)
             or not 0 <= self.estimated_count <= self.denominator
             or self.denominator + self.unknown_count > self.candidate_count
@@ -55,6 +69,7 @@ class PracticalEstimate:
             or not isinstance(self.by_source, dict)
             or any(
                 source not in get_args(PracticalSource)
+                or (self.version == PRACTICAL_VERSION and source in _LEGACY_ONLY_SOURCES)
                 or type(count) is not int or not 0 < count <= self.estimated_count
                 for source, count in self.by_source.items()
             )

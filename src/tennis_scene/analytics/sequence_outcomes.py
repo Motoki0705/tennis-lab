@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip
@@ -179,3 +180,33 @@ def reviewed_score_row(point: Row, label: Row, release: Row) -> Row:
             },
         },
     }
+
+
+def point_contains_event(event: Row, point: Row, clip_point_count: int) -> bool:
+    start, end = point["start_frame"], point["end_frame"]
+    if (start is not None and event["frame"] < start) or (
+        end is not None and event["frame"] > end
+    ):
+        return False
+    if event["point_id"] == point["id"]:
+        return True
+    if event["point_id"] is not None:
+        return False
+    return (clip_point_count == 1 or (start is not None and end is not None)) and (
+        not event["adopted_in_v4"]
+        or event["kind"] == "unknown"
+        or (
+            event["kind"] == "shot"
+            and event["provenance_json"].get("v4_point_eligibility") is True
+        )
+    )
+
+
+def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
+    relevant = []
+    for event in ordered:
+        if point_contains_event(event, point, clip_point_count):
+            if event["kind"] == "shot" and event["point_id"] is None:
+                event = {**event, "in_point": False}
+            relevant.append(event)
+    return relevant

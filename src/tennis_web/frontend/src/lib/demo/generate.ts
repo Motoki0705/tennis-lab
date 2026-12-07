@@ -518,7 +518,7 @@ function computeMetrics(match: MatchDetail): MetricCell[] {
           reference: null, denominator: confirmed.length, unresolved: unconfirmed,
         },
         practical: {
-          version: "practical.v1",
+          version: "ledger_practical.v2",
           value: value.kind !== "unavailable" ? value.value : null,
           numerator, denominator, candidateCount: points.length, unknownCount, estimatedCount,
           bySource: estimatedCount > 0 ? { inferred_winner: estimatedCount } : {},
@@ -657,7 +657,7 @@ export function computePointEndings(points: Point[]): PointEndings {
     const estimatedCount = sample.filter((p) => p.winner?.status === "estimated").length;
     const numerator = sample.filter((p) => p.terminalCause === cause).length;
     return {
-      version: "practical.v1", value: sample.length > 0 ? numerator : null,
+      version: "ledger_practical.v2", value: sample.length > 0 ? numerator : null,
       numerator, denominator: sample.length, candidateCount: points.length,
       unknownCount: points.filter((p) => !p.winner || (p.winner.side !== side && p.terminalCause === "unknown")).length,
       estimatedCount, bySource: estimatedCount ? { inferred_winner: estimatedCount } : {},

@@ -146,7 +146,7 @@ def derive_policy(
         raise ValueError("Audit does not identify the input configuration")
     from src.tennis_scene.analytics.export import json_export_bytes
 
-    return json_export_bytes(
+    payload: bytes = json_export_bytes(
         {
             "schema_version": POLICY_VERSION,
             "audit_sha256": sha256(audit_bytes).hexdigest(),
@@ -162,6 +162,7 @@ def derive_policy(
             ],
         }
     )
+    return payload
 
 
 @dataclass(frozen=True)
@@ -172,6 +173,13 @@ class FactPolicy:
     training_scope: Record
     training_inputs: Record
     decisions: Mapping[GroupKey, PolicyDecision | None]
+
+    @property
+    def statistics_mode(self) -> str | None:
+        mode = self.training_inputs.get("statistics_mode")
+        if mode is not None and (not isinstance(mode, str) or not mode):
+            raise ValueError("Policy has an invalid statistics mode")
+        return mode
 
     @property
     def input_mode(self) -> str:

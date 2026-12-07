@@ -7,19 +7,31 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
     FactLedger,
     FactRecord,
     Scope,
 )
+from src.tennis_scene.analytics.facts.observations import (
+    project_contacts,
+    project_pairs,
+)
+from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.reader import project_facts
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
     LEGACY_BIN_VERSION,
 )
 from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSION,
+    PREVIOUS_ASSIGNMENT_VERSION,
     IdentitySpan,
     TeamAnchor,
     resolve_teams,
@@ -27,6 +39,14 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.profiles import TENNIS_ITF_STANDARD
+from src.tennis_scene.analytics.statistics_attribution import (
+    Attribution,
+    AttributionReader,
+)
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_inputs import Contact
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
 
 Row = dict[str, Any]
 
@@ -316,6 +336,26 @@ def test_scoring_team_keeps_the_opposing_anchor_vote() -> None:
         )
 
 
+def test_pair_upgrade_keeps_the_active_ledger_assignment_in_statistics() -> None:
+    assignments = [
+        _pair(1, assignment_version=PREVIOUS_ASSIGNMENT_VERSION, pair_key="old"),
+        _pair(2, assignment_version=ASSIGNMENT_VERSION, pair_key="current"),
+    ]
+    tables = {
+        "clips": [_clip()],
+        "team_pair_assignments": assignments,
+        "player_identity_maps": [],
+        "shot_attributions": [],
+    }
+    ledger = project_facts(tables, Scope(1, 1, 2))
+    [pair_fact] = [row for row in ledger.records if row.kind == FactKind.COURT_PAIR]
+    assert (pair_fact.source.row_id, pair_fact.value) == (2, "current")
+
+    reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
+    [assignment] = AttributionReader(tables, reading).pairs[1]
+    assert (assignment["id"], assignment["pair_key"]) == (2, "current")
+
+
 def test_pair_hold_without_participant_evidence_does_not_cite_overlapping_tracks() -> (
     None
 ):
@@ -517,6 +557,96 @@ def _sequence_fixture(row_id: int = 7, point_id: int = 1, **facts: Row) -> Row:
         "facts": facts,
         "attempts": {},
     }
+
+
+def test_reviewed_opening_replaces_the_team_hold_only_within_the_point() -> None:
+    label = {
+        "id": 8, "clip_id": 1, "point_id": 1,
+        "evidence_json": {"sequence_binding": {"projection_id": 7, "score": {"server_team": "A"}}},
+    }
+    projection = Projection({
+        "clips": [_clip()], "points": [_point()],
+        "ball_events": [_event(point_id=1, court_side=-1)],
+        "match_sequence_points": [_sequence_fixture(server_side=_fact(-1), server_pair=_fact("home"))],
+        "player_identity_maps": [_identity(1, global_player_id="one", resolution_status="resolved")],
+        "team_pair_assignments": [_pair(
+            1, court_side=-1, first_identity_map_id=1, pair_key="home",
+            evidence_json={"scoring_team_missing_reason": "no_confirmed_scoring_anchor"},
+        )],
+    })
+    project_pairs(projection, reviewed_labels=[label])
+    ledger = FactLedger(Scope(1, 1, 2), tuple(projection.records.values()))
+    teams = [row for row in ledger.records if row.kind == "scoring_team"]
+    assert [(row.subject.frame, row.subject.end_frame, row.decision, row.value) for row in teams] == [
+        (10, 20, "held", None), (20, 71, "confirmed", "A"), (71, 90, "held", None),
+    ]
+    assert opening_team_reading(read_view(ledger, ReadingMode.STRICT).records) == {1: {"home": ("A", 1)}}
+    assert teams[1].source.kind == "reviewed_opening_serve"
+
+
+@pytest.mark.parametrize(
+    ("confidence", "source", "reviewed", "decision"),
+    [
+        ("high", "human_reviewed", True, "confirmed"),
+        ("low", "human_reviewed", True, "held"),
+        ("high", "ai_draft", True, "held"),
+        ("high", "human_reviewed", False, "held"),
+    ],
+)
+def test_reviewed_terminal_other_uses_the_statistics_gt_scope(
+    confidence: str, source: str, reviewed: bool, decision: str,
+) -> None:
+    sha = "a" * 64
+    policy = OutcomeGtPolicy.from_args(sha, ("human_reviewed",), "high")
+    label = {
+        "id": 11, "clip_id": 1, "point_id": 1, "terminal_frame": 63,
+        "match_point_key": "physical-point", "confidence": confidence,
+        "label_source_kind": source, "release_id": 3, "winner_team": "B",
+        "winner_consistency": "consistent", "terminal_cause": "other",
+        "undetermined_reason": None, "terminal_event_id": None,
+        "evidence_json": {"sequence_binding": {"projection_id": 7}},
+    }
+    ledger = project_facts(
+        {
+            "clips": [_clip()], "points": [_point()],
+            "ball_events": [_event(point_id=1)],
+            "match_sequence_points": [_sequence_fixture()],
+            "point_outcome_gt_releases": [{"id": 3, "gt_sha256": sha}],
+            "point_outcome_gt_labels": [label],
+        },
+        Scope(1, 1, 2), reviewed=reviewed, outcome_gt=policy,
+    )
+    terminal = _record(ledger, "terminal_cause", 11, "point_outcome_gt_labels")
+    assert terminal.decision == decision
+    assert terminal.value == ("other" if decision == "confirmed" else None)
+
+
+def test_continued_play_is_a_practical_prediction_and_manual_result_is_confirmed() -> None:
+    events = [_event(row_id=i, frame=20 * i, subtype="forehand", point_id=1) for i in (1, 2)]
+    projection = Projection({"clips": [_clip()], "points": [_point()], "ball_events": events})
+    source_contacts = project_contacts(projection)
+    contacts = tuple(
+        Contact((ShotFacts(
+            event, Attribution(), role="rally", immediate=result,
+            immediate_route=route, evidence_event_ids=(2,) if result == "legal" else (),
+        ),), 1, None, None)
+        for event, result, route in zip(
+            events, ("legal", "net_error"), (ConfirmationRoute.CONTINUED_PLAY, ConfirmationRoute.REVIEWED_TERMINAL),
+            strict=True,
+        )
+    )
+    project_shot_outcomes(projection, contacts, source_contacts)
+    ledger = FactLedger(Scope(1, 1, 2), tuple(projection.records.values()))
+    policy = FactPolicy("a" * 64, {}, {"ingest": None}, {
+        ("shot_outcome", "outcome_dependent_confirmation", "continued_play"): None,
+    })
+    strict = read_view(ledger, ReadingMode.STRICT)
+    practical = read_view(ledger, ReadingMode.PRACTICAL, policy)
+    assert [row.value for row in strict.records if row.original.kind == "shot_outcome"] == ["net_error"]
+    assert [
+        (row.value, row.admission.adoption_basis)
+        for row in practical.records if row.original.kind == "shot_outcome"
+    ] == [("legal", "unverified_estimate"), ("net_error", "confirmed")]
 
 
 @pytest.mark.parametrize("conflict", [False, True])

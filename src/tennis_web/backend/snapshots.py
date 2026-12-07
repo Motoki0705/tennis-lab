@@ -6,17 +6,19 @@ import json
 import re
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Connection, select
 
 from src.tennis_scene.analytics.db.models import MetricSnapshot
+from src.tennis_scene.analytics.db.statistics import saved_fact_policy
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalEstimate
+from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
 from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
-from src.tennis_scene.analytics.practical_estimates import PracticalEstimate
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_MEAN_SPEED,
     SERVE_METRIC_AXES,
@@ -52,6 +54,8 @@ _PROVENANCE_FILTERS = frozenset(
         "input_policy",
         "mode",
         "comparison_estimator",
+        "fact_policy_sha256",
+        "fact_policy",
     }
 )
 _GROUPS: dict[str, Literal["scoring", "serve", "return", "rally"]] = {
@@ -74,6 +78,7 @@ class SavedGeneration:
     policy: InputPolicy
     comparison_estimator: str | None
     snapshots: list[Row]
+    fact_policy: FactPolicy | None = None
 
 
 def read_generation(connection: Connection, match: Row) -> SavedGeneration:
@@ -98,6 +103,7 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
         raise ValueError(f"Match {match_id} has an invalid statistics generation ID")
     policy = snapshot_policy(latest.filters)
     comparison = latest.filters.get("comparison_estimator")
+    fact_policy_digest = latest.filters.get("fact_policy_sha256")
     rows = [
         dict(row)
         for row in connection.execute(
@@ -111,11 +117,15 @@ def read_generation(connection: Connection, match: Row) -> SavedGeneration:
         if (
             filters.get("comparison_estimator") != comparison
             or snapshot_policy(filters) != policy
+            or filters.get("fact_policy_sha256") != fact_policy_digest
         ):
             raise ValueError(
                 f"Match {match_id} has inconsistent statistics generation provenance"
             )
-    return SavedGeneration(generation_id, latest.created_at, policy, comparison, rows)
+    fact_policy = saved_fact_policy(fact_policy_digest, (
+        row["filters"]["fact_policy"] for row in rows if "fact_policy" in row["filters"]
+    ))
+    return SavedGeneration(generation_id, latest.created_at, policy, comparison, rows, fact_policy)
 
 
 def metric_value(snapshot: Row, unknown_by_reason: dict[str, int]) -> StrictMetricValue:
@@ -288,7 +298,7 @@ def metric_cells(
                         "excluded_by_reason": record.excluded_by_reason,
                         "winner_source": confirmation.get("winner_source"),
                         "strict_value": strict,
-                        "practical": asdict(practical) if practical is not None else None,
+                        "practical": practical.to_record() if practical is not None else None,
                     }
                 ),
             )

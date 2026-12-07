@@ -243,17 +243,21 @@ export interface ShotAnalysis {
  * `shot_subtype_unknown` part is the rows'.
  */
 export function checkCoverage(coverage: ShotPage["coverage"], rows: ShotAnalysisRow[]): void {
+  const strict = rows.filter((row) => row.strictCandidate !== false);
+  if (rows.some((row) => row.strictCandidate === false && row.practicalPopulation == null)) {
+    throw new Error("A practical-only shot needs a practical population.");
+  }
   const same = (what: string, api: number, fromRows: number) => {
     if (api !== fromRows) throw new Error(`The shot coverage counts ${api} ${what}, the rows ${fromRows}.`);
   };
-  const count = (test: (r: ShotAnalysisRow) => boolean) => rows.filter(test).length;
-  same("analysed shots", coverage.analyzedShots, rows.length);
+  const count = (test: (r: ShotAnalysisRow) => boolean) => strict.filter(test).length;
+  same("analysed shots", coverage.analyzedShots, strict.length);
   for (const stroke of ANALYSIS_STROKES) same(`${stroke} shots`, coverage.byStroke[stroke], count((r) => r.stroke === stroke));
   same("centre volleys", coverage.volleyCenter, count((r) => r.stroke === "volley_center"));
   same("shots of an unknown stroke", coverage.unknownStrokeByReason.shot_subtype_unknown ?? 0, count((r) => r.stroke === null));
   same("unknown strokes in all", coverage.unknownStroke, Object.values(coverage.unknownStrokeByReason).reduce((a, b) => a + b, 0));
   for (const zone of CONTACT_ZONES) same(`shots in ${zone}`, coverage.byZone[zone], count((r) => r.zone === zone));
-  const missing = new Set([...Object.keys(coverage.zoneMissingByReason), ...rows.flatMap((r) => (r.zoneMissingReason ? [r.zoneMissingReason] : []))]);
+  const missing = new Set([...Object.keys(coverage.zoneMissingByReason), ...strict.flatMap((r) => (r.zoneMissingReason ? [r.zoneMissingReason] : []))]);
   for (const reason of missing) {
     same(`shots without a zone for ${reason}`, coverage.zoneMissingByReason[reason] ?? 0, count((r) => r.zone === null && r.zoneMissingReason === reason));
   }
@@ -356,10 +360,21 @@ export function outcomeSourceLabel(source: string): string {
   return OUTCOME_SOURCE_LABEL[source] ?? source;
 }
 
-/** Rows of one side under one condition, as `/shots` filters them: the side is the shot's own attribution. */
+/** The attribution and stroke used by the practical cells and the `/shots` filter. */
+export function practicalShotPopulation(row: ShotAnalysisRow): NonNullable<ShotAnalysisRow["practicalPopulation"]> | null {
+  if (row.practicalPopulation !== undefined) return row.practicalPopulation;
+  if (row.practicalZoneSources !== undefined) return null;
+  return { side: row.hitter.side, playerId: row.hitter.playerId, stroke: row.stroke };
+}
+
+/** Rows belonging to one practical subject and condition. */
 export function rowsUnder(rows: ShotAnalysisRow[], subject: MetricSubject, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
-  return rows.filter((r) => matchesSubject(subject, r.hitter.side, r.hitter.playerId)
-    && (!stroke || r.stroke === stroke) && (!zone || r.practicalZone === zone));
+  return rows.filter((row) => {
+    const population = practicalShotPopulation(row);
+    return population !== null && matchesSubject(subject, population.side, population.playerId)
+      && (stroke === undefined || population.stroke === stroke)
+      && (zone === undefined || row.practicalZone === zone);
+  });
 }
 
 const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
@@ -477,9 +492,10 @@ function checkPracticalRate(
   const { numerator, denominator, unknownCount, estimatedCount, bySource } = cell.evidence.practical;
   const counted = rows.flatMap((row) => row.practicalOutcome === null ? [] : [{
     result: row.practicalOutcome.result,
-    sources: zone !== undefined && row.zone === null
-      ? [...row.practicalOutcome.sources, "nearest_bin" as const]
-      : row.practicalOutcome.sources,
+    sources: zone === undefined ? row.practicalOutcome.sources : [
+      ...row.practicalOutcome.sources,
+      ...(row.practicalZoneSources ?? (row.zone === null ? ["nearest_bin" as const] : [])),
+    ],
   }]);
   const hits = counted.filter(({ result }) => (errors as readonly string[]).includes(result)).length;
   const sources = counted.map((row) => row.sources);
@@ -509,7 +525,10 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       const under = rowsUnder(rows, side, condition);
-      const strictRows = condition.zone === undefined ? under : under.filter((row) => row.zone === condition.zone);
+      const strictRows = rows.filter((row) => row.strictCandidate !== false
+        && matchesSubject(side, row.hitter.side, row.hitter.playerId)
+        && (condition.stroke === undefined || row.stroke === condition.stroke)
+        && (condition.zone === undefined || row.zone === condition.zone));
       const cells = table[side][key];
       const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
       for (const [rate, errors] of Object.entries(ERROR_RATE)) {

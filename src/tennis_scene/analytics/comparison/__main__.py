@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.db.statistics import (
     read_statistics_tables,
 )
 from src.tennis_scene.analytics.export import write_json
+from src.tennis_scene.analytics.facts.reader import statistics_ledger
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.auto import read_settings
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
@@ -25,8 +26,13 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
-from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
+from src.tennis_scene.analytics.statistics import (
+    Cell,
+    aggregate_cells,
+    aggregate_statistics,
+)
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import read_visual_labels
 from src.utils.configuration import (
@@ -123,6 +129,15 @@ def _scope(
     return tables, policy
 
 
+def _scope_statistics(
+    tables: Tables, policy: InputPolicy, generation: str,
+) -> tuple[StatisticsInput, list[Cell]]:
+    return aggregate_statistics(
+        tables, generation=generation, input_policy=policy,
+        ledger=statistics_ledger(tables, policy),
+    )
+
+
 def _benchmark_observed(
     gt: Tables,
     observed: Tables,
@@ -130,9 +145,7 @@ def _benchmark_observed(
     outcome_gt: OutcomeGtPolicy,
 ) -> Row:
     [run] = observed["ingest_runs"]
-    _, cells = aggregate_statistics(
-        observed, generation="benchmark_observed", input_policy=policy
-    )
+    _, cells = _scope_statistics(observed, policy, "benchmark_observed")
     score_index = index_cells(
         [cell for cell in cells if cell.record.metric_id in SCORE_METRICS],
         observed,
@@ -244,9 +257,7 @@ def run(
     }
     indexes, bound = {}, {}
     for mode, (tables, policy) in mode_inputs.items():
-        data, cells = aggregate_statistics(
-            tables, generation="oracle", input_policy=policy
-        )
+        data, cells = _scope_statistics(tables, policy, "oracle")
         bound[mode] = data
         indexes[mode] = index_cells(
             cells, tables, player_map=None if mode == "gt" else identity_map

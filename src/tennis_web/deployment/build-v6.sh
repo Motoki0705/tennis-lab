@@ -2,6 +2,11 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+case "$*" in
+  '') phase=statistics ;;
+  --prepare) phase=prepare ;;
+  *) printf '%s\n' 'Usage: build-v6.sh [--prepare]' >&2; exit 2 ;;
+esac
 : "${DATA_ROOT:?Set DATA_ROOT to the directory containing tennis_multiview}" \
   "${C16_PLAYER:?Set C16_PLAYER to the pinned match-default.json}" \
   "${OUT:?Set OUT to a directory for the build receipts}" \
@@ -9,6 +14,23 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
   "${TENNIS_WEB_DB_OWNER:?Set TENNIS_WEB_DB_OWNER to the dedicated database owner label value}" \
   "${TENNIS_WEB_DB_VOLUME:?Set TENNIS_WEB_DB_VOLUME to the dedicated PostgreSQL volume}" \
   "${TENNIS_WEB_DB_PORT:?Set TENNIS_WEB_DB_PORT to the dedicated loopback port}"
+
+if [[ $phase == statistics ]]; then
+  : "${V6_FACT_POLICY:?Set V6_FACT_POLICY to the audited reviewed_sequence fact policy}"
+  policy_sha=$(.venv/bin/python - "$V6_FACT_POLICY" <<'PY'
+import sys
+from pathlib import Path
+
+from src.tennis_scene.analytics.facts.policy import FactPolicy
+from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+
+policy = FactPolicy.load(Path(sys.argv[1]).read_bytes())
+if policy.statistics_mode != REVIEWED_SEQUENCE:
+    raise SystemExit("The V6 build requires a reviewed_sequence fact policy")
+print(policy.sha256)
+PY
+)
+fi
 
 case "$TENNIS_WEB_DB_CONTAINER" in
   tennis-web-dev|tennis-web-dev-*|tennis-lab-3523-pg|tennis-lab-3523-pg-*)
@@ -139,9 +161,15 @@ jq -e '.coverage.rows == 1580 and (.by_phase | map_values(.rows))
   printf '%s\n' 'The fixed V6 build must save 1,580 position rows with the expected counts by phase.' >&2
   exit 1
 }
+if [[ $phase == prepare ]]; then
+  jq --argjson owner "$OWNER" '{owner_team_id: $owner, match_context_id, ingest_run_id}' \
+    "$OUT/ingest.json" | tee "$OUT/prepared-scope.json"
+  exit 0
+fi
 run statistics metrics generate --mode reviewed_sequence "${match[@]}" \
-  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}"
-jq -e '.mode == "reviewed_sequence" and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
+  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}" --fact-policy "$V6_FACT_POLICY"
+jq -e --arg policy_sha "$policy_sha" '.mode == "reviewed_sequence" and .fact_policy_sha256 == $policy_sha
+  and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
   and (.point_outcomes | length) == 69
   and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69
   and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26

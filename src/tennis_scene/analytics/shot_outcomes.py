@@ -5,7 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
-from src.tennis_scene.analytics.practical_estimates import PracticalSource
+from src.tennis_scene.analytics.facts.contracts import FactKind
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalSource
+from src.tennis_scene.analytics.facts.statistics_reading import (
+    StatisticsReading,
+    practical_sources,
+)
+from src.tennis_scene.analytics.shot_analysis import ContactZone
+from src.tennis_scene.analytics.statistics_attribution import only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     GEOMETRY_LANDING_MISSING,
@@ -16,14 +23,9 @@ from src.tennis_scene.analytics.statistics_line_calls import (
     GeometryLineCall,
     landing_region_matches,
 )
-from src.tennis_scene.analytics.statistics_outcomes import OUT_CAUSES, SHOT_ERRORS
-from src.tennis_scene.analytics.statistics_serves import (
-    serve_context_hold,
-    serve_number_evidence,
-)
+from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
 
 if TYPE_CHECKING:
-    from src.tennis_scene.analytics.statistics_attribution import Row
     from src.tennis_scene.analytics.statistics_inputs import Contact
 
 ShotOutcomeResult = Literal["legal", "net_error", "out_long", "out_wide", "out_both"]
@@ -54,63 +56,40 @@ class PracticalLanding:
     sources: tuple[PracticalSource, ...]
 
 
-def practical_landing(shot: Contact) -> PracticalLanding | None:
-    """Read the line call for the representative bounce when its context agrees."""
+def practical_landing(shot: Contact, reading: StatisticsReading | None) -> PracticalLanding | None:
+    """Read the ledger's call for the bounce that belongs to this contact."""
     row = shot.geometry
-    if row is None or not shot.geometry_line_call_allowed or shot.eligibility_reason is not None:
+    if reading is None or row is None or not shot.geometry_line_call_allowed or shot.eligibility_reason:
         return None
-    holds = (shot.practical_line_hold, shot.reference_line_hold, shot.shot_analysis_line_hold)
-    if any(hold not in (None, GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain") for hold in holds):
-        return None
-    source = row.get("landing_source_kind")
-    if source not in ("observed", "estimated"):
+    admitted = reading.admission(FactKind.LANDING_RESULT, "shot_geometry_features", row["id"])
+    if admitted is None:
         return None
     view = next((view for view in shot.views if view.id == row["ball_event_id"]), None)
-    if view is None or view.event["status"] != "certain" or not landing_region_matches(view, row):
+    if view is None or view.excluded is not None or not landing_region_matches(view, row):
         return None
-    result = row.get("landing_result")
-    sources: tuple[PracticalSource, ...] = (
-        "estimated_landing" if source == "estimated" else "observed_landing",
-    )
-    if result == "uncertain":
-        result = row["quality_json"].get("line_call_nominal")
-        sources = (*sources, "nominal_line_call")
-    if result not in ("in", *OUT_CAUSES):
-        return None
+    result: LandingResult = admitted.value
     if (result == "in" and shot.first_serve_has_second_opportunity) or (
         shot.landing_call is not None and shot.landing_call != result
     ):
         return None
-    if any(
-        shot_view.excluded is None and (
-            (shot_view.immediate in ("legal", "in") and result != "in")
-            or (shot_view.immediate in OUT_CAUSES and result != shot_view.immediate)
-            or (shot_view.immediate == "fault" and result == "in")
-            or shot_view.immediate in ("let", "net_error")
-        )
-        for shot_view in shot.views
-    ):
+    if shot.shot_analysis_line_hold not in (None, GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain"):
         return None
-    return PracticalLanding(result, sources)
+    return PracticalLanding(result, practical_sources(admitted))
 
 
-def practical_serve_landing(
-    shot: Contact, attempt: Row, *, require_independent_number: bool = True,
-) -> PracticalLanding | None:
-    evidence = attempt["evidence_json"]
-    if (
-        shot.role != "serve" or serve_context_hold(attempt) is not None
-        or (require_independent_number and serve_number_evidence(attempt)[1] is not None)
-        or attempt["result"] == "let" or evidence.get("outcome_gt_conflict")
-        or evidence.get("overlapping_conflicts")
-    ):
-        return None
-    landing = practical_landing(shot)
-    if landing is not None and (
-        attempt["result"] == "unknown" or (attempt["result"] == "in") == (landing.result == "in")
-    ):
-        return landing
-    return None
+def practical_zone(
+    shot: Contact, reading: StatisticsReading | None,
+) -> tuple[ContactZone | None, tuple[PracticalSource, ...]]:
+    if reading is None or shot.zone.missing_reason == "overlapping_contact_zones_conflict":
+        return shot.zone.zone, ()
+    rows = [reading.admission(FactKind.CONTACT_ZONE, "shot_geometry_features", row_id)
+            for row_id in shot.geometry_ids]
+    zone = only_known(entry.value for entry in rows if entry is not None)
+    sources = tuple(sorted({
+        source for entry in rows if entry is not None and entry.value == zone
+        for source in practical_sources(entry)
+    }))
+    return zone, sources
 
 
 @dataclass(frozen=True)
@@ -120,28 +99,42 @@ class PracticalShotOutcome:
 
 
 def practical_shot_outcome(
-    shot: Contact, *, strict: ShotOutcome | None = None
+    shot: Contact, reading: StatisticsReading | None,
 ) -> PracticalShotOutcome | None:
-    """Use the selected result, then the representative landing for a held call."""
-    outcome = shot_analysis_outcome(shot) if strict is None else strict
-    if outcome.result is not None:
-        sources: tuple[PracticalSource, ...] = ()
-        if outcome.hold_reason == OUTCOME_DEPENDENT_CONFIRMATION:
-            sources = ("outcome_dependent",)
-        elif outcome.geometry_line_call is not None:
-            sources = ("observed_landing",)
-        return PracticalShotOutcome(outcome.result, sources)
-    geometry = shot.geometry
     if (
-        geometry is not None
-        and geometry["quality_json"].get("landing_region") == "opponent_half"
-        and outcome.hold_reason in (
-            GEOMETRY_LANDING_MISSING, "geometry_line_call_uncertain", "immediate_result_unknown",
-        )
-        and (call := practical_landing(shot)) is not None
+        reading is None or shot.analysis_exclusion is not None or shot.eligibility_reason is not None
+        or (shot.role is None and shot.stroke is None)
     ):
-        return PracticalShotOutcome("legal" if call.result == "in" else call.result, call.sources)
-    return None
+        return None
+    base = practical_contact_sources(shot, reading)
+    records = [
+        record for view in shot.views
+        if (record := reading.admission(FactKind.SHOT_OUTCOME, "ball_events", view.id)) is not None
+    ]
+    selected = only_known(row.value for row in records)
+    if selected is not None:
+        keys = {key for row in records for key in practical_sources(row)}
+        return PracticalShotOutcome(selected, tuple(sorted(keys.union(base))))
+    if records:
+        return None
+    if (
+        shot.geometry is None or shot.geometry["quality_json"].get("landing_region") != "opponent_half"
+        or (landing := practical_landing(shot, reading)) is None
+    ):
+        return None
+    result = "legal" if landing.result == "in" else landing.result
+    return PracticalShotOutcome(result, tuple(sorted(set(base).union(landing.sources))))
+
+
+def practical_contact_sources(shot: Contact, reading: StatisticsReading) -> tuple[PracticalSource, ...]:
+    views = [view for view in shot.views if view.excluded is None]
+    return (
+        *reading.shot_sources(view.id for view in views),
+        *reading.identity_sources(
+            tuple(row for view in views for row in view.attribution.identity_ids),
+            tuple(row for view in views for row in view.attribution.pair_ids),
+        ),
+    )
 
 
 def shot_analysis_outcome(shot: Contact) -> ShotOutcome:

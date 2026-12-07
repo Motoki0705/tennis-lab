@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.export import DOMAIN_TABLES, MATCH_SEQUENCE_TABLES
+from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MatchPointId,
@@ -1031,7 +1032,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
         connection.execute(
             geometry.update()
             .where(geometry.c.id == own[geometry.name])
-            .values(profile_id=used_profile)
+            .values(profile_id=used_profile, definition_version="s4_geometry.v4", bin_version=LEGACY_BIN_VERSION)
         )
         crossings = TABLES["net_plane_crossings"]
         connection.execute(

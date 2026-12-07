@@ -7,7 +7,7 @@ import { parseParam, Segmented } from "@/components/controls/segmented";
 import { PlayerPicker } from "@/components/controls/player-picker";
 import { SideChip } from "@/components/match/side-chip";
 import { shotSubject } from "@/lib/contract/metric-subject";
-import { practicalOutcomeGroup, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import { practicalOutcomeGroup, practicalShotPopulation, rowsUnder, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { MatchSide, PlayerRef, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
 
@@ -71,7 +71,7 @@ function reasons(counts: Record<string, number>): string {
  * the API's side filter leave them out of both pairs, and so do the screens.
  */
 export function unattributedShots(shots: ShotAnalysisRow[]): number {
-  return shots.filter((r) => r.hitter.side === null).length;
+  return shots.filter((row) => (practicalShotPopulation(row)?.side ?? null) === null).length;
 }
 
 /** A shot the court cannot place: no contact, landing or path, for example because the court end of its pair is unresolved. */

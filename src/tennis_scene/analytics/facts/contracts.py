@@ -9,6 +9,7 @@ from math import isfinite
 from typing import Any
 
 SCHEMA_VERSION = "analytics_facts.v1"
+_SHOT_OUTCOMES = ("legal", "net_error", "out_long", "out_wide", "out_both")
 
 
 class FactKind(StrEnum):
@@ -27,6 +28,9 @@ class FactKind(StrEnum):
     NET_CROSSING_TIME = "net_crossing_time"
     PLAYER_POSITION_ZONE = "player_position_zone"
     CONTACT_ZONE = "contact_zone"
+    CONTACT_HEIGHT = "contact_height"
+    OUTGOING_SPEED = "outgoing_speed"
+    SHOT_OUTCOME = "shot_outcome"
     SERVE_NUMBER = "serve_number"
     SERVE_RESULT = "serve_result"
     SERVE_REPLAY_INDEX = "serve_replay_index"
@@ -57,6 +61,8 @@ class SourceKind(StrEnum):
     POINT_RULE = "point_rule"
     AUTO_SCORE = "auto_score"
     MATCH_SEQUENCE = "match_sequence"
+    REVIEWED_OPENING_SERVE = "reviewed_opening_serve"
+    CONTINUED_PLAY = "continued_play"
     OUTCOME_GT = "outcome_gt"
     UNKNOWN = "unknown"
     VLM = "vlm"
@@ -162,6 +168,15 @@ class FactRecord:
             raise ValueError(f"{self.id}: unknown fact kind")
         if not isinstance(self.decision, Decision):
             raise ValueError(f"{self.id}: unknown decision")
+        if self.kind == FactKind.SHOT_OUTCOME and any(
+            value is not None and value not in _SHOT_OUTCOMES
+            for value in (
+                self.value,
+                self.prediction.value if self.prediction is not None else None,
+                *(candidate.value for candidate in self.candidates),
+            )
+        ):
+            raise ValueError(f"{self.id}: unsupported shot outcome")
         if self.chain is not None and not isinstance(self.chain, Chain):
             raise ValueError(f"{self.id}: unknown hold chain")
         if self.prediction_missing_reason is not None and not isinstance(
@@ -227,6 +242,7 @@ class FactLedger:
     scope: Scope
     records: tuple[FactRecord, ...]
     input_configuration: dict[str, Any] | None = None
+    statistics_mode: str | None = None
 
     def __post_init__(self) -> None:
         by_id = {record.id: record for record in self.records}

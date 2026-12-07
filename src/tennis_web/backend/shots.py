@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any, get_args
 
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalSource
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.player_observations.court_ends import (
     UNREGISTERED_COURT_END_INPUT,
     C16Documents,
@@ -16,6 +18,7 @@ from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
 from src.tennis_scene.analytics.shot_outcomes import (
     practical_landing,
     practical_shot_outcome,
+    practical_zone,
     shot_analysis_outcome,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -34,6 +37,7 @@ from src.tennis_web.backend.schemas import (
     MatchPair,
     MatchSide,
     PlayerRef,
+    PracticalShotPopulation,
     PracticalShotResult,
     Shot,
     ShotAnalysisOutcome,
@@ -62,8 +66,12 @@ class ShotProjection:
     def __init__(
         self, tables: Tables, c16_documents: C16Documents | None = None, *,
         display_names: Mapping[str, str] | None = None,
+        practical_reading: StatisticsReading | None = None,
+        practical_contacts: Mapping[int, Contact] | None = None,
     ):
         self.clips = {row["id"]: row for row in tables["clips"]}
+        self.practical_reading = practical_reading
+        self.practical_contacts = practical_contacts or {}
         self.assignments = group_rows(tables["team_pair_assignments"], "clip_id")
         self.crossings = group_rows(tables["net_plane_crossings"], "flight_arc_id")
         self.sequence_by_point = {
@@ -221,22 +229,34 @@ class ShotProjection:
     def shot(self, shot: Contact, index: int) -> Shot:
         return self._shot(shot, index, *self._shot_end(shot))
 
-    def analysis_shot(self, shot: Contact, index: int, point_id: str | None) -> ShotAnalysisRow:
+    def analysis_shot(
+        self, shot: Contact, index: int, point_id: str | None, *, strict_candidate: bool = True,
+    ) -> ShotAnalysisRow:
         end, source, reason = self._shot_end(shot)
         row = self._shot(shot, index, end, source, reason)
         trajectory, trajectory_reason = self._trajectory(shot, end, reason)
         outcome = shot_analysis_outcome(shot)
-        practical = practical_shot_outcome(shot, strict=outcome)
+        adopted = self.practical_contacts.get(shot.id)
+        zone_sources: tuple[PracticalSource, ...]
+        if adopted is None or adopted.analysis_exclusion is not None:
+            practical, zone, zone_sources, population = None, None, (), None
+        else:
+            practical = practical_shot_outcome(adopted, self.practical_reading)
+            zone, zone_sources = practical_zone(adopted, self.practical_reading)
+            population = PracticalShotPopulation(side=adopted.team, player_id=adopted.player, stroke=adopted.stroke)
         return ShotAnalysisRow(
             **row.model_dump(),
             point_id=point_id,
             zone=shot.zone.zone,
             zone_missing_reason=shot.zone.missing_reason,
-            practical_zone=shot.practical_zone,
+            practical_zone=zone,
             outcome=ShotAnalysisOutcome.model_validate(outcome.to_record()),
             practical_outcome=PracticalShotResult.model_validate(asdict(practical)) if practical else None,
             trajectory=trajectory,
             trajectory_missing_reason=trajectory_reason,
+            strict_candidate=None if strict_candidate else False,
+            practical_population=population,
+            practical_zone_sources=list(zone_sources),
         )
 
     def _trajectory(
@@ -277,7 +297,9 @@ class ShotProjection:
         if end is not None:
             sign = -end
             contact, contact_reason = _contact_position(geometry, sign)
-            landing, landing_reason = _landing_position(shot, sign)
+            landing, landing_reason = _landing_position(
+                shot, sign, self.practical_contacts.get(shot.id), self.practical_reading,
+            )
         role = shot.role
         return Shot(
             id=f"s-{shot.id}",
@@ -312,7 +334,7 @@ def _contact_position(
 
 
 def _landing_position(
-    shot: Contact, sign: int
+    shot: Contact, sign: int, adopted: Contact | None = None, reading: StatisticsReading | None = None,
 ) -> tuple[LandingPosition | None, str | None]:
     geometry = shot.geometry
     if geometry is None:
@@ -324,10 +346,8 @@ def _landing_position(
     if x is None or y is None:
         return None, "landing_coordinates_missing"
     call = shot.landing_call
-    practical = practical_landing(shot)
-    practical_call = call if call in ("in", *OUT_CAUSES) else practical.result if practical else None
-    if practical_call == "in" and shot.first_serve_has_second_opportunity:
-        practical_call = None
+    practical = practical_landing(adopted, reading) if adopted is not None else None
+    practical_call = practical.result if practical is not None else None
     return LandingPosition(
         x=sign * x,
         y=sign * y,

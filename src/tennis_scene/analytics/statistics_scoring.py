@@ -62,7 +62,7 @@ def _counts(
         return None
     transitions = []
     for view in point.local:
-        if view.row["score_status"] != "confirmed":
+        if view.row["score_status"] != "confirmed" and not view.row.get("ledger_score_admitted"):
             continue
         raw_before, raw_after = (
             view.row["score_before_json"],
