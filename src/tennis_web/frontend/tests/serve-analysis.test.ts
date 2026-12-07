@@ -7,7 +7,7 @@ import { checkServeAnalysis, serveConditionKey, serveMetricSpecs, type ServeMetr
 import type { Point, ServeAnalysis, ServeAnalysisRow } from "../src/lib/contract/types";
 import { serveSample } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoServeAnalysis } from "../src/lib/demo/generate";
-import { serveItem } from "../src/lib/viz3d/adapters";
+import { serveItem, serveItemsByTeam } from "../src/lib/viz3d/adapters";
 import { labServes } from "../src/lib/viz3d/synthetic/lab";
 
 const [match] = demoMatches();
@@ -168,7 +168,7 @@ test("serve statistics exclude lets and known outsiders before holding missing f
 test("the adapter keeps flight pieces, bounce evidence and the authorized point link; missing paths still link", () => {
   const point: Point = { ...match.points[0], media: { ...match.points[0].media, videoAvailable: true } };
   const row: ServeAnalysisRow = {
-    ...response.serves[0], pointId: point.id, serveSide: "ad", pointOutcome: "lost", serveNumber: 2,
+    ...response.serves[0], pointId: point.id, serveSide: "ad", pointOutcome: "lost", serveNumber: 2, practicalPopulation: undefined,
     result: "fault", outcome: { result: "fault", kind: "confirmed", source: "reviewed_serve_outcome", holdReason: null },
     landing: { x: 3.3, y: -6.8, call: "out", source: "observed", practicalCall: "out", practicalSources: [] },
     practicalCourse: "wide",
@@ -189,4 +189,22 @@ test("the adapter keeps flight pieces, bounce evidence and the authorized point 
   assert.deepEqual(held.point, item.point);
   assert.equal(serveItem({ ...row, pointId: null }, null).point, null);
   assert.throws(() => serveItem(row, match.points[1]), /Mismatched point/);
+});
+
+test("serve details are grouped by the practical observation used by the saved cell", () => {
+  const row = response.serves.find((row) => row.serverTeam === "B");
+  assert.ok(row);
+  const adopted: ServeAnalysisRow = {
+    ...row, practicalPopulation: {
+      serverTeam: "A", playerId: "practical-player", serveSide: "ad", pointOutcome: "lost",
+      serveType: "serve_underhand", result: "fault", speedKmh: 68.5,
+      speedSources: ["estimated_measurement"], resultSources: ["unverified_estimate"],
+    },
+  };
+  const teams = serveItemsByTeam([adopted, { ...row, id: "held", practicalPopulation: null }], match.points);
+  const [item] = teams.A;
+  assert.deepEqual([item.id, item.playerId, item.serveSide, item.outcome, item.result, item.serveType, item.speedKmh],
+    [row.id, "practical-player", "ad", "lost", "fault", "serve_underhand", 68.5]);
+  assert.equal(teams.B.length, 0);
+  assert.equal(teams.unknown[0].result, null);
 });

@@ -102,6 +102,7 @@ test("a player without a roster side uses the side of each shot on the court", (
   assert.ok(base?.landing && base.trajectory && base.contact);
   const makeRow = (side: "A" | "B" | null, x: number, y: number): ShotAnalysisRow => ({
     ...base, id: `test-shot-${side}`, hitter: { ...base.hitter, side, playerId: player.id },
+    practicalPopulation: { side, playerId: player.id, stroke: base.stroke },
     landing: { ...base.landing!, x, y },
     contact: { ...base.contact!, x: x + 1, y: -y },
     trajectory: { ...base.trajectory!, segments: [[[0, x + 1, -y, 1], [1, x, y, 0]]] },
@@ -469,6 +470,22 @@ test("the result filter groups shots as the miss rate counts them", () => {
     }
   }
   assert.doesNotThrow(() => checkRowsAgainstCells(table, rows));
+});
+
+test("the screen selects the practical shot population reported by the API", () => {
+  const base = page.shots.find((row) => row.hitter.side === "B" && row.stroke === "forehand");
+  assert.ok(base);
+  const attributed: ShotAnalysisRow = {
+    ...base, id: "practical", practicalZone: "baseline",
+    practicalPopulation: { side: "A", playerId: "practical-player", stroke: "backhand" },
+  };
+  const held: ShotAnalysisRow = { ...base, id: "held", practicalPopulation: null };
+  const old: ShotAnalysisRow = { ...base, id: "old", practicalPopulation: undefined, practicalZoneSources: undefined };
+  const rows = [attributed, held, old];
+  assert.deepEqual(rowsUnder(rows, "A", { stroke: "backhand", zone: "baseline" }), [attributed]);
+  assert.deepEqual(rowsUnder(rows, playerSubject("practical-player"), {}), [attributed]);
+  assert.deepEqual(rowsUnder(rows, "B", { stroke: "forehand" }), [old]);
+  assert.equal(unattributedShots(rows), 1);
 });
 
 /** The demo cells with one cell replaced. */

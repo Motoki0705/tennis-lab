@@ -353,10 +353,21 @@ export function outcomeSourceLabel(source: string): string {
   return OUTCOME_SOURCE_LABEL[source] ?? source;
 }
 
-/** Rows of one side under one condition, as `/shots` filters them: the side is the shot's own attribution. */
+/** The attribution and stroke used by the practical cells and the `/shots` filter. */
+export function practicalShotPopulation(row: ShotAnalysisRow): NonNullable<ShotAnalysisRow["practicalPopulation"]> | null {
+  if (row.practicalPopulation !== undefined) return row.practicalPopulation;
+  if (row.practicalZoneSources !== undefined) return null;
+  return { side: row.hitter.side, playerId: row.hitter.playerId, stroke: row.stroke };
+}
+
+/** Rows belonging to one practical subject and condition. */
 export function rowsUnder(rows: ShotAnalysisRow[], subject: MetricSubject, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
-  return rows.filter((r) => matchesSubject(subject, r.hitter.side, r.hitter.playerId)
-    && (!stroke || r.stroke === stroke) && (!zone || r.practicalZone === zone));
+  return rows.filter((row) => {
+    const population = practicalShotPopulation(row);
+    return population !== null && matchesSubject(subject, population.side, population.playerId)
+      && (stroke === undefined || population.stroke === stroke)
+      && (zone === undefined || row.practicalZone === zone);
+  });
 }
 
 const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
@@ -506,14 +517,7 @@ export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysis
   for (const side of Object.keys(table) as MetricSubject[]) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
-      const under = rows.filter((row) => {
-        const candidate = row.practicalPopulation ?? (
-          row.practicalZoneSources === undefined ? { ...row.hitter, stroke: row.stroke } : null
-        );
-        return candidate !== null && matchesSubject(side, candidate.side, candidate.playerId)
-          && (condition.stroke === undefined || candidate.stroke === condition.stroke)
-          && (condition.zone === undefined || row.practicalZone === condition.zone);
-      });
+      const under = rowsUnder(rows, side, condition);
       const strictRows = rows.filter((row) => row.strictCandidate !== false
         && matchesSubject(side, row.hitter.side, row.hitter.playerId)
         && (condition.stroke === undefined || row.stroke === condition.stroke)
