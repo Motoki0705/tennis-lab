@@ -10,6 +10,7 @@ from typing import Literal
 import numpy as np
 
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 from src.tennis_scene.analytics.ingest.published_clip import (
     MATCH_ANNOTATION_SHA256,
@@ -183,6 +184,7 @@ def read_meiji_observations(
         pins.update(
             player_identity_links_sha256=sidecars.links_sha256,
             player_identity_registry_sha256=sidecars.links["identity_registry_sha256"],
+            court_pair_assignment_version=ASSIGNMENT_VERSION,
         )
     return MeijiObservations(
         MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries), release, pins

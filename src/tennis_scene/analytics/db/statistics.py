@@ -26,7 +26,7 @@ from src.tennis_scene.analytics.geometry import (
 )
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
-from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import (
     SEQUENCE_MODES,
@@ -706,7 +706,7 @@ def read_statistics_tables(
         _validate_sequence_projection(tables)
     _validate_geometry_lineage(connection, tables)
     if "shot_attributions" not in tables and any(
-        row["assignment_version"] == ASSIGNMENT_VERSION for row in tables["team_pair_assignments"]
+        row["assignment_version"] in ASSIGNMENT_VERSIONS for row in tables["team_pair_assignments"]
     ):
         tables["shot_attributions"] = derive_shot_attributions(tables)
     if policy.outcome_gt is not None:

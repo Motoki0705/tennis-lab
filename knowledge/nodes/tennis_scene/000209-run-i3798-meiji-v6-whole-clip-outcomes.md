@@ -2,7 +2,7 @@
 id: run-i3798-meiji-v6-whole-clip-outcomes
 type: run
 task: tennis_scene
-sequence: 208
+sequence: 209
 recorded_at: '2026-12-08'
 title: 明治 V6 のクリップ全体を使う得点判定
 issue: 3798
