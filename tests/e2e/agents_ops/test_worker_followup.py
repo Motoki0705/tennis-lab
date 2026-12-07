@@ -522,9 +522,9 @@ def test_queue_deduplicates_events_and_stops_at_the_resume_limit(
         stopped = Path(short) / "stopped.sock"
         p.env["FAKE_SERVICE_STOPPED"] = str(stopped)
         with listening(stopped) as cleanup:
-            # The cap case runs ten child launches. Wait for the controller's
-            # exit notification, with a timeout to detect a hung controller.
-            cleanup.settimeout(40)
+            # The cap case runs ten child launches and their CLI checks.
+            # Allow the controller to finish while parallel tests share CPU.
+            cleanup.settimeout(90)
             launch(p, *reports)
             with connected(cleanup) as notice:
                 assert notice.recv(1024) == b"removed"

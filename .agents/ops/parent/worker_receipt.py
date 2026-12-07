@@ -146,6 +146,8 @@ def _manual(
     row: dict[str, Any],
     identity: str,
     select: Callable[[int, str, str], bool],
+    *,
+    current_only: bool,
     include_handled: bool,
     include_received_decisions: bool,
 ) -> Iterator[Result]:
@@ -153,7 +155,7 @@ def _manual(
         row,
         identity,
         include_handled=include_handled,
-        current_only=not include_handled,
+        current_only=current_only,
         include_received_decisions=include_received_decisions,
     ):
         child, worker = notice["child"], notice["worker"]
@@ -199,6 +201,8 @@ def managed_result_id(dispatch: dict[str, Any], job: dict[str, Any]) -> str:
 def _managed(
     row: dict[str, Any],
     select: Callable[[int, str, str], bool],
+    *,
+    current_only: bool,
     include_handled: bool,
     include_received_decisions: bool,
 ) -> Iterator[Result]:
@@ -215,7 +219,7 @@ def _managed(
         if not select(child, worker, identifier):
             continue
         followup = job.get("worker_result")
-        if not include_handled:
+        if current_only:
             slot = child, worker
             if slot in considered:
                 continue
@@ -299,6 +303,7 @@ def results(
     include_handled: bool = False,
     include_received_decisions: bool = False,
 ) -> list[Result]:
+    """Select current slot results, or retrieve a historical receipt by its ID."""
     def select(n: int, name: str, identifier: str) -> bool:
         return (
             (child is None or child == n)
@@ -306,11 +311,15 @@ def results(
             and (result_id is None or result_id == identifier)
         )
 
-    include_handled = include_handled or result_id is not None
+    options = {
+        "current_only": result_id is None,
+        "include_handled": include_handled or result_id is not None,
+        "include_received_decisions": include_received_decisions,
+    }
     source = (
-        _managed(row, select, include_handled, include_received_decisions)
+        _managed(row, select, **options)
         if row.get("dispatch")
-        else _manual(store, row, identity, select, include_handled, include_received_decisions)
+        else _manual(store, row, identity, select, **options)
     )
     return sorted(source, key=lambda r: (r.finished_at, r.id))
 
@@ -367,15 +376,18 @@ def received_verification(
     store: Store, row: dict[str, Any], identity: str, child: int, pr: int, head: str
 ) -> list[dict[str, Any]] | None:
     """Use the latest result from the creating slot, pinned to the reviewed HEAD."""
+    delegation = worker_slots.record(row, child, worker_slots.PRIMARY).get("delegation_id")
     received = [
         item
         for item in results(
-            store, row, identity, child=child, worker=worker_slots.PRIMARY,
+            store,
+            row,
+            identity,
+            child=child,
+            worker=worker_slots.PRIMARY,
             include_handled=True,
         )
-        if item.delegation_id == worker_slots.record(
-            row, child, worker_slots.PRIMARY
-        ).get("delegation_id")
+        if item.delegation_id == delegation
     ]
     if received:
         latest = received[-1]
