@@ -16,7 +16,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity
+from dispatcher.runtime import (
+    INSPECT_TIMEOUT,
+    Runtime,
+    capacity_refusal,
+    load,
+    process_identity,
+)
 from lib.agent_settings import (
     DEFAULT_CONFIG,
     check_saved_implementation_model,
@@ -305,7 +311,11 @@ def validate_result(record: dict[str, Any]) -> None:
 
 
 def confirmed_result(
-    task: dict[str, Any], directory: Path, proof: dict[str, Any] | None = None
+    task: dict[str, Any],
+    directory: Path,
+    proof: dict[str, Any] | None = None,
+    *,
+    timeout: float = INSPECT_TIMEOUT,
 ) -> dict[str, Any]:
     result, _ = json_record(directory / "result.json")
     validate_result(result)
@@ -317,7 +327,9 @@ def confirmed_result(
         raise ValueError("runner termination or cleanup is unconfirmed")
     settings = validate_run(task, directory)
     runtime = Runtime(RUNNER)
-    observed = proof if proof is not None else runtime.inspect(directory)
+    observed = (
+        proof if proof is not None else runtime.inspect(directory, timeout=timeout)
+    )
     if (
         observed["record"] != result
         or model_settings(task, result) != settings
@@ -371,6 +383,7 @@ def recover_followup(
     worker: str,
     *,
     proof: dict[str, Any] | None = None,
+    timeout: float = INSPECT_TIMEOUT,
 ) -> FollowupRecovery | None:
     """Settle an abandoned follow-up using the latest run's terminal evidence."""
     try:
@@ -390,7 +403,7 @@ def recover_followup(
         if not directories or followup["run_dir"] != str(directories[-1]):
             return None
         directory = directories[-1]
-        result = confirmed_result(task, directory, proof)
+        result = confirmed_result(task, directory, proof, timeout=timeout)
         capacity_reason = capacity_refusal(result)
         previous_ended = None
         turn = None
@@ -399,7 +412,7 @@ def recover_followup(
                 return None
             turn = refused_launch_turn(store, task, directories, result)
             if len(directories) > 1:
-                confirmed_result(task, directories[-2])
+                confirmed_result(task, directories[-2], timeout=timeout)
                 previous_ended = {
                     "delegation_id": task["delegation_id"],
                     "evidence": "Common runner confirmed termination and cleanup.",

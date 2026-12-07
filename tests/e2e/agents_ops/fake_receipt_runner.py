@@ -29,17 +29,6 @@ def main() -> int:
         proc = runner_command(Path(os.environ["WAIT_REAL_RUNNER"]), *args).run(
             capture_output=True, text=True, check=False
         )
-        # Acknowledgement proves the waiter reached its running observation.
-        # The test can update the parent while this observation is paused.
-        if address := os.environ.get("WAIT_STATUS_SOCKET"):
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                try:
-                    connection.connect(address)
-                except (FileNotFoundError, ConnectionRefusedError):
-                    pass  # The test closes the one-shot gate after acknowledgement.
-                else:
-                    connection.sendall((proc.stdout.strip() + "\n").encode())
-                    assert connection.recv(1) == b"C"
         sys.stdout.write(proc.stdout)
         sys.stderr.write(proc.stderr)
         return int(proc.returncode)

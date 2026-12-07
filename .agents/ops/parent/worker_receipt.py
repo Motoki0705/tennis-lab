@@ -5,16 +5,19 @@ from __future__ import annotations
 import math
 import os
 import re
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dispatcher.runtime import INSPECT_TIMEOUT
 from lib.state_files import read_state_text
 
 from . import (
     manual_workers,
+    notification_owners,
     worker_followup,
     worker_notifications,
     worker_result,
@@ -37,6 +40,101 @@ class Result:
     followup: dict[str, Any] | None
     job_id: str | None = None
     received: bool = False
+
+
+def _recover_registered(
+    store: Store,
+    key: str,
+    row: dict[str, Any],
+    child: int,
+    worker: str,
+    *,
+    timeout: float,
+) -> None:
+    """Bring a saved run without a controller receipt into the same inbox."""
+    try:
+        task = manual_workers.reserved_task(row, child, worker)
+        directories = manual_workers.run_directories(store, task)
+        if not directories:
+            return
+        directory = directories[-1]
+        if manual_workers.repair_for_run(task, directory) is not None:
+            return  # The review progression owns this report.
+        followup = worker_followup.for_run(task, directories, len(directories) - 1)
+        if followup is not None and (
+            followup["state"] not in worker_result.TERMINAL_STATES
+            or not worker_followup.inherited_owner(row, followup)
+            or worker_notifications._identifier(followup)
+            in row.get(worker_notifications.FIELD, {})
+        ):
+            return
+        record = manual_workers.confirmed_result(task, directory, timeout=timeout)
+        if not record.get("agent_spawned", True):
+            return
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
+        return  # No terminal event until the saved run and cleanup are verified.
+
+    with store.operation(key), store.locked():
+        current = store.parents.get(key, {})
+        target = worker_slots.record(current, child, worker)
+        if (
+            current.get("dispatch")
+            or notification_owners.assignment(current)
+            != notification_owners.assignment(row)
+            or target != task
+        ):
+            return
+        try:
+            saved, _ = manual_workers.json_record(directory / "result.json")
+        except (OSError, ValueError):
+            return
+        if saved != record:
+            return
+        if followup is None:
+            state, reason, wait = classify(directory, record, legacy=True)
+            if state == "waiting":
+                state, reason = "needs_parent", "legacy_wait_requires_continuation"
+            followup = {
+                "id": digest(
+                    [
+                        "registered-worker-run",
+                        target["delegation_id"],
+                        str(directory),
+                        record["run_id"],
+                    ]
+                ),
+                "delegation_id": target["delegation_id"],
+                "owner": current["session"],
+                "generation": current["generation"],
+                "state": state,
+                "reason": reason,
+                "wait": wait,
+                "run_dir": str(directory),
+                "run_dirs": [str(directory)],
+                "resumptions": [],
+            }
+            target.setdefault("manual_followup_history", {})[followup["id"]] = followup
+        if (
+            worker_followup.terminal_notice(
+                current, followup, child, worker, recovered=True
+            )
+            is not None
+        ):
+            target.setdefault(
+                "worker_ended",
+                {
+                    "delegation_id": target["delegation_id"],
+                    "evidence": "Common runner confirmed termination and cleanup.",
+                },
+            )
+            store.save()
 
 
 def _manual(
@@ -152,12 +250,22 @@ def _managed(
 
 
 def classify(
-    directory: Path, record: dict[str, Any]
+    directory: Path, record: dict[str, Any], *, legacy: bool = False
 ) -> tuple[str, str | None, dict[str, Any] | None]:
     if record["result"] != "completed":
         return "runtime_failed", record.get("turn_end_reason"), None
     try:
-        report = worker_result.parse_report(read_state_text(directory / "final.md"))
+        text = read_state_text(directory / "final.md")
+        if (
+            legacy
+            and text.strip()
+            and not any(
+                line.lstrip().startswith(worker_result.PREFIX)
+                for line in text.splitlines()
+            )
+        ):
+            return "needs_parent", "legacy_report_unstructured", None
+        report = worker_result.parse_report(text)
     except (OSError, ValueError) as exc:
         return "error", str(exc), None
     wait = report["wait"]
@@ -288,8 +396,25 @@ def receive(
         row = _owner(store, key, identity, generation)
         if not row.get("dispatch"):
             for n, name, _ in worker_slots.workers(row["tasks"]):
-                if (child is None or n == child) and (worker is None or worker == name):
-                    manual_workers.recover_followup(store, key, row, n, name)
+                if (child is not None and n != child) or (
+                    worker is not None and worker != name
+                ):
+                    continue
+                probe_timeout = INSPECT_TIMEOUT
+                if timeout == 0:
+                    # A nonblocking receipt still checks already saved evidence.
+                    probe_timeout = 1.0
+                elif deadline is not None:
+                    probe_timeout = min(INSPECT_TIMEOUT, deadline - clock())
+                    if probe_timeout <= 0:
+                        break
+                if (
+                    manual_workers.recover_followup(
+                        store, key, row, n, name, timeout=probe_timeout
+                    )
+                    is None
+                ):
+                    _recover_registered(store, key, row, n, name, timeout=probe_timeout)
         kwargs = {"child": child, "worker": worker, "result_id": result_id}
         if results(store, _owner(store, key, identity, generation), identity, **kwargs):
             with store.operation(key):

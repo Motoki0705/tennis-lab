@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any, cast
 
-from dispatcher.runtime import alive, process_identity
+from dispatcher.runtime import process_identity
 from herdr_labels.coordination import owner_token
 
 from . import notification_owners, worker_notifications, worker_result
@@ -253,8 +253,3 @@ def public_view(record: dict[str, Any]) -> dict[str, Any]:
         "reason": record["reason"],
         "observation": record.get("observation"),
     }
-
-
-def live(record: dict[str, Any]) -> bool:
-    identity = record["process"]
-    return identity is not None and alive(identity)

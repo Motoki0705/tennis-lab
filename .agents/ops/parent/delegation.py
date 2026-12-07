@@ -17,17 +17,6 @@ from .snapshot import git, worker_location
 from .state import RegistryConflict, Store
 
 
-def _last_turn(task: dict[str, Any]) -> dict[str, Any]:
-    return next(
-        (
-            turn
-            for turn in reversed(task.get("preflight", {}).get("turns", []))
-            if not turn.get("cancelled")
-        ),
-        {},
-    )
-
-
 def _turn_id(turn: dict[str, Any]) -> str | None:
     return turn.get("snapshot", {}).get("turn_id")
 
@@ -56,6 +45,8 @@ def _request(
         args.result_id is not None or args.plan_action is not None
     ) and not continuation:
         raise ValueError("a result or planning answer requires --resume")
+    if continuation and args.result_id is None:
+        raise ValueError("continuation requires --result-id from receive-worker")
     if args.plan_action and not (args.result_id and args.instruction_file):
         raise ValueError(
             "a planning answer requires --result-id and --instruction-file"
@@ -98,7 +89,7 @@ def _request(
             else _default_base(store, gh, parent, identity, child, worker, preferred)
         )
 
-    source_turn = _turn_id(_last_turn(task)) if continuation else None
+    source_turn = None
     if args.result_id:
         matches = worker_receipt.results(
             store, row, identity, child=child, worker=worker, result_id=args.result_id
@@ -194,30 +185,24 @@ def prepare_continuation(session: ParentSession, request: dict[str, Any]) -> Non
     if not request["resume"] and not request["replace_session"]:
         return
     child = request["child"]
-    current = _last_turn(session.worker_task(child))
-    if _turn_id(current) != request["source_turn"]:
-        raise ValueError("worker turn changed before continuation")
-    if request["result_id"]:
-        matches = worker_receipt.results(
-            session.store,
-            session.row,
-            session.session,
-            child=child,
-            worker=session.worker,
-            result_id=request["result_id"],
-        )
-        source = current.get("source")
-        if not current:
-            if dispatch := session.row.get("dispatch"):
-                jobs = development.worker_jobs(dispatch, child, session.worker)
-                source = str(Path(jobs[-1]["directory"]) / "runtime") if jobs else None
-            else:
-                from .manual_workers import run_directories
+    matches = worker_receipt.results(
+        session.store,
+        session.row,
+        session.session,
+        child=child,
+        worker=session.worker,
+        result_id=request["result_id"],
+    )
+    if dispatch := session.row.get("dispatch"):
+        jobs = development.worker_jobs(dispatch, child, session.worker)
+        source = Path(jobs[-1]["directory"]) / "runtime" if jobs else None
+    else:
+        from .manual_workers import run_directories
 
-                paths = run_directories(session.store, session.worker_task(child))
-                source = str(paths[-1]) if paths else None
-        if not matches or source != str(matches[0].directory):
-            raise ValueError("worker result is no longer the latest turn")
+        paths = run_directories(session.store, session.worker_task(child))
+        source = paths[-1] if paths else None
+    if not matches or source != matches[0].directory:
+        raise ValueError("worker result is no longer the latest turn")
     if request["plan_action"]:
         worker_preflight.decide(
             session, child, request["plan_action"], request["instruction"]

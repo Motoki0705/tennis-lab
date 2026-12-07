@@ -10,12 +10,24 @@ from pathlib import Path
 import pytest
 
 from tests.e2e.agents_ops.test_manual_worker_runs import (  # noqa: F401
+    latest,
     reserved,
     state_dir,
+    task,
+    update,
 )
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, parent_env  # noqa: F401
-from tests.e2e.agents_ops.test_wait_worker import connected, listening, message
 from tests.e2e.agents_ops.test_worker_followup import service as service
+from tests.e2e.agents_ops.test_worker_receipt import connected, listening, message
+
+
+def install_runner(p: ParentEnv) -> None:
+    runner = p.root / "fake-runner"
+    runner.write_text(
+        f"#!{sys.executable}\n"
+        + Path(__file__).with_name("fake_manual_worker_runner.py").read_text()
+    )
+    runner.chmod(0o700)
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -30,12 +42,7 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
         p.env.pop("CLAUDE_CODE_SESSION_ID")
         p.env["CODEX_SESSION_ID"] = "fixture-codex-parent"
         p.cli("handoff", "--accept", "--note-file", note)
-    runner = p.root / "fake-runner"
-    runner.write_text(
-        f"#!{sys.executable}\n"
-        + Path(__file__).with_name("fake_manual_worker_runner.py").read_text()
-    )
-    runner.chmod(0o700)
+    install_runner(p)
     report = {
         "schema_version": 2,
         "state": "done",
@@ -54,7 +61,7 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
                 "MANUAL_RUNNER_PROMPTS": str(p.root / "runner-prompts.jsonl"),
                 "MANUAL_STARTUP_SOCKET": str(address),
                 "MANUAL_FINAL_SEQUENCE": json.dumps(
-                    ["作業完了。\n\nPARENT_RESULT " + json.dumps(report)] * 2
+                    ["作業完了。\n\nPARENT_RESULT " + json.dumps(report)] * 3
                 ),
             }
             if engine == "codex":
@@ -112,26 +119,92 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
         assert (p.root / "conflict-injected").is_file()
         del env["MANUAL_STARTUP_SOCKET"]
         reply = "報告を確認した。受入条件の回帰を追加で確認する。"
-        continued = json.loads(
-            p.cli(
-                "delegate",
-                "--child",
-                "10",
-                "--resume",
-                "--result-id",
-                event["id"],
-                "--instruction-file",
-                p.note(reply),
-                extra=env,
-            ).stdout
+        command = (
+            "delegate",
+            "--child",
+            "10",
+            "--resume",
+            "--instruction-file",
+            p.note(reply),
         )
-        assert continued["launch_state"] == "started"
-        assert continued["delegation_id"] == started["delegation_id"]
-        assert continued["run_id"] != started["run_id"]
+        anchored = (*command, "--result-id", event["id"])
+        p.cli(*anchored, extra=env)  # The caller lost its startup reply.
         next_result = json.loads(p.cli("receive-worker", "--timeout", "15").stdout)[
             "event"
         ]
+        continued = json.loads(p.cli(*anchored, extra=env).stdout)
+        assert continued["launch_state"] == "started"
+        assert continued["delegation_id"] == started["delegation_id"]
+        assert continued["run_id"] != started["run_id"]
         assert next_result["id"] != event["id"]
+        assert continued["run_dir"] == next_result["run_dir"]
+        refused = p.cli(*command, extra=env, ok=None)
+        assert refused.returncode == 2 and "--result-id" in refused.stdout
+        assert len(task(p)["worker_runs"]) == 2
+        assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
         saved = json.loads((Path(continued["run_dir"]) / "result.json").read_text())
         assert saved["previous_run"] == started["run_dir"]
         assert reply in (Path(continued["run_dir"]) / "prompt.md").read_text()
+
+
+@pytest.mark.parametrize("exit_evidence", ["pid_identity", "reaped"])
+def test_cancel_unstarted_launch_closes_log_and_retries_same_delegation(
+    service: ParentEnv, exit_evidence: str
+) -> None:
+    p = service
+    install_runner(p)
+    env = {
+        "MANUAL_STATE_DIR": str(state_dir(p)),
+        "MANUAL_PARENT_KEY": "o/r#1",
+        "MANUAL_RUNNER_CALLS": str(p.root / "runner-calls.jsonl"),
+    }
+    command = ("delegate", "--child", "10")
+    failed = p.cli(*command, ok=False, extra={**env, "MANUAL_PREFLIGHT_FAILURE": "1"})
+    output = json.loads(failed.stdout)
+    assert output["exit_code"] == failed.returncode == 2
+    assert output["launch_state"] == "runtime_unconfirmed"
+    current = task(p)
+    directory = latest(p)
+    assert output["run_dir"] == str(directory) and not directory.exists()
+    assert "worker_ended" not in current
+    log = Path(current["preflight"]["turns"][-1]["log"]["journal"])
+    assert json.loads(log.read_text())["stage"] == "awaiting_final"
+    assert p.cli(*command, extra=env, ok=False).returncode == 2
+    assert task(p) == current
+    inspection = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+    assert inspection["run_dir"] == str(directory)
+    assert inspection["result"] == "runtime_unconfirmed"
+
+    launcher = current["manual_launcher"]
+    if exit_evidence == "pid_identity":
+        assert launcher["process"] is not None
+        launcher.pop("exit_code")
+    else:
+        assert launcher["exit_code"] == 2
+        launcher["process"] = None
+    update(p, manual_launcher=launcher)
+    result = p.cli("cancel-worker-launch", "--child", "10", "--run-dir", str(directory))
+    cancelled = json.loads(result.stdout)
+    assert cancelled["result"] == "cancelled_unstarted"
+    assert cancelled["log_publication"]["stage"] == "not_started"
+    updated = task(p)
+    assert updated["worker_runs"] == [] and "manual_launcher" not in updated
+    assert updated["preflight"]["turns"][-1]["cancelled"]
+
+    restarted = json.loads(p.cli(*command, extra=env).stdout)
+    assert restarted["launch_id"] == output["launch_id"]
+    assert (
+        restarted["delegation_id"]
+        == current["delegation_id"]
+        == cancelled["delegation_id"]
+    )
+    assert restarted["run_dir"] != str(directory) and not directory.exists()
+    event = json.loads(p.cli("receive-worker", "--timeout", "10").stdout)["event"]
+    assert event["run_dir"] == restarted["run_dir"] and event["result"] == "done"
+    status = p.cli("worker-log-status", "--child", "10", "--turn", "1", ok=False)
+    (old,) = json.loads(status.stdout)["logs"]
+    assert (old["state"], old["stage"], old["error"]) == (
+        "worker_failed",
+        "not_started",
+        "runner_not_started",
+    )

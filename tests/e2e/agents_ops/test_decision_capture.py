@@ -248,13 +248,9 @@ def test_failures_never_become_success_or_parent_acceptance(
         assert outcome["runner_summary"]["exit_code"] == 0
         assert outcome["followup"]["state"] == "error"
         assert results[-1]["data"]["status"] == "failure"
-        waited = manual(
-            p, "fixture-observe", "--child", "10", "--timeout", "5", ok=False
-        )
-        assert waited.returncode == 2
-        waited_outcome = json.loads(waited.stdout)
-        assert waited_outcome["wait_state"] == "followup_error"
-        assert waited_outcome["followup"] == outcome["followup"]
+        received = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+        assert received["result"] == "error"
+        assert received["followup"] == outcome["followup"]
     if failure == "final_missing":
         assert not any(r["data"]["status"] == "success" for r in results)
         assert any(

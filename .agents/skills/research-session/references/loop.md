@@ -37,7 +37,7 @@ tl parent --parent "$research_issue" delegate \
 ```
 
 初回は `--from` で作った専用worktreeを使う。同じ実験の続きは既存worktree・ワーカーを指定して
-`delegate --resume` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/references/workers.md) を使う。
+`delegate --resume --result-id ID` で再開する。親の起動・待機・回収は [parent-sessionのワーカー手順](../../parent-session/references/workers.md) を使う。
 
 - 親が共有queueの稼働を確認し、ワーカーはローカルGPUの学習・評価・smokeを [training queue](../../training-queue/SKILL.md) に投入する。`--issue` は委任先の研究ループの子、`--provider` と `--session` は実行元を指定する。ワーカーからqueue workerを起動しない。Colabは人間が指定した場合に [Colabの手順](../../tennis-colab/SKILL.md) を使う。
 - 実験担当は測定値・条件・ログ・job IDと、専用worktreeのcommitや再現に必要な差分を返す。親は [待機結果](../../parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) と成果物を照合する。

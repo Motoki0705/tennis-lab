@@ -44,6 +44,7 @@ tl parent --parent 1216 receive-worker
 `receive-worker` は親Issueの全担当から次の未受領結果を返す。返る内容には `event.kind`、結果ID、最終報告本文、報告されたPR・完全HEAD・検証結果、次に取れる操作がある。通知から受け取る場合も `--result-id ID` に同じIDを指定する。時間満了は終了値124で、同じ指定で再度待てる。自律親が作業枠を返して待つ場合は `--park` を付け、返った `workflow_report` を親ターンの最終文にする。
 
 続きや質問への回答は `delegate --child 1217 --resume --result-id ID --instruction-file FILE` で同じ担当に渡す。調査への判断を結び付ける場合は `--plan-action approve`、`investigate` または `reject` を加える。同じIssueに複数担当がいる場合は担当名も指定する。
+起動応答を失ったときは結果IDと入力をそのまま使い、同じ依頼の起動記録を確認する。
 
 補助担当のcommitや測定結果は統合担当が取り込み、統合HEADを検証する。親は返った報告と受入条件を照合し、[レビューとマージ](review.md) に進む。稼働状況は `tl worker-status` で確認でき、担当を停止するときは `stop-worker` を使う。実行証拠が不足している場合は [復旧](recovery.md) の手順で元のrunを照合する。
 

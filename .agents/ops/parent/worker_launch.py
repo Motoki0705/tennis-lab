@@ -36,8 +36,13 @@ from runtime.context import (  # noqa: E402
     detached_environment,
 )
 
+from . import worker_slots  # noqa: E402
 from .github import GitHub  # noqa: E402
-from .manual_workers import WorkerCapacityUnavailable, run_worker  # noqa: E402
+from .manual_workers import (  # noqa: E402
+    WorkerCapacityUnavailable,
+    directory_absent,
+    run_worker,
+)
 from .policy import digest, object_value  # noqa: E402
 from .state import RegistryConflict, Store  # noqa: E402
 
@@ -133,6 +138,44 @@ def _start_service(store: Store, request_id: str) -> subprocess.CompletedProcess
     )
 
 
+def _cancelled_reservation(
+    store: Store, request: dict[str, Any], receipt: dict[str, Any]
+) -> bool:
+    # Use the rollback already committed by cancel-worker-launch. Updating a
+    # second file there would leave an unrecoverable gap after a crash.
+    if not receipt.get("run_dir") or not (
+        receipt["launch_state"] == "runtime_unconfirmed"
+        or (receipt["launch_state"] == "starting" and not alive(receipt["launcher"]))
+    ):
+        return False
+    key = f"{request['repo'].casefold()}#{request['parent']}"
+    row = store.read_record(key) or {}
+    if (
+        row.get("session") != request["identity"]
+        or row.get("generation") != request["generation"]
+        or row.get("status") != "active"
+    ):
+        return False
+    task = worker_slots.record(row, request["child"], request["worker"])
+    directory = Path(receipt["run_dir"])
+    delegation = receipt["delegation_id"]
+    return (
+        task.get("delegation_id") == delegation
+        and directory.parent == store.directory / "worker-runs" / delegation
+        and any(
+            failure["attempt"] == directory.name
+            for failure in task.get("launch_failures", [])
+        )
+        and any(
+            turn.get("cancelled")
+            and turn.get("source") == str(directory)
+            and turn["snapshot"]["turn_id"] == receipt["turn_id"]
+            for turn in task.get("preflight", {}).get("turns", [])
+        )
+        and directory_absent(directory)
+    )
+
+
 def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     # Continuation inputs and the source turn form the idempotency key. The
     # capture operation belongs to the first invocation of that same request.
@@ -165,6 +208,7 @@ def launch(store: Store, request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         retry = state is not None and (
             state["launch_state"] in {"rejected_before_start", "capacity_deferred"}
             or (state["launch_state"] == "preparing" and not alive(state["launcher"]))
+            or _cancelled_reservation(store, request, state)
         )
         if state is None or retry:
             Store.write_json(state_path, {"launch_state": "requested"})

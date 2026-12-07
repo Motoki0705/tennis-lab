@@ -239,7 +239,11 @@ def parser() -> argparse.ArgumentParser:
     )
     delegate.add_argument("--planning", action="store_true", help="調査だけを委任する")
     mode = delegate.add_mutually_exclusive_group()
-    mode.add_argument("--resume", action="store_true")
+    mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="--result-id の結果から同じセッションを再開する",
+    )
     mode.add_argument(
         "--reserve-only",
         action="store_true",
@@ -248,7 +252,7 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--replace-session",
         action="store_true",
-        help="再開不能の証拠を指定してセッションを置換する",
+        help="--result-id と再開不能の証拠を指定してセッションを置換する",
     )
     delegate.add_argument("--result-id", help="続きの依頼の起点となる受領済み結果")
     delegate.add_argument("--plan-action", choices=("approve", "investigate", "reject"))
@@ -790,7 +794,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
 
         if args.command == "receive-worker":
-            from .development import accepted, report
+            from .development import accepted, report, require_receipt_owner
             from .worker_receipt import receive as receive_worker
 
             owner = nonempty(identity, "parent identity")
@@ -806,7 +810,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                         or session.row["dispatch"].get("controller_mode") == "handoff"
                     ):
                         raise ValueError("--park requires a running autonomous parent")
-                    accepted(session, dict(os.environ))
+                    require_receipt_owner(session, dict(os.environ))
 
             def park() -> dict[str, Any]:
                 with store.operation(parent_key), store.locked():

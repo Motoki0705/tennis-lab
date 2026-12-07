@@ -113,6 +113,168 @@ def launch(d: DispatchHarness, monkeypatch: pytest.MonkeyPatch) -> None:
     d.control.launch_reserved()
 
 
+def public_managed_cli(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> tuple[Any, list[str]]:
+    cli = importlib.import_module("parent.cli_impl")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+
+    def github(repo: str, *, store: Any) -> Any:
+        client = copy.copy(d.h.gh)
+        client._store = store
+        return client
+
+    monkeypatch.setattr(cli, "GitHub", github)
+    return cli, [
+        "--repo",
+        "o/r",
+        "--parent",
+        "1",
+        "--state-dir",
+        str(d.h.store.directory),
+        "--dispatcher-state-dir",
+        str(d.schedule.directory),
+    ]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_managed_continuation_replays_startup_after_worker_ends(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    conflict: bool,
+) -> None:
+    _, _, env = workflow(d, monkeypatch)
+    cli, args = public_managed_cli(d, monkeypatch, env)
+    tree = child_tree(d)
+    delegation = importlib.import_module("parent.delegation")
+    preflight = importlib.import_module("parent.worker_preflight")
+    original_find = delegation._managed_job
+    launched: list[str] = []
+
+    def start_reserved(store: Any, request: dict[str, Any], launch_id: str) -> Any:
+        job = original_find(store, request, launch_id)
+        if job is not None and job["id"] not in launched:
+            launched.append(job["id"])
+            launch(d, monkeypatch)
+        return job
+
+    monkeypatch.setattr(delegation, "_managed_job", start_reserved)
+    monkeypatch.setenv(
+        "FAKE_PLANNING_FINAL",
+        '完了。\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}',
+    )
+    try:
+        assert (
+            cli.main(
+                [
+                    *args,
+                    "delegate",
+                    "--child",
+                    "1",
+                    "--branch",
+                    "codex/parser",
+                    "--worktree",
+                    str(tree),
+                ]
+            )
+            == 0
+        )
+        first = json.loads(capsys.readouterr().out)
+        drain(d, first["job_id"])
+        assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 0
+        origin = json.loads(capsys.readouterr().out)["event"]
+        original_commit = preflight.commit_turn
+        saved_during_conflict: list[str] = []
+
+        def race_at_turn_commit(task: Any, prepared: Any, *extra: Any) -> Any:
+            if conflict and not saved_during_conflict:
+                peer = d.row()
+                saved_during_conflict.append(peer["tasks"]["1"]["delegation_id"])
+                peer["test_concurrent_update"] = "preserved"
+                d.update(peer)
+            return original_commit(task, prepared, *extra)
+
+        monkeypatch.setattr(preflight, "commit_turn", race_at_turn_commit)
+        instruction = d.h.root / "continue.md"
+        instruction.write_text("同じ担当で追加確認を行う。")
+        command = [
+            *args,
+            "delegate",
+            "--child",
+            "1",
+            "--resume",
+            "--instruction-file",
+            str(instruction),
+        ]
+        anchored = [*command, "--result-id", origin["id"]]
+        assert cli.main(anchored) == 0, capsys.readouterr()
+        capsys.readouterr()  # The caller lost its startup reply.
+        drain(d, launched[-1])
+        assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 0
+        second = json.loads(capsys.readouterr().out)["event"]
+        assert cli.main(anchored) == 0
+        replayed = json.loads(capsys.readouterr().out)
+        assert replayed["job_id"] == second["job_id"] == launched[-1]
+        assert replayed["run_dir"] == second["run_dir"]
+        assert cli.main(command) == 2
+        assert "--result-id" in json.loads(capsys.readouterr().out)["reason"]
+        row = d.row()
+        assert len(worker_jobs_for_implementation(row)) == len(launched) == 2
+        if conflict:
+            assert saved_during_conflict == [first["delegation_id"]]
+            assert row["test_concurrent_update"] == "preserved"
+    finally:
+        d.control.reconcile(stop=True)
+
+
+def worker_jobs_for_implementation(row: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        job
+        for job in row["dispatch"]["jobs"].values()
+        if job["role"] == "implementation"
+    ]
+
+
+def test_receive_managed_missing_startup_from_own_runtime(
+    d: DispatchHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod, session, env = workflow(d, monkeypatch)
+    cli, args = public_managed_cli(d, monkeypatch, env)
+    tree = child_tree(d)
+    reserved = mod.start_worker(
+        session,
+        d.schedule.directory,
+        env,
+        child=1,
+        prompt="起動を確認する。",
+        model=None,
+        branch="codex/parser",
+        worktree=tree,
+    )
+    row = d.row()
+    job = row["dispatch"]["jobs"][reserved["job_id"]]
+    job.update(phase="starting", worker=None)
+    d.update(row)
+    d.control.reconcile()
+    assert d.row()["dispatch"]["phase"] == "recovery_required"
+
+    with monkeypatch.context() as foreign:
+        foreign.setenv("AGENT_RUNTIME_TASK_ID", "foreign-parent-runtime")
+        assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 2
+        assert "another parent runtime" in capsys.readouterr().err
+    assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["event"]["result"] == "needs_parent"
+    assert result["event"]["job_id"] == job["id"]
+    assert "起動結果欠落" in result["event"]["reason"]
+    assert result["next_actions"]
+    assert cli.main([*args, "receive-worker", "--timeout", "0"]) == 124
+
+
 def test_delegate_managed_wait_resumes_before_result_delivery(
     d: DispatchHarness,
     monkeypatch: pytest.MonkeyPatch,

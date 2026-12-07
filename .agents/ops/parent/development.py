@@ -109,6 +109,21 @@ def transfer_controller(
             dispatch["phase"] = "waiting"
 
 
+def _require_parent_runtime(dispatch: dict[str, Any], env: dict[str, str]) -> None:
+    job = dispatch["jobs"][dispatch["active_job"]]
+    if (
+        env.get("AGENT_RUNTIME_RUN_DIR") != str(Path(job["directory"]) / "runtime")
+        or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
+    ):
+        raise ValueError("worker action belongs to another parent runtime")
+
+
+def require_receipt_owner(session: ParentSession, env: dict[str, str]) -> None:
+    dispatch = managed(session.owner())
+    if dispatch and dispatch.get("controller_mode") != "handoff":
+        _require_parent_runtime(dispatch, env)
+
+
 def accepted(session: ParentSession, env: dict[str, str]) -> dict[str, Any]:
     rebind_controller(session)
     dispatch: dict[str, Any] | None = managed(session.owner())
@@ -118,12 +133,7 @@ def accepted(session: ParentSession, env: dict[str, str]) -> dict[str, Any]:
         return dispatch
     if not dispatch or dispatch["phase"] != "running":
         raise ValueError("accept the running dispatcher parent before worker actions")
-    job = dispatch["jobs"][dispatch["active_job"]]
-    if (
-        env.get("AGENT_RUNTIME_RUN_DIR") != str(Path(job["directory"]) / "runtime")
-        or env.get("AGENT_RUNTIME_TASK_ID") != job["task_id"]
-    ):
-        raise ValueError("worker action belongs to another parent runtime")
+    _require_parent_runtime(dispatch, env)
     return dispatch
 
 
@@ -217,6 +227,7 @@ def start_worker(
         control = controller(session, directory)
     control.reconcile(parent=session.parent)
     with session.store.operation(session.key):
+        announcements: list[Callable[[], None]] = []
         previous_jobs = []
         checkpoint = None
         if continuation is not None:
@@ -338,7 +349,7 @@ def start_worker(
             else:
                 if len(children_pending(session.row)) >= dispatch["child_limit"]:
                     raise ValueError("implementation slots are occupied")
-                claim = session.delegate(
+                session.delegate(
                     child,
                     "codex",
                     branch,
@@ -348,8 +359,9 @@ def start_worker(
                     handoff_from_astra=handoff_from_astra,
                     continue_existing=continuation is not None,
                     base_ref=base_ref,
+                    deferred=announcements,
                 )
-                delegation = claim["assignment"]["delegation_id"]
+                delegation = session.worker_task(child)["delegation_id"]
             parent, items = session.work_items()
             check_task_adoptions(session.gh, parent.body)
             check_task_adoptions(session.gh, items[child].body)
@@ -392,7 +404,11 @@ def start_worker(
                     "prompt": text,
                     "model": model,
                 }
+            # A retry must see either the previous ended delegation or the
+            # new delegation together with its frozen turn and launch request.
             session.store.save()
+            for announce in announcements:
+                announce()
         job_id = control.start_child(
             session.parent,
             child,

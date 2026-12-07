@@ -116,17 +116,6 @@ if interruption := os.environ.get("MANUAL_TEST_INTERRUPT"):
                 assert interruption == "after-claim"
             os._exit(89)
         parent_bells.deliver_result = interrupt_during_delivery
-if address := os.environ.get("MANUAL_ACK_SOCKET"):
-    import socket
-    from parent import worker_notifications
-    acknowledge = worker_notifications.acknowledge
-    def gated_ack(*args, **kwargs):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:
-            gate.connect(address)
-            gate.sendall(b"observed")
-            assert gate.recv(1) == b"C"
-        return acknowledge(*args, **kwargs)
-    worker_notifications.acknowledge = gated_ack
 from parent.cli_impl import main
 import runpy
 result = runpy.run_path(BACKEND_FIXTURE)["exercise"](sys.argv[2:])
@@ -904,6 +893,37 @@ def test_runner_failure_preserves_record_and_exit_code(reserved: ParentEnv) -> N
     assert output["final_file"] == str(latest(p) / "final.md")
 
 
+def test_receive_registered_legacy_run_once(reserved: ParentEnv) -> None:
+    p = reserved
+    run(p)
+    directory = latest(p)
+    report = "旧形式で完了を報告した。\n"
+    (directory / "final.md").write_text(report)
+    with store(p).locked() as registry:
+        row = registry.parents["o/r#1"]
+        row.pop("worker_result_notifications")
+        worker = row["tasks"]["10"]
+        for field in ("manual_followup", "worker_ended", "preflight"):
+            worker.pop(field)
+        worker["worker_runs"] = []
+        registry.save()
+    manual(p, "record-worker-run", "--child", "10", "--run-dir", str(directory))
+    assert task(p)["worker_runs"][0]["kind"] == "registered"
+    assert "manual_followup" not in task(p)
+
+    received = json.loads(manual(p, "receive-worker", "--timeout", "0").stdout)
+    event = received["event"]
+    assert event["run_dir"] == str(directory) and event["final_report"] == report
+    assert event["verification_source"] == "unconfirmed"
+    assert event["result"] == "needs_parent"
+    assert task(p)["worker_ended"]["delegation_id"] == task(p)["delegation_id"]
+    assert manual(p, "receive-worker", "--timeout", "0", ok=False).returncode == 124
+    repeated = json.loads(
+        manual(p, "receive-worker", "--result-id", event["id"]).stdout
+    )
+    assert repeated["status"] == "already_received" and repeated["event"] == event
+
+
 @pytest.mark.parametrize("missing", ["launcher", "runner", "late-launcher"])
 def test_runner_environment_refuses_before_reserving_or_capturing(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, missing: str
@@ -947,62 +967,6 @@ def test_runner_environment_refuses_before_reserving_or_capturing(
     assert f"requires an executable file: {required}" in result.stderr
     assert task(p) == before and not (state_dir(p) / "worker-runs").exists()
     assert state_files() == saved
-
-
-@pytest.mark.parametrize("exit_evidence", ["pid_identity", "reaped"])
-def test_cancel_unstarted_launch_closes_log_and_retries_same_delegation(
-    reserved: ParentEnv, exit_evidence: str
-) -> None:
-    p = reserved
-    failed = run(p, ok=False, MANUAL_PREFLIGHT_FAILURE="1")
-    output = json.loads(failed.stdout)
-    assert output["exit_code"] == failed.returncode == 2
-    assert output["launch_state"] == "runtime_unconfirmed"
-    current = task(p)
-    directory = latest(p)
-    assert output["run_dir"] == str(directory) and not directory.exists()
-    assert "worker_ended" not in current
-    log = Path(current["preflight"]["turns"][-1]["log"]["journal"])
-    assert json.loads(log.read_text())["stage"] == "awaiting_final"
-    assert run(p, ok=False).returncode == 2
-    assert task(p) == current
-    inspection = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
-    assert inspection["run_dir"] == str(directory)
-    assert inspection["result"] == "runtime_unconfirmed"
-
-    launcher = current["manual_launcher"]
-    if exit_evidence == "pid_identity":
-        # Existing reservations have a launcher identity but no wait receipt.
-        assert launcher["process"] is not None
-        launcher.pop("exit_code")
-    else:
-        # The launcher can exit before its PID identity is sampled.
-        assert launcher["exit_code"] == 2
-        launcher["process"] = None
-    update(p, manual_launcher=launcher)
-    result = p.cli("cancel-worker-launch", "--child", "10", "--run-dir", str(directory))
-    cancelled = json.loads(result.stdout)
-    assert cancelled["result"] == "cancelled_unstarted"
-    assert cancelled["log_publication"]["stage"] == "not_started"
-    updated = task(p)
-    assert updated["worker_runs"] == [] and "manual_launcher" not in updated
-    assert updated["preflight"]["turns"][-1]["cancelled"]
-
-    restarted = json.loads(run(p).stdout)
-    assert (
-        restarted["delegation_id"]
-        == current["delegation_id"]
-        == cancelled["delegation_id"]
-    )
-    assert restarted["run_dir"] != str(directory) and not directory.exists()
-    assert restarted["runner_summary"]["result"] == "completed"
-    status = p.cli("worker-log-status", "--child", "10", "--turn", "1", ok=False)
-    (old,) = json.loads(status.stdout)["logs"]
-    assert (old["state"], old["stage"], old["error"]) == (
-        "worker_failed",
-        "not_started",
-        "runner_not_started",
-    )
 
 
 @pytest.mark.parametrize(
@@ -1500,8 +1464,17 @@ def test_named_helpers_share_issue_but_have_separate_runtime_and_commit(
     assert helper["worker_ended"]["delegation_id"] == helper["delegation_id"]
     assert helper["worker_runs"][-1]["model"] == WORKER_DEFAULT_MODEL
     wait = json.loads(
-        manual(p, "fixture-observe", "--child", "10", "--worker", "quality").stdout
-    )
+        manual(
+            p,
+            "receive-worker",
+            "--child",
+            "10",
+            "--worker",
+            "quality",
+            "--timeout",
+            "0",
+        ).stdout
+    )["event"]
     assert wait["delegation_id"] == helper["delegation_id"]
     another = p.worktree("verify")
     p.cli(*delegation_args(another), "--worker", "verify")

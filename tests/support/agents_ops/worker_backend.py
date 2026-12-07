@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def exercise(argv: list[str]) -> int | None:
-    modes = {"fixture-run", "fixture-observe", "fixture-plan"}
+    modes = {"fixture-run", "fixture-plan"}
     if not modes.intersection(argv):
         return None
     capture = importlib.import_module("decision_logs.parent_commands")
@@ -20,12 +20,10 @@ def exercise(argv: list[str]) -> int | None:
     session_identity = importlib.import_module("lib.identity").session_identity
     repair_request = importlib.import_module("lib.repair_turn").request
     manual_workers = importlib.import_module("parent.manual_workers")
-    worker_notifications = importlib.import_module("parent.worker_notifications")
     worker_preflight = importlib.import_module("parent.worker_preflight")
     github = importlib.import_module("parent.github").GitHub
     parent_session = importlib.import_module("parent.session").ParentSession
     state = importlib.import_module("parent.state")
-    wait_worker = importlib.import_module("parent.worker_wait").wait_worker
     read_original = importlib.import_module("worker_logs.sources").read_original
 
     parser = argparse.ArgumentParser()
@@ -46,8 +44,6 @@ def exercise(argv: list[str]) -> int | None:
     parser.add_argument("--model-reason-file", type=Path)
     parser.add_argument("--repair-id")
     parser.add_argument("--repair-pr", type=int)
-    parser.add_argument("--after-run")
-    parser.add_argument("--timeout", type=float)
     parser.add_argument("--action")
     parser.add_argument("--answer-file", type=Path)
     parser.add_argument("--decision-id")
@@ -58,19 +54,7 @@ def exercise(argv: list[str]) -> int | None:
     store = state.Store(args.state_dir or state.state_directory())
     gh = github(args.repo, store=store)
     key = f"{gh.repo.casefold()}#{args.parent}"
-    owner = (
-        None
-        if args.mode == "fixture-observe"
-        and not any(
-            os.environ.get(name)
-            for name in (
-                "CLAUDE_CODE_SESSION_ID",
-                "CODEX_SESSION_ID",
-                "ANTIGRAVITY_CONVERSATION_ID",
-            )
-        )
-        else session_identity(os.environ)
-    )
+    owner = session_identity(os.environ)
     token = None
     args.command = "delegate"
     args.reserve_only = False
@@ -83,7 +67,6 @@ def exercise(argv: list[str]) -> int | None:
     try:
         match args.mode:
             case "fixture-run":
-                assert owner is not None
                 manual_workers.require_runner_environment()
                 code, result = manual_workers.run_worker(
                     gh,
@@ -115,7 +98,6 @@ def exercise(argv: list[str]) -> int | None:
                 begin()
                 result = capture.complete(args, result, exit_code=code)
             case "fixture-plan":
-                assert owner is not None
                 args.reserve_only = (
                     True  # Record a planning answer without starting a fixture process.
                 )
@@ -132,38 +114,10 @@ def exercise(argv: list[str]) -> int | None:
                     )
                 code = 0
                 result = capture.complete(args, result, exit_code=code)
-            case "fixture-observe":
-                code, result = wait_worker(
-                    store,
-                    key,
-                    args.child,
-                    worker=args.worker,
-                    after_run=args.after_run,
-                    timeout=args.timeout,
-                    recipient=owner,
-                    progress=lambda detail: print(
-                        json.dumps({"wait_target": detail}), file=sys.stderr, flush=True
-                    ),
-                )
         print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
-        if (
-            args.mode == "fixture-observe"
-            and owner is not None
-            and result["wait_state"] in {"ended", "followup_error"}
-            and (identifier := result.get("worker_result_id"))
-        ):
-            worker_notifications.acknowledge(
-                store,
-                key,
-                owner,
-                identifier,
-                expected_generation=result["worker_result_generation"],
-            )
         return int(code)
     except (ValueError, OSError, KeyError, TypeError) as exc:
-        if args.mode != "fixture-observe" and not isinstance(
-            exc, capture_types.CaptureInputError
-        ):
+        if not isinstance(exc, capture_types.CaptureInputError):
             begin()
         capture.failed(exc)
         print(str(exc), file=sys.stderr)
