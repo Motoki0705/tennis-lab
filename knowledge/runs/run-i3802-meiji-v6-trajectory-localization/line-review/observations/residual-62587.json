@@ -1,0 +1,79 @@
+{
+  "rows": [
+    {
+      "after_frames": [
+        4,
+        5,
+        6
+      ],
+      "axis": "baseline",
+      "baseline_call": "out_long",
+      "before_frames": [
+        1,
+        2,
+        3
+      ],
+      "before_residual_rms_m": 0.08380050531269696,
+      "before_residual_sigma_m": [
+        0.04058994132791595,
+        0.012,
+        0.13905118003220793
+      ],
+      "case": {
+        "after": 5,
+        "before": 3,
+        "fps": 30,
+        "frame_phase": 0.4,
+        "incidence_deg": 45,
+        "noise": "p90",
+        "rebound": "weak_rebound",
+        "speed_mps": 20
+      },
+      "correct_partition_call": "uncertain",
+      "fit_frame": 3.0338478614458246,
+      "fit_time_error_in_frames": 0.1447735076365375,
+      "offset_m": -0.15,
+      "propagated_only_call": "uncertain",
+      "true_frame": 2.4,
+      "truth": "in"
+    },
+    {
+      "after_frames": [
+        4,
+        5,
+        6
+      ],
+      "axis": "baseline",
+      "baseline_call": "out_long",
+      "before_frames": [
+        1,
+        2,
+        3
+      ],
+      "before_residual_rms_m": 0.08380050531269696,
+      "before_residual_sigma_m": [
+        0.04058994132791595,
+        0.012,
+        0.13905118003220793
+      ],
+      "case": {
+        "after": 5,
+        "before": 3,
+        "fps": 30,
+        "frame_phase": 0.4,
+        "incidence_deg": 45,
+        "noise": "p90",
+        "rebound": "weak_rebound",
+        "speed_mps": 20
+      },
+      "correct_partition_call": "uncertain",
+      "fit_frame": 3.0338478614458246,
+      "fit_time_error_in_frames": 0.1447735076365375,
+      "offset_m": -0.075,
+      "propagated_only_call": "uncertain",
+      "true_frame": 2.4,
+      "truth": "in"
+    }
+  ],
+  "seed": 62587
+}

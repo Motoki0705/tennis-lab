@@ -1,0 +1,155 @@
+diff --git a/src/tennis_scene/analytics/geometry.py b/src/tennis_scene/analytics/geometry.py
+index a71c1c10d..ea3aa2ee6 100644
+--- a/src/tennis_scene/analytics/geometry.py
++++ b/src/tennis_scene/analytics/geometry.py
+@@ -49,6 +49,7 @@ SERVE_SUBTYPES = ("serve_overhead", "serve_underhand")
+ STOP_SUBTYPES = ("net_fault", "service_let")
+
+ XYZ: TypeAlias = tuple[float, float, float]
++XY: TypeAlias = tuple[float, float]
+ GeometrySource = Literal["observed", "estimated"]
+ CrossingStatus = Literal[
+     "crossed", "no_crossing_confirmed", "unknown_gap", "not_applicable"
+@@ -605,13 +606,12 @@ def landing_line_call(
+
+
+ def _landing_position_calls(
+-    x: float, y: float, error_xy: tuple[float, float],
++    lower_xy: XY, upper_xy: XY,
+     left: float, right: float, far: float, radius: float,
+ ) -> list[str]:
+     """Enumerate line calls possible within an axis-aligned position interval."""
+-    dx, dy = error_xy
+-    xmin, xmax = x - dx, x + dx
+-    ymin, ymax = y - dy, y + dy
++    xmin, ymin = lower_xy
++    xmax, ymax = upper_xy
+     calls = ["self_court"] if ymin <= 0 else []
+     if ymax <= 0:
+         return calls
+@@ -763,6 +763,25 @@ def _resolve_landing_bin(
+     }
+
+
++def _landing_line_interval(
++    fit: EventEstimate, normalized: XYZ, hitter_side: int, radius: float, height_error: float,
++) -> tuple[XY, XY] | None:
++    pre_min, pre_max = fit.before.ground_interval_xy(radius, height_error)
++    post_min, post_max = fit.after.ground_interval_xy(radius, height_error)
++    low = max(pre_min[0], post_min[0]), max(pre_min[1], post_min[1])
++    high = min(pre_max[0], post_max[0]), min(pre_max[1], post_max[1])
++    if low[0] > high[0] or low[1] > high[1]:
++        return None
++    if hitter_side == 1:
++        low, high = (-high[0], -high[1]), (-low[0], -low[1])
++    x, y, _ = normalized
++    dx, dy, _ = fit.error_xyz_m
++    dx, dy = max(MIN_LINE_MARGIN_M, dx), max(MIN_LINE_MARGIN_M, dy)
++    return (min(low[0], x - dx), min(low[1], y - dy)), (
++        max(high[0], x + dx), max(high[1], y + dy),
++    )
++
++
+ def _landing(
+     profile: CourtNetProfile,
+     width: float,
+@@ -813,28 +832,28 @@ def _landing(
+     }
+     fit = position.fit
+     assert fit.ground_height_error_m is not None
+-    # A shallow flight can cross a line over the time it takes to move
+-    # through the height error. Carry the larger sensitivity of the two
+-    # flights, even when an individual ground root is outside the search.
+     height_error = abs(fit.ground_height_error_m) + LINE_HEIGHT_UNCERTAINTY_M
+-    slope_x, slope_y = fit.bounce_horizontal_slope()
+-    error_xy = (
+-        max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
+-        max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
+-    )
++    line_interval = _landing_line_interval(fit, normalized, shot.court_side, radius, height_error)
+     quality: dict[str, Any] = {
+-        "line_call_error_xy_m": list(error_xy),
+         "line_call_margin_floor_m": MIN_LINE_MARGIN_M,
+         "line_call_height_error_m": height_error,
+         "landing_bin_evidence": bin_evidence,
+     }
++    if line_interval is None:
++        quality["line_call_held_reason"] = "flight_ground_intervals_disjoint"
++    else:
++        low, high = line_interval
++        quality["line_call_position_bounds_xy_m"] = [list(low), list(high)]
++        quality["line_call_error_xy_m"] = [
++            max(x - low[0], high[0] - x), max(y - low[1], high[1] - y),
++        ]
+     left, right, far = -half, half, profile.half_length
+     if shot.subtype in SERVE_SUBTYPES:
+         far = profile.service_line_m
+         quality["service_box_line_call_candidates"] = {
+             court: _landing_position_calls(
+-                x, y, error_xy, *diagonal_service_box(profile, side), far, radius
+-            )
++                *line_interval, *diagonal_service_box(profile, side), far, radius
++            ) if line_interval is not None else []
+             for court, side in (("right", 1), ("left", -1))
+         }
+         if not contact_x_side:
+@@ -845,7 +864,9 @@ def _landing(
+             )
+         left, right = diagonal_service_box(profile, contact_x_side)
+     margin, nominal = landing_line_call(x, y, left, right, far, radius)
+-    candidates = _landing_position_calls(x, y, error_xy, left, right, far, radius)
++    candidates = _landing_position_calls(
++        *line_interval, left, right, far, radius
++    ) if line_interval is not None else []
+     result = nominal if candidates == [nominal] else "uncertain"
+     quality.update(
+         line_call_nominal=nominal,
+@@ -853,6 +874,7 @@ def _landing(
+         line_call_bounds_m={"left": left, "right": right, "near": 0.0, "far": far},
+         line_call_held_reason=(
+             None if result != "uncertain"
++            else "flight_ground_intervals_disjoint" if line_interval is None
+             else "opponent_half_ambiguous" if "self_court" in candidates
+             else "line_boundary_spanned"
+         ),
+diff --git a/src/utils/physics/ball/localization.py b/src/utils/physics/ball/localization.py
+index 802b38544..eb0f1c450 100644
+--- a/src/utils/physics/ball/localization.py
++++ b/src/utils/physics/ball/localization.py
+@@ -48,6 +48,20 @@ class FlightEvidence:
+     ground_fractional_frame: float | None
+     ground_xy_m: tuple[float, float] | None
+
++    def ground_interval_xy(
++        self, height_m: float, height_error_m: float
++    ) -> tuple[tuple[float, float], tuple[float, float]]:
++        """Project a height band along the tangent at the fitted event time."""
++        x, y, z = self.position_xyz_m
++        vx, vy, vz = self.velocity_xyz_mps
++        # Project both ends directly. A very small vertical velocity makes
++        # the interval wide without subtracting two large, nearly equal values.
++        t0 = (height_m - z - height_error_m) / vz
++        t1 = (height_m - z + height_error_m) / vz
++        xa, xb = x + t0 * vx, x + t1 * vx
++        ya, yb = y + t0 * vy, y + t1 * vy
++        return (min(xa, xb), min(ya, yb)), (max(xa, xb), max(ya, yb))
++
+
+ @dataclass(frozen=True, slots=True)
+ class EventEstimate:
+@@ -66,15 +80,6 @@ class EventEstimate:
+     def frames(self) -> tuple[int, ...]:
+         return self.before.frames + self.after.frames
+
+-    def bounce_horizontal_slope(self) -> tuple[float, float]:
+-        """Return the larger horizontal travel per metre of height on each axis."""
+-        pre, post = self.before.velocity_xyz_mps, self.after.velocity_xyz_mps
+-        assert self.ground_height_error_m is not None and pre[2] < 0 < post[2]
+-        return (
+-            max(abs(pre[0] / pre[2]), abs(post[0] / post[2])),
+-            max(abs(pre[1] / pre[2]), abs(post[1] / post[2])),
+-        )
+-
+
+ @dataclass(frozen=True, slots=True)
+ class EventFit:
