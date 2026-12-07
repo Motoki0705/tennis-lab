@@ -391,9 +391,7 @@ class Store:
         self._focus = key.casefold()
         if self._rows is not None:
             # Validate the selected record before the first GitHub lookup.
-            row = self._rows.get(self._focus)
-            if attempt := command_attempt.ACTIVE.get():
-                attempt.observe(self.directory, self._focus, row or {})
+            self._rows.get(self._focus)
 
     @contextmanager
     def _files(self, *, create: bool = False) -> Iterator[_RegistryFiles]:
@@ -640,8 +638,9 @@ class Store:
             rows.metadata = rows.native.request("publish")
             command_attempt.effect("registry")
             attempt = command_attempt.ACTIVE.get()
-            if attempt is not None and self._focus is not None:
-                attempt.saved(self.directory, self._focus, rows.get(self._focus) or {})
+            if attempt is not None:
+                for key, row in rows.local.items():
+                    attempt.saved(self.directory, key, row or {})
         self._write_invalid = False
 
     @staticmethod

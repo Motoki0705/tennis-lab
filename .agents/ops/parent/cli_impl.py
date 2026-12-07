@@ -35,7 +35,7 @@ from .state import RegistryConflict, RegistryStateError, Store, state_directory
 
 
 def read_text(path: str) -> str:
-    return nonempty(Path(path).read_text(encoding="utf-8"), path)
+    return nonempty(command_attempt.read_input(path), path)
 
 
 def saved_note(session: ParentSession, reference: str) -> str:
@@ -71,7 +71,7 @@ def read_object(path: str) -> dict[str, Any]:
 
     try:
         return object_value(
-            json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_input)
+            json.loads(command_attempt.read_input(path), object_pairs_hook=unique_input)
         )
     except json.JSONDecodeError as exc:
         raise guidance.Refusal(
@@ -545,6 +545,11 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
 
     def capture(store: Store, gh: GitHub, parent: int, enabled: bool = True) -> Any:
         if enabled and not attempt.audit_started:
+            # Validate and pin the assignment before the detached audit GET.
+            # The mutation must prepare against the same owner after that GET.
+            with store.snapshot():
+                key = f"{gh.repo.casefold()}#{parent}"
+                attempt.observe(store.directory, key, store.parents.get(key, {}))
             attempt.audit = decision_capture.begin(args, store, gh.repo, parent, gh.detached().issue)
             attempt.audit_started = True
         return attempt.audit if enabled else None
@@ -1130,7 +1135,8 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
 
             if args.retry_review is not None and args.run_id is None:
                 raise ValueError("--retry-review requires --run-id")
-            path = latest(store, gh.repo, parent, args.run_id)
+            path = latest(store, gh.repo, parent, args.run_id or attempt.review_run)
+            attempt.review_run = path.parent.name
             after = len(view(path)["events"])
             continue_progression(
                 path,
@@ -1817,6 +1823,7 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                 "parent registry changed during the operation",
                 "現在の状態を照合し、保存済みの結果や進行から続ける。",
                 attempts=attempt.index,
+                **({"run_id": attempt.review_run} if attempt.review_run is not None else {}),
             )
             detail = str(failure)
         applied = [
@@ -1854,7 +1861,7 @@ def main(argv: list[str] | None = None) -> int:
             "usage": exc.parser.format_usage().strip(),
             "next_actions": [{"shell": exc.parser.prog + " --help", "purpose": "操作の引数を確認する。"}],
         }, ensure_ascii=False), file=sys.stderr)
-        return 2
+        raise SystemExit(2) from None
     if args.command in forwarding.OWNERS:
         return forwarding.reject_common_options(args.command)
     args.original = tuple(arguments)

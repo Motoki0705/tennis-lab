@@ -1037,17 +1037,16 @@ def test_private_review_text_is_not_published_or_rereviewed(
         )
     )
     result = request(p, numbers, fake)
-    if result["status"] != "completed":
-        run = result["review_run_id"]
-        kinds = [
-            json.loads(
-                p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
-            )["event"]["kind"]
-            for _ in range(2)
-        ]
-        assert kinds == ["publication_warning", "completed"]
-        result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    run = result["review_run_id"]
+    receipt = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
+    )
+    assert receipt["event"]["kind"] == "completed"
+    result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert result["status"] == "completed", result
+    assert [event["kind"] for event in result["events"]] == [
+        "publication_warning", "completed"
+    ]
     assert result["review"]["result"]["publication_errors"]
     assert not p.comments(100)
     assert len(calls.read_text().splitlines()) == 1

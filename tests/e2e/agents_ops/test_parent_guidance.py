@@ -264,12 +264,15 @@ def test_child_creation_retries_registry_conflict_after_confirmed_post(
     p = parent_env
     p.agreed()
     template = json.loads(p.cli("create-child-template").stdout)
+    assert follow(template, "create-child") == ("create-child", "--spec", "-")
     result = p.cli(
-        *follow(template, "create-child"),
-        stdin=json.dumps(child_input(template)),
+        "create-child", "--spec", p.spec(child_input(template)),
         entry=(
             "-c",
             """
+import json, sys
+from pathlib import Path
+
 from issues.transport import HTTPClient
 from parent import command_attempt
 from parent.cli_impl import main
@@ -285,6 +288,10 @@ def update_between_observation_and_revalidation(client, method, endpoint, payloa
     response = request(client, method, endpoint, payload, **kw)
     if method == "POST" and endpoint == "repos/o/r/issues" and 200 <= response.status < 300 and not changed:
         changed = True
+        spec_file = Path(sys.argv[sys.argv.index("--spec") + 1])
+        revised = json.loads(spec_file.read_text())
+        revised["key"] = "edited-while-request-was-running"
+        spec_file.write_text(json.dumps(revised))
         token = command_attempt.ACTIVE.set(None)
         try:
             with Store(state_directory()).locked() as peer:
@@ -308,6 +315,7 @@ raise SystemExit(main())
     value = json.loads(result.stdout)
     assert value["child"] == 10 and value["reused"] is True
     assert list(p.state()["parents"].values()) == [1]
+    assert "key=worker" in p.state()["issues"]["10"]["body"]
     state = store(p).read_record("o/r#1")
     assert state["launch_policy"]["max_parallel_children"] == 3
     assert "10" in state["tasks"]

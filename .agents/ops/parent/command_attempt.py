@@ -34,13 +34,15 @@ class Attempt:
     index: int = 1
     effects: list[dict[str, Any]] = field(default_factory=list)
     fences: dict[tuple[Path, str], tuple[Any, ...]] = field(default_factory=dict)
+    inputs: dict[str, str] = field(default_factory=dict)
+    review_run: str | None = None
     audit_started: bool = False
     audit: Any = None
 
     def observe(self, directory: Path, key: str, row: dict[str, Any]) -> None:
         current = self._ownership(row)
         original = self.fences.setdefault((directory, key), current)
-        if self.index > 1 and original != current:
+        if original != current:
             raise Refusal(
                 "assignment_changed",
                 "parent assignment changed during the operation",
@@ -52,7 +54,8 @@ class Attempt:
         return tuple(row.get(field) for field in ("session", "generation", "status"))
 
     def saved(self, directory: Path, key: str, row: dict[str, Any]) -> None:
-        self.fences[directory, key] = self._ownership(row)
+        if (directory, key) in self.fences:
+            self.fences[directory, key] = self._ownership(row)
 
     @property
     def retryable(self) -> bool:
@@ -72,6 +75,15 @@ class Attempt:
 
 
 ACTIVE: ContextVar[Attempt | None] = ContextVar("parent_cli_attempt", default=None)
+
+
+def read_input(path: str) -> str:
+    attempt = ACTIVE.get()
+    if attempt is None:
+        return Path(path).read_text(encoding="utf-8")
+    if path not in attempt.inputs:
+        attempt.inputs[path] = Path(path).read_text(encoding="utf-8")
+    return attempt.inputs[path]
 
 
 def effect(kind: str, state: str = "confirmed", **facts: Any) -> dict[str, Any]:

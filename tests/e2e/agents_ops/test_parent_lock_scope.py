@@ -254,7 +254,7 @@ def test_two_reconciles_fetch_concurrently_and_serialize_local_checks(
     "change",
     ["session", "generation", "status", "tasks", "reviews", "extension"],
 )
-def test_changed_registry_rejects_stale_delegation(
+def test_delegation_revalidates_after_a_registry_change(
     parent_env: ParentEnv, change: str
 ) -> None:
     p = parent_env
@@ -272,6 +272,10 @@ def test_changed_registry_rejects_stale_delegation(
     }
     state = importlib.import_module("parent.state")
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    archived_review = {
+        "request": {"schema_version": 1, "review_run_id": "fixture-archived-review"},
+        "state": "completed",
+    }
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(
             traced_cli,
@@ -304,7 +308,7 @@ def test_changed_registry_rejects_stale_delegation(
                 elif change == "tasks":
                     row["tasks"]["10"] = {"delegated": True, "delegation_id": "peer"}
                 elif change == "reviews":
-                    row["reviews"].append({"request": {"schema_version": 1}})
+                    row["reviews"].append(archived_review)
                 elif change == "extension":
                     row["extra_evidence"] = "recorded concurrently"
                 else:
@@ -314,10 +318,34 @@ def test_changed_registry_rejects_stale_delegation(
         finally:
             (gate / "release").touch()
         result, _ = pending.result()
-    assert result.returncode == 2, result.stderr + result.stdout
-    assert "registry changed during GitHub retrieval" in result.stderr
-    assert (directory / "registry.json").read_bytes() == expected
-    assert p.state() == before_github
+    if change in {"reviews", "extension"}:
+        assert result.returncode == 0, result.stderr + result.stdout
+        value = json.loads(result.stdout)
+        assert value["child"] == 10 and value["assignment"]["worktree"] == str(worktree)
+        current = state.Store(directory).read_record("o/r#1")
+        assert current["tasks"]["10"]["delegation_id"] == value["assignment"]["delegation_id"]
+        if change == "reviews":
+            assert current["reviews"] == [archived_review]
+        else:
+            assert current["extra_evidence"] == "recorded concurrently"
+        after_github = p.state()
+        assert after_github["parents"] == before_github["parents"]
+        child = dict(after_github["issues"]["10"])
+        body, sep, metadata = child["body"].partition("\n## 成果物・関連PR\n")
+        assert sep and "branch: `codex/lock-scope`" in metadata
+        child["body"] = body.rstrip()
+        original = before_github["issues"]["10"]
+        assert child == {**original, "body": original["body"].rstrip()}
+    else:
+        assert result.returncode == 2, result.stderr + result.stdout
+        error = json.loads(result.stderr)
+        assert error["applied"] == "none"
+        if change == "tasks":
+            assert "already delegated" in error["reason"]
+        else:
+            assert error["error"] == "assignment_changed"
+        assert (directory / "registry.json").read_bytes() == expected
+        assert p.state() == before_github
     assert p.env["CLAUDE_CODE_SESSION_ID"] not in result.stderr
     assert str(directory) not in result.stderr
 
@@ -388,7 +416,9 @@ def test_project_query_lock_boundary_and_stale_write_rejection(
         **({"PARENT_TEST_CHANGE_REGISTRY": "query"} if change_registry else {}),
     )
     if change_registry:
-        assert "registry changed during GitHub retrieval" in result.stderr
+        failure = json.loads(result.stderr)
+        assert failure["error"] == "assignment_changed"
+        assert failure["applied"] == "none"
         assert not p.mutations() and p.state() == before
     else:
         assert p.mutations()
@@ -413,8 +443,11 @@ def test_project_write_owner_conflict_preserves_applied_write_and_recovers(
         ok=False,
         PARENT_TEST_CHANGE_REGISTRY=operation,
     )
-    assert "registry changed during GitHub retrieval" in result.stderr
-    # The remote effect can precede conflict detection. Do not repeat it blindly.
+    failure = json.loads(result.stderr)
+    assert failure["error"] == "registry_conflict"
+    assert {"kind": "github_write", "state": "confirmed", "operation": operation} in failure["applied"]
+    assert failure["next_actions"][0]["command"] == "project-setup"
+    assert "--dry-run" in failure["next_actions"][0]["shell"]
     assert p.mutations()
     assert len(p.state()["fields"]) > 7
     p.run("project-setup", "--apply")

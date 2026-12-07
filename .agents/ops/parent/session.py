@@ -228,6 +228,8 @@ class ParentSession:
         self.gh.parent = parent
         self.gh.evidence_directory = store.directory / "evidence-issues"
         self.store.focus(self.key)
+        if attempt := command_attempt.ACTIVE.get():
+            attempt.observe(self.store.directory, self.key, self.row)
         self.login = gh.authenticated_login()
 
     def detached(self) -> ParentSession:

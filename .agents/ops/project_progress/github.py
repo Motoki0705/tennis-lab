@@ -10,7 +10,7 @@ from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 from issues.evidence import require_work_issue
-from parent import metrics
+from parent import command_attempt, metrics
 from parent.policy import nonempty, number, object_value
 
 if TYPE_CHECKING:
@@ -264,18 +264,26 @@ class Projects:
     def mutate(
         self, operation: str, input_type: str, payload: dict[str, Any], output: str
     ) -> dict[str, Any]:
-        data = self.api(
-            f"mutation ProgressWrite($input:{input_type}!) {{ {operation}(input:$input) {{ {output} }} }}",
-            {"input": payload},
-        )
-        result: dict[str, Any] = object_value(data.get(operation))
-        return result
+        with self.io_scope():
+            effect = command_attempt.effect("github_write", "unknown", operation=operation)
+            data = self._api(
+                f"mutation ProgressWrite($input:{input_type}!) {{ {operation}(input:$input) {{ {output} }} }}",
+                {"input": payload},
+            )
+            result = object_value(data.get(operation))
+            effect["state"] = "confirmed"
+            return result
 
     def create_board(
         self, owner_login: str, project_number: int, payload: dict[str, Any]
     ) -> str:
         with self.io_scope():
-            return self._create_board(owner_login, project_number, payload)
+            effect = command_attempt.effect(
+                "github_write", "unknown", operation="createProjectView",
+            )
+            view = self._create_board(owner_login, project_number, payload)
+            effect["state"] = "confirmed"
+            return view
 
     def _create_board(
         self, owner_login: str, project_number: int, payload: dict[str, Any]

@@ -27,6 +27,7 @@ PURPOSES = {
     "merge-confirm": "既にマージ済みのPRと終了したIssueを照合する。",
     "merge-continue": "保存済みのレビュー・マージ進行を続ける。",
     "merge-status": "レビュー・マージの保存状態と停止理由を確認する。",
+    "project-setup": "現在のProject構成を読み、残る変更をプレビューする。",
     "receive-worker": "対象のワーカー結果またはレビュー・マージ結果を受領する。",
     "reconcile": "現在のIssue、依存、既存PR、委任予約を照合する。",
     "register": "この親Issueの担当を登録する。",
@@ -165,6 +166,8 @@ def review_actions(run: Any, status: str | None) -> list[dict[str, Any]]:
 
 def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, Any]]:
     command = args.command
+    if command == "wait-supplement":
+        return [action("inbox")]
     if command in {
         "agreement-template",
         "create-child-template",
@@ -210,7 +213,6 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
         "checking",
         "agree",
         "handoff",
-        "wait-supplement",
     }:
         if value.get("assignment") == "unassigned":
             return [
@@ -227,10 +229,7 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
             and value.get("current_session_is_owner") is False
         ):
             return [action("assignments")]
-        if value.get("phase") in {"担当指定のみ", "要件確認中"} or command in {
-            "checking",
-            "wait-supplement",
-        }:
+        if value.get("phase") in {"担当指定のみ", "要件確認中"} or command == "checking":
             return [action("agreement-template")]
         if command == "agree":
             ready = value.get("launch_plan", {}).get("launchable_children", [])
@@ -314,7 +313,11 @@ def refusal(
         if error
         else "現在の状態を照合し、表示された原因を解消してから次の操作を選ぶ。"
     )
-    if code == "not_assigned":
+    if command == "project-setup":
+        next_step = action("project-setup", dry_run=True, owner=args.owner, project=args.project)
+        if applied != "none":
+            repair = "現在のProject構成を取得し、適用された変更と残りの変更を照合する。"
+    elif code == "not_assigned":
         next_step = action("inbox")
     elif code == "supplement_pending":
         next_step = action("wait-supplement")
@@ -325,7 +328,7 @@ def refusal(
     elif code == "reservation_mismatch" and getattr(args, "child", None) is not None:
         next_step = action("reconcile")
     elif code in {"registry_conflict", "assignment_changed"}:
-        run = getattr(args, "run_id", None)
+        run = getattr(args, "run_id", None) or (error.facts.get("run_id") if error else None)
         next_step = action("merge-status", run_id=run) if run else action("inbox")
     elif command in TEMPLATES and (applied == "none" or not applied):
         next_step = action(TEMPLATES[command])
