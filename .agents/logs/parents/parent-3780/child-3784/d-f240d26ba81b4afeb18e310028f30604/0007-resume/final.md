@@ -1,0 +1,5 @@
+分岐元 `2b0e7d45d29b208bf6b7c64520c83477de53348d` の作業差分で、Web API・試合系列・選手IDのPostgreSQL回帰39件が通りました。実データのWeb照合はAlembicの読み込みで、CPU回帰はテストパスの指定で停止しました。開発依存の読み込みと1,217件のテスト収集を確認し、両方を独立ジョブに再登録しました。実装PRと記録専用PRは未作成です。 [進捗記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7499492285)
+
+`match_001` の69クリップ、依存鎖、非ID配列2,484件、自動連結276行、マニフェスト対象31,162ファイルは照合済みです。Web統計は同じv19の旧配置対照と新配置で3,412セルが一致しました。固定v18との差727セルは旧配置でも再現しています。受入に使う基準、Web一覧タイトルの変更、旧クリップIDに依存する学習用入力3箇所の扱いは親の判断待ちです。 [比較の記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7499089726)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T232824Z_fe00f706157c_scene-store-match-api-with-test-deps","20261207T232854Z_c2224011faaa_scene-store-cpu-collected-suite"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"Web API・試合系列・選手IDの専用PostgreSQL回帰39件に合格"},{"status":"passed","summary":"開発依存3件の読み込みとCPU回帰1217件のテスト収集に成功"},{"status":"passed","summary":"69クリップの依存鎖、非ID配列2484件、自動連結276行、manifestとSHA256SUMSの31162ファイルを照合"},{"status":"failed","summary":"固定v18基準と727セルの値が異なる。同じ差を旧配置のv19で再現し、同一v19の旧配置対照と新配置では3412セルが一致"}]}
