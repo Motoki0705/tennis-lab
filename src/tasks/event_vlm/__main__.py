@@ -1,4 +1,4 @@
-"""Replay coverage-r2, generate V4 event windows, or render their selected frames."""
+"""Replay coverage-r2, generate match event windows, or render their selected frames."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from src.tasks.event_vlm.context import context_report
 from src.tasks.event_vlm.dataset import find_window, generate_dataset
 from src.tasks.event_vlm.inputs import InputSettings, derive_input, render_frame_sheets
 from src.tasks.event_vlm.schema import Ratio, Size
-from src.tasks.event_vlm.sources import V4_ROOT, read_v4
+from src.tasks.event_vlm.sources import MATCH_ROOT, read_match_events
 from src.tasks.event_vlm.upstream import replay
 from src.utils.configuration import (
     BoundaryPathField,
@@ -29,7 +29,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.inputs",
     fields=(
         BoundaryPathField(
-            "benchmark",
+            "match",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -124,8 +124,8 @@ def main(argv: list[str] | None = None) -> None:
     upstream.add_argument("--checkpoint", required=True, type=Path)
     upstream.add_argument("--archived-run", required=True, type=Path)
     upstream.add_argument("--output", required=True, type=Path)
-    generate = commands.add_parser("generate", help="publish the full V4 dataset")
-    generate.add_argument("--benchmark", default=V4_ROOT, type=Path)
+    generate = commands.add_parser("generate", help="publish windows from match annotations")
+    generate.add_argument("--match", default=MATCH_ROOT, type=Path)
     generate.add_argument("--prediction-manifest", required=True, type=Path)
     generate.add_argument("--prediction-sha256", required=True)
     generate.add_argument("--output", required=True, type=Path)
@@ -134,9 +134,9 @@ def main(argv: list[str] | None = None) -> None:
         "--clip-id", action="append", default=[], help="publish a marked pilot only"
     )
     context = commands.add_parser(
-        "context", help="measure V4 event spacing and evidence spans"
+        "context", help="measure annotated event spacing and evidence spans"
     )
-    context.add_argument("--benchmark", default=V4_ROOT, type=Path)
+    context.add_argument("--match", default=MATCH_ROOT, type=Path)
     sheet = commands.add_parser(
         "sheet", help="render the declared VLM input of a train candidate as PNG pages"
     )
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> None:
         if isinstance(value, Path)
     }
     data_root = next(
-        values[name] for name in ("benchmark", "dataset", "prepared") if name in values
+        values[name] for name in ("match", "dataset", "prepared") if name in values
     )
     checkpoint = values.get("checkpoint")
     output = values.get("output")
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(exc))
 
     if args.command == "context":
-        _, clips = read_v4(paths.declared("benchmark").path, split="train")
+        _, clips = read_match_events(paths.declared("match").path, split="train")
         print(
             json.dumps(
                 context_report(clips), ensure_ascii=False, sort_keys=True, indent=2
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> None:
         )
     elif args.command == "generate":
         generate_dataset(
-            paths.declared("benchmark").path,
+            paths.declared("match").path,
             paths.declared("prediction_manifest").path,
             args.prediction_sha256,
             paths.declared("output").path,

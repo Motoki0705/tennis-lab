@@ -56,8 +56,7 @@ def _prepare(
         collection_manifest_sha256,
     )
     evaluation = load_meiji_evaluation(
-        project / plan["meiji_manifest"],
-        [project / path for path in plan["meiji_gt_dirs"]],
+        project / plan["match_directory"],
         [project / path for path in plan["meiji_teacher_files"]],
     )
     store = prepare_clean(

@@ -108,6 +108,25 @@ class MatchLayout:
         return self.match_json, self.sync_json, self.clips_json, self.score_json
 
     @property
+    def ball_events_dir(self) -> Path:
+        return self.root / "ai_annotation" / "ball_events"
+
+    def ball_events_json(self, name: str) -> Path:
+        return self.ball_events_dir / f"{validate_clip_name(name)}.json"
+
+    @property
+    def evaluation_dir(self) -> Path:
+        return self.root / "evaluation"
+
+    @property
+    def evaluation_splits_json(self) -> Path:
+        return self.evaluation_dir / "splits.json"
+
+    @property
+    def evaluation_player_identity_json(self) -> Path:
+        return self.evaluation_dir / "player_identity.json"
+
+    @property
     def clips_dir(self) -> Path:
         return self.root / "clips"
 

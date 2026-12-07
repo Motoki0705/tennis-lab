@@ -145,9 +145,8 @@ class TennisSceneOrchestrator:
             if people_runtime.get(name) == {"batch_size": default}:
                 del people_runtime[name]
         event = event_config.settings()
-        if event_config.annotation_directory is not None:
-            event["annotation_directory"] = str(event_config.annotation_directory)
-            event["annotation_benchmark_manifest"] = str(event_config.annotation_benchmark_manifest)
+        if event_config.match_directory is not None:
+            event["match_directory"] = str(event_config.match_directory)
         identity = {"schema": "declared_component_pipeline_v1", "code_sha256": self.code_identity,
             "settings": settings, "execution": dict(cfg.component_sources),
             EVENT_DETECTION: event,

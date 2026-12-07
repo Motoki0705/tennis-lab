@@ -12,10 +12,10 @@ from src.tennis_scene.player_identity.export import (
     LINKS_FILE,
     REGISTRY_FILE,
 )
-from src.tennis_scene.player_identity.meiji_benchmark import GROUND_TRUTH_SHA256
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     AUTO_LINK_INPUTS_FILE,
     COMPARISON_FILE,
+    GROUND_TRUTH_SHA256,
 )
 from src.tennis_scene.player_identity.remap_tracking import VisualReview
 from src.tennis_scene.player_identity_schema import validate_identity_digest

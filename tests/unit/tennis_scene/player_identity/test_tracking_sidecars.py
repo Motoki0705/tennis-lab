@@ -19,17 +19,15 @@ from src.tennis_scene.player_identity.linking_config import (
     CLIP_CACHED,
     PlayerIdentityLinkingConfig,
 )
-from src.tennis_scene.player_identity.meiji_benchmark import (
-    GROUND_TRUTH_SHA256,
-    IDENTITY_SCOPE,
-    REGISTRY_IDS,
-)
 from src.tennis_scene.player_identity.meiji_tracking_identity import (
     TrackingAnnotations,
     TrackingAutoLinks,
 )
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     AUTO_LINK_INPUTS_FILE,
+    GROUND_TRUTH_SHA256,
+    IDENTITY_SCOPE,
+    REGISTRY_IDS,
     V5_MANIFEST_SHA256,
 )
 from src.tennis_scene.player_identity.tracking_sidecars import (
