@@ -36,7 +36,10 @@ from src.tennis_scene.analytics.facts.references import (
     for_scored_splits,
 )
 from src.tennis_scene.analytics.facts.scenes import export_scenes
-from src.tennis_scene.analytics.facts.test_scoring import TestScoringReceipt
+from src.tennis_scene.analytics.facts.test_scoring import (
+    TestScoringReceipt,
+    ledger_for_test_policy,
+)
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import (
@@ -225,11 +228,19 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             "Visual hitter reference SHA-256 disagrees with --hitter-reference-sha256"
         )
 
-    ledger = project_facts(tables, scope)
+    qa_ledger = project_facts(tables, scope)
+    if args.score_test is not None:
+        assert hold_policy is not None
+        ledger, ledger_sha = ledger_for_test_policy(
+            qa_ledger, hold_policy.training_inputs.get("ledger_sha256")
+        )
+    else:
+        ledger = qa_ledger
+        ledger_sha = json_export_sha256(ledger.to_record())
     assessed = admissions(ledger, hold_policy) if hold_policy is not None else None
     reference_release = selected["point_outcome_gt_releases"][0]
     inputs = {
-        "ledger_sha256": json_export_sha256(ledger.to_record()),
+        "ledger_sha256": ledger_sha,
         "ingest": ingest_configuration(ingest),
         "reference_ingest": ingest_configuration(reference_ingest),
         "reference_ingest_run_id": truth_scope.ingest_run_id,
@@ -275,7 +286,7 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         refs,
         Counter(row["split"] for row in tables["clips"]),
         scored_splits=scored,
-        qa_exclusions=qa_exclusion_reasons(ledger, tables, target_release_id),
+        qa_exclusions=qa_exclusion_reasons(qa_ledger, tables, target_release_id, hold_policy),
         normalize=partial(comparison_identity_value, mapping=identity_mapping),
     )
     report.update(

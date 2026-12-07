@@ -5,15 +5,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import subprocess
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
+    PathContractError,
     PathDirection,
     PathKind,
     PathResolver,
@@ -22,16 +23,12 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
-from .generator import (
-    DEFAULT_CAMERAS,
-    REQUIRED_SNAPSHOT_TABLES,
-    generate_db_qa_records,
-    load_snapshot,
-)
+from .generator import DEFAULT_CAMERAS, generate_db_qa_records
 from .sampler import sample_balanced_rounds
-from .schema import RULE_VERSION, DbQaManifest, DbQaRecord
+from .schema import QA_RECORD_ADAPTER, DbQaManifest, LedgerQaRecord, QaRecord
 from .scoring import score_predictions
 from .sft_bridge import sha256_file_stream
+from .snapshot import export_snapshot, load_snapshot
 from .video_design import DEFAULT_TOKEN_BUDGET_MAX
 
 # The configuration catalog reads these declarations directly from source.
@@ -45,6 +42,16 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "policy",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "raw_video_dir",
@@ -62,6 +69,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "predictions",
@@ -70,6 +78,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             required=False,
             must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "output",
@@ -96,70 +105,25 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> str:
     return _sha256_file(path)
 
 
-def _read_records(path: Path) -> list[DbQaRecord]:
-    return [
-        DbQaRecord.model_validate_json(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-
-
-def _snapshot_sql(ingest_run_id: int) -> str:
-    """Build a single read-only transaction SQL exporting all required tables."""
-    # All tables are exported in deterministic primary-key order from one snapshot.
-    entries = [
-        f"'{table}', COALESCE((SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM {table} t), '[]'::jsonb)"
-        for table in (*REQUIRED_SNAPSHOT_TABLES, "event_streams", "flight_arcs", "serve_attempts", "team_pair_assignments")
-    ]
-    return (
-        "BEGIN TRANSACTION READ ONLY;\n"
-        f"SELECT jsonb_build_object('schema_version', 'event_vlm.analytics_db_snapshot.v1', "
-        f"'ingest_run_id', {ingest_run_id}, "
-        + ", ".join(entries)
-        + ")::text;\n"
-        "COMMIT;\n"
-    )
+def _read_records(path: Path) -> list[QaRecord]:
+    with path.open(encoding="utf-8") as stream:
+        return [
+            QA_RECORD_ADAPTER.validate_json(line) for line in stream if line.strip()
+        ]
 
 
 def _cmd_snapshot(args: argparse.Namespace) -> int:
-    sql = _snapshot_sql(args.ingest_run_id)
-    if args.docker_container:
-        cmd = [
-            "docker",
-            "exec",
-            args.docker_container,
-            "psql",
-            "-U",
-            args.db_user,
-            "-d",
-            args.db_name,
-            "-At",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            sql,
-        ]
-    elif args.database_url:
-        cmd = ["psql", args.database_url, "-At", "-v", "ON_ERROR_STOP=1", "-c", sql]
-    else:
-        raise ValueError("Provide either --docker-container or --database-url")
-
-    proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
-    json_lines = [line for line in proc.stdout.splitlines() if line.startswith("{")]
-    if len(json_lines) != 1:
-        raise RuntimeError(
-            f"Expected 1 JSON snapshot line from psql, got {len(json_lines)}"
-        )
-    out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json_lines[0] + "\n", encoding="utf-8")
-    digest = _sha256_file(out_path)
+    payload = export_snapshot(args.match_context, args.owner_team)
+    output = args.output
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("xb") as stream:
+        stream.write(payload)
     print(
         json.dumps(
             {
-                "output": str(out_path),
-                "snapshot_sha256": digest,
-                "ingest_run_id": args.ingest_run_id,
+                "output": str(output),
+                "snapshot_sha256": hashlib.sha256(payload).hexdigest(),
+                "match_context_id": args.match_context,
             },
             indent=2,
         )
@@ -168,7 +132,17 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
 
 
 def _cmd_generate(args: argparse.Namespace) -> int:
-    snapshot, snapshot_sha256 = load_snapshot(Path(args.snapshot))
+    from src.tennis_scene.analytics.export import json_export_sha256
+    from src.tennis_scene.analytics.facts.policy import FactPolicy
+    from src.tennis_scene.analytics.facts.reader import project_facts
+    from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+
+    tables, scope, snapshot_sha256 = load_snapshot(args.snapshot)
+    if args.snapshot_sha256 is not None and args.snapshot_sha256 != snapshot_sha256:
+        raise ValueError("Snapshot SHA-256 differs from --snapshot-sha256")
+    ledger = project_facts(tables, scope)
+    policy = FactPolicy.load(args.policy.read_bytes())
+    reading = read_view(ledger, ReadingMode.TEACHER, policy)
     cameras = tuple(args.cameras.split(","))
     media_sha256_by_camera: dict[str, str] | None = None
     if args.raw_video_dir:
@@ -181,7 +155,9 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             media_sha256_by_camera[cam] = sha256_file_stream(mp4)
 
     records, selected_gt_sha = generate_db_qa_records(
-        snapshot,
+        tables,
+        ledger,
+        reading,
         snapshot_sha256=snapshot_sha256,
         camera_seed=args.camera_seed,
         min_cameras=args.min_cameras,
@@ -191,10 +167,45 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         gt_release_sha256=args.gt_release_sha256,
         media_sha256_by_camera=media_sha256_by_camera,
     )
-    output_dir = Path(args.output)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = args.output
+    if output_dir.exists():
+        raise FileExistsError(f"Choose a new dataset directory: {output_dir}")
+    output_dir.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="db-qa-", dir=output_dir.parent) as temp:
+        manifest = _write_dataset(
+            Path(temp),
+            args,
+            records,
+            tables["ingest_runs"][0],
+            selected_gt_sha,
+            scope.owner_team_id,
+            scope.match_context_id,
+            snapshot_sha256,
+            json_export_sha256(ledger.to_record()),
+            json_export_sha256(reading.to_record()),
+            policy.sha256,
+        )
+        output_dir.mkdir()
+        Path(temp).rename(output_dir)
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
 
-    by_split: dict[str, list[DbQaRecord]] = {"train": [], "val": []}
+
+def _write_dataset(
+    output_dir: Path,
+    args: argparse.Namespace,
+    records: list[LedgerQaRecord],
+    ingest: dict[str, Any],
+    gt_sha: str | None,
+    owner_team_id: int,
+    match_context_id: int | None,
+    snapshot_sha256: str,
+    ledger_sha256: str,
+    teacher_sha256: str,
+    policy_sha256: str,
+) -> dict[str, Any]:
+    assert match_context_id is not None
+    by_split: dict[str, list[LedgerQaRecord]] = {"train": [], "val": []}
     for rec in records:
         by_split[rec.split].append(rec)
 
@@ -227,19 +238,22 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     )
     sampling_report_path = output_dir / "sampling_report.json"
     sampling_report_path.write_text(
-        json.dumps(asdict(sampling_report), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(
+            asdict(sampling_report), ensure_ascii=False, indent=2, sort_keys=True
+        )
+        + "\n",
         encoding="utf-8",
     )
     files_sha256["sampling_report.json"] = _sha256_file(sampling_report_path)
 
     qtype_counts: dict[str, dict[str, int]] = {"train": {}, "val": {}}
-    tier_counts: dict[str, dict[str, int]] = {"train": {}, "val": {}}
+    adoption_counts: dict[str, dict[str, int]] = {"train": {}, "val": {}}
     for split_name, split_records in by_split.items():
         qtype_counts[split_name] = dict(
             sorted(Counter(r.question_type for r in split_records).items())
         )
-        tier_counts[split_name] = dict(
-            sorted(Counter(r.provenance_tier for r in split_records).items())
+        adoption_counts[split_name] = dict(
+            sorted(Counter(r.adoption_basis for r in split_records).items())
         )
 
     cam_dist = dict(
@@ -250,22 +264,25 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     }
     max_est_tokens = max((r.window.estimated_video_tokens for r in records), default=0)
 
-    ingest = snapshot["ingest_runs"][0]
     manifest = DbQaManifest(
-        rule_version=RULE_VERSION,
         dataset_id=str(ingest["dataset_id"]),
         video_id=str(ingest["video_id"]),
         ingest_run_id=int(ingest["id"]),
+        owner_team_id=owner_team_id,
+        match_context_id=match_context_id,
+        ledger_sha256=ledger_sha256,
+        teacher_sha256=teacher_sha256,
+        policy_sha256=policy_sha256,
         snapshot_sha256=snapshot_sha256,
         v4_manifest_sha256=str(ingest["v4_manifest_sha256"]),
-        gt_release_sha256=selected_gt_sha,
+        gt_release_sha256=gt_sha,
         camera_seed=args.camera_seed,
         min_cameras=args.min_cameras,
         max_cameras=args.max_cameras,
         total_records=len(records),
         split_counts={k: len(v) for k, v in by_split.items()},
         question_type_counts=qtype_counts,
-        provenance_tier_counts=tier_counts,
+        adoption_basis_counts=adoption_counts,
         camera_count_distribution=cam_dist,
         layout_distribution=layout_dist,
         token_budget_max=args.token_budget_max,
@@ -277,14 +294,19 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     )
     manifest_path = output_dir / "manifest.json"
     manifest_path.write_text(
-        json.dumps(manifest.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(
+            manifest.model_dump(mode="json"),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
         encoding="utf-8",
     )
     manifest_sha = _sha256_file(manifest_path)
-    out = manifest.model_dump(mode="json")
+    out: dict[str, Any] = manifest.model_dump(mode="json")
     out["manifest_sha256"] = manifest_sha
-    print(json.dumps(out, ensure_ascii=False, indent=2))
-    return 0
+    return out
 
 
 def _cmd_score(args: argparse.Namespace) -> int:
@@ -314,21 +336,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     snap = sub.add_parser(
         "snapshot",
-        help="Export all required analytics tables (incl. player_position_samples) in one read-only transaction.",
+        help="Export a scoped match from DATABASE_URL in one read-only transaction.",
     )
-    snap.add_argument("--ingest-run-id", type=int, default=1)
-    snap.add_argument("--docker-container", default=None)
-    snap.add_argument("--db-user", default="tennis_web_builder")
-    snap.add_argument("--db-name", default="tennis_web_dev")
-    snap.add_argument("--database-url", default=None)
-    snap.add_argument("--output", required=True)
+    snap.add_argument("--match-context", type=int, required=True)
+    snap.add_argument("--owner-team", type=int)
+    snap.add_argument("--output", type=Path, required=True)
     snap.set_defaults(func=_cmd_snapshot)
 
-    gen = sub.add_parser("generate", help="Generate train/val QA JSONL and balanced rounds.")
-    gen.add_argument("--snapshot", required=True, help="Path to deterministic DB snapshot JSON.")
-    gen.add_argument("--output", required=True, help="Output directory for dataset release.")
-    gen.add_argument("--raw-video-dir", default=None, help="Optional raw MP4 dir to pin media_sha256.")
-    gen.add_argument("--gt-release-sha256", default=None, help="Pin point_outcome_gt_releases.gt_sha256.")
+    gen = sub.add_parser(
+        "generate", help="Generate train/val from the ledger teacher reading."
+    )
+    gen.add_argument("--snapshot", type=Path, required=True)
+    gen.add_argument("--snapshot-sha256")
+    gen.add_argument("--policy", type=Path, required=True)
+    gen.add_argument(
+        "--output", type=Path, required=True, help="New dataset release directory."
+    )
+    gen.add_argument(
+        "--raw-video-dir",
+        type=Path,
+        help="Optional raw MP4 directory for media SHA-256.",
+    )
+    gen.add_argument(
+        "--gt-release-sha256",
+        help="Select the outcome GT release when the scope has several.",
+    )
     gen.add_argument("--camera-seed", type=int, default=3668)
     gen.add_argument("--min-cameras", type=int, default=2)
     gen.add_argument("--max-cameras", type=int, default=4)
@@ -340,10 +372,12 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--max-per-question-type", type=int, default=80)
     gen.set_defaults(func=_cmd_generate)
 
-    sc = sub.add_parser("score", help="Score predictions JSONL against DbQaRecord JSONL.")
-    sc.add_argument("--records", required=True)
-    sc.add_argument("--predictions", required=True)
-    sc.add_argument("--output", default=None)
+    sc = sub.add_parser(
+        "score", help="Score predictions JSONL against DbQaRecord JSONL."
+    )
+    sc.add_argument("--records", type=Path, required=True)
+    sc.add_argument("--predictions", type=Path, required=True)
+    sc.add_argument("--output", type=Path)
     sc.set_defaults(func=_cmd_score)
     return parser
 
@@ -351,12 +385,29 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    resolver = PathResolver(RuntimePathRoots.from_project_root(PROJECT_ROOT))
-    raw_values = {
-        key: getattr(args, key, None)
-        for key in ("snapshot", "raw_video_dir", "records", "predictions", "output")
+    values = {
+        name: (PROJECT_ROOT / value.expanduser()).resolve()
+        for name, value in vars(args).items()
+        if isinstance(value, Path)
     }
-    PATH_BOUNDARY.validate(raw_values, resolver)
+    output = values.get("output")
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=values.get("raw_video_dir", PROJECT_ROOT),
+        artifact_root=PROJECT_ROOT,
+        output_root=output.parent if output is not None else PROJECT_ROOT,
+        cache_root=PROJECT_ROOT,
+        checkpoint_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    try:
+        paths = PATH_BOUNDARY.validate(
+            values, resolver=PathResolver(roots), independent_artifact_inputs=True
+        )
+    except PathContractError as error:
+        parser.error(str(error))
+    for name in values:
+        setattr(args, name, paths.declared(name).path)
     return int(args.func(args))
 
 
