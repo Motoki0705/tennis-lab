@@ -80,8 +80,12 @@ let serial = 0,
   fail = false;
 let holdRefresh = false,
   finishRefresh = null,
-  cacheAvailable = false,
-  herdrReads = 0;
+  cacheAvailable = false;
+let holdLocal = false,
+  finishLocal = null,
+  expireLocal = null,
+  busyLocal = false;
+const deadlines = new WeakMap();
 let serverRefresh = structuredClone(input.local.github_refresh);
 const response = (body, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -116,7 +120,16 @@ const context = vm.createContext({
   post: input.post,
   document,
   URLSearchParams,
-  AbortSignal,
+  AbortSignal: {
+    timeout(delay) {
+      const controller = new AbortController();
+      deadlines.set(controller.signal, {
+        delay,
+        expire: () => controller.abort(new DOMException("deadline", "TimeoutError")),
+      });
+      return controller.signal;
+    },
+  },
   window: { addEventListener() {} },
   location: { hash: "" },
   ResizeObserver: class {
@@ -130,7 +143,7 @@ const context = vm.createContext({
   clearTimeout(id) {
     timers.delete(id);
   },
-  fetch: async (url) => {
+  fetch: async (url, options) => {
     requests.push(url);
     if (url === "/api/runtime")
       return response({
@@ -161,8 +174,9 @@ const context = vm.createContext({
       });
     if (url.startsWith("/api/execution")) {
       if (url.includes("refresh=true")) {
+        assert.equal(options.signal, undefined);
         if (serverRefresh.status === "running")
-          return response(localData(), 202);
+          return response({ github_refresh: { ...serverRefresh } }, 202);
         serverRefresh = {
           ...serverRefresh,
           status: "running",
@@ -174,7 +188,16 @@ const context = vm.createContext({
           });
         return completeRefresh();
       }
-      if (url.includes("herdr=true")) herdrReads += 1;
+      assert.equal(url, "/api/execution");
+      const deadline = deadlines.get(options.signal);
+      assert.equal(deadline.delay, 15000);
+      if (holdLocal)
+        return new Promise((resolve, reject) => {
+          finishLocal = () => resolve(response(localData()));
+          expireLocal = deadline.expire;
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+        });
+      if (busyLocal) return response({ github_refresh: { ...serverRefresh } }, 202);
       return response(localData(), fail ? 503 : 200);
     }
     return {
@@ -238,8 +261,8 @@ async function main() {
   await settle();
   assert.deepEqual(
     executionRequests(),
-    ["/api/execution?herdr=true"],
-    "the first display reads Herdr once",
+    ["/api/execution"],
+    "the first display uses the same request as the polls",
   );
   assert.deepEqual(
     [...timers.values()].map((t) => t.delay),
@@ -259,8 +282,7 @@ async function main() {
   );
   assert.ok(rowKeys.includes(`session:${input.local.sessions.find((row) => row.state === "done").key}`));
   assert.ok(!rowKeys.includes("parent:o/r#5"), "absent parent is hidden");
-  assert.ok(!rowKeys.includes("parent:o/r#3"), "an unobserved generation is hidden after Herdr was read");
-  assert.equal(vm.runInContext("executionView.visibleParents().some(parent => parent.parent === 3)", context), false);
+  assert.ok(!rowKeys.includes("parent:o/r#3"), "an unobserved generation has no parent node");
   const handoffSession = input.local.sessions.find((row) => row.title === "引継ぎ後の観測待ち");
   assert.ok(nodeButton(`session:${handoffSession.key}`));
   // Joined parent: Herdr terminal title, then the board name and number.
@@ -354,7 +376,6 @@ async function main() {
   input.local.parents[0].children[0].observed_at = input.local.observed_at;
   await tick();
   assert.deepEqual(executionRequests().slice(-1), ["/api/execution"]);
-  assert.equal(herdrReads, 1, "local polls never read Herdr");
   assert.equal(drawer().children[0], opened);
   assert.equal(nodeButton(childKey(11))["aria-pressed"], "true");
   assert.ok(graphText().includes("#17 子17の作業"));
@@ -487,34 +508,60 @@ async function main() {
   elements.get("refresh-execution").events.click();
   await settle();
   assert.equal(elements.get("execution-error").hidden, true);
-  // A failed first Herdr read is shown, then local records load at once.
-  const cached = input.local;
-  input.local = input.unobserved;
-  vm.runInContext("executionView.herdrRequested = false", context);
-  fail = true;
+  const previousTree = graphText();
+  busyLocal = true;
+  await tick();
+  busyLocal = false;
+  assert.equal(graphText(), previousTree, "a busy response keeps the current graph");
+  assert.equal(elements.get("execution-error").hidden, true);
+  assert.ok(elements.get("execution-refresh").textContent.includes("次の更新で再確認"));
+
+  holdLocal = true;
+  const pendingLocal = vm.runInContext("executionView.load()", context);
+  await settle();
+  const pendingLocalCount = executionRequests().length;
   await vm.runInContext("executionView.load()", context);
+  elements.get("refresh-execution").events.click();
+  assert.equal(executionRequests().length, pendingLocalCount);
+  assert.ok(![...timers.values()].some((timer) => timer.delay === 10000));
+  holdLocal = false;
+  finishLocal();
+  await pendingLocal;
+  assert.equal(elements.get("execution-refresh").hidden, true);
+
+  holdLocal = true;
+  const stalled = vm.runInContext("executionView.load()", context);
+  await settle();
+  await tick(3000);
+  assert.ok(elements.get("execution-refresh").textContent.includes("3秒以上"));
+  assert.equal(graphText(), previousTree);
+  // The collection never answers. The browser deadline ends its wait and
+  // later polls can still see that the server is handling the same collection.
+  expireLocal();
+  await stalled;
+  holdLocal = false;
+  assert.ok(elements.get("execution-error").textContent.includes("15秒以内に応答がありません"));
+  assert.equal(graphText(), previousTree);
+  busyLocal = true;
+  await tick();
+  assert.ok(elements.get("execution-refresh").textContent.includes("サーバーで実行状況を取得中"));
+  assert.equal(graphText(), previousTree);
+  busyLocal = false;
+  await tick();
+  assert.equal(elements.get("execution-error").hidden, true);
+  assert.equal(elements.get("execution-refresh").hidden, true);
+
+  fail = true;
+  await tick();
+  assert.equal(graphText(), previousTree);
   assert.ok(
     elements
       .get("execution-error")
-      .textContent.includes("Herdrの取得に失敗しました"),
+      .textContent.includes("実行状況の取得に失敗しました"),
   );
-  assert.ok([...timers.values()].some((t) => t.delay === 0));
+  assert.ok([...timers.values()].every((timer) => timer.delay === 10000));
   fail = false;
-  await tick(0);
-  assert.ok(nodeButton("parent:o/r#5"), "unobserved parents remain visible");
-  assert.ok(graphText().includes("Herdr未取得"));
-  input.local = cached;
-  assert.deepEqual(executionRequests().slice(-2), [
-    "/api/execution?herdr=true",
-    "/api/execution",
-  ]);
-  assert.equal(
-    elements.get("execution-error").hidden,
-    false,
-    "the Herdr failure stays visible until an explicit refresh succeeds",
-  );
-  elements.get("refresh-execution").events.click();
-  await settle();
+  await tick();
   assert.equal(elements.get("execution-error").hidden, true);
   document.visibilityState = "hidden";
   document.events.visibilitychange();

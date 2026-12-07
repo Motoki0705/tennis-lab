@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactLedger,
     FactRecord,
 )
+from src.tennis_scene.analytics.facts.policy import GroupKey, group_fields, group_key
 
 DEFAULT_SCORED_SPLITS = frozenset(("train", "val"))
 AUDIT_VERSION = "analytics_fact_audit.v1"
@@ -192,43 +193,46 @@ def _counts(
     return counts
 
 
-def _duplicates(
-    ledger: FactLedger,
-    judgments: Mapping[str, Judgment],
-) -> tuple[set[str], set[str]]:
-    physical: dict[tuple[int, FactKind, str], list[FactRecord]] = defaultdict(list)
-    for row in ledger.records:
+def _physical_facts(
+    records: Sequence[FactRecord], *, by_hold_group: bool = False
+) -> dict[tuple[int, FactKind, str, GroupKey | None], list[FactRecord]]:
+    physical = defaultdict(list)
+    for row in records:
         subject = row.subject
-        physical[subject.match_context_id, row.kind, subject.identity_key].append(row)
-    duplicate_clips: set[str] = set()
-    duplicate_scores: set[str] = set()
+        group = group_key(row) if by_hold_group else None
+        physical[subject.match_context_id, row.kind, subject.identity_key, group].append(row)
+    return physical
+
+
+def _clip_order(row: FactRecord) -> tuple[int, str, int]:
     split_order = {"train": 0, "val": 1, "test": 2}
+    return (
+        split_order.get(row.subject.split, 3),
+        row.subject.clip_id,
+        row.subject.clip_db_id,
+    )
 
-    def clip_order(row: FactRecord) -> tuple[int, str, int]:
-        return (
-            split_order.get(row.subject.split, 3),
-            row.subject.clip_id,
-            row.subject.clip_db_id,
-        )
 
-    def score_order(row: FactRecord) -> tuple[int, bool, bool, str, int, str]:
-        split, name, clip = clip_order(row)
-        return (
-            split,
-            row.decision != Decision.CONFIRMED,
-            row.value is None and row.prediction is None,
-            name,
-            clip,
-            row.id,
-        )
+def _score_order(row: FactRecord) -> tuple[int, bool, bool, str, int, str]:
+    split, name, clip = _clip_order(row)
+    return (
+        split,
+        row.decision != Decision.CONFIRMED,
+        row.value is None and row.prediction is None,
+        name,
+        clip,
+        row.id,
+    )
 
-    for copies in physical.values():
-        if len(copies) == 1:
-            continue
-        canonical_clip = min(copies, key=clip_order).subject.clip_db_id
-        duplicate_clips.update(
-            row.id for row in copies if row.subject.clip_db_id != canonical_clip
-        )
+
+def duplicate_scores(
+    records: Sequence[FactRecord],
+    judgments: Mapping[str, Judgment],
+    *,
+    by_hold_group: bool = False,
+) -> set[str]:
+    duplicates: set[str] = set()
+    for copies in _physical_facts(records, by_hold_group=by_hold_group).values():
         eligible = [
             row
             for row in copies
@@ -236,11 +240,18 @@ def _duplicates(
             and judgments[row.id].reference.status == ReferenceStatus.INDEPENDENT
         ]
         if len(eligible) > 1:
-            representative = min(eligible, key=score_order).id
-            duplicate_scores.update(
-                row.id for row in eligible if row.id != representative
-            )
-    return duplicate_clips, duplicate_scores
+            representative = min(eligible, key=_score_order).id
+            duplicates.update(row.id for row in eligible if row.id != representative)
+    return duplicates
+
+
+def _duplicate_clips(ledger: FactLedger) -> set[str]:
+    duplicates: set[str] = set()
+    for copies in _physical_facts(ledger.records).values():
+        if len(copies) > 1:
+            canonical = min(copies, key=_clip_order).subject.clip_db_id
+            duplicates.update(row.id for row in copies if row.subject.clip_db_id != canonical)
+    return duplicates
 
 
 def summarize(
@@ -260,16 +271,23 @@ def summarize(
         if row.subject.split in scored_splits
         and row.decision != Decision.NOT_APPLICABLE
     }
-    duplicate_clips, duplicate_scores = _duplicates(ledger, judgments)
+    clip_dups = _duplicate_clips(ledger)
+    score_dups = duplicate_scores(ledger.records, judgments)
     groups = defaultdict(list)
     qa_groups = defaultdict(list)
+    held_groups: dict[tuple[str, GroupKey], list[FactRecord]] = defaultdict(list)
+    held = []
     for row in ledger.records:
         split = row.subject.split
         groups[
             split, row.kind, row.decision, row.hold_reason or row.exclusion_reason or ""
         ].append(row)
+        if row.decision == Decision.HELD:
+            held.append(row)
+            held_groups[split, group_key(row)].append(row)
         for reason in (qa_exclusions or {}).get(row.id, ()):
             qa_groups[split, reason].append(row)
+    held_dups = duplicate_scores(held, judgments, by_hold_group=True)
     report = {
         "schema_version": AUDIT_VERSION,
         "scope": asdict(ledger.scope),
@@ -284,12 +302,23 @@ def summarize(
                 **_counts(
                     rows,
                     judgments,
-                    duplicate_clips,
-                    duplicate_scores,
+                    clip_dups,
+                    score_dups,
                     scored=split in scored_splits,
                 ),
             }
             for (split, kind, decision, reason), rows in sorted(groups.items())
+        ],
+        "held_prediction_groups": [
+            {
+                "split": split,
+                **group_fields(key),
+                **_counts(rows, judgments, clip_dups, held_dups, scored=split in scored_splits),
+            }
+            for (split, key), rows in sorted(
+                held_groups.items(),
+                key=lambda item: (item[0][0], *item[0][1][:2], item[0][1][2] or ""),
+            )
         ],
         "roots": _root_impact(ledger),
         "qa_exclusions": [
@@ -299,8 +328,8 @@ def summarize(
                 **_counts(
                     rows,
                     judgments,
-                    duplicate_clips,
-                    duplicate_scores,
+                    clip_dups,
+                    score_dups,
                     scored=split in scored_splits,
                 ),
             }

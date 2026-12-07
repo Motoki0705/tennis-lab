@@ -9,14 +9,6 @@ const SETTING_BASIS = {
   effective: "",
   selected: "（指定値）",
 };
-const HERDR_STATUS = {
-  matched: "Herdrで照合済み",
-  absent: "Herdrに担当セッションなし",
-  ambiguous:
-    "照合不可（同じセッションが複数の端末で開かれているか、照合元が一致しません）",
-  not_observed: "Herdr未照合（担当の登録・世代がHerdr取得後に変わりました）",
-  not_requested: "Herdr未取得",
-};
 const BRAND_ICONS = new Map([
   ["claude", "/static/icon-claude.svg"],
   ["agy", "/static/icon-gemini.svg"],
@@ -26,6 +18,9 @@ const BRAND_ICONS = new Map([
 const DRAWER_MIN_WIDTH = 320;
 const DRAWER_MAX_WIDTH = 960;
 const DRAWER_GRAPH_WIDTH = 240;
+const EXECUTION_POLL_MS = 10000;
+const EXECUTION_TIMEOUT_MS = 15000;
+const EXECUTION_SLOW_MS = 3000;
 
 function addBrandIcon(node, engine) {
   const src = BRAND_ICONS.get(engine?.toLowerCase());
@@ -42,11 +37,11 @@ class ExecutionView {
   constructor() {
     this.active = false;
     this.busy = false;
+    this.localSlow = false;
+    this.localDeferred = false;
     this.timer = null;
     this.data = null;
     this.error = null;
-    this.herdrError = null;
-    this.herdrRequested = false;
     this.refreshError = null;
     this.refreshBusy = false;
     this.refreshState = "idle";
@@ -119,29 +114,34 @@ class ExecutionView {
       return;
     this.busy = true;
     this.needsLocal = false;
-    // Herdr is read on the first visible display only; later reads require
-    // the explicit refresh button. A failed first read is not retried here.
-    const herdr = !this.herdrRequested;
-    this.herdrRequested = true;
+    this.renderRefresh();
+    const progress = setTimeout(() => {
+      this.localSlow = true;
+      this.renderRefresh();
+    }, EXECUTION_SLOW_MS);
     try {
-      const data = await getJSON(
-        herdr ? "/api/execution?herdr=true" : "/api/execution",
-      );
-      this.data = data;
-      this.error = null;
-      if (herdr) this.herdrError = null;
+      // The server keeps its collection lock even if this browser times out.
+      const data = await getJSON("/api/execution", EXECUTION_TIMEOUT_MS);
+      this.localDeferred = !data.observed_at;
       this.observeRefresh(data.github_refresh);
-      this.render();
+      if (data.observed_at) {
+        this.data = data;
+        this.error = null;
+        this.render();
+      } else this.renderError();
     } catch (error) {
-      if (herdr) {
-        this.herdrError = error;
-        this.needsLocal = true;
-      } else this.error = error;
+      this.localDeferred = false;
+      this.error = error.name === "TimeoutError"
+        ? new Error("15秒以内に応答がありませんでした。次の更新で再確認します。")
+        : error;
       this.renderError();
     } finally {
+      clearTimeout(progress);
       this.busy = false;
+      this.localSlow = false;
+      this.renderRefresh();
       if (this.active && document.visibilityState === "visible")
-        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : 10000);
+        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : EXECUTION_POLL_MS);
     }
   }
 
@@ -149,15 +149,16 @@ class ExecutionView {
     if (
       !this.active ||
       document.visibilityState !== "visible" ||
+      this.busy ||
+      this.localDeferred ||
       this.refreshBusy ||
       this.refreshState === "running"
     )
       return;
     this.refreshBusy = true;
-    this.herdrRequested = true;
     this.renderRefresh();
     try {
-      // GitHub can take minutes. Local requests keep their own timeout/timer.
+      // GitHub can take minutes. Local observations keep their own timer.
       const data = await getJSON("/api/execution?refresh=true", null);
       this.observeRefresh(data.github_refresh);
     } catch (error) {
@@ -187,7 +188,6 @@ class ExecutionView {
     if (advanced && meta.status === "idle") {
       if (meta.result === "succeeded") {
         this.refreshError = null;
-        this.herdrError = null;
       }
       if (meta.result === "failed" && !this.refreshError)
         this.refreshError = new Error(
@@ -199,14 +199,16 @@ class ExecutionView {
 
   renderRefresh() {
     const running = this.refreshBusy || this.refreshState === "running";
+    const parts = [];
+    if (running) parts.push("GitHub・Herdr取得中");
+    if (this.localSlow) parts.push("実行状況の応答を待っています（3秒以上）");
+    else if (this.localDeferred) parts.push("サーバーで実行状況を取得中。次の更新で再確認します。");
     const node = byId("execution-refresh");
-    node.hidden = !running;
-    node.textContent = running
-      ? "GitHub・Herdr取得中 · ローカル記録の10秒更新は継続しています。"
-      : "";
+    node.hidden = !parts.length;
+    node.textContent = parts.join(" · ");
     const button = byId("refresh-execution");
-    button.disabled = running;
-    button.textContent = running ? "取得中…" : "更新（GitHub・Herdr）";
+    button.disabled = running || this.busy || this.localDeferred;
+    button.textContent = running || this.localDeferred ? "取得中…" : "更新（GitHub・Herdr）";
   }
 
   renderError() {
@@ -215,12 +217,8 @@ class ExecutionView {
       parts.push(
         `GitHub・Herdrの更新に失敗しました。${this.refreshError.message}`,
       );
-    if (this.herdrError)
-      parts.push(
-        `Herdrの取得に失敗しました。${this.herdrError.message} 「更新」で再取得できます。`,
-      );
     if (this.error)
-      parts.push(`ローカル記録の取得に失敗しました。${this.error.message}`);
+      parts.push(`実行状況の取得に失敗しました。${this.error.message}`);
     const node = byId("execution-error");
     node.hidden = !parts.length;
     node.textContent = parts.length
@@ -285,12 +283,6 @@ class ExecutionView {
     return `${this.setting(worker.model)} · ${this.setting(worker.effort)}`;
   }
 
-  visibleParents() {
-    const { parents, herdr } = this.data;
-    if (herdr.status !== "observed") return parents;
-    return parents.filter((parent) => parent.herdr.status === "matched");
-  }
-
   sessionRank(state) {
     if (state === "working") return 0;
     if (state === "blocked") return 1;
@@ -299,7 +291,7 @@ class ExecutionView {
   }
 
   parentRank(parent, children) {
-    const stateRank = this.sessionRank(parent.herdr.session?.state);
+    const stateRank = this.sessionRank(parent.herdr.session.state);
     if (children.some(({ child }) => child.status === RUNNING)) return 0;
     const workerRank = children.some(({ child }) => ATTENTION.has(child.status))
       ? 1
@@ -408,24 +400,18 @@ class ExecutionView {
       return node;
     }
     const parent = item.parent;
-    const herdr = parent.herdr;
     const registered = this.parentIdentity(parent);
-    const session = herdr.session;
-    const state = session ? session.state : "absent";
-    const engine = session?.engine || parent.engine || null;
-    // Joined: the terminal title leads, followed by the board name. Without a
-    // usable title (or without Herdr) the board name and identifier lead.
-    const titled = session?.title_status === "available" && session.title;
+    const { session } = parent.herdr;
+    const { state, engine } = session;
+    const titled = session.title_status === "available" && session.title;
     const primary = titled ? session.title : registered;
-    const secondary = !session
-      ? HERDR_STATUS[herdr.status] || herdr.status
-      : titled
-        ? `${registered} · ${session.label}`
-        : `${session.label} · ${this.sessionTitle(session)}`;
+    const secondary = titled
+      ? `${registered} · ${session.label}`
+      : `${session.label} · ${this.sessionTitle(session)}`;
     const node = this.nodeButton(
       item.key,
-      `graph-parent-node herdr-${herdr.status}`,
-      `${primary} · ${secondary} · ${labels[state] || "Herdr不在"}`,
+      "graph-parent-node herdr-matched",
+      `${primary} · ${secondary} · ${labels[state]}`,
     );
     const text = element("span", "", "graph-text");
     text.append(
@@ -550,14 +536,12 @@ class ExecutionView {
     byId("execution-observed").textContent =
       `ローカル ${this.time(data.observed_at)} · GitHub ${this.time(data.github.fetched_at)} · Herdr ${this.time(data.herdr.observed_at)}`;
     byId("execution-dispatcher").textContent = data.dispatcher.label;
-    const visibleParents = this.visibleParents();
-    const items = this.graph(visibleParents);
+    const items = this.graph(data.parents);
     this.items = items;
-    const children = visibleParents.flatMap((parent) => parent.children);
+    const children = data.parents.flatMap((parent) => parent.children);
     const running = children.filter((child) => child.status === RUNNING).length;
     byId("execution-summary").textContent =
-      `担当親 ${visibleParents.length} · 未登録セッション ${data.sessions.length} · 実行中の子 ${running}` +
-      (data.herdr.status === "observed" ? "" : " · Herdr未取得");
+      `担当親 ${data.parents.length} · 未登録セッション ${data.sessions.length} · 実行中の子 ${running}`;
     const focused = document.activeElement?.dataset?.node;
     const focusedFold = document.activeElement?.dataset?.fold;
     byId("execution-graph").replaceChildren(
@@ -566,9 +550,7 @@ class ExecutionView {
         : [
             element(
               "p",
-              data.herdr.status === "observed"
-                ? "Herdrの稼働セッションはありません。"
-                : "Herdrの稼働セッションは未取得です。",
+              "Herdrの稼働セッションはありません。",
               "empty",
             ),
           ]),
@@ -649,7 +631,7 @@ class ExecutionView {
       : item.kind === "child"
         ? `#${item.child.child} ${this.childTitle(item.child)}`
         : item.kind === "parent"
-          ? item.parent.herdr.session?.title || this.parentIdentity(item.parent)
+          ? item.parent.herdr.session.title || this.parentIdentity(item.parent)
           : this.sessionTitle(item.session);
     content.replaceChildren(...nodes);
     content.scrollTop = scroll;
@@ -708,7 +690,7 @@ class ExecutionView {
   parentDetail(item) {
     const { parent } = item;
     return [
-      this.detailHeader(parent.herdr.session?.label || parent.engine || "未取得", [
+      this.detailHeader(parent.herdr.session.label, [
         this.link(parent.repo, parent.parent),
       ]),
       this.actionSummaries(parent.summary),

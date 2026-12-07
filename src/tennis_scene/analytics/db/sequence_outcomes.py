@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.sequence_outcomes import (
+    FIRST_SERVER_A,
     SequenceOutcomeBinding,
     bind_sequence_outcome,
     opening_event,
@@ -47,7 +48,7 @@ class StoredSequence:
         anchor = opening_event(gt.points[first.v4.clip_id])
         opening = self.run["settings"].get("opening_evidence", {})
         opening_verified = (
-            self.run["settings"].get("opening") == "first_server_a"
+            self.run["settings"].get("opening") == FIRST_SERVER_A
             and first.confirmed is not None
             and first.confirmed.before == ScoreCount()
             and first.confirmed.server == self.ledger.match.first_server

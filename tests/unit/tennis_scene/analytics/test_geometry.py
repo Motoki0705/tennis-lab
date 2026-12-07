@@ -382,6 +382,24 @@ def test_bounce_crossing_a_service_line_within_uncertainty_withholds_call() -> N
     assert shot.quality["line_call_candidates"] == ["in", "out_long"]
 
 
+def test_unknown_service_side_preserves_each_boxes_window_calls() -> None:
+    track = np.tile(np.array([0.0, -5.0, 1.0]), (13, 1))
+    track[9:12] = [(-1.0, 6.3, 0.04), (-1.0, 6.41, 0.035), (-1.0, 6.5, 0.04)]
+    shot = extract_geometry(
+        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
+        [_shot(1, "serve_overhead"), _bounce(10, frame_uncertainty=1)],
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    ).shots[0]
+    assert shot.landing.result == "uncertain"
+    assert shot.quality["landing_context_reason"] == "service_box_side_unknown"
+    assert shot.quality["landing_window_fully_observed"] is True
+    assert shot.quality["service_box_line_call_candidates"] == {
+        "right": ["in", "out_long"],
+        "left": ["out_both", "out_wide"],
+    }
+
+
 @pytest.mark.parametrize(
     ("samples", "held_axis", "possible", "other_axis", "resolved_bin"),
     [
