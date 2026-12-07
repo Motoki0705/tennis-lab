@@ -368,7 +368,7 @@
   },
   "strict_verified_cells": 10060,
   "baseline_head": "d547c289eb7d9a5cf352f29532e0629f86fdfacc",
-  "implementation_head": "1068924800bdabd5e4c2bb87de72a712daec2c61",
+  "implementation_head": "4057ef0cd8d23c021d67a302e4cf71e52fe953c2",
   "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
   "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
   "terminal_gt_v2_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
