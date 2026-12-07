@@ -15,6 +15,7 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
     FactRecord,
     FactSource,
+    MissingPrediction,
     SourceKind,
 )
 from src.tennis_scene.analytics.facts.reviewed_teams import (
@@ -26,7 +27,10 @@ from src.tennis_scene.analytics.facts.spatial import (
     project_bounce,
     project_contact_side,
 )
-from src.tennis_scene.analytics.geometry import nominal_landing_bins
+from src.tennis_scene.analytics.geometry import (
+    nominal_landing_bins,
+    readable_geometry_by_event,
+)
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
     ContactZoneEvidence,
@@ -351,6 +355,7 @@ def _landing(
     reason = (
         missing
         or quality.get("landing_context_reason")
+        or quality.get("line_call_held_reason")
         or ("landing_uncertain" if result == "uncertain" else None)
         or (
             "landing_estimated"
@@ -401,12 +406,16 @@ def _project_bins(
         landing.source, kind=SourceKind.GEOMETRY, field="quality_json/contact_zone/zone"
     )
     nominal_zone = nearest_contact_zone(
-        ContactZoneEvidence(zone_value, zone_reason), row.get("contact_y_m")
+        ContactZoneEvidence(zone_value, zone_reason, zone.get("version")), row.get("contact_y_m")
     )
     zone_candidate = (
         Candidate(nominal_zone, replace(source, field="contact_y_m"))
         if nominal_zone is not None and zone_value is None
         else None
+    )
+    zone_candidates = (zone_candidate,) if zone_candidate else tuple(
+        Candidate(value, replace(source, field="quality_json/contact_zone/candidates"))
+        for value in zone.get("candidates", ())
     )
     projection.add(
         FactKind.CONTACT_ZONE,
@@ -414,7 +423,11 @@ def _project_bins(
         source,
         value=zone_value,
         prediction=zone_candidate,
-        candidates=(zone_candidate,) if zone_candidate else (),
+        candidates=zone_candidates,
+        prediction_missing_reason=(
+            MissingPrediction.AMBIGUOUS_SAVED_CANDIDATES if len(zone_candidates) > 1
+            else MissingPrediction.NO_CANDIDATE
+        ),
         reason=zone_reason or "contact_zone_not_generated",
         excluded=contact.exclusion_reason,
         dependencies=(contact,),
@@ -480,7 +493,7 @@ def project_geometry(
         for row in projection.tables.get("court_net_profiles", ())
     }
     result: dict[int, list[FactRecord]] = defaultdict(list)
-    for row in projection.tables.get("shot_geometry_features", ()):
+    for row in readable_geometry_by_event(projection.tables.get("shot_geometry_features", ())).values():
         contact = contacts[row["ball_event_id"]]
         landing = _landing(projection, row, contact)
         result[row["ball_event_id"]].append(landing)

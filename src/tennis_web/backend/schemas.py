@@ -37,6 +37,7 @@ from src.tennis_scene.analytics.serve_conditions import (
 from src.tennis_scene.analytics.shot_analysis import (
     AnalysisStroke,
     ContactZone,
+    ContactZoneVersion,
     StrokeType,
     TrajectoryPoint,
 )
@@ -477,7 +478,7 @@ class ShotQuery(ResponseModel):
 
 class ShotPage(ResponseModel):
     generation: str
-    zone_version: Literal["contact_zone.v1"]
+    zone_version: ContactZoneVersion
     shots: list[ShotAnalysisRow]
     total: int
     offset: int

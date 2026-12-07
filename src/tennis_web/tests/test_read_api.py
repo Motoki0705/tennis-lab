@@ -43,7 +43,9 @@ from src.tennis_scene.analytics.db.statistics import (
 from src.tennis_scene.analytics.export import json_export_bytes
 from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.policy import derive_policy
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import (
+    LEGACY_BIN_VERSION,
+)
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
@@ -172,7 +174,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
             )
             session.add(arc)
             session.flush()
-            quality = source
+            quality: dict[str, Any] = source
             if source_id in ("e001", "e004"):
                 quality = {
                     **source,
@@ -215,8 +217,8 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     ball_event_id=event.id,
                     flight_arc_id=arc.id,
                     profile_id=profile,
-                    definition_version=DEFINITION_VERSION,
-                    bin_version=BIN_VERSION,
+                    definition_version="s4_geometry.v4",
+                    bin_version=LEGACY_BIN_VERSION,
                     contact_frame=event.frame,
                     contact_time_s=event.time_s,
                     contact_x_m=2.0,
@@ -503,7 +505,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             [[0.0, -2.0, -7.0, 1.0], [0.04, -1.5, -5.2, 1.4]],
             [[0.12, 3.0, 12.5, 0.03]],
         ]
-        assert backhand["trajectory"]["input"]["geometryVersion"] == DEFINITION_VERSION
+        assert backhand["trajectory"]["input"]["geometryVersion"] == "s4_geometry.v4"
         assert backhand["trajectory"]["input"]["sceneSchemaVersion"] == 4
         linked = client.get(f"{route}/points/{backhand['pointId']}").raise_for_status().json()
         assert any(shot["id"] == backhand["id"] for shot in linked["shots"])
@@ -590,7 +592,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
                     for clip in json.loads((fixture.root / "manifest.json").read_text())["clips"]
                     if clip["clip_id"] == "video_000/clip_009"
                 ),
-                "geometryVersion": DEFINITION_VERSION,
+                "geometryVersion": "s4_geometry.v4",
                 "observationSha256": None,
             },
             "sourceKind": "observed",

@@ -17,7 +17,6 @@ from src.tennis_scene.analytics.geometry import (
     GeometryEvent,
     MatchFormat,
     ShotGeometry,
-    extract_geometry,
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
@@ -28,6 +27,10 @@ from src.tennis_scene.analytics.point_outcome.evidence import (
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     FLIGHT_GAP_HOLDS,
     GAP_BOUNDARY_UNCERTAIN,
+)
+from src.tennis_scene.analytics.point_outcome.geometry import (
+    TimingShot,
+    timing_geometry,
 )
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     DETAILED_SERVICE_LINE_ERROR_M,
@@ -198,7 +201,7 @@ def _net_support(flight: _Flight, net: GeometryEvent) -> tuple[GeometryEvent, ..
 
 
 def _landing_call(
-    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight
+    evidence: FlightEvidence, geo: TimingShot | ShotGeometry, flight: _Flight
 ) -> tuple[set[str], str | None]:
     if not flight.bounces:
         return set(), flight.interruption or geo.landing.missing_reason or "no_landing"
@@ -220,7 +223,7 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 def _serve_result(
     evidence: FlightEvidence,
-    geo: ShotGeometry,
+    geo: TimingShot | ShotGeometry,
     flight: _Flight,
     *,
     use_detailed_service_line: bool,
@@ -452,7 +455,7 @@ def _predict_ordered(
         ball_out_of_reach=ball_out_of_reach,
         unadopted_shot_frames=unadopted_shot_frames,
     )
-    geometry = extract_geometry(
+    geometry = timing_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
     shots = {shot.shot_event.source_event_id: shot for shot in geometry.shots}
@@ -665,7 +668,7 @@ def _predict_ordered(
                 observed_events[retry] = replace(
                     observed_events[retry], subtype=SERVE_SUBTYPES[0]
                 )
-                geometry = extract_geometry(
+                geometry = timing_geometry(
                     trajectory,
                     observed_events,
                     profile=profile,

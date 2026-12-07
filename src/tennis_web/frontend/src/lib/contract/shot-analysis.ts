@@ -26,7 +26,7 @@ export const ANALYSIS_STROKES: readonly AnalysisStroke[] = ["forehand", "backhan
 /** Ordered from the net to behind the baseline. */
 export const CONTACT_ZONES: readonly ContactZone[] = ["net_front", "service_line", "midcourt", "baseline", "behind_baseline"];
 
-export const CONTACT_ZONE_VERSION = "contact_zone.v1" as const;
+export const CONTACT_ZONE_VERSION = "contact_zone.v2" as const;
 
 /**
  * Lower and upper distance from the net (|y|, metres) of each zone in
@@ -229,7 +229,7 @@ export function shotMetricTable({ metricDefinitions, metrics, players }: Pick<Ma
 /** All rows of a match's shot analysis, gathered from every page. */
 export interface ShotAnalysis {
   generation: string;
-  zoneVersion: typeof CONTACT_ZONE_VERSION;
+  zoneVersion: ShotPage["zoneVersion"];
   coverage: ShotPage["coverage"];
   shots: ShotAnalysisRow[];
 }
@@ -269,8 +269,11 @@ export function joinShotPages(pages: ShotPage[]): ShotAnalysis {
   if (!first) throw new Error("Shot analysis needs at least one page.");
   const shots: ShotAnalysisRow[] = [];
   for (const page of pages) {
-    if (page.zoneVersion !== CONTACT_ZONE_VERSION) throw new Error(`Unsupported contact zone version ${page.zoneVersion}.`);
-    if (page.generation !== first.generation || page.total !== first.total || JSON.stringify(page.coverage) !== JSON.stringify(first.coverage)) {
+    if (page.zoneVersion !== CONTACT_ZONE_VERSION && page.zoneVersion !== "contact_zone.v1") {
+      throw new Error(`Unsupported contact zone version ${page.zoneVersion}.`);
+    }
+    if (page.generation !== first.generation || page.zoneVersion !== first.zoneVersion
+        || page.total !== first.total || JSON.stringify(page.coverage) !== JSON.stringify(first.coverage)) {
       throw new Error("Shot pages changed while they were read; reload the match.");
     }
     if (page.offset !== shots.length) throw new Error(`Shot page offset ${page.offset} does not follow ${shots.length} rows.`);

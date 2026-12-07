@@ -41,6 +41,7 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
 from src.tennis_scene.analytics.point_outcome.sequence.selection import (
     most_likely_transitions,
 )
+from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import (
     Cell,
@@ -788,7 +789,7 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
                 "speed_source_kind": {"outgoing": "estimated" if speed_mps == 20.0 else "observed"},
                 "contact": {"position_source_kind": "observed"},
                 "contact_zone": {
-                    "version": "contact_zone.v1", "zone": contact_zone,
+                    "version": CONTACT_ZONE_VERSION, "zone": contact_zone,
                     "missing_reason": "contact_zone_boundary_spanned" if contact_zone is None else None,
                 },
             },
@@ -804,7 +805,7 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
     combined = {"stroke": "forehand", "zone": "baseline"}
     speed = _metric(cells, "shot.mean_speed", "A", bins=combined)
     assert (speed.numerator, speed.denominator, speed.estimate_kind, speed.bin_version) == (
-        2, 2, "reference", "contact_zone.v1",
+        2, 2, "reference", CONTACT_ZONE_VERSION,
     )
     assert speed.value == pytest.approx(58.5)
     assert speed.source_ids["denominator_ball_event_ids"] == contacts[:2]

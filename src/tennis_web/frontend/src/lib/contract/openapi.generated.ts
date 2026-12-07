@@ -1434,9 +1434,9 @@ export interface components {
             total: number;
             /**
              * Zoneversion
-             * @constant
+             * @enum {string}
              */
-            zoneVersion: "contact_zone.v1";
+            zoneVersion: "contact_zone.v1" | "contact_zone.v2";
         };
         /** ShotTrajectory */
         ShotTrajectory: {

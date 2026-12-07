@@ -436,7 +436,7 @@ export interface ShotQuery {
 
 export interface ShotPage {
   generation: string;
-  zoneVersion: "contact_zone.v1";
+  zoneVersion: "contact_zone.v1" | "contact_zone.v2";
   shots: ShotAnalysisRow[];
   total: number;
   offset: number;

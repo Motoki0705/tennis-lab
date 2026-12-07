@@ -19,10 +19,9 @@ from src.tennis_scene.analytics.facts.readings import (
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
-    BIN_VERSION,
-    READABLE_DEFINITION_VERSIONS,
     SERVE_SUBTYPES,
     nominal_landing_bins,
+    readable_geometry_by_event,
 )
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -416,18 +415,8 @@ def _clip_key(clip: Row) -> tuple[float, float, str]:
 
 def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
     """Read a single supported S4 geometry row per event."""
-    rows = [
-        row
-        for row in tables["shot_geometry_features"]
-        if row["definition_version"] in READABLE_DEFINITION_VERSIONS
-        and row["bin_version"] == BIN_VERSION
-    ]
-    grouped = group_rows(rows, "ball_event_id")
-    if any(len(group) > 1 for group in grouped.values()):
-        raise ValueError(
-            "Statistics require a single current S4 profile per ball event"
-        )
-    return {event_id: group[0] for event_id, group in grouped.items()}
+    by_event: dict[int, Row] = readable_geometry_by_event(tables["shot_geometry_features"])
+    return by_event
 
 
 def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:

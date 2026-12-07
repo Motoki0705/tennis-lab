@@ -26,6 +26,10 @@ from src.tennis_scene.analytics.db.statistics import (
 )
 from src.tennis_scene.analytics.facts.contracts import FactLedger
 from src.tennis_scene.analytics.facts.reader import statistics_ledger
+from src.tennis_scene.analytics.geometry import (
+    contact_zone_version,
+    geometry_bin_version,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
@@ -39,7 +43,6 @@ from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import (
-    CONTACT_ZONE_VERSION,
     SHOT_ANALYSIS_METRICS,
 )
 from src.tennis_scene.analytics.shot_outcomes import practical_zone
@@ -502,7 +505,7 @@ def get_shots(
     }
     return ShotPage(
         generation=inputs.generation.id,
-        zone_version=CONTACT_ZONE_VERSION,
+        zone_version=contact_zone_version(geometry_bin_version(inputs.tables["shot_geometry_features"])),
         shots=[
             inputs.shots.analysis_shot(shot, *links.get(shot.id, (index, None)), strict_candidate=strict)
             for index, (shot, strict) in enumerate(

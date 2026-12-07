@@ -1,0 +1,81 @@
+{
+  "rows": [
+    {
+      "after_frames": [
+        5,
+        6,
+        7
+      ],
+      "axis": "baseline",
+      "baseline_call": "out_long",
+      "before_frames": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "before_residual_rms_m": 0.06128010645648014,
+      "before_residual_sigma_m": [
+        0.06719364146958906,
+        0.037020992116157385,
+        0.019318724103512402
+      ],
+      "case": {
+        "after": 5,
+        "before": 3,
+        "fps": 60,
+        "frame_phase": 0.75,
+        "incidence_deg": 10,
+        "noise": "height_plus",
+        "rebound": "low_lift",
+        "speed_mps": 32
+      },
+      "correct_partition_call": "uncertain",
+      "fit_frame": 4.25,
+      "fit_time_error_in_frames": 1.0750427797172566,
+      "offset_m": -0.075,
+      "propagated_only_call": "trajectory_time_unresolved",
+      "true_frame": 2.75,
+      "truth": "in"
+    },
+    {
+      "after_frames": [
+        7,
+        8,
+        9
+      ],
+      "axis": "sideline",
+      "baseline_call": "out_wide",
+      "before_frames": [
+        4,
+        5,
+        6
+      ],
+      "before_residual_rms_m": 0.08002195627355926,
+      "before_residual_sigma_m": [
+        0.057376456393082274,
+        0.012,
+        0.12594671371534907
+      ],
+      "case": {
+        "after": 8,
+        "before": 5,
+        "fps": 30,
+        "frame_phase": 0.75,
+        "incidence_deg": 25,
+        "noise": "p90",
+        "rebound": "low_lift",
+        "speed_mps": 32
+      },
+      "correct_partition_call": "trajectory_ground_contact_unresolved",
+      "fit_frame": 6.25,
+      "fit_time_error_in_frames": 0.9385841863064868,
+      "offset_m": -0.075,
+      "propagated_only_call": "trajectory_time_unresolved",
+      "true_frame": 4.75,
+      "truth": "in"
+    }
+  ],
+  "seed": 3802
+}

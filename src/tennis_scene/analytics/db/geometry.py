@@ -228,13 +228,15 @@ def _shot_record(shot: ShotGeometry, fps: float) -> dict[str, Any]:
         if shot.outgoing is None
         else shot.outgoing.speed_mps,
         "outgoing_heading_rad": shot.outgoing_heading_rad,
-        "speed_method": "one_sided_secant" if shot.incoming or shot.outgoing else None,
+        "speed_method": "local_drag_flight_fit" if shot.incoming or shot.outgoing else None,
         "speed_window_frames": {
             "incoming": [] if shot.incoming is None else list(shot.incoming.frames),
             "outgoing": [] if shot.outgoing is None else list(shot.outgoing.frames),
         },
         "first_bounce_frame": None if bounce is None else bounce.frame,
-        "first_bounce_time_s": None if bounce is None else bounce.center / fps,
+        "first_bounce_time_s": (
+            None if landing.position is None else landing.position.fit.fractional_frame / fps
+        ),
         "first_bounce_x_m": point[0],
         "first_bounce_y_m": point[1],
         "first_bounce_z_m": point[2],

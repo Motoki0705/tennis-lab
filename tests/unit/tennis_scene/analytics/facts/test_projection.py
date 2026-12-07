@@ -24,6 +24,11 @@ from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    DEFINITION_VERSION,
+    LEGACY_BIN_VERSION,
+)
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     PREVIOUS_ASSIGNMENT_VERSION,
@@ -432,27 +437,29 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
         "line_margin_m": 0.013,
         "landing_depth_m": 2.4,
         "contact_y_m": -9.0,
-        "definition_version": "geometry.v1",
+        "definition_version": "s4_geometry.v4",
+        "bin_version": LEGACY_BIN_VERSION,
         "bins_json": {"landing_lane": "left"},
         "quality_json": {
             "line_call_nominal": "out_long",
             "line_call_candidates": ["in", "out_long"],
             "landing_region": "service_box",
             "contact_zone": {
+                "version": "contact_zone.v1",
                 "zone": None,
                 "missing_reason": "contact_zone_boundary_spanned",
             },
         },
     }
     ledger = _ledger(
-        ball_events=[_event()],
+        ball_events=[_event(i, frame=20+i*30) for i in range(1, 6)],
         shot_geometry_features=[
             base,
-            {**base, "id": 2, "landing_source_kind": "estimated"},
-            {**base, "id": 3, "landing_result": "uncertain"},
+            {**base, "id": 2, "ball_event_id": 2, "landing_source_kind": "estimated"},
+            {**base, "id": 3, "ball_event_id": 3, "landing_result": "uncertain"},
             {
                 **base,
-                "id": 4,
+                "id": 4, "ball_event_id": 4,
                 "landing_result": "not_applicable",
                 "landing_source_kind": None,
                 "landing_missing_reason": "tracking_gap",
@@ -461,7 +468,7 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
             },
             {
                 **base,
-                "id": 5,
+                "id": 5, "ball_event_id": 5,
                 "landing_result": "not_applicable",
                 "landing_source_kind": None,
                 "landing_missing_reason": "net_stopped",
@@ -502,6 +509,40 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
 
 def _fact(value: Any = None, *candidates: Any, hold: str | None = None) -> Row:
     return {"confirmed": value, "candidates": list(candidates), "hold_reason": hold}
+
+
+def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> None:
+    row = _serve_landing(contact_zone={
+        "version": "contact_zone.v2",
+        "zone": None,
+        "missing_reason": "contact_zone_boundary_spanned",
+        "candidates": ["service_line", "midcourt"],
+    })
+    row.update(definition_version=DEFINITION_VERSION, bin_version=BIN_VERSION)
+    zone = _record(
+        _ledger(ball_events=[_event()], shot_geometry_features=[row]), "contact_zone", row["id"],
+    )
+    assert zone.decision == "held" and zone.prediction is None
+    assert zone.prediction_missing_reason == "ambiguous_saved_candidates"
+    assert [(c.value, c.source.field) for c in zone.candidates] == [
+        ("service_line", "quality_json/contact_zone/candidates"),
+        ("midcourt", "quality_json/contact_zone/candidates"),
+    ]
+
+
+def test_ledger_rejects_mixed_s4_bins_and_duplicate_event_geometry() -> None:
+    legacy = _serve_landing()
+    latest = {**legacy, "id": 10, "definition_version": DEFINITION_VERSION, "bin_version": BIN_VERSION}
+    with pytest.raises(ValueError, match="mixed bin versions"):
+        _ledger(ball_events=[_event()], shot_geometry_features=[legacy, latest])
+    with pytest.raises(ValueError, match="single current S4 profile"):
+        _ledger(ball_events=[_event()], shot_geometry_features=[legacy, {**legacy, "id": 10}])
+
+
+def test_ledger_ignores_unsupported_s4_geometry() -> None:
+    row = {**_serve_landing(), "definition_version": "s4_geometry.v1", "landing_result": "in"}
+    ledger = _ledger(ball_events=[_event()], shot_geometry_features=[row])
+    assert not any(record.source.table == "shot_geometry_features" for record in ledger.records)
 
 
 def _sequence_fixture(row_id: int = 7, point_id: int = 1, **facts: Row) -> Row:
@@ -662,7 +703,8 @@ def _serve_landing(**quality: Any) -> Row:
         "profile_id": 5,
         "line_margin_m": None,
         "landing_depth_m": 7.885,
-        "definition_version": "geometry.v1",
+        "definition_version": "s4_geometry.v4",
+        "bin_version": LEGACY_BIN_VERSION,
         "bins_json": {},
         "quality_json": {
             "landing_region": "service_box",
