@@ -472,8 +472,12 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("--wait", action="store_true")
     rebind = commands.add_parser("merge-rebind")
     rebind.add_argument("--run-id", required=True)
-    rebind.add_argument(
-        "--spec", required=True, help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    rebind_mode = rebind.add_mutually_exclusive_group(required=True)
+    rebind_mode.add_argument(
+        "--spec", help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
+    )
+    rebind_mode.add_argument(
+        "--template", action="store_true", help="現在の再結合入力を組み立てる"
     )
     for name in (
         "delegate",
@@ -1105,9 +1109,15 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             capture_token = CURRENT.set(capture(store, gh, parent, capture_source))
         if args.command == "merge-rebind":
             from lib.ops_review.merge_gate_impl import latest, view
-            from lib.ops_review.progression_rebind import apply
+            from lib.ops_review.progression_rebind import apply, template
 
             path = latest(store, gh.repo, parent, args.run_id)
+            if args.template:
+                with store.snapshot(), gh.history_read_scope():
+                    session = ParentSession(gh, store, parent, identity)
+                    result = template(path, session)
+                emit(result, indent=2)
+                return 0
             apply(
                 path,
                 store,

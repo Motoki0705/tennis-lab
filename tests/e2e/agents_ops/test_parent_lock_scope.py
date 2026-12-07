@@ -395,8 +395,14 @@ if operation:
         if os.environ.get("PARENT_TEST_CHANGE_REGISTRY") == operation:
             path = directory / "registry.json"
             state = json.loads(path.read_text())
-            state["parents"]["o/r#1204"]["generation"] += 1
-            path.write_text(json.dumps(state))
+            row = state["parents"]["o/r#1204"]
+            if os.environ.get("PARENT_TEST_KEEP_OWNER"):
+                if "project_test_update" not in row:
+                    row["project_test_update"] = True
+                    path.write_text(json.dumps(state))
+            else:
+                row["generation"] += 1
+                path.write_text(json.dumps(state))
 """
 
 
@@ -429,29 +435,76 @@ def test_project_query_lock_boundary_and_stale_write_rejection(
         )
 
 
-@pytest.mark.parametrize("operation", ["createProjectV2Field", "createProjectView"])
+PROJECT_WRITES = [
+    ("project-setup", "createProjectV2Field"),
+    ("project-setup", "createProjectView"),
+    ("project-sync", "addProjectV2ItemById"),
+]
+
+
+def project_event(p: ProjectEnv, command: str) -> tuple[str, ...]:
+    if command == "project-sync":
+        p.run("project-setup", "--apply")
+        return "--event", "initial", "--spec", p.spec(p.initial())
+    return ()
+
+
+@pytest.mark.parametrize(("command", "operation"), PROJECT_WRITES)
 def test_project_write_owner_conflict_preserves_applied_write_and_recovers(
-    project_env: ProjectEnv, operation: str
+    project_env: ProjectEnv, command: str, operation: str
 ) -> None:
     p = project_env
+    event = project_event(p, command)
+    before = len(p.mutations())
     fake = p.tmp / "bin/gh"
     shebang, body = fake.read_text().split("\n", 1)
     fake.write_text(shebang + "\n" + PROJECT_GH_LOCK_CHECK + body)
     result = p.run(
-        "project-setup",
+        command,
+        *event,
         "--apply",
         ok=False,
         PARENT_TEST_CHANGE_REGISTRY=operation,
     )
     failure = json.loads(result.stderr)
-    assert failure["error"] == "registry_conflict"
+    assert failure["error"] == "assignment_changed"
     assert {"kind": "github_write", "state": "confirmed", "operation": operation} in failure["applied"]
-    assert failure["next_actions"][0]["command"] == "project-setup"
+    assert failure["next_actions"][0]["command"] == command
     assert "--dry-run" in failure["next_actions"][0]["shell"]
-    assert p.mutations()
-    assert len(p.state()["fields"]) > 7
-    p.run("project-setup", "--apply")
-    assert len(p.state()["fields"]) == 11 and len(p.state()["views"]) == 4
+    if command == "project-sync":
+        assert "--event initial" in failure["next_actions"][0]["shell"]
+        assert event[-1] in failure["next_actions"][0]["shell"]
+        assert len(p.mutations()) == before + 1
+    else:
+        assert len(p.state()["fields"]) > 7
+    p.run(command, *event, "--apply")
+    assert json.loads(p.run(command, *event, "--dry-run").stdout)["plan"] == []
+
+
+@pytest.mark.parametrize(("command", "operation"), PROJECT_WRITES)
+def test_project_reconciles_confirmed_write_after_same_owner_conflict(
+    project_env: ProjectEnv, command: str, operation: str
+) -> None:
+    p = project_env
+    event = project_event(p, command)
+    fake = p.tmp / "bin/gh"
+    shebang, body = fake.read_text().split("\n", 1)
+    fake.write_text(shebang + "\n" + PROJECT_GH_LOCK_CHECK + body)
+
+    p.run(
+        command, *event, "--apply",
+        PARENT_TEST_CHANGE_REGISTRY=operation,
+        PARENT_TEST_KEEP_OWNER="1",
+    )
+    path = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions/registry.json"
+    assert json.loads(path.read_text())["parents"]["o/r#1204"]["project_test_update"]
+    writes = p.mutations()
+    assert len(writes) == len({json.dumps(write, sort_keys=True) for write in writes})
+    assert json.loads(p.run(command, *event, "--dry-run").stdout)["plan"] == []
+    if command == "project-sync":
+        assert p.item(1204)["values"]["親の受入状態"] == "未確認"
+    else:
+        assert len(p.state()["fields"]) == 11 and len(p.state()["views"]) == 4
 
 
 @pytest.mark.parametrize("command", ["workflow-report", "record-cancellation"])

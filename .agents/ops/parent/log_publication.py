@@ -93,6 +93,7 @@ MUTATIONS = {
 def read_only(args: Any) -> bool:
     return bool(
         args.command in READ_ONLY
+        or args.command == "merge-rebind" and args.template
         or getattr(args, "dry_run", False)
         or args.command in {"project-setup", "project-sync"}
         and not args.apply

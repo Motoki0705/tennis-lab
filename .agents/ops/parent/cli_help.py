@@ -57,7 +57,7 @@ EXAMPLES = {
     "merge-hold": "merge-hold --run-id RUN --reason 確認する理由\n以降の自動修正起動とマージ送信を保留する。稼働中の旧controllerが保留に未対応の場合はエラーを返す。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
-    "merge-rebind": "merge-rebind --run-id RUN --spec rebind.json\n現在の実行根拠・HEAD・base・閉鎖対象を照合して親待ちのrunを更新する。確認後に merge-continue を実行する。",
+    "merge-rebind": "merge-rebind --run-id RUN --template\n返された input の理由などを記入し、案内された --spec - に渡す。再結合後は同じrunを続行する。",
     "merge-confirm": "merge-confirm --prs 1250 --wait\n切替前にマージ済みのPR、または親待ちのrunから手動マージしたPRのmerge commit・Issue終了を後確認する。",
     "notify": 'notify --spec notification.json\n共通項目は schema_version=1, key, kind, summary, evidence（証拠コメントURL配列）, resolves（board:質問IDまたは保存済みの質問keyの配列）, details。\n新しい質問は tl parent board question で登録する。\nkind別のdetails:\n  agreement: change, impact, answers（source, quoteの配列）\n  impact: result, decision, next_action, affected, achievements, remaining\n  completion: achievements, artifacts（https URL配列）, remaining。\n完了通知の例（証拠は同じ親の機械記録のURL、成果物はその実URLに置換）\n{"schema_version":1,"key":"completion","kind":"completion","summary":"合意範囲を検証した","evidence":["https://github.com/OWNER/REPO/issues/1234#issuecomment-5678"],"resolves":[],"details":{"achievements":["品質比較を完了"],"artifacts":["https://github.com/OWNER/REPO/pull/1250"],"remaining":[]}}',
     "stop": "stop --child 1217 --spec stop.json\nJSONの5項目は reason, facts, impact, resume_condition, next_action（すべて文章）。Issueと依存する作業を保留する。",

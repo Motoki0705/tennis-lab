@@ -26,8 +26,10 @@ PURPOSES = {
     "inbox": "親の判断待ちと残件を一覧する。",
     "merge-confirm": "既にマージ済みのPRと終了したIssueを照合する。",
     "merge-continue": "保存済みのレビュー・マージ進行を続ける。",
+    "merge-rebind": "現在の合意とPRを停止中のレビューrunに再結合する。",
     "merge-status": "レビュー・マージの保存状態と停止理由を確認する。",
     "project-setup": "現在のProject構成を読み、残る変更をプレビューする。",
+    "project-sync": "現在のProject項目を読み、指定した節目の残りの変更をプレビューする。",
     "receive-worker": "対象のワーカー結果またはレビュー・マージ結果を受領する。",
     "reconcile": "現在のIssue、依存、既存PR、委任予約を照合する。",
     "register": "この親Issueの担当を登録する。",
@@ -168,6 +170,23 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
     command = args.command
     if command == "wait-supplement":
         return [action("inbox")]
+    if command == "merge-rebind":
+        run = value["review_run_id"]
+        if args.template:
+            return [{
+                **action("merge-rebind", run_id=run),
+                "required_input": {"option": "--spec", "from": "input", "fill": value["fill"]},
+            }]
+        if not any(t.get("resume_stage") == "blocker_wait" for t in value["prs"]):
+            return [{
+                **action("merge-continue", run_id=run),
+                "required_input": (
+                    {"option": "--instruction-file", "from": "evidence", "format": "json"}
+                    if "evidence" in value
+                    else {"option": "--instruction-file", "fill": "現行の合意でレビュー・マージを続行する指示"}
+                ),
+            }]
+        return review_actions(run, value.get("status"))
     if command in {
         "agreement-template",
         "create-child-template",
@@ -195,7 +214,6 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
     if command in {
         "review-request",
         "merge-continue",
-        "merge-rebind",
         "merge-confirm",
         "merge-knowledge",
     }:
@@ -312,6 +330,30 @@ def refusal(
         next_step = action("project-setup", dry_run=True, owner=args.owner, project=args.project)
         if applied != "none":
             repair = "現在のProject構成を取得し、適用された変更と残りの変更を照合する。"
+    elif command == "project-sync":
+        next_step = action(
+            "project-sync", dry_run=True, owner=args.owner, project=args.project,
+            event=args.event,
+        )
+        if args.spec in scope.original:
+            next_step["arguments"]["spec"] = args.spec
+        else:
+            next_step["required_input"] = {
+                "option": "--spec", "from": "original_stdin",
+                "fill": "初回と同じProject同期JSONを標準入力に渡す。",
+            }
+        if applied != "none":
+            repair = "同じ節目と入力でプレビューし、反映済みの項目と残る変更を照合する。"
+    elif (code == "review_rebind_required" and error is not None) or (
+        command == "merge-rebind" and not args.template and applied == "none"
+    ):
+        run = error.facts.get("run_id") if error else None
+        next_step = action(
+            "merge-rebind",
+            "現在の合意・PRから再結合入力を取得する。",
+            run_id=run or getattr(args, "run_id", None),
+            template=True,
+        )
     elif code == "not_assigned":
         next_step = action("inbox")
     elif code == "supplement_pending":

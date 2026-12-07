@@ -146,6 +146,7 @@ def _send(
             row.get("generation") != generation
             or saved is None
             or saved["acknowledged"]
+            or not current_turn(row, saved)
             or not retryable_delivery(saved["delivery"])
         ):
             return
@@ -217,8 +218,10 @@ def reconcile(
             return
         owners = notification_owners.sources(row)
         for notice in row.get(FIELD, {}).values():
-            if notice["acknowledged"] or not notification_owners.matches(
-                owners, notice
+            if (
+                notice["acknowledged"]
+                or not notification_owners.matches(owners, notice)
+                or not current_turn(row, notice)
             ):
                 continue
             delivery = notice["delivery"]
@@ -328,27 +331,46 @@ def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]
 
 
 def current_turn(row: Mapping[str, Any], notice: Mapping[str, Any]) -> bool:
-    from .worker_slots import record
+    from .manual_workers import worker_runs
 
-    task = record(row, notice["child"], notice["worker"])
-    followup = task.get("manual_followup")
-    if (
-        "delegation_id" in notice
-        and task.get("delegation_id", notice["delegation_id"]) != notice["delegation_id"]
-    ):
+    task = worker_slots.record(row, notice["child"], notice["worker"])
+    delegation = task.get("delegation_id")
+    if delegation is not None and notice.get("delegation_id", delegation) != delegation:
         return False
-    return (
-        not followup
-        or notice.get("followup_id", followup["id"]) == followup["id"]
+    latest = next(
+        (run for run in reversed(worker_runs(task)) if run["delegation_id"] == delegation),
+        None,
+    )
+    followup = task.get("manual_followup")
+    directory = followup.get("run_dir") if followup else None
+    run_id = Path(latest["run_dir"]).name if latest else None
+    if followup and directory and run_id in (None, Path(directory).name):
+        return _identifier(followup) == notice["id"]
+    if run_id is None:
+        return not followup
+    if "run_dir_id" in notice:
+        return notice["run_dir_id"] == run_id
+    # Older notices bind the directory through their ID. Registered runs can
+    # have a recovered follow-up in history rather than the current series.
+    return any(
+        saved.get("run_dir")
+        and Path(saved["run_dir"]).name == run_id
+        and _identifier(saved) == notice["id"]
+        for saved in task.get("manual_followup_history", {}).values()
     )
 
 
 def decision_pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
-    return [notice for notice in pending(row, identity) if current_turn(row, notice)]
+    return available(row, identity, current_only=True)
 
 
 def available(
-    row: Mapping[str, Any], identity: str | None, *, include_handled: bool = False
+    row: Mapping[str, Any],
+    identity: str | None,
+    *,
+    include_handled: bool = False,
+    current_only: bool = False,
+    include_received_decisions: bool = False,
 ) -> list[dict[str, Any]]:
     if identity is None or not _owned(row, identity) or not row.get(FIELD):
         return []
@@ -357,7 +379,12 @@ def available(
         {field: notice[field] for field in PUBLIC_FIELDS}
         for notice in row[FIELD].values()
         if notification_owners.matches(owners, notice)
-        and (include_handled or not notice["acknowledged"])
+        and (not current_only or current_turn(row, notice))
+        and (
+            include_handled
+            or not notice["acknowledged"]
+            or (include_received_decisions and notice["result"] == "needs_parent")
+        )
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
 

@@ -10,8 +10,8 @@ from typing import Any
 from .guidance import Refusal
 
 ATTEMPTS = 3
-# These writes already reconcile the same body, assignment or task key on
-# re-entry. Child creation also retains the issue number returned by GitHub.
+# These operations reconcile their writes on re-entry. Child creation and
+# Project creation pin the IDs returned by GitHub before re-observing state.
 RECONCILED_COMMANDS = {
     "agree",
     "checking",
@@ -20,6 +20,8 @@ RECONCILED_COMMANDS = {
     "handoff",
     "note",
     "notify",
+    "project-setup",
+    "project-sync",
     "reconcile",
     "record-worker-ended",
     "register",
@@ -35,6 +37,7 @@ class Attempt:
     effects: list[dict[str, Any]] = field(default_factory=list)
     fences: dict[tuple[Path, str], tuple[Any, ...]] = field(default_factory=dict)
     inputs: dict[str, str] = field(default_factory=dict)
+    project_creations: dict[str, set[str]] = field(default_factory=dict)
     review_run: str | None = None
     audit_started: bool = False
     audit: Any = None
@@ -92,6 +95,23 @@ def effect(kind: str, state: str = "confirmed", **facts: Any) -> dict[str, Any]:
     if attempt is not None:
         attempt.effects.append(record)
     return record
+
+
+def project_created(connection: str, identifier: str) -> None:
+    if attempt := ACTIVE.get():
+        attempt.project_creations.setdefault(connection, set()).add(identifier)
+
+
+def verify_project_creations(connection: str, observed_ids: set[str]) -> None:
+    """Fence recreation if GitHub has confirmed a node but omits it on read."""
+    attempt = ACTIVE.get()
+    if (
+        attempt is not None
+        and attempt.project_creations.get(connection, set()) - observed_ids
+    ):
+        raise ValueError(
+            f"confirmed Project {connection} creation is not visible in the current snapshot"
+        )
 
 
 def created_issue(endpoint: str, marker: str) -> int | None:

@@ -108,4 +108,4 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 引継ぎ前にイベントだけが保存されていた場合も、対象のrunと引継ぎ履歴を照合して受領側に表示する。
 配送結果を確定できない旧形式のイベントには `legacy_controller_event` を表示する。
 
-`receive-worker` は保存済みイベントから結果を返し、未受領のものを記録する。`blockers_resolved` は対応表を保存するイベントで、マージを進めながら受領できる。`completed` でも対応表とマージ結果を読める。`merge-status` の `blocker_responses` は現在の対応表、`progression_notifications` は呼び鈴の配送状態を返す。受領済み、または続行で処理済みになった通知は `status` の未対応件数から外れる。
+`receive-worker` は保存済みイベントから結果を返し、未受領のものを記録する。`receive-worker --run-id RUN` では、マージ進行中に `blockers_resolved` の対応表を受領できる。`completed` でも対応表とマージ結果を読める。`merge-status` の `blocker_responses` は現在の対応表、`progression_notifications` は呼び鈴の配送状態を返す。受領済み、または続行で処理済みになった通知は `status` の未対応件数から外れる。

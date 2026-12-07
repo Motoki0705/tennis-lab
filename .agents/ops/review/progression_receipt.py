@@ -106,10 +106,18 @@ def available(
                 if received and not decisions_only:
                     continue
             elif not (
-                shown["kind"] == "completed"
-                and state["status"] == "completed"
-                and (review_run is not None or run == foreground)
-                and not (decisions_only or received or acknowledged)
+                not (decisions_only or received or acknowledged)
+                and (
+                    shown["kind"] == "completed"
+                    and state["status"] == "completed"
+                    and (review_run is not None or run == foreground)
+                    or (
+                        shown["kind"] == "blockers_resolved"
+                        and review_run is not None
+                        and not retired
+                        and state["status"] not in {"completed", "transferred"}
+                    )
+                )
             ):
                 continue
             archived = shown["kind"] == "blocker"
@@ -119,6 +127,8 @@ def available(
                 table = blocker_resolution.table(state, pr)
             args = {"parent": parent, "run_id": run}
             actions = [action("merge-status", **args)]
+            if kind == "blockers_resolved" and state["status"] in {"requested", "running"}:
+                actions.insert(0, action("receive-worker", **args))
             reverify = shown.get("reason") in {
                 "blocker_head_changed",
                 blocker_resolution.REVERIFICATION_REQUIRED,

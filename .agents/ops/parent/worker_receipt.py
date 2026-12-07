@@ -147,14 +147,17 @@ def _manual(
     identity: str,
     select: Callable[[int, str, str], bool],
     include_handled: bool,
+    include_received_decisions: bool,
 ) -> Iterator[Result]:
     for notice in worker_notifications.available(
-        row, identity, include_handled=include_handled
+        row,
+        identity,
+        include_handled=include_handled,
+        current_only=not include_handled,
+        include_received_decisions=include_received_decisions,
     ):
         child, worker = notice["child"], notice["worker"]
         if not select(child, worker, notice["id"]):
-            continue
-        if not include_handled and not worker_notifications.current_turn(row, notice):
             continue
         task = worker_slots.record(row, child, worker)
         for followup in (
@@ -194,7 +197,10 @@ def _managed_id(dispatch: dict[str, Any], job: dict[str, Any]) -> str:
 
 
 def _managed(
-    row: dict[str, Any], select: Callable[[int, str, str], bool], include_handled: bool
+    row: dict[str, Any],
+    select: Callable[[int, str, str], bool],
+    include_handled: bool,
+    include_received_decisions: bool,
 ) -> Iterator[Result]:
     dispatch = row["dispatch"]
     jobs = sorted(
@@ -215,7 +221,7 @@ def _managed(
                 continue
             considered.add(slot)
         if job["phase"] not in {"ended", "recovery_required"} or (
-            job.get("result_received") and not include_handled
+            job.get("result_received") and not (include_handled or include_received_decisions)
         ):
             continue
         if followup and followup["state"] in {"waiting", "continued"}:
@@ -240,6 +246,8 @@ def _managed(
             finished_at = float(record.get("finished_at") or 0)
         if job["phase"] == "recovery_required":
             state = "needs_parent"
+        if job.get("result_received") and not include_handled and state != "needs_parent":
+            continue
         yield Result(
             identifier,
             child,
@@ -289,6 +297,7 @@ def results(
     worker: str | None = None,
     result_id: str | None = None,
     include_handled: bool = False,
+    include_received_decisions: bool = False,
 ) -> list[Result]:
     def select(n: int, name: str, identifier: str) -> bool:
         return (
@@ -299,9 +308,9 @@ def results(
 
     include_handled = include_handled or result_id is not None
     source = (
-        _managed(row, select, include_handled)
+        _managed(row, select, include_handled, include_received_decisions)
         if row.get("dispatch")
-        else _manual(store, row, identity, select, include_handled)
+        else _manual(store, row, identity, select, include_handled, include_received_decisions)
     )
     return sorted(source, key=lambda r: (r.finished_at, r.id))
 

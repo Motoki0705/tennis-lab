@@ -38,6 +38,12 @@ labels(first:100) {{ nodes {{ id name }} {PAGE} }}
 subIssuesSummary {{ total completed percentCompleted }}
 subIssues(first:100,after:$after) {{ nodes {{ id number repository {{ nameWithOwner }} }} {PAGE} }}"""
 
+CREATED_NODES = {
+    "createProjectV2Field": ("fields", "projectV2Field"),
+    "createProjectV2View": ("views", "projectV2View"),
+    "addProjectV2ItemById": ("items", "item"),
+}
+
 
 def complete(connection: Any) -> list[dict[str, Any]]:
     value = object_value(connection)
@@ -271,6 +277,12 @@ class Projects:
                 {"input": payload},
             )
             result = object_value(data.get(operation))
+            if operation in CREATED_NODES:
+                connection, node = CREATED_NODES[operation]
+                identifier = nonempty(
+                    object_value(result.get(node)).get("id"), "created ID"
+                )
+                command_attempt.project_created(connection, identifier)
             effect["state"] = "confirmed"
             return result
 
@@ -282,6 +294,7 @@ class Projects:
                 "github_write", "unknown", operation="createProjectView",
             )
             view = self._create_board(owner_login, project_number, payload)
+            command_attempt.project_created("views", view)
             effect["state"] = "confirmed"
             return view
 

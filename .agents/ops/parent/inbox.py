@@ -32,7 +32,9 @@ def inspect(session: ParentSession) -> dict[str, Any]:
     if not owns:
         return output
 
-    workers = worker_receipt.results(session.store, row, row["session"])
+    workers = worker_receipt.results(
+        session.store, row, row["session"], include_received_decisions=True
+    )
     reviews = sorted(
         progression_receipt.available(
             session.store,
@@ -61,6 +63,7 @@ def inspect(session: ParentSession) -> dict[str, Any]:
                 "child": worker.child,
                 "worker": worker.worker,
                 "state": worker.state,
+                **({"received": True} if worker.received else {}),
             }
             for worker in workers
         ],

@@ -139,10 +139,20 @@ def save_progression(
                         },
                     },
                 ]
+            elif kind == "blockers_resolved":
+                target["stage"] = "dependency_wait"
+                event["blocker_responses"] = [
+                    {
+                        "pr": pr,
+                        "finding": {"id": "B1"},
+                        "response": {"status": "fixed", "head_sha": "a" * 40},
+                    },
+                ]
             state["events"].append(event)
-            row.setdefault("progression_notifications", {})[f"{run}:1"] = notify.record(
-                state, event, float(serial)
-            )
+            if notify.handles_event(event):
+                row.setdefault("progression_notifications", {})[f"{run}:1"] = (
+                    notify.record(state, event, float(serial))
+                )
             identifier = notify.receipt_id(run, 1)
         if row.get("latest_progression_id") != run:
             row.setdefault("post_merge_confirmations", []).append(run)
@@ -176,6 +186,83 @@ def test_receive_ignores_stale_completion_until_current_run_finishes(
     assert explicit["event"]["run_id"] == old
 
 
+def test_scoped_receive_reports_blocker_resolution_during_dependency_wait(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.agreed()
+    run, identifier = save_progression(
+        p, "1", status="running", kind="blockers_resolved", pr=100
+    )
+    unscoped = p.cli("receive-worker", "--timeout", "0", ok=False)
+    assert unscoped.returncode == 124
+    args = ("receive-worker", "--run-id", run, "--timeout", "0")
+    received = json.loads(p.cli(*args).stdout)
+    event = received["event"]
+    assert (event["id"], event["kind"]) == (identifier, "blockers_resolved")
+    assert event["blocker_responses"][0]["response"]["status"] == "fixed"
+    assert received["next_actions"][0]["arguments"]["run_id"] == run
+    assert p.cli(*args, ok=False).returncode == 124
+
+
+def save_manual_turn(p: ParentEnv, directory: Path, state: str) -> str | None:
+    registry = store(p)
+    workers = importlib.import_module("parent.worker_notifications")
+    directory.mkdir()
+    delegation_id = "a" * 32
+    with registry.locked():
+        row = registry.parents["o/r#1"]
+        task = row["tasks"]["10"]
+        if previous := task.get("manual_followup"):
+            task.setdefault("manual_followup_history", {})[previous["id"]] = previous
+        followup = {
+            "id": directory.name,
+            "delegation_id": delegation_id,
+            "run_dir": str(directory),
+            "run_dirs": [str(directory)],
+            "owner": row["session"],
+            "generation": row["generation"],
+            "state": state,
+            "reason": "判断が必要" if state == "needs_parent" else None,
+            "wait": None,
+            "resumptions": [],
+        }
+        task.update(delegation_id=delegation_id, manual_followup=followup)
+        task.setdefault("worker_runs", []).append({
+            "delegation_id": delegation_id,
+            "run_dir": str(directory),
+            "kind": "registered",
+            "recorded_at": "2026-12-07T00:00:00+00:00",
+        })
+        notice = workers.record(row, followup, 10, "primary") if state != "running" else None
+        registry.save()
+    return None if notice is None else str(notice["id"])
+
+
+def test_receive_and_hook_use_the_current_manual_attempt(
+    parent_env: ParentEnv, tmp_path: Path
+) -> None:
+    p = parent_env
+    p.agreed()
+    p.child("worker")
+    old = save_manual_turn(p, tmp_path / "old", "needs_parent")
+    assert old is not None
+    board = importlib.import_module("board.display")
+    assert "[worker-result]" in board.context(p.env)
+
+    save_manual_turn(p, tmp_path / "active", "running")
+    assert "[worker-result]" not in board.context(p.env)
+    args = ("receive-worker", "--child", "10", "--timeout", "0")
+    pending = p.cli(*args, ok=False)
+    assert pending.returncode == 124 and json.loads(pending.stdout)["event"] is None
+
+    current = save_manual_turn(p, tmp_path / "finished", "needs_parent")
+    assert "[worker-result] 未対応:1件" in board.context(p.env)
+    assert json.loads(p.cli(*args).stdout)["event"]["id"] == current
+    explicit = json.loads(p.cli("receive-worker", "--result-id", old).stdout)
+    assert explicit["event"]["id"] == old
+
+
 def test_inbox_shows_mixed_pending_items_without_receiving_them(
     parent_env: ParentEnv, tmp_path: Path
 ) -> None:
@@ -203,42 +290,12 @@ def test_inbox_shows_mixed_pending_items_without_receiving_them(
         human=True,
     )["post"]
     registry = store(p)
-    workers = importlib.import_module("parent.worker_notifications")
-    directory = tmp_path / "saved-worker"
-    directory.mkdir()
-    delegation_id = "a" * 32
-    with registry.locked():
-        row = registry.parents["o/r#1"]
-        followup = {
-            "id": "series",
-            "delegation_id": delegation_id,
-            "run_dir": str(directory),
-            "owner": row["session"],
-            "generation": row["generation"],
-            "state": "needs_parent",
-            "reason": "判断が必要",
-            "wait": None,
-            "resumptions": [],
-        }
-        row["tasks"]["10"].update(
-            delegation_id=delegation_id,
-            worker_runs=[
-                {
-                    "delegation_id": delegation_id,
-                    "run_dir": str(directory),
-                    "kind": "registered",
-                    "recorded_at": "2026-12-07T00:00:00+00:00",
-                }
-            ],
-            manual_followup=followup,
-        )
-        notice = workers.record(row, followup, 10, "primary")
-        registry.save()
-    assert notice is not None
+    identifier = save_manual_turn(p, tmp_path / "saved-worker", "needs_parent")
+    assert identifier is not None
     before = registry.read_data()
     inbox = json.loads(p.cli("inbox").stdout)
     assert inbox["worker_results"] == [
-        {"child": 10, "worker": "primary", "id": notice["id"], "state": "needs_parent"}
+        {"child": 10, "worker": "primary", "id": identifier, "state": "needs_parent"}
     ]
     assert [(review["id"], review["kind"]) for review in inbox["review_decisions"]] == [
         (objection, "blocker_objection")
@@ -256,6 +313,17 @@ def test_inbox_shows_mixed_pending_items_without_receiving_them(
     )
     decision = event["next_actions"][0]
     assert decision["required_input"]["input"]["decisions"][0]["id"] == "B1"
+
+    assert json.loads(p.cli("receive-worker", "--result-id", identifier).stdout)[
+        "status"
+    ] == "received"
+    received = json.loads(p.cli("inbox").stdout)
+    assert received["worker_results"] == [{**inbox["worker_results"][0], "received": True}]
+    assert any(
+        row["arguments"].get("result_id") == identifier for row in received["next_actions"]
+    )
+    save_manual_turn(p, tmp_path / "continued", "running")
+    assert json.loads(p.cli("inbox").stdout)["worker_results"] == []
 
 
 def test_child_creation_retries_registry_conflict_after_confirmed_post(
