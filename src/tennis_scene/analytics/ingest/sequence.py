@@ -29,8 +29,8 @@ def run(args: argparse.Namespace) -> None:
     if any(
         value is not None
         for value in (
-            args.projects,
-            args.projects_sha256,
+            args.match_directory,
+            args.annotation_sha256,
             args.manual_supplement,
             args.match_settings,
             args.model_events,

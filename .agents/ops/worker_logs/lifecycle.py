@@ -74,7 +74,9 @@ def publish_decisions(
     from decision_logs.publication_state import read
 
     log = decision_journal(repo, parent, state_dir=state_dir)
-    captured = capture_status(state_dir, log.repo, parent, retry=True)
+    captured = capture_status(
+        state_dir, log.repo, parent, retry=True, include_records=False
+    )
     capture_error = "input_capture_failed" if captured["status"] != "captured" else None
     existing = read(log.path.with_name("publication.json"), log.repo, parent)
     require_batch_captures(log, existing)
@@ -87,10 +89,11 @@ def publish_decisions(
         }
     had_batch = any(b["state"] != "merged" for b in existing["batches"])
     value: dict[str, Any] = {}
+    publisher = Publisher(root, log, record_ids=limit)
     for _ in range(2 if had_batch else 1):
         if owner_check is not None and not owner_check():
             return {**value, "saved_to_main": False, "error": "log_owner_mismatch"}
-        value = Publisher(root, log, record_ids=limit).publish()
+        value = publisher.publish()
         if value["state"] != "merged":
             break
         pending = {

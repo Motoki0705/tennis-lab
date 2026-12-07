@@ -43,7 +43,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     select_outcome_gt,
 )
 from src.tennis_scene.analytics.visual_labels import VisualLabel
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 
 
 def _rate(numerator: int, denominator: int) -> float | None:

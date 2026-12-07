@@ -8,25 +8,25 @@ scene生成と元datasetの構造は [tennis_scene](../../../tennis_scene/README
 
 ```bash
 .venv/bin/python -m src.tasks.slcs.scripts.generate_dataset \
-  data.dataset_root=tennis_multiview/processed/meiji_3cam/dataset
+  data.dataset_root=tennis_multiview/matches
 ```
 
-`data.dataset_root` は必須のDATA相対パスです。`dataset.json` に登録された全clipについて、
+`data.dataset_root` は必須のDATA相対パスです。試合ディレクトリの `clips/` 内にある全clipについて、
 scene、metadata、完成マーカーを検証します。未完成clipやSLCS必須配列の欠落はエラーです。
 単独NPZやPLCSだけのsceneはこの入口の入力になりません。
 
 ```text
-<DATA>/<data.dataset_root>/
-├── dataset.json
-├── splits.json                           # 新規作成または検証して再利用
-└── videos/<video>/clips/<clip>/
-    ├── clip.json
-    ├── media/<camera>.mp4                 # 特徴を生成する場合に読む
-    └── annotations/
-        ├── tennis_scene/                 # 入力。内容は変更しない
-        └── dino_v3/
+matches/
+├── splits.json
+└── match_001/
+    ├── match.json
+    └── clips/clip_000/
+        ├── clip.json
+        ├── media/
+        └── annotations/tennis_scene/
             ├── annotation.json
-            └── <camera>.npz
+            ├── scene.json
+            └── exports/
 ```
 
 特徴仕様・品質規則・windowは共通の `data` 設定、encoderは `precompute`、

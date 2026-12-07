@@ -39,10 +39,10 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "projects",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
-            PathKind.FILE,
+            PathKind.DIRECTORY,
             must_exist=True,
             required=False,
         ),
@@ -112,7 +112,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--auto-binding-sha256", required=True)
     audit.add_argument("--terminal-gt", required=True, type=Path)
     audit.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
-    for name in ("projects", "match-settings", "visual-labels"):
+    audit.add_argument("--match-directory", required=True, type=Path)
+    audit.add_argument("--annotation-sha256", required=True)
+    for name in ("match-settings", "visual-labels"):
         audit.add_argument(f"--{name}", required=True, type=Path)
         audit.add_argument(f"--{name}-sha256", required=True)
 
@@ -126,7 +128,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     for name in (
                         "gt_id",
                         "match_default",
-                        "projects",
+                        "match_directory",
                         "terminal_gt",
                         "match_settings",
                         "visual_labels",
@@ -172,7 +174,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 auto_binding_sha256=args.auto_binding_sha256,
                 gt_document=paths.declared("gt_id").path,
                 auto_document=paths.declared("match_default").path,
-                projects=FileRef(paths.declared("projects").path, args.projects_sha256),
+                match_directory=paths.declared("match_directory").path,
+                annotation_sha256=args.annotation_sha256,
                 terminal_gt=paths.declared("terminal_gt").path,
                 match_settings=FileRef(
                     paths.declared("match_settings").path, args.match_settings_sha256

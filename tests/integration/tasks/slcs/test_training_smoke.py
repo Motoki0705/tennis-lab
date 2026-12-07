@@ -44,7 +44,7 @@ def test_dataset_model_loss_backward_smoke(
 ) -> None:
     index = build_slcs_dataset_fixture(
         tmp_path / "dataset",
-        SLCSFixtureDatasetConfig(videos=("video_000", "video_001"), num_frames=num_frames),
+        SLCSFixtureDatasetConfig(videos=("match_001", "match_002"), num_frames=num_frames),
     )
     split_file = index.root / "splits.json"
     assignments = generate_video_splits(index, val_ratio=0.0, test_ratio=0.0, seed=0)
@@ -237,9 +237,9 @@ def test_real_rgb_profile_normal_fit_saves_monitored_checkpoint(
     monkeypatch.delenv("TENNIS_REPRO_DIR", raising=False)
     index = build_slcs_dataset_fixture(
         tmp_path / "data" / "fixture",
-        SLCSFixtureDatasetConfig(videos=("video_000", "video_001"), num_frames=6),
+        SLCSFixtureDatasetConfig(videos=("match_001", "match_002"), num_frames=6),
     )
-    assignments = {"video_000": "train", "video_001": "val"}
+    assignments = {"match_001": "train", "match_002": "val"}
     save_split_file(index.root / "splits.json", assignments, seed=0, val_ratio=0.5, test_ratio=0.0)
     config_dir = Path(__file__).parents[4] / "src/tasks/slcs/configs"
     with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):

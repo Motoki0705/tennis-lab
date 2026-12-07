@@ -38,7 +38,6 @@ from src.tasks.slcs.visualization.renderer_3d import (
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     DatasetManifestError,
-    load_dataset_manifest,
 )
 from src.utils.hydra import hydra_main
 from src.utils.schema.court import COURT_COORD_SCALE_XYZ
@@ -49,13 +48,14 @@ SavezCompressed = Callable[..., None]
 def run(config: DictConfig) -> None:
     """Predict one clip camera and write artifacts."""
     runtime = SLCSPredictConfig.from_config(config)
-    dataset_manifest = load_dataset_manifest(runtime.data.dataset_root)
-    if runtime.clip_id not in dataset_manifest.clips:
-        raise DatasetManifestError(
-            f"clip_id {runtime.clip_id!r} is not present in the dataset manifest."
-        )
-    record = dataset_manifest.clips[runtime.clip_id]
-    clip_dir = runtime.data.dataset_root / str(record.path)
+    from src.tasks.slcs.data.annotation import SLCSDataIndex
+
+    index = SLCSDataIndex.load(runtime.data.dataset_root)
+    try:
+        record = next(record for record in index.clips if record.clip_id == runtime.clip_id)
+    except StopIteration:
+        raise DatasetManifestError(f"Unknown clip_id: {runtime.clip_id!r}") from None
+    clip_dir = index.clip_dir(record)
 
     data_config = runtime.data.pipeline
     manifest = ClipManifest.load(clip_dir)

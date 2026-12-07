@@ -24,7 +24,7 @@ from src.tasks.player_association.review.reader import (
 )
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
-    load_dataset_manifest,
+    load_match_clips,
 )
 from src.utils.checksum import dual_sha256
 from src.utils.schema.court import (
@@ -70,14 +70,14 @@ class AssociationReviewService:
     ) -> None:
         self.dataset, self.artifact_root = dataset.resolve(), artifact_root.resolve()
         self.sides = sides
-        self.manifest = load_dataset_manifest(self.dataset)
+        self.records = load_match_clips(self.dataset)
         labelled = [
             ClipLabels.load(within(self.dataset, path))
             for path in discover_labels(self.dataset)
         ]
         self.labels = {labels.clip_id: labels for labels in labelled}
-        if not set(self.labels).issubset(self.manifest.clips):
-            raise ValueError("Labels reference clips outside the dataset manifest")
+        if not set(self.labels).issubset(self.records):
+            raise ValueError("Labels reference clips outside the match inventory")
         self.diagnostics = SavedDiagnostics(score_reports, self.artifact_root)
         self._clips: OrderedDict[str, ReviewClip] = OrderedDict()
         self._images: OrderedDict[tuple[str, str, int], np.ndarray] = OrderedDict()
@@ -85,11 +85,11 @@ class AssociationReviewService:
 
     def catalog(self) -> dict[str, Any]:
         return {
-            "dataset": self.manifest.dataset_id,
+            "dataset": self.dataset.name,
             "dataset_root": str(self.dataset),
-            "source_clips": len(self.manifest.clips),
+            "source_clips": len(self.records),
             "labelled_clips": len(self.labels),
-            "unlabelled_clips": len(self.manifest.clips) - len(self.labels),
+            "unlabelled_clips": len(self.records) - len(self.labels),
             "label_boxes": sum(
                 len(camera.frames)
                 for labels in self.labels.values()
@@ -128,7 +128,7 @@ class AssociationReviewService:
         if clip_id not in self.labels:
             raise KeyError(f"Unknown labelled clip: {clip_id}")
         if clip_id not in self._clips:
-            record = self.manifest.clips[clip_id]
+            record = self.records[clip_id]
             manifest = ClipManifest.load(
                 within(self.dataset, self.dataset / record.path)
             )

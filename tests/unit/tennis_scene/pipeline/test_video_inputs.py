@@ -14,45 +14,44 @@ from tests.support.tennis_scene.video_dataset import add_clip
 
 @pytest.fixture
 def dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = tmp_path / "dataset"
-    for key in ("video_000/clip_000", "video_000/clip_001", "video_001/clip_000"):
+    root = tmp_path / "match_001"
+    for key in ("match_001/clip_000", "match_001/clip_001"):
         add_clip(root, key)
     monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 24))
     return root
 
 
-@pytest.mark.parametrize("selection,expected", [(None, ("video_000/clip_000", "video_000/clip_001")),
-    (("video_000/clip_001",), ("video_000/clip_001",))])
+@pytest.mark.parametrize("selection,expected", [(None, ("match_001/clip_000", "match_001/clip_001")),
+    (("match_001/clip_001",), ("match_001/clip_001",))])
 def test_video_all_and_explicit_subset_are_frozen(dataset: Path, selection, expected) -> None:
-    dataset_id, prepared = prepare_video_inputs(dataset, "video_000", selection)
-    add_clip(dataset, "video_000/clip_002")
-    assert dataset_id == "batch-fixture"
+    prepared = prepare_video_inputs(dataset, selection)
+    add_clip(dataset, "match_001/clip_002")
     assert tuple(clip.inputs.record.clip_id for clip in prepared) == expected
     assert all(clip.media.source.camera_ids == ("cam0", "cam1", "cam2") for clip in prepared)
 
 
-@pytest.mark.parametrize("video,selection,message", [
-    ("video_000", ("video_001/clip_000",), "another video"),
-    ("video_000", ("video_000/unknown",), "Unknown"),
-    ("video_000", ("video_000/clip_000", "video_000/clip_000"), "unique"),
-    ("video_000", (), "nonempty"), ("unknown", None, "nonempty"), ("../video", None, "video_id"),
+@pytest.mark.parametrize("selection,error,message", [
+    (("match_002/clip_000",), KeyError, "Unknown"),
+    (("match_001/unknown",), KeyError, "Unknown"),
+    (("match_001/clip_000", "match_001/clip_000"), ValueError, "unique"),
+    ((), ValueError, "nonempty"),
 ])
-def test_invalid_targets_create_no_outputs(dataset: Path, video: str, selection, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
-        prepare_video_inputs(dataset, video, selection)
+def test_invalid_targets_create_no_outputs(dataset: Path, selection, error, message: str) -> None:
+    with pytest.raises(error, match=message):
+        prepare_video_inputs(dataset, selection)
     assert not list(dataset.rglob("annotations"))
 
 
 @pytest.mark.parametrize("change,message", [
-    ({"num_frames": 23}, "timeline"), ({"video_paths": ["cam0.mp4"] * 3}, "one-to-one"),
-    ({"camera_ids": ["cam0", "cam0", "cam2"]}, "duplicates"),
-    ({"dataset_id": "foreign"}, "another dataset"), ({"video_paths": ["cam0.mp4", "cam1.mp4", "missing.mp4"]}, "missing"),
+    ({"num_frames": 23}, "timeline"), ({"video_paths": ["cam0.mp4"] * 3}, "invalid paths"),
+    ({"camera_ids": ["cam0", "cam0", "cam2"]}, "must align"),
+    ({"clip_id": "match_002/clip_001"}, "disagrees with directory"), ({"video_paths": ["cam0.mp4", "cam1.mp4", "missing.mp4"]}, "invalid paths"),
 ])
 def test_invalid_clip_manifest_stops_preflight(dataset: Path, change: dict, message: str) -> None:
-    path = dataset / "videos/video_000/clips/clip_001/clip.json"
+    path = dataset / "clips/clip_001/clip.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
     with pytest.raises(ValueError, match=message):
-        prepare_video_inputs(dataset, "video_000")
+        prepare_video_inputs(dataset)
     assert not list(dataset.rglob("annotations"))
 
 
@@ -63,13 +62,13 @@ def test_invalid_clip_manifest_stops_preflight(dataset: Path, change: dict, mess
 ])
 def test_actual_camera_media_must_be_synchronized(dataset: Path, monkeypatch: pytest.MonkeyPatch, info: VideoInfo, message: str) -> None:
     monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info",
-        lambda path: info if path.parent.name == "clip_001" and path.stem == "cam2" else VideoInfo(30., 1280, 720, 24))
+        lambda path: info if path.parent.parent.name == "clip_001" and path.stem == "cam2" else VideoInfo(30., 1280, 720, 24))
     with pytest.raises(ValueError, match=message):
-        prepare_video_inputs(dataset, "video_000")
+        prepare_video_inputs(dataset)
     assert not list(dataset.rglob("annotations"))
 
 
 def test_actual_media_must_match_registered_timeline(dataset: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", lambda _: VideoInfo(30., 1280, 720, 25))
     with pytest.raises(ValueError, match="Actual media timeline"):
-        prepare_video_inputs(dataset, "video_000")
+        prepare_video_inputs(dataset)

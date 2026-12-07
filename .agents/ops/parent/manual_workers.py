@@ -1471,17 +1471,21 @@ def cancel_worker_launch(
     ):
         raise ValueError("no matching manual worker turn to cancel")
     attempt = repair_for_run(task, directory)
+    launcher = object_value(task.get("manual_launcher", {}))
+    unclaimed = unclaimed_repair(task, directory)
     if "repair" in turns[-1] and (
         attempt is None
-        or attempt["launch_state"] != "starting"
-        or not attempt.get("launch_claim")
         or attempt["request"] != turns[-1]["repair"]
+        or not (
+            unclaimed
+            or (attempt["launch_state"] == "starting" and attempt.get("launch_claim"))
+        )
     ):
-        raise ValueError("no matching started repair claim to cancel")
-    launcher = object_value(task.get("manual_launcher", {}))
-    if launcher.get("directory") != str(directory):
-        raise ValueError("manual launcher liveness is unconfirmed")
-    require_launcher_exited(launcher)
+        raise ValueError("no matching repair reservation to cancel")
+    if not unclaimed:
+        if launcher.get("directory") != str(directory):
+            raise ValueError("manual launcher liveness is unconfirmed")
+        require_launcher_exited(launcher)
     # The common runner creates this directory before starting the worker CLI.
     # Check after confirming exit so the launcher cannot create it later.
     if not directory_absent(directory):
@@ -1492,7 +1496,11 @@ def cancel_worker_launch(
         raise ValueError(
             "could not confirm unstarted worker log; inspect the journal before retrying"
         )
-    evidence = "Manual launcher exited without creating the reserved run directory."
+    evidence = (
+        "Repair reservation was never claimed for launch."
+        if unclaimed
+        else "Manual launcher exited without creating the reserved run directory."
+    )
     if attempt is not None:
         attempt["launch_state"] = "cancelled_unstarted"
         attempt.pop("launch_claim", None)
@@ -1501,7 +1509,7 @@ def cancel_worker_launch(
         session.store,
         task,
         directory,
-        code=launcher.get("exit_code"),
+        code=None if unclaimed else launcher.get("exit_code"),
         stderr=evidence.encode(),
         reason="cancelled_unstarted",
         evidence=evidence,
@@ -1514,6 +1522,19 @@ def cancel_worker_launch(
         "result": "cancelled_unstarted",
         "log_publication": log_result,
     }
+
+
+def unclaimed_repair(task: dict[str, Any], directory: Path) -> bool:
+    attempt = repair_for_run(task, directory)
+    return bool(
+        attempt
+        and attempt["delegation_id"] == task["delegation_id"]
+        and attempt["launch_state"] == "reserved"
+        and not attempt.get("launch_claim")
+        and not attempt.get("claim_process")
+        and task.get("manual_launcher", {}).get("directory") != str(directory)
+        and directory_absent(directory)
+    )
 
 
 def run_worker(
@@ -2101,6 +2122,23 @@ def inspect_manual(
                 "result": "runtime_unconfirmed",
                 "run_dir": str(directory),
                 "final_file": None,
+                **(
+                    {
+                        "next_actions": [
+                            {
+                                "command": "cancel-worker-launch",
+                                "arguments": {
+                                    "parent": session.parent,
+                                    "child": child,
+                                    "worker": session.worker,
+                                    "run_dir": str(directory),
+                                },
+                            }
+                        ],
+                    }
+                    if unclaimed_repair(task, directory)
+                    else {}
+                ),
                 **result_fields,
             }
         validate_run(task, directory)

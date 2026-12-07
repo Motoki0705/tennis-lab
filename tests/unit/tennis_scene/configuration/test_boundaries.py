@@ -26,7 +26,7 @@ def test_configuration_package_contains_only_a_docstring() -> None:
     [
         ("common", set()),
         ("pipeline", {"common", "dataset"}),
-        ("clip_studio", {"common"}),
+        ("human_annotation", {"common"}),
         ("dataset", {"common"}),
         ("visualization", {"common"}),
         ("blender", {"common"}),

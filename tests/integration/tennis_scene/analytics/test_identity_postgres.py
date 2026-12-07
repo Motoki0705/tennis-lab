@@ -419,8 +419,8 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
                 str(release),
                 "--manifest-sha256",
                 pin,
-                "--projects",
-                str(inputs.projects),
+                "--match-directory",
+                str(inputs.match_directory),
                 "--data-root",
                 str(inputs.data_root),
                 "--owner-team",
@@ -675,7 +675,7 @@ def test_hybrid_pins_detached_auto_links_for_native_annotated_release(
     link_options = ["--auto-identity-dir", str(detached), "--identity-links-sha256", digest(detached_links)]
     gt_options = [
         "ingest", "--release-root", str(release), "--manifest-sha256", pin,
-        "--projects", str(inputs.projects), "--data-root", str(inputs.data_root),
+        "--match-directory", str(inputs.match_directory), "--data-root", str(inputs.data_root),
         "--owner-team", owner,
     ]
     gt = json.loads(_call(capsys, gt_options))

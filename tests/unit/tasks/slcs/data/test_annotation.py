@@ -23,7 +23,6 @@ from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     DatasetManifestError,
     UnsupportedDatasetVersionError,
-    register_exported_clip,
     split_clip_id,
     validate_id_component,
 )
@@ -39,7 +38,7 @@ from tests.support.tennis_scene.annotations import (
 
 
 def test_manifest_symbols_are_consumed_from_canonical_module() -> None:
-    assert split_clip_id("video_000/clip_000") == ("video_000", "clip_000")
+    assert split_clip_id("match_001/clip_000") == ("match_001", "clip_000")
     with pytest.raises(DatasetManifestError):
         split_clip_id("../x/clip")
     with pytest.raises(DatasetManifestError):
@@ -59,11 +58,11 @@ def test_test_only_dataset_builder_has_no_production_module() -> None:
 def test_index_and_manifest_roundtrip(synthetic_dataset: SLCSDataIndex) -> None:
     index = SLCSDataIndex.load(synthetic_dataset.root)
     assert [record.clip_id for record in index.clips] == [
-        "video_000/clip_000",
-        "video_001/clip_000",
-        "video_002/clip_000",
+        "match_001/clip_000",
+        "match_002/clip_000",
+        "match_003/clip_000",
     ]
-    assert index.video_ids() == ("video_000", "video_001", "video_002")
+    assert index.match_ids() == ("match_001", "match_002", "match_003")
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     assert manifest.camera_ids == ("cam0", "cam1")
     assert manifest.media_path("cam0").is_file()
@@ -82,12 +81,12 @@ def test_annotation_roundtrip(synthetic_dataset: SLCSDataIndex) -> None:
 
 def test_v3_annotation_roundtrip_preserves_the_reconstruction_masks(tmp_path: Path) -> None:
     dataset = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",)),
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",)),
     )
     manifest = ClipManifest.load(dataset.clip_dir(dataset.clips[0]))
     scene = load_slcs_annotation(manifest)
     publish_dataset_annotations(
-        dataset.root, {manifest.clip_id: with_fixture_ball_events(scene)}, overwrite=True,
+        manifest.clip_dir.parent.parent, {manifest.clip_id: with_fixture_ball_events(scene)}, overwrite=True,
     )
     updated = load_slcs_annotation(manifest)
     assert updated.schema_version == 3
@@ -104,7 +103,7 @@ def test_fixture_publishes_through_the_component_store(
     marker_path = slcs_annotation_dir(clip_dir) / SLCS_ANNOTATION_FILENAME
     marker = json.loads(marker_path.read_text())
 
-    assert clip_payload["sync_source"] == "clip_studio"
+    assert clip_payload["created_by"] == "human"
     assert marker["generator"] == "src.tennis_scene"
     assert marker["scene_index"] == "scene.json" and marker["scene_result"].startswith("exports/")
     scene = load_slcs_annotation(ClipManifest.load(clip_dir))
@@ -118,7 +117,7 @@ def test_fixture_publishes_through_the_component_store(
 def test_v1_layout_marker_is_rejected(tmp_path: Path) -> None:
     """A marker naming scene.npz directly (the retired v1 layout) is never read."""
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     marker_path = slcs_annotation_dir(clip_dir) / SLCS_ANNOTATION_FILENAME
@@ -129,31 +128,30 @@ def test_v1_layout_marker_is_rejected(tmp_path: Path) -> None:
         load_slcs_annotation(ClipManifest.load(clip_dir))
 
 
-def test_duplicate_registration_is_idempotent(
+def test_reloading_clip_inventory_is_idempotent(
     synthetic_dataset: SLCSDataIndex,
 ) -> None:
     manifest = ClipManifest.load(synthetic_dataset.clip_dir(synthetic_dataset.clips[0]))
-    register_exported_clip(synthetic_dataset.root, manifest.manifest_path)
     index = SLCSDataIndex.load(synthetic_dataset.root)
     assert [record.clip_id for record in index.clips].count(manifest.clip_id) == 1
 
 
 def test_appending_new_video_keeps_existing(tmp_path: Path) -> None:
     root = tmp_path / "dataset"
-    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("video_000",)))
-    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("video_001",)))
-    assert [record.video_id for record in SLCSDataIndex.load(root).clips] == [
-        "video_000",
-        "video_001",
+    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("match_001",)))
+    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("match_002",)))
+    assert [record.match_id for record in SLCSDataIndex.load(root).clips] == [
+        "match_001",
+        "match_002",
     ]
 
 
 def test_unsupported_dataset_version_uses_canonical_error(tmp_path: Path) -> None:
     root = tmp_path / "dataset"
-    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("video_000",)))
-    index_path = root / "dataset.json"
+    build_slcs_dataset_fixture(root, SLCSFixtureDatasetConfig(videos=("match_001",)))
+    index_path = root / "match_001/clips/clip_000/clip.json"
     payload = json.loads(index_path.read_text())
-    payload["version"] = 99
+    payload["schema_version"] = 99
     index_path.write_text(json.dumps(payload))
     with pytest.raises(UnsupportedDatasetVersionError):
         SLCSDataIndex.load(root)
@@ -161,7 +159,7 @@ def test_unsupported_dataset_version_uses_canonical_error(tmp_path: Path) -> Non
 
 def test_missing_marker_is_explicitly_incomplete(tmp_path: Path) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     (slcs_annotation_dir(clip_dir) / SLCS_ANNOTATION_FILENAME).unlink()
@@ -172,7 +170,7 @@ def test_missing_marker_is_explicitly_incomplete(tmp_path: Path) -> None:
 
 def test_manifest_digest_mismatch_is_rejected(tmp_path: Path) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     manifest_path = clip_dir / "clip.json"
@@ -185,7 +183,7 @@ def test_manifest_digest_mismatch_is_rejected(tmp_path: Path) -> None:
 
 def test_marker_shape_mismatch_is_rejected(tmp_path: Path) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     marker_path = slcs_annotation_dir(clip_dir) / SLCS_ANNOTATION_FILENAME
@@ -204,7 +202,7 @@ def test_marker_shape_mismatch_is_rejected(tmp_path: Path) -> None:
             lambda payload: payload["video_paths"].__setitem__(
                 0, "../../../etc/passwd"
             ),
-            "escapes",
+            "invalid paths",
         ),
         (
             lambda payload: payload.__setitem__(
@@ -220,7 +218,7 @@ def test_clip_manifest_or_scene_mismatch_is_rejected(
     message: str,
 ) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     manifest_path = clip_dir / "clip.json"
@@ -234,7 +232,7 @@ def test_clip_manifest_or_scene_mismatch_is_rejected(
 
 def test_marker_must_record_every_required_array(tmp_path: Path) -> None:
     index = build_slcs_dataset_fixture(
-        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("video_000",))
+        tmp_path / "dataset", SLCSFixtureDatasetConfig(videos=("match_001",))
     )
     clip_dir = index.clip_dir(index.clips[0])
     marker_path = slcs_annotation_dir(clip_dir) / SLCS_ANNOTATION_FILENAME
@@ -246,7 +244,7 @@ def test_marker_must_record_every_required_array(tmp_path: Path) -> None:
 
 
 def test_scene_requires_calibration_for_every_manifest_camera(tmp_path: Path) -> None:
-    config = SLCSFixtureDatasetConfig(videos=("video_000",))
+    config = SLCSFixtureDatasetConfig(videos=("match_001",))
     index = build_slcs_dataset_fixture(tmp_path / "dataset", config)
     manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
     partial = make_fixture_scene(config, np.random.default_rng(0), manifest.camera_ids[:-1])

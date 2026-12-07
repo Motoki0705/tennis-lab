@@ -46,7 +46,6 @@ from parent.snapshot import snapshot
 from parent.state import Store
 from parent.work_targets import require_separate_self_prs
 
-FINAL_STAGES = {"completed", "transferred"}
 OBSERVE_MERGE_STAGES = {"merge_pending", "post_merge_wait"}
 PIN_FIELDS = ("number", "head_sha", "base_ref", "base_sha", "issues")
 
@@ -201,7 +200,7 @@ def template(path: Path, session: ParentSession) -> dict[str, Any]:
             fill["review_instruction"] = "現行の受入条件でレビューする指示に更新する。"
         knowledge = []
         for old in state["targets"].values():
-            if old["stage"] in FINAL_STAGES:
+            if old["stage"] in blocker_resolution.TERMINAL_STAGES:
                 continue
             stage = old.get("resume_stage", old["stage"])
             if stage == "repair_pending":
@@ -260,7 +259,7 @@ def prepare_entries(
     active = {
         t["number"]: t
         for t in state["targets"].values()
-        if t["stage"] not in FINAL_STAGES
+        if t["stage"] not in blocker_resolution.TERMINAL_STAGES
     }
     if set(active) != set(pins) or not active:
         raise ValueError("rebind spec must identify each unfinished PR exactly once")

@@ -13,6 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from src.tennis_web.backend.access_store import WEB_SCHEMA
 from src.tennis_web.backend.admin.__main__ import main as web_admin
 from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.match_list import registered_c16
@@ -69,7 +70,10 @@ def web_client(postgres_db: Engine) -> Iterator[tuple[TestClient, str]]:
     assert web_admin(["db", "upgrade"], url=postgres_db.url, schema=schema) == 0
     try:
         with (
-            postgres_db.connect().execution_options(isolation_level="REPEATABLE READ") as connection,
+            postgres_db.connect().execution_options(
+                isolation_level="REPEATABLE READ",
+                schema_translate_map={WEB_SCHEMA: schema},
+            ) as connection,
             connection.begin(),
         ):
             publish_match_list(connection, registered_c16(), None)

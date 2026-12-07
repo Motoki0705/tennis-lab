@@ -27,7 +27,7 @@ TOPICS = (
     (
         "SKILL.md#レビューと受入",
         "正式レビューとマージ",
-        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-continue merge-rebind merge-confirm",
+        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-abandon merge-continue merge-rebind merge-confirm",
     ),
     (
         "SKILL.md#レビューと受入",
@@ -60,7 +60,7 @@ EXAMPLES = {
     "create-child": "create-child --spec -\ncreate-child-template で作った input を渡す。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",
     "record-worker-ended": "record-worker-ended --child 1217 --worker quality --delegation-id DELEGATION_ID --evidence-file ended.md\nstatusで対象IDを取得し、runnerと子孫の終了・回収を照合した根拠を書く。",
-    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。",
+    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。検証対象を一つに絞る場合は --pr PR を加える。",
     "review-request": "review-request --prs 1250\nPR本文と対象HEADの受領済みワーカー結果を使う。重点は --instruction、依頼理由は --reason。再送時は既存runを返す。",
     "review-preflight": "review-preflight --issues 1217\n着手時の閉鎖予定Issueを照合する。PR作成後は --prs 1250 を指定する。記録専用は --operation merge-knowledge --evidence-file verified.json を追加する。",
     "merge-knowledge": (
@@ -79,6 +79,7 @@ EXAMPLES = {
         "記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。結果は receive-worker で受け取る。"
     ),
     "merge-hold": "merge-hold --run-id RUN --reason 確認する理由\n以降の自動修正起動とマージ送信を保留する。稼働中の旧controllerが保留に未対応の場合はエラーを返す。",
+    "merge-abandon": "merge-abandon --run-id RUN --pr 1250 --reason 取り下げた理由\nGitHubで閉じた未マージPRのレビュー進行を終了し、未解決の指摘をPR取り下げとして記録する。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
     "merge-rebind": "merge-rebind --run-id RUN --template\n返された input の理由などを記入し、案内された --spec - に渡す。再結合後は同じrunを続行する。",

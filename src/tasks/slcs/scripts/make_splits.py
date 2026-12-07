@@ -4,7 +4,7 @@ issue #634 dataset.
 
 Usage:
     python -m src.tasks.slcs.scripts.make_splits
-    python -m src.tasks.slcs.scripts.make_splits data.dataset_root=tennis_scene_dataset
+    python -m src.tasks.slcs.scripts.make_splits data.dataset_root=tennis_multiview/matches
     python -m src.tasks.slcs.scripts.make_splits splits.val_ratio=0.2 splits.seed=1
 
 Notes:

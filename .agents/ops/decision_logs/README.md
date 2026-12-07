@@ -370,9 +370,11 @@ The public tree keeps the existing worker files in place:
           # Existing instruction.md, final.md and meta.json stay unchanged.
 ```
 
-Each event is the exact shared `{record, sanitization}` envelope. Every README is
-derived from the public event set and existing worker files at that HEAD. The
-renderer never reads private capture/publication state or calls an LLM. It orders
+Each event is the exact shared `{record, sanitization}` envelope. Publication
+regenerates navigation for the target parent's public events and worker files at
+that HEAD. The root index and its pages list parent directories from Git.
+Previously published parent pages keep their paths and are refreshed when that
+parent publishes. The renderer uses only public files. It orders
 references causally, uses time/ID only to break ties between independent records,
 and separates activities, including branches and joins. Tables show
 **時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠**.
@@ -386,7 +388,7 @@ When worker files arrive later, it links both ways with their existing folder's
 README; the earlier turn address remains valid, including an initial retry after
 a pre-start refusal. Worker instruction/final contents are linked, not duplicated.
 
-Every worker-only parent receives navigation, even when the input has no events.
+The full-tree audit renderer includes worker-only parents, even when the input has no events.
 The turn key is `(repo.casefold(), parent, issue, delegation_key, sequence)`;
 activity, phase and initial/resume are not identity keys. The inventory is the
 union of validated worker triples and event-scoped turns. Counts separate the
@@ -401,7 +403,10 @@ A failed turn can have a README without pretending that a final was published.
 Private pending work is visible only through published typed observations;
 otherwise **公開待ち** directs readers to `decision-log-status` for reconciliation.
 An open PR remains labelled as observed at that snapshot. Later main arrival is
-recognized from validated files in the input tree. The publication service reconciles late files. Operators can use `publish-decision-log --retry` for a specific repair.
+recognized from validated files in the input tree. Git paths identify parents
+whose worker files still need navigation. Their README pages can be published
+by scheduled recovery or `publish-decision-log --retry`, including parents with
+no decision events.
 
 ### Typed turn and termination observations
 
@@ -509,26 +514,29 @@ public error code and block generation without masking the offending value.
 ## Publication exception and recovery
 
 This is a distinct exception from the [worker three-file exception](../worker_logs/README.md#専用prと限定merge例外).
-The dedicated branch is `decision-log/parent-<P>/<random-batch-key>`; detached
-publication worktrees are created only below the original repo's
-`.claude/worktrees/decision-log-<batch-key>-<revision>`. Each revision is one commit
-whose sole parent is its pinned main. The command may create and merge this log PR
+The dedicated branch is `decision-log/parent-<P>/<random-batch-key>`. New revisions
+use a temporary Git index and retain the verified commit in a local ref until
+confirmation. Older revisions with an existing detached checkout can resume below
+the original repo's `.claude/worktrees/decision-log-<batch-key>-<revision>`.
+Each revision is one commit whose sole parent is its pinned main. The command may create and merge this log PR
 without Codex review, `Python` or `AGENT_AUTO_MERGE` only after checking:
 
 - The complete raw Git diff, old/new modes and blob bytes. New events must use
   their canonical parent/activity/ID paths and match the frozen journal envelopes.
   Existing events and all worker files are immutable. Deletions, renames, symlinks,
   executable files, gitlinks, extra files and code/rule changes are rejected.
-- The complete schema, graph, metadata, public text, paths and links. Required
-  READMEs must exist and match regeneration from that PR's HEAD byte for byte;
-  arbitrary text, missing pages and orphan README changes fail closed.
+- The schema, graph, metadata, public text, paths and links in the publication
+  scope, with new event IDs checked against the full filename inventory. Required
+  READMEs must match regeneration from that PR's HEAD byte for byte. Revisions
+  prepared by the previous renderer retain their original full-tree check.
 - Origin/repository, branch, fixed marker, exact HEAD, main base ref, changed-file
   count and every paginated GitHub PR file/status, followed by a fresh PR check.
 
-Before merging, fetch current main and compare its log tree with the pinned base.
-When a descendant has the same log tree, reuse the verified revision. A changed
-log tree requires full regeneration and an exact lease to update the same PR branch.
-Three observed log tree advances yield `pending / main_advanced` for
+Before merging, fetch current main and compare the target parent subtree, root
+index and parent directory list with the pinned base. A descendant with identical
+inputs can reuse the verified revision. Changed inputs require regeneration in
+that scope and an exact lease to update the same PR branch.
+Three observed advances affecting those inputs yield `pending / main_advanced` for
 an explicit later retry, without waiting or polling. Other parents' and children's
 events and links are retained. A stale GitHub `base.sha` is a snapshot, not a reason
 to erase main updates. The merge is HEAD-bound. Confirm the actual merge tree's

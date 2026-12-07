@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from lib.git_environment import git_environment
 from parent import metrics
+from parent.publication_deadline import github_timeout, publication_dispatch
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 
@@ -136,7 +137,7 @@ class GitHub:
             input=json.dumps(payload).encode() if payload is not None else None,
             capture_output=True,
             check=False,
-            timeout=60,
+            timeout=github_timeout(method),
         )
         raw = result.stdout
         response_status = None
@@ -480,6 +481,47 @@ class Publisher:
             f"Publish worker log for issue {source['issue']} turn {source['sequence']}"
         )
 
+    def index_commit(self, base: str, files: dict[str, bytes], message: str) -> str:
+        """Build a one-parent commit using an isolated Git index and exact blobs."""
+        with tempfile.TemporaryDirectory(prefix="publication-index-") as directory:
+            root = Path(directory)
+            index = root / "index"
+            names = sorted(files)
+            self.git("read-tree", base, index=index)
+            entries = []
+            for offset in range(0, len(names), 100):
+                selected = names[offset : offset + 100]
+                paths = []
+                for i, name in enumerate(selected, offset):
+                    path = root / str(i)
+                    path.write_bytes(files[name])
+                    paths.append(str(path))
+                blobs = self.git(
+                    "hash-object", "-w", "--no-filters", "--", *paths
+                ).split()
+                require(len(blobs) == len(selected), "git_failed")
+                entries.extend(
+                    b"100644 " + blob + b"\t" + name.encode() + b"\0"
+                    for name, blob in zip(selected, blobs, strict=True)
+                )
+            self.git(
+                "update-index",
+                "-z",
+                "--index-info",
+                stdin=b"".join(entries),
+                index=index,
+            )
+            tree = self.git("write-tree", index=index).decode().strip()
+        sign = self.git(
+            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
+        ).strip()
+        signing = ("-S",) if sign == b"true" else ()
+        return (
+            self.git("commit-tree", *signing, tree, "-p", base, "-m", message)
+            .decode()
+            .strip()
+        )
+
     def commit_from_index(self, row: dict[str, Any], files: dict[str, bytes]) -> str:
         ref = f"refs/heads/{row['branch']}"
         refs = (
@@ -509,38 +551,7 @@ class Publisher:
             not self.git("ls-tree", row["base"], "--", *directories).strip(),
             "record_already_exists",
         )
-        with tempfile.TemporaryDirectory(prefix="worker-log-index-") as directory:
-            index = Path(directory) / "index"
-            self.git("read-tree", row["base"], index=index)
-            entries = []
-            for name, raw in sorted(targets.items()):
-                blob = self.git("hash-object", "-w", "--stdin", stdin=raw).strip()
-                entries.append(b"100644 " + blob + b"\t" + name.encode() + b"\0")
-            self.git(
-                "update-index",
-                "-z",
-                "--index-info",
-                stdin=b"".join(entries),
-                index=index,
-            )
-            tree = self.git("write-tree", index=index).decode().strip()
-        sign = self.git(
-            "config", "--type=bool", "--default=false", "--get", "commit.gpgSign"
-        ).strip()
-        signing = ("-S",) if sign == b"true" else ()
-        head = (
-            self.git(
-                "commit-tree",
-                *signing,
-                tree,
-                "-p",
-                row["base"],
-                "-m",
-                self.commit_message(row),
-            )
-            .decode()
-            .strip()
-        )
+        head = self.index_commit(row["base"], targets, self.commit_message(row))
         self.verify(row, files, head)
         self.git("update-ref", ref, head, "0" * 40)
         return head
@@ -816,15 +827,16 @@ class Publisher:
                         require(
                             not row.get("pr_create_attempted"), "pr_creation_uncertain"
                         )
-                        row.update(pr_create_attempted=True, stage="pr_create")
-                        journal.atomic(self.path, row)
-                        created = self.github.create(
-                            row["branch"],
-                            f"workerログ: #{meta['issue']} turns {turns}"
-                            if "members" in row
-                            else f"workerログ: #{meta['issue']} turn {meta['turn']['sequence']}",
-                            row["pr_body"],
-                        )
+                        with publication_dispatch():
+                            row.update(pr_create_attempted=True, stage="pr_create")
+                            journal.atomic(self.path, row)
+                            created = self.github.create(
+                                row["branch"],
+                                f"workerログ: #{meta['issue']} turns {turns}"
+                                if "members" in row
+                                else f"workerログ: #{meta['issue']} turn {meta['turn']['sequence']}",
+                                row["pr_body"],
+                            )
                     number = created.get("number")
                     if type(number) is not int or number <= 0:
                         raise PublicationError(
@@ -876,15 +888,16 @@ class Publisher:
                         },
                         sort_keys=True,
                     )
-                row.update(
-                    state="pending",
-                    error=None,
-                    merge_attempted=True,
-                    stage="merge_attempted",
-                )
-                row.pop("merge_http_status", None)
-                journal.atomic(self.path, row)
-                self.github.merge(row["pr_number"], row["head"])
+                with publication_dispatch():
+                    row.update(
+                        state="pending",
+                        error=None,
+                        merge_attempted=True,
+                        stage="merge_attempted",
+                    )
+                    row.pop("merge_http_status", None)
+                    journal.atomic(self.path, row)
+                    self.github.merge(row["pr_number"], row["head"])
                 row["merge_http_status"] = 200
                 self.confirm_main(row, files, self.pr(row))
                 return journal.view(row)

@@ -257,10 +257,14 @@ def remaining_publications(
     decision logs, or None if no batch exists. Unknown/missing values stay None.
     Unreadable storage stays visible as blocked inventory with an unknown count.
     """
-    from decision_logs.capture import status as capture_status
-    from decision_logs.journal import Journal
-    from decision_logs.publication_state import read as publication_read
+    workers = remaining_worker_publications(repo, parent, state_dir=state_dir)
+    decision = remaining_decision_publication(repo, parent, state_dir=state_dir)
+    return workers if decision is None else [*workers, decision]
 
+
+def remaining_worker_publications(
+    repo: str, parent: int, *, state_dir: Path
+) -> list[RemainingPublication]:
     result: list[RemainingPublication] = []
     root = worker_root(repo, state_dir)
     for path, row, reason in _worker_entries(root, parent, repo):
@@ -290,6 +294,16 @@ def remaining_publications(
         if action is not None:
             item["next_action"] = action
         result.append(item)
+    return result
+
+
+def remaining_decision_publication(
+    repo: str, parent: int, *, state_dir: Path
+) -> RemainingPublication | None:
+    from decision_logs.capture import status as capture_status
+    from decision_logs.journal import Journal
+    from decision_logs.publication_state import automatic_merge_retry
+    from decision_logs.publication_state import read as publication_read
 
     decision_path: Path | None = None
     try:
@@ -307,14 +321,11 @@ def remaining_publications(
             raise
         if decision_path is None:
             decision_path = Journal(state_dir, repo, parent).path
-        result.append(
-            _unavailable_journal(
-                decision_path.relative_to(state_dir),
-                journal.unavailable_reason(exc),
-                parent=parent,
-            )
+        return _unavailable_journal(
+            decision_path.relative_to(state_dir),
+            journal.unavailable_reason(exc),
+            parent=parent,
         )
-        return result
     count = sum(r["publication_status"] != "published" for r in statuses)
     incomplete_capture = capture["status"] != "captured"
     batch = next((b for b in document["batches"] if b["state"] != "merged"), None)
@@ -323,34 +334,48 @@ def remaining_publications(
         blocked = next(
             (r["error"] for r in statuses if r["publication_status"] == "blocked"), None
         )
-        result.append(
-            {
-                "kind": "decision_log",
-                "parent": parent,
-                "issue": None,
-                "public_key": batch["key"] if batch else None,
-                "sequence": None,
-                "state": batch["state"]
+        item: RemainingPublication = {
+            "kind": "decision_log",
+            "parent": parent,
+            "issue": None,
+            "public_key": batch["key"] if batch else None,
+            "sequence": None,
+            "state": batch["state"]
+            if batch
+            else "captured"
+            if incomplete_capture
+            else "blocked"
+            if blocked
+            else "unprepared",
+            "stage": batch["stage"]
+            if batch
+            else "capture_incomplete"
+            if incomplete_capture
+            else "awaiting_publication",
+            "error": (batch["error"] if batch else blocked)
+            or ("input_capture_failed" if incomplete_capture else None),
+            "pr_number": batch["pr_number"] if batch else None,
+            "pr_head": revisions[-1]["head"] if revisions else None,
+            "unpublished_count": None if incomplete_capture else count,
+            "batch_key": batch["key"] if batch else None,
+        }
+        if (
+            item["state"] == "blocked"
+            and not incomplete_capture
+            and (
+                not automatic_merge_retry(batch)
                 if batch
-                else "captured"
-                if incomplete_capture
-                else "blocked"
-                if blocked
-                else "unprepared",
-                "stage": batch["stage"]
-                if batch
-                else "capture_incomplete"
-                if incomplete_capture
-                else "awaiting_publication",
-                "error": (batch["error"] if batch else blocked)
-                or ("input_capture_failed" if incomplete_capture else None),
-                "pr_number": batch["pr_number"] if batch else None,
-                "pr_head": revisions[-1]["head"] if revisions else None,
-                "unpublished_count": None if incomplete_capture else count,
-                "batch_key": batch["key"] if batch else None,
-            }
-        )
-    return result
+                else all(
+                    r["publication_status"] in {"published", "blocked"}
+                    for r in statuses
+                )
+            )
+        ):
+            item["next_action"] = (
+                "Fix the failure before retrying decision log publication."
+            )
+        return item
+    return None
 
 
 def continue_workers(
@@ -411,9 +436,8 @@ def continue_workers(
             if not dry_run:
                 # service.publish rechecks ready/pending journals at its own
                 # entry. Other actions need the check before this sweep acts.
-                if action != "continue_publication":
+                if action == "inspect_original_run" and src.get("run_directory"):
                     require_owner(owner_check)
-                if row["state"] == "captured" and src.get("run_directory"):
                     runtime = Runtime(RUNNER)
                     proof = runtime.inspect(Path(src["run_directory"]))
                     if runtime.ended(proof):

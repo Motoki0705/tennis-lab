@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.point_outcome.evaluation import (
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import InputMode
 from src.tennis_scene.analytics.point_outcome.scoring import AnchorPolicy, ScoreChain
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 _TABLES = Base.metadata.tables
 _OUTCOME_KEY = (

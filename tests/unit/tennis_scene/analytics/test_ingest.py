@@ -22,6 +22,8 @@ from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
     make_ingest_fixture,
+    read_fixture_annotation,
+    write_fixture_annotation,
     write_json,
     write_sums,
 )
@@ -35,7 +37,7 @@ def inputs(tmp_path: Path) -> IngestFixture:
 def _scores(inputs: IngestFixture) -> ScoredVideo:
     return read_scores(
         read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256),
-        inputs.projects,
+        inputs.match_directory,
         inputs.resolver(),
     )
 
@@ -43,10 +45,9 @@ def _scores(inputs: IngestFixture) -> ScoredVideo:
 def _project_clips(
     inputs: IngestFixture,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    document = json.loads(inputs.projects.read_bytes())
-    project = document["projects"]["video_000"]
+    project = read_fixture_annotation(inputs.match_directory)
     return (
-        document,
+        project,
         project,
         sorted(project["clips"], key=lambda clip: clip["start_sec"]),
     )
@@ -194,7 +195,7 @@ def test_score_join_rejects_bad_inputs(
         clips[1]["score"]["before"]["points"] = [0, 1]
         if mutation == "anchor":
             clips[1]["score"]["before_source"] = "anchor"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
     with pytest.raises(ValueError, match=error):
         _scores(inputs)
 
@@ -202,14 +203,15 @@ def test_score_join_rejects_bad_inputs(
 def test_projects_digest_is_checked_against_the_bytes_used_for_scores(
     inputs: IngestFixture,
 ) -> None:
-    old_hash = digest(inputs.projects)
-    inputs.projects.write_bytes(inputs.projects.read_bytes() + b"\n")
-    with pytest.raises(ValueError, match=r"projects.json SHA-256 mismatch"):
+    old_hash = inputs.annotation_sha256
+    path = inputs.layout.score_json
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match=r"Match annotation SHA-256 mismatch"):
         read_scores(
             read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256),
-            inputs.projects,
+            inputs.match_directory,
             inputs.resolver(),
-            projects_sha256=old_hash,
+            annotation_sha256=old_hash,
         )
 
 
@@ -221,7 +223,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
         clip["score"]["server"] = serving_team
         clip["score"]["before"] = {"games": [1, 1], "points": points}
     clips[-1]["score"]["winner"] = "A"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
     scored = _scores(inputs)
     assert scored.reached_match_end is True
     assert scored.match_complete is False
@@ -232,7 +234,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
 
     clips[0]["score"]["before"]["points"] = [6, 1]
     clips[0]["score"]["server"] = "B"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
     with pytest.raises(ValueError, match="confirmed point after match completion"):
         _scores(inputs)
 
@@ -252,7 +254,7 @@ def test_terminal_score_and_complete_match_ledger_are_independent(
     for index, clip in enumerate(clips[1:], 1):
         if index - 1 in missing and clip["score"] is not None:
             clip["score"]["before_source"] = "anchor"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
 
     report = audit_report(prepare_ingest(_scores(inputs), None, {}))
     chain = report["score_chain"]
@@ -275,7 +277,7 @@ def test_a_later_tennis_set_with_zero_game_and_point_counts_is_not_match_open(
     }
     for clip in clips:
         clip["score"]["before"]["sets"] = [1, 0]
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
 
     chain = audit_report(prepare_ingest(_scores(inputs), None, {}))["score_chain"]
     assert chain["starts_at_match_open"] is False
@@ -300,7 +302,7 @@ def test_unconfirmed_clips_are_audited_without_inventing_a_point(
         clips[2]["score"]["before"]["points"] = [1, 0]
     else:
         clips[2]["score"]["before_source"] = "anchor"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
     report = audit_report(prepare_ingest(_scores(inputs), None, {}))
     middle = report["clips"][1]
     assert middle["score_status"] == status
@@ -332,7 +334,7 @@ def test_overlap_deduplicates_the_point_without_advancing_the_score_twice(
 
     document, _, clips = _project_clips(inputs)
     clips[1]["score"]["winner"] = "B"
-    write_json(inputs.projects, document)
+    write_fixture_annotation(inputs.match_directory, document)
     with pytest.raises(
         ValueError, match="duplicate point has conflicting confirmed scores"
     ):
@@ -731,7 +733,7 @@ def test_cli_audit_is_deterministic_and_recovers_counts_reasons_and_ids(
     assert report["input_hashes"]["v4_sha256sums_sha256"] == digest(
         inputs.root / "SHA256SUMS"
     )
-    assert report["input_hashes"]["projects_json_sha256"] == digest(inputs.projects)
+    assert report["input_hashes"]["projects_json_sha256"] == inputs.annotation_sha256
     assert report["clip_count"] == 3
     assert report["time_alignment"]["max_error_sec"] == 0
     assert report["score_chain"]["verified_links"] == 2

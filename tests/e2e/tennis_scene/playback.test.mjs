@@ -2,7 +2,7 @@
 // node --test tests/e2e/tennis_scene/playback.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Playback, segmentPercent, stepSeconds, zoomView} from '../../../src/tennis_scene/clip_studio/web/static/playback.js';
+import {Playback, segmentPercent, stepSeconds, zoomView} from '../../../src/tennis_scene/human_annotation/web/static/playback.js';
 
 globalThis.cancelAnimationFrame = () => {};
 globalThis.requestAnimationFrame = () => 1;

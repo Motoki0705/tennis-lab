@@ -48,7 +48,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
 from src.tennis_scene.analytics.statistics_outcomes import SHOT_ERRORS
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.tennis_web.backend.app import app
 from src.utils.configuration import PathResolver, RuntimePathRoots
 from src.utils.inference_benchmark_inputs import read_pinned_json
