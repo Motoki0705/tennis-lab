@@ -32,8 +32,9 @@ from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
 from src.tennis_scene.analytics.ingest import cli as ingest_cli
 from src.tennis_scene.analytics.ingest.input_files import json_object
-from src.tennis_scene.analytics.input_policy import MODES
+from src.tennis_scene.analytics.input_policy import MODES, SEQUENCE_MODES
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
     METRIC_DEFINITION_FIELDS,
     METRIC_DEFINITIONS,
     REVIEWED_SEQUENCE,
@@ -250,6 +251,12 @@ def _parser() -> argparse.ArgumentParser:
         fact_scope.add_argument("--ingest-run", type=_positive_int)
         fact_scope.add_argument("--match-context", type=_positive_int)
         fact_command.add_argument("--owner-team", type=_positive_int)
+        fact_command.add_argument(
+            "--statistics-mode", choices=SEQUENCE_MODES,
+            help="select the reviewed or annotation-only sequence when both are stored",
+        )
+    for fact_command in (fact_export, fact_read):
+        fact_command.add_argument("--terminal-gt-sha256", help="select the reviewed sequence binding")
     fact_audit.add_argument("--reference-match-context", type=_positive_int)
     fact_audit.add_argument("--benchmark", type=Path, required=True)
     fact_audit.add_argument("--manifest-sha256", required=True)
@@ -459,6 +466,11 @@ def _run(args: argparse.Namespace) -> None:
                 ledger = read_facts(
                     connection, ingest_run_id=args.ingest_run,
                     match_context_id=args.match_context, owner_team_id=args.owner_team,
+                    reviewed=(
+                        args.statistics_mode != ANNOTATED_SEQUENCE
+                        if args.statistics_mode is not None else None
+                    ),
+                    reviewed_gt_sha256=args.terminal_gt_sha256,
                 )
             if args.facts_command == "read":
                 policy = FactPolicy.load(args.policy.read_bytes()) if args.policy is not None else None

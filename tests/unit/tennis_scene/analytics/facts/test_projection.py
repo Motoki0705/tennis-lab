@@ -7,13 +7,22 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
     FactLedger,
     FactRecord,
     Scope,
 )
+from src.tennis_scene.analytics.facts.observations import (
+    project_contacts,
+    project_pairs,
+)
+from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.reader import project_facts
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     TeamAnchor,
@@ -22,6 +31,10 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.profiles import TENNIS_ITF_STANDARD
+from src.tennis_scene.analytics.statistics_attribution import Attribution
+from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
+from src.tennis_scene.analytics.statistics_inputs import Contact
+from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
 
 Row = dict[str, Any]
 
@@ -472,6 +485,59 @@ def _sequence_fixture(row_id: int = 7, point_id: int = 1, **facts: Row) -> Row:
         "facts": facts,
         "attempts": {},
     }
+
+
+def test_reviewed_opening_replaces_the_team_hold_only_within_the_point() -> None:
+    label = {
+        "id": 8, "clip_id": 1, "point_id": 1,
+        "evidence_json": {"sequence_binding": {"projection_id": 7, "score": {"server_team": "A"}}},
+    }
+    projection = Projection({
+        "clips": [_clip()], "points": [_point()],
+        "ball_events": [_event(point_id=1, court_side=-1)],
+        "match_sequence_points": [_sequence_fixture(server_side=_fact(-1), server_pair=_fact("home"))],
+        "player_identity_maps": [_identity(1, global_player_id="one", resolution_status="resolved")],
+        "team_pair_assignments": [_pair(
+            1, court_side=-1, first_identity_map_id=1, pair_key="home",
+            evidence_json={"scoring_team_missing_reason": "no_confirmed_scoring_anchor"},
+        )],
+    })
+    project_pairs(projection, reviewed_labels=[label])
+    ledger = FactLedger(Scope(1, 1, 2), tuple(projection.records.values()))
+    teams = [row for row in ledger.records if row.kind == "scoring_team"]
+    assert [(row.subject.frame, row.subject.end_frame, row.decision, row.value) for row in teams] == [
+        (10, 20, "held", None), (20, 71, "confirmed", "A"), (71, 90, "held", None),
+    ]
+    assert opening_team_reading(ledger) == {1: {"home": ("A", 1)}}
+    assert teams[1].source.kind == "reviewed_opening_serve"
+
+
+def test_continued_play_is_a_practical_prediction_and_manual_result_is_confirmed() -> None:
+    events = [_event(row_id=i, frame=20 * i, subtype="forehand", point_id=1) for i in (1, 2)]
+    projection = Projection({"clips": [_clip()], "points": [_point()], "ball_events": events})
+    source_contacts = project_contacts(projection)
+    contacts = tuple(
+        Contact((ShotFacts(
+            event, Attribution(), role="rally", immediate=result,
+            immediate_route=route, evidence_event_ids=(2,) if result == "legal" else (),
+        ),), 1, None, None)
+        for event, result, route in zip(
+            events, ("legal", "net_error"), (ConfirmationRoute.CONTINUED_PLAY, ConfirmationRoute.REVIEWED_TERMINAL),
+            strict=True,
+        )
+    )
+    project_shot_outcomes(projection, contacts, source_contacts)
+    ledger = FactLedger(Scope(1, 1, 2), tuple(projection.records.values()))
+    policy = FactPolicy("a" * 64, {}, {"ingest": None}, {
+        ("shot_outcome", "outcome_dependent_confirmation", "continued_play"): None,
+    })
+    strict = read_view(ledger, ReadingMode.STRICT)
+    practical = read_view(ledger, ReadingMode.PRACTICAL, policy)
+    assert [row.value for row in strict.records if row.original.kind == "shot_outcome"] == ["net_error"]
+    assert [
+        (row.value, row.admission.adoption_basis)
+        for row in practical.records if row.original.kind == "shot_outcome"
+    ] == [("legal", "unverified_estimate"), ("net_error", "confirmed")]
 
 
 @pytest.mark.parametrize("conflict", [False, True])

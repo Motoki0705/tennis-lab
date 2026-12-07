@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
 from sqlalchemy import Connection, select
 
 from src.tennis_scene.analytics.export import (
@@ -21,8 +24,14 @@ from src.tennis_scene.analytics.facts.observations import (
     project_pairs,
 )
 from src.tennis_scene.analytics.facts.outcomes import project_gt_labels, project_points
+from src.tennis_scene.analytics.facts.reviewed_teams import bound_reviewed_labels
 from src.tennis_scene.analytics.facts.saved_predictions import add_saved_predictions
 from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
+from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+
+if TYPE_CHECKING:
+    from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
 _FACT_TABLES = (
     "match_contexts",
@@ -40,11 +49,22 @@ _FACT_TABLES = (
     "match_sequence_options",
     "match_sequence_transitions",
 )
-def project_facts(tables: Tables, scope: Scope) -> FactLedger:
+
+
+def project_facts(
+    tables: Tables, scope: Scope, *, reviewed: bool | None = None,
+    reviewed_gt_sha256: str | None = None,
+    include_shot_outcomes: bool = False, statistics: StatisticsInput | None = None,
+    outcome_gt: OutcomeGtPolicy | None = None,
+) -> FactLedger:
     projection = Projection(tables)
     contacts = project_contacts(projection)
     project_hitters(projection, contacts)
-    pairs = project_pairs(projection)
+    reviewed_labels = (
+        bound_reviewed_labels(tables, gt_sha256=reviewed_gt_sha256)
+        if reviewed is not False else ()
+    )
+    pairs = project_pairs(projection, reviewed_labels=reviewed_labels)
     landings = project_geometry(projection, contacts)
     sequence = project_points(projection, pairs)
     project_serves(projection, sequence, contacts, landings)
@@ -53,7 +73,50 @@ def project_facts(tables: Tables, scope: Scope) -> FactLedger:
     add_saved_predictions(projection, landings)
     runs = tables.get("ingest_runs", ())
     configuration = ingest_configuration(runs[0]) if runs else None
+    if include_shot_outcomes and statistics is None:
+        statistics = _bind_statistics_observations(
+            tables, FactLedger(scope, tuple(projection.records.values()), configuration),
+            reviewed_labels, outcome_gt,
+        )
+    if statistics is not None:
+        project_shot_outcomes(projection, statistics.contacts, contacts)
     return FactLedger(scope, tuple(projection.records.values()), configuration)
+
+
+def _bind_statistics_observations(
+    tables: Tables, ledger: FactLedger, reviewed_labels: Sequence[Record],
+    outcome_gt: OutcomeGtPolicy | None,
+) -> StatisticsInput:
+    from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
+    from src.tennis_scene.analytics.input_policy import InputPolicy
+    from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
+    from src.tennis_scene.analytics.statistics_inputs import statistics_input
+    from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+    inputs = {name: list(rows) for name, rows in tables.items()}
+    inputs["shot_attributions"] = derive_shot_attributions(tables)
+    policy = None
+    if reviewed_labels:
+        release_ids = {label["release_id"] for label in reviewed_labels}
+        [release] = [row for row in tables["point_outcome_gt_releases"] if row["id"] in release_ids]
+        selected = [row for row in tables["point_outcome_gt_labels"] if row["release_id"] == release["id"]]
+        label_ids = {label["id"] for label in selected}
+        inputs.update(
+            point_outcome_gt_releases=[release], point_outcome_gt_labels=selected,
+            point_outcome_gt_serve_attempts=[
+                row for row in tables["point_outcome_gt_serve_attempts"]
+                if row["label_id"] in label_ids
+            ],
+        )
+        gt = outcome_gt or OutcomeGtPolicy.from_args(
+            release["gt_sha256"], ("human_reviewed", "human_corrected"), "high",
+        )
+        [run] = tables["ingest_runs"]
+        policy = InputPolicy.for_mode(
+            REVIEWED_SEQUENCE, oracle=bool(run["summary_json"].get("oracle_clip_boundaries")),
+            outcome_gt=gt, sequence_identity=run["summary_json"].get("identity_condition"),
+        )
+    return statistics_input(inputs, input_policy=policy, ledger=ledger)
 
 
 def read_facts(
@@ -62,13 +125,18 @@ def read_facts(
     ingest_run_id: int | None = None,
     match_context_id: int | None = None,
     owner_team_id: int | None = None,
+    reviewed: bool | None = None,
+    reviewed_gt_sha256: str | None = None,
 ) -> FactLedger:
     """Project a fixed scope from the caller's read snapshot."""
     rows, scope = read_fact_tables(
         connection, ingest_run_id=ingest_run_id, match_context_id=match_context_id,
         owner_team_id=owner_team_id,
     )
-    return project_facts(rows, scope)
+    return project_facts(
+        rows, scope, reviewed=reviewed, reviewed_gt_sha256=reviewed_gt_sha256,
+        include_shot_outcomes=True,
+    )
 
 
 def read_fact_tables(

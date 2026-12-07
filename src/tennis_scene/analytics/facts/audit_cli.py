@@ -44,6 +44,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     pair_key,
     stable_court_spans,
 )
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import read_visual_labels
 
@@ -225,7 +226,11 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             "Visual hitter reference SHA-256 disagrees with --hitter-reference-sha256"
         )
 
-    ledger = project_facts(tables, scope)
+    ledger = project_facts(
+        tables, scope, reviewed=args.statistics_mode != ANNOTATED_SEQUENCE,
+        reviewed_gt_sha256=policy.gt_sha256, include_shot_outcomes=True,
+        outcome_gt=policy,
+    )
     assessed = admissions(ledger, hold_policy) if hold_policy is not None else None
     reference_release = selected["point_outcome_gt_releases"][0]
     inputs = {

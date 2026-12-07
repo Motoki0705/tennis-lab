@@ -7,6 +7,10 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
+from src.tennis_scene.analytics.facts.context import Projection
+from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.observations import project_pairs
+from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     READABLE_DEFINITION_VERSIONS,
@@ -24,6 +28,9 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     reviewed_score_row,
+)
+from src.tennis_scene.analytics.sequence_outcomes import (
+    events_for_point as events_for_point,
 )
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
@@ -424,36 +431,6 @@ def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
     return {event_id: group[0] for event_id, group in grouped.items()}
 
 
-def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:
-    start, end = point["start_frame"], point["end_frame"]
-    if (start is not None and event["frame"] < start) or (
-        end is not None and event["frame"] > end
-    ):
-        return False
-    if event["point_id"] == point["id"]:
-        return True
-    if event["point_id"] is not None:
-        return False
-    return (clip_point_count == 1 or (start is not None and end is not None)) and (
-        not event["adopted_in_v4"]
-        or event["kind"] == "unknown"
-        or (
-            event["kind"] == "shot"
-            and event["provenance_json"].get("v4_point_eligibility") is True
-        )
-    )
-
-
-def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
-    relevant = []
-    for event in ordered:
-        if _belongs(event, point, clip_point_count):
-            if event["kind"] == "shot" and event["point_id"] is None:
-                event = {**event, "in_point": False}
-            relevant.append(event)
-    return relevant
-
-
 def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:
     clip = clips[shot.event["clip_id"]]
     return clip["global_start_sec"] + shot.event["frame"] / clip["fps"], shot.id
@@ -754,6 +731,7 @@ def statistics_input(
     tables: Tables, *, input_policy: InputPolicy | None = None,
     confirmed_outcomes: frozenset[int] = frozenset(),
     line_sources: tuple[str, ...] | None = None,
+    ledger: FactLedger | None = None,
 ) -> StatisticsInput:
     """Bind points and contacts to the selected observations and outcome GT."""
     clips = {row["id"]: row for row in tables["clips"]}
@@ -777,9 +755,19 @@ def statistics_input(
     reviewed = input_policy is not None and input_policy.mode == REVIEWED_SEQUENCE
     reviewed_by_clip: dict[int, Row] = {}
     reviewed_release: Row = {}
+    reviewed_pairs = {}
     if reviewed:
         [reviewed_release] = tables["point_outcome_gt_releases"]
         reviewed_by_clip = {label["clip_id"]: label for label in tables["point_outcome_gt_labels"]}
+        if ledger is None:
+            projection = Projection(tables)
+            project_pairs(projection, reviewed_labels=reviewed_by_clip.values())
+            [match] = tables["match_contexts"]
+            ledger = FactLedger(
+                Scope(match["owner_team_id"], match["ingest_run_id"], match["id"]),
+                tuple(projection.records.values()),
+            )
+        reviewed_pairs = opening_team_reading(ledger)
         for point_id, picked in gt_points.items():
             binding = picked.label["evidence_json"][SEQUENCE_BINDING]
             if binding["hold_reason"] is not None:
@@ -827,6 +815,7 @@ def statistics_input(
                 terminal_gt.get(point["id"]),
                 confirmed_outcome=point["id"] in confirmed_outcomes,
                 sequence=sequence_by_point.get(point["id"]),
+                reviewed_pairs=reviewed_pairs.get(point["id"]),
             )
             if reviewed and (hold := point["evidence_json"][SEQUENCE_BINDING]["hold_reason"]) is not None:
                 bound = replace(bound, cause_unknown_reason=hold)

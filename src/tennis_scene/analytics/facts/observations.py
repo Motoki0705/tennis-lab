@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     Candidate,
+    Decision,
     FactKind,
     FactRecord,
     FactSource,
     SourceKind,
+)
+from src.tennis_scene.analytics.facts.reviewed_teams import (
+    ReviewedTeam,
+    reviewed_team_spans,
+    team_segments,
 )
 from src.tennis_scene.analytics.geometry import nominal_landing_bins
 from src.tennis_scene.analytics.profiles import CourtNetProfile
@@ -190,8 +197,11 @@ def _project_identities(projection: Projection) -> dict[int, FactRecord]:
     return records
 
 
-def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRecord]]:
+def project_pairs(
+    projection: Projection, *, reviewed_labels: Iterable[Record] = (),
+) -> dict[int, tuple[FactRecord, FactRecord]]:
     identities = _project_identities(projection)
+    reviewed = reviewed_team_spans(projection, reviewed_labels)
     pairs = {}
     for row in projection.tables.get("team_pair_assignments", ()):
         evidence = row["evidence_json"]
@@ -251,19 +261,31 @@ def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRec
         if value is not None and value not in votes:
             candidates = (Candidate(value, source), *candidates)
         reason = evidence.get("scoring_team_missing_reason")
-        team = projection.add(
-            FactKind.SCORING_TEAM,
-            subject,
-            source,
-            value=value
-            if not reason and row["resolution_status"] == "resolved"
-            else None,
-            prediction=candidates[0] if len(candidates) == 1 else None,
-            candidates=candidates,
-            reason=reason or "scoring_team_unresolved",
-            dependencies=(pair,),
-            blocked_by=(pair,),
-            metadata=metadata,
+        spans: Sequence[ReviewedTeam] = reviewed.get((row["clip_id"], row["pair_key"]), ())
+        teams: list[FactRecord] = []
+        for start, stop, binding in team_segments(row, spans):
+            field = "scoring_team" if not teams else f"scoring_team/frames/{start}-{stop}"
+            segment = replace(subject, frame=start, end_frame=stop)
+            if binding is not None:
+                team = projection.add(
+                    FactKind.SCORING_TEAM, segment,
+                    replace(source, field=field, kind=SourceKind.REVIEWED_OPENING_SERVE),
+                    value=binding.team, dependencies=(pair,),
+                    metadata={**metadata, "pair_key": pair.value, "reviewed_opening": binding.evidence()},
+                )
+            else:
+                team = projection.add(
+                    FactKind.SCORING_TEAM, segment, replace(source, field=field),
+                    value=value if not reason and row["resolution_status"] == "resolved" else None,
+                    prediction=candidates[0] if len(candidates) == 1 else None,
+                    candidates=candidates,
+                    reason=reason or "scoring_team_unresolved",
+                    dependencies=(pair,), blocked_by=(pair,), metadata=metadata,
+                )
+            teams.append(team)
+        team = next(
+            (entry for entry in teams if entry.decision == Decision.CONFIRMED),
+            teams[0],
         )
         pairs[row_id] = (pair, team)
     return pairs

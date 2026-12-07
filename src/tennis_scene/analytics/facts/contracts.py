@@ -9,6 +9,7 @@ from math import isfinite
 from typing import Any
 
 SCHEMA_VERSION = "analytics_facts.v1"
+_SHOT_OUTCOMES = ("legal", "net_error", "out_long", "out_wide", "out_both")
 
 
 class FactKind(StrEnum):
@@ -23,6 +24,7 @@ class FactKind(StrEnum):
     LANDING_DEPTH = "landing_depth"
     LANDING_COURSE = "landing_course"
     CONTACT_ZONE = "contact_zone"
+    SHOT_OUTCOME = "shot_outcome"
     SERVE_NUMBER = "serve_number"
     SERVE_RESULT = "serve_result"
     SERVE_REPLAY_INDEX = "serve_replay_index"
@@ -53,6 +55,8 @@ class SourceKind(StrEnum):
     POINT_RULE = "point_rule"
     AUTO_SCORE = "auto_score"
     MATCH_SEQUENCE = "match_sequence"
+    REVIEWED_OPENING_SERVE = "reviewed_opening_serve"
+    CONTINUED_PLAY = "continued_play"
     OUTCOME_GT = "outcome_gt"
     UNKNOWN = "unknown"
     VLM = "vlm"
@@ -158,6 +162,15 @@ class FactRecord:
             raise ValueError(f"{self.id}: unknown fact kind")
         if not isinstance(self.decision, Decision):
             raise ValueError(f"{self.id}: unknown decision")
+        if self.kind == FactKind.SHOT_OUTCOME and any(
+            value is not None and value not in _SHOT_OUTCOMES
+            for value in (
+                self.value,
+                self.prediction.value if self.prediction is not None else None,
+                *(candidate.value for candidate in self.candidates),
+            )
+        ):
+            raise ValueError(f"{self.id}: unsupported shot outcome")
         if self.chain is not None and not isinstance(self.chain, Chain):
             raise ValueError(f"{self.id}: unknown hold chain")
         if self.prediction_missing_reason is not None and not isinstance(
