@@ -36,6 +36,8 @@ READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, DEFINITION_VERSION)
 LEGACY_BIN_VERSION = "s4_bins.v2"
 BIN_VERSION = "s4_bins.v3"
 MIN_LINE_MARGIN_M = 0.15
+# Meiji V6 train p90 (0.071 m) for the height residual before pinning Z.
+LINE_HEIGHT_UNCERTAINTY_M = 0.075
 # Quadratic air drag per unit mass. The lighter soft-tennis ball loses
 # more speed for the same cross section.
 _DRAG_PER_M = {"soft_tennis": 0.035, "tennis": 0.018}
@@ -809,10 +811,21 @@ def _landing(
         "landing_depth": depth_evidence,
         "landing_course": {"candidates": [course] if course else [], "held_reason": course_reason},
     }
-    error_xy = max(MIN_LINE_MARGIN_M, dx), max(MIN_LINE_MARGIN_M, dy)
+    fit = position.fit
+    assert fit.ground_height_error_m is not None
+    # A shallow flight can cross a line over the time it takes to move
+    # through the height error. Carry the larger sensitivity of the two
+    # flights, even when an individual ground root is outside the search.
+    height_error = abs(fit.ground_height_error_m) + LINE_HEIGHT_UNCERTAINTY_M
+    slope_x, slope_y = fit.bounce_horizontal_slope()
+    error_xy = (
+        max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
+        max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
+    )
     quality: dict[str, Any] = {
         "line_call_error_xy_m": list(error_xy),
         "line_call_margin_floor_m": MIN_LINE_MARGIN_M,
+        "line_call_height_error_m": height_error,
         "landing_bin_evidence": bin_evidence,
     }
     left, right, far = -half, half, profile.half_length

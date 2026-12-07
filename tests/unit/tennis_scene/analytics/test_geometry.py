@@ -412,6 +412,16 @@ def test_service_line_floor_holds_a_fit_on_either_side_of_the_line() -> None:
     assert shot.quality["line_call_held_reason"] == "line_boundary_spanned"
 
 
+def test_shallow_landing_height_uncertainty_spans_the_baseline() -> None:
+    (shot,) = _physical_shot((0.0, 11.66)).shots
+    landing = shot.landing
+    assert landing.position is not None and landing.line_margin_m is not None
+    assert landing.line_margin_m > max(0.15, landing.position.fit.error_xyz_m[1])
+    assert shot.quality["line_call_error_xy_m"][1] >= landing.line_margin_m
+    assert shot.quality["line_call_candidates"] == ["in", "out_long"]
+    assert landing.result == "uncertain"
+
+
 def test_unknown_service_side_preserves_each_boxes_fit_calls() -> None:
     (shot,) = _physical_shot(
         (-1.0, 6.43), subtype="serve_overhead", contact=(0.0, -5.0, 1.3)

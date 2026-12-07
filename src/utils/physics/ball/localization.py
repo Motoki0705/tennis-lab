@@ -66,6 +66,15 @@ class EventEstimate:
     def frames(self) -> tuple[int, ...]:
         return self.before.frames + self.after.frames
 
+    def bounce_horizontal_slope(self) -> tuple[float, float]:
+        """Return the larger horizontal travel per metre of height on each axis."""
+        pre, post = self.before.velocity_xyz_mps, self.after.velocity_xyz_mps
+        assert self.ground_height_error_m is not None and pre[2] < 0 < post[2]
+        return (
+            max(abs(pre[0] / pre[2]), abs(post[0] / post[2])),
+            max(abs(pre[1] / pre[2]), abs(post[1] / post[2])),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class EventFit:
