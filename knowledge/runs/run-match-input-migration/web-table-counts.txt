@@ -1,0 +1,15 @@
+table	rows
+match_contexts	1
+published_match_summaries	1
+clips	69
+points	69
+ball_events	913
+serve_attempts	94
+shot_hitter_estimates	330
+shot_geometry_features	330
+player_identity_maps	276
+team_pair_assignments	421
+player_position_samples	1580
+point_outcome_gt_labels	69
+point_score_predictions	0
+metric_snapshots	3412
