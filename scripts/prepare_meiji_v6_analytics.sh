@@ -19,12 +19,11 @@ fi
 
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-read -r manifest links annotation terminal_gt visual_serves < <(.venv/bin/python - <<'PY'
+read -r manifest links annotation < <(.venv/bin/python - <<'PY'
 from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
-from src.tennis_scene.analytics.outcome_gt.vocabulary import MEIJI_SERVE_OBSERVATIONS_SHA256, TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_IDENTITY_LINKS, V6_MANIFEST
 
-print(V6_MANIFEST, V6_IDENTITY_LINKS, MATCH_ANNOTATION_SHA256, TERMINAL_GT_V2_SHA256, MEIJI_SERVE_OBSERVATIONS_SHA256)
+print(V6_MANIFEST, V6_IDENTITY_LINKS, MATCH_ANNOTATION_SHA256)
 PY
 )
 meiji="$DATA_ROOT/tennis_multiview/processed/meiji_4cam"
@@ -78,6 +77,5 @@ gt_scope=(--benchmark "$release" "${common[@]}" --ingest-run "$(jq -er .ingest_r
 for stage in hitter geometry identity; do
     run "gt-$stage" "$stage" "${gt_scope[@]}"
 done
-run gt-outcome-gt outcome-gt store "${gt_scope[@]}" \
-    --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v2.json" --terminal-gt-sha256 "$terminal_gt" \
-    --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" --serve-observations-sha256 "$visual_serves"
+run gt-outcome-gt outcome-gt store "${gt_scope[@]}" --match-directory "$match_directory" \
+    --terminal-gt-sha256 "$(jq -er .gt_sha256 "$receipts/reviewed/outcome-gt.json")"
