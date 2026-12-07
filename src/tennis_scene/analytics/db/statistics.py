@@ -20,10 +20,7 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_records,
     query_records,
 )
-from src.tennis_scene.analytics.geometry import (
-    BIN_VERSION,
-    READABLE_DEFINITION_VERSIONS,
-)
+from src.tennis_scene.analytics.geometry import readable_geometry
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSIONS
@@ -193,10 +190,7 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
 
     for row in tables["shot_geometry_features"]:
         clip_id = row["clip_id"]
-        if (
-            row["definition_version"] not in READABLE_DEFINITION_VERSIONS
-            or row["bin_version"] != BIN_VERSION
-        ):
+        if not readable_geometry(row):
             continue
         linked_arc = arcs.get(row["flight_arc_id"])
         if (

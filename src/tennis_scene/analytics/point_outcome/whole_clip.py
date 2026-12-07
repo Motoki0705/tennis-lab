@@ -129,8 +129,11 @@ def _restart(
             # when a gap in the flight prevents confirming the return.
             return "legal_serve_followed_by_serve"
         if len(flight.bounces) >= 2:
-            first, second = flight.bounces[:2]
-            if evidence.lands_across_net(shot, second) and evidence.link_hold(first, second) is None:
+            first_bounce, second_bounce = flight.bounces[:2]
+            if (
+                evidence.lands_across_net(shot, second_bounce)
+                and evidence.link_hold(first_bounce, second_bounce) is None
+            ):
                 return "multiple_points_or_server_conflict"
     if attempt.result not in ("fault", "let") or outcome is None:
         return next_serve, RestartEvidence(
@@ -180,21 +183,21 @@ def _restart(
         and previous_player is not None
         and previous_player == next_player
     ):
-        first = _covered_restart_window(
+        covered_start = _covered_restart_window(
             evidence.track, evidence, next_serve, outcome, dead_ball_windows
         )
-        if first is not None:
+        if covered_start is not None:
             original = {
                 name: getattr(next_serve, name)
                 for name in GeometryEvent.__dataclass_fields__
             }
             return _RestartContact(
-                **original, first_covered_frame=first
+                **original, first_covered_frame=covered_start
             ), RestartEvidence(
                 shot.source_event_id,
                 next_serve.source_event_id,
                 "residual_ball_before_covered_serve_window",
-                (first, last),
+                (covered_start, last),
             )
     return reason
 
