@@ -95,7 +95,13 @@ def test_common_parent_refusals_offer_readable_recovery(
 
 
 def save_progression(
-    p: ParentEnv, serial: str, *, status: str, kind: str | None, pr: int
+    p: ParentEnv,
+    serial: str,
+    *,
+    status: str,
+    kind: str | None,
+    pr: int,
+    at: float | None = None,
 ) -> tuple[str, str | None]:
     registry = store(p)
     progress = importlib.import_module("lib.ops_review.progression")
@@ -123,7 +129,7 @@ def save_progression(
                 "id": 1,
                 "kind": kind,
                 "pr": pr,
-                "at": int(serial),
+                "at": int(serial) if at is None else at,
                 "delivered": True,
             }
             if kind == "blocker_objection":
@@ -154,9 +160,10 @@ def save_progression(
                     notify.record(state, event, float(serial))
                 )
             identifier = notify.receipt_id(run, 1)
-        if row.get("latest_progression_id") != run:
-            row.setdefault("post_merge_confirmations", []).append(run)
-        row["latest_progression_id"] = run
+        runs = row.setdefault("post_merge_confirmations", [])
+        if run not in runs:
+            runs.append(run)
+            row["latest_progression_id"] = run
         path = registry.directory / "progressions" / run / "state.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         progress.save(path, state)
@@ -164,26 +171,57 @@ def save_progression(
     return run, identifier
 
 
-def test_receive_ignores_stale_completion_until_current_run_finishes(
+def test_receive_ignores_unreceived_completion_from_previous_assignment(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
-    p.agreed()
-    old, receipt = save_progression(
+    p.cli("register")
+    old, _ = save_progression(
         p, "1", status="completed", kind="completed", pr=100
     )
+    p.cli("release", "--note-file", p.note("次の担当へ移る。"))
+    p.cli("register")
     current, _ = save_progression(p, "2", status="running", kind=None, pr=101)
-    result = p.cli("receive-worker", "--timeout", "0", ok=False)
+    args = ("receive-worker", "--timeout", "0")
+    result = p.cli(*args, ok=False)
     assert result.returncode == 124 and json.loads(result.stdout)["event"] is None
     board = importlib.import_module("board.display")
     assert "[merge-progression]" not in board.context(p.env)
 
     save_progression(p, "2", status="completed", kind="completed", pr=101)
-    received = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)
+    received = json.loads(p.cli(*args).stdout)
     assert received["event"]["run_id"] == current
-    assert receipt is not None
-    explicit = json.loads(p.cli("receive-worker", "--result-id", receipt).stdout)
-    assert explicit["event"]["run_id"] == old
+    assert p.cli(*args, ok=False).returncode == 124
+    assert p.cli(*args, "--run-id", old, ok=False).returncode == 124
+
+
+def test_receive_drains_all_parallel_progressions_once(parent_env: ParentEnv) -> None:
+    p = parent_env
+    p.cli("register")
+    for serial, pr in (("1", 100), ("2", 101), ("3", 102)):
+        save_progression(p, serial, status="running", kind=None, pr=pr)
+
+    args = ("receive-worker", "--timeout", "0")
+    save_progression(p, "3", status="completed", kind="completed", pr=102, at=4)
+    received = [json.loads(p.cli(*args).stdout)]
+    save_progression(p, "2", status="completed", kind="completed", pr=101, at=5)
+    save_progression(p, "1", status="completed", kind="completed", pr=100, at=6)
+    received.extend(json.loads(p.cli(*args).stdout) for _ in range(2))
+
+    assert [
+        (value["status"], value["event"]["kind"], value["event"]["pr"])
+        for value in received
+    ] == [
+        ("received", "completed", 102),
+        ("received", "completed", 100),
+        ("received", "completed", 101),
+    ]
+    assert follow(received[0], "receive-worker") == ("receive-worker", "--timeout", "300")
+    assert p.cli(*args, ok=False).returncode == 124
+    identifier = received[1]["event"]["id"]
+    replay = json.loads(p.cli("receive-worker", "--result-id", identifier).stdout)
+    assert replay["status"] == "already_received"
+    assert replay["event"] == received[1]["event"]
 
 
 def test_scoped_receive_reports_blocker_resolution_during_dependency_wait(
@@ -269,9 +307,13 @@ def test_inbox_shows_mixed_pending_items_without_receiving_them(
     p = parent_env
     p.agreed()
     p.child("worker")
-    run, objection = save_progression(
-        p, "1", status="parent_wait", kind="blocker_objection", pr=100
+    _, parent_wait = save_progression(
+        p, "1", status="parent_wait", kind="parent_wait", pr=100
     )
+    _, objection = save_progression(
+        p, "2", status="parent_wait", kind="blocker_objection", pr=101
+    )
+    save_progression(p, "3", status="running", kind=None, pr=102)
     board = importlib.import_module("board.messages")
     details = importlib.import_module("board.questions").Details
     question = board.post(
@@ -298,7 +340,8 @@ def test_inbox_shows_mixed_pending_items_without_receiving_them(
         {"child": 10, "worker": "primary", "id": identifier, "state": "needs_parent"}
     ]
     assert [(review["id"], review["kind"]) for review in inbox["review_decisions"]] == [
-        (objection, "blocker_objection")
+        (objection, "blocker_objection"),
+        (parent_wait, "parent_wait"),
     ]
     assert inbox["human_answers"][0]["source"] == f"board:{answer['id']}"
     assert [task["child"] for task in inbox["remaining"]["tasks"]] == [10]
@@ -308,15 +351,14 @@ def test_inbox_shows_mixed_pending_items_without_receiving_them(
         == f"{answer['body']}\n出典 board:{answer['id']}"
     )
     assert registry.read_data() == before
-    event = json.loads(
-        p.cli("receive-worker", "--run-id", run, "--timeout", "0").stdout
-    )
-    decision = event["next_actions"][0]
+    args = ("receive-worker", "--timeout", "0")
+    received_objection = json.loads(p.cli(*args).stdout)
+    assert received_objection["event"]["id"] == objection
+    decision = received_objection["next_actions"][0]
     assert decision["required_input"]["input"]["decisions"][0]["id"] == "B1"
-
-    assert json.loads(p.cli("receive-worker", "--result-id", identifier).stdout)[
-        "status"
-    ] == "received"
+    assert json.loads(p.cli(*args).stdout)["event"]["id"] == parent_wait
+    assert json.loads(p.cli(*args).stdout)["event"]["id"] == identifier
+    assert p.cli(*args, ok=False).returncode == 124
     received = json.loads(p.cli("inbox").stdout)
     assert received["worker_results"] == [{**inbox["worker_results"][0], "received": True}]
     assert any(

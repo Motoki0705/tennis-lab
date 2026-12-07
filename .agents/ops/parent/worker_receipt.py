@@ -627,9 +627,13 @@ def receive(
                     "status": "timeout",
                     "event": None,
                     "error": "receipt_timeout",
-                    "reason": "指定した対象の結果待ちが時間切れになった。",
+                    "reason": (
+                        "指定した対象に未受領の出来事がないまま時間切れになった。"
+                        if any(value is not None for value in (child, worker, review_run))
+                        else "この担当に未受領のワーカー結果や進行の出来事がないまま時間切れになった。"
+                    ),
                     "applied": "none",
-                    "repair": "同じ対象の受領を続けるか、inbox で他の判断待ちを確認する。",
+                    "repair": "受領待ちを続けるか、inbox で判断待ちと残件を確認する。",
                     "next_actions": [
                         {"command": "receive-worker", "repeat_request": True}
                     ],
