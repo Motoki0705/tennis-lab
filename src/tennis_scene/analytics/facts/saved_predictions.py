@@ -25,6 +25,7 @@ from src.tennis_scene.analytics.facts.serves import (
     serve_result_for_landing,
 )
 from src.tennis_scene.analytics.geometry import (
+    DEFINITION_VERSION,
     analysis_xyz,
     diagonal_service_box,
     landing_line_call,
@@ -125,7 +126,7 @@ def _fact_candidates(record: FactRecord) -> tuple[Candidate, ...]:
             ),
             *record.candidates,
         )
-    return record.candidates
+    return tuple(record.candidates)
 
 
 def _serve_prediction(
@@ -189,7 +190,13 @@ def _landing_prediction(
         )
     [side] = choices
     quality = geometry["quality_json"]
-    if quality.get("landing_window_fully_observed") is not True:
+    current_geometry = geometry.get("definition_version") == DEFINITION_VERSION
+    fully_observed = (
+        geometry.get("landing_source_kind") == "observed"
+        if current_geometry
+        else quality.get("landing_window_fully_observed") is True
+    )
+    if not fully_observed:
         return replace(
             record, prediction_missing_reason=MissingPrediction.LANDING_INPUTS_MISSING
         )
@@ -200,7 +207,8 @@ def _landing_prediction(
         bounce = quality.get("first_bounce_evidence", {})
         frame = bounce.get("original_frame")
         if (
-            frame is None
+            current_geometry
+            or frame is None
             or bounce.get("frame_uncertainty") != 0
             or bounce.get("fractional_frame") != frame
             or bounce.get("used_frames") != [frame]

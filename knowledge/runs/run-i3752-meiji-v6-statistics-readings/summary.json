@@ -623,8 +623,8 @@
         "unavailable": 2099
       },
       "practical": {
-        "reference": 1470,
-        "unavailable": 1834
+        "reference": 1465,
+        "unavailable": 1839
       }
     },
     "after": {
@@ -640,14 +640,15 @@
       }
     },
     "changes": {
-      "same": 2233,
-      "changed_value": 413,
-      "missing_to_value": 650,
-      "value_to_missing": 8
+      "same": 2243,
+      "changed_value": 406,
+      "missing_to_value": 651,
+      "value_to_missing": 4
     },
     "changes_without_measured_policy_cause": {
-      "changed_value": 70,
-      "value_to_missing": 8
+      "changed_value": 59,
+      "missing_to_value": 1,
+      "value_to_missing": 4
     },
     "population_changes": [
       {
@@ -795,55 +796,16 @@
       },
       {
         "change": "changed_value",
-        "metric": "point.win_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "excluded:outcome_dependent_confirmation"
-        ],
-        "cells": 2,
-        "samples": 44
-      },
-      {
-        "change": "changed_value",
         "metric": "return.point_win_rate",
-        "operation": "denominator_removed",
+        "operation": "denominator_added",
         "before_eligibility": [
-          "adopted"
+          "held:sequence_transitions_unavailable"
         ],
         "after_eligibility": [
-          "excluded:outcome_dependent_confirmation"
+          "adopted"
         ],
         "cells": 7,
-        "samples": 38
-      },
-      {
-        "change": "changed_value",
-        "metric": "score.break_point_conversion_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:game_boundaries_or_score_unavailable"
-        ],
-        "cells": 1,
-        "samples": 4
-      },
-      {
-        "change": "changed_value",
-        "metric": "score.break_point_saved_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:game_boundaries_or_score_unavailable"
-        ],
-        "cells": 2,
-        "samples": 5
+        "samples": 30
       },
       {
         "change": "changed_value",
@@ -868,86 +830,60 @@
         "after_eligibility": [
           "held:game_boundaries_or_score_unavailable"
         ],
-        "cells": 3,
-        "samples": 24
+        "cells": 2,
+        "samples": 6
       },
       {
         "change": "changed_value",
         "metric": "serve.first_in_rate",
         "operation": "denominator_added",
         "before_eligibility": [
-          "excluded:serve_number_depends_on_own_result"
+          "held:sequence_transitions_unavailable"
         ],
         "after_eligibility": [
           "adopted"
         ],
         "cells": 1,
-        "samples": 2
+        "samples": 9
       },
       {
         "change": "changed_value",
         "metric": "serve.first_point_win_rate",
         "operation": "denominator_added",
         "before_eligibility": [
-          "excluded:outside_selected_path_population"
+          "held:sequence_transitions_unavailable"
         ],
         "after_eligibility": [
           "adopted"
         ],
-        "cells": 1,
-        "samples": 1
-      },
-      {
-        "change": "changed_value",
-        "metric": "serve.first_point_win_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:winner_unknown"
-        ],
-        "cells": 7,
-        "samples": 20
+        "cells": 5,
+        "samples": 13
       },
       {
         "change": "changed_value",
         "metric": "serve.point_win_rate",
-        "operation": "denominator_removed",
+        "operation": "denominator_added",
         "before_eligibility": [
-          "adopted"
+          "held:sequence_transitions_unavailable"
         ],
         "after_eligibility": [
-          "excluded:outcome_dependent_confirmation"
+          "adopted"
         ],
-        "cells": 6,
-        "samples": 46
+        "cells": 8,
+        "samples": 34
       },
       {
         "change": "changed_value",
         "metric": "serve.second_point_win_rate",
-        "operation": "denominator_removed",
+        "operation": "denominator_added",
         "before_eligibility": [
-          "adopted"
+          "held:sequence_transitions_unavailable"
         ],
         "after_eligibility": [
-          "excluded:other_serve_number"
+          "adopted"
         ],
         "cells": 1,
         "samples": 1
-      },
-      {
-        "change": "changed_value",
-        "metric": "serve.second_point_win_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:winner_unknown"
-        ],
-        "cells": 6,
-        "samples": 16
       },
       {
         "change": "changed_value",
@@ -1002,6 +938,19 @@
         "samples": 21
       },
       {
+        "change": "missing_to_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
         "change": "value_to_missing",
         "metric": "game.return_win_rate",
         "operation": "denominator_removed",
@@ -1029,7 +978,7 @@
       },
       {
         "change": "value_to_missing",
-        "metric": "score.break_point_conversion_rate",
+        "metric": "score.break_point_saved_rate",
         "operation": "denominator_removed",
         "before_eligibility": [
           "adopted"
@@ -1039,19 +988,6 @@
         ],
         "cells": 1,
         "samples": 2
-      },
-      {
-        "change": "value_to_missing",
-        "metric": "score.break_point_saved_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:game_boundaries_or_score_unavailable"
-        ],
-        "cells": 2,
-        "samples": 5
       },
       {
         "change": "value_to_missing",
@@ -1078,19 +1014,6 @@
         ],
         "cells": 1,
         "samples": 3
-      },
-      {
-        "change": "value_to_missing",
-        "metric": "score.match_point_conversion_rate",
-        "operation": "denominator_removed",
-        "before_eligibility": [
-          "adopted"
-        ],
-        "after_eligibility": [
-          "held:game_boundaries_or_score_unavailable"
-        ],
-        "cells": 2,
-        "samples": 7
       }
     ],
     "causes": [
@@ -1182,7 +1105,17 @@
           "geometry_observed",
           "estimate"
         ],
-        "cells": 51
+        "cells": 53
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "rejected_service_observation",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 2
       },
       {
         "change": "changed_value",
@@ -1192,7 +1125,7 @@
           "geometry_observed",
           "estimate"
         ],
-        "cells": 64
+        "cells": 63
       },
       {
         "change": "changed_value",
@@ -1202,7 +1135,7 @@
           "geometry_observed",
           "unmeasured"
         ],
-        "cells": 3
+        "cells": 4
       },
       {
         "change": "changed_value",
@@ -1358,47 +1291,16 @@
       },
       {
         "cell": [
-          "score.break_point_conversion_rate",
-          "pair",
-          "[\"player_02\",\"player_04\"]"
+          "score.break_point_saved_rate",
+          "player",
+          "player_01"
         ],
         "before_numerator": 0,
         "before_denominator": 2,
         "after_numerator": 0,
         "after_denominator": 0,
         "removed_samples": [
-          25,
-          31
-        ]
-      },
-      {
-        "cell": [
-          "score.break_point_saved_rate",
-          "pair",
-          "[\"player_01\",\"player_03\"]"
-        ],
-        "before_numerator": 2,
-        "before_denominator": 2,
-        "after_numerator": 0,
-        "after_denominator": 0,
-        "removed_samples": [
-          25,
-          31
-        ]
-      },
-      {
-        "cell": [
-          "score.break_point_saved_rate",
-          "player",
-          "player_01"
-        ],
-        "before_numerator": 1,
-        "before_denominator": 3,
-        "after_numerator": 0,
-        "after_denominator": 0,
-        "removed_samples": [
           13,
-          31,
           35
         ]
       },
@@ -1417,39 +1319,6 @@
           29,
           33,
           39
-        ]
-      },
-      {
-        "cell": [
-          "score.match_point_conversion_rate",
-          "team",
-          "A"
-        ],
-        "before_numerator": 0,
-        "before_denominator": 4,
-        "after_numerator": 0,
-        "after_denominator": 0,
-        "removed_samples": [
-          66,
-          67,
-          68,
-          69
-        ]
-      },
-      {
-        "cell": [
-          "score.match_point_conversion_rate",
-          "pair",
-          "[\"player_02\",\"player_04\"]"
-        ],
-        "before_numerator": 0,
-        "before_denominator": 3,
-        "after_numerator": 0,
-        "after_denominator": 0,
-        "removed_samples": [
-          66,
-          68,
-          69
         ]
       }
     ]

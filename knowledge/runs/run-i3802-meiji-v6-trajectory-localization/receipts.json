@@ -1,0 +1,27 @@
+{
+  "implementation_head": "ea2cbd9c2d0968d4224e3e2b7e4672ee7a1c919d",
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "exit_code": 0,
+  "cpu_job_wall_s": 354.69,
+  "repro_script_sha256": "a53743b4e7f7924227aaf8c4a8bcb6648423138a0e64c05e83122a6ff0a6ff62",
+  "outputs_sha256": {
+    "report.json": "0001dd23f9ff7d7d7972e1b2644f73f0a00d91c3b3e609f31e6607a7c9896862",
+    "line-references.csv": "7ef08fc6a5d92bf0657a3c13872441e9f4a889a3db64cfdca61d9b19635d723a",
+    "auto-line-references.csv": "25e9bb43ddb8e52f38e520560c2031877dd832264c66fe2805045a65c6142057",
+    "reviewed_sequence-changes.csv": "7596d7813a2520a53373155dd3baa3de21695f81f98f264b2f9c24e5abf8c1f6",
+    "auto-changes.csv": "c3bbea877fa7053cefe550721eab7bf95cab13ed68e61a1f4a257d9afd8655e4"
+  },
+  "scored_splits": [
+    "train",
+    "val"
+  ],
+  "test_split": "counts_only",
+  "regression": {
+    "passed": 822,
+    "duration_s": 97.99
+  },
+  "prepush": {
+    "passed": 289,
+    "duration_s": 274.2
+  }
+}

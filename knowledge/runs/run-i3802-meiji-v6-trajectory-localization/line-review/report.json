@@ -1,0 +1,1936 @@
+{
+  "head": "4d30b328039fc3f31f74e4f1abf8829abb21c63a",
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "modes": {
+    "annotated_sequence": {
+      "counts": {
+        "test": {
+          "contact_height": {
+            "after:confirmed": 38,
+            "after:height_boundary_spanned": 10,
+            "after:trajectory_residual_too_large": 1,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 20,
+            "before:height_bin_unavailable": 1,
+            "before:height_boundary_spanned": 30
+          },
+          "contact_height_m": {
+            "after:confirmed": 48,
+            "after:missing": 3,
+            "before:confirmed": 51,
+            "changed_confirmed": 48
+          },
+          "contact_zone": {
+            "after:confirmed": 44,
+            "after:contact_zone_boundary_spanned": 4,
+            "after:trajectory_residual_too_large": 1,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 24,
+            "before:contact_zone_boundary_spanned": 27
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 35,
+            "after:missing": 16,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 35
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 35,
+            "after:missing": 16,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 35
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 33,
+            "after:missing": 18,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 33
+          },
+          "landing_course": {
+            "after:confirmed": 32,
+            "after:contact_x_side_unresolved": 3,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:bin_unavailable": 2,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_depth": {
+            "after:boundary_spanned": 3,
+            "after:confirmed": 32,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:boundary_spanned": 13,
+            "before:confirmed": 22,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_lane": {
+            "after:confirmed": 35,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:confirmed": 35,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_result": {
+            "after:confirmed": 32,
+            "after:intercepted_before_bounce": 9,
+            "after:line_boundary_spanned": 2,
+            "after:net_stopped": 4,
+            "after:service_box_side_unknown": 1,
+            "after:tracking_gap": 3,
+            "before:confirmed": 30,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:service_box_side_unknown": 1,
+            "before:tracking_gap": 3,
+            "before:uncertain": 4
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 48,
+            "after:missing": 3,
+            "before:confirmed": 50,
+            "before:missing": 1,
+            "changed_confirmed": 47
+          }
+        },
+        "train": {
+          "contact_height": {
+            "after:confirmed": 169,
+            "after:height_boundary_spanned": 41,
+            "after:trajectory_coverage_gap": 3,
+            "after:trajectory_residual_too_large": 4,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 117,
+            "before:height_bin_unavailable": 6,
+            "before:height_boundary_spanned": 96
+          },
+          "contact_height_m": {
+            "after:confirmed": 210,
+            "after:missing": 9,
+            "before:confirmed": 216,
+            "before:missing": 3,
+            "changed_confirmed": 210
+          },
+          "contact_zone": {
+            "after:confirmed": 187,
+            "after:contact_zone_boundary_spanned": 23,
+            "after:trajectory_coverage_gap": 3,
+            "after:trajectory_residual_too_large": 4,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 112,
+            "before:contact_coordinates_missing": 3,
+            "before:contact_zone_boundary_spanned": 103,
+            "before:contact_zone_window_incomplete": 1,
+            "changed_confirmed": 1
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 150,
+            "after:missing": 69,
+            "before:confirmed": 151,
+            "before:missing": 68,
+            "changed_confirmed": 150
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 150,
+            "after:missing": 69,
+            "before:confirmed": 151,
+            "before:missing": 68,
+            "changed_confirmed": 150
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 153,
+            "after:missing": 66,
+            "before:confirmed": 156,
+            "before:missing": 63,
+            "changed_confirmed": 152
+          },
+          "landing_course": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:confirmed": 139,
+            "after:contact_x_side_unresolved": 7,
+            "after:intercepted_before_bounce": 33,
+            "after:landing_x_side_unresolved": 4,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bin_unavailable": 11,
+            "before:bounce_outside_point": 1,
+            "before:confirmed": 140,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_depth": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:boundary_spanned": 12,
+            "after:confirmed": 138,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:boundary_spanned": 40,
+            "before:confirmed": 110,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:opponent_half_ambiguous": 1,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_lane": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:boundary_spanned": 2,
+            "after:confirmed": 148,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:boundary_spanned": 6,
+            "before:confirmed": 144,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:opponent_half_ambiguous": 1,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_result": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:confirmed": 140,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:line_boundary_spanned": 7,
+            "after:net_stopped": 18,
+            "after:opponent_half_ambiguous": 2,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:service_box_side_unknown": 1,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:confirmed": 136,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:service_box_side_unknown": 2,
+            "before:tracking_gap": 4,
+            "before:uncertain": 13
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 210,
+            "after:missing": 9,
+            "before:confirmed": 214,
+            "before:missing": 5,
+            "changed_confirmed": 208
+          }
+        },
+        "val": {
+          "contact_height": {
+            "after:confirmed": 46,
+            "after:height_boundary_spanned": 14,
+            "before:confirmed": 28,
+            "before:height_bin_unavailable": 1,
+            "before:height_boundary_spanned": 31
+          },
+          "contact_height_m": {
+            "after:confirmed": 60,
+            "before:confirmed": 60,
+            "changed_confirmed": 60
+          },
+          "contact_zone": {
+            "after:confirmed": 51,
+            "after:contact_zone_boundary_spanned": 9,
+            "before:confirmed": 30,
+            "before:contact_zone_boundary_spanned": 30
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 39,
+            "after:missing": 21,
+            "before:confirmed": 40,
+            "before:missing": 20,
+            "changed_confirmed": 39
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 39,
+            "after:missing": 21,
+            "before:confirmed": 40,
+            "before:missing": 20,
+            "changed_confirmed": 39
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 42,
+            "after:missing": 18,
+            "before:confirmed": 41,
+            "before:missing": 19,
+            "changed_confirmed": 41
+          },
+          "landing_course": {
+            "after:ambiguous_event_order": 1,
+            "after:confirmed": 39,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:bin_unavailable": 2,
+            "before:confirmed": 38,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_depth": {
+            "after:ambiguous_event_order": 1,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 38,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:boundary_spanned": 7,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_lane": {
+            "after:ambiguous_event_order": 1,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 38,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:boundary_spanned": 1,
+            "before:confirmed": 39,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_result": {
+            "after:ambiguous_event_order": 1,
+            "after:confirmed": 34,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:line_boundary_spanned": 5,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:service_box_side_unknown": 1,
+            "before:tracking_gap": 1,
+            "before:uncertain": 6
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 60,
+            "before:confirmed": 60,
+            "changed_confirmed": 60
+          }
+        }
+      },
+      "depth_on_baseline_landing_cohort": {
+        "test": {
+          "after_held": 3,
+          "baseline_landing_cohort": 35,
+          "before_held": 13
+        },
+        "train": {
+          "after_held": 13,
+          "baseline_landing_cohort": 151,
+          "before_held": 41
+        },
+        "val": {
+          "after_held": 2,
+          "baseline_landing_cohort": 40,
+          "before_held": 7
+        }
+      },
+      "fit_diagnostics": {
+        "train:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 312,
+          "p10": 0.0010088569312566153,
+          "p50": 0.008341666666666667,
+          "p90": 0.01567447640207673,
+          "p95": 0.016683333333333335
+        },
+        "train:bounce:flight_disagreement_m": {
+          "max": 0.148544593794501,
+          "min": 0.0021869301912957424,
+          "n": 156,
+          "p10": 0.010007234652687796,
+          "p50": 0.031015757641346786,
+          "p90": 0.0663736093981705,
+          "p95": 0.09131020122222296
+        },
+        "train:bounce:ground_disagreement_m": {
+          "max": 0.8187250752972058,
+          "min": 0.0051407573904516495,
+          "n": 148,
+          "p10": 0.028384950071663417,
+          "p50": 0.10752663566892573,
+          "p90": 0.39478097092255504,
+          "p95": 0.5810270540481137
+        },
+        "train:bounce:ground_height_error_m": {
+          "max": 0.14326896820736676,
+          "min": 0.0009495067664336901,
+          "n": 156,
+          "p10": 0.004289238560017453,
+          "p50": 0.022178537737746317,
+          "p90": 0.07121641362735887,
+          "p95": 0.08830728027567937
+        },
+        "train:bounce:rms_m": {
+          "max": 0.13966393947678932,
+          "min": 0.001978556429226436,
+          "n": 312,
+          "p10": 0.004555808952521578,
+          "p50": 0.016940386690677572,
+          "p90": 0.04077937300483085,
+          "p95": 0.05149473686792807
+        },
+        "train:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 420,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "train:contact:flight_disagreement_m": {
+          "max": 0.31896577229304285,
+          "min": 0.0017758976915953544,
+          "n": 210,
+          "p10": 0.02348241349979135,
+          "p50": 0.08320522348421153,
+          "p90": 0.17132487094584992,
+          "p95": 0.19753428885003171
+        },
+        "train:contact:rms_m": {
+          "max": 0.2088559681503575,
+          "min": 0.0008505217610137268,
+          "n": 420,
+          "p10": 0.00368951291143903,
+          "p50": 0.02186577745217977,
+          "p90": 0.1015612404548985,
+          "p95": 0.12929089637570793
+        },
+        "train:contact_zone:held_distance_m": {
+          "max": 0.9123891685898533,
+          "min": 0.0011208232327337697,
+          "n": 23,
+          "p10": 0.003368124709761311,
+          "p50": 0.11198158715085249,
+          "p90": 0.5895623288850326,
+          "p95": 0.698676588737198
+        },
+        "train:landing_depth:held_distance_m": {
+          "max": 0.28525167855237044,
+          "min": 0.014162066281796726,
+          "n": 12,
+          "p10": 0.020768934122944938,
+          "p50": 0.049608157211894266,
+          "p90": 0.21577271017449906,
+          "p95": 0.2480192310162433
+        },
+        "val:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 78,
+          "p10": 0.00038901515940958106,
+          "p50": 0.008341666666666667,
+          "p90": 0.016294318173923752,
+          "p95": 0.016683333333333335
+        },
+        "val:bounce:flight_disagreement_m": {
+          "max": 0.19923917774633393,
+          "min": 0.002931598789488335,
+          "n": 39,
+          "p10": 0.012443138046276551,
+          "p50": 0.03000073278838579,
+          "p90": 0.08224324358891313,
+          "p95": 0.12023175563651954
+        },
+        "val:bounce:ground_disagreement_m": {
+          "max": 0.9932726631171914,
+          "min": 0.008552968048548068,
+          "n": 36,
+          "p10": 0.03228926466613702,
+          "p50": 0.1542389855663357,
+          "p90": 0.5975358022855315,
+          "p95": 0.7590936288911643
+        },
+        "val:bounce:ground_height_error_m": {
+          "max": 0.09972036092500311,
+          "min": 0.00023751324201875396,
+          "n": 39,
+          "p10": 0.008917916412118341,
+          "p50": 0.027526316161976302,
+          "p90": 0.07886524233282291,
+          "p95": 0.08728646816554965
+        },
+        "val:bounce:rms_m": {
+          "max": 0.12360751848819664,
+          "min": 0.002131034473297292,
+          "n": 78,
+          "p10": 0.005004551680878259,
+          "p50": 0.01796156077210434,
+          "p90": 0.04907441573093914,
+          "p95": 0.05576471992399235
+        },
+        "val:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 120,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "val:contact:flight_disagreement_m": {
+          "max": 0.23567054500034906,
+          "min": 0.001578180374817191,
+          "n": 60,
+          "p10": 0.03245186466630711,
+          "p50": 0.07746588255601781,
+          "p90": 0.17515224784170932,
+          "p95": 0.19250971665767505
+        },
+        "val:contact:rms_m": {
+          "max": 0.16249876990685616,
+          "min": 0.0016214620109892255,
+          "n": 120,
+          "p10": 0.004759257317637164,
+          "p50": 0.038750143940867676,
+          "p90": 0.1098902066398298,
+          "p95": 0.12363245499217587
+        },
+        "val:contact_zone:held_distance_m": {
+          "max": 0.8553782952893396,
+          "min": 0.025389285099759462,
+          "n": 9,
+          "p10": 0.02889970371814741,
+          "p50": 0.142379817016975,
+          "p90": 0.6277419001030833,
+          "p95": 0.7415600976962113
+        },
+        "val:landing_depth:held_distance_m": {
+          "max": 0.025291778438116808,
+          "min": 0.025291778438116808,
+          "n": 1,
+          "p10": 0.025291778438116808,
+          "p50": 0.025291778438116808,
+          "p90": 0.025291778438116808,
+          "p95": 0.025291778438116808
+        }
+      },
+      "line_references": {
+        "train": {
+          "after_abs_margin_m": {
+            "max": 4.985654403938543,
+            "min": 0.022294350238017374,
+            "n": 135,
+            "p10": 0.6706582615299095,
+            "p50": 1.7897241562928081,
+            "p90": 3.5905163477750333,
+            "p95": 3.950302043989732
+          },
+          "after_correct": 129,
+          "after_correct:returned": 72,
+          "after_correct:serve_gt:returned_after_bounce": 39,
+          "after_correct:serve_gt:selected_visual_observation": 1,
+          "after_correct:terminal_gt": 17,
+          "after_held": 8,
+          "after_held:serve_gt:returned_after_bounce": 3,
+          "after_held:serve_gt:selected_visual_observation": 1,
+          "after_held:terminal_gt": 4,
+          "before_abs_margin_m": {
+            "max": 5.618548893694865,
+            "min": 0.13649962615966818,
+            "n": 137,
+            "p10": 0.6181244926452641,
+            "p50": 1.8184917144775388,
+            "p90": 3.7651533393859866,
+            "p95": 4.112243762969969
+          },
+          "before_correct": 130,
+          "before_correct:returned": 72,
+          "before_correct:serve_gt:returned_after_bounce": 39,
+          "before_correct:serve_gt:selected_visual_observation": 1,
+          "before_correct:terminal_gt": 18,
+          "before_held": 7,
+          "before_held:serve_gt:returned_after_bounce": 3,
+          "before_held:serve_gt:selected_visual_observation": 1,
+          "before_held:terminal_gt": 3,
+          "references": 137
+        },
+        "val": {
+          "after_abs_margin_m": {
+            "max": 4.426528865315713,
+            "min": 0.050099535713319904,
+            "n": 35,
+            "p10": 0.43043888310344713,
+            "p50": 1.9528261789546746,
+            "p90": 3.3971879438890547,
+            "p95": 3.6184825933444507
+          },
+          "after_correct": 32,
+          "after_correct:returned": 19,
+          "after_correct:serve_gt:returned_after_bounce": 7,
+          "after_correct:serve_gt:visual_ace": 1,
+          "after_correct:terminal_gt": 5,
+          "after_held": 4,
+          "after_held:serve_gt:returned_after_bounce": 2,
+          "after_held:terminal_gt": 2,
+          "before_abs_margin_m": {
+            "max": 4.309165222167969,
+            "min": 0.08940302658081087,
+            "n": 36,
+            "p10": 0.28575357246398936,
+            "p50": 1.8965359859466555,
+            "p90": 3.376642935752869,
+            "p95": 3.989066551208496
+          },
+          "before_correct": 32,
+          "before_correct:returned": 19,
+          "before_correct:serve_gt:returned_after_bounce": 7,
+          "before_correct:terminal_gt": 6,
+          "before_held": 4,
+          "before_held:serve_gt:returned_after_bounce": 2,
+          "before_held:serve_gt:visual_ace": 1,
+          "before_held:terminal_gt": 1,
+          "references": 36
+        }
+      }
+    },
+    "auto": {
+      "counts": {
+        "test": {
+          "contact_height": {
+            "after:confirmed": 43,
+            "after:height_boundary_spanned": 7,
+            "after:trajectory_coverage_gap": 1,
+            "after:trajectory_residual_too_large": 10,
+            "after:trajectory_time_unresolved": 1,
+            "before:confirmed": 62,
+            "changed_confirmed": 2
+          },
+          "contact_height_m": {
+            "after:confirmed": 50,
+            "after:missing": 12,
+            "before:confirmed": 62,
+            "changed_confirmed": 50
+          },
+          "contact_zone": {
+            "after:confirmed": 46,
+            "after:contact_zone_boundary_spanned": 4,
+            "after:trajectory_coverage_gap": 1,
+            "after:trajectory_residual_too_large": 10,
+            "after:trajectory_time_unresolved": 1,
+            "before:confirmed": 62
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 33,
+            "after:missing": 29,
+            "before:confirmed": 33,
+            "before:missing": 29,
+            "changed_confirmed": 33
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 33,
+            "after:missing": 29,
+            "before:confirmed": 33,
+            "before:missing": 29,
+            "changed_confirmed": 33
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 50,
+            "after:missing": 12,
+            "before:confirmed": 62,
+            "changed_confirmed": 50
+          },
+          "landing_course": {
+            "after:bin_unavailable": 1,
+            "after:confirmed": 29,
+            "after:contact_x_side_unresolved": 3,
+            "after:intercepted_before_bounce": 21,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "before:bin_unavailable": 1,
+            "before:confirmed": 32,
+            "before:intercepted_before_bounce": 21,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_depth": {
+            "after:bin_unavailable": 1,
+            "after:boundary_spanned": 3,
+            "after:confirmed": 29,
+            "after:intercepted_before_bounce": 21,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "before:bin_unavailable": 1,
+            "before:boundary_spanned": 5,
+            "before:confirmed": 27,
+            "before:intercepted_before_bounce": 21,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_lane": {
+            "after:bin_unavailable": 1,
+            "after:confirmed": 32,
+            "after:intercepted_before_bounce": 21,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "before:bin_unavailable": 1,
+            "before:confirmed": 32,
+            "before:intercepted_before_bounce": 21,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_result": {
+            "after:confirmed": 30,
+            "after:hitter_side_unknown": 1,
+            "after:intercepted_before_bounce": 21,
+            "after:line_boundary_spanned": 2,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "before:confirmed": 30,
+            "before:hitter_side_unknown": 1,
+            "before:intercepted_before_bounce": 21,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4,
+            "before:uncertain": 2
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 50,
+            "after:missing": 12,
+            "before:confirmed": 60,
+            "before:missing": 2,
+            "changed_confirmed": 50
+          }
+        },
+        "train": {
+          "contact_height": {
+            "after:confirmed": 199,
+            "after:height_bin_unavailable": 1,
+            "after:height_boundary_spanned": 45,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_insufficient_samples": 2,
+            "after:trajectory_residual_too_large": 30,
+            "after:trajectory_time_unresolved": 1,
+            "before:confirmed": 278,
+            "before:height_bin_unavailable": 1,
+            "changed_confirmed": 2
+          },
+          "contact_height_m": {
+            "after:confirmed": 245,
+            "after:missing": 34,
+            "before:confirmed": 279,
+            "changed_confirmed": 245
+          },
+          "contact_zone": {
+            "after:confirmed": 228,
+            "after:contact_zone_boundary_spanned": 17,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_insufficient_samples": 2,
+            "after:trajectory_residual_too_large": 30,
+            "after:trajectory_time_unresolved": 1,
+            "before:confirmed": 279,
+            "changed_confirmed": 3
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 168,
+            "after:missing": 111,
+            "before:confirmed": 168,
+            "before:missing": 111,
+            "changed_confirmed": 167
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 168,
+            "after:missing": 111,
+            "before:confirmed": 168,
+            "before:missing": 111,
+            "changed_confirmed": 167
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 245,
+            "after:missing": 34,
+            "before:confirmed": 276,
+            "before:missing": 3,
+            "changed_confirmed": 244
+          },
+          "landing_course": {
+            "after:bin_unavailable": 17,
+            "after:confirmed": 138,
+            "after:contact_x_side_unresolved": 8,
+            "after:intercepted_before_bounce": 74,
+            "after:landing_x_side_unresolved": 4,
+            "after:opponent_half_ambiguous": 1,
+            "after:self_court_bounce": 23,
+            "after:tracking_gap": 11,
+            "after:trajectory_ground_contact_unresolved": 2,
+            "after:trajectory_time_unresolved": 1,
+            "before:bin_unavailable": 22,
+            "before:confirmed": 146,
+            "before:intercepted_before_bounce": 74,
+            "before:self_court_bounce": 26,
+            "before:tracking_gap": 11
+          },
+          "landing_depth": {
+            "after:bin_unavailable": 17,
+            "after:boundary_spanned": 12,
+            "after:confirmed": 138,
+            "after:intercepted_before_bounce": 74,
+            "after:opponent_half_ambiguous": 1,
+            "after:self_court_bounce": 23,
+            "after:tracking_gap": 11,
+            "after:trajectory_ground_contact_unresolved": 2,
+            "after:trajectory_time_unresolved": 1,
+            "before:bin_unavailable": 18,
+            "before:boundary_spanned": 17,
+            "before:confirmed": 132,
+            "before:intercepted_before_bounce": 74,
+            "before:opponent_half_ambiguous": 1,
+            "before:self_court_bounce": 26,
+            "before:tracking_gap": 11
+          },
+          "landing_lane": {
+            "after:bin_unavailable": 17,
+            "after:boundary_spanned": 2,
+            "after:confirmed": 148,
+            "after:intercepted_before_bounce": 74,
+            "after:opponent_half_ambiguous": 1,
+            "after:self_court_bounce": 23,
+            "after:tracking_gap": 11,
+            "after:trajectory_ground_contact_unresolved": 2,
+            "after:trajectory_time_unresolved": 1,
+            "before:bin_unavailable": 18,
+            "before:boundary_spanned": 3,
+            "before:confirmed": 146,
+            "before:intercepted_before_bounce": 74,
+            "before:opponent_half_ambiguous": 1,
+            "before:self_court_bounce": 26,
+            "before:tracking_gap": 11
+          },
+          "landing_result": {
+            "after:confirmed": 146,
+            "after:hitter_side_unknown": 17,
+            "after:intercepted_before_bounce": 74,
+            "after:line_boundary_spanned": 2,
+            "after:opponent_half_ambiguous": 3,
+            "after:self_court_bounce": 23,
+            "after:tracking_gap": 11,
+            "after:trajectory_ground_contact_unresolved": 2,
+            "after:trajectory_time_unresolved": 1,
+            "before:confirmed": 148,
+            "before:hitter_side_unknown": 18,
+            "before:intercepted_before_bounce": 74,
+            "before:self_court_bounce": 26,
+            "before:tracking_gap": 11,
+            "before:uncertain": 2
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 245,
+            "after:missing": 34,
+            "before:confirmed": 275,
+            "before:missing": 4,
+            "changed_confirmed": 243
+          }
+        },
+        "val": {
+          "contact_height": {
+            "after:confirmed": 57,
+            "after:height_boundary_spanned": 12,
+            "after:trajectory_residual_too_large": 10,
+            "after:trajectory_time_unresolved": 5,
+            "before:confirmed": 84
+          },
+          "contact_height_m": {
+            "after:confirmed": 69,
+            "after:missing": 15,
+            "before:confirmed": 84,
+            "changed_confirmed": 69
+          },
+          "contact_zone": {
+            "after:confirmed": 62,
+            "after:contact_zone_boundary_spanned": 7,
+            "after:trajectory_residual_too_large": 10,
+            "after:trajectory_time_unresolved": 5,
+            "before:confirmed": 84
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 49,
+            "after:missing": 35,
+            "before:confirmed": 51,
+            "before:missing": 33,
+            "changed_confirmed": 49
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 49,
+            "after:missing": 35,
+            "before:confirmed": 51,
+            "before:missing": 33,
+            "changed_confirmed": 49
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 69,
+            "after:missing": 15,
+            "before:confirmed": 83,
+            "before:missing": 1,
+            "changed_confirmed": 69
+          },
+          "landing_course": {
+            "after:bin_unavailable": 8,
+            "after:confirmed": 41,
+            "after:intercepted_before_bounce": 25,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_residual_too_large": 1,
+            "before:bin_unavailable": 9,
+            "before:confirmed": 42,
+            "before:intercepted_before_bounce": 25,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_depth": {
+            "after:bin_unavailable": 8,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 40,
+            "after:intercepted_before_bounce": 25,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_residual_too_large": 1,
+            "before:bin_unavailable": 9,
+            "before:confirmed": 42,
+            "before:intercepted_before_bounce": 25,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_lane": {
+            "after:bin_unavailable": 8,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 40,
+            "after:intercepted_before_bounce": 25,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_residual_too_large": 1,
+            "before:bin_unavailable": 9,
+            "before:boundary_spanned": 1,
+            "before:confirmed": 41,
+            "before:intercepted_before_bounce": 25,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "landing_result": {
+            "after:confirmed": 39,
+            "after:hitter_side_unknown": 8,
+            "after:intercepted_before_bounce": 25,
+            "after:line_boundary_spanned": 2,
+            "after:self_court_bounce": 4,
+            "after:tracking_gap": 4,
+            "after:trajectory_flights_disagree": 1,
+            "after:trajectory_residual_too_large": 1,
+            "before:confirmed": 42,
+            "before:hitter_side_unknown": 9,
+            "before:intercepted_before_bounce": 25,
+            "before:self_court_bounce": 4,
+            "before:tracking_gap": 4
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 69,
+            "after:missing": 15,
+            "before:confirmed": 78,
+            "before:missing": 6,
+            "changed_confirmed": 69
+          }
+        }
+      },
+      "depth_on_baseline_landing_cohort": {
+        "test": {
+          "after_held": 4,
+          "baseline_landing_cohort": 33,
+          "before_held": 6
+        },
+        "train": {
+          "after_held": 31,
+          "baseline_landing_cohort": 168,
+          "before_held": 36
+        },
+        "val": {
+          "after_held": 11,
+          "baseline_landing_cohort": 51,
+          "before_held": 9
+        }
+      },
+      "fit_diagnostics": {
+        "train:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 382,
+          "p10": 0.0007136407344179066,
+          "p50": 0.008341666666666667,
+          "p90": 0.015969692598915432,
+          "p95": 0.016683333333333335
+        },
+        "train:bounce:flight_disagreement_m": {
+          "max": 0.15522965556450305,
+          "min": 0.0004839897224594815,
+          "n": 191,
+          "p10": 0.009586539596898704,
+          "p50": 0.029944355065761243,
+          "p90": 0.06632878501697366,
+          "p95": 0.07524258965207546
+        },
+        "train:bounce:ground_disagreement_m": {
+          "max": 0.6350002417568331,
+          "min": 0.0010686708770121388,
+          "n": 169,
+          "p10": 0.01993799569974884,
+          "p50": 0.08381577063417142,
+          "p90": 0.3226733100968208,
+          "p95": 0.4002319095222463
+        },
+        "train:bounce:ground_height_error_m": {
+          "max": 0.19285245576337748,
+          "min": 0.0004061555250306839,
+          "n": 191,
+          "p10": 0.004498126768863353,
+          "p50": 0.021957750049890583,
+          "p90": 0.07075286525979599,
+          "p95": 0.08772130850709514
+        },
+        "train:bounce:rms_m": {
+          "max": 0.22528584981275893,
+          "min": 0.00047581945052447736,
+          "n": 382,
+          "p10": 0.0046712255369082255,
+          "p50": 0.01632786869734912,
+          "p90": 0.04035442944123723,
+          "p95": 0.05213567015314312
+        },
+        "train:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 490,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "train:contact:flight_disagreement_m": {
+          "max": 0.31257134597761577,
+          "min": 0.0040809564394986295,
+          "n": 245,
+          "p10": 0.026673990019250866,
+          "p50": 0.08619755584342625,
+          "p90": 0.17742129250077818,
+          "p95": 0.20390247799288325
+        },
+        "train:contact:rms_m": {
+          "max": 0.2088559681503575,
+          "min": 0.0008505217610137268,
+          "n": 490,
+          "p10": 0.0041164084758413,
+          "p50": 0.028340275392652034,
+          "p90": 0.1159720833601542,
+          "p95": 0.1384895435942527
+        },
+        "train:contact_zone:held_distance_m": {
+          "max": 0.12824597002203753,
+          "min": 0.0011208232327337697,
+          "n": 17,
+          "p10": 0.003693725693211114,
+          "p50": 0.032663055403569174,
+          "p90": 0.11716418216694145,
+          "p95": 0.1255996537572674
+        },
+        "train:landing_depth:held_distance_m": {
+          "max": 7.815812263144588,
+          "min": 0.014162066281796726,
+          "n": 13,
+          "p10": 0.018999406135089103,
+          "p50": 0.04531974073485756,
+          "p90": 0.2717126067210515,
+          "p95": 3.2974759123892468
+        },
+        "val:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 106,
+          "p10": 0.000635129468784054,
+          "p50": 0.008341666666666667,
+          "p90": 0.01604820386454928,
+          "p95": 0.016683333333333335
+        },
+        "val:bounce:flight_disagreement_m": {
+          "max": 0.13189534613902307,
+          "min": 0.002931598789488335,
+          "n": 53,
+          "p10": 0.010037405233617805,
+          "p50": 0.03000073278838579,
+          "p90": 0.07274691447836457,
+          "p95": 0.09880813437744213
+        },
+        "val:bounce:ground_disagreement_m": {
+          "max": 0.9932726631171914,
+          "min": 0.001979426903390372,
+          "n": 48,
+          "p10": 0.022948347776609562,
+          "p50": 0.11113213588453315,
+          "p90": 0.6608157407265699,
+          "p95": 0.8846404853070367
+        },
+        "val:bounce:ground_height_error_m": {
+          "max": 0.15422981801167907,
+          "min": 0.00023751324201875396,
+          "n": 53,
+          "p10": 0.007022866382689611,
+          "p50": 0.023640789417305984,
+          "p90": 0.07666788224145148,
+          "p95": 0.09470895882831042
+        },
+        "val:bounce:rms_m": {
+          "max": 0.12360751848819664,
+          "min": 0.002131034473297292,
+          "n": 106,
+          "p10": 0.004937008345220646,
+          "p50": 0.016573771053908237,
+          "p90": 0.04886538074194398,
+          "p95": 0.054834590731189826
+        },
+        "val:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 138,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "val:contact:flight_disagreement_m": {
+          "max": 0.2532220015693033,
+          "min": 0.002353286439398024,
+          "n": 69,
+          "p10": 0.03250553671980746,
+          "p50": 0.09989969617790023,
+          "p90": 0.18156473995098593,
+          "p95": 0.1947363823438714
+        },
+        "val:contact:rms_m": {
+          "max": 0.16249876990685616,
+          "min": 0.0021012702868163902,
+          "n": 138,
+          "p10": 0.0049203898428631125,
+          "p50": 0.040280877455862285,
+          "p90": 0.11584456615867157,
+          "p95": 0.12583685315508053
+        },
+        "val:contact_zone:held_distance_m": {
+          "max": 0.11562667811540983,
+          "min": 0.010183899030870691,
+          "n": 7,
+          "p10": 0.018809492715595157,
+          "p50": 0.03942886975337245,
+          "p90": 0.09579915895550359,
+          "p95": 0.10571291853545668
+        },
+        "val:landing_depth:held_distance_m": {
+          "max": 0.025291778438116808,
+          "min": 0.025291778438116808,
+          "n": 1,
+          "p10": 0.025291778438116808,
+          "p50": 0.025291778438116808,
+          "p90": 0.025291778438116808,
+          "p95": 0.025291778438116808
+        }
+      },
+      "matched_line_references": {
+        "train": {
+          "after_abs_margin_m": {
+            "max": 4.985654403938543,
+            "min": 0.1423387537529978,
+            "n": 101,
+            "p10": 1.1405217677353714,
+            "p50": 2.8067326598591342,
+            "p90": 4.077805765487617,
+            "p95": 4.316990853056886
+          },
+          "after_correct": 99,
+          "after_correct:returned": 53,
+          "after_correct:serve_gt:returned_after_bounce": 34,
+          "after_correct:terminal_gt": 12,
+          "after_held": 1,
+          "after_held:terminal_gt": 1,
+          "after_wrong": 1,
+          "after_wrong:serve_gt:selected_visual_observation": 1,
+          "before_abs_margin_m": {
+            "max": 4.988288455486298,
+            "min": 0.13649962615966818,
+            "n": 101,
+            "p10": 1.123456352233887,
+            "p50": 2.790773027420044,
+            "p90": 4.127772338867188,
+            "p95": 4.308997505187989
+          },
+          "before_correct": 99,
+          "before_correct:returned": 53,
+          "before_correct:serve_gt:returned_after_bounce": 34,
+          "before_correct:terminal_gt": 12,
+          "before_held": 1,
+          "before_held:terminal_gt": 1,
+          "before_wrong": 1,
+          "before_wrong:serve_gt:selected_visual_observation": 1,
+          "references": 101
+        },
+        "val": {
+          "after_abs_margin_m": {
+            "max": 4.736616800403673,
+            "min": 0.050099535713319904,
+            "n": 24,
+            "p10": 0.7575362095177982,
+            "p50": 2.9270360163278024,
+            "p90": 4.335492860226458,
+            "p95": 4.567795373624249
+          },
+          "after_correct": 23,
+          "after_correct:returned": 12,
+          "after_correct:serve_gt:returned_after_bounce": 8,
+          "after_correct:terminal_gt": 3,
+          "after_held": 1,
+          "after_held:terminal_gt": 1,
+          "before_abs_margin_m": {
+            "max": 4.716929369449616,
+            "min": 0.08940302658081087,
+            "n": 24,
+            "p10": 0.7566852550506593,
+            "p50": 2.9927115373611453,
+            "p90": 4.3627760791778565,
+            "p95": 4.536581990003586
+          },
+          "before_correct": 24,
+          "before_correct:returned": 12,
+          "before_correct:serve_gt:returned_after_bounce": 8,
+          "before_correct:terminal_gt": 4,
+          "references": 24
+        }
+      }
+    },
+    "reviewed_sequence": {
+      "counts": {
+        "test": {
+          "contact_height": {
+            "after:confirmed": 38,
+            "after:height_boundary_spanned": 10,
+            "after:trajectory_residual_too_large": 1,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 20,
+            "before:height_bin_unavailable": 1,
+            "before:height_boundary_spanned": 30
+          },
+          "contact_height_m": {
+            "after:confirmed": 48,
+            "after:missing": 3,
+            "before:confirmed": 51,
+            "changed_confirmed": 48
+          },
+          "contact_zone": {
+            "after:confirmed": 44,
+            "after:contact_zone_boundary_spanned": 4,
+            "after:trajectory_residual_too_large": 1,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 24,
+            "before:contact_zone_boundary_spanned": 27
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 35,
+            "after:missing": 16,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 35
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 35,
+            "after:missing": 16,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 35
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 33,
+            "after:missing": 18,
+            "before:confirmed": 35,
+            "before:missing": 16,
+            "changed_confirmed": 33
+          },
+          "landing_course": {
+            "after:confirmed": 32,
+            "after:contact_x_side_unresolved": 3,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:bin_unavailable": 2,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_depth": {
+            "after:boundary_spanned": 3,
+            "after:confirmed": 32,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:boundary_spanned": 13,
+            "before:confirmed": 22,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_lane": {
+            "after:confirmed": 35,
+            "after:intercepted_before_bounce": 9,
+            "after:net_stopped": 4,
+            "after:tracking_gap": 3,
+            "before:confirmed": 35,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:tracking_gap": 3
+          },
+          "landing_result": {
+            "after:confirmed": 32,
+            "after:intercepted_before_bounce": 9,
+            "after:line_boundary_spanned": 2,
+            "after:net_stopped": 4,
+            "after:service_box_side_unknown": 1,
+            "after:tracking_gap": 3,
+            "before:confirmed": 30,
+            "before:intercepted_before_bounce": 9,
+            "before:net_stopped": 4,
+            "before:service_box_side_unknown": 1,
+            "before:tracking_gap": 3,
+            "before:uncertain": 4
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 48,
+            "after:missing": 3,
+            "before:confirmed": 50,
+            "before:missing": 1,
+            "changed_confirmed": 47
+          }
+        },
+        "train": {
+          "contact_height": {
+            "after:confirmed": 169,
+            "after:height_boundary_spanned": 41,
+            "after:trajectory_coverage_gap": 3,
+            "after:trajectory_residual_too_large": 4,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 117,
+            "before:height_bin_unavailable": 6,
+            "before:height_boundary_spanned": 96
+          },
+          "contact_height_m": {
+            "after:confirmed": 210,
+            "after:missing": 9,
+            "before:confirmed": 216,
+            "before:missing": 3,
+            "changed_confirmed": 210
+          },
+          "contact_zone": {
+            "after:confirmed": 187,
+            "after:contact_zone_boundary_spanned": 23,
+            "after:trajectory_coverage_gap": 3,
+            "after:trajectory_residual_too_large": 4,
+            "after:trajectory_time_unresolved": 2,
+            "before:confirmed": 112,
+            "before:contact_coordinates_missing": 3,
+            "before:contact_zone_boundary_spanned": 103,
+            "before:contact_zone_window_incomplete": 1,
+            "changed_confirmed": 1
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 150,
+            "after:missing": 69,
+            "before:confirmed": 151,
+            "before:missing": 68,
+            "changed_confirmed": 150
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 150,
+            "after:missing": 69,
+            "before:confirmed": 151,
+            "before:missing": 68,
+            "changed_confirmed": 150
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 153,
+            "after:missing": 66,
+            "before:confirmed": 156,
+            "before:missing": 63,
+            "changed_confirmed": 152
+          },
+          "landing_course": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:confirmed": 139,
+            "after:contact_x_side_unresolved": 7,
+            "after:intercepted_before_bounce": 33,
+            "after:landing_x_side_unresolved": 4,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bin_unavailable": 11,
+            "before:bounce_outside_point": 1,
+            "before:confirmed": 140,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_depth": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:boundary_spanned": 12,
+            "after:confirmed": 138,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:boundary_spanned": 40,
+            "before:confirmed": 110,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:opponent_half_ambiguous": 1,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_lane": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:boundary_spanned": 2,
+            "after:confirmed": 148,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 18,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:boundary_spanned": 6,
+            "before:confirmed": 144,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:opponent_half_ambiguous": 1,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:tracking_gap": 4
+          },
+          "landing_result": {
+            "after:ambiguous_event_order": 3,
+            "after:bounce_outside_point": 1,
+            "after:confirmed": 140,
+            "after:intercepted_before_bounce": 33,
+            "after:let_after_bounce": 2,
+            "after:line_boundary_spanned": 7,
+            "after:net_stopped": 18,
+            "after:opponent_half_ambiguous": 2,
+            "after:point_truncated": 1,
+            "after:self_court_bounce": 6,
+            "after:service_box_side_unknown": 1,
+            "after:tracking_gap": 4,
+            "after:trajectory_ground_contact_unresolved": 1,
+            "before:ambiguous_event_order": 3,
+            "before:bounce_outside_point": 1,
+            "before:confirmed": 136,
+            "before:intercepted_before_bounce": 33,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 18,
+            "before:point_truncated": 1,
+            "before:self_court_bounce": 6,
+            "before:service_box_side_unknown": 2,
+            "before:tracking_gap": 4,
+            "before:uncertain": 13
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 210,
+            "after:missing": 9,
+            "before:confirmed": 214,
+            "before:missing": 5,
+            "changed_confirmed": 208
+          }
+        },
+        "val": {
+          "contact_height": {
+            "after:confirmed": 46,
+            "after:height_boundary_spanned": 14,
+            "before:confirmed": 28,
+            "before:height_bin_unavailable": 1,
+            "before:height_boundary_spanned": 31
+          },
+          "contact_height_m": {
+            "after:confirmed": 60,
+            "before:confirmed": 60,
+            "changed_confirmed": 60
+          },
+          "contact_zone": {
+            "after:confirmed": 51,
+            "after:contact_zone_boundary_spanned": 9,
+            "before:confirmed": 30,
+            "before:contact_zone_boundary_spanned": 30
+          },
+          "first_bounce_x_m": {
+            "after:confirmed": 39,
+            "after:missing": 21,
+            "before:confirmed": 40,
+            "before:missing": 20,
+            "changed_confirmed": 39
+          },
+          "first_bounce_y_m": {
+            "after:confirmed": 39,
+            "after:missing": 21,
+            "before:confirmed": 40,
+            "before:missing": 20,
+            "changed_confirmed": 39
+          },
+          "incoming_speed_mps": {
+            "after:confirmed": 42,
+            "after:missing": 18,
+            "before:confirmed": 41,
+            "before:missing": 19,
+            "changed_confirmed": 41
+          },
+          "landing_course": {
+            "after:ambiguous_event_order": 1,
+            "after:confirmed": 39,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:bin_unavailable": 2,
+            "before:confirmed": 38,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_depth": {
+            "after:ambiguous_event_order": 1,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 38,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:boundary_spanned": 7,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_lane": {
+            "after:ambiguous_event_order": 1,
+            "after:boundary_spanned": 1,
+            "after:confirmed": 38,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:boundary_spanned": 1,
+            "before:confirmed": 39,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:tracking_gap": 1
+          },
+          "landing_result": {
+            "after:ambiguous_event_order": 1,
+            "after:confirmed": 34,
+            "after:intercepted_before_bounce": 12,
+            "after:let_after_bounce": 2,
+            "after:line_boundary_spanned": 5,
+            "after:net_stopped": 3,
+            "after:tracking_gap": 1,
+            "after:trajectory_residual_too_large": 2,
+            "before:ambiguous_event_order": 1,
+            "before:confirmed": 33,
+            "before:intercepted_before_bounce": 12,
+            "before:let_after_bounce": 2,
+            "before:net_stopped": 3,
+            "before:self_court_bounce": 1,
+            "before:service_box_side_unknown": 1,
+            "before:tracking_gap": 1,
+            "before:uncertain": 6
+          },
+          "outgoing_speed_mps": {
+            "after:confirmed": 60,
+            "before:confirmed": 60,
+            "changed_confirmed": 60
+          }
+        }
+      },
+      "depth_on_baseline_landing_cohort": {
+        "test": {
+          "after_held": 3,
+          "baseline_landing_cohort": 35,
+          "before_held": 13
+        },
+        "train": {
+          "after_held": 13,
+          "baseline_landing_cohort": 151,
+          "before_held": 41
+        },
+        "val": {
+          "after_held": 2,
+          "baseline_landing_cohort": 40,
+          "before_held": 7
+        }
+      },
+      "fit_diagnostics": {
+        "train:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 312,
+          "p10": 0.0010088569312566153,
+          "p50": 0.008341666666666667,
+          "p90": 0.01567447640207673,
+          "p95": 0.016683333333333335
+        },
+        "train:bounce:flight_disagreement_m": {
+          "max": 0.148544593794501,
+          "min": 0.0021869301912957424,
+          "n": 156,
+          "p10": 0.010007234652687796,
+          "p50": 0.031015757641346786,
+          "p90": 0.0663736093981705,
+          "p95": 0.09131020122222296
+        },
+        "train:bounce:ground_disagreement_m": {
+          "max": 0.8187250752972058,
+          "min": 0.0051407573904516495,
+          "n": 148,
+          "p10": 0.028384950071663417,
+          "p50": 0.10752663566892573,
+          "p90": 0.39478097092255504,
+          "p95": 0.5810270540481137
+        },
+        "train:bounce:ground_height_error_m": {
+          "max": 0.14326896820736676,
+          "min": 0.0009495067664336901,
+          "n": 156,
+          "p10": 0.004289238560017453,
+          "p50": 0.022178537737746317,
+          "p90": 0.07121641362735887,
+          "p95": 0.08830728027567937
+        },
+        "train:bounce:rms_m": {
+          "max": 0.13966393947678932,
+          "min": 0.001978556429226436,
+          "n": 312,
+          "p10": 0.004555808952521578,
+          "p50": 0.016940386690677572,
+          "p90": 0.04077937300483085,
+          "p95": 0.05149473686792807
+        },
+        "train:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 420,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "train:contact:flight_disagreement_m": {
+          "max": 0.31896577229304285,
+          "min": 0.0017758976915953544,
+          "n": 210,
+          "p10": 0.02348241349979135,
+          "p50": 0.08320522348421153,
+          "p90": 0.17132487094584992,
+          "p95": 0.19753428885003171
+        },
+        "train:contact:rms_m": {
+          "max": 0.2088559681503575,
+          "min": 0.0008505217610137268,
+          "n": 420,
+          "p10": 0.00368951291143903,
+          "p50": 0.02186577745217977,
+          "p90": 0.1015612404548985,
+          "p95": 0.12929089637570793
+        },
+        "train:contact_zone:held_distance_m": {
+          "max": 0.9123891685898533,
+          "min": 0.0011208232327337697,
+          "n": 23,
+          "p10": 0.003368124709761311,
+          "p50": 0.11198158715085249,
+          "p90": 0.5895623288850326,
+          "p95": 0.698676588737198
+        },
+        "train:landing_depth:held_distance_m": {
+          "max": 0.28525167855237044,
+          "min": 0.014162066281796726,
+          "n": 12,
+          "p10": 0.020768934122944938,
+          "p50": 0.049608157211894266,
+          "p90": 0.21577271017449906,
+          "p95": 0.2480192310162433
+        },
+        "val:bounce:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 78,
+          "p10": 0.00038901515940958106,
+          "p50": 0.008341666666666667,
+          "p90": 0.016294318173923752,
+          "p95": 0.016683333333333335
+        },
+        "val:bounce:flight_disagreement_m": {
+          "max": 0.19923917774633393,
+          "min": 0.002931598789488335,
+          "n": 39,
+          "p10": 0.012443138046276551,
+          "p50": 0.03000073278838579,
+          "p90": 0.08224324358891313,
+          "p95": 0.12023175563651954
+        },
+        "val:bounce:ground_disagreement_m": {
+          "max": 0.9932726631171914,
+          "min": 0.008552968048548068,
+          "n": 36,
+          "p10": 0.03228926466613702,
+          "p50": 0.1542389855663357,
+          "p90": 0.5975358022855315,
+          "p95": 0.7590936288911643
+        },
+        "val:bounce:ground_height_error_m": {
+          "max": 0.09972036092500311,
+          "min": 0.00023751324201875396,
+          "n": 39,
+          "p10": 0.008917916412118341,
+          "p50": 0.027526316161976302,
+          "p90": 0.07886524233282291,
+          "p95": 0.08728646816554965
+        },
+        "val:bounce:rms_m": {
+          "max": 0.12360751848819664,
+          "min": 0.002131034473297292,
+          "n": 78,
+          "p10": 0.005004551680878259,
+          "p50": 0.01796156077210434,
+          "p90": 0.04907441573093914,
+          "p95": 0.05576471992399235
+        },
+        "val:contact:extrapolation_s": {
+          "max": 0.016683333333333335,
+          "min": 0.0,
+          "n": 120,
+          "p10": 0.0,
+          "p50": 0.008341666666666667,
+          "p90": 0.016683333333333335,
+          "p95": 0.016683333333333335
+        },
+        "val:contact:flight_disagreement_m": {
+          "max": 0.23567054500034906,
+          "min": 0.001578180374817191,
+          "n": 60,
+          "p10": 0.03245186466630711,
+          "p50": 0.07746588255601781,
+          "p90": 0.17515224784170932,
+          "p95": 0.19250971665767505
+        },
+        "val:contact:rms_m": {
+          "max": 0.16249876990685616,
+          "min": 0.0016214620109892255,
+          "n": 120,
+          "p10": 0.004759257317637164,
+          "p50": 0.038750143940867676,
+          "p90": 0.1098902066398298,
+          "p95": 0.12363245499217587
+        },
+        "val:contact_zone:held_distance_m": {
+          "max": 0.8553782952893396,
+          "min": 0.025389285099759462,
+          "n": 9,
+          "p10": 0.02889970371814741,
+          "p50": 0.142379817016975,
+          "p90": 0.6277419001030833,
+          "p95": 0.7415600976962113
+        },
+        "val:landing_depth:held_distance_m": {
+          "max": 0.025291778438116808,
+          "min": 0.025291778438116808,
+          "n": 1,
+          "p10": 0.025291778438116808,
+          "p50": 0.025291778438116808,
+          "p90": 0.025291778438116808,
+          "p95": 0.025291778438116808
+        }
+      },
+      "line_references": {
+        "train": {
+          "after_abs_margin_m": {
+            "max": 4.985654403938543,
+            "min": 0.022294350238017374,
+            "n": 135,
+            "p10": 0.6706582615299095,
+            "p50": 1.7897241562928081,
+            "p90": 3.5905163477750333,
+            "p95": 3.950302043989732
+          },
+          "after_correct": 129,
+          "after_correct:returned": 72,
+          "after_correct:serve_gt:returned_after_bounce": 39,
+          "after_correct:serve_gt:selected_visual_observation": 1,
+          "after_correct:terminal_gt": 17,
+          "after_held": 8,
+          "after_held:serve_gt:returned_after_bounce": 3,
+          "after_held:serve_gt:selected_visual_observation": 1,
+          "after_held:terminal_gt": 4,
+          "before_abs_margin_m": {
+            "max": 5.618548893694865,
+            "min": 0.13649962615966818,
+            "n": 137,
+            "p10": 0.6181244926452641,
+            "p50": 1.8184917144775388,
+            "p90": 3.7651533393859866,
+            "p95": 4.112243762969969
+          },
+          "before_correct": 130,
+          "before_correct:returned": 72,
+          "before_correct:serve_gt:returned_after_bounce": 39,
+          "before_correct:serve_gt:selected_visual_observation": 1,
+          "before_correct:terminal_gt": 18,
+          "before_held": 7,
+          "before_held:serve_gt:returned_after_bounce": 3,
+          "before_held:serve_gt:selected_visual_observation": 1,
+          "before_held:terminal_gt": 3,
+          "references": 137
+        },
+        "val": {
+          "after_abs_margin_m": {
+            "max": 4.426528865315713,
+            "min": 0.050099535713319904,
+            "n": 35,
+            "p10": 0.43043888310344713,
+            "p50": 1.9528261789546746,
+            "p90": 3.3971879438890547,
+            "p95": 3.6184825933444507
+          },
+          "after_correct": 32,
+          "after_correct:returned": 19,
+          "after_correct:serve_gt:returned_after_bounce": 7,
+          "after_correct:serve_gt:visual_ace": 1,
+          "after_correct:terminal_gt": 5,
+          "after_held": 4,
+          "after_held:serve_gt:returned_after_bounce": 2,
+          "after_held:terminal_gt": 2,
+          "before_abs_margin_m": {
+            "max": 4.309165222167969,
+            "min": 0.08940302658081087,
+            "n": 36,
+            "p10": 0.28575357246398936,
+            "p50": 1.8965359859466555,
+            "p90": 3.376642935752869,
+            "p95": 3.989066551208496
+          },
+          "before_correct": 32,
+          "before_correct:returned": 19,
+          "before_correct:serve_gt:returned_after_bounce": 7,
+          "before_correct:terminal_gt": 6,
+          "before_held": 4,
+          "before_held:serve_gt:returned_after_bounce": 2,
+          "before_held:serve_gt:visual_ace": 1,
+          "before_held:terminal_gt": 1,
+          "references": 36
+        }
+      }
+    }
+  }
+}

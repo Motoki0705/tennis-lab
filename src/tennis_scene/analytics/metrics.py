@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONE_VERSION,
     CONTACT_ZONES,
+    READABLE_CONTACT_ZONE_VERSIONS,
     SHOT_ANALYSIS_METRICS,
     SHOT_MISS_RESULTS,
 )
@@ -839,7 +840,7 @@ class MetricRecord:
         if definition.bin_axes and (not bins or not self.bin_version):
             raise ValueError("Binned metrics require condition bins and bin_version")
         if self.metric_id in SHOT_ANALYSIS_METRICS and (
-            self.bin_version != CONTACT_ZONE_VERSION
+            self.bin_version not in READABLE_CONTACT_ZONE_VERSIONS
             or ("stroke" in bins and bins["stroke"] not in ANALYSIS_STROKES)
             or ("zone" in bins and bins["zone"] not in CONTACT_ZONES)
         ):

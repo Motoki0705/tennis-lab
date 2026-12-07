@@ -1,54 +1,17 @@
 {
   "modes": {
     "annotated_sequence": {
-      "active_policy_groups_added": [],
-      "active_policy_groups_removed": [
-        [
-          "point_winner",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "point_winner_pair",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "score_after",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "score_before",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ]
-      ],
-      "after_fact_decisions": {
-        "confirmed": 6996,
-        "held": 1588,
-        "not_applicable": 1346
+      "strict_cells": {
+        "after_cells": 3304,
+        "before_cells": 3304,
+        "byte_equal": true,
+        "sha_after": "a87537aa319a182ced3bfcade6ec150ec7094428ba20788d040e7b9e919886d9",
+        "sha_before": "a87537aa319a182ced3bfcade6ec150ec7094428ba20788d040e7b9e919886d9"
       },
-      "baseline_ledger_mode": "reviewed_sequence",
-      "before_fact_decisions": {
-        "confirmed": 4136,
-        "held": 1172,
-        "not_applicable": 958
+      "old_sha256": {
+        "statistics": "90fcc676cbbd950b8dce5ea8517fa3dc3f92153a40f70b2dc3ddfdb6ddbe6785"
       },
-      "confirmed_change_by_kind": {
-        "contact_court_side": 330,
-        "contact_height": 327,
-        "first_bounce": 226,
-        "net_crossing_time": 273,
-        "outgoing_speed": 324,
-        "player_position_zone": 1248,
-        "shot_outcome": 129,
-        "terminal_cause": 3
-      },
+      "current_statistics_sha256": "a6ae62b7d7eb872f0539e4e04117bab8fb766baaf87d8f5549ce42a16b25265a",
       "new_sha256": {
         "audit": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
         "facts": "833c7a77bc549f4607b25d7c366b86bcb157dc164a76f541d6b8c8d40e15d8a0",
@@ -56,126 +19,20 @@
         "practical": "683625498ed08e9dd3bfd534f5e5a1386267c3503c0c365d16fcbd30acafc779",
         "strict": "c75619cef10042b97ca915c5b2120264c0f16ad336ff5ef6334c87eae9c9a4c6",
         "teacher": "80159d57413829eaa52c33574f84a2000eb583b13fc1c36f1d317cd8cb9504b6"
-      },
-      "old_sha256": {
-        "facts": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
-        "policy": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
-        "statistics": "5fe35e8d9be5cc1a55828557deef8e44f4cacea0f7e065c0acc3775a74521a41"
-      },
-      "practical_v1_estimate_kind": {
-        "reference": 1470,
-        "unavailable": 1834
-      },
-      "practical_v1_source_occurrences": {
-        "inferred_winner": {
-          "cells": 163,
-          "occurrences": 1459
-        },
-        "most_likely_path": {
-          "cells": 74,
-          "occurrences": 814
-        },
-        "nearest_bin": {
-          "cells": 656,
-          "occurrences": 2264
-        },
-        "nominal_line_call": {
-          "cells": 416,
-          "occurrences": 1125
-        },
-        "observed_landing": {
-          "cells": 828,
-          "occurrences": 12166
-        },
-        "outcome_dependent": {
-          "cells": 546,
-          "occurrences": 3418
-        }
-      },
-      "scoring_team_intervals": {
-        "confirmed_added": 0,
-        "held_after": 421,
-        "held_before": 421,
-        "old_held_fully_replaced": 0,
-        "old_held_split": 0,
-        "reviewed_opening_assignments": 0,
-        "reviewed_points": 0
-      },
-      "shot_outcome_coverage": {
-        "continued_play_admitted_from_legacy": 49,
-        "continued_play_admitted_in_practical": 50,
-        "continued_play_legacy_contacts": 49,
-        "continued_play_missing_from_legacy_ids": [],
-        "terminal_links": 13,
-        "terminal_links_ambiguous": [],
-        "terminal_links_missing": []
-      },
-      "strict_cells": {
-        "before": 3304,
-        "cells": 3304,
-        "changed": 0,
-        "confirmed_by_kind": {
-          "contact_court_side": 330,
-          "contact_height": 327,
-          "contact_kind": 592,
-          "contact_subtype": 592,
-          "contact_zone": 166,
-          "court_pair": 256,
-          "first_bounce": 226,
-          "landing_course": 211,
-          "landing_depth": 165,
-          "landing_lane": 218,
-          "landing_result": 199,
-          "net_crossing_time": 273,
-          "outgoing_speed": 324,
-          "player_identity": 276,
-          "point_correspondence": 69,
-          "point_server_pair": 68,
-          "point_server_player": 66,
-          "point_server_team": 69,
-          "point_winner": 47,
-          "point_winner_pair": 45,
-          "score_after": 42,
-          "score_before": 43,
-          "serve_number": 88,
-          "serve_result": 70,
-          "shot_hitter": 326,
-          "shot_outcome": 129,
-          "terminal_cause": 35
-        },
-        "facts_sha256": "9359c4f0c58d8997ba2fd61b283272e55f11e17c4dca50a32939a4dbb6b57157",
-        "reviewed_team_records": 0,
-        "sha_after": "80087a3d71c01d117970d105a4308313e42f5301c02984ccfc7d75601ddb7afa",
-        "sha_before": "80087a3d71c01d117970d105a4308313e42f5301c02984ccfc7d75601ddb7afa"
-      },
-      "strict_estimate_kind_before_and_after": {
-        "bounds": 676,
-        "reference": 529,
-        "unavailable": 2099
-      },
-      "baseline_generation": "9980568893bdc11dd918c5c89820ca731a285e2642570adb3a49490300607020"
+      }
     },
     "auto": {
-      "active_policy_groups_added": [],
-      "active_policy_groups_removed": [],
-      "after_fact_decisions": {
-        "confirmed": 4144,
-        "held": 3142,
-        "not_applicable": 922
+      "strict_cells": {
+        "after_cells": 3344,
+        "before_cells": 3344,
+        "byte_equal": true,
+        "sha_after": "0748e9b8300780077679231ded1676902369ec7618b328391f438b54f4beaaf8",
+        "sha_before": "0748e9b8300780077679231ded1676902369ec7618b328391f438b54f4beaaf8"
       },
-      "baseline_ledger_mode": "auto",
-      "before_fact_decisions": {
-        "confirmed": 2761,
-        "held": 2336,
-        "not_applicable": 724
+      "old_sha256": {
+        "statistics": "c29ebd827cfea873e4dbd69fd102973f179cbd6e86ea477a238ee136e2e97a99"
       },
-      "confirmed_change_by_kind": {
-        "contact_height": 418,
-        "first_bounce": 251,
-        "net_crossing_time": 302,
-        "outgoing_speed": 409,
-        "terminal_cause": 3
-      },
+      "current_statistics_sha256": "ce83d7a2fdde21c905716f3686159a02869614cf8a3ff4010f1ae491709e3660",
       "new_sha256": {
         "audit": "54be972cb58596f3cb601a0d00d324296d685f874438018a432ec46c4415a5c4",
         "facts": "a2ca175f71c108f90e210f7233a1a26f02ca87b6c31a0abea30edca2d5d1f9a9",
@@ -183,136 +40,20 @@
         "practical": "d548216bec9931d70794f08624490058df96c9adf82330427c4d1e1e96885aff",
         "strict": "99e4b023e12d117836ca7acb5746099729d3083e7237a95c2c7d06a4db719354",
         "teacher": "f17444730ec2105caa8d9e748c6c7002c0dc62b5c06256a6fd1fa4805ca50dc4"
-      },
-      "old_sha256": {
-        "facts": "338a3d3a35df69ce6bce17355f17d8096da9efdfc366a09b38a5ed360c5fd6ed",
-        "policy": "3cfbc5acc059dddfb22a2ac51add23e9d984ae30e3948b663533f1136dab6571",
-        "statistics": "8c44713d683dfb3bf5858817f51c871e58f1d80f05e813d45486159d8fbece96"
-      },
-      "practical_v1_estimate_kind": {
-        "reference": 158,
-        "unavailable": 3186
-      },
-      "practical_v1_source_occurrences": {
-        "inferred_winner": {
-          "cells": 88,
-          "occurrences": 873
-        },
-        "most_likely_path": {
-          "cells": 18,
-          "occurrences": 70
-        },
-        "outcome_dependent": {
-          "cells": 56,
-          "occurrences": 692
-        }
-      },
-      "scoring_team_intervals": {
-        "confirmed_added": 0,
-        "held_after": 165,
-        "held_before": 165,
-        "old_held_fully_replaced": 0,
-        "old_held_split": 0,
-        "reviewed_opening_assignments": 0,
-        "reviewed_points": 0
-      },
-      "shot_outcome_coverage": {
-        "continued_play_admitted_from_legacy": 0,
-        "continued_play_admitted_in_practical": 0,
-        "continued_play_legacy_contacts": 0,
-        "continued_play_missing_from_legacy_ids": [],
-        "terminal_links": 0,
-        "terminal_links_ambiguous": [],
-        "terminal_links_missing": []
-      },
-      "strict_cells": {
-        "before": 3344,
-        "cells": 3344,
-        "changed": 0,
-        "confirmed_by_kind": {
-          "contact_height": 418,
-          "contact_zone": 418,
-          "court_pair": 256,
-          "first_bounce": 251,
-          "landing_course": 220,
-          "landing_depth": 201,
-          "landing_lane": 219,
-          "landing_result": 220,
-          "net_crossing_time": 302,
-          "outgoing_speed": 409,
-          "player_identity": 276,
-          "point_server_team": 68,
-          "point_winner": 34,
-          "score_after": 24,
-          "score_before": 24,
-          "scoring_team": 256,
-          "serve_number": 81,
-          "serve_result": 68,
-          "shot_hitter": 366,
-          "terminal_cause": 33
-        },
-        "facts_sha256": "a2ca175f71c108f90e210f7233a1a26f02ca87b6c31a0abea30edca2d5d1f9a9",
-        "reviewed_team_records": 0,
-        "sha_after": "39b47bf8fd77668255090ec840695f1abedf1cdff0036676f5a297bba66f0658",
-        "sha_before": "39b47bf8fd77668255090ec840695f1abedf1cdff0036676f5a297bba66f0658"
-      },
-      "strict_estimate_kind_before_and_after": {
-        "bounds": 78,
-        "reference": 84,
-        "unavailable": 3182
-      },
-      "baseline_generation": "23a02e401174c6dc79ab9914ab0b56702c22a0702fe7d0e596497899329ff818"
+      }
     },
     "reviewed_sequence": {
-      "active_policy_groups_added": [],
-      "active_policy_groups_removed": [
-        [
-          "point_winner",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "point_winner_pair",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "score_after",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ],
-        [
-          "score_before",
-          "multiple_candidates",
-          "match_sequence",
-          "reject"
-        ]
-      ],
-      "after_fact_decisions": {
-        "confirmed": 7171,
-        "held": 1681,
-        "not_applicable": 1346
+      "strict_cells": {
+        "after_cells": 3412,
+        "before_cells": 3412,
+        "byte_equal": true,
+        "sha_after": "2c65b6320c817ce2b8bb576bfadd7d93e9c902da5bdddb54d4f84ccfdb5a59d7",
+        "sha_before": "2c65b6320c817ce2b8bb576bfadd7d93e9c902da5bdddb54d4f84ccfdb5a59d7"
       },
-      "baseline_ledger_mode": "reviewed_sequence",
-      "before_fact_decisions": {
-        "confirmed": 4136,
-        "held": 1172,
-        "not_applicable": 958
+      "old_sha256": {
+        "statistics": "ed46cb8eba6cfbe3291213e4d489db587861022c9cb736bca2ae1eeaa1447784"
       },
-      "confirmed_change_by_kind": {
-        "contact_court_side": 330,
-        "contact_height": 327,
-        "first_bounce": 226,
-        "net_crossing_time": 273,
-        "outgoing_speed": 324,
-        "player_position_zone": 1248,
-        "scoring_team": 174,
-        "shot_outcome": 129,
-        "terminal_cause": 4
-      },
+      "current_statistics_sha256": "f22ad9a04b2b313a4958c4e2c19e72f7bd1a3d667d9bcdc9fed5ee8b9d24e3dd",
       "new_sha256": {
         "audit": "f4dd223cb0e9ec9d83351c12240ef57477572f62751c5cb6ebcdf95a9cde9870",
         "facts": "02ccfdb1be412725c59d4e6f13eeaadc9cee31479449c4da3997204d93e78aa9",
@@ -320,118 +61,26 @@
         "practical": "8357ceae11ce6ebe715a87d486e127fcad66bf7e39621048cc3cdb4d0fd7febd",
         "strict": "3ff5afcf16b7332602b671533630da060c547376dc41eedf1d9f6de4217d571a",
         "teacher": "615217b57f431f9d539274cf73366e4805debc1198222dcba06d15b2e43d7a85"
-      },
-      "old_sha256": {
-        "facts": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
-        "policy": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
-        "statistics": "36daf06d8263d2806eba77ddd9ee4c9d47d25f77d8a7f3b38022d66b7a542555"
-      },
-      "practical_v1_estimate_kind": {
-        "exact": 57,
-        "reference": 2277,
-        "unavailable": 1078
-      },
-      "practical_v1_source_occurrences": {
-        "nearest_bin": {
-          "cells": 1011,
-          "occurrences": 4037
-        },
-        "nominal_line_call": {
-          "cells": 559,
-          "occurrences": 1452
-        },
-        "observed_landing": {
-          "cells": 1259,
-          "occurrences": 18915
-        },
-        "outcome_dependent": {
-          "cells": 671,
-          "occurrences": 3893
-        }
-      },
-      "scoring_team_intervals": {
-        "confirmed_added": 174,
-        "held_after": 517,
-        "held_before": 421,
-        "old_held_fully_replaced": 14,
-        "old_held_split": 160,
-        "reviewed_opening_assignments": 138,
-        "reviewed_points": 69
-      },
-      "shot_outcome_coverage": {
-        "continued_play_admitted_from_legacy": 49,
-        "continued_play_admitted_in_practical": 50,
-        "continued_play_legacy_contacts": 49,
-        "continued_play_missing_from_legacy_ids": [],
-        "terminal_links": 10,
-        "terminal_links_ambiguous": [],
-        "terminal_links_missing": []
-      },
-      "strict_cells": {
-        "before": 3412,
-        "cells": 3412,
-        "changed": 0,
-        "confirmed_by_kind": {
-          "contact_court_side": 330,
-          "contact_height": 327,
-          "contact_kind": 592,
-          "contact_subtype": 592,
-          "contact_zone": 166,
-          "court_pair": 256,
-          "first_bounce": 226,
-          "landing_course": 211,
-          "landing_depth": 165,
-          "landing_lane": 218,
-          "landing_result": 199,
-          "net_crossing_time": 273,
-          "outgoing_speed": 324,
-          "player_identity": 276,
-          "player_position_zone": 1248,
-          "point_correspondence": 69,
-          "point_server_pair": 68,
-          "point_server_player": 66,
-          "point_server_team": 138,
-          "point_winner": 116,
-          "point_winner_pair": 45,
-          "score_after": 111,
-          "score_before": 112,
-          "scoring_team": 174,
-          "serve_number": 167,
-          "serve_result": 150,
-          "shot_hitter": 326,
-          "shot_outcome": 129,
-          "terminal_cause": 97
-        },
-        "facts_sha256": "23ec7b15097ee9f833f8991750e1b11f1ae74206da6e0334aee506f59c364e8d",
-        "reviewed_team_records": 174,
-        "sha_after": "643dbed3ede5c3df3f1a9c5af8cf33e9969565f7d9dc23aaec9981f0d20c9d3f",
-        "sha_before": "643dbed3ede5c3df3f1a9c5af8cf33e9969565f7d9dc23aaec9981f0d20c9d3f"
-      },
-      "strict_estimate_kind_before_and_after": {
-        "bounds": 741,
-        "exact": 57,
-        "reference": 1151,
-        "unavailable": 1463
-      },
-      "baseline_generation": "7b2961592e44f2ee52a741baba46e7b9501d18f527da9b481db24e02ec91c24f"
+      }
     }
   },
   "strict_verified_cells": 10060,
-  "baseline_head": "d547c289eb7d9a5cf352f29532e0629f86fdfacc",
-  "implementation_head": "8b525692c65b1ea6876b38386db9062ef0e0cfa3",
+  "baseline_head": "bb65d0a7fb6590872e0cf3b487cb14f4db5ba308",
+  "implementation_head": "878a6ce14070209a6f55eda838fbc316ee40e553",
   "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
   "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
   "terminal_gt_v2_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
   "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
   "comparison_files_sha256": {
-    "annotated_sequence-practical-cells.json": "409bed638419a0ceed504204ab26f97a9be078d2c9de0a38cc63429b5aaa7283",
-    "auto-practical-cells.json": "f5f065ffbf36458f79f523deee8259daf824b641e58725e085713322c2a11697",
-    "practical-summary.json": "4ab732c060b652d59cac350964b9da720e676443c1a1e27d97db1f027030d7bf",
+    "annotated_sequence-practical-cells.json": "26c99935d9dbd94b18644624804b10f53a11dba1e91791bd88859b933891d7cd",
+    "auto-practical-cells.json": "4488d0cd745bc6214fa42ef353721f561577619a2bc86e1ea4cc0581be2c3d74",
+    "practical-summary.json": "87c38a5066b651ec43897046e7ebf592be0989385272d7189b5469a167294022",
     "reviewed_sequence-practical-cells.json": "727ac69cbef8bcb77539cee9a50857c589acd12ef43915ba620908e777f4790d",
-    "practical-cell-diff.csv": "4476b2ac01cd79686be2d938fc8207cf6049816735202c506fc43089dbd701dc",
-    "summary.json": "d69b51a47352f56728675b1d0697c97efb5a8acdc6a4d7c5d572601c45491d3d"
+    "strict-diff.json": "146a82f1500dbf83f0eabe8005a74b8c3d169446d568bba456b444d522b16385",
+    "summary.json": "5e2125a783c30d99aebedb7bc66c19fb95e509c626432fe58878422b1d12d2e5",
+    "disappeared-cells.csv": "2c3fa9266fdb86c45f4af78ab634ee634b84b8a10df73066ac5455e133a4618d",
+    "practical-cell-diff.csv": "32bbe3d871ba7468f78e19875d7d7e4b1b4d1c851719c34bac25e2b7a7b3fbec"
   },
-  "measurement_head": "c9400fcc6db349cffeceb1c6dec183e4f7032352",
   "frozen_preflight_sha256": {
     "reviewed_sequence": "6a437854aaa6347dafe9a338d9db01516acee95ef1fd81aeebb2175af4baf67a",
     "auto": "507febb90fec0b5119f879dba219d37f6190027598a3cab5a1aa87546a104537"

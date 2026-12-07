@@ -1,0 +1,409 @@
+{
+  "baseline": {
+    "correct": 23771,
+    "held": 92867,
+    "wrong": 2
+  },
+  "baseline_errors": [
+    {
+      "after": 8,
+      "after_airborne": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13243693800264927,
+        0.14719488322693094,
+        0.13461249745347117
+      ],
+      "estimated_frame": 8.264378011682636,
+      "fit_after_frames": [
+        9,
+        10,
+        11
+      ],
+      "fit_before_frames": [
+        6,
+        7,
+        8
+      ],
+      "fit_before_samples": 3,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06615535149214524,
+      "ground_frames": [
+        8.278273784929763,
+        8.29123638774098
+      ],
+      "height_error": 0.0002672485638301192,
+      "hold": null,
+      "incidence_deg": 25,
+      "noise": "height_plus",
+      "observed_axes": "",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.22309246479035166,
+        0.3125317640400038,
+        0.033
+      ],
+      "post_vz_mps": 3.7304612652399887,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.04013426396132193,
+      "rms_before": 0.06213761808827979,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.006706459580250492,
+      "true_frame": 7.75,
+      "v_post": [
+        10.761788700660802,
+        11.871232608679492,
+        5.719926523274697
+      ],
+      "v_pre": [
+        17.797857308900145,
+        22.93639090922464,
+        -12.199759486650418
+      ]
+    },
+    {
+      "after": 8,
+      "after_airborne": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13243693800264927,
+        0.14719488322693094,
+        0.13461249745347117
+      ],
+      "estimated_frame": 8.264378011682636,
+      "fit_after_frames": [
+        9,
+        10,
+        11
+      ],
+      "fit_before_frames": [
+        6,
+        7,
+        8
+      ],
+      "fit_before_samples": 3,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06615535149214524,
+      "ground_frames": [
+        8.278273784929763,
+        8.29123638774098
+      ],
+      "height_error": 0.0002672485638301192,
+      "hold": null,
+      "incidence_deg": 25,
+      "noise": "height_plus",
+      "observed_axes": "",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.22309246479035166,
+        0.3125317640400038,
+        0.033
+      ],
+      "post_vz_mps": 3.7304612652399887,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.04013426396132193,
+      "rms_before": 0.06213761808827979,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.006706459580250492,
+      "true_frame": 7.75,
+      "v_post": [
+        10.761788700660802,
+        11.871232608679492,
+        5.719926523274697
+      ],
+      "v_pre": [
+        17.797857308900145,
+        22.93639090922464,
+        -12.199759486650418
+      ]
+    }
+  ],
+  "candidate": {
+    "correct": 32847,
+    "held": 83790,
+    "wrong": 3
+  },
+  "candidate_errors": [
+    {
+      "after": 8,
+      "after_airborne": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.11015746799099385,
+        0.15824799873046239,
+        0.11416652815693272
+      ],
+      "estimated_frame": 3.0,
+      "fit_after_frames": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "fit_before_frames": [
+        0,
+        1,
+        2
+      ],
+      "fit_before_samples": 3,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.09228136069999424,
+      "ground_frames": [
+        3.10383555645517,
+        null
+      ],
+      "height_error": -0.029875524746200182,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "observed_axes": "xy",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.23385436814950578,
+        -0.3943008146006355,
+        0.033
+      ],
+      "post_vz_mps": 0.8816349035423249,
+      "rebound": "weak_rebound",
+      "reference": "out_long",
+      "rms_after": 0.06347565935289799,
+      "rms_before": 0.012916739147592891,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009201273485083875,
+      "true_frame": 4.4,
+      "v_post": [
+        8.234557016123079,
+        11.0944669804181,
+        0.47991002344733685
+      ],
+      "v_pre": [
+        13.324576275440057,
+        15.73261601003967,
+        -3.4055325292389202
+      ]
+    },
+    {
+      "after": 8,
+      "after_airborne": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13243693800264927,
+        0.14719488322693094,
+        0.13461249745347117
+      ],
+      "estimated_frame": 8.264378011682636,
+      "fit_after_frames": [
+        9,
+        10,
+        11
+      ],
+      "fit_before_frames": [
+        6,
+        7,
+        8
+      ],
+      "fit_before_samples": 3,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06615535149214524,
+      "ground_frames": [
+        8.278273784929763,
+        8.29123638774098
+      ],
+      "height_error": 0.0002672485638301192,
+      "hold": null,
+      "incidence_deg": 25,
+      "noise": "height_plus",
+      "observed_axes": "xy",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.22309246479035166,
+        0.3125317640400038,
+        0.033
+      ],
+      "post_vz_mps": 3.7304612652399887,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.04013426396132193,
+      "rms_before": 0.06213761808827979,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.006706459580250492,
+      "true_frame": 7.75,
+      "v_post": [
+        10.761788700660802,
+        11.871232608679492,
+        5.719926523274697
+      ],
+      "v_pre": [
+        17.797857308900145,
+        22.93639090922464,
+        -12.199759486650418
+      ]
+    },
+    {
+      "after": 8,
+      "after_airborne": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13243693800264927,
+        0.14719488322693094,
+        0.13461249745347117
+      ],
+      "estimated_frame": 8.264378011682636,
+      "fit_after_frames": [
+        9,
+        10,
+        11
+      ],
+      "fit_before_frames": [
+        6,
+        7,
+        8
+      ],
+      "fit_before_samples": 3,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06615535149214524,
+      "ground_frames": [
+        8.278273784929763,
+        8.29123638774098
+      ],
+      "height_error": 0.0002672485638301192,
+      "hold": null,
+      "incidence_deg": 25,
+      "noise": "height_plus",
+      "observed_axes": "xy",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.22309246479035166,
+        0.3125317640400038,
+        0.033
+      ],
+      "post_vz_mps": 3.7304612652399887,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.04013426396132193,
+      "rms_before": 0.06213761808827979,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.006706459580250492,
+      "true_frame": 7.75,
+      "v_post": [
+        10.761788700660802,
+        11.871232608679492,
+        5.719926523274697
+      ],
+      "v_pre": [
+        17.797857308900145,
+        22.93639090922464,
+        -12.199759486650418
+      ]
+    }
+  ],
+  "candidate_errors_paired": [
+    {
+      "after": "8",
+      "after_airborne": "8",
+      "axis": "baseline",
+      "baseline_call": "uncertain",
+      "baseline_outcome": "held",
+      "before": "5",
+      "call": "in",
+      "fit_before_samples": "3",
+      "fps": "60",
+      "frame_phase": "0.4",
+      "hold": "",
+      "incidence_deg": "10",
+      "noise": "height_minus",
+      "observed_axes": "xy",
+      "offset_m": "0.075",
+      "outcome": "wrong",
+      "post_vz_mps": "0.8816349035423249",
+      "rebound": "weak_rebound",
+      "reference": "out_long",
+      "speed_mps": "20"
+    },
+    {
+      "after": "8",
+      "after_airborne": "8",
+      "axis": "baseline",
+      "baseline_call": "out_long",
+      "baseline_outcome": "wrong",
+      "before": "8",
+      "call": "out_long",
+      "fit_before_samples": "3",
+      "fps": "30",
+      "frame_phase": "0.75",
+      "hold": "",
+      "incidence_deg": "25",
+      "noise": "height_plus",
+      "observed_axes": "xy",
+      "offset_m": "-0.15",
+      "outcome": "wrong",
+      "post_vz_mps": "3.7304612652399887",
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "speed_mps": "32"
+    },
+    {
+      "after": "8",
+      "after_airborne": "8",
+      "axis": "baseline",
+      "baseline_call": "out_long",
+      "baseline_outcome": "wrong",
+      "before": "8",
+      "call": "out_long",
+      "fit_before_samples": "3",
+      "fps": "30",
+      "frame_phase": "0.75",
+      "hold": "",
+      "incidence_deg": "25",
+      "noise": "height_plus",
+      "observed_axes": "xy",
+      "offset_m": "-0.075",
+      "outcome": "wrong",
+      "post_vz_mps": "3.7304612652399887",
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "speed_mps": "32"
+    }
+  ],
+  "new_confirmations": {
+    "correct": 9076,
+    "wrong": 1
+  },
+  "seed": 74197,
+  "transitions": {
+    "correct -> correct": 23771,
+    "held -> correct": 9076,
+    "held -> held": 83790,
+    "held -> wrong": 1,
+    "wrong -> wrong": 2
+  }
+}

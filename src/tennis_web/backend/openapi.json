@@ -4141,7 +4141,10 @@
             "type": "integer"
           },
           "zoneVersion": {
-            "const": "contact_zone.v1",
+            "enum": [
+              "contact_zone.v1",
+              "contact_zone.v2"
+            ],
             "title": "Zoneversion",
             "type": "string"
           }

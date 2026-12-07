@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
-from hashlib import sha256
 from pathlib import Path
 
 import src.tennis_scene.analytics.statistics as statistics
@@ -15,14 +14,6 @@ from src.tennis_scene.analytics.export import json_export_bytes
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_MANIFEST
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-
-
-def strict_record(row):
-    filters = row["filters"].copy()
-    evidence = filters["confirmation_evidence"].copy()
-    evidence.pop("practical_estimate")
-    filters["confirmation_evidence"] = evidence
-    return {**row, "filters": filters}
 
 
 def sample_record(sample):
@@ -43,8 +34,6 @@ def sample_record(sample):
 
 
 def run_mode(mode, output, policy_path, baseline, match, owner):
-    receipt = json.loads(Path(__file__).with_name("receipts.json").read_bytes())
-    expected = receipt["modes"][mode]
     options = {}
     if policy_path is not None:
         from src.tennis_scene.analytics.facts.policy import FactPolicy
@@ -73,7 +62,9 @@ def run_mode(mode, output, policy_path, baseline, match, owner):
         if policy_path is not None:
             options["ledger"] = statistics_ledger(tables, policy)
     db.dispose()
-    generation = expected["baseline_generation"]
+    # Both aggregators read the same input snapshot. Use one generation label so
+    # the comparison measures statistics and their evidence independently of the version.
+    generation = "meiji-v6-readings-comparison"
 
     output.mkdir(parents=True, exist_ok=True)
     estimate = statistics._practical_estimate
@@ -108,13 +99,8 @@ def run_mode(mode, output, policy_path, baseline, match, owner):
         finally:
             statistics._practical_estimate = estimate
     results = [cell.record.to_record() for cell in cells]
-    assert len(results) == sample_rows == expected["strict_cells"]["cells"]
-    serialized = json_export_bytes(results)
-    if policy_path is None:
-        assert sha256(serialized).hexdigest() == expected["old_sha256"]["statistics"]
-    strict = json_export_bytes([strict_record(row) for row in results])
-    assert sha256(strict).hexdigest() == expected["strict_cells"]["sha_before"]
-    (output / f"{mode}-statistics.json").write_bytes(serialized)
+    assert len(results) == sample_rows
+    (output / f"{mode}-statistics.json").write_bytes(json_export_bytes(results))
     if baseline is not None:
         from interventions import measure_interventions
 
@@ -129,7 +115,7 @@ def run_mode(mode, output, policy_path, baseline, match, owner):
         (output / f"{mode}-interventions.json").write_text(
             json.dumps(counterfactuals, ensure_ascii=False, indent=2) + "\n"
         )
-    print(mode, len(results), "strict cells match", flush=True)
+    print(mode, len(results), "cells captured", flush=True)
 
 
 if __name__ == "__main__":
@@ -143,8 +129,8 @@ if __name__ == "__main__":
     parser.add_argument("--match-context", type=int, default=1)
     parser.add_argument("--owner-team", type=int, default=1)
     args = parser.parse_args()
-    if (args.fact_policy is None) != (args.baseline is None):
-        parser.error("--fact-policy and --baseline must be supplied together")
+    if args.baseline is not None and args.fact_policy is None:
+        parser.error("--baseline requires --fact-policy")
     run_mode(
         args.mode,
         args.output,

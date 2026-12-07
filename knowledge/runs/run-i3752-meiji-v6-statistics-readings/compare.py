@@ -12,6 +12,7 @@ from math import fsum
 from pathlib import Path
 
 from src.tennis_scene.analytics.facts.metric_evidence import practical_value
+
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 
 MODES = ("reviewed_sequence", "annotated_sequence", "auto")
@@ -43,6 +44,54 @@ def key(row):
 
 def evidence(row):
     return row["filters"]["confirmation_evidence"]["practical_estimate"]
+
+
+def strict_record(row):
+    filters = row["filters"].copy()
+    confirmation = filters["confirmation_evidence"].copy()
+    confirmation.pop("practical_estimate")
+    filters["confirmation_evidence"] = confirmation
+    return {**row, "filters": filters}
+
+
+def compare_strict(old, new, out):
+    """Compare complete strict cells and retain every mismatch for diagnosis."""
+    from src.tennis_scene.analytics.export import json_export_bytes
+
+    out.mkdir(parents=True, exist_ok=True)
+    report = {}
+    for mode in MODES:
+        before, after = (
+            [strict_record(row) for row in read(path / f"{mode}-statistics.json")]
+            for path in (old, new)
+        )
+        a, b = ({key(row): row for row in rows} for rows in (before, after))
+        assert len(a) == len(before) and len(b) == len(after), mode
+        before_bytes, after_bytes = map(json_export_bytes, (before, after))
+        different = [
+            {"cell": cell, "before": a.get(cell), "after": b.get(cell)}
+            for cell in sorted(a.keys() | b.keys(), key=repr)
+            if a.get(cell) != b.get(cell)
+        ]
+        report[mode] = {
+            "before_cells": len(before),
+            "after_cells": len(after),
+            "sha_before": sha256(before_bytes).hexdigest(),
+            "sha_after": sha256(after_bytes).hexdigest(),
+            "byte_equal": before_bytes == after_bytes,
+            "different_cells": different,
+        }
+        print(
+            mode,
+            len(before),
+            len(after),
+            "strict cells;",
+            len(different),
+            "differ",
+            flush=True,
+        )
+    (out / "strict-diff.json").write_bytes(json_export_bytes(report))
+    return all(result["byte_equal"] for result in report.values())
 
 
 def classification(before, after):
@@ -210,8 +259,9 @@ def compare(old, new, out):
                         for group in trial["groups"]
                     }
                     delta = []
-                    if change != "same" and not reasons:
-                        missing_classifications[change] += 1
+                    if change == "value_to_missing" or (
+                        change != "same" and not reasons
+                    ):
                         metric = b["metric_id"]
                         delta = population_delta(
                             json.loads(old_trace),
@@ -220,6 +270,8 @@ def compare(old, new, out):
                             av,
                             bv,
                         )
+                    if change != "same" and not reasons:
+                        missing_classifications[change] += 1
                         transitions = Counter(
                             (
                                 change,
@@ -366,7 +418,48 @@ def compare(old, new, out):
     (out / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n"
     )
-    files = sorted(out.glob("*.json")) + [out / "practical-cell-diff.csv"]
+    with (out / "disappeared-cells.csv").open("w", newline="") as stream:
+        table = csv.writer(stream, lineterminator="\n")
+        table.writerow(
+            (
+                "mode",
+                "metric",
+                "subject_type",
+                "subject",
+                "filters",
+                "before_numerator",
+                "before_denominator",
+                "after_numerator",
+                "after_denominator",
+                "measured_policy_groups",
+                "removed_samples",
+            )
+        )
+        for mode, result in overall.items():
+            for cell in result["value_to_missing_cells"]:
+                table.writerow(
+                    (
+                        mode,
+                        *cell["cell"],
+                        cell["before_numerator"],
+                        cell["before_denominator"],
+                        cell["after_numerator"],
+                        cell["after_denominator"],
+                        json.dumps(cell["fact_groups"], ensure_ascii=False),
+                        json.dumps(
+                            [
+                                {
+                                    key: sample[key]
+                                    for key in ("sample_id", "after_eligibility")
+                                }
+                                for sample in cell["population_delta"]
+                                if sample["operation"] == "denominator_removed"
+                            ],
+                            ensure_ascii=False,
+                        ),
+                    )
+                )
+    files = sorted(out.glob("*.json")) + sorted(out.glob("*.csv"))
     (out / "sha256sums.txt").write_text(
         "".join(
             f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files
@@ -378,5 +471,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("old", "new", "output"):
         parser.add_argument(argument, type=Path)
+    parser.add_argument("--strict-only", action="store_true")
     args = parser.parse_args()
-    compare(args.old, args.new, args.output)
+    equal = compare_strict(args.old, args.new, args.output)
+    if not args.strict_only:
+        compare(args.old, args.new, args.output)
+    if not equal:
+        raise SystemExit(
+            "Strict cells differ. See strict-diff.json for all mismatches."
+        )

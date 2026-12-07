@@ -61,6 +61,7 @@ for mode in reviewed_sequence annotated_sequence auto; do
 done
 .venv/bin/python "$SCRIPT_DIR/compare.py" "$OUT/before" "$OUT/after" "$OUT/comparison"
 cmp "$SCRIPT_DIR/summary.json" "$OUT/comparison/summary.json"
+cmp "$SCRIPT_DIR/disappeared-cells.csv" "$OUT/comparison/disappeared-cells.csv"
 .venv/bin/python - "$SCRIPT_DIR/receipts.json" "$OUT" <<'PY'
 import json
 import sys
@@ -78,9 +79,15 @@ for mode, run in receipt["modes"].items():
     assert set(audit["scored_splits"]) == {"train", "val"}
     for name, digest in run["new_sha256"].items():
         verify(out / "audit" / f"{mode}-{name}.json", digest)
+    for side, field in (("before", "old_sha256"), ("after", "current_statistics_sha256")):
+        digest = run[field]["statistics"] if side == "before" else run[field]
+        verify(out / side / f"{mode}-statistics.json", digest)
 for name, digest in receipt["comparison_files_sha256"].items():
     verify(out / "comparison" / name, digest)
 for mode, digest in receipt["frozen_preflight_sha256"].items():
     verify(out / "audit" / f"{mode}-frozen-preflight.json", digest)
-print("10,060 strict cells, three audits, two reservation preflights and practical comparisons match the recorded digests")
+strict = json.loads((out / "comparison" / "strict-diff.json").read_bytes())
+assert all(mode["byte_equal"] for mode in strict.values())
+total = sum(mode["after_cells"] for mode in strict.values())
+print(f"{total:,} strict cells, three audits, two reservation preflights and practical comparisons match the recorded digests")
 PY

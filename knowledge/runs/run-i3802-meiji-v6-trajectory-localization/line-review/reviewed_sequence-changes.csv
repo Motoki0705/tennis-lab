@@ -1,0 +1,2 @@
+split,clip,shot_frame,kind,before,after,contact_before_m,contact_after_m,landing_before_m,landing_after_m,contact_fit_frame,bounce_fit_frame,reason
+train,video_000/clip_044,178,contact_zone,net_front,service_line,"[-1.4809696674346924, -5.366678714752197, 0.2895507216453552]","[-1.4541136670483588, -5.444293810847132, 0.28173785200720436]",,,178.55757032539123,,fitted contact crosses a zone edge

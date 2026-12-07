@@ -45,70 +45,48 @@ pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
 def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
+    fps, shot_frame, bounce_frame = 120.0, 20.25, 96.4
     events = (
         GeometryEvent(
-            "e1", 1, "shot", "groundstroke_forehand", court_side=-1, status="certain"
+            "e1", 20, "shot", "groundstroke_forehand", court_side=-1, status="certain"
         ),
-        GeometryEvent("e2", 9, "bounce", "bounce", status="certain"),
+        GeometryEvent("e2", 96, "bounce", "bounce", status="certain"),
         GeometryEvent(
             "return",
-            12,
+            124,
             "shot",
             frame_uncertainty=None,
             in_point=False,
             excluded_reason="dead-ball return after fault",
         ),
         GeometryEvent(
-            "e3", 20, "shot", "groundstroke_backhand", court_side=1, status="certain"
+            "e3", 150, "shot", "groundstroke_backhand", court_side=1, status="certain"
         ),
-        GeometryEvent("e4", 26, "net", "net_fault", status="certain"),
+        GeometryEvent("e4", 180, "net", "net_fault", status="certain"),
     )
-    track = np.stack(
-        (
-            np.linspace(-2, 1, 29),
-            [
-                -8,
-                -7,
-                -6,
-                -5,
-                -2,
-                -1,
-                1,
-                3,
-                4,
-                6,
-                7,
-                8,
-                7,
-                6,
-                5,
-                1,
-                -1,
-                -4,
-                -2,
-                3,
-                5,
-                4,
-                3,
-                2,
-                1.2,
-                1,
-                1,
-                1,
-                1,
-            ],
-            np.full(29, 1.4),
-        ),
-        axis=1,
+    time = (np.arange(193) - shot_frame) / fps
+    flight_time = (bounce_frame - shot_frame) / fps
+    hit = np.array([-2.0, -6.0, 1.8])
+    ground = np.array([1.0, 6.0, 0.033])
+    outbound = (ground - hit) / flight_time
+    outbound[2] += 0.5 * 9.81 * flight_time
+    track = hit + time[:, None] * np.where(
+        time[:, None] < 0, [1.3, -12.0, -1.0], outbound
     )
-    track[9, 2] = 0.033
+    track[:, 2] -= 0.5 * 9.81 * time**2
+    after_bounce = time > flight_time
+    rebound_time = time[after_bounce] - flight_time
+    track[after_bounce] = ground + rebound_time[:, None] * np.array([1.5, 8.0, 3.0])
+    track[after_bounce, 2] -= 0.5 * 9.81 * rebound_time**2
+    track[124:, 1] = np.linspace(6.0, 0.4, len(track) - 124)
+    track[124:, 2] = 1.0
     clip = GeometryClip(
         "video_000/clip_000",
         "train",
         "a" * 64,
         "b" * 64,
         "c" * 64,
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
+        BallTrajectory(track, np.ones(len(track), dtype=bool), fps),
         events,
     )
     with Session(db) as session, session.begin():
@@ -152,8 +130,8 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
                 clip_name="clip_000",
                 split=clip.split,
                 global_start_sec=17,
-                global_end_sec=17 + len(track) / 30,
-                fps=30,
+                global_end_sec=17 + len(track) / fps,
+                fps=fps,
                 num_frames=len(track),
                 scene_schema_version=4,
                 scene_npz_sha256=clip.scene_npz_sha256,
@@ -187,7 +165,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
                     kind=event.kind,
                     subtype=event.subtype,
                     frame=event.frame,
-                    time_s=event.frame / 30.0,
+                    time_s=event.frame / fps,
                     frame_uncertainty=int(event.frame_uncertainty)
                     if event.frame_uncertainty is not None
                     else None,
@@ -280,12 +258,12 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
         events["e1"],
         events["e2"],
     )
-    assert launch["quality_json"]["sample_runs_inclusive"] == [[2, 8]]
+    assert launch["quality_json"]["sample_runs_inclusive"] == [[21, 95]]
     assert launch["quality_json"]["event_detection_sha256"] == clip.component_sha256
     returned = evidence["flight_arcs"][3]
     assert returned["start_event_id"] == events["return"]
     assert returned["shot_event_id"] is None
-    assert returned["quality_json"]["sample_runs_inclusive"] == [[13, 19]]
+    assert returned["quality_json"]["sample_runs_inclusive"] == [[125, 149]]
     assert (
         len([r for r in evidence["net_plane_crossings"] if r["status"] == "crossed"])
         == 1
@@ -295,10 +273,20 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
     trajectory = landed["quality_json"]["trajectory"]
     assert trajectory["version"] == "shot_trajectory.v1"
     assert trajectory["segments"][0][0][0] == 0.0
-    assert trajectory["segments"][0][-1][0] == pytest.approx(8.0 / clip.trajectory.fps)
-    assert landed["speed_window_frames"] == {"incoming": [], "outgoing": [2, 3]}
-    assert landed["contact_height_m"] == 1.4
-    assert landed["landing_depth_m"] == pytest.approx(6.0)
+    assert trajectory["segments"][0][-1][0] == pytest.approx(
+        96 / clip.trajectory.fps - landed["contact_time_s"]
+    )
+    assert landed["speed_method"] == "local_drag_flight_fit"
+    assert landed["speed_window_frames"]["incoming"][-1] == 20
+    assert landed["speed_window_frames"]["outgoing"][0] == 21
+    assert landed["contact_height_m"] == pytest.approx(1.8, abs=0.01)
+    assert landed["landing_depth_m"] == pytest.approx(6.0, abs=0.03)
+    bounce = landed["quality_json"]["first_bounce_evidence"]
+    assert bounce["original_frame"] == landed["first_bounce_frame"] == 96
+    assert landed["first_bounce_time_s"] == pytest.approx(96.4 / 120, abs=0.002)
+    assert bounce["time_s"] == landed["first_bounce_time_s"]
+    assert bounce["fit"]["position_xyz_m"] == pytest.approx([1.0, 6.0, 0.033], abs=0.03)
+    assert max(bounce["fit"]["error_xyz_m"]) < 0.12
     assert landed["visibility"] == "private" and launch["visibility"] == "team"
     assert (
         landed["landing_source_kind"] == "observed"
@@ -315,10 +303,12 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
     (crossing,) = (row for row in evidence["net_plane_crossings"] if row["is_primary"])
     assert crossing["court_net_profile_id"] == profile["id"] == measured_id
     assert crossing["profile_source_kind"] == "measured"
-    assert crossing["time_to_net_s"] == pytest.approx(4.5 / 30)
-    assert crossing["fractional_frame"] == pytest.approx(5.5)
-    assert crossing["net_clearance_bottom_m"] == pytest.approx(0.347)
-    assert crossing["used_frames_json"] == [5, 6]
+    assert crossing["time_to_net_s"] == pytest.approx(
+        crossing["time_s"] - landed["contact_time_s"]
+    )
+    assert crossing["fractional_frame"] == pytest.approx((20.25 + 96.4) / 2)
+    assert crossing["net_clearance_bottom_m"] == pytest.approx(0.3573, abs=0.002)
+    assert crossing["used_frames_json"] == [58, 59]
     for row in evidence["net_plane_crossings"]:
         if row["status"] != "crossed":
             assert (
@@ -363,7 +353,9 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
         row for row in explicit["net_plane_crossings"] if row["is_primary"]
     )
     assert standard_crossing["profile_source_kind"] == "rule_default"
-    assert standard_crossing["net_clearance_bottom_m"] == pytest.approx(0.297)
+    assert standard_crossing["net_clearance_bottom_m"] == pytest.approx(
+        crossing["net_clearance_bottom_m"] - 0.05
+    )
 
 
 def test_measured_override_replaces_default_rows_atomically(
@@ -451,7 +443,7 @@ def test_measured_override_replaces_default_rows_atomically(
     }
     (crossing,) = (row for row in measured["net_plane_crossings"] if row["is_primary"])
     assert crossing["profile_source_kind"] == "measured"
-    assert crossing["net_clearance_bottom_m"] == pytest.approx(0.347)
+    assert crossing["net_clearance_bottom_m"] == pytest.approx(0.3573, abs=0.002)
     assert main(measured_extract) == 0
     assert json.loads(capsys.readouterr().out) == audit
     assert main(["export", *scope]) == 0
@@ -474,7 +466,7 @@ def test_measured_override_replaces_default_rows_atomically(
 
 
 @pytest.mark.parametrize(
-    "prior_version", ("s4_geometry.v1", "s4_geometry.v2", "s4_geometry.v3"),
+    "prior_version", ("s4_geometry.v1", "s4_geometry.v2", "s4_geometry.v3", "s4_geometry.v4"),
 )
 def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     postgres_db: Engine,

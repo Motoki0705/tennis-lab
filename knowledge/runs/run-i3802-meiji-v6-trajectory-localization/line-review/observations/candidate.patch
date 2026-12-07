@@ -1,0 +1,170 @@
+diff --git a/src/tennis_scene/analytics/geometry.py b/src/tennis_scene/analytics/geometry.py
+index a71c1c10d..96c147e8a 100644
+--- a/src/tennis_scene/analytics/geometry.py
++++ b/src/tennis_scene/analytics/geometry.py
+@@ -11,6 +11,9 @@ from typing import Any, Literal, TypeAlias, TypeVar
+ import numpy as np
+ from numpy.typing import NDArray
+
++from src.tennis_scene.analytics.point_outcome.sequence_settings import (
++    FLIGHT_MEASUREMENT_ERROR_M,
++)
+ from src.tennis_scene.analytics.profiles import CourtNetProfile
+ from src.tennis_scene.analytics.shot_analysis import (
+     CONTACT_ZONE_VERSION,
+@@ -49,6 +52,8 @@ SERVE_SUBTYPES = ("serve_overhead", "serve_underhand")
+ STOP_SUBTYPES = ("net_fault", "service_let")
+
+ XYZ: TypeAlias = tuple[float, float, float]
++XY: TypeAlias = tuple[float, float]
++XYBounds: TypeAlias = tuple[XY, XY]
+ GeometrySource = Literal["observed", "estimated"]
+ CrossingStatus = Literal[
+     "crossed", "no_crossing_confirmed", "unknown_gap", "not_applicable"
+@@ -605,13 +610,13 @@ def landing_line_call(
+
+
+ def _landing_position_calls(
+-    x: float, y: float, error_xy: tuple[float, float],
++    bounds: XYBounds | None,
+     left: float, right: float, far: float, radius: float,
+ ) -> list[str]:
+     """Enumerate line calls possible within an axis-aligned position interval."""
+-    dx, dy = error_xy
+-    xmin, xmax = x - dx, x + dx
+-    ymin, ymax = y - dy, y + dy
++    if bounds is None:
++        return []
++    (xmin, ymin), (xmax, ymax) = bounds
+     calls = ["self_court"] if ymin <= 0 else []
+     if ymax <= 0:
+         return calls
+@@ -763,7 +768,70 @@ def _resolve_landing_bin(
+     }
+
+
++def _observed_landing_bracket(
++    track: BallTrajectory, fit: EventEstimate, hitter_side: int, radius: float,
++) -> dict[str, Any] | None:
++    """Bound a bounce using observations between its adjacent contacts."""
++    frames = [
++        frame for frame in fit.frames if track.valid[frame]
++        and (track.estimated is None or not track.estimated[frame])
++    ]
++    center = fit.fractional_frame
++    time_radius = 1 + fit.time_error_s * track.fps
++    samples = [frame for frame in frames if abs(frame - center) <= time_radius]
++    if not samples or not samples[0] < center < samples[-1]:
++        return None
++
++    # The closest pair on each side establishes direction. The outer sample
++    # in a pair can be outside the time window used to bound the position.
++    before = [frame for frame in frames if frame < center][-2:]
++    after = [frame for frame in frames if frame > center][:2]
++    if len(before) < 2 or len(after) < 2:
++        return None
++    pre = track.positions[before]
++    post = track.positions[after]
++    incoming = pre[1] - pre[0]
++    outgoing = post[1] - post[0]
++    rolling = float(np.max(post[:, 2])) <= radius + FLIGHT_MEASUREMENT_ERROR_M
++    if incoming[2] >= 0 or (outgoing[2] < 0 and not rolling):
++        return None
++
++    positions = track.positions[samples, :2] * -hitter_side
++    lo, hi = positions.min(axis=0), positions.max(axis=0)
++    directions = np.stack((incoming, post[0] - pre[1], outgoing))
++    reverses = (directions.min(axis=0) < 0) & (directions.max(axis=0) > 0)
++    bounds = [
++        None if reverses[axis]
++        else [float(lo[axis]) - FLIGHT_MEASUREMENT_ERROR_M, float(hi[axis]) + FLIGHT_MEASUREMENT_ERROR_M]
++        for axis in range(2)
++    ]
++    return {
++        "frames": samples,
++        "direction_frames": [before, after],
++        "bounds_xy_m": bounds,
++        "measurement_error_m": FLIGHT_MEASUREMENT_ERROR_M,
++    }
++
++
++def _landing_line_interval(
++    xy: XY, error_xy: XY, bracket: dict[str, Any] | None,
++) -> XYBounds | None:
++    low = [xy[axis] - error_xy[axis] for axis in range(2)]
++    high = [xy[axis] + error_xy[axis] for axis in range(2)]
++    if bracket is not None:
++        for axis, bounds in enumerate(bracket["bounds_xy_m"]):
++            if bounds is None:
++                continue
++            common_lo, common_hi = max(low[axis], bounds[0]), min(high[axis], bounds[1])
++            if common_lo > common_hi:
++                return None
++            low[axis] = min(common_lo, xy[axis] - MIN_LINE_MARGIN_M)
++            high[axis] = max(common_hi, xy[axis] + MIN_LINE_MARGIN_M)
++    return (low[0], low[1]), (high[0], high[1])
++
++
+ def _landing(
++    track: BallTrajectory,
+     profile: CourtNetProfile,
+     width: float,
+     shot: GeometryEvent,
+@@ -822,10 +890,16 @@ def _landing(
+         max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
+         max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
+     )
++    bracket = _observed_landing_bracket(track, fit, shot.court_side, radius)
++    line_interval = _landing_line_interval((x, y), error_xy, bracket)
++    disagreement = "observed_landing_bracket_disagrees"
+     quality: dict[str, Any] = {
+         "line_call_error_xy_m": list(error_xy),
+         "line_call_margin_floor_m": MIN_LINE_MARGIN_M,
+         "line_call_height_error_m": height_error,
++        "line_call_observed_bracket": bracket,
++        "line_call_position_bounds_xy_m": None
++        if line_interval is None else [list(point) for point in line_interval],
+         "landing_bin_evidence": bin_evidence,
+     }
+     left, right, far = -half, half, profile.half_length
+@@ -833,19 +907,21 @@ def _landing(
+         far = profile.service_line_m
+         quality["service_box_line_call_candidates"] = {
+             court: _landing_position_calls(
+-                x, y, error_xy, *diagonal_service_box(profile, side), far, radius
++                line_interval, *diagonal_service_box(profile, side), far, radius
+             )
+             for court, side in (("right", 1), ("left", -1))
+         }
+         if not contact_x_side:
+             quality["landing_context_reason"] = "service_box_side_unknown"
++            if line_interval is None:
++                quality["line_call_held_reason"] = disagreement
+             return (
+                 Landing(bounce, position, depth, lane, course, result="uncertain", depth_bin=depth_bin),
+                 normalized, quality,
+             )
+         left, right = diagonal_service_box(profile, contact_x_side)
+     margin, nominal = landing_line_call(x, y, left, right, far, radius)
+-    candidates = _landing_position_calls(x, y, error_xy, left, right, far, radius)
++    candidates = _landing_position_calls(line_interval, left, right, far, radius)
+     result = nominal if candidates == [nominal] else "uncertain"
+     quality.update(
+         line_call_nominal=nominal,
+@@ -853,6 +929,7 @@ def _landing(
+         line_call_bounds_m={"left": left, "right": right, "near": 0.0, "far": far},
+         line_call_held_reason=(
+             None if result != "uncertain"
++            else disagreement if line_interval is None
+             else "opponent_half_ambiguous" if "self_court" in candidates
+             else "line_boundary_spanned"
+         ),
+@@ -1059,7 +1136,7 @@ def _shot(
+                 landing = Landing(missing_reason=bounce_fit.missing_reason)
+             else:
+                 landing, landing_xyz, landing_quality = _landing(
+-                    profile, width, shot, bounce, bounce_position, contact_x_side,
++                    track, profile, width, shot, bounce, bounce_position, contact_x_side,
+                 )
+                 quality.update(landing_quality)
+     if landing_xyz is not None:
