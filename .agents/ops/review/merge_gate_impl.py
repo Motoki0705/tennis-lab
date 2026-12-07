@@ -21,6 +21,7 @@ from lib.ops_review.progression import (
     new_state,
     read,
     read_controller_state,
+    read_progression_state,
     review_attempt,
     review_launch_directory,
     save,
@@ -62,7 +63,7 @@ def controller_lock(path: Path, *, read_only: bool = False) -> Iterator[None]:
 
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for identifier in row.get("knowledge_merges", []):
-        yield read(state_path(store, identifier))
+        yield read_progression_state(state_path(store, identifier))
 
 
 def registered(
@@ -106,7 +107,9 @@ def registered(
                 raise ValueError(
                     f"PR is already managed by another progression: {request['review_run_id']}"
                 )
-            state = read(state_path(session.store, request["review_run_id"]))
+            state = read_progression_state(
+                state_path(session.store, request["review_run_id"])
+            )
             return {
                 "review_run_id": state["id"],
                 "reused": True,
@@ -316,7 +319,7 @@ def parked(store: Store, repo: str, parent: int | None) -> dict[str, Any]:
         ]
     for issue, identifier in sorted(set(registered_ids)):
         try:
-            state = read(state_path(store, identifier))
+            state = read_progression_state(state_path(store, identifier))
             request = state["request"]
             if (
                 state["id"] != identifier
@@ -479,7 +482,7 @@ def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
 
 
 def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
-    state = read(path)
+    state = read_progression_state(path)
     result = {
         "review_run_id": state["id"],
         "status": state["status"],
@@ -527,7 +530,7 @@ def start(path: Path) -> None:
         # controller may already own the run or have advanced its state.
         try:
             with controller_lock(path):
-                if read(path) == state:
+                if read_progression_state(path) == state:
                     store = Store(path.parents[2])
                     Engine(path, LiveBackend(state, store), state=state).block_start(
                         None, "controller_start_failed"
@@ -619,7 +622,7 @@ def wait(path: Path, *, after: int = 0, timeout: float | None = None) -> dict[st
         raise ValueError("timeout must be positive")
     deadline = time.monotonic() + timeout if timeout is not None else None
     while True:
-        state = read(path)
+        state = read_progression_state(path)
         if (
             # Persisted by controllers that ran from the checkout before tl.
             state.get("checkout_interrupted")
@@ -642,7 +645,7 @@ def completion(store: Store, repo: str, parent: int, pr: int) -> dict[str, Any]:
     identifiers.extend(row.get("post_merge_confirmations", []))
     identifiers.extend(row.get("knowledge_merges", []))
     for identifier in reversed(identifiers):
-        state = read(state_path(store, identifier))
+        state = read_progression_state(state_path(store, identifier))
         target = state["targets"].get(str(pr))
         if (
             target

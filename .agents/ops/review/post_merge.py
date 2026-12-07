@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from lib.ops_review.progression import new_state, read, save
+from lib.ops_review.progression import new_state, read, read_progression_state, save
 from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
 from parent.policy import closing_issues, object_value
@@ -68,7 +68,7 @@ def register(session: ParentSession, numbers: list[int]) -> dict[str, Any]:
             }
         )
     for identifier in row.get("post_merge_confirmations", []):
-        state = read(state_path(session.store, identifier))
+        state = read_progression_state(state_path(session.store, identifier))
         if set(state["targets"]) == {str(n) for n in numbers}:
             if any(
                 state["targets"][str(t["number"])]["merge_commit"] != t["merge_commit"]
@@ -151,7 +151,7 @@ def parked_claims(
                         f"PR #{n}: progression {previous} is running; "
                         "confirm after it pauses"
                     ) from None
-                claims[previous] = (path, read(path), [])
+                claims[previous] = (path, read_progression_state(path), [])
             _, prior, retired = claims[previous]
             target = prior["targets"][str(n)]
             if target["stage"] == "completed" or (

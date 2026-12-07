@@ -78,6 +78,12 @@ LOCAL_RULES = {
         ),
         (".github/workflows/**", "scripts/ci_metrics/**"),
     ),
+    "progression-state-compatibility": Rule(
+        (
+            "tests/e2e/agents_ops/test_runtime_generation.py::test_saved_target_stages_remain_readable",
+        ),
+        (".agents/ops/review/progression.py", ".agents/ops/runtime/state_contract.py"),
+    ),
     "shared-memory-ci-scope": Rule(
         (
             f"{CI_LANES_FILE}::test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff",

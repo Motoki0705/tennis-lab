@@ -316,7 +316,10 @@ def test_review_request_refuses_invalid_saved_peer_review(
     assert (index.read_bytes(), path.read_bytes()) == before
 
 
-def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> None:
+@pytest.mark.parametrize("saved_stage", ["gate_wait", "ci_wait"])
+def test_public_major_continue_and_history_display(
+    parent_env: ParentEnv, saved_stage: str
+) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
@@ -338,10 +341,21 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     assert result["status"] == "parent_wait"
     path = progression_path(p, result)
     join_controller(path)
+    migration = None
+    if saved_stage == "ci_wait":
+        state = json.loads(path.read_bytes())
+        state["targets"][str(numbers[0])].update(
+            stage="ci_wait", ci_head=None, ci_since=None
+        )
+        path.write_text(json.dumps(state))
+        migration = {"field": "stage", "from": "ci_wait", "to": "gate_wait"}
     run = result["review_run_id"]
     registry = path.parents[2] / "registry.json"
     before = registry.read_bytes(), path.read_bytes()
     status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    (target,) = status["prs"]
+    assert target["stage"] == "gate_wait"
+    assert target.get("stage_migration") == migration
     (major,) = status["progression_notifications"]
     assert major["kind"] == "major" and major["acknowledged"] is False
     assert major["delivery"]["state"] == "route_unavailable"
@@ -387,6 +401,9 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     )
     assert result["status"] == "completed", result
     join_controller(path)
+    (target,) = result["prs"]
+    assert target["stage"] == "completed"
+    assert target.get("stage_migration") == migration
     notices = json.loads(p.cli("merge-status", "--run-id", run).stdout)[
         "progression_notifications"
     ]
@@ -510,23 +527,53 @@ sys.exit(main(sys.argv[2:]))
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
 
-@pytest.mark.parametrize("control", ["auto", "human"])
+@pytest.mark.parametrize("control", ["auto", "human", "legacy_ci_wait"])
 def test_public_human_controls_and_explicit_resume(
     parent_env: ParentEnv, control: str
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
+    state = p.state()
     if control == "human":
-        state = p.state()
         state["prs"][0]["labels"].append({"name": "needs-human"})
-        p.save(state)
+    elif control == "legacy_ci_wait":
+        # Let review finish before the gate parks the PR.
+        state["prs"][0].update(mergeable=False, statusCheckRollup=[pending_python()])
+    p.save(state)
     result = request(
         p, numbers, fake, AGENT_AUTO_MERGE="0" if control == "auto" else "1"
     )
     assert result["status"] == "parent_wait", result
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
+    if control == "legacy_ci_wait":
+        path = progression_path(p, result)
+        join_controller(path)
+        saved = json.loads(path.read_bytes())
+        target = saved["targets"][str(numbers[0])]
+        assert saved["review"]["stage"] == "accepted"
+        assert target["stage"] == "parent_wait"
+        old_ci = {"status": "pending", "reasons": ["ci_python_pending"]}
+        target.update(
+            resume_stage="ci_wait",
+            reason="ci_timeout",
+            ci=old_ci,
+            ci_head=target["head_sha"],
+            ci_since=1000,
+        )
+        path.write_text(json.dumps(saved))
+        before = path.read_bytes()
+        status = json.loads(p.cli("merge-status").stdout)
+        (target,) = status["prs"]
+        assert (target["stage"], target["resume_stage"]) == ("parent_wait", "gate_wait")
+        assert target["stage_migration"] == {
+            "field": "resume_stage",
+            "from": "ci_wait",
+            "to": "gate_wait",
+        }
+        assert target["reason"] == "ci_timeout" and target["ci"] == old_ci
+        assert path.read_bytes() == before
     state = p.state()
-    state["prs"][0]["labels"] = []
+    state["prs"][0].update(labels=[], mergeable=True)
     p.save(state)
     result = json.loads(
         p.cli(
@@ -537,6 +584,10 @@ def test_public_human_controls_and_explicit_resume(
         ).stdout
     )
     assert result["status"] == "completed", result
+    if control == "legacy_ci_wait":
+        (target,) = result["prs"]
+        assert target["ci"] == old_ci
+        assert target["stage"] == "completed" and "resume_stage" not in target
     assert len(calls.read_text().splitlines()) == 1
 
 

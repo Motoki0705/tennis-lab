@@ -47,6 +47,19 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 - コンフリクトやPR形状エラーがある場合は作成ワーカーの自動修正へ進み、push後は新HEADのマージ前検証（`gate_wait`）へ戻る。
 - マージ後はmerge commitと対象Issueの `closed/completed` を確認して完了にする。
 
+### CI撤去前に保存した進行
+
+候補世代の検査・`merge-status`・`merge-continue` は、通常レビューと記録専用マージのバージョン1の保存済みstateを次の規則で読む。
+
+| 保存済みの対象 | 読み取り後の対象 |
+|---|---|
+| `stage: ci_wait` | `stage: gate_wait` |
+| `stage: parent_wait`、`resume_stage: ci_wait` | `stage: parent_wait`、`resume_stage: gate_wait` |
+
+`merge-status` の各PRの `stage_migration` に、変換した `field` と `from`・`to` を表示する。読み取りはメモリ上で行い、次の通常のstate保存で変換結果と変換記録を書き込む。保存済みのCI観測・待機理由は履歴として参照できる。担当親が `merge-continue` すると、現行の権限・PR状態・依存の照合に従う。すでに進行外でマージした通常PRは親待ちとなり、担当親が `merge-confirm --prs` でマージ後確認を行う。
+
+進行readerや候補のstate検査を変更すると、push前の規約テストで保存済み段階の読み取りを確認する。
+
 ## 自動修正の入力と失敗
 
 - dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
