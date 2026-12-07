@@ -353,7 +353,7 @@ def _option(
             "reason": option.reason,
             "rejected_contacts": sorted(option.rejected_contacts),
             **contacts,
-            "local_outcome": asdict(point.outcome) if point is not None else None,
+            "local_outcome": point.outcome.to_record() if point is not None else None,
             "serves": [asdict(serve) for serve in point.serves]
             if point is not None
             else [],

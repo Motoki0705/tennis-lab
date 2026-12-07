@@ -162,7 +162,7 @@ def persist_predictions(
                     raise ValueError(
                         f"{clip_id}: prediction identity differs from the point ledger"
                     )
-                evidence = asdict(prediction.outcome)
+                evidence = prediction.outcome.to_record()
                 ids[clip_id] = _store_once(
                     connection,
                     _TABLES["point_outcome_predictions"],

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
@@ -54,6 +54,9 @@ _SCORE_STOP_BY_POINT_HOLD: dict[str | None, bool] = {
     "serve_result_unknown": False,
     "service_box_side_unknown": False,
     "tracking_gap": False,
+    "flight_gap_boundary_uncertain": False,
+    "flight_gap_contact_possible": False,
+    "flight_gap_missing_measured_anchors": False,
     "uncertain_contact": False,
     "uncertain_landing": False,
     "ambiguous_event_order": True,
@@ -157,7 +160,9 @@ def _candidate_input(
         stop = stops_on_point_hold(hold)
     except ValueError as exc:
         raise ValueError(f"{key}: {exc}") from exc
-    observations = {"point_inference_hold": hold}
+    observations: dict[str, Any] = {"point_inference_hold": hold}
+    if hold is not None and (decision := evidence.get("point_decision")) is not None:
+        observations["point_prediction"] = decision
     if stop and not oracle:
         return ScoreInput(key, hold_reason=hold), observations
     if point["match_point_key"] is None:
@@ -206,6 +211,24 @@ class CandidateScoreState:
 class AutoScoreLedger:
     points: dict[int, CandidateScoreState]
     empty_clips: dict[int, CandidateScoreState]
+
+
+def _rank_point_predictions(
+    step: CandidateStep[ScoreTransition], evidence: Mapping[str, Any]
+) -> CandidateStep[ScoreTransition]:
+    decision = evidence.get("point_prediction")
+    if decision is None:
+        return step
+    scores: dict[int, float] = {}
+    for row in decision["hypotheses"]:
+        if (side := row["winner_side"]) is not None:
+            scores[side] = max(row["weight"], scores.get(side, 0.0))
+
+    def preference(edge: ScoreTransition) -> float:
+        side = side_for_team(edge.winner, edge.before.team_a_court_side)
+        return scores.get(side, 0.0)
+
+    return replace(step, transitions=tuple(sorted(step.transitions, key=preference, reverse=True)))
 
 
 def reconstruct_auto_ledger(
@@ -285,7 +308,8 @@ def reconstruct_auto_ledger(
         observation_policy=config["observation_policy"], limit=config["candidate_limit"],
     )
     states = [
-        CandidateScoreState(step, evidence) for step, evidence in zip(steps, observations, strict=True)
+        CandidateScoreState(_rank_point_predictions(step, evidence), evidence)
+        for step, evidence in zip(steps, observations, strict=True)
     ]
     return AutoScoreLedger(
         {

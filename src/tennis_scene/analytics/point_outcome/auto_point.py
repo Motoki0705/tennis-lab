@@ -24,6 +24,9 @@ from src.tennis_scene.analytics.geometry import (
 )
 from src.tennis_scene.analytics.hitter import HitterScene
 from src.tennis_scene.analytics.point_outcome.evidence import LINE_GUARD_M
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    ball_out_of_player_reach,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import (
     AUTO_SOURCE,
     UNSUPPORTED_CONTACT,
@@ -39,7 +42,10 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     RULE_VERSION,
     SERVE_LEAD_IN_S,
     SERVE_RESTART_GAP_S,
+    PointDecision,
+    PointHypothesis,
     PointOutcome,
+    RestartEvidence,
     ServeAttempt,
     predict_point,
 )
@@ -72,7 +78,7 @@ BoundaryKind = Literal["oracle_clip", "observed"]
 BOUNDARY_KINDS: tuple[BoundaryKind, ...] = ("oracle_clip", "observed")
 OUTCOME_COLUMNS = ("terminal_cause", "winner_side", "terminal_frame", "terminal_time_s")
 _EVIDENCE_EXTRAS = frozenset({"input_events", "retry_candidates"})
-_OUTCOME_FIELDS = frozenset(field.name for field in fields(PointOutcome))
+_OUTCOME_FIELDS = frozenset(field.name for field in fields(PointOutcome)) - {"decision"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +118,7 @@ def stored_outcome(prediction: Mapping[str, Any]) -> PointOutcome:
     if (
         prediction["input_mode"] != "auto_events"
         or stored & set(OUTCOME_COLUMNS)
-        or stored | set(OUTCOME_COLUMNS) != _OUTCOME_FIELDS
+        or (stored | set(OUTCOME_COLUMNS)) - {"decision"} != _OUTCOME_FIELDS
     ):
         raise ValueError(
             f"Prediction {prediction['id']} does not hold one automatic rule outcome"
@@ -123,6 +129,27 @@ def stored_outcome(prediction: Mapping[str, Any]) -> PointOutcome:
         ServeAttempt(**attempt) for attempt in values["serve_attempts"]
     )
     values["evidence_event_ids"] = tuple(values["evidence_event_ids"])
+    decision = values.get("decision")
+    if decision is not None:
+        values["decision"] = PointDecision(
+            **{
+                **decision,
+                "hypotheses": tuple(
+                    PointHypothesis(**{**row, "observations": tuple(row["observations"])})
+                    for row in decision["hypotheses"]
+                ),
+                "restarts": tuple(
+                    RestartEvidence(
+                        **{
+                            **row,
+                            "contact_window": tuple(row["contact_window"])
+                            if row["contact_window"] is not None else None,
+                        }
+                    )
+                    for row in decision["restarts"]
+                ),
+            }
+        )
     return PointOutcome(**values)
 
 
@@ -131,6 +158,7 @@ def point_inference_settings(boundaries: BoundaryKind) -> dict[str, Any]:
         "inference_version": POINT_INFERENCE_VERSION,
         "estimator_version": RULE_VERSION,
         "boundaries": boundaries,
+        "one_point_per_clip": boundaries == "oracle_clip",
         "opening_gap_s": POINT_OPENING_GAP_S if boundaries == "observed" else None,
         "continuation": CONTINUATION_RULE if boundaries == "observed" else None,
         "point_event_settings": auto_point_settings(),
@@ -417,6 +445,14 @@ def _infer_segment(
         profile=profile,
         match_format=match_format,
         retry_candidates=automatic.retry_candidates,
+        one_point_per_clip=settings["one_point_per_clip"],
+        ball_out_of_reach=(
+            ball_out_of_player_reach(
+                trajectory, scene.players.positions[:, :, 0], scene.players.valid[:, :, 0],
+                4 if match_format == "doubles" else 2,
+            )
+            if settings["one_point_per_clip"] else None
+        ),
     )
     provenance = {
         **settings,

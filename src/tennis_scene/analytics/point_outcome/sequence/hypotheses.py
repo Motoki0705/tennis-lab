@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from math import ceil, floor
@@ -89,6 +89,7 @@ def _service_paths(
     clip: ClipObservation,
     observed: MatchInput,
     start: int,
+    conditional_serve_id: str | None = None,
 ) -> tuple[_ServicePath, ...]:
     service_limit = observed.setup.rules.profile.service_attempts
     first = serves[0]
@@ -130,6 +131,7 @@ def _service_paths(
                     contact is not None
                     and contact.return_event is not None
                     and call != "in"
+                    and serve.attempt.source_event_id != conditional_serve_id
                 )
                 rejected_contacts = path.rejected_contacts
                 if disagreement or suppresses_return:
@@ -212,9 +214,11 @@ def _point_options(
     shots: tuple[GeometryEvent, ...],
     repairs: int,
     bounded_contacts: bool,
+    serving_players: Mapping[str, str | int],
 ) -> Iterator[PointOption]:
     local = infer_local_point(
-        clip, observed, segment, opening, bounded_contacts=bounded_contacts
+        clip, observed, segment, opening, bounded_contacts=bounded_contacts,
+        serving_players=serving_players,
     )
     found = {serve.attempt.source_event_id: serve for serve in local.serves}
     serve_events = tuple(shot for shot in shots if shot.subtype in SERVE_SUBTYPES)
@@ -271,7 +275,15 @@ def _point_options(
     options: dict[
         tuple[LocalPoint | None, bool, bool, frozenset[str]], PointOption
     ] = {}
-    for path in _service_paths(serves, contacts, clip, observed, segment.start):
+    decision = local.outcome.decision
+    conditional_serve = (
+        decision.final_serve_id
+        if decision is not None and any(row.serve_call == "fault" for row in decision.hypotheses)
+        else None
+    )
+    for path in _service_paths(
+        serves, contacts, clip, observed, segment.start, conditional_serve
+    ):
         latent = path.pending is not None and not path.pending.in_play
         if latent and not missing_tail:
             continue
@@ -361,6 +373,14 @@ def clip_options(
     shots = tuple(
         event for event in clip.events if event.kind == "shot" and event.in_point
     )
+    serving_players = {
+        shot.source_event_id: player.value
+        for shot in shots
+        if shot.subtype in SERVE_SUBTYPES
+        and (vote := evidence.attempts.get((clip.clip_id, shot.source_event_id))) is not None
+        and "possible_track_relink" not in vote.holds
+        and (player := vote.fields.get("server_player")) is not None
+    }
     frames = len(clip.track.valid)
     starts = [0]
     if observed.boundaries == "observed":
@@ -428,6 +448,7 @@ def clip_options(
                 shots=tuple(shot for shot in shots if start <= shot.frame < stop),
                 repairs=repairs,
                 bounded_contacts=bounded_contacts,
+                serving_players=serving_players,
             ):
                 options.append(option)
                 # Take the original edge for zero extra points, or route it

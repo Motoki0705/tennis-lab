@@ -1,15 +1,23 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from math import log
 
 import pytest
 
+from src.tennis_scene.analytics.point_outcome.rules import (
+    PointDecision,
+    PointHypothesis,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Arc,
     EvidenceCost,
     Lattice,
     reachability,
     weighted_paths,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.selection import (
+    most_likely_transitions,
 )
 
 
@@ -52,4 +60,38 @@ def test_terminal_filter_precedes_minimizing_rejections_and_weighting() -> None:
     assert support.prefix_endpoints[-1] == {2}
     assert support.connected == ((finished,), ())
     assert support.through_windows(((0, 1),)) == support.connected
-    assert weighted_paths(lattice, support, players=1, repairs=1).best == ((0, finished),)
+    assert weighted_paths(lattice, support, players=1, repairs=1).best == (
+        (0, finished),
+    )
+
+
+def test_held_outcome_evidence_changes_the_saved_path_without_rejecting_an_edge() -> (
+    None
+):
+    decision = PointDecision(
+        "serve",
+        (
+            PointHypothesis(-1, "double_fault", "fault", 0.2, ("line_margin",)),
+            PointHypothesis(
+                1, "net_error", "in", 0.5, ("covered_return", "terminal_net")
+            ),
+        ),
+    )
+    weaker = EvidenceCost(local=decision.ranking_penalty(-1, "fault"))
+    stronger = EvidenceCost(local=decision.ranking_penalty(1, "in"))
+    branch = (Arc(0, 1, 1, 0, weaker), Arc(0, 2, 1, 1, stronger))
+    lattice = Lattice((0,), (branch, ()))
+    assert reachability(lattice).connected[0] == branch
+    rows = [
+        {
+            "id": i,
+            "start_layer": 0,
+            "stop_layer": arc.stop,
+            "before_state": arc.before,
+            "after_state": arc.after,
+            "option_id": arc.choice,
+            "evidence": {"cost": asdict(arc.cost)},
+        }
+        for i, arc in enumerate(branch, start=1)
+    ]
+    assert most_likely_transitions(rows) == [rows[1]]
