@@ -16,6 +16,7 @@ from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
     GeometryEvent,
     MatchFormat,
+    ShotGeometry,
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
@@ -200,7 +201,7 @@ def _net_support(flight: _Flight, net: GeometryEvent) -> tuple[GeometryEvent, ..
 
 
 def _landing_call(
-    evidence: FlightEvidence, geo: TimingShot, flight: _Flight
+    evidence: FlightEvidence, geo: TimingShot | ShotGeometry, flight: _Flight
 ) -> tuple[set[str], str | None]:
     if not flight.bounces:
         return set(), flight.interruption or geo.landing.missing_reason or "no_landing"
@@ -222,7 +223,7 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 def _serve_result(
     evidence: FlightEvidence,
-    geo: TimingShot,
+    geo: TimingShot | ShotGeometry,
     flight: _Flight,
     *,
     use_detailed_service_line: bool,
