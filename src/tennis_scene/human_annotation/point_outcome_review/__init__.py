@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from importlib.resources import files
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, get_args
@@ -13,7 +14,7 @@ from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.point_outcomes import point_sha256, read_match_point_outcomes
 
-_STATIC = Path(__file__).parents[1] / "web/static"
+_TEMPLATE = files("src.tennis_scene.human_annotation.web").joinpath("static", "point_outcome.html")
 _CONTACTS = ("shot", "bounce", "net", "unknown")
 
 
@@ -88,7 +89,7 @@ def build_review(layout: MatchLayout, output: Path, names: tuple[str, ...] = ())
             {"review": outcome.review.model_dump(mode="json"), "causes": get_args(TerminalCause), "rows": rows},
             ensure_ascii=False, allow_nan=False,
         ).replace("<", "\\u003c")
-        template = (_STATIC / "point_outcome.html").read_text(encoding="utf8")
+        template = _TEMPLATE.read_text(encoding="utf8")
         (stage / "index.html").write_text(template.replace("__POINT_REVIEW__", payload), encoding="utf8")
         stage.rename(output)
     return output / "index.html"

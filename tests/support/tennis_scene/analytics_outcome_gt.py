@@ -26,6 +26,11 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     _text,
     scored_clip_timeline,
 )
+from src.tennis_scene.ball_events.annotation import read_event_annotation
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.point_outcomes import draft_point, point_sha256
+from tests.support.tennis_scene.analytics_ingest import write_json
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 
 def outcome_gt_document(video: ScoredVideo) -> dict[str, Any]:
@@ -95,6 +100,50 @@ def outcome_gt_document(video: ScoredVideo) -> dict[str, Any]:
         "protocol": "knowledge/runs/fixture/README.md",
         "points": rows,
     }
+
+
+def write_match_outcome_fixture(
+    layout: MatchLayout, video: ScoredVideo, document: dict[str, Any],
+    *, first_serve_observations: tuple[dict[str, str | None], ...] = (),
+) -> None:
+    """Materialize the scored fixture as match-local estimates and human decisions."""
+    reviewed = []
+    for index, (row, scored) in enumerate(zip(document["points"], video.clips, strict=True)):
+        clip = scored.v4.clip
+        name = clip.clip_name
+        if not layout.clip_json(name).is_file():
+            write_clip_metadata(
+                layout.root, layout.clip_id(name), frames=clip.num_frames,
+                cameras=len(clip.camera_ids), fps=clip.fps,
+            )
+        point = {key: value for key, value in row.items()
+                 if key not in {"clip_id", "reviewer", "provenance", "review_conflict"}}
+        contacts = [
+            {"id": event.source_event_id, "kind": event.kind, "subtype": event.subtype,
+             "frame": event.frame, "frame_uncertainty": 1, "status": event.status,
+             "cameras": [], "evidence": "Fixture contact."}
+            for event in scored.v4.events if event.adopted_in_v4
+        ]
+        path = layout.ball_events_json(name)
+        write_json(path, {
+            "schema_version": 1, "clip_id": layout.clip_id(name), "created_by": "fixture",
+            "fps": clip.fps, "num_frames": clip.num_frames,
+            "media_sha256": dict.fromkeys(clip.camera_ids, "b" * 64),
+            "player_hint_camera": None, "events": contacts,
+            "excluded_events": [], "unlabelable": [],
+            "point_outcome": {**point, "created_by": "fixture", "protocol": document["protocol"],
+                              "serve_observations": first_serve_observations if index == 0 else []},
+        })
+        if row["provenance"] == "human_reviewed":
+            changes = {"review_conflict": row["review_conflict"]} if "review_conflict" in row else {}
+            reviewed.append({
+                "clip_name": name, "input_sha256": point_sha256(draft_point(read_event_annotation(path))),
+                "provenance": "human_reviewed", "changes": changes, "reviewed": None, "note": None,
+            })
+    write_json(layout.point_outcome_review_json, {
+        "schema_version": 1, "match_id": layout.match_id, "created_by": "human",
+        "rounds": [{"date": "2026-12-05", "reviewer": {"kind": "human", "role": "human"}, "points": reviewed}],
+    })
 
 
 @dataclass(frozen=True, slots=True)

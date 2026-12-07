@@ -25,9 +25,7 @@ from src.tennis_scene.analytics.db.models import (
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.ball_events.annotation import read_event_annotation
 from src.tennis_scene.point_outcomes import (
-    draft_point,
     point_sha256,
     read_match_point_outcomes,
 )
@@ -36,8 +34,10 @@ from tests.support.tennis_scene.analytics_ingest import (
     make_ingest_fixture,
     write_json,
 )
-from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
-from tests.support.tennis_scene.video_dataset import write_clip_metadata
+from tests.support.tennis_scene.analytics_outcome_gt import (
+    outcome_gt_document,
+    write_match_outcome_fixture,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -75,36 +75,10 @@ class _Stored:
         return ["outcome-gt", "store", *(item for pair in values.items() for item in pair)]
 
     def write_annotations(self) -> None:
-        layout = self.inputs.layout
-        reviewed = []
-        for row, scored in zip(self.document["points"], self.video.clips, strict=True):
-            clip = scored.v4.clip
-            name = clip.clip_name
-            point = {k: v for k, v in row.items() if k not in ("clip_id", "reviewer", "provenance", "review_conflict")}
-            contacts = [
-                {"id": event.source_event_id, "kind": event.kind, "subtype": event.subtype,
-                 "frame": event.frame, "frame_uncertainty": 1, "status": event.status,
-                 "cameras": [], "evidence": "Fixture contact."}
-                for event in scored.v4.events if event.adopted_in_v4
-            ]
-            visual = [{"source_event_id":"e001", "result":"let", "fault_cause":None}] if row is self.document["points"][0] else []
-            path = layout.ball_events_json(name)
-            write_json(path, {
-                "schema_version":1, "clip_id":layout.clip_id(name), "created_by":"fixture", "fps":clip.fps,
-                "num_frames":clip.num_frames, "media_sha256":dict.fromkeys(clip.camera_ids, "b"*64),
-                "player_hint_camera":None, "events":contacts, "excluded_events":[], "unlabelable":[],
-                "point_outcome":{**point, "created_by":"fixture", "protocol":self.document["protocol"], "serve_observations":visual},
-            })
-            if row["provenance"] == "human_reviewed":
-                reviewed.append({
-                    "clip_name":name, "input_sha256":point_sha256(draft_point(read_event_annotation(path))),
-                    "provenance":"human_reviewed", "changes":{"review_conflict":row["review_conflict"]} if "review_conflict" in row else {},
-                    "reviewed":None, "note":None,
-                })
-        write_json(layout.point_outcome_review_json, {
-            "schema_version":1, "match_id":layout.match_id, "created_by":"human",
-            "rounds":[{"date":"2026-12-05", "reviewer":{"kind":"human","role":"human"}, "points":reviewed}],
-        })
+        write_match_outcome_fixture(
+            self.inputs.layout, self.video, self.document,
+            first_serve_observations=({"source_event_id": "e001", "result": "let", "fault_cause": None},),
+        )
 
     @property
     def gt_digest(self) -> str:
@@ -155,12 +129,6 @@ def stored(
         inputs.root, manifest_sha256=inputs.manifest_sha256, verify_scene_exports=False
     )
     video = read_scores(release, inputs.match_directory, inputs.resolver())
-    for scored in video.clips:
-        clip = scored.v4.clip
-        write_clip_metadata(
-            inputs.match_directory, inputs.layout.clip_id(clip.clip_name),
-            frames=clip.num_frames, cameras=len(clip.camera_ids), fps=clip.fps,
-        )
     document = outcome_gt_document(video)
     # The deciding net error is an AI draft. Drafts still keep their own kind.
     document["points"][0].update(
