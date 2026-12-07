@@ -1,0 +1,5 @@
+PR #3726 の blocker 7件と minor 1件を修正し、作業ブランチに3コミットを積みました。ローカル HEAD は `4e6a44f47f61bf3091850b4957ad5866a8abe776` です。対象テスト65件、Ruff、mypy、pre-commit が通過しました。
+
+固定 V6 の2構成の再監査、統計全セルと DB-QA 出力の比較、PostgreSQL を含む回帰、push 前の規約検査を起動しました。V6 の test 11本は件数のみの設定です。結果の受領後に差分表と SHA-256 を確定し、#3726 と記録 PR #3727 を更新します。両 PR への push は検証結果待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T110314Z_6b2e56e39df9_issue-3718-review-audits","20261207T110325Z_8885e1cee058_issue-3718-review-parity","20261207T110325Z_04348234ce86_issue-3718-review-regression","20261207T110325Z_b9a6549c1543_issue-3718-review-prepush"]},"pr":null,"head":"4e6a44f47f61bf3091850b4957ad5866a8abe776","verification":[{"status":"passed","summary":"修正後 HEAD で対象65件に合格。pytest 8.27秒"},{"status":"passed","summary":"3コミットの pre-commit と変更した Python 10ファイルの Ruff・mypy が通過"}]}
