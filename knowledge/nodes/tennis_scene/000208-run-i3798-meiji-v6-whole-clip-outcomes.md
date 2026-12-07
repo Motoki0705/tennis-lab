@@ -27,8 +27,8 @@ metrics:
     new_independent_winners_correct: {train: 1, val: 0}
     previous_winners_changed: 0
   changed_strict_values_or_intervals:
-    reviewed_sequence: 44
-    annotated_sequence: 73
+    reviewed_sequence: 32
+    annotated_sequence: 20
     auto: 5
 artifacts:
   run_dir: knowledge/runs/run-i3798-meiji-v6-whole-clip-outcomes
@@ -48,7 +48,7 @@ tags:
 - point-outcome
 summary_impact: none
 repro:
-  commit: 506a50bb04e4cde05be2ba161a226777a42b3f2c
+  commit: fcf2c0d4590659ee74b2a642206c72ff2a1abb13
   command: bash "$RUN_DIR/repro.sh"
 ---
 

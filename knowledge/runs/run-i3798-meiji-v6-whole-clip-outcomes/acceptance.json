@@ -2,25 +2,48 @@
   "annotated_sequence": {
     "facts_after": {
       "test": {
-        "confirmed": 712,
-        "held": 229,
-        "practical": 716,
-        "strict": 712,
-        "teacher": 712
+        "confirmed": 711,
+        "held": 230,
+        "practical": 715,
+        "strict": 711,
+        "teacher": 711
       },
       "train": {
-        "confirmed": 3035,
-        "held": 931,
-        "practical": 3053,
-        "strict": 3035,
-        "teacher": 3035
+        "confirmed": 3030,
+        "held": 936,
+        "practical": 3048,
+        "strict": 3030,
+        "teacher": 3030
       },
       "val": {
-        "confirmed": 785,
-        "held": 211,
-        "practical": 796,
-        "strict": 785,
-        "teacher": 785
+        "confirmed": 781,
+        "held": 215,
+        "practical": 792,
+        "strict": 781,
+        "teacher": 781
+      }
+    },
+    "facts_baseline_with_revised_selection": {
+      "test": {
+        "confirmed": 706,
+        "held": 235,
+        "practical": 711,
+        "strict": 706,
+        "teacher": 706
+      },
+      "train": {
+        "confirmed": 2998,
+        "held": 968,
+        "practical": 3019,
+        "strict": 2998,
+        "teacher": 2998
+      },
+      "val": {
+        "confirmed": 765,
+        "held": 231,
+        "practical": 779,
+        "strict": 765,
+        "teacher": 765
       }
     },
     "facts_before": {
@@ -144,9 +167,7 @@
           "correct": 1,
           "reference_unresolved": 2
         },
-        "serve_result": {
-          "same_source_agrees": 5
-        },
+        "serve_result": {},
         "terminal_cause": {
           "correct": 10
         },
@@ -158,9 +179,7 @@
         "serve_number": {
           "correct": 2
         },
-        "serve_result": {
-          "same_source_agrees": 4
-        },
+        "serve_result": {},
         "terminal_cause": {
           "correct": 3,
           "reference_unresolved": 1
@@ -181,7 +200,7 @@
         "point_terminal_cause": 34,
         "point_winner_side": 41,
         "same_player_pair_comparison": 89,
-        "serve_result": 51,
+        "serve_result": 46,
         "shot_course": 134,
         "shot_to_bounce_duration": 144
       },
@@ -194,7 +213,7 @@
         "point_terminal_cause": 6,
         "point_winner_side": 9,
         "same_player_pair_comparison": 26,
-        "serve_result": 14,
+        "serve_result": 10,
         "shot_course": 37,
         "shot_to_bounce_duration": 39
       }
@@ -227,22 +246,48 @@
         "shot_to_bounce_duration": 39
       }
     },
+    "raw_camera_terminal_checks": {
+      "local": {
+        "video_000/clip_002": "out_long"
+      },
+      "series": {
+        "video_000/clip_002": "out_long"
+      }
+    },
+    "series_held_baseline_with_revised_selection": {
+      "train": {
+        "multiple_candidates": {
+          "compared": 0,
+          "correct": 0,
+          "held": 13,
+          "predicted": 0
+        }
+      },
+      "val": {
+        "multiple_candidates": {
+          "compared": 0,
+          "correct": 0,
+          "held": 6,
+          "predicted": 0
+        }
+      }
+    },
     "series_held_winner_predictions": {
       "after": {
         "train": {
           "multiple_candidates": {
-            "compared": 5,
+            "compared": 4,
             "correct": 3,
             "held": 6,
-            "predicted": 6
+            "predicted": 5
           }
         },
         "val": {
           "multiple_candidates": {
-            "compared": 2,
-            "correct": 2,
+            "compared": 1,
+            "correct": 1,
             "held": 2,
-            "predicted": 2
+            "predicted": 1
           }
         }
       },
@@ -292,12 +337,6 @@
           "status": "correct"
         },
         {
-          "count": 5,
-          "group": "new_or_changed_confirmation",
-          "kind": "serve_result",
-          "status": "reference_same_source_agrees"
-        },
-        {
           "count": 10,
           "group": "new_or_changed_confirmation",
           "kind": "terminal_cause",
@@ -330,12 +369,6 @@
           "status": "correct"
         },
         {
-          "count": 4,
-          "group": "new_or_changed_confirmation",
-          "kind": "serve_result",
-          "status": "reference_same_source_agrees"
-        },
-        {
           "count": 3,
           "group": "new_or_changed_confirmation",
           "kind": "terminal_cause",
@@ -351,8 +384,8 @@
     },
     "strict_cells_after": 3304,
     "strict_cells_before": 3304,
-    "strict_cells_changed": 558,
-    "strict_values_changed": 73
+    "strict_cells_changed": 353,
+    "strict_values_changed": 20
   },
   "auto": {
     "facts_after": {
@@ -369,6 +402,29 @@
         "practical": 2738,
         "strict": 2213,
         "teacher": 2735
+      },
+      "val": {
+        "confirmed": 602,
+        "held": 567,
+        "practical": 755,
+        "strict": 602,
+        "teacher": 755
+      }
+    },
+    "facts_baseline_with_revised_selection": {
+      "test": {
+        "confirmed": 503,
+        "held": 461,
+        "practical": 618,
+        "strict": 503,
+        "teacher": 616
+      },
+      "train": {
+        "confirmed": 2209,
+        "held": 2110,
+        "practical": 2735,
+        "strict": 2209,
+        "teacher": 2732
       },
       "val": {
         "confirmed": 602,
@@ -584,22 +640,44 @@
         "shot_to_bounce_duration": 50
       }
     },
+    "raw_camera_terminal_checks": {
+      "local": {},
+      "series": {}
+    },
+    "series_held_baseline_with_revised_selection": {
+      "train": {
+        "court_side_undecided": {
+          "compared": 22,
+          "correct": 11,
+          "held": 23,
+          "predicted": 23
+        }
+      },
+      "val": {
+        "court_side_undecided": {
+          "compared": 5,
+          "correct": 3,
+          "held": 5,
+          "predicted": 5
+        }
+      }
+    },
     "series_held_winner_predictions": {
       "after": {
         "train": {
           "court_side_undecided": {
-            "compared": 21,
+            "compared": 13,
             "correct": 12,
             "held": 22,
-            "predicted": 22
+            "predicted": 14
           }
         },
         "val": {
           "court_side_undecided": {
-            "compared": 5,
-            "correct": 3,
+            "compared": 2,
+            "correct": 2,
             "held": 5,
-            "predicted": 5
+            "predicted": 2
           }
         }
       },
@@ -659,25 +737,48 @@
   "reviewed_sequence": {
     "facts_after": {
       "test": {
-        "confirmed": 984,
-        "held": 248,
-        "practical": 988,
-        "strict": 984,
-        "teacher": 984
+        "confirmed": 983,
+        "held": 249,
+        "practical": 987,
+        "strict": 983,
+        "teacher": 983
       },
       "train": {
-        "confirmed": 4194,
-        "held": 995,
-        "practical": 4212,
-        "strict": 4194,
-        "teacher": 4194
+        "confirmed": 4189,
+        "held": 1000,
+        "practical": 4207,
+        "strict": 4189,
+        "teacher": 4189
       },
       "val": {
-        "confirmed": 1098,
-        "held": 221,
-        "practical": 1109,
-        "strict": 1098,
-        "teacher": 1098
+        "confirmed": 1094,
+        "held": 225,
+        "practical": 1105,
+        "strict": 1094,
+        "teacher": 1094
+      }
+    },
+    "facts_baseline_with_revised_selection": {
+      "test": {
+        "confirmed": 978,
+        "held": 254,
+        "practical": 983,
+        "strict": 978,
+        "teacher": 978
+      },
+      "train": {
+        "confirmed": 4157,
+        "held": 1032,
+        "practical": 4178,
+        "strict": 4157,
+        "teacher": 4157
+      },
+      "val": {
+        "confirmed": 1078,
+        "held": 241,
+        "practical": 1092,
+        "strict": 1078,
+        "teacher": 1078
       }
     },
     "facts_before": {
@@ -801,9 +902,7 @@
           "correct": 1,
           "reference_unresolved": 2
         },
-        "serve_result": {
-          "same_source_agrees": 5
-        },
+        "serve_result": {},
         "terminal_cause": {
           "correct": 10
         },
@@ -815,9 +914,7 @@
         "serve_number": {
           "correct": 2
         },
-        "serve_result": {
-          "same_source_agrees": 4
-        },
+        "serve_result": {},
         "terminal_cause": {
           "correct": 3,
           "reference_unresolved": 1
@@ -888,22 +985,48 @@
         "shot_to_bounce_duration": 39
       }
     },
+    "raw_camera_terminal_checks": {
+      "local": {
+        "video_000/clip_002": "out_long"
+      },
+      "series": {
+        "video_000/clip_002": "out_long"
+      }
+    },
+    "series_held_baseline_with_revised_selection": {
+      "train": {
+        "multiple_candidates": {
+          "compared": 0,
+          "correct": 0,
+          "held": 13,
+          "predicted": 0
+        }
+      },
+      "val": {
+        "multiple_candidates": {
+          "compared": 0,
+          "correct": 0,
+          "held": 6,
+          "predicted": 0
+        }
+      }
+    },
     "series_held_winner_predictions": {
       "after": {
         "train": {
           "multiple_candidates": {
-            "compared": 5,
+            "compared": 4,
             "correct": 3,
             "held": 6,
-            "predicted": 6
+            "predicted": 5
           }
         },
         "val": {
           "multiple_candidates": {
-            "compared": 2,
-            "correct": 2,
+            "compared": 1,
+            "correct": 1,
             "held": 2,
-            "predicted": 2
+            "predicted": 1
           }
         }
       },
@@ -953,12 +1076,6 @@
           "status": "correct"
         },
         {
-          "count": 5,
-          "group": "new_or_changed_confirmation",
-          "kind": "serve_result",
-          "status": "reference_same_source_agrees"
-        },
-        {
           "count": 10,
           "group": "new_or_changed_confirmation",
           "kind": "terminal_cause",
@@ -991,12 +1108,6 @@
           "status": "correct"
         },
         {
-          "count": 4,
-          "group": "new_or_changed_confirmation",
-          "kind": "serve_result",
-          "status": "reference_same_source_agrees"
-        },
-        {
           "count": 3,
           "group": "new_or_changed_confirmation",
           "kind": "terminal_cause",
@@ -1012,7 +1123,7 @@
     },
     "strict_cells_after": 3412,
     "strict_cells_before": 3412,
-    "strict_cells_changed": 284,
-    "strict_values_changed": 44
+    "strict_cells_changed": 260,
+    "strict_values_changed": 32
   }
 }

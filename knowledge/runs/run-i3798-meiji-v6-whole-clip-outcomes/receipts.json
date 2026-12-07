@@ -1,55 +1,33 @@
 {
-  "implementation_head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+  "implementation_head": "fcf2c0d4590659ee74b2a642206c72ff2a1abb13",
+  "initial_implementation_head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
   "environment": {
     "python": "3.11",
     "cpu_only": true,
     "postgres_mode": "repeatable read, read only",
     "dependency_source": "pinned repo environment with sqlalchemy and psycopg available"
   },
-  "sequence_replay": {
-    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
-    "job_id": "20261207T163619Z_efdee45ab1f7_issue-3798-verified-sequence-publication",
+  "replay": {
+    "head": "fcf2c0d4590659ee74b2a642206c72ff2a1abb13",
+    "job_id": "20261207T171343Z_90bdeb585add_issue-3798-review-v6",
+    "duration_seconds": 333.078,
     "exit_code": 0,
-    "duration_seconds": 129.176,
-    "command": ".venv/bin/python \"$RUN_DIR/run_v6.py\" reviewed_sequence --players \"$C16_PLAYER\" --output \"$OUT\"",
+    "command": "bash \"$RUN_DIR/repro.sh\"",
     "configurations": [
       "reviewed_sequence",
-      "annotated_sequence"
-    ],
-    "projection_sha256": "0aaadee1836080ec22e91705e9856faa0d4f32e4b9ff8ec8b176457482a27ab9"
-  },
-  "auto_replay": {
-    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
-    "job_id": "20261207T163619Z_43fa723bd028_issue-3798-verified-auto-publication",
-    "exit_code": 0,
-    "duration_seconds": 53.878,
-    "command": ".venv/bin/python \"$RUN_DIR/run_v6.py\" auto --output \"$OUT\"",
-    "configurations": [
+      "annotated_sequence",
       "auto"
     ]
   },
-  "comparison": {
-    "command": ".venv/bin/python \"$RUN_DIR/pack.py\" \"$OUT\"",
-    "exit_code": 0,
-    "result": "acceptance.json"
-  },
-  "focused_unit_tests": {
-    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
-    "command": ".venv/bin/python -m pytest -q -n 0 --no-cov --tb=short --durations=6 tests/unit/tennis_scene/analytics/point_outcome tests/unit/tennis_scene/analytics/test_auto_points.py tests/unit/tennis_scene/analytics/test_sequence_outcomes.py",
-    "exit_code": 0,
-    "passed": 303,
-    "added_cases": 22,
-    "pytest_seconds": 19.52
-  },
   "prepush": {
-    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
-    "job_id": "20261207T161659Z_1d97b69f8cd8_issue-3798-prepush-final-head",
+    "head": "fcf2c0d4590659ee74b2a642206c72ff2a1abb13",
+    "job_id": "20261207T171343Z_32f7d0817eae_issue-3798-review-prepush",
+    "duration_seconds": 260.154,
     "exit_code": 0,
-    "duration_seconds": 377.944,
     "command": ".venv/bin/python -m scripts.ci_metrics.prepush",
     "passed": 289,
-    "pytest_seconds": 264.4,
-    "prepush_seconds": 269.43,
+    "pytest_seconds": 255.33,
+    "prepush_seconds": 259.93,
     "suites": [
       "agents-documentation",
       "architecture-boundaries",
@@ -58,6 +36,30 @@
       "documented-preflight",
       "public-documentation"
     ]
+  },
+  "comparison": {
+    "command": ".venv/bin/python \"$RUN_DIR/pack.py\" \"$OUT\"",
+    "exit_code": 0,
+    "result": "acceptance.json"
+  },
+  "focused_unit_tests": {
+    "head": "fcf2c0d4590659ee74b2a642206c72ff2a1abb13",
+    "command": ".venv/bin/python -m pytest -q -n 0 --no-cov --tb=short --durations=6 tests/unit/tennis_scene/analytics/point_outcome tests/unit/tennis_scene/analytics/test_auto_points.py tests/unit/tennis_scene/analytics/test_sequence_outcomes.py tests/unit/tennis_scene/analytics/facts tests/unit/tennis_scene/analytics/test_statistics.py",
+    "exit_code": 0,
+    "passed": 444,
+    "added_review_cases": 18,
+    "pytest_seconds": 30.0
+  },
+  "fit_interaction": {
+    "fit_head": "d159d67e3cf770faeab616c0b2be5364e74c3ba1",
+    "merge_tree": "668fb457c26ba6a60d68653a9669ba29608cb47a",
+    "command": ".venv/bin/python \"$RUN_DIR/verify-fit-interaction.py\"",
+    "exit_code": 0,
+    "test_count": 7,
+    "fit_x_m": 0.041992071466262285,
+    "fit_x_error_m": 0.010660642748227518,
+    "serve_result": "unknown",
+    "winner_side": null
   },
   "postgres_regression": {
     "head": "849e15a4f6511f8b5b9861dd5fb68ca58cbf4e34",

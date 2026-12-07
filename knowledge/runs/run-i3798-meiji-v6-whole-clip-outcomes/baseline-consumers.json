@@ -1,0 +1,218 @@
+{
+  "implementation_head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+  "modes": {
+    "annotated_sequence": {
+      "facts_before": {
+        "test": {
+          "confirmed": 706,
+          "held": 235,
+          "practical": 711,
+          "strict": 706,
+          "teacher": 706
+        },
+        "train": {
+          "confirmed": 2998,
+          "held": 968,
+          "practical": 3020,
+          "strict": 2998,
+          "teacher": 2998
+        },
+        "val": {
+          "confirmed": 765,
+          "held": 231,
+          "practical": 779,
+          "strict": 765,
+          "teacher": 765
+        }
+      },
+      "qa_before": {
+        "train": {
+          "bounce_within_fixed_window": 88,
+          "contact_classification": 396,
+          "interval_shot_count": 34,
+          "landing_line_call": 130,
+          "net_split_time_comparison": 141,
+          "point_terminal_cause": 24,
+          "point_winner_side": 34,
+          "same_player_pair_comparison": 89,
+          "serve_result": 46,
+          "shot_course": 134,
+          "shot_to_bounce_duration": 144
+        },
+        "val": {
+          "bounce_within_fixed_window": 26,
+          "contact_classification": 104,
+          "interval_shot_count": 7,
+          "landing_line_call": 32,
+          "net_split_time_comparison": 38,
+          "point_terminal_cause": 2,
+          "point_winner_side": 5,
+          "same_player_pair_comparison": 26,
+          "serve_result": 10,
+          "shot_course": 37,
+          "shot_to_bounce_duration": 39
+        }
+      },
+      "series_held": {
+        "train": {
+          "multiple_candidates": {
+            "compared": 12,
+            "correct": 5,
+            "held": 13,
+            "predicted": 13
+          }
+        },
+        "val": {
+          "multiple_candidates": {
+            "compared": 6,
+            "correct": 4,
+            "held": 6,
+            "predicted": 6
+          }
+        }
+      },
+      "strict_cells_before": 3304
+    },
+    "auto": {
+      "facts_before": {
+        "test": {
+          "confirmed": 503,
+          "held": 461,
+          "practical": 618,
+          "strict": 503,
+          "teacher": 616
+        },
+        "train": {
+          "confirmed": 2209,
+          "held": 2110,
+          "practical": 2735,
+          "strict": 2209,
+          "teacher": 2732
+        },
+        "val": {
+          "confirmed": 602,
+          "held": 567,
+          "practical": 755,
+          "strict": 602,
+          "teacher": 755
+        }
+      },
+      "qa_before": {
+        "train": {
+          "bounce_within_fixed_window": 109,
+          "landing_line_call": 148,
+          "net_split_time_comparison": 147,
+          "point_terminal_cause": 21,
+          "point_winner_side": 24,
+          "serve_result": 46,
+          "shot_course": 146,
+          "shot_to_bounce_duration": 168
+        },
+        "val": {
+          "bounce_within_fixed_window": 34,
+          "landing_line_call": 42,
+          "net_split_time_comparison": 41,
+          "point_terminal_cause": 6,
+          "point_winner_side": 6,
+          "serve_result": 10,
+          "shot_course": 42,
+          "shot_to_bounce_duration": 50
+        }
+      },
+      "series_held": {
+        "train": {
+          "court_side_undecided": {
+            "compared": 22,
+            "correct": 11,
+            "held": 23,
+            "predicted": 23
+          }
+        },
+        "val": {
+          "court_side_undecided": {
+            "compared": 5,
+            "correct": 3,
+            "held": 5,
+            "predicted": 5
+          }
+        }
+      },
+      "strict_cells_before": 3344
+    },
+    "reviewed_sequence": {
+      "facts_before": {
+        "test": {
+          "confirmed": 978,
+          "held": 254,
+          "practical": 983,
+          "strict": 978,
+          "teacher": 978
+        },
+        "train": {
+          "confirmed": 4157,
+          "held": 1032,
+          "practical": 4179,
+          "strict": 4157,
+          "teacher": 4157
+        },
+        "val": {
+          "confirmed": 1078,
+          "held": 241,
+          "practical": 1092,
+          "strict": 1078,
+          "teacher": 1078
+        }
+      },
+      "qa_before": {
+        "train": {
+          "bounce_within_fixed_window": 88,
+          "contact_classification": 396,
+          "interval_shot_count": 34,
+          "landing_line_call": 130,
+          "net_split_time_comparison": 141,
+          "net_zone_player_count": 191,
+          "point_terminal_cause": 41,
+          "point_winner_side": 47,
+          "same_player_pair_comparison": 89,
+          "serve_result": 57,
+          "shot_course": 134,
+          "shot_to_bounce_duration": 144
+        },
+        "val": {
+          "bounce_within_fixed_window": 26,
+          "contact_classification": 104,
+          "interval_shot_count": 7,
+          "landing_line_call": 32,
+          "net_split_time_comparison": 38,
+          "net_zone_player_count": 54,
+          "point_terminal_cause": 10,
+          "point_winner_side": 11,
+          "same_player_pair_comparison": 26,
+          "serve_result": 16,
+          "shot_course": 37,
+          "shot_to_bounce_duration": 39
+        }
+      },
+      "series_held": {
+        "train": {
+          "multiple_candidates": {
+            "compared": 12,
+            "correct": 5,
+            "held": 13,
+            "predicted": 13
+          }
+        },
+        "val": {
+          "multiple_candidates": {
+            "compared": 6,
+            "correct": 4,
+            "held": 6,
+            "predicted": 6
+          }
+        }
+      },
+      "strict_cells_before": 3412
+    }
+  },
+  "schema_version": 1
+}

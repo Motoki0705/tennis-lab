@@ -1,6 +1,6 @@
 # 明治 V6 のクリップ全体を使う得点判定
 
-#3798 の実装 [#3815](https://github.com/Motoki0705/tennis-lab/pull/3815) を、明治 V6 の1試合で旧規則と比較した。対象 HEAD は `506a50bb04e4cde05be2ba161a226777a42b3f2c`。train 47点と val 11点で参照と照合し、test 11点は件数を集計した。厳格統計の差分は本番と同じ試合全体の集計で、test の点別参照や正誤を含まない。
+#3798 の実装を明治 V6 の1試合で旧規則と比較した。正式レビュー修正後の対象 HEAD は `fcf2c0d4590659ee74b2a642206c72ff2a1abb13`。train 47点と val 11点で参照と照合し、test 11点は件数を集計した。厳格統計の差分は本番と同じ試合全体の集計で、test の点別参照や正誤を含まない。
 
 ## クリップ内の確定
 
@@ -15,12 +15,12 @@ reviewed_sequence の旧規則をイベント・時刻補正・測定軌道か�
 
 | 構成・split | 新規勝者の独立一致 | 新規終了原因の独立一致 | 新規サーブ結果 | 新規サーブ番号 |
 | --- | ---: | --- | --- | --- |
-| reviewed_sequence・annotated_sequence train | 11/11 | 10/10 | 同一出典 5/5 | 独立1/1、参照未確定2 |
-| reviewed_sequence・annotated_sequence val | 4/4 | 3/3、参照未確定1 | 同一出典 4/4 | 独立2/2 |
+| reviewed_sequence・annotated_sequence train | 11/11 | GT 10/10 | 追加0 | 独立1/1、参照未確定2 |
+| reviewed_sequence・annotated_sequence val | 4/4 | GT 3/3、原映像1/1 | 追加0 | 独立2/2 |
 | Auto train | 1/1 | 1/1 | 独立1/1 | 参照未確定1 |
 | Auto val | 追加0 | 追加0 | 追加0 | 追加0 |
 
-勝者側は得点台帳とサーバー側の対応、終了原因は採用条件を満たす終了原因 GT v2、サーブ結果・番号は対応する GT の試行を使った。新規確定に独立不一致・同一出典不一致・参照行なしは0件。同一出典9件のインは、推論と参照が同じ V4 の着弾・返球を使う。val の `clip_002` の終了原因は、規則では `out_long` だが GT の出典が採用条件外。注釈ありの `clip_016/e019` と `clip_049/e011`、Auto の `clip_049` のサーブ番号は対応する試行の参照値が未確定。勝者を追加した `clip_055` はラリーの帰結で勝者を決め、終了原因は保留した。 [照合集計](acceptance.json)
+勝者側は得点台帳とサーバー側の対応、終了原因は採用条件を満たす終了原因 GT v2、サーブ結果・番号は対応する GT の試行を使った。新規確定に独立不一致・同一出典不一致・参照行なしは0件。同じ V4 の着弾・返球に依存していた train 5件、val 4件のインは、再サーブからラリーを分析した結果と分け、サーブ結果を保留した。val の `clip_002` は GT の出典が採用条件外で、cam0 の原映像でベースライン後方の着弾を確認し、規則の `out_long` と一致した。注釈ありの `clip_016/e019` と `clip_049/e011`、Auto の `clip_049` のサーブ番号は対応する試行の参照値が未確定。勝者を追加した `clip_055` はラリーの帰結で勝者を決め、終了原因は保留した。 [照合集計](acceptance.json)
 
 ## 観測から帰結を決める条件
 
@@ -47,36 +47,36 @@ reviewed_sequence の旧規則をイベント・時刻補正・測定軌道か�
 | Auto train | 勝者1/1、ペア追加0 | 追加0 |
 | Auto val | 追加0 | 追加0 |
 
-系列の新規終了原因とサーブ結果はクリップ内と同じ照合件数。系列で追加したサーブ番号は Auto の `clip_049` 1件で参照未確定。系列の前後の値、候補、出典、保留理由は点別に確認できる。 [reviewed_sequence](reviewed_sequence-series.csv) ・ [annotated_sequence](annotated_sequence-series.csv) ・ [Auto](auto-series.csv)
+系列の新規終了原因とサーブ結果もクリップ内と同じ照合件数。系列で追加したサーブ番号は Auto の `clip_049` 1件で参照未確定。系列の前後の値、候補、出典、保留理由は点別に確認できる。原映像は `raw_camera_cause` に表示する。 [reviewed_sequence](reviewed_sequence-series.csv) ・ [annotated_sequence](annotated_sequence-series.csv) ・ [Auto](auto-series.csv)
 
 | 構成 | 系列の保留理由 | train 正解／照合 旧→新 | val 正解／照合 旧→新 |
 | --- | --- | --- | --- |
-| reviewed_sequence・annotated_sequence | `multiple_candidates` | 5/12→3/5 | 4/6→2/2 |
-| Auto | `court_side_undecided` | 11/22→12/21 | 3/5→3/5 |
+| reviewed_sequence・annotated_sequence | `multiple_candidates` | 5/12→3/4 | 4/6→1/1 |
+| Auto | `court_side_undecided` | 11/22→12/13 | 3/5→2/2 |
 
-注釈ありの系列では照合できた保留勝者予測が9/18から5/7になった。確定に移った点があるため分母が変わる。クリップ内の候補は注釈ありが train 5/6、val 4/4、Auto が train 8/9、val 1/1。着弾余白の符号・返球・終端を候補の根拠として記録した。根拠のあるローカル候補が作れない点は予測欄が空で、保留理由が残る。 `near_line` など理由別の保留数・予測数・比較可能数・一致数は集計に収録した。 [保留理由別の集計](acceptance.json)
+注釈ありの系列では照合できた保留勝者予測が9/18から4/5になった。確定に移った点と同点で予測を保留した点があるため分母が変わる。旧読み出しは当時の固定出力から取得し、新しい同点の扱いを旧規則にも適用した場合の集計を別途保存した。クリップ内の候補は注釈ありが train 5/6、val 4/4、Auto が train 8/9、val 1/1。着弾余白の符号・返球・終端を候補の根拠として記録した。根拠のあるローカル候補が作れない点は予測欄が空で、保留理由が残る。 `near_line` など理由別の保留数・予測数・比較可能数・一致数は集計に収録した。 [保留理由別の集計](acceptance.json)
 
 ## 台帳、読み出し、厳格統計、QA
 
 | 構成 | split | 台帳確定 | 台帳保留 | 厳格採用 | 実用採用 | 教師採用 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| reviewed_sequence | train | 4157→4194 | 1032→995 | 4157→4194 | 4179→4212 | 4157→4194 |
-| reviewed_sequence | val | 1078→1098 | 241→221 | 1078→1098 | 1092→1109 | 1078→1098 |
-| reviewed_sequence | test | 978→984 | 254→248 | 978→984 | 983→988 | 978→984 |
-| annotated_sequence | train | 2998→3035 | 968→931 | 2998→3035 | 3020→3053 | 2998→3035 |
-| annotated_sequence | val | 765→785 | 231→211 | 765→785 | 779→796 | 765→785 |
-| annotated_sequence | test | 706→712 | 235→229 | 706→712 | 711→716 | 706→712 |
+| reviewed_sequence | train | 4157→4189 | 1032→1000 | 4157→4189 | 4179→4207 | 4157→4189 |
+| reviewed_sequence | val | 1078→1094 | 241→225 | 1078→1094 | 1092→1105 | 1078→1094 |
+| reviewed_sequence | test | 978→983 | 254→249 | 978→983 | 983→987 | 978→983 |
+| annotated_sequence | train | 2998→3030 | 968→936 | 2998→3030 | 3020→3048 | 2998→3030 |
+| annotated_sequence | val | 765→781 | 231→215 | 765→781 | 779→792 | 765→781 |
+| annotated_sequence | test | 706→711 | 235→230 | 706→711 | 711→715 | 706→711 |
 | Auto | train | 2209→2213 | 2110→2107 | 2209→2213 | 2735→2738 | 2732→2735 |
 | Auto | val | 602→602 | 567→567 | 602→602 | 755→755 | 755→755 |
 | Auto | test | 503→505 | 461→459 | 503→505 | 618→620 | 616→618 |
 
 | 構成 | 値・上下限が変化 / 総セル | 分子分母・カバレッジ等を含む変化 | QA train | QA val |
 | --- | ---: | ---: | ---: | ---: |
-| reviewed_sequence | 44 / 3412 | 284 | 1492→1492 | 400→400 |
-| annotated_sequence | 73 / 3304 | 558 | 1260→1282 | 326→338 |
+| reviewed_sequence | 32 / 3412 | 260 | 1492→1492 | 400→400 |
+| annotated_sequence | 20 / 3304 | 353 | 1260→1277 | 326→334 |
 | Auto | 5 / 3344 | 444 | 809→812 | 231→231 |
 
-セル表は指標、対象、条件、前後の値・区間、分子分母、カバレッジを収録。QA の増加は注釈ありが勝者・終了原因・サーブ結果、Auto は clip_049 の同じ3種類。reviewed_sequence は採用済みのレビュー参照で同じ種類の設問が生成されていたため、両 split とも種類別件数の差分は0。 [reviewed_sequence セル](reviewed_sequence-strict-cells.csv) ・ [annotated_sequence セル](annotated_sequence-strict-cells.csv) ・ [Auto セル](auto-strict-cells.csv)
+セル表は指標、対象、条件、前後の値・区間、分子分母、カバレッジを収録。QA の増加は annotated_sequence が勝者と終了原因、Auto は clip_049 の勝者・終了原因・サーブ結果。reviewed_sequence は採用済みのレビュー参照で同じ種類の設問が生成されていたため、両 split とも種類別件数の差分は0。 [reviewed_sequence セル](reviewed_sequence-strict-cells.csv) ・ [annotated_sequence セル](annotated_sequence-strict-cells.csv) ・ [Auto セル](auto-strict-cells.csv)
 
 ## 再現と検証
 
@@ -97,7 +97,7 @@ bash "$RUN_DIR/repro.sh"
 
 親専用の `tennis-lab-3714-v6`（loopback 55616、所有者1・ingest 1・match context 1）と `tennis-lab-3714-audit-v6`（55618、Auto context 1・参照 context 2）を読み取り専用で使用。annotated_sequence は同じ注釈系列から reviewed 専用のバインド・位置サンプルを外し、照合だけに別スコープの参照を使う。前の実行はこの入力を受ける系列計測が GT テーブルを共通の必須項目にしていたため失敗した。構成別の必須・除外テーブルとレビュー済みバインドの完全性を明示的に検査し、系列の照合キーに出典テーブルを含めて再実行した。 [実行記録](receipts.json) ・ [ファイル SHA-256](SHA256SUMS.txt)
 
-実装 HEAD の関連単体は303件が19.52秒、うち追加22ケース。下のテストはそれぞれ観測が確定条件を満たす場合と保留になる場合を扱う。
+最終実装 HEAD の関連単体は444件が30.00秒、うち正式レビューで追加した18ケースを含む。下のテストはそれぞれ観測が確定条件を満たす場合と保留になる場合を扱う。
 
 | 契約 | テスト |
 | --- | --- |
@@ -107,4 +107,6 @@ bash "$RUN_DIR/repro.sh"
 | 残球 | `test_fault_residual_gap_cannot_erase_an_unobserved_replay_contact` |
 | 3D欠測・軌道の不連続 | `test_uncovered_tail_requires_measured_continuous_motion` |
 
-既知のレット、Auto の再サーブ、最終フォールト後に次のサーブが入り得る窓、重みが系列選択だけに効く場合も追加した。Ruff と mypy および変更範囲で選択された規約テスト289件が合格。PostgreSQL 統合31件は初回実装 HEAD で合格した。結果は1試合での比較で、別試合での一般化は未確認。
+既知のレット、Auto の再サーブ、最終フォールト後に次のサーブが入り得る窓、重みが系列選択だけに効く場合も追加した。Ruff と mypy および変更範囲で選択された規約テスト289件が合格。規約テストは255.33秒で、入口の所要は259.93秒。PostgreSQL 統合31件は初回実装 HEAD で合格した。結果は1試合での比較で、別試合での一般化は未確認。
+
+正式レビューの再現条件、原映像の確認、旧読み出しの固定値を記録した。 [指摘ごとの検証](REVIEW.md) ・ [旧読み出しの基準](baseline-consumers.json)
