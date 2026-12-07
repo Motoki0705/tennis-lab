@@ -1,0 +1,5 @@
+点判定を main の規則へ戻し、実装 PR #3833 を `248b8de0c2ee88146e278577cd62e27fc0b24c86` に更新しました。試行番号が未確定な Auto のフォールトは、この版で例外なく処理できました。回帰テスト1,002件と push 前の規約検査296件が通っています。 [実装 PR #3833](https://github.com/Motoki0705/tennis-lab/pull/3833)
+
+親の参照 DB では、train・val のクリップ内勝者確定がレビュー済み構成43点、Auto 31点と一致しました。新規コンテナ `tennis-lab-3714-3808-main-rules-v6` で全段を再計測しています。完了後に新しい件数を照合し、比較 JSON、3状態の点別表、由来つき scenes と `clip_026` の不一致を記録 PR #3834 に反映します。旧台帳にない事実種を `null` とする比較形式は検証済みです。 [再開時の引継ぎ](https://github.com/Motoki0705/tennis-lab/blob/248b8de0c2ee88146e278577cd62e27fc0b24c86/outputs/issue-3808/restore-main/handoff.md)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T230217Z_d9d5362395a9_i3808-v6-main-rules"]},"pr":3833,"head":"248b8de0c2ee88146e278577cd62e27fc0b24c86","verification":[{"status":"passed","summary":"main の点判定への復帰を確認。Auto の試行番号未確定フォールトは例外なし。回帰1,002件とpush前の規約検査296件に合格"},{"status":"passed","summary":"親の参照DBでクリップ内勝者確定43点・31点を再現し、旧台帳にない事実種のnull出力を確認"}]}
