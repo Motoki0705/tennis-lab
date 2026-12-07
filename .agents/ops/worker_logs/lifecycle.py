@@ -93,7 +93,7 @@ def publish_decisions(
     for _ in range(2 if had_batch else 1):
         if owner_check is not None and not owner_check():
             return {**value, "saved_to_main": False, "error": "log_owner_mismatch"}
-        value = publisher.publish(owner_check=owner_check)
+        value = publisher.publish()
         if value["state"] != "merged":
             break
         pending = {
