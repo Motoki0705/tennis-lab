@@ -1778,6 +1778,7 @@ def run_worker(
                 refused = {key: proof["summary"][key] for key in SUMMARY_KEYS}
                 capacity_reason = reason
     if not admission.spawned or capacity_reason:
+        repair_conflict = repair is not None and admission.retryable_conflict
         if not committed:
             return code, {
                 "child": child,
@@ -1789,7 +1790,7 @@ def run_worker(
                     {"retryable_conflict": True} if admission.retryable_conflict else {}
                 ),
             }
-        if repair is not None and not capacity_reason:
+        if repair is not None and not capacity_reason and not repair_conflict:
             with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
                 store.focus(session.key)
                 row = store.parents.get(session.key, {})
@@ -1851,14 +1852,29 @@ def run_worker(
                 raise RegistryConflict(
                     "worker reservation changed after rejected launch"
                 )
-            if capacity_reason and repair is not None:
+            if repair is not None and (capacity_reason or repair_conflict):
                 attempt = current["repair_attempts"][repair["repair_id"]]
-                if attempt.get("launch_claim") != admission.repair_claim:
+                if repair_conflict:
+                    expected_state = (
+                        "reserved" if admission.repair_claim is None else "starting"
+                    )
+                    if (
+                        attempt["launch_state"] != expected_state
+                        or attempt.get("launch_claim") != admission.repair_claim
+                    ):
+                        return 0, repair_receipt(child, delegation, command, attempt)
+                    if not directory_absent(directory):
+                        raise ValueError(
+                            "repair acquired runtime evidence during admission"
+                        )
+                elif attempt.get("launch_claim") != admission.repair_claim:
                     raise RegistryConflict(
                         "repair claim changed after capacity refusal"
                     )
-                attempt["launch_state"] = "capacity_deferred"
-                attempt.pop("launch_claim")
+                attempt["launch_state"] = (
+                    "cancelled_unstarted" if repair_conflict else "capacity_deferred"
+                )
+                attempt.pop("launch_claim", None)
                 attempt.pop("claim_process", None)
             rollback_launch(
                 store,
@@ -1889,6 +1905,7 @@ def run_worker(
             else "rejected_before_start",
             "next_action": "retry_same_operation",
             "log_publication": log_result,
+            **({"retryable_conflict": True} if repair_conflict else {}),
             "reason": capacity_reason
             or proc.stderr.decode(errors="replace")
             or "worker rejected before starting",

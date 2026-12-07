@@ -147,6 +147,10 @@ def execute_manual(
                     raise ValueError(
                         "worker follow-up no longer authorizes this launch"
                     )
+            except RegistryConflict:
+                # The draft was checked against a superseded registry view.
+                # Leave it uncommitted so a fresh transaction can admit the turn.
+                raise
             except Exception:
                 # Keep the rejection receipt for ordinary admission failures.
                 # A bad environment leaves the launch draft entirely in memory.

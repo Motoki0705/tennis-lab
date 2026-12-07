@@ -24,6 +24,7 @@ from lib.ops_review.progression import (
     MERGEABILITY_UNKNOWN,
     REBOUND_COMPARISON_CHANGED,
     REBOUND_HEAD_CHANGED,
+    REPAIR_NOT_RESERVED,
     MergeHold,
     RateWait,
     is_transient_read,
@@ -37,12 +38,11 @@ from parent.policy import child_stopped, closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.session_records import dispatcher_owned
 from parent.snapshot import comparison
-from parent.state import Store
+from parent.state import RegistryConflict, Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
 from parent.worker_prs import OpenPRConflict
 
-NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
 ERROR_CHARS = 300
 
 
@@ -430,6 +430,10 @@ class LiveBackend:
             def check_creator(session: ParentSession) -> None:
                 if state["id"] in session.row.get("progression_holds", {}):
                     raise ValueError("progression_held")
+                if authorization(session) != state["request"]["authorization"]:
+                    raise ValueError(
+                        "progression execution authority changed; use merge-rebind"
+                    )
                 if (
                     session.row["tasks"][str(worker["child"])]["delegation_id"]
                     != worker["delegation_id"]
@@ -457,6 +461,7 @@ class LiveBackend:
                 resume=True,
                 restart_evidence=None,
                 repair=repair_request(attempt["id"], target["number"]),
+                expected_generation=state["generation"],
                 prepare_decision=check_creator,
                 launch_guard=lambda row: (
                     state["id"] not in row.get("progression_holds", {})
@@ -471,14 +476,18 @@ class LiveBackend:
                 "parent_request": str(exc),
                 "next_actions": exc.next_actions,
             }
+        except RegistryConflict:
+            raise  # The controller recovers the same attempt before retrying admission.
         except ValueError as exc:
             if not attempt["details"].get("blockers"):
                 raise
             observed = self.recover_repair(state, target, attempt)
-            if observed == failed(NOT_RESERVED):
+            if observed == failed(REPAIR_NOT_RESERVED):
                 return {"outcome": "needs_parent", "parent_request": str(exc)}
             raise
         if code:
+            if receipt.get("retryable_conflict"):
+                raise RegistryConflict(receipt["reason"])
             if receipt.get("launch_state") == "capacity_deferred":
                 raise CapacityError(receipt["reason"])
             if receipt.get("launch_state") == "rejected_before_start":
@@ -519,7 +528,7 @@ class LiveBackend:
                 ]
                 if not matches:
                     # reserve() saves the job before anything can launch it.
-                    return failed(NOT_RESERVED)
+                    return failed(REPAIR_NOT_RESERVED)
                 if len(matches) != 1:
                     return None
                 # The dispatcher owns launching its durable job reservation.
@@ -547,7 +556,7 @@ class LiveBackend:
                 saved = task.get("repair_attempts", {}).get(attempt["id"])
                 if not saved:
                     # run_worker saves the reservation before the runtime starts.
-                    return failed(NOT_RESERVED)
+                    return failed(REPAIR_NOT_RESERVED)
                 if saved["launch_state"] in {
                     "reserved",
                     "cancelled_unstarted",

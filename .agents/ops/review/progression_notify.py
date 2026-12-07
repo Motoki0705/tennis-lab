@@ -67,6 +67,7 @@ PUBLIC_REASONS = {
     "repair_capacity_deferred",
     "repair_failed",
     "repair_limit",
+    "repair_registry_busy",
     "review result is saved; display publication failed",
     "review_capacity_deferred",
     "review_failed",
