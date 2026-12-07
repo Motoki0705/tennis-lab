@@ -1,0 +1,135 @@
+{
+  "git_head": "bb65d0a7fb6590872e0cf3b487cb14f4db5ba308",
+  "inventory": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "scored_splits": [
+    "train"
+  ],
+  "source_files": "e2e6c460d4c84c50b70315482a809ffcd2b3ea78557dbbf98534b2f917895433",
+  "summary": {
+    "baseline": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      }
+    },
+    "certain_bounce": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      }
+    },
+    "combined": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [
+          "video_000/clip_016",
+          "video_000/clip_059"
+        ],
+        "winners": {
+          "correct": 27,
+          "held": 20
+        }
+      }
+    },
+    "correct_kind": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      }
+    },
+    "correct_side": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      }
+    },
+    "merge_duplicates": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [
+          "video_000/clip_016",
+          "video_000/clip_059"
+        ],
+        "winners": {
+          "correct": 27,
+          "held": 20
+        }
+      }
+    },
+    "terminal_tail": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      }
+    }
+  },
+  "variants": {
+    "baseline": null,
+    "certain_bounce": {
+      "certain_bounce": true,
+      "correct_kind": false,
+      "correct_side": false,
+      "merge_duplicates": false,
+      "terminal_tail": false
+    },
+    "combined": {
+      "certain_bounce": true,
+      "correct_kind": true,
+      "correct_side": true,
+      "merge_duplicates": true,
+      "terminal_tail": true
+    },
+    "correct_kind": {
+      "certain_bounce": false,
+      "correct_kind": true,
+      "correct_side": false,
+      "merge_duplicates": false,
+      "terminal_tail": false
+    },
+    "correct_side": {
+      "certain_bounce": false,
+      "correct_kind": false,
+      "correct_side": true,
+      "merge_duplicates": false,
+      "terminal_tail": false
+    },
+    "merge_duplicates": {
+      "certain_bounce": false,
+      "correct_kind": false,
+      "correct_side": false,
+      "merge_duplicates": true,
+      "terminal_tail": false
+    },
+    "terminal_tail": {
+      "certain_bounce": false,
+      "correct_kind": false,
+      "correct_side": false,
+      "merge_duplicates": false,
+      "terminal_tail": true
+    }
+  }
+}

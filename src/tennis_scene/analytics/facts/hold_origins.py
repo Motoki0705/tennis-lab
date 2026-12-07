@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from graphlib import TopologicalSorter
 
+from src.tennis_scene.analytics.events import REFINED_SOURCE
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
@@ -57,6 +58,12 @@ def attach_hold_origins(projection: Projection, point_origins: PointOrigins) -> 
     reviews = {
         row["id"]: row for row in projection.tables.get("point_outcome_gt_labels", ())
     }
+    refinement_windows = {
+        (stream["id"], window["source_event_id"]): window
+        for stream in projection.tables.get("event_streams", ())
+        if stream["producer"] == REFINED_SOURCE
+        for window in stream["provenance_json"]["unconfirmed_refinement"]
+    }
     # Complete blockers before deriving a dependent record's upstream causes.
     order = TopologicalSorter(
         {fact.id: fact.blocking_dependencies for fact in records.values()}
@@ -105,6 +112,12 @@ def attach_hold_origins(projection: Projection, point_origins: PointOrigins) -> 
                     "confidence": label["confidence"],
                     "label_source_kind": label["label_source_kind"],
                 }
+        if table == "ball_events" and row is not None and (
+            window := refinement_windows.get(
+                (row.get("event_stream_id"), row["source_event_id"])
+            )
+        ) is not None:
+            origin.observations["unconfirmed_contact_refinement"] = window
         causes = set(origin.upstream_reason_codes)
         for blocker in fact.blocking_dependencies:
             upstream = records[blocker]

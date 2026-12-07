@@ -27,6 +27,7 @@ from src.utils.physics.ball.localization import (
     MAX_GROUND_HEIGHT_ERROR_M,
     MAX_SAMPLE_RESIDUAL_M,
     MIN_NORMALIZED_VELOCITY_CHANGE,
+    EventTimingComparison,
 )
 
 _LANDING_BINS = (FactKind.LANDING_LANE, FactKind.LANDING_DEPTH, FactKind.LANDING_COURSE)
@@ -50,14 +51,17 @@ def saved_fields(row: Record, *fields: str) -> Record:
     return {field: row[field] for field in fields if field in row}
 
 
+def _timing_field(kind: FactKind) -> str:
+    return "contact" if kind == FactKind.CONTACT_ZONE else "first_bounce_evidence"
+
+
 def missing_trajectory_timing(fact: FactRecord, row: Record) -> bool:
     if (
         fact.source.table != "shot_geometry_features"
         or fact.hold_reason != "trajectory_time_unresolved"
     ):
         return False
-    field = "contact" if fact.kind == FactKind.CONTACT_ZONE else "first_bounce_evidence"
-    return TIMING_COMPARISON not in row["quality_json"].get(field, {})
+    return TIMING_COMPARISON not in row["quality_json"].get(_timing_field(fact.kind), {})
 
 
 def _contact(fact: FactRecord, row: Record, clip: Record) -> tuple[str, Record, Record]:
@@ -229,6 +233,11 @@ def _geometry(
             observations.update(
                 saved_fields(clip.get("metadata_json", {}), "unlabelable_intervals")
             )
+    if fact.hold_reason == "trajectory_time_unresolved":
+        saved_comparison = quality[_timing_field(fact.kind)][TIMING_COMPARISON]
+        observations["timing_failed_checks"] = list(
+            EventTimingComparison(**saved_comparison).failed_checks
+        )
     return "trajectory_geometry", thresholds, observations
 
 

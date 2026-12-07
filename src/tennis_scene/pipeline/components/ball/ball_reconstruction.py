@@ -19,6 +19,7 @@ from src.utils.geometry.triangulation import (
     reject_excessive_speed,
     triangulate_points,
 )
+from src.utils.physics.ball.kinematics import MAX_RECONSTRUCTED_BALL_SPEED_MPS
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ def reconstruct_ball(
     confidence = observations.confidence[0, :, :, 0] if count else np.zeros((views, frames), np.float32)
     trajectory = reject_excessive_speed(
         triangulate_points(uv, visible, cameras, config=PointTriangulationConfig(reprojection_px, (-.2, 20.)), confidence=confidence),
-        fps=fps, max_speed_mps=65.,
+        fps=fps, max_speed_mps=MAX_RECONSTRUCTED_BALL_SPEED_MPS,
     )
     if int(trajectory.valid.sum()) < min_frames:
         trajectory = TriangulatedPoints(np.zeros((frames, 3), np.float32), np.zeros(frames, bool), np.ones(frames, np.uint8), np.zeros((views, frames), bool), np.zeros((views, frames), np.float32))

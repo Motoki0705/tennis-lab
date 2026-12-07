@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
 from typing import Any, Literal, TypeAlias, TypeVar
@@ -175,12 +175,25 @@ class GeometryEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class FittedRacketContact(GeometryEvent):
+    """A detector contact with one shared localization for downstream consumers."""
+
+    fit: EventEstimate = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        GeometryEvent.__post_init__(self)
+        if self.kind != "shot" or self.fractional_frame != self.fit.fractional_frame:
+            raise ValueError("Racket contact must carry the time of its fit")
+
+
+@dataclass(frozen=True, slots=True)
 class BallTrajectory:
     positions: NDArray[np.floating[Any]]
     valid: BoolArray
     fps: float
     event_coverage: BoolArray | None = None
     estimated: BoolArray | None = None
+    refinement_gaps: tuple[tuple[int, int, str], ...] = ()
 
     def __post_init__(self) -> None:
         if (
@@ -203,6 +216,9 @@ class BallTrajectory:
             raise ValueError("Valid ball samples must be finite")
         if self.estimated is not None and (self.estimated & ~self.valid).any():
             raise ValueError("Estimated samples must be valid")
+        if any(not 0 <= start < stop <= len(self.valid) or not reason
+               for start, stop, reason in self.refinement_gaps):
+            raise ValueError("Invalid unconfirmed contact refinement window")
 
     def source(self, frames: Sequence[int]) -> GeometrySource:
         if self.estimated is not None and self.estimated[list(frames)].any():
@@ -246,11 +262,13 @@ class EventPosition:
 
     @property
     def xyz(self) -> XYZ:
-        return self.fit.position_xyz_m
+        xyz: XYZ = self.fit.position_xyz_m
+        return xyz
 
     @property
     def used_frames(self) -> tuple[int, ...]:
-        return self.fit.frames
+        frames: tuple[int, ...] = self.fit.frames
+        return frames
 
 
 @dataclass(frozen=True, slots=True)
@@ -446,6 +464,8 @@ def _fit_event(
     profile: CourtNetProfile,
 ) -> EventFit:
     event = events[index]
+    if isinstance(event, FittedRacketContact):
+        return EventFit(event.fit)
     return fit_ball_event(
         track.positions,
         track.valid,
@@ -919,7 +939,7 @@ def _flight_end(
         if not event.in_point or event.kind in ("shot", "unknown"):
             return float(min(arc.shot_end_frame, ceil(event.lower) - 1))
         if event == landing.bounce_event and landing.position is not None:
-            return landing.position.fit.fractional_frame
+            return float(landing.position.fit.fractional_frame)
         end = event.center
         if event.kind == "bounce" or event.subtype in STOP_SUBTYPES:
             break

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from math import isclose
 
+from src.tennis_scene.analytics.events import REFINED_SOURCE
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.auto_path import SelectedAutoPoint
 from src.tennis_scene.analytics.facts.context import Projection
@@ -145,6 +146,7 @@ class PointOrigins:
         self.predictions = {
             row["id"]: row for row in tables.get("point_outcome_predictions", ())
         }
+        self.streams = {row["id"]: row for row in tables.get("event_streams", ())}
         self.attempts = {row["id"]: row for row in tables.get("serve_attempts", ())}
         self.contexts: dict[tuple[str, int], Record] = {}
 
@@ -236,13 +238,15 @@ class PointOrigins:
         version = self.predictions.get(row.get("outcome_prediction_id"))
         local = None
         settings = None
+        refinement = None
         if version is not None:
             evidence = version["evidence_json"]
+            provenance = version["provenance_json"]
             local = {name: version.get(name) for name in OUTCOME_COLUMNS}
             local.update(evidence)
             settings = {
                 name: value
-                for name, value in version["provenance_json"].items()
+                for name, value in provenance.items()
                 if name
                 in (
                     "boundaries",
@@ -257,6 +261,14 @@ class PointOrigins:
                     "point_event_settings",
                 )
             }
+            if provenance.get("stream_producer") == REFINED_SOURCE:
+                stream = self.streams[version["event_stream_id"]]
+                refinement = {
+                    "producer": provenance["stream_producer"],
+                    "producer_version": provenance["stream_producer_version"],
+                    "unconfirmed_windows": provenance["unconfirmed_refinement"],
+                    "guards": stream["provenance_json"]["configuration"]["guards"],
+                }
         elif "hold_reason" in point:
             local = {
                 **point,
@@ -276,6 +288,7 @@ class PointOrigins:
             if version is not None
             else None,
             "local_settings": settings,
+            **({"contact_refinement": refinement} if refinement is not None else {}),
             "score_observations": score.get("observations"),
             "score_hold_reason": score.get("hold_reason"),
             "candidate_counts": {

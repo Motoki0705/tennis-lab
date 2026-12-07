@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.events import REFINED_SOURCE
 from src.tennis_scene.analytics.facts.audit import summarize
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
@@ -547,22 +548,31 @@ def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> 
     ]
 
 
-@pytest.mark.parametrize("has_comparison", [True, False], ids=["saved", "legacy"])
-def test_trajectory_timing_hold_requires_the_actual_comparison(has_comparison: bool) -> None:
+@pytest.mark.parametrize(("values", "checks"), [
+    ((8.0, 0.125, 4.2), ["time_sigma_above_limit"]),
+    ((25.0, 0.04, 2.0), ["velocity_change_below_limit"]),
+    ((8.0, 0.125, 2.0), ["time_sigma_above_limit", "velocity_change_below_limit"]),
+    ((0.0, None, None), ["zero_precision"]),
+    (None, []),
+], ids=["time_sigma", "velocity_change", "both", "zero_precision", "legacy"])
+def test_trajectory_timing_hold_requires_the_actual_comparison(
+    values: tuple[float, float | None, float | None] | None, checks: list[str],
+) -> None:
     reason = "trajectory_time_unresolved"
-    timing = {"precision_per_s": 8.0, "time_sigma_s": 0.125, "normalized_velocity_change": 4.2}
+    fields = ("precision_per_s", "time_sigma_s", "normalized_velocity_change")
     row = _serve_landing(contact_zone={"version": "contact_zone.v2", "zone": None, "missing_reason": reason})
     row.update(definition_version=DEFINITION_VERSION, bin_version=BIN_VERSION)
     event = {"fit_missing_reason": reason, "fit": {"time_error_s": 0.042}}
-    if has_comparison:
-        event["timing_comparison"] = timing
+    if values is not None:
+        event["timing_comparison"] = dict(zip(fields, values, strict=True))
     row["quality_json"]["contact"] = event
     ledger = _ledger(ball_events=[_event()], shot_geometry_features=[row])
     hold = _record(ledger, "contact_zone", row["id"])
     assert hold.hold_reason == reason
-    if has_comparison:
+    if values is not None:
         assert hold.hold_origin is not None
-        assert hold.hold_origin.observations["contact"]["timing_comparison"] == timing
+        assert hold.hold_origin.observations["contact"]["timing_comparison"] == event["timing_comparison"]
+        assert hold.hold_origin.observations["timing_failed_checks"] == checks
         assert hold.hold_origin.thresholds["max_time_sigma_s"] == 0.070
         assert hold.hold_origin.thresholds["min_normalized_velocity_change"] == 3.0
     else:
@@ -1235,6 +1245,45 @@ def test_infeasible_sequence_keeps_the_explicit_rule_with_no_candidates() -> Non
         fact = _record(ledger, kind, 1)
         assert fact.hold_origin is not None
         assert fact.hold_origin.upstream_reason_codes == (reason,)
+
+
+def test_refined_auto_holds_keep_the_windows_and_the_actual_point_cause() -> None:
+    reason = "trajectory_residual_too_large"
+    direct_gap = {"source_event_id": "e1", "start": 18, "stop": 23,
+                  "reason": "trajectory_direct_observation_gap"}
+    residual = {"source_event_id": "e2", "start": 45, "stop": 50, "reason": reason}
+    guards = {"racket_window_requires_direct_views": True, "short_window_s": 0.1}
+    windows = [direct_gap, residual]
+    stream = {
+        "id": 3, "producer": REFINED_SOURCE, "producer_version": "refinement-digest",
+        "provenance_json": {"unconfirmed_refinement": windows,
+                            "configuration": {"guards": guards}},
+    }
+    prediction = {
+        "id": 1, "event_stream_id": 3, "estimator_version": "point-rule",
+        "evidence_json": {"hold_reason": reason},
+        "provenance_json": {"stream_producer": REFINED_SOURCE,
+                            "stream_producer_version": stream["producer_version"],
+                            "unconfirmed_refinement": windows},
+    }
+    point = _point(
+        outcome_prediction_id=1, winner_team=None,
+        evidence_json={"hold_reason": reason, "score_reconstruction": {"transitions": []}},
+    )
+    ledger = _ledger(
+        points=[point], point_outcome_predictions=[prediction], event_streams=[stream],
+        ball_events=[_event(event_stream_id=3, event_source="rule", status="probable")],
+    )
+    winner = _record(ledger, "point_winner", 1)
+    assert winner.hold_origin is not None
+    assert winner.hold_origin.upstream_reason_codes == (reason,)
+    assert winner.hold_origin.observations["contact_refinement"] == {
+        "producer": REFINED_SOURCE, "producer_version": "refinement-digest",
+        "unconfirmed_windows": windows, "guards": guards,
+    }
+    contact = _record(ledger, "contact_kind", 1)
+    assert contact.hold_origin is not None
+    assert contact.hold_origin.observations["unconfirmed_contact_refinement"] == direct_gap
 
 
 def test_interrupted_auto_score_links_to_the_saved_empty_clip() -> None:

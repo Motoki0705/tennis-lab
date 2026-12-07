@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, select
 
+from src.tennis_scene.analytics.events import validate_contact_refinement_scope
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
     Record,
@@ -75,6 +76,10 @@ def project_facts(
     statistics_policy: InputPolicy | None = None,
     frozen_policy: bool = False,
 ) -> FactLedger:
+    validate_contact_refinement_scope(
+        (stream.get("producer"), stream.get("producer_version"))
+        for stream in tables.get("event_streams", ())
+    )
     if "team_pair_assignments" in tables:
         tables = {
             **tables,

@@ -22,7 +22,7 @@
 - **全試合DP・統計**　明治V6はE012 `bounded_single_point`。testの得点後スコア確定6→7/11、欠測・時刻ずれで誤確定4→0。台帳で厳格10,060セル一致、実用率894セルに区間・未確定点数。 [DP](nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md) · [統計](nodes/tennis_scene/000211-run-i3752-meiji-v6-statistics-readings.md)
 - **V4打者・V5帰属**　val 59/60・test 49/51一致、誤確定0。[打者GT](nodes/tennis_scene/000110-run-i2759-v4-hitter-rule-eval.md) V5ペア側238/238一致、試行番号87/94保留。[監査](nodes/tennis_scene/000119-run-meiji-v5-identity-attribution-audit.md)
 - **multiview-v6**　公開69本は#2748の標準入力。4人実測94.59%→99.24%、4人配置90.74%→97.33%、確定GT連結271/271。 [監査](nodes/tennis_scene/000181-run-i3113-meiji-v6-quality-audit.md)
-- **球・接触の誤差**　Autoは現行Cを維持。C23のtestでは従来の全試合DP・C15とも、確認した2D・3D位置誤差と2D欠測を通過。3D欠測・接触削除・時刻ずれは最弱水準から未達。 [Auto](nodes/tennis_scene/000193-run-meiji-v6-error-propagation.md) · [C23の比較](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
+- **Auto接触**　明治V6は既決31/58点を維持、増分0点、確定バウンド81/81一致。C23は3D欠測・接触削除・時刻ずれが課題。 [補正](nodes/tennis_scene/000214-run-i3806-meiji-v6-racket-contact-refinement.md) · [C23](nodes/tennis_scene/000197-run-i3449-sequence-error-propagation.md)
 
 - **動画一括推論の現行本番構成**: [player証拠と特徴分離のCPU統合](nodes/tennis_scene/000072-run-i1752-player-main-cpu-20261119.md)で、共有コートload・clip単位のplayer side判定・ball両機能off・ダブルス2・DINO/ViTPose fp16を明示します。ballありのbenchmarkも共通設定で選択可能です。保存済み3clipの単独/共有判定は#2270と完全一致しました。全69clipのplayer証拠の採否、新構成のGPU再測定と本番実行は未確認です。
 - **固定3クリップの動画一括推論**　同一HEAD・ボール無効で逐次PyTorch FP16は2,186秒、モデル共有は1,686秒、横断バッチ追加は1,707秒、TensorRT FP16は1,319秒でした。主要5モデルと身体モデルのロードは共有で18→6回。TensorRTは横断バッチPyTorch比でPeak VRAM 4.49→1.76 GiB、Peak RSS 8.16→3.77 GiB。全条件で3件と12選手IDが揃い、TensorRTのC1比3D関節差はP95 9.06 mm、最大0.698 m、SMPL有効フレームは1減りました。固定順で各1回の結果です。 [同一入力の統制比較](nodes/tennis_scene/000107-run-i2696-exec-system-ablation.md)

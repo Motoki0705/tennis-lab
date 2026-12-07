@@ -87,6 +87,18 @@ class EventTimingComparison:
     time_sigma_s: float | None
     normalized_velocity_change: float | None
 
+    @property
+    def failed_checks(self) -> tuple[str, ...]:
+        if self.precision_per_s == 0:
+            return ("zero_precision",)
+        assert self.time_sigma_s is not None and self.normalized_velocity_change is not None
+        checks = []
+        if self.time_sigma_s > MAX_EVENT_TIME_SIGMA_S:
+            checks.append("time_sigma_above_limit")
+        if self.normalized_velocity_change < MIN_NORMALIZED_VELOCITY_CHANGE:
+            checks.append("velocity_change_below_limit")
+        return tuple(checks)
+
 
 @dataclass(frozen=True, slots=True)
 class EventFit:
@@ -261,6 +273,7 @@ def _estimate(
         after.residual_sigma / after.spread_s2**0.5,
     )
     velocity_change = float(np.linalg.norm(velocity_delta / velocity_sigma))
+    timing = EventTimingComparison(precision, time_sigma, velocity_change)
     height_error = ground_gap = None
     ground_before = ground_after = None
     if bounce_height_m is not None:
@@ -283,7 +296,7 @@ def _estimate(
         reason = "trajectory_residual_too_large"
     elif gap > MAX_FLIGHT_DISAGREEMENT_M:
         reason = "trajectory_flights_disagree"
-    elif time_sigma > MAX_EVENT_TIME_SIGMA_S or velocity_change < MIN_NORMALIZED_VELOCITY_CHANGE:
+    elif timing.failed_checks:
         reason = "trajectory_time_unresolved"
     elif height_error is not None and (
         abs(height_error) > MAX_GROUND_HEIGHT_ERROR_M or not v_pre[2] < 0 < v_post[2]
@@ -297,8 +310,7 @@ def _estimate(
             gap, ground_gap, height_error, frame in search,
         ),
         reason,
-        EventTimingComparison(precision, time_sigma, velocity_change)
-        if reason == "trajectory_time_unresolved" else None,
+        timing if reason == "trajectory_time_unresolved" else None,
     )
 
 

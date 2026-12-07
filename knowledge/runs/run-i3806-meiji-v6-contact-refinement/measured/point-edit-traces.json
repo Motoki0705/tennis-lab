@@ -1,0 +1,4452 @@
+{
+  "answers": [
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "same_side_or_unresolved_consecutive_contacts",
+          "final_serve_id": "rule:83:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:521:shot"
+        ],
+        "hold_reason": "same_side_or_unresolved_consecutive_contacts",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:132:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:83:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 83,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:83:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 132,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:132:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 286,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:286:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 356,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:356:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 363,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:363:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 521,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:521:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 604,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:604:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 641,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:641:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 673,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:673:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 698,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:698:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 751,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:751:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 769,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:769:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 862,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:862:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 882,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:882:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 927,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:927:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 954,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:954:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 966,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:966:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_009",
+      "fully_corrected_outcome": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:882:shot",
+        "decision": {
+          "condition": "legal_landing_and_observed_clip_tail",
+          "final_serve_id": "rule:604:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": 973,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "rule:83:shot",
+              "restart_id": "rule:604:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:83:shot",
+          "rule:604:shot",
+          "rule:641:bounce",
+          "rule:882:shot",
+          "rule:927:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "point_truncated",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "rule:83:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:641:bounce",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:604:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 13,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e018",
+        "decision": {
+          "condition": "legal_landing_and_observed_clip_tail",
+          "final_serve_id": "e011",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": 973,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "e001",
+              "restart_id": "e011"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "e001",
+          "e011",
+          "e012",
+          "e018",
+          "e019"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "point_truncated",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e012",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "e011"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "after_last_reviewed_contact_only",
+              "category": "other",
+              "event_id": "rule:954:shot",
+              "field": "omit_from_c3",
+              "value": true
+            },
+            {
+              "basis": "e002:106",
+              "category": "other_missing_contact",
+              "event_id": "review:e002",
+              "field": "insert_reference_contact",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:83:shot",
+            "rule:604:shot",
+            "review:e002",
+            "rule:641:bounce",
+            "rule:882:shot",
+            "rule:927:bounce",
+            "rule:966:bounce"
+          ],
+          "terminal_cause": "unreturned",
+          "terminal_frame": 966,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 92,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 13,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 77,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "contact_side_unknown",
+          "final_serve_id": "rule:676:shot",
+          "hypotheses": [
+            {
+              "observations": [
+                "terminal_landing:rule:1125:bounce"
+              ],
+              "serve_call": null,
+              "terminal_cause": "out_wide",
+              "weight": 0.4,
+              "winner_side": -1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "covered_restart",
+              "contact_window": null,
+              "previous_serve_id": "rule:96:shot",
+              "restart_id": "rule:676:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:853:shot"
+        ],
+        "hold_reason": "contact_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": "long",
+            "hold_reason": null,
+            "outcome_event_id": "rule:136:bounce",
+            "replay_index": 0,
+            "result": "fault",
+            "serve_number": 1,
+            "source_event_id": "rule:96:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:735:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 2,
+            "source_event_id": "rule:676:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 96,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:96:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 136,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:136:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 160,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:160:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 235,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:235:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 261,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:261:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 281,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "net",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:281:net",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 303,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:303:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 523,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:523:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 676,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:676:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 735,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:735:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 761,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:761:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 810,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:810:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 846,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:846:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 853,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:853:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 957,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:957:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1009,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1009:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1125,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1125:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_016",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:1009:shot",
+        "decision": {
+          "condition": "service_and_terminal_observed",
+          "final_serve_id": "rule:676:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "rule:96:shot",
+              "restart_id": "rule:676:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:96:shot",
+          "rule:676:shot",
+          "rule:136:bounce",
+          "rule:735:bounce",
+          "rule:1009:shot",
+          "rule:1125:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "uncertain_landing",
+            "outcome_event_id": "rule:136:bounce",
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "rule:96:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:735:bounce",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:676:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_wide",
+        "terminal_event_id": "rule:1125:bounce",
+        "terminal_frame": 1128,
+        "terminal_time_s": 18.8188,
+        "winner_side": -1
+      },
+      "ledger_side": -1,
+      "n_candidates": 16,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 1,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e025",
+        "decision": {
+          "condition": "service_and_terminal_observed",
+          "final_serve_id": "e019",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "e001",
+              "restart_id": "e019"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "e001",
+          "e019",
+          "e002",
+          "e020",
+          "e025",
+          "e026"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "uncertain_landing",
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e020",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "e019"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_wide",
+        "terminal_event_id": "e026",
+        "terminal_frame": 1128,
+        "terminal_time_s": 18.8188,
+        "winner_side": -1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e023/matched_auto:846",
+              "category": "duplicate",
+              "event_id": "rule:853:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:96:shot",
+            "rule:676:shot",
+            "rule:136:bounce",
+            "rule:735:bounce",
+            "rule:1009:shot",
+            "rule:1125:bounce"
+          ],
+          "terminal_cause": "out_wide",
+          "terminal_frame": 1125,
+          "winner": -1
+        }
+      ],
+      "split": "train",
+      "test_count": 17,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 15,
+          "ledger_match": 1,
+          "size": 1
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "same_side_or_unresolved_consecutive_contacts",
+          "final_serve_id": "rule:112:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:413:shot"
+        ],
+        "hold_reason": "same_side_or_unresolved_consecutive_contacts",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:146:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:112:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 112,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:112:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 146,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:146:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 178,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:178:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 279,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:279:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 330,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:330:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 384,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:384:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 407,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:407:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 413,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:413:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 509,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:509:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 545,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:545:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 586,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:586:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 598,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:598:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 625,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:625:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_020",
+      "fully_corrected_outcome": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:545:shot",
+        "evidence_event_ids": [
+          "rule:112:shot",
+          "rule:146:bounce",
+          "rule:545:shot",
+          "rule:586:bounce",
+          "rule:625:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:146:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:112:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "rule:625:bounce",
+        "terminal_frame": 624,
+        "terminal_time_s": 10.410400000000001,
+        "winner_side": -1
+      },
+      "ledger_side": -1,
+      "n_candidates": 7,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e009",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e009",
+          "e010",
+          "e011"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "e011",
+        "terminal_frame": 624,
+        "terminal_time_s": 10.410400000000001,
+        "winner_side": -1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e007/matched_auto:407",
+              "category": "duplicate",
+              "event_id": "rule:413:shot",
+              "field": "omit_from_c3",
+              "value": true
+            },
+            {
+              "basis": "no_matched_reviewed_contact",
+              "category": "other",
+              "event_id": "rule:598:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:112:shot",
+            "rule:146:bounce",
+            "rule:545:shot",
+            "rule:586:bounce",
+            "rule:625:bounce"
+          ],
+          "terminal_cause": "unreturned",
+          "terminal_frame": 625,
+          "winner": -1
+        }
+      ],
+      "split": "train",
+      "test_count": 29,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 7,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 20,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "contact_side_unknown",
+          "final_serve_id": "rule:114:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:422:shot"
+        ],
+        "hold_reason": "contact_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:153:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:114:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 114,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:114:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 153,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:153:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 189,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:189:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 247,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:247:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 269,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:269:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 372,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:372:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 422,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:422:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 428,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:428:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 491,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:491:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_021",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:422:shot",
+        "evidence_event_ids": [
+          "rule:114:shot",
+          "rule:153:bounce",
+          "rule:422:shot",
+          "rule:491:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:153:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:114:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_wide",
+        "terminal_event_id": "rule:491:bounce",
+        "terminal_frame": 491,
+        "terminal_time_s": 8.191516666666667,
+        "winner_side": -1
+      },
+      "ledger_side": -1,
+      "n_candidates": 6,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e007",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e007",
+          "e008"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_wide",
+        "terminal_event_id": "e008",
+        "terminal_frame": 491,
+        "terminal_time_s": 8.191516666666667,
+        "winner_side": -1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e007:424",
+              "category": "hitter_side",
+              "event_id": "rule:422:shot",
+              "field": "court_side",
+              "value": 1
+            },
+            {
+              "basis": "e007/matched_auto:422",
+              "category": "duplicate",
+              "event_id": "rule:428:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:114:shot",
+            "rule:153:bounce",
+            "rule:422:shot",
+            "rule:491:bounce"
+          ],
+          "terminal_cause": "out_wide",
+          "terminal_frame": 491,
+          "winner": -1
+        }
+      ],
+      "split": "train",
+      "test_count": 22,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 6,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 14,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "intercepted_before_bounce",
+          "final_serve_id": "rule:99:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:99:shot"
+        ],
+        "hold_reason": "intercepted_before_bounce",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "intercepted_before_bounce",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "rule:99:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 99,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:99:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 135,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:135:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 141,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:141:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 145,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:145:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 172,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:172:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 226,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:226:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 251,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:251:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 257,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:257:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 279,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "net",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:279:net",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 297,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:297:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 332,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:332:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 362,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:362:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 387,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:387:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 409,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:409:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 429,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:429:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 460,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:460:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 564,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:564:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 568,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:568:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 576,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:576:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 785,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:785:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 852,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:852:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 906,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:906:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 946,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:946:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 952,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:952:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1002,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1002:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1017,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1017:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1118,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1118:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1160,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1160:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1236,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1236:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 1242,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:1242:shot",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_026",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "service_box_side_unknown",
+          "final_serve_id": "rule:852:shot",
+          "hypotheses": [
+            {
+              "observations": [
+                "terminal_landing:rule:1118:bounce"
+              ],
+              "serve_call": null,
+              "terminal_cause": "out_wide",
+              "weight": 0.4,
+              "winner_side": 1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "rule:99:shot",
+              "restart_id": "rule:852:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:251:shot",
+          "rule:852:shot"
+        ],
+        "hold_reason": "service_box_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "uncertain_landing",
+            "outcome_event_id": "rule:145:bounce",
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "rule:99:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "service_box_side_unknown",
+            "outcome_event_id": "rule:906:bounce",
+            "replay_index": null,
+            "result": "unknown",
+            "serve_number": null,
+            "source_event_id": "rule:852:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "ledger_side": 1,
+      "n_candidates": 27,
+      "previous_reviewed_oracle_matched": false,
+      "proved_minimal_edit_count": null,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "service_box_side_unknown",
+          "final_serve_id": "e031",
+          "hypotheses": [
+            {
+              "observations": [
+                "terminal_landing:e036"
+              ],
+              "serve_call": null,
+              "terminal_cause": "out_wide",
+              "weight": 0.4,
+              "winner_side": 1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "e001",
+              "restart_id": "e031"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "e005",
+          "e031"
+        ],
+        "hold_reason": "service_box_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "uncertain_landing",
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "service_box_side_unknown",
+            "outcome_event_id": "e032",
+            "replay_index": null,
+            "result": "unknown",
+            "serve_number": null,
+            "source_event_id": "e031"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "solutions": [],
+      "split": "train",
+      "test_count": 2001,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 27,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 351,
+          "size": 2
+        },
+        {
+          "complete": false,
+          "hold": 1622,
+          "size": 3
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "serve_not_observed",
+          "final_serve_id": "rule:218:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:111:shot"
+        ],
+        "hold_reason": "serve_not_observed",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "intercepted_before_bounce",
+            "outcome_event_id": null,
+            "replay_index": null,
+            "result": "unknown",
+            "serve_number": null,
+            "source_event_id": "rule:218:shot"
+          }
+        ],
+        "server_side": null,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 2,
+          "frame_uncertainty": 1.0,
+          "in_point": false,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:2:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 91,
+          "frame_uncertainty": 1.0,
+          "in_point": false,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:91:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 111,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:111:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 156,
+          "frame_uncertainty": 1.0,
+          "in_point": false,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:156:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 189,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:189:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 196,
+          "frame_uncertainty": 1.0,
+          "in_point": false,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:196:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 218,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:218:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 612,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:612:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 698,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:698:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 723,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:723:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 753,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:753:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 834,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:834:shot",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_039",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "point_start_unresolved",
+          "final_serve_id": "rule:612:shot",
+          "hypotheses": [
+            {
+              "observations": [
+                "own_half_landing:rule:834:shot"
+              ],
+              "serve_call": null,
+              "terminal_cause": "other",
+              "weight": 0.2,
+              "winner_side": 1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:91:bounce"
+        ],
+        "hold_reason": "point_start_unresolved",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:698:bounce",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:612:shot"
+          }
+        ],
+        "server_side": null,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "ledger_side": 1,
+      "n_candidates": 21,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": "failed_to_clear_no_net",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e019",
+        "decision": {
+          "condition": "service_and_terminal_observed",
+          "final_serve_id": "e014",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "e001",
+              "restart_id": "e014"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "e001",
+          "e014",
+          "e002",
+          "e015",
+          "e019",
+          "e020"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "tracking_gap",
+            "outcome_event_id": "e002",
+            "replay_index": null,
+            "result": "unknown",
+            "serve_number": null,
+            "source_event_id": "e001"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e015",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "e014"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "other",
+        "terminal_event_id": "e020",
+        "terminal_frame": 840,
+        "terminal_time_s": 14.014000000000001,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e014:613",
+              "category": "serve_role",
+              "event_id": "rule:612:shot",
+              "field": "subtype",
+              "value": "serve_underhand"
+            },
+            {
+              "basis": "e020:840",
+              "category": "other_missing_contact",
+              "event_id": "review:e020",
+              "field": "insert_reference_contact",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:218:shot",
+            "rule:612:shot",
+            "rule:698:bounce",
+            "rule:834:shot",
+            "review:e020"
+          ],
+          "terminal_cause": "other",
+          "terminal_frame": 840,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 232,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 19,
+          "incompatible": 2,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 172,
+          "incompatible": 37,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "terminal_landing_followed_by_contact",
+          "final_serve_id": "rule:76:shot",
+          "hypotheses": [
+            {
+              "observations": [
+                "terminal_net:rule:525:net"
+              ],
+              "serve_call": null,
+              "terminal_cause": "net_error",
+              "weight": 0.4,
+              "winner_side": 1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:388:shot",
+          "rule:467:bounce",
+          "rule:509:bounce",
+          "rule:518:shot"
+        ],
+        "hold_reason": "terminal_landing_followed_by_contact",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:158:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:76:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 76,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:76:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 158,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:158:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 179,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:179:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 267,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:267:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 298,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:298:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 338,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:338:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 388,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:388:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 467,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:467:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 509,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:509:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 518,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:518:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 525,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "net",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:525:net",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 528,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:528:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 563,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:563:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_044",
+      "fully_corrected_outcome": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:388:shot",
+        "evidence_event_ids": [
+          "rule:76:shot",
+          "rule:158:bounce",
+          "rule:388:shot",
+          "rule:467:bounce",
+          "rule:509:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:158:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:76:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "rule:509:bounce",
+        "terminal_frame": 508,
+        "terminal_time_s": 8.475133333333334,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 10,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 1,
+      "reviewed_oracle": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e007",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e007",
+          "e008",
+          "e009"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "e009",
+        "terminal_frame": 508,
+        "terminal_time_s": 8.475133333333334,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "after_last_reviewed_contact_only",
+              "category": "other",
+              "event_id": "rule:518:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:76:shot",
+            "rule:158:bounce",
+            "rule:388:shot",
+            "rule:467:bounce",
+            "rule:509:bounce"
+          ],
+          "terminal_cause": "unreturned",
+          "terminal_frame": 509,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 11,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 9,
+          "ledger_match": 1,
+          "size": 1
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "contact_side_unknown",
+          "final_serve_id": "rule:65:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:252:shot"
+        ],
+        "hold_reason": "contact_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:146:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:65:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 65,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:65:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 146,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:146:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 161,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:161:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 213,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:213:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 252,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:252:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 258,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:258:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_051",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:213:shot",
+        "evidence_event_ids": [
+          "rule:65:shot",
+          "rule:146:bounce",
+          "rule:213:shot",
+          "rule:258:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:146:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:65:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_long",
+        "terminal_event_id": "rule:258:bounce",
+        "terminal_frame": 257,
+        "terminal_time_s": 4.287616666666667,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 6,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 1,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e004",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e004",
+          "e005"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_long",
+        "terminal_event_id": "e005",
+        "terminal_frame": 257,
+        "terminal_time_s": 4.287616666666667,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e005/duplicate_with_other_kind",
+              "category": "kind_confusion",
+              "event_id": "rule:252:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:65:shot",
+            "rule:146:bounce",
+            "rule:213:shot",
+            "rule:258:bounce"
+          ],
+          "terminal_cause": "out_long",
+          "terminal_frame": 258,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 7,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 5,
+          "ledger_match": 1,
+          "size": 1
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "contact_side_unknown",
+          "final_serve_id": "rule:112:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:730:shot"
+        ],
+        "hold_reason": "contact_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:158:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:112:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 112,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:112:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 158,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:158:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 189,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:189:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 260,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:260:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 293,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:293:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 338,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:338:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 359,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:359:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 411,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:411:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 448,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:448:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 516,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:516:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 520,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:520:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 632,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:632:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 662,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:662:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 706,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:706:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 730,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:730:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 737,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:737:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 748,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:748:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 760,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:760:shot",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_054",
+      "fully_corrected_outcome": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:662:shot",
+        "evidence_event_ids": [
+          "rule:112:shot",
+          "rule:158:bounce",
+          "rule:662:shot",
+          "rule:706:bounce",
+          "rule:748:bounce"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:158:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:112:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "rule:748:bounce",
+        "terminal_frame": 747,
+        "terminal_time_s": 12.46245,
+        "winner_side": -1
+      },
+      "ledger_side": -1,
+      "n_candidates": 14,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e013",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e013",
+          "e014",
+          "e015"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "e015",
+        "terminal_frame": 747,
+        "terminal_time_s": 12.46245,
+        "winner_side": -1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "no_matched_reviewed_contact",
+              "category": "other",
+              "event_id": "rule:730:shot",
+              "field": "omit_from_c3",
+              "value": true
+            },
+            {
+              "basis": "no_matched_reviewed_contact",
+              "category": "other",
+              "event_id": "rule:737:shot",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:112:shot",
+            "rule:158:bounce",
+            "rule:662:shot",
+            "rule:706:bounce",
+            "rule:748:bounce"
+          ],
+          "terminal_cause": "unreturned",
+          "terminal_frame": 748,
+          "winner": -1
+        }
+      ],
+      "split": "train",
+      "test_count": 106,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 14,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 90,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "intercepted_before_bounce",
+          "final_serve_id": "rule:443:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "covered_restart",
+              "contact_window": null,
+              "previous_serve_id": "rule:73:shot",
+              "restart_id": "rule:443:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:443:shot"
+        ],
+        "hold_reason": "intercepted_before_bounce",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": "net",
+            "hold_reason": null,
+            "outcome_event_id": "rule:125:net",
+            "replay_index": 0,
+            "result": "fault",
+            "serve_number": 1,
+            "source_event_id": "rule:73:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "intercepted_before_bounce",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 2,
+            "source_event_id": "rule:443:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 73,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:73:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 125,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "net",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:125:net",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 141,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:141:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 181,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:181:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 343,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:343:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 349,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:349:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 443,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:443:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 542,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:542:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 581,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:581:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 613,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:613:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 634,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:634:shot",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_055",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:581:shot",
+        "decision": {
+          "condition": "service_and_terminal_observed",
+          "final_serve_id": "rule:443:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "rule:73:shot",
+              "restart_id": "rule:443:shot"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "rule:73:shot",
+          "rule:443:shot",
+          "review:e012",
+          "rule:581:shot",
+          "rule:634:shot"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "point_truncated",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "rule:73:shot"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "review:e012",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:443:shot"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_both",
+        "terminal_event_id": "rule:634:shot",
+        "terminal_frame": 635,
+        "terminal_time_s": 10.593916666666667,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 14,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 3,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e014",
+        "decision": {
+          "condition": "service_and_terminal_observed",
+          "final_serve_id": "e011",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": [
+            {
+              "condition": "same_side_replay",
+              "contact_window": null,
+              "previous_serve_id": "e001",
+              "restart_id": "e011"
+            }
+          ]
+        },
+        "evidence_event_ids": [
+          "e001",
+          "e011",
+          "e012",
+          "e014",
+          "e015"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": "point_truncated",
+            "outcome_event_id": null,
+            "replay_index": 0,
+            "result": "unknown",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          },
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e012",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "e011"
+          }
+        ],
+        "server_side": -1,
+        "terminal_cause": "out_both",
+        "terminal_event_id": "e015",
+        "terminal_frame": 635,
+        "terminal_time_s": 10.593916666666667,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "no_matched_reviewed_contact",
+              "category": "other",
+              "event_id": "rule:613:shot",
+              "field": "omit_from_c3",
+              "value": true
+            },
+            {
+              "basis": "e015:635",
+              "category": "kind_confusion",
+              "event_id": "rule:634:shot",
+              "field": "kind",
+              "value": "bounce"
+            },
+            {
+              "basis": "e012:523",
+              "category": "other_missing_contact",
+              "event_id": "review:e012",
+              "field": "insert_reference_contact",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:73:shot",
+            "rule:443:shot",
+            "rule:125:net",
+            "review:e012",
+            "rule:581:shot",
+            "rule:634:shot"
+          ],
+          "terminal_cause": "out_both",
+          "terminal_frame": 634,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 470,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 14,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 91,
+          "size": 2
+        },
+        {
+          "complete": true,
+          "hold": 363,
+          "ledger_match": 1,
+          "size": 3
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "terminal_landing_followed_by_contact",
+          "final_serve_id": "rule:33:shot",
+          "hypotheses": [
+            {
+              "observations": [
+                "terminal_landing:rule:410:bounce"
+              ],
+              "serve_call": null,
+              "terminal_cause": "unreturned",
+              "weight": 0.4,
+              "winner_side": 1
+            }
+          ],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:33:shot",
+          "rule:123:bounce",
+          "rule:135:bounce",
+          "rule:139:shot"
+        ],
+        "hold_reason": "terminal_landing_followed_by_contact",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:123:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:33:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 33,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:33:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 123,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:123:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 135,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:135:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 139,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:139:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 225,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:225:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 285,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:285:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 333,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:333:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 382,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:382:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 410,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:410:bounce",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_059",
+      "fully_corrected_outcome": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:382:shot",
+        "evidence_event_ids": [
+          "rule:33:shot",
+          "rule:123:bounce",
+          "rule:382:shot",
+          "rule:410:bounce",
+          "review:e009"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:123:bounce",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "rule:33:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "review:e009",
+        "terminal_frame": 449,
+        "terminal_time_s": 7.4908166666666665,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 9,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 1,
+      "reviewed_oracle": {
+        "cause_detail": "rally_untouched",
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e007",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e007",
+          "e008",
+          "e009"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": 0,
+            "result": "in",
+            "serve_number": 1,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unreturned",
+        "terminal_event_id": "e009",
+        "terminal_frame": 449,
+        "terminal_time_s": 7.4908166666666665,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "e003/duplicate_with_other_kind",
+              "category": "kind_confusion",
+              "event_id": "rule:135:bounce",
+              "field": "omit_from_c3",
+              "value": true
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:33:shot",
+            "rule:123:bounce",
+            "rule:382:shot",
+            "rule:410:bounce"
+          ],
+          "terminal_cause": "unreturned",
+          "terminal_frame": null,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 10,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 8,
+          "ledger_match": 1,
+          "size": 1
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "undetermined",
+        "deciding_contact_event_id": null,
+        "decision": {
+          "condition": "contact_side_unknown",
+          "final_serve_id": "rule:26:shot",
+          "hypotheses": [],
+          "line_error_m": null,
+          "line_margin_m": null,
+          "observed_through_frame": null,
+          "restarts": []
+        },
+        "evidence_event_ids": [
+          "rule:406:shot"
+        ],
+        "hold_reason": "contact_side_unknown",
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:109:bounce",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:26:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "unknown",
+        "terminal_event_id": null,
+        "terminal_frame": null,
+        "terminal_time_s": null,
+        "winner_side": null
+      },
+      "baseline_events": [
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 26,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:26:shot",
+          "status": null,
+          "subtype": "serve_overhead"
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 109,
+          "frame_uncertainty": 1.0,
+          "in_point": true,
+          "kind": "bounce",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:109:bounce",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 125,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:125:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 211,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:211:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 265,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:265:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 290,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:290:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": -1,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 361,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:361:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 406,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:406:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 419,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:419:shot",
+          "status": null,
+          "subtype": null
+        },
+        {
+          "court_side": 0,
+          "excluded_reason": null,
+          "fractional_frame": null,
+          "frame": 430,
+          "frame_uncertainty": 0.0,
+          "in_point": true,
+          "kind": "shot",
+          "point_end_frame": null,
+          "point_id": null,
+          "source_event_id": "rule:430:shot",
+          "status": null,
+          "subtype": null
+        }
+      ],
+      "clip": "video_000/clip_068",
+      "fully_corrected_outcome": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "rule:361:shot",
+        "evidence_event_ids": [
+          "rule:26:shot",
+          "rule:109:bounce",
+          "rule:361:shot",
+          "rule:419:shot"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "rule:109:bounce",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "rule:26:shot"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "out_long",
+        "terminal_event_id": "rule:419:shot",
+        "terminal_frame": 416,
+        "terminal_time_s": 6.940266666666667,
+        "winner_side": 1
+      },
+      "ledger_side": 1,
+      "n_candidates": 11,
+      "previous_reviewed_oracle_matched": true,
+      "proved_minimal_edit_count": 2,
+      "reviewed_oracle": {
+        "cause_detail": null,
+        "cause_hold_reason": null,
+        "confidence": "low",
+        "deciding_contact_event_id": "e008",
+        "evidence_event_ids": [
+          "e001",
+          "e002",
+          "e008",
+          "e009"
+        ],
+        "hold_reason": null,
+        "serve_attempts": [
+          {
+            "corroborating_bounce_frame": null,
+            "fault_cause": null,
+            "hold_reason": null,
+            "outcome_event_id": "e002",
+            "replay_index": null,
+            "result": "in",
+            "serve_number": null,
+            "source_event_id": "e001"
+          }
+        ],
+        "server_side": 1,
+        "terminal_cause": "out_long",
+        "terminal_event_id": "e009",
+        "terminal_frame": 416,
+        "terminal_time_s": 6.940266666666667,
+        "winner_side": 1
+      },
+      "solutions": [
+        {
+          "edits": [
+            {
+              "basis": "no_matched_reviewed_contact",
+              "category": "other",
+              "event_id": "rule:406:shot",
+              "field": "omit_from_c3",
+              "value": true
+            },
+            {
+              "basis": "e009:416",
+              "category": "kind_confusion",
+              "event_id": "rule:419:shot",
+              "field": "kind",
+              "value": "bounce"
+            }
+          ],
+          "evidence_event_ids": [
+            "rule:26:shot",
+            "rule:109:bounce",
+            "rule:361:shot",
+            "rule:419:shot"
+          ],
+          "terminal_cause": "out_long",
+          "terminal_frame": 419,
+          "winner": 1
+        }
+      ],
+      "split": "train",
+      "test_count": 67,
+      "tried": [
+        {
+          "complete": true,
+          "hold": 11,
+          "size": 1
+        },
+        {
+          "complete": true,
+          "hold": 54,
+          "ledger_match": 1,
+          "size": 2
+        }
+      ]
+    }
+  ],
+  "git_head": "bb65d0a7fb6590872e0cf3b487cb14f4db5ba308",
+  "inventory": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "split_scored": "train"
+}
