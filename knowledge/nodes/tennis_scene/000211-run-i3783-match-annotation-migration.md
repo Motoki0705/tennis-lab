@@ -23,7 +23,7 @@ metrics:
   web_statistics_cells: 3412
   input_mismatches: 0
 repro:
-  commit: 31c0d2f9248f20e8f9d2e5f4aa9c354a9e48c2dc
+  commit: 5b4147ffde7e2e713bf4a0617fab685cb83b3c66
   command: bash knowledge/runs/run-i3783-match-annotation-migration/repro.sh ../parent-3780-issue-3783-primary
 artifacts:
   run_dir: knowledge/runs/run-i3783-match-annotation-migration

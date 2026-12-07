@@ -64,8 +64,9 @@ if [[ $comparison == 0 ]]; then
   jq '{only_changed_field, position_inputs:(.inputs | length), historical}' "$OUT/positioning-inputs.json"
   .venv/bin/python -B "$SCRIPT_DIR/compare_web.py" "$baseline" "$OUT" | tee "$OUT/comparison.json" || comparison=$?
 fi
-CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -q -n 0 \
-  tests/integration/tennis_scene/analytics/test_outcome_gt_postgres.py > "$OUT/pytest.log" 2>&1 || {
+CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -q -n 0 --durations=10 \
+  tests/integration/tennis_scene/analytics/test_outcome_gt_postgres.py \
+  src/tennis_web/tests/test_sequence_api.py > "$OUT/pytest.log" 2>&1 || {
     tail -20 "$OUT/pytest.log"
     exit 1
   }
