@@ -16,7 +16,13 @@ from lib.ops_review.merge_gate_impl import (
     registered,
     state_path,
 )
-from lib.ops_review.progression import KNOWLEDGE_MERGE, new_state, read, save
+from lib.ops_review.progression import (
+    KNOWLEDGE_MERGE,
+    new_state,
+    read,
+    read_progression_state,
+    save,
+)
 from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
 from parent.policy import closing_issues, closing_references, object_value
@@ -182,7 +188,7 @@ def transfer_plan(
         try:
             path = state_path(session.store, identifier)
             locks.enter_context(controller_lock(path, read_only=read_only))
-            state = read(path)
+            state = read_progression_state(path)
             plan.append(
                 (
                     path,

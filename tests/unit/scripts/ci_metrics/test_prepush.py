@@ -50,6 +50,13 @@ ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
             ),
             id="shared-memory-ci-scope",
         ),
+        pytest.param(
+            ".agents/ops/review/progression.py",
+            (
+                "tests/e2e/agents_ops/test_runtime_generation.py::test_saved_target_stages_remain_readable",
+            ),
+            id="progression-state-compatibility",
+        ),
         # PR #2874, PR run 46233473890 and main run 46377728472.
         pytest.param(
             "knowledge/runs/run-meiji-heading-reference/repro.sh",

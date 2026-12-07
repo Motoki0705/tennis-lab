@@ -111,6 +111,37 @@ def read(path: Path) -> dict[str, Any]:
     return value
 
 
+def read_progression_state(path: Path) -> dict[str, Any]:
+    """Load v1 progression state with the retired pre-merge stage translated."""
+    state = read(path)
+    version = state.get("schema_version")
+    request = state.get("request")
+    targets = state.get("targets")
+    if (
+        type(version) is not int
+        or version != 1
+        or not isinstance(request, dict)
+        or request.get("kind") == "post_merge_confirmation"
+        or not isinstance(targets, dict)
+    ):
+        return state
+
+    for target in targets.values():
+        if not isinstance(target, dict):
+            continue
+        field = "resume_stage" if target.get("stage") == "parent_wait" else "stage"
+        if target.get(field) == "ci_wait":
+            # Preserve the CI observations as history. The current gate will
+            # observe the PR again when the owning parent continues the run.
+            target[field] = "gate_wait"
+            target["stage_migration"] = {
+                "field": field,
+                "from": "ci_wait",
+                "to": "gate_wait",
+            }
+    return state
+
+
 def save(path: Path, value: dict[str, Any]) -> None:
     Store.write_json(path, value)
 
@@ -297,7 +328,7 @@ def validate_state(state: dict[str, Any]) -> bool:
         stamp = target.get("next_poll")
         if type(stamp) not in (int, float) or not math.isfinite(stamp):
             raise ValueError("invalid progression target next_poll")
-        if confirmation and stage not in {"post_merge_wait", "parent_wait", "completed"}:
+        if confirmation and effective_stage not in {"post_merge_wait", "completed"}:
             raise ValueError("confirmation cannot authorize review, repair or merge")
         if knowledge and (stage == "repair_pending" or target["attempts"]):
             raise ValueError("knowledge merge forbids repair runs")
@@ -310,7 +341,7 @@ def validate_state(state: dict[str, Any]) -> bool:
 
 def read_controller_state(path: Path) -> dict[str, Any]:
     """Read the persisted engine and backend inputs without opening any locks."""
-    state = read(path)
+    state = read_progression_state(path)
     validate_state(state)
     _, parent = progression_subject(state)
     request = state["request"]
@@ -374,7 +405,7 @@ class Engine:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.path, self.backend, self.clock, self.sleep = path, backend, clock, sleep
-        self.state = read(path) if state is None else state
+        self.state = read_progression_state(path) if state is None else state
         self.knowledge = validate_state(self.state)
 
     def save(self) -> None:
@@ -954,7 +985,10 @@ class Engine:
         if target.get("merged_at") is None:
             target["merged_at"] = self.clock()
             self.save()
-        if self.knowledge:
+        if self.knowledge or (
+            self.state["request"].get("kind") == "post_merge_confirmation"
+            and target.get("implementation_pr")
+        ):
             states = self.backend.issue_states(target["related_issues"])
             target["issue_states"] = states
             if not all(

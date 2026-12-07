@@ -1617,19 +1617,7 @@ def test_update_recheck_recovers_activation_after_board_commit(
     ]
 
 
-@pytest.mark.parametrize(
-    ("invalid_field", "diagnostic"),
-    [(None, None), ("repo", "repo"), ("review", "review"), ("result", "result")],
-)
-def test_verifier_and_merge_controller_share_progression_contract(
-    tmp_path: Path, archived: Archive, invalid_field: str | None, diagnostic: str | None
-) -> None:
-    candidate = archived.stage(tmp_path)
-    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
-    (candidate.root / TABLE).write_text(
-        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
-    )
-    env = candidate.environment(tmp_path, tmp_path)
+def _saved_review_progression(checkout: Path) -> dict[str, Any]:
     identifier = "parent-1-" + "a" * 32
     choice = {"model": "gpt-6.2-sol", "effort": "max"}
     fixed = {**choice, "service_tier": "priority"}
@@ -1672,14 +1660,14 @@ def test_verifier_and_merge_controller_share_progression_contract(
             "execution_basis_kind": "human_agreement",
         },
     }
-    state: dict[str, Any] = {
+    return {
         "schema_version": 1,
         "id": identifier,
         "request": request,
         "owner": "codex:fixture",
         "generation": 1,
         "status": "requested",
-        "checkout": str(tmp_path),
+        "checkout": str(checkout),
         "options": {},
         "decisions": [],
         "events": [],
@@ -1693,11 +1681,97 @@ def test_verifier_and_merge_controller_share_progression_contract(
             }
         },
     }
-    if invalid_field == "repo":
+
+
+def test_saved_target_stages_remain_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Freeze the v1 names independently of ACTIVE_STAGES and new_state.
+    saved: list[dict[str, object]] = [
+        {"stage": "gate_wait"},
+        {"stage": "dependency_wait"},
+        {"stage": "repair_pending", "attempts": [{"id": "saved-repair"}]},
+        {"stage": "merge_pending", "merge_head": "a" * 40},
+        {"stage": "post_merge_wait", "merge_commit": "b" * 40},
+        {"stage": "completed", "merge_commit": "c" * 40},
+        {"stage": "transferred", "transferred_to": "parent-1-" + "2" * 32},
+        {"stage": "parent_wait", "resume_stage": "gate_wait"},
+        {"stage": "ci_wait", "ci_head": None, "ci_since": None},
+        {"stage": "parent_wait", "resume_stage": "ci_wait", "reason": "ci_timeout"},
+    ]
+    state = _saved_review_progression(tmp_path)
+    pr = state["request"]["prs"][0]
+    target = state["targets"]["12"]
+    state["request"]["prs"] = []
+    state["targets"] = {}
+    for number, fields in enumerate(saved, start=12):
+        state["request"]["prs"].append({**pr, "number": number})
+        state["targets"][str(number)] = {**target, "number": number, **fields}
+
+    path = tmp_path / "progressions" / state["id"] / "state.json"
+    path.parent.mkdir(parents=True)
+    content = json.dumps(state)
+    path.write_text(content)
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    contract = importlib.import_module("runtime.state_contract")
+
+    contract._progressions(tmp_path)
+    assert path.read_text() == content
+
+    state["targets"]["12"]["stage"] = "unknown_wait"
+    path.write_text(json.dumps(state))
+    with pytest.raises(ValueError, match="unknown progression target or stage"):
+        contract._progressions(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("saved_case", "diagnostic"),
+    [
+        ("gate_wait", None),
+        ("ci_wait", None),
+        ("resume_ci_wait", None),
+        ("unknown_stage", "unknown progression target or stage"),
+        ("unknown_resume_stage", "invalid progression target resume_stage"),
+        ("repo", "repo"),
+        ("review", "review"),
+        ("result", "result"),
+    ],
+)
+def test_verifier_and_merge_controller_share_progression_contract(
+    tmp_path: Path, archived: Archive, saved_case: str, diagnostic: str | None
+) -> None:
+    candidate = archived.stage(tmp_path)
+    _write_dependency_lock(candidate.root / "uv.lock", mismatch=None)
+    (candidate.root / TABLE).write_text(
+        '{"schema_version":1,"entries":{"parent":{"module":"parent"}}}'
+    )
+    env = candidate.environment(tmp_path, tmp_path)
+    state = _saved_review_progression(tmp_path)
+    identifier = state["id"]
+    request = state["request"]
+    pr = request["prs"][0]
+    target = state["targets"]["12"]
+    if saved_case == "ci_wait":
+        target.update(stage="ci_wait", ci_head=None, ci_since=None)
+    elif saved_case == "resume_ci_wait":
+        state.update(status="parent_wait")
+        target.update(
+            stage="parent_wait",
+            resume_stage="ci_wait",
+            reason="ci_timeout",
+            ci_head=pr["head_sha"],
+            ci_since=1000,
+            next_poll=1060,
+        )
+    elif saved_case == "unknown_stage":
+        target.update(stage="unknown_wait")
+    elif saved_case == "unknown_resume_stage":
+        target.update(stage="parent_wait", resume_stage="unknown_wait")
+    elif saved_case == "repo":
         del request["repo"]
-    elif invalid_field == "review":
+    elif saved_case == "review":
         state["review"] = []
-    elif invalid_field == "result":
+    elif saved_case == "result":
         state["review"] = {"stage": "accepted", "round": 1, "result": []}
     state_dir = Path(env["XDG_STATE_HOME"])
     path = (
