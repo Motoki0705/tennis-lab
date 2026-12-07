@@ -8,7 +8,6 @@ here until the table, and with it the copy, is updated.
 """
 
 import json
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +143,7 @@ def cell_of(case: dict[str, Any]) -> dict[str, Any]:
     return {
         "value": practical_metric_value(strict, practical).model_dump(by_alias=True, mode="json"),
         "strictValue": strict.model_dump(by_alias=True, mode="json"),
-        "practical": {to_camel(key): value for key, value in asdict(practical).items()},
+        "practical": {to_camel(key): value for key, value in practical.to_record().items()},
         "evidence": {
             "status": record.status,
             "estimateKind": record.estimate_kind,
