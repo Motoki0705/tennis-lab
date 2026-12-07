@@ -2,7 +2,7 @@
 id: run-i3801-meiji-v6-court-pair-gaps
 type: run
 task: tennis_scene
-sequence: 207
+sequence: 208
 recorded_at: '2026-12-08'
 title: 明治 V6 ダブルスのペア割当で短い欠落を接続
 issue: 3801
