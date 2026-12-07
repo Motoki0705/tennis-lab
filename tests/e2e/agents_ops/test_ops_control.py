@@ -852,6 +852,18 @@ def test_issue_maintenance_timer_installs_without_starting(
     ]
 
 
+def test_parent_publications_run_reports_a_failed_service(control: ControlEnv) -> None:
+    state = control.read()
+    state["fail_commands"] = ["start:tennis-lab-parent-publications.service"]
+    control.write(state)
+    result = control.run("run", "parent-publications")
+    assert result.returncode == 1
+    output = json.loads(result.stdout)
+    target = output["targets"][0]
+    assert target["outcome"] == "partial_failure"
+    assert target["errors"]
+
+
 def test_ci_watch_installs_timer_and_launcher_without_starting(
     control: ControlEnv,
 ) -> None:

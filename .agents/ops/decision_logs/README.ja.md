@@ -343,7 +343,8 @@ activity、phase、initial/resumeはキーにしない。検証済みworker3フ�
 失敗ターンにも、公開finalがあると装わずREADMEを置ける。非公開の待機件数は公開された型付き
 観測がある場合だけ表示し、それ以外の **公開待ち** は `decision-log-status` での照合へ案内する。
 公開PRは観測時点の表示とし、後からmainの3ファイルが入力へ届けば検証して所在を更新する。
-後着ファイルは対象親の次の公開で照合する。個別の修復には `publish-decision-log --retry` を使える。
+後着で閲覧ページが欠けた親は、Gitパス一覧で検出して次の公開時に照合する。判断記録がない親も対象に含む。
+定期回収または `publish-decision-log --retry` で、対象親に未公開イベントがなくてもREADMEだけを公開できる。
 
 ### ターンと担当終了の型付き観測
 
@@ -441,8 +442,8 @@ public `Guard` を通す。切詰め後の文章と区切り文字を付けた�
 - 全raw差分、旧/新mode、blobのバイト列を確認する。新規eventは親/活動/IDの正規パスにあり、
   固定したjournal envelopeと一致すること。既存eventとworkerファイルは不変。
   削除・rename・symlink・実行可能ファイル・gitlink・余分なファイル・コード/規則の変更を拒否する。
-- 対象親のschema・graph・metadata・本文・パス・リンクと、全ファイル名に対する新規event IDの一意性を検査する。
-  対象親のREADMEとGitの親ディレクトリ一覧から作る親一覧は、PRのHEADからの再生成とバイト単位で一致すること。
+- 対象親とワーカーの閲覧ページが欠けた親のschema・graph・metadata・本文・パス・リンクと、全ファイル名に対する新規event IDの一意性を検査する。
+  これらのREADMEとGitの親ディレクトリ一覧から作る親一覧は、PRのHEADからの再生成とバイト単位で一致すること。
   既に公開した親のページは、同じパスで読め、その親の次の公開で更新する。
   旧rendererで作成済みのrevisionは従来の全ツリー検査を適用する。
 - origin/repo、branch、固定marker、HEAD、mainというbase ref、件数と、全ページの

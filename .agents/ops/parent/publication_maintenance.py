@@ -11,9 +11,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from decision_logs.navigation import ROOT, missing_worker_navigation
 from worker_logs.journal import PublicationError, atomic, decode, locked, require
 from worker_logs.lifecycle import record_exit
 from worker_logs.ownership import publication_owner
+from worker_logs.publication import Publisher as GitTransport
 from worker_logs.reconciliation import (
     RemainingPublication,
     continue_workers,
@@ -66,6 +68,8 @@ def read_report(path: Path) -> dict[str, Any] | None:
 
 def public_report(report: dict[str, Any], parent: int | None = None) -> dict[str, Any]:
     value = {field: report[field] for field in REPORT_FIELDS}
+    if "checked_this_run" in report:
+        value["checked_this_run"] = report["checked_this_run"]
     value["unchecked"] = (
         report["total"] - report["checked"] if report["total"] is not None else None
     )
@@ -120,6 +124,8 @@ def new_report(invocation: str | None) -> dict[str, Any]:
         "stage": "registry",
         "parent": None,
         "checked": 0,
+        "checked_this_run": 0,
+        "checked_owners": {},
         "total": None,
         "error": None,
         "parent_errors": {},
@@ -164,6 +170,8 @@ def recover_parent(
     parent: int,
     owner: dict[str, Any],
     stage: Callable[[str], None],
+    *,
+    refresh_navigation: bool = False,
 ) -> dict[str, Any]:
     current = publication_owner(
         store, repo, parent, owner["session"], owner["generation"]
@@ -203,8 +211,12 @@ def recover_parent(
         decision = decisions_remaining()
         if decision:
             pending.append(decision)
+        refresh = refresh_navigation and (
+            decision is None or decision["stage"] == "readme_refresh_required"
+        )
         if (
-            decision
+            refresh
+            or decision
             and "journal_reason" not in decision
             and "next_action" not in decision
         ):
@@ -215,12 +227,13 @@ def recover_parent(
                 parent,
                 state_dir=store.directory,
                 root=root,
-                retry=False,
+                retry=refresh,
                 owner_check=current,
             )
             error = error or decisions.get("error")
             decision = decisions_remaining()
-            pending.pop()
+            if pending and pending[-1]["kind"] == "decision_log":
+                pending.pop()
             if decision:
                 pending.append(decision)
         error = error or next(
@@ -254,6 +267,15 @@ def maintain(repo: str, store: Store, root: Path, parent: int | None) -> dict[st
         return {"checked": 0, "remaining": [], "maintenance": public_report(report)}
 
 
+def pending_navigation(root: Path, path: Path) -> frozenset[int]:
+    transport = GitTransport(root, path)
+    if b"origin" not in transport.git("remote").splitlines():
+        return frozenset()
+    head = transport.main()
+    raw = transport.git("ls-tree", "-r", "-z", "--name-only", head, "--", ROOT)
+    return missing_worker_navigation(frozenset(raw.decode().rstrip("\0").split("\0")))
+
+
 def _maintain(
     repo: str, store: Store, root: Path, parent: int | None
 ) -> dict[str, Any]:
@@ -266,6 +288,16 @@ def _maintain(
             report = new_report(os.environ.get("INVOCATION_ID"))
             if previous and previous["status"] == "running":
                 previous.update(status="failed", error="maintenance_interrupted")
+            if previous and previous["checked"] != previous["total"]:
+                for field in (
+                    "checked",
+                    "total",
+                    "parent",
+                    "checked_owners",
+                    "parent_errors",
+                ):
+                    if field in previous:
+                        report[field] = previous[field]
             if previous and previous["error"]:
                 previous.pop("previous_failure", None)
                 report["previous_failure"] = public_report(previous)
@@ -292,6 +324,23 @@ def _maintain(
                     -n,
                 ),
             )
+            # Only unfinished sweeps carry a checkpoint into the next run.
+            # An owner change invalidates that parent's completed check.
+            identities = {
+                str(n): [owner["generation"], owner["status"], owner["session"]]
+                for n, owner in owners.items()
+            }
+            if previous and previous["checked"] != previous["total"]:
+                report["checked_owners"] = {
+                    n: identity
+                    for n, identity in previous.get("checked_owners", {}).items()
+                    if identities.get(n) == identity
+                }
+                report["parent_errors"] = {
+                    n: error
+                    for n, error in previous["parent_errors"].items()
+                    if n in report["checked_owners"]
+                }
             if (
                 previous
                 and previous["checked"] != previous["total"]
@@ -300,19 +349,39 @@ def _maintain(
                 # An interrupted parent can use the first slot next time.
                 # Rotate past it after an entire pass with no progress.
                 pivot = order.index(previous["parent"])
-                if not previous["checked"] or previous["stage"] == "finished":
+                if (
+                    not previous.get("checked_this_run", previous["checked"])
+                    or previous["stage"] == "finished"
+                ):
                     pivot += 1
                 order = order[pivot:] + order[:pivot]
             report["total"] = len(order)
+            report["checked"] = len(report["checked_owners"])
+            stage("navigation_inventory")
+            navigation = pending_navigation(root, path) if order else frozenset()
             for n in order:
+                if str(n) in report["checked_owners"]:
+                    continue
                 report["parent"] = n
                 report["stage"] = "inventory"
-                result = recover_parent(repo, store, root, n, owners[n], stage)
+                result = recover_parent(
+                    repo,
+                    store,
+                    root,
+                    n,
+                    owners[n],
+                    stage,
+                    refresh_navigation=n in navigation,
+                )
                 if result["remaining"] or result["error"]:
                     results.append(result)
                 if result["error"]:
                     report["parent_errors"][str(n)] = result["error"]
+                report["checked_owners"][str(n)] = identities[str(n)]
                 report["checked"] += 1
+                report["checked_this_run"] += 1
+                with locked(path):
+                    save_report(path, report)
             if report["parent_errors"]:
                 report.update(status="failed", error="publication_failed")
             else:

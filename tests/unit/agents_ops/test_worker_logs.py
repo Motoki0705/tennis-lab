@@ -136,7 +136,7 @@ def test_decision_inventory_keeps_an_independently_ready_capture_actionable(
     assert remaining["unpublished_count"] == 2 and "next_action" not in remaining
 
 
-def test_maintenance_budget_resumes_at_the_next_parent(
+def test_maintenance_budget_finishes_the_same_sweep_across_invocations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = importlib.import_module("parent.state")
@@ -149,11 +149,12 @@ def test_maintenance_budget_resumes_at_the_next_parent(
             "version": 1,
             "parents": {
                 "o/r#3": {**owner, "status": "active"},
+                "o/r#7": {**owner, "status": "active", "session": "codex:other"},
                 "o/r#9": {**owner, "status": "ended"},
             },
         },
     )
-    attempted = []
+    attempted: list[list[int]] = []
 
     def recover(
         repo: str,
@@ -162,24 +163,36 @@ def test_maintenance_budget_resumes_at_the_next_parent(
         parent: int,
         owner: dict[str, Any],
         stage: Any,
+        *,
+        refresh_navigation: bool,
     ) -> dict[str, Any]:
         stage("decision_logs")
-        attempted.append(parent)
-        if attempted == [3, 9]:
+        attempted[-1].append(parent)
+        if len(attempted[-1]) == 2:
             Event().wait()
         return {"parent": parent, "remaining": [], "error": None}
 
     monkeypatch.setattr(maintenance, "recover_parent", recover)
-    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", 0.75)
+    monkeypatch.setattr(maintenance, "pending_navigation", lambda *args: frozenset())
+    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", 0.55)
+    reports = []
     with time_limit(5):
-        partial = maintenance.maintain("o/r", store, tmp_path, None)["maintenance"]
-    assert partial["status"] == "partial" and partial["unchecked"] == 1
-    assert partial["error"] == "maintenance_budget_exhausted"
-    assert partial["parent"] == 9 and partial["stage"] == "decision_logs"
-    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", 5)
-    complete = maintenance.maintain("o/r", store, tmp_path, None)["maintenance"]
+        for _ in range(3):
+            attempted.append([])
+            reports.append(
+                maintenance.maintain(
+                    "o/r", state.Store(store.directory), tmp_path, None
+                )["maintenance"]
+            )
+    assert [row["checked"] for row in reports] == [1, 2, 3]
+    assert [row["checked_this_run"] for row in reports] == [1, 1, 1]
+    for partial, interruption in zip(reports[:2], [3, 9], strict=True):
+        assert partial["status"] == "partial"
+        assert partial["error"] == "maintenance_budget_exhausted"
+        assert partial["parent"] == interruption and partial["stage"] == "decision_logs"
+    complete = reports[-1]
     assert complete["status"] == "completed" and complete["unchecked"] == 0
-    assert complete["error"] is None and attempted == [3, 9, 9, 3]
+    assert complete["error"] is None and attempted == [[7, 3], [3, 9], [9]]
 
 
 def test_public_text_allows_separators_and_rejects_format_controls() -> None:

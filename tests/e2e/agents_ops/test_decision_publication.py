@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import signal
 from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 from pathlib import Path
@@ -73,6 +74,57 @@ def saved_revision(args: tuple[str, ...]) -> bool:
     return args[0] == "update-ref" and args[1].startswith(
         "refs/tennis-lab/decision-logs/"
     )
+
+
+@pytest.mark.parametrize("kind", ["decision", "worker"])
+@pytest.mark.parametrize("stage", ["pr_create", "merge_attempted"])
+@pytest.mark.parametrize("dispatch", [False, True])
+def test_deadline_does_not_strand_a_publication_attempt(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    stage: str,
+    dispatch: bool,
+) -> None:
+    deadline = importlib.import_module("parent.publication_deadline")
+    if kind == "decision":
+        publisher = env.decision_publisher(env.capture())
+        module = publication
+    else:
+        publisher = env.publisher(env.ready())
+        module = worker_journal
+    if stage == "merge_attempted":
+        env.github.pause_reads = True
+        assert publisher.publish()["state"] == "pending"
+        env.github.pause_reads = False
+    real_save = module.atomic
+    armed = False
+
+    def interrupt_after_intent(path: Path, document: dict[str, Any]) -> None:
+        nonlocal armed
+        real_save(path, document)
+        row = document["batches"][-1] if kind == "decision" else document
+        if dispatch and not armed and path == publisher.path and row["stage"] == stage:
+            armed = True
+            signal.raise_signal(signal.SIGALRM)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "atomic", interrupt_after_intent)
+        with (
+            pytest.raises(deadline.PublicationBudgetExpired),
+            deadline.publication_budget(25 if dispatch else 8),
+        ):
+            publisher.publish()
+    document = json.loads(publisher.path.read_bytes())
+    row = document["batches"][-1] if kind == "decision" else document
+    flag = "pr_create_attempted" if stage == "pr_create" else "merge_attempted"
+    assert armed is dispatch
+    assert bool(row.get(flag)) is dispatch
+    assert env.github.calls.count("create" if stage == "pr_create" else "merge") == int(
+        dispatch
+    )
+    assert publisher.publish()["saved_to_main"]
+    assert env.github.calls == ["create", "merge"]
 
 
 def recovery_owner(
@@ -1690,7 +1742,7 @@ def test_last_boundary_main_advance_has_explicit_readme_only_recovery(
     recovered = env.decision_publisher(log).publish(retry=True)
     assert recovered["saved_to_main"] and len(env.github.rows) == 2, recovered
     saved = env.upstream_files()
-    expected_readmes = {".agents/logs/parents/README.md"}
+    expected_readmes = set(parent_readmes(saved, 2))
     assert env.github.rows[101]["changed_files"] == len(expected_readmes)
     assert {
         name
@@ -1702,6 +1754,45 @@ def test_last_boundary_main_advance_has_explicit_readme_only_recovery(
     assert len(navigation.records(saved)) == 6
     assert env.decision_publisher(log).publish()["saved_to_main"]
     assert env.github.calls.count("create") == 2
+
+
+@pytest.mark.parametrize("entry", ["another_parent", "explicit", "maintenance"])
+def test_worker_only_parent_gets_full_navigation(
+    env: DecisionEnv, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    worker = env.ready(parent=2, child=20)
+    assert env.publisher(worker).publish()["saved_to_main"]
+    before = env.upstream_files()
+    log = env.capture([], parent=2)
+    assert not log.status() and not env.decision_publisher(log).path.exists()
+
+    if entry == "another_parent":
+        assert env.decision_publisher(env.capture()).publish()["saved_to_main"]
+    elif entry == "explicit":
+        assert env.decision_publisher(log).publish(retry=True)["saved_to_main"]
+    else:
+        maintenance = importlib.import_module("parent.publication_maintenance")
+        state = importlib.import_module("parent.state")
+        worker_journal.atomic(
+            env.state / "registry.json",
+            {
+                "version": 1,
+                "parents": {"o/r#2": recovery_owner()},
+            },
+        )
+        monkeypatch.setattr(publication, "GitHub", lambda _: env.github)
+        report = maintenance.maintain("o/r", state.Store(env.state), env.root, None)[
+            "maintenance"
+        ]
+        assert report["status"] == "completed" and report["checked"] == 1
+
+    saved = env.upstream_files()
+    assert all(saved[n] == raw for n, raw in before.items())
+    readmes = parent_readmes(saved, 2)
+    assert len(readmes) == 6
+    assert all(saved[n] == raw for n, raw in readmes.items())
+    assert not log.status()
+    assert env.github.calls == ["create", "merge"] * 2
 
 
 @pytest.mark.parametrize(

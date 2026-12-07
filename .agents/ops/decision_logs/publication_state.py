@@ -84,7 +84,8 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
                 "superseded_prs",
             }
             | ({"merge_http_status"} if "merge_http_status" in batch else set())
-            | ({"publication_actor"} if "publication_actor" in batch else set()),
+            | ({"publication_actor"} if "publication_actor" in batch else set())
+            | ({"navigation_only"} if "navigation_only" in batch else set()),
         )
         if batch.get("publication_actor") is not None:
             actor = batch["publication_actor"]
@@ -121,7 +122,14 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
                 "journal_pr",
             )
         require(
-            isinstance(batch["payloads"], list) and bool(batch["payloads"]),
+            isinstance(batch["payloads"], list)
+            and (
+                batch["navigation_only"] is True
+                and not batch["payloads"]
+                and batch.get("publication_actor") is None
+                if "navigation_only" in batch
+                else bool(batch["payloads"])
+            ),
             "journal_invalid",
         )
         payloads = [validate_public(p) for p in batch["payloads"]]
@@ -170,7 +178,12 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
             require(
                 digest(revision["base"], 40)
                 and (revision["head"] is None or digest(revision["head"], 40))
-                and revision.get("navigation", "legacy") in {"legacy", "parent"},
+                and revision.get("navigation", "legacy")
+                in {"legacy", "parent", "parents"}
+                and (
+                    not batch.get("navigation_only")
+                    or revision.get("navigation") == "parents"
+                ),
                 "journal_invalid",
             )
         if batch["state"] == "merged":

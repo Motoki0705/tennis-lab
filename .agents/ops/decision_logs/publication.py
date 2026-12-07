@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from parent import metrics
+from parent.publication_deadline import publication_dispatch
 from worker_logs.journal import PublicationError, atomic, require
 from worker_logs.ownership import require_owner
 from worker_logs.publication import GitHub as WorkerGitHub
@@ -35,6 +36,7 @@ from .navigation import (
     NavigationSnapshot,
     event_path,
     generate,
+    missing_worker_navigation,
     parent_index_paths,
 )
 from .navigation import snapshot as navigation_snapshot
@@ -101,6 +103,8 @@ class Publisher:
         self.document: dict[str, Any] = {}
         self._snapshots: dict[tuple[bytes, tuple[str, ...]], dict[str, bytes]] = {}
         self._parent_directories: dict[str, frozenset[int]] = {}
+        self._names: dict[bytes, frozenset[str]] = {}
+        self._missing: dict[bytes, frozenset[int]] = {}
         self._blobs: dict[bytes, bytes] = {}
         self._planned: NavigationSnapshot | None = None
         self._verified: VerifiedPublication | None = None
@@ -121,7 +125,12 @@ class Publisher:
         return self.git("ls-tree", "-z", ref, "--", ROOT)
 
     def compatible_base(
-        self, base: str, main: str, *, parent: int | None = None
+        self,
+        base: str,
+        main: str,
+        *,
+        parent: int | None = None,
+        include_missing: bool = False,
     ) -> bool:
         if base == main:
             return True
@@ -134,7 +143,10 @@ class Publisher:
         directories = self.parent_directories(base)
         if directories != self.parent_directories(main):
             return False
-        paths = (f"{ROOT}/parent-{parent}", *parent_index_paths(directories | {parent}))
+        selected = self.navigation_parents(base, parent, include_missing)
+        if selected != self.navigation_parents(main, parent, include_missing):
+            return False
+        paths = self.navigation_paths(selected, directories | {parent})
         return self.git("ls-tree", "-z", base, "--", *paths) == self.git(
             "ls-tree", "-z", main, "--", *paths
         )
@@ -198,13 +210,51 @@ class Publisher:
         return self._parent_directories[ref]
 
     def publication_inputs(
-        self, ref: str, parent: int, *, scoped: bool
+        self,
+        ref: str,
+        parent: int,
+        *,
+        scoped: bool,
+        selected: frozenset[int] | None = None,
     ) -> tuple[dict[str, bytes], frozenset[int] | None]:
         if not scoped:
             return self.snapshot(ref), None
         parents = self.parent_directories(ref)
-        paths = (f"{ROOT}/parent-{parent}", *parent_index_paths(parents | {parent}))
+        paths = self.navigation_paths(
+            selected or frozenset({parent}), parents | {parent}
+        )
         return self.snapshot(ref, paths=paths), parents
+
+    def log_names(self, ref: str) -> frozenset[str]:
+        tree = self.log_tree(ref)
+        if tree not in self._names:
+            raw = self.git("ls-tree", "-r", "-z", "--name-only", ref, "--", ROOT)
+            self._names[tree] = frozenset(raw.decode().rstrip("\0").split("\0"))
+        return self._names[tree]
+
+    def missing_navigation(self, ref: str) -> frozenset[int]:
+        tree = self.log_tree(ref)
+        if tree not in self._missing:
+            self._missing[tree] = missing_worker_navigation(self.log_names(ref))
+        return self._missing[tree]
+
+    def navigation_parents(
+        self, ref: str, parent: int, include_missing: bool
+    ) -> frozenset[int]:
+        return (
+            self.missing_navigation(ref) | {parent}
+            if include_missing
+            else frozenset({parent})
+        )
+
+    @staticmethod
+    def navigation_paths(
+        selected: frozenset[int], directories: frozenset[int]
+    ) -> tuple[str, ...]:
+        return (
+            *(f"{ROOT}/parent-{number}" for number in sorted(selected)),
+            *parent_index_paths(directories),
+        )
 
     def save(self) -> None:
         require_owner(self.owner_check)
@@ -282,10 +332,18 @@ class Publisher:
         return {event_path(p["record"]): json_bytes(p) for p in batch["payloads"]}
 
     def plan(
-        self, batch: dict[str, Any], base: str, *, scoped: bool = False
+        self,
+        batch: dict[str, Any],
+        base: str,
+        *,
+        scoped: bool = False,
+        include_missing: bool = False,
     ) -> dict[str, bytes]:
         parent = batch["parent"]
-        before, parents = self.publication_inputs(base, parent, scoped=scoped)
+        selected = self.navigation_parents(base, parent, include_missing)
+        before, parents = self.publication_inputs(
+            base, parent, scoped=scoped, selected=selected
+        )
         expected = self.expected(batch)
         for name, raw in expected.items():
             require(name not in before or before[name] == raw, "record_already_exists")
@@ -302,9 +360,15 @@ class Publisher:
         head = head or revision["head"]
         diff = self.commit_diff(revision, head)
         parent = batch["parent"]
-        scoped = revision.get("navigation") == "parent"
-        before, _ = self.publication_inputs(revision["base"], parent, scoped=scoped)
-        after, parents = self.publication_inputs(head, parent, scoped=scoped)
+        mode = revision.get("navigation")
+        scoped = mode in {"parent", "parents"}
+        selected = self.navigation_parents(revision["base"], parent, mode == "parents")
+        before, _ = self.publication_inputs(
+            revision["base"], parent, scoped=scoped, selected=selected
+        )
+        after, parents = self.publication_inputs(
+            head, parent, scoped=scoped, selected=selected
+        )
         candidate = VerifiedPublication(
             before,
             after,
@@ -319,13 +383,12 @@ class Publisher:
             if scoped:
                 # Check IDs against the full path inventory without loading
                 # historical envelopes or views from other parents.
-                new_paths = {name.encode() for name in candidate.expected}
-                new_ids = {name.rpartition(b"/")[2] for name in new_paths}
-                names = self.git("ls-tree", "-r", "-z", "--name-only", head, "--", ROOT)
+                new_paths = candidate.expected.keys()
+                new_ids = {name.rpartition("/")[2] for name in new_paths}
                 require(
                     all(
-                        name in new_paths or name.rpartition(b"/")[2] not in new_ids
-                        for name in names.rstrip(b"\0").split(b"\0")
+                        name in new_paths or name.rpartition("/")[2] not in new_ids
+                        for name in self.log_names(head)
                     ),
                     "record_already_exists",
                 )
@@ -392,7 +455,10 @@ class Publisher:
     def cleanup(self, batch: dict[str, Any]) -> int:
         retained = 0
         for index, revision in enumerate(batch["revisions"], 1):
-            if revision.get("navigation") == "parent" and revision["head"] is not None:
+            if (
+                revision.get("navigation") in {"parent", "parents"}
+                and revision["head"] is not None
+            ):
                 ref = self.revision_ref(batch, index)
                 if self.local_revision(ref) == revision["head"]:
                     require_owner(self.owner_check)
@@ -475,8 +541,11 @@ class Publisher:
 
     def commit(self, batch: dict[str, Any], revision: dict[str, Any]) -> None:
         require_owner(self.owner_check)
-        scoped = revision.get("navigation") == "parent"
-        files = self.plan(batch, revision["base"], scoped=scoped)
+        mode = revision.get("navigation")
+        scoped = mode in {"parent", "parents"}
+        files = self.plan(
+            batch, revision["base"], scoped=scoped, include_missing=mode == "parents"
+        )
         require(bool(files), "unsafe_diff")
         require_owner(self.owner_check)
         tree = self.worktree(batch)
@@ -516,7 +585,8 @@ class Publisher:
         files: dict[str, bytes],
         tree: Path,
     ) -> str:
-        scoped = revision.get("navigation") == "parent"
+        mode = revision.get("navigation")
+        scoped = mode in {"parent", "parents"}
         if not tree.exists():
             require_owner(self.owner_check)
             tree.parent.mkdir(parents=True, exist_ok=True)
@@ -535,7 +605,12 @@ class Publisher:
         ).strip()
         if head == revision["base"]:
             before, _ = self.publication_inputs(
-                revision["base"], batch["parent"], scoped=scoped
+                revision["base"],
+                batch["parent"],
+                scoped=scoped,
+                selected=self.navigation_parents(
+                    revision["base"], batch["parent"], mode == "parents"
+                ),
             )
             self.prepared_worktree(tree, files, revision["base"], before)
         else:
@@ -622,14 +697,15 @@ class Publisher:
             else:
                 require(not batch["pr_create_attempted"], "pr_creation_uncertain")
                 require_owner(self.owner_check)
-                batch.update(pr_create_attempted=True, stage="pr_create")
-                self.save()
-                require_owner(self.owner_check)
-                pr = self.github.create(
-                    batch["branch"],
-                    f"親判断記録: #{batch['parent']}",
-                    policy.body(batch),
-                )
+                with publication_dispatch():
+                    batch.update(pr_create_attempted=True, stage="pr_create")
+                    self.save()
+                    require_owner(self.owner_check)
+                    pr = self.github.create(
+                        batch["branch"],
+                        f"親判断記録: #{batch['parent']}",
+                        policy.body(batch),
+                    )
             require(integer(pr.get("number")), "github_invalid_response")
             batch["pr_number"] = pr["number"]
             self.save()
@@ -732,12 +808,20 @@ class Publisher:
         commit = pr["merge_commit_sha"]
         self.git("merge-base", "--is-ancestor", revision["head"], main)
         self.git("merge-base", "--is-ancestor", commit, main)
-        scoped = revision.get("navigation") == "parent"
+        mode = revision.get("navigation")
+        scoped = mode in {"parent", "parents"}
         root_readme = f"{ROOT}/README.md"
         if not scoped:
             index = self.snapshot(main, paths=(root_readme,)).get(root_readme, b"")
             scoped = index.startswith(PARENT_INDEX_MARKER)
-        saved, parents = self.publication_inputs(main, batch["parent"], scoped=scoped)
+        selected = self.navigation_parents(
+            revision["base"], batch["parent"], mode == "parents"
+        )
+        if mode == "parents":
+            selected |= self.missing_navigation(main)
+        saved, parents = self.publication_inputs(
+            main, batch["parent"], scoped=scoped, selected=selected
+        )
         require(
             all(saved.get(n) == raw for n, raw in self.expected(batch).items()),
             "main_content_changed",
@@ -784,7 +868,9 @@ class Publisher:
         result = {
             "state": batch["state"] if batch else "idle",
             "stage": batch["stage"] if batch else "idle",
-            "saved_to_main": bool(status)
+            "saved_to_main": (
+                bool(status) or bool(batch and batch.get("navigation_only"))
+            )
             and (batch is None or batch["state"] == "merged")
             and not extra.get("error")
             and all(r["publication_status"] == "published" for r in status),
@@ -939,9 +1025,11 @@ class Publisher:
                 last = (
                     self.document["batches"][-1] if self.document["batches"] else None
                 )
-                if last:
-                    return self.confirm(last, self.observed_pr(last))
-                return self.view()
+                stale = self.journal.parent in self.missing_navigation(main)
+                if not stale or last and not retry:
+                    if last:
+                        return self.confirm(last, self.observed_pr(last))
+                    return self.view()
             key = new_id()
             require_owner(self.owner_check)
             active = {
@@ -962,6 +1050,8 @@ class Publisher:
                 "superseded_prs": [],
                 "publication_actor": self.publication_actor,
             }
+            if not pending:
+                active["navigation_only"] = True
             self.document["batches"].append(active)
             self.save()
         current = {p["record"]["id"]: p for p in payloads}
@@ -1009,16 +1099,16 @@ class Publisher:
             require(not active["merge_attempted"], "merge_response_uncertain")
             revisions = active["revisions"]
             last = revisions[-1] if revisions else None
-            scope = (
-                active["parent"]
-                if last and last.get("navigation") == "parent"
-                else None
-            )
+            mode = last.get("navigation") if last else None
+            scope = active["parent"] if mode in {"parent", "parents"} else None
             reuse_base = bool(last) and self.compatible_base(
-                last["base"], main, parent=scope
+                last["base"],
+                main,
+                parent=scope,
+                include_missing=mode == "parents",
             )
             if not reuse_base or active["stage"] == "refreshing_readmes":
-                revisions.append({"base": main, "head": None, "navigation": "parent"})
+                revisions.append({"base": main, "head": None, "navigation": "parents"})
                 active.update(state="pending", error=None, stage="regenerating")
                 self.save()
             revision = revisions[-1]
@@ -1026,10 +1116,11 @@ class Publisher:
                 if "navigation" not in revision:
                     tree = self.worktree(active)
                     if not tree.exists() and not tree.is_symlink():
-                        revision["navigation"] = "parent"
+                        revision["navigation"] = "parents"
                         self.save()
                 self.commit(active, revision)
-            scope = active["parent"] if revision.get("navigation") == "parent" else None
+            mode = revision.get("navigation")
+            scope = active["parent"] if mode in {"parent", "parents"} else None
             diff = self.verify(active, revision)
             self.push(active)
             pr = self.pull_request(active, diff)
@@ -1038,7 +1129,10 @@ class Publisher:
             require(pr.get("state") == "open", "closed_unmerged")
             latest = self.main()
             if latest != main and not self.compatible_base(
-                revision["base"], latest, parent=scope
+                revision["base"],
+                latest,
+                parent=scope,
+                include_missing=mode == "parents",
             ):
                 main = latest
                 continue
@@ -1053,17 +1147,21 @@ class Publisher:
             require(fresh.get("state") == "open", "closed_unmerged")
             latest = self.main()
             if latest != main and not self.compatible_base(
-                revision["base"], latest, parent=scope
+                revision["base"],
+                latest,
+                parent=scope,
+                include_missing=mode == "parents",
             ):
                 main = latest
                 continue
             require(fresh.get("mergeable") is not False, "merge_conflict")
             require_owner(self.owner_check)
-            active.update(merge_attempted=True, stage="merge_attempted", error=None)
-            active.pop("merge_http_status", None)
-            self.save()
-            require_owner(self.owner_check)
-            self.github.merge(active["pr_number"], revision["head"])
+            with publication_dispatch():
+                active.update(merge_attempted=True, stage="merge_attempted", error=None)
+                active.pop("merge_http_status", None)
+                self.save()
+                require_owner(self.owner_check)
+                self.github.merge(active["pr_number"], revision["head"])
             active["merge_http_status"] = 200
             return self.confirm(active, self.observed_pr(active))
         active.update(stage="main_advanced", state="pending", error=None)
@@ -1095,7 +1193,10 @@ class Publisher:
             payloads = preview["payloads"]
             base = self.git("rev-parse", "origin/main").decode().strip()
             files, parents = self.publication_inputs(
-                base, self.journal.parent, scoped=True
+                base,
+                self.journal.parent,
+                scoped=True,
+                selected=self.navigation_parents(base, self.journal.parent, True),
             )
             expected = {event_path(p["record"]): json_bytes(p) for p in payloads}
             require(

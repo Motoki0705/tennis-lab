@@ -329,7 +329,8 @@ initial/resume为键。清单是经过验证的worker三个文件与event轮次�
 
 失败轮次可以有README，但不假装final已发布。私有发布残项只有通过已公开的类型化观察才能显示；
 否则 **公開待ち** 提示指向 `decision-log-status`。公开PR标注为观察时点的状态，后到达的main文件
-经过验证后更新所在位置。父issue的下一次发布会检查迟到文件，个别修复可使用 `publish-decision-log --retry`。
+经过验证后更新所在位置。通过Git路径查找工作日志缺少导航的父issue。定期恢复或
+`publish-decision-log --retry` 可以单独发布这些README，包括没有判断事件的父issue。
 
 ### 轮次与担当结束的类型化观察
 

@@ -35,7 +35,7 @@ from .trace_presentation import (
     turn_fields,
     turn_summary,
 )
-from .turns import ROOT, Turn, by_prefix, inventory, turn_key
+from .turns import ROOT, WORKER, Turn, by_prefix, inventory, turn_key
 
 EVENT = re.compile(
     rf"{re.escape(ROOT)}/parent-([1-9][0-9]*)/activity-([a-f0-9]{{32}})"
@@ -165,10 +165,33 @@ def parent_index_paths(parents: frozenset[int]) -> tuple[str, ...]:
     )
 
 
+def missing_worker_navigation(names: frozenset[str]) -> frozenset[int]:
+    """Select worker parents needing a view from Git path names alone."""
+    missing = set()
+    for name in names:
+        if not name.endswith("/meta.json") or not (match := WORKER.fullmatch(name)):
+            continue
+        directory = name.rpartition("/")[0]
+        delegation = directory.rpartition("/")[0]
+        sequence = match[4].partition("-")[0]
+        if any(
+            path + "/README.md" not in names
+            for path in (
+                directory,
+                f"{delegation}/turn-{sequence}",
+                delegation,
+                delegation.rpartition("/")[0],
+                f"{ROOT}/parent-{match[1]}",
+            )
+        ):
+            missing.add(int(match[1]))
+    return frozenset(missing)
+
+
 def render_parent(
     files: dict[str, bytes], rows: list[dict[str, Any]], parents: frozenset[int]
 ) -> dict[str, bytes]:
-    """Generate the selected parent's pages and an index backed by Git paths."""
+    """Generate selected parents' pages and an index backed by Git paths."""
     root, *chunks = parent_index_paths(parents)
     directories = [f"{ROOT}/parent-{parent}" for parent in sorted(parents)]
     index = {}

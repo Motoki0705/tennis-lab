@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from lib.git_environment import git_environment
 from parent import metrics
+from parent.publication_deadline import github_timeout, publication_dispatch
 from worktree_cleanup.inventory import open_directory, read_at, rename_no_replace
 from worktree_cleanup.storage import CleanupError
 
@@ -136,7 +137,7 @@ class GitHub:
             input=json.dumps(payload).encode() if payload is not None else None,
             capture_output=True,
             check=False,
-            timeout=60,
+            timeout=github_timeout(method),
         )
         raw = result.stdout
         response_status = None
@@ -826,15 +827,16 @@ class Publisher:
                         require(
                             not row.get("pr_create_attempted"), "pr_creation_uncertain"
                         )
-                        row.update(pr_create_attempted=True, stage="pr_create")
-                        journal.atomic(self.path, row)
-                        created = self.github.create(
-                            row["branch"],
-                            f"workerログ: #{meta['issue']} turns {turns}"
-                            if "members" in row
-                            else f"workerログ: #{meta['issue']} turn {meta['turn']['sequence']}",
-                            row["pr_body"],
-                        )
+                        with publication_dispatch():
+                            row.update(pr_create_attempted=True, stage="pr_create")
+                            journal.atomic(self.path, row)
+                            created = self.github.create(
+                                row["branch"],
+                                f"workerログ: #{meta['issue']} turns {turns}"
+                                if "members" in row
+                                else f"workerログ: #{meta['issue']} turn {meta['turn']['sequence']}",
+                                row["pr_body"],
+                            )
                     number = created.get("number")
                     if type(number) is not int or number <= 0:
                         raise PublicationError(
@@ -886,15 +888,16 @@ class Publisher:
                         },
                         sort_keys=True,
                     )
-                row.update(
-                    state="pending",
-                    error=None,
-                    merge_attempted=True,
-                    stage="merge_attempted",
-                )
-                row.pop("merge_http_status", None)
-                journal.atomic(self.path, row)
-                self.github.merge(row["pr_number"], row["head"])
+                with publication_dispatch():
+                    row.update(
+                        state="pending",
+                        error=None,
+                        merge_attempted=True,
+                        stage="merge_attempted",
+                    )
+                    row.pop("merge_http_status", None)
+                    journal.atomic(self.path, row)
+                    self.github.merge(row["pr_number"], row["head"])
                 row["merge_http_status"] = 200
                 self.confirm_main(row, files, self.pr(row))
                 return journal.view(row)

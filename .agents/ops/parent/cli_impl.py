@@ -798,7 +798,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             value = maintain(gh.repo, store, repo_root(), target)
             emit(value, indent=2)
-            return 2 if any(item["error"] for item in value["remaining"]) else 0
+            return 0 if value["maintenance"]["status"] == "completed" else 2
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)

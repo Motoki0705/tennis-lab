@@ -403,8 +403,10 @@ A failed turn can have a README without pretending that a final was published.
 Private pending work is visible only through published typed observations;
 otherwise **公開待ち** directs readers to `decision-log-status` for reconciliation.
 An open PR remains labelled as observed at that snapshot. Later main arrival is
-recognized from validated files in the input tree. The parent's next publication
-reconciles late files. Operators can use `publish-decision-log --retry` for a specific repair.
+recognized from validated files in the input tree. Git paths identify parents
+whose worker files still need navigation. Their README pages can be published
+by scheduled recovery or `publish-decision-log --retry`, including parents with
+no decision events.
 
 ### Typed turn and termination observations
 

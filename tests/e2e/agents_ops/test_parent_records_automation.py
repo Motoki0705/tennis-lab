@@ -59,6 +59,29 @@ raise SystemExit(cli_impl.main())
     assert sweep["checked"] == 0 and sweep["unchecked"] == 1
     assert timed_out["remaining_publications"][0]["unpublished_count"] > 0
 
+    partial = p.cli(
+        "maintain-publications",
+        parent=None,
+        ok=False,
+        entry=(
+            "-c",
+            """
+from threading import Event
+from parent import cli_impl, publication_maintenance
+
+publication_maintenance.SWEEP_BUDGET_SECONDS = 0.75
+publication_maintenance.publish_decision_boundary = lambda *args, **kwargs: Event().wait()
+raise SystemExit(cli_impl.main())
+""",
+        ),
+    )
+    assert partial.returncode == 2
+    partial_report = json.loads(partial.stdout)
+    assert partial_report["remaining"] == []
+    assert partial_report["maintenance"]["status"] == "partial"
+    assert partial_report["maintenance"]["unchecked"] == 1
+    assert partial_report["maintenance"]["error"] == "maintenance_budget_exhausted"
+
     failed = p.cli(
         "maintain-publications",
         parent=None,
@@ -235,9 +258,15 @@ raise SystemExit(cli_impl.main())
     input_record = next(
         row["record"] for row in records if row["record"]["id"] == input_id
     )
-    assert input_record["kind"] == "result" and input_record["data"]["action_id"] is None
-    log = importlib.import_module("decision_logs.journal").Journal(state_dir(p), "o/r", 1)
-    ready = {row["record"]["id"] for row in log.preview_publication(retry=True)["payloads"]}
+    assert (
+        input_record["kind"] == "result" and input_record["data"]["action_id"] is None
+    )
+    log = importlib.import_module("decision_logs.journal").Journal(
+        state_dir(p), "o/r", 1
+    )
+    ready = {
+        row["record"]["id"] for row in log.preview_publication(retry=True)["payloads"]
+    }
     assert {review_decision["id"], input_id} <= ready
     assert "PR #100の回帰7件" in reasons["parent.release"]
 
