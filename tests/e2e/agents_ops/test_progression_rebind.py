@@ -18,6 +18,7 @@ from tests.e2e.agents_ops.test_knowledge_merge import (
 )
 from tests.e2e.agents_ops.test_manual_worker_runs import latest, manual, run, store
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
+from tests.e2e.agents_ops.test_parent_records_automation import follow
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
@@ -90,14 +91,15 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
 
     rejected = p.cli(
         "merge-continue",
-        "--run-id",
-        initial["review_run_id"],
         "--instruction-file",
         p.note("再合意された条件で続行する。"),
         ok=False,
     )
     assert "progression execution authority changed" in rejected.stderr
     assert path.read_bytes() == before
+    refusal = json.loads(rejected.stderr)
+    assert refusal["error"] == "review_rebind_required"
+    assert refusal["facts"]["run_id"] == initial["review_run_id"]
 
     remote = p.state()
     tree = p.repo / ".claude/worktrees/pr-0"
@@ -108,15 +110,18 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     remote["prs"][0]["body"] = "Closes #10"
     remote["prs"][0]["mergeable"] = True
     p.save(remote)
-    spec = rebind_spec(p, child=10)
+    template = json.loads(p.cli(*follow(refusal, "merge-rebind")).stdout)
+    assert path.read_bytes() == before
+    spec = template["input"]
+    expected = rebind_spec(p, child=10)
+    assert spec["prs"] == expected["prs"]
+    assert spec["execution_basis_sha256"] == expected["execution_basis_sha256"]
+    spec["reason"] = expected["reason"]
     spec["review_instruction"] = "再合意した全体の受入条件を確認する。"
     result = json.loads(
         p.cli(
-            "merge-rebind",
-            "--run-id",
-            initial["review_run_id"],
-            "--spec",
-            p.spec(spec),
+            *follow(template, "merge-rebind"),
+            stdin=json.dumps(spec),
         ).stdout
     )
     assert result["status"] == "parent_wait"
@@ -143,12 +148,9 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     )
     resumed = json.loads(
         p.cli(
-            "merge-continue",
-            "--run-id",
-            initial["review_run_id"],
-            "--instruction-file",
-            p.note("再合意の根拠で続行する。"),
+            *follow(result, "merge-continue"),
             "--wait",
+            stdin="再合意の根拠で続行する。",
         ).stdout
     )
     assert resumed["review_run_id"] == initial["review_run_id"]
@@ -298,9 +300,16 @@ def test_gate_recovers_retargeted_pr_with_verified_creator(reserved: ParentEnv) 
             "operations": [
                 "merge-status",
                 "worker-diagnostics",
+                "merge-abandon (closed without merge)",
                 "merge-rebind",
                 "merge-continue",
             ],
+            "repair_usage": {
+                "repairs": 0,
+                "not_started": 1,
+                "verification_waits": 0,
+                "verification_resumes": 0,
+            },
         }
     ]
     assert json.loads(p.cli("merge-parked", parent="2").stdout)["runs"] == []

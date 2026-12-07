@@ -83,12 +83,12 @@ def _build(config: DictConfig) -> tuple[Any, Any]:
     index = build_slcs_dataset_fixture(
         Path(config.paths.data_root) / "fixture",
         SLCSFixtureDatasetConfig(
-            videos=("video_000",), num_frames=8, ball_visibility=0.65
+            videos=("match_001",), num_frames=8, ball_visibility=0.65
         ),
     )
     save_split_file(
         index.root / "splits.json",
-        {"video_000": "train"},
+        {"match_001": "train"},
         seed=0,
         val_ratio=0.0,
         test_ratio=0.0,

@@ -32,6 +32,7 @@ from src.tennis_scene.analytics.facts.spatial import (
     project_crossing_times,
     project_position_zones,
 )
+from src.tennis_scene.analytics.identity.pairs import active_pair_assignments
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 
@@ -69,6 +70,11 @@ def project_facts(
     statistics_policy: InputPolicy | None = None,
     frozen_policy: bool = False,
 ) -> FactLedger:
+    if "team_pair_assignments" in tables:
+        tables = {
+            **tables,
+            "team_pair_assignments": active_pair_assignments(tables["team_pair_assignments"]),
+        }
     projection = Projection(tables, frozen_policy=frozen_policy)
     contacts = project_contacts(projection)
     project_hitters(projection, contacts)
@@ -200,6 +206,24 @@ def read_facts(
     )
 
 
+def _current_position_rows(rows: list[Record], pairs: list[Record]) -> list[Record]:
+    """Select one materialized positioning generation per match in row-ID order."""
+    # The writer inserts an entire generation in one transaction under a match lock.
+    newest = {row["match_context_id"]: row["input_sha256"] for row in rows}
+    current = [row for row in rows if row["input_sha256"] == newest[row["match_context_id"]]]
+    pair_ids = {str(row["id"]) for row in pairs}
+    stale_matches = set()
+    for row in current:
+        evidence = row["evidence_json"]
+        pair = evidence.get("pair")
+        cited = set(evidence.get("team_assignment_ids", ()))
+        if pair is not None:
+            cited.add(pair["id"])
+        if cited - pair_ids:
+            stale_matches.add(row["match_context_id"])
+    return [row for row in current if row["match_context_id"] not in stale_matches]
+
+
 def read_fact_tables(
     connection: Connection,
     *,
@@ -256,4 +280,7 @@ def read_fact_tables(
         query_records(connection, DOMAIN_TABLES["ingest_runs"], owner_team_id=owner, row_id=run_id)
         if match_context_id is not None else root_rows
     )
+    pairs = active_pair_assignments(rows["team_pair_assignments"])
+    rows["team_pair_assignments"] = pairs
+    rows[POSITION_TABLE] = _current_position_rows(rows[POSITION_TABLE], pairs)
     return rows, Scope(owner, run_id, match_context_id)

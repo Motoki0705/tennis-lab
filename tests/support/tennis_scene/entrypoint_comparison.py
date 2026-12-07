@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 FIXED_CODE_IDENTITY = "scene-entrypoint-comparison-v1"
-CLIP_ID = "video_000/clip_000"
+CLIP_ID = "match_001/clip_000"
 DRIVER_PATH = Path("tests/support/tennis_scene/entrypoint_comparison.py")
 FIXTURE_MODULE = "tests.unit.tennis_scene.pipeline.test_auto_pipeline"
 FIXTURE_PATH = Path("tests/unit/tennis_scene/pipeline/test_auto_pipeline.py")
@@ -65,26 +65,19 @@ def _bootstrap(checkout: Path) -> None:
 
 def prepare_fixture(checkout: Path, root: Path, patch: Any) -> dict[str, Any]:
     """Reuse the selected revision's predictors; use real assembly and storage."""
-    from src.tennis_scene.generate_dataset.manifest import register_exported_clip
     from src.tennis_scene.preflight import standard_requirements
-    from src.utils.io import save_json_atomic
+    from tests.support.tennis_scene.video_dataset import add_clip
 
     fixture = importlib.import_module(FIXTURE_MODULE)
     pipeline, paths, stages = fixture.setup_pipeline(root, patch)
     assets = standard_requirements(pipeline.config)
     fixture.materialize_assets((asset.path for asset in assets), root, court=pipeline.config.court_kp)
-    dataset = root / "dataset"
-    clip = dataset / "videos/video_000/clips/clip_000"
-    clip.mkdir(parents=True)
+    dataset = root / "match_001"
+    clip = add_clip(dataset, CLIP_ID)
+    media = clip / "media"
     for path in paths:
-        shutil.copyfile(path, clip / path.name)
-    paths = tuple(clip / path.name for path in paths)
-    save_json_atomic(dict(version=2, dataset_id="entrypoint-comparison", clip_id=CLIP_ID,
-        video_id="video_000", clip_name="clip_000", fps=30., num_frames=24, width=1280, height=720,
-        global_start_sec=0., global_end_sec=.8, camera_ids=["cam0", "cam1", "cam2"],
-        video_paths=[path.name for path in paths], cameras=[], sync_source="clip_studio",
-        exported_at="2026-11-16T00:00:00Z"), clip / "clip.json")
-    register_exported_clip(dataset, clip / "clip.json")
+        shutil.copyfile(path, media / path.name)
+    paths = tuple(media / path.name for path in paths)
     return {"pipeline": pipeline, "paths": paths, "stages": stages, "dataset": dataset, "clip": clip,
             "store": clip / "annotations/tennis_scene"}
 

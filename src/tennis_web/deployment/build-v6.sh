@@ -59,8 +59,8 @@ test -r "$release/manifest.json"
 test -r "$C16_PLAYER"
 test -r "$gt"
 
-read -r manifest links observations projects terminal_gt visual_serves < <(.venv/bin/python - <<'PY'
-from src.tennis_scene.analytics.ingest.score_adapter import MEIJI_PROJECTS_SHA256
+read -r manifest links observations annotation terminal_gt visual_serves < <(.venv/bin/python - <<'PY'
+from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     MEIJI_SERVE_OBSERVATIONS_SHA256,
     TERMINAL_GT_V2_SHA256,
@@ -69,7 +69,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_IDENTITY_
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
 
 print(V6_MANIFEST, V6_IDENTITY_LINKS, PLAYER_PINS["match_default"],
-      MEIJI_PROJECTS_SHA256, TERMINAL_GT_V2_SHA256, MEIJI_SERVE_OBSERVATIONS_SHA256)
+      MATCH_ANNOTATION_SHA256, TERMINAL_GT_V2_SHA256, MEIJI_SERVE_OBSERVATIONS_SHA256)
 PY
 )
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
@@ -143,7 +143,7 @@ run identity identity "${scope[@]}" \
 run outcome-gt outcome-gt store "${scope[@]}" \
   --terminal-gt "$gt" --terminal-gt-sha256 "$terminal_gt" \
   --serve-observations "$serves" --serve-observations-sha256 "$visual_serves" \
-  --projects "$meiji/projects.json" --projects-sha256 "$projects" --data-root "$DATA_ROOT"
+  --match-directory "$DATA_ROOT/tennis_multiview/matches/match_001" --annotation-sha256 "$annotation" --data-root "$DATA_ROOT"
 match=(--owner-team "$OWNER" --match-context "$(jq -er .match_context_id "$OUT/ingest.json")"
   --manifest-sha256 "$manifest")
 reviewed_gt=(--terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected

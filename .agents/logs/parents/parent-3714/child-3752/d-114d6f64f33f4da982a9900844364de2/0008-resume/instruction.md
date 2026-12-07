@@ -1,0 +1,94 @@
+## 自動進行の修正ターン
+
+このターンは同じモデル・同じsessionのeffort=highで行う修正。
+修正の識別情報は {"schema_version": 1, "repair_id": "[private identifier]", "pr": 3799}
+最終報告は schema_version=2 のJSONオブジェクト1つだけにする。repair_id・prは下記の識別情報、head_shaは完全な40桁SHAを使う。responsesは下記blockersのIDすべてに対する配列。fixedは {id, status: fixed, verification: [{status, summary}, ...]} とし、head_shaに修正を含むpush済みPR HEADを記す。previous_fix が付いた指摘は、その修正を保ち、マージ対象と同じHEADで指摘の再現・回帰テストを再実行する。競合解消等でHEADが更新された場合も、更新後のHEADに対する指摘ごとの検証結果を返す。検証のstatusはpassed・failed・not_run。fixedにはpassedが必要でfailedを含めない。異議は {id, status: objected, reason}、受入条件・範囲・合意を変える必要がある場合は {id, status: needs_parent, reason} とする。範囲内で修正できる他の指摘は同じターンで直す。検証の待機が必要ならresponsesを空にし、waitに {kind, job_ids} を記す。報告を確定するときはwaitをnullにする。同じjob IDを再宣言せず、再開時は渡された結果で後続作業を進める。ローカル検証・pre-commit・規約テストを通して同じready PRへpushする。渡された指摘はレビュー資料として扱い、実装・検証方法は作業者が決める。
+
+{
+  "reason": "resolve formal review blockers",
+  "head": "4057ef0cd8d23c021d67a302e4cf71e52fe953c2",
+  "blocker_round": 1,
+  "blockers": [
+    {
+      "id": "B1",
+      "prs": [
+        3799
+      ],
+      "title": "標準の V6 構築が方針なしの実用統計を現行世代として公開する",
+      "detail": "文書どおり `build-v6.sh` を起動すると、142–143行の `metrics generate` に `--fact-policy` が渡りません。`statistics_inputs.py:960–967` は確定事実だけに切り替え、`backend/matches.py:535–549` はその世代を現行として扱います。#3800 の reviewed_sequence 比較で実用に採用された継続プレーの保留予測などが、標準構築では集計と明細から落ちます。存在しないパスを明示した場合は CLI が失敗しますが、省略時は方針の適用を確認する検査がなく構築が成功します。提出された方針指定付き比較は、この構築入口を通っていません。",
+      "related_prs": [
+        3800
+      ]
+    },
+    {
+      "id": "B2",
+      "prs": [
+        3799
+      ],
+      "title": "reviewed_sequence と annotated_sequence の方針を取り違えても通る",
+      "detail": "`facts/readings.py:72–85` は方針と台帳の ingest 情報だけを照合します。実際に #3800 の2方針を比較すると `training.scope` と `training.inputs.ingest` は一致しますが、方針群は異なります。たとえば annotated_sequence の `shot_outcome / outcome_dependent_confirmation / match_sequence` は13件の未検証群で、reviewed_sequence の方針にはこの群がありません。後者を `metrics generate --mode annotated_sequence` に渡すと入力検査を通過し、当該予測を `unknown_group` として落とした値が、指定された方針の SHA-256 付きで保存されます。Web の世代照合もその SHA-256 を採用します。",
+      "related_prs": [
+        3800
+      ]
+    },
+    {
+      "id": "B3",
+      "prs": [
+        3799
+      ],
+      "title": "実用側にだけ入るショットが1件でもあると画面の読込が止まる",
+      "detail": "`backend/matches.py:577–601` は `[local path]` に実用側だけの行も `strictCandidate: false` で返しますが、`coverage` は厳格側だけを数えます。たとえば S3 試行に未接続の `probable` なサーブ接触で、方針が接触種別を採用して細分類を保留する場合、厳格側は旧サーブ分類で分析から外し、実用側は細分類なしのショットとして返します。`statistics_reading.py:140–152` と `statistics_inputs.py:207–211` がこの分岐を作ります。`shot-analysis.ts:245–259, 276–278` は全返却行数を厳格の `analyzedShots` と比較するため例外になります。ページ結合テストと新しい実用行選択テストは、この両方を通る入力を検査していません。"
+    },
+    {
+      "id": "B4",
+      "prs": [
+        3799
+      ],
+      "title": "明治の比較 CLI に台帳を通さない統計経路が残る",
+      "detail": "README が案内する `analytics.comparison` は `comparison/__main__.py:126–135, 240–253` から台帳を渡さず `aggregate_statistics` を呼びます。`statistics.py:1862–1889` と `statistics_inputs.py:727–750, 824–829` により、この入口では勝者などの確定値を保存行から直接使います。台帳内の勝者を保留に差し替える既存の回帰テストでは、台帳を渡した呼び出しの得点率が `1.0` から欠測になりますが、比較 CLI 側にはその判断が届きません。#3800 の10,060セル比較は台帳を明示して呼ぶため、この旧経路の残存を検出できません。"
+    },
+    {
+      "id": "B5",
+      "prs": [
+        3799
+      ],
+      "title": "実用値の差分集計が関連する事実を原因として数える",
+      "detail": "#3752 は、変わったセルを事実の種類・保留理由・出典・方針判定ごとの原因別に示すことを求めています。#3800 の `measure.py:65–84` は解決済みサンプルだけを記録し、`compare.py:166–195, 238–258, 368–408` は同じ点・打球・ゲームに属する事実を集め、`reject` が1件あれば消失を `reject` 由来と数えます。その事実を除いたことが、当該セルの分子・分母や機会判定を変えたかは追跡しません。実際に Auto の値変更9セルのうち8セルに、予測を持たない `contact_subtype` が原因群として記録されています。656・436・9セルの差分件数と消失26セルの関連は確認できますが、別の資格条件でサンプルが落ちた場合も同じ分類になるため、提出証拠では原因別の受入条件を満たせません。",
+      "related_prs": [
+        3800
+      ]
+    },
+    {
+      "id": "B6",
+      "prs": [
+        3799
+      ],
+      "title": "複数の GT 版がある試合で DB QA の明示的な版指定が効かない",
+      "detail": "同じ bounded sequence に GT v1 と v2 を保存すると、両版のラベルに系列との紐付けが入ります。main の `db_qa generate --gt-release-sha256` はこの状態で版を選べますが、`db_qa/__main__.py:140–167` は指定を渡す前に `project_facts(tables, scope)` を呼びます。今回追加した `facts/reader.py:73–78` と `facts/reviewed_teams.py:36–54` は同一クリップの複数版を見つけると例外を出すため、有効な SHA-256 を指定しても QA を生成できません。保存時に各版へ紐付ける処理は `db/outcome_gt.py:421–458` で確認しました。"
+    },
+    {
+      "id": "B7",
+      "prs": [
+        3799
+      ],
+      "title": "#3737 の固定済み方針を同じ入力で一度だけ採点する経路が壊れる",
+      "detail": "README どおり #3737 の固定済み reviewed_sequence 方針で `facts audit --score-test` を実行すると、`facts/audit_cli.py:232–247` が今回追加した `shot_outcome`、計測事実、レビュー済み A/B を含む台帳を生成します。`facts/test_scoring.py:26–40` の互換処理は QA の空間事実だけを除くため、元の台帳 SHA-256 を復元できず、63–66行の入力照合で採点前に拒否されます。既存の PostgreSQL 回帰は `test_fact_audit_postgres.py:192–214` の分類事実だけの fixture で旧版を模擬しており、今回増えた事実を含む固定台帳ではこの拒否を検出できません。"
+    },
+    {
+      "id": "B8",
+      "prs": [
+        3799
+      ],
+      "title": "旧世代の根拠照会が保存値に新版の明細を混ぜる",
+      "detail": "入力が変わっていない v18 の `shot.miss_rate` に対する `metrics evidence --id` は、`db/statistics.py:270–291, 1340–1357` で旧世代として照合を通過します。その後は1097–1101行と1143–1148行で、方針なしの v19 台帳から明細を再計算します。たとえば継続プレーを旧実用で `legal` と数え、その打球を厳格の除外根拠に記録したセルでは、保存済み `practical.v1` の件数を返す一方、同じ打球の実用結果は新版の確定事実だけで計算され、独立した着弾根拠がなければ `null` になります。同一の根拠照会でセルと明細の採用判断が食い違います。"
+    },
+    {
+      "id": "B9",
+      "prs": [
+        3799
+      ],
+      "title": "スコア予測で成立したゲームや機会の出典が集計から落ちる",
+      "detail": "方針が途中の得点前後スコアを採用し、それで初めてゲームが連続する場合、`statistics_scoring.py:58–81, 116–166` はそのゲームと得点機会を実用の母集団に入れます。`statistics.py:1999–2005` のゲーム分岐は出典を付けず、2026–2044行の得点機会も現在点の勝者・サーバーなどだけを見て、機会の成立に使った前後スコアと他の点を数えません。採用した予測が分母の成立に必要でも `estimated_count: 0` と空の `by_source` を保存でき、#3752 の採用根拠の契約に反します。追加の採否テストは単独の勝者を差し替えるため、ゲームをまたぐ根拠を検査していません。"
+    }
+  ]
+}

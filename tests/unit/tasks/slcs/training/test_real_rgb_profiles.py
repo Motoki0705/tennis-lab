@@ -7,6 +7,7 @@ from hydra import compose, initialize_config_dir
 from omegaconf import DictConfig, OmegaConf
 
 import src.utils.hydra  # noqa: F401 -- register the public path/run resolvers
+from src.tasks.slcs.data.sampling import DomainBalancedSampler
 from src.utils.paths import PROJECT_ROOT
 
 
@@ -127,11 +128,10 @@ def test_domain_balancing_changes_only_train_sampling() -> None:
     candidate = _compose_profile("train_real_rgb_temporal_domain_balanced", output)
     assert baseline.data.domain_sampling.enabled is False
     assert candidate.data.domain_sampling.enabled is True
-    assert dict(candidate.data.domain_sampling.video_domains) == {
-        "video_000": "meiji",
-        "broadcast_shanghai": "broadcast",
-        "broadcast_washington": "broadcast",
-    }
+    assert dict(candidate.data.domain_sampling.video_domains) == {"match_001": "meiji"}
+    assert DomainBalancedSampler(
+        ["match_001"], candidate.data.domain_sampling.video_domains, seed=42
+    ).domains == ("meiji",)
     assert candidate.run.seed == 42
     assert candidate.run.resume is None
     assert candidate.run.test_after_fit is False
@@ -140,6 +140,21 @@ def test_domain_balancing_changes_only_train_sampling() -> None:
     assert OmegaConf.to_container(candidate, resolve=True) == OmegaConf.to_container(
         baseline, resolve=True
     )
+
+
+def test_domain_balancing_accepts_explicit_broadcast_match_ids() -> None:
+    profile = _compose_profile(
+        "train_real_rgb_temporal_domain_balanced",
+        "+data.domain_sampling.video_domains.match_901=broadcast",
+        "+data.domain_sampling.video_domains.match_902=broadcast",
+    )
+    sampler = DomainBalancedSampler(
+        ["match_001", "match_901", "match_902"],
+        profile.data.domain_sampling.video_domains,
+        seed=profile.run.seed,
+    )
+    assert sampler.domains == ("meiji", "broadcast", "broadcast")
+    assert sampler.weights.tolist() == [1, 0.5, 0.5]
 
 
 def test_one_sided_changes_only_flag_against_unbalanced_temporal_control() -> None:

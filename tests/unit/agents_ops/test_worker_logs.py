@@ -5,13 +5,17 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+import os
 from pathlib import Path
+from threading import Event
 from typing import Any
 from urllib.parse import quote
 
 import pytest
 
+from tests.support.agents_ops.decision_logs import AT, result
 from tests.support.agents_ops.worker_logs import journal, record_source, schema, sources
+from tests.support.time_limit import time_limit
 
 safety: Any = importlib.import_module("worker_logs.safety")
 board_safety: Any = importlib.import_module("board.safety")
@@ -70,6 +74,131 @@ def test_inventory_preserves_an_unreadable_namespace_without_entering_it(
     assert row["namespace_sha256"] == schema.sha(str(relative).encode())
     assert row["journal_reason"] == "journal_access_denied"
     assert "private storage location" not in json.dumps(inventory)
+
+
+def test_decision_inventory_reuses_only_unchanged_private_inputs(
+    tmp_path: Path,
+) -> None:
+    inventory = importlib.import_module("parent.publication_inventory")
+    log = inventory.Journal(tmp_path, "o/r", 1)
+    cache_path = tmp_path / "cache" / "1.json"
+    reads = []
+
+    def scan() -> Any:
+        return inventory.decision_inventory(
+            "o/r",
+            1,
+            state_dir=tmp_path,
+            cache_path=cache_path,
+            on_miss=lambda: reads.append(1),
+        )
+
+    assert scan() is None and scan() is None
+    assert len(reads) == 1
+    log.capture("first", result())
+    assert scan()["unpublished_count"] == scan()["unpublished_count"] == 1
+    assert len(reads) == 2
+
+    original = log.path.stat()
+    raw = log.path.read_bytes()
+    log.path.write_bytes(b"!" + raw[1:])
+    os.utime(log.path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert scan()["error"] == "journal_unavailable"
+    assert len(reads) == 3
+    log.path.write_bytes(raw)
+    assert scan()["unpublished_count"] == 1
+    assert len(reads) == 4
+
+
+def test_decision_inventory_keeps_an_independently_ready_capture_actionable(
+    tmp_path: Path,
+) -> None:
+    reconciliation = importlib.import_module("worker_logs.reconciliation")
+    log = reconciliation.decision_journal("o/r", 1, state_dir=tmp_path)
+    denied = log.capture("denied", result())
+    log.prepare(denied["id"], key="prepare", at=AT)
+    log.publication(
+        denied["id"],
+        key="blocked",
+        status="blocked",
+        at=AT,
+        evidence=[],
+        error="private_value",
+    )
+    blocked = reconciliation.remaining_decision_publication(
+        "o/r", 1, state_dir=tmp_path
+    )
+    assert blocked["error"] == "private_value" and "next_action" in blocked
+    log.capture("independent", result())
+    remaining = reconciliation.remaining_decision_publication(
+        "o/r", 1, state_dir=tmp_path
+    )
+    assert remaining["unpublished_count"] == 2 and "next_action" not in remaining
+
+
+def test_maintenance_budget_finishes_the_same_sweep_across_invocations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = importlib.import_module("parent.state")
+    maintenance = importlib.import_module("parent.publication_maintenance")
+    store = state.Store(tmp_path / "state")
+    owner = {"session": "codex:owner", "generation": 1, "tasks": {}, "reviews": []}
+    journal.atomic(
+        store.path,
+        {
+            "version": 1,
+            "parents": {
+                "o/r#3": {**owner, "status": "active"},
+                "o/r#7": {**owner, "status": "active", "session": "codex:other"},
+                "o/r#9": {**owner, "status": "ended"},
+            },
+        },
+    )
+    attempted: list[list[int]] = []
+
+    def recover(
+        repo: str,
+        store: Any,
+        root: Path,
+        parent: int,
+        owner: dict[str, Any],
+        stage: Any,
+        *,
+        refresh_navigation: bool,
+    ) -> dict[str, Any]:
+        stage("decision_logs")
+        attempted[-1].append(parent)
+        if len(attempted[-1]) == 2:
+            Event().wait()
+        return {"parent": parent, "remaining": [], "error": None}
+
+    monkeypatch.setattr(maintenance, "recover_parent", recover)
+    monkeypatch.setattr(maintenance, "pending_navigation", lambda *args: frozenset())
+    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", 0.55)
+    reports = []
+    with time_limit(5):
+        for _ in range(3):
+            attempted.append([])
+            reports.append(
+                maintenance.maintain(
+                    "o/r", state.Store(store.directory), tmp_path, None
+                )["maintenance"]
+            )
+    assert [row["checked"] for row in reports] == [1, 2, 3]
+    assert [row["checked_this_run"] for row in reports] == [1, 1, 1]
+    for partial, interruption in zip(reports[:2], [3, 9], strict=True):
+        assert partial["status"] == "partial"
+        assert partial["error"] == "maintenance_budget_exhausted"
+        assert partial["parent"] == interruption and partial["stage"] == "decision_logs"
+    complete = reports[-1]
+    assert complete["status"] == "completed" and complete["unchecked"] == 0
+    assert complete["error"] is None and attempted == [[7, 3], [3, 9], [9]]
+
+
+def test_public_text_allows_separators_and_rejects_format_controls() -> None:
+    safety.Guard().check("A\tB\r\nC\u2028D")
+    with pytest.raises(journal.PublicationError, match="control_character"):
+        safety.Guard().check("A\u200bB")
 
 
 @pytest.mark.parametrize(

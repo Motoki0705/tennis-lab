@@ -23,7 +23,10 @@ from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSION,
+    PREVIOUS_ASSIGNMENT_VERSION,
     IdentitySpan,
     TeamAnchor,
     resolve_teams,
@@ -31,7 +34,10 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 from src.tennis_scene.analytics.profiles import TENNIS_ITF_STANDARD
-from src.tennis_scene.analytics.statistics_attribution import Attribution
+from src.tennis_scene.analytics.statistics_attribution import (
+    Attribution,
+    AttributionReader,
+)
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
@@ -323,6 +329,26 @@ def test_scoring_team_keeps_the_opposing_anchor_vote() -> None:
         assert (
             held.prediction is None and held.prediction_missing_reason == "no_candidate"
         )
+
+
+def test_pair_upgrade_keeps_the_active_ledger_assignment_in_statistics() -> None:
+    assignments = [
+        _pair(1, assignment_version=PREVIOUS_ASSIGNMENT_VERSION, pair_key="old"),
+        _pair(2, assignment_version=ASSIGNMENT_VERSION, pair_key="current"),
+    ]
+    tables = {
+        "clips": [_clip()],
+        "team_pair_assignments": assignments,
+        "player_identity_maps": [],
+        "shot_attributions": [],
+    }
+    ledger = project_facts(tables, Scope(1, 1, 2))
+    [pair_fact] = [row for row in ledger.records if row.kind == FactKind.COURT_PAIR]
+    assert (pair_fact.source.row_id, pair_fact.value) == (2, "current")
+
+    reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
+    [assignment] = AttributionReader(tables, reading).pairs[1]
+    assert (assignment["id"], assignment["pair_key"]) == (2, "current")
 
 
 def test_pair_hold_without_participant_evidence_does_not_cite_overlapping_tracks() -> (

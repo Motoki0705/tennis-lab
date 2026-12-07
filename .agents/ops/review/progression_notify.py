@@ -13,6 +13,7 @@ from lib.identity import PARENT_ENGINES
 from lib.ops_review.progression import (
     BLOCKER_REASON,
     PRIOR_BLOCKER_REASON,
+    TERMINAL_STATUSES,
     display_event,
     notification_acknowledged,
     read_progression_state,
@@ -30,6 +31,7 @@ KINDS = {
     "blocker_objection",
     "parent_wait",
     "completed",
+    "pr_withdrawn",
     "publication_warning",
 }
 # Controller reasons can include local exceptions or agent-written text. Only
@@ -68,6 +70,7 @@ PUBLIC_REASONS = {
     "repair_failed",
     "repair_limit",
     "repair_registry_busy",
+    "repair_verification_resume_limit",
     "review result is saved; display publication failed",
     "review_capacity_deferred",
     "review_failed",
@@ -159,7 +162,7 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     ):
         return True
     if kind == "blocker":
-        return status == "completed" or (
+        return status in {"completed", "withdrawn"} or (
             state["review"]["stage"] != "parent_wait"
             and not blocker_resolution.active(state)
         )
@@ -167,10 +170,28 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
         return status != "completed"
     if kind in {"parent_wait", "blocker_objection"}:
         stage: str | None = state["targets"].get(str(pr), {}).get("stage")
-        return stage == "transferred" or (
+        return stage in {"transferred", "withdrawn"} or (
             stage != "parent_wait" and status != "parent_wait"
         )
     return False
+
+
+def requires_parent(state: dict[str, Any], event: dict[str, Any]) -> bool:
+    """Whether a saved event still describes a live decision for this run."""
+    kind, pr = display_event(event)["kind"], event.get("pr")
+    if kind not in {"blocker", "blocker_objection", "parent_wait"}:
+        return False
+    if state["status"] in TERMINAL_STATUSES:
+        return False
+    if kind == "blocker":
+        return state["review"]["stage"] == "parent_wait"
+    target = state["targets"].get(str(pr), {})
+    if target.get("stage") in blocker_resolution.TERMINAL_STAGES:
+        return False
+    return target.get("stage") == "parent_wait" or (
+        state["status"] == "parent_wait"
+        and (pr is None or state["review"]["stage"] in {"requested", "running", "parent_wait"})
+    )
 
 
 def _notice_state(
@@ -202,7 +223,12 @@ def matches_run(
 
 
 def notifications(
-    store: Store, key: str, row: dict[str, Any], *, state: dict[str, Any] | None = None
+    store: Store,
+    key: str,
+    row: dict[str, Any],
+    *,
+    state: dict[str, Any] | None = None,
+    decisions_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Project current-owner notices and acknowledgements without writing state."""
     if row.get("status") != "active" or dispatcher_owned(row):
@@ -253,7 +279,8 @@ def notifications(
             )
         else:
             notice = saved
-        matched.append((notice, current))
+        if not decisions_only or requires_parent(current, event):
+            matched.append((notice, current))
     if len(owners) > 1:
         from .merge_gate_impl import progression_ids
 
@@ -268,11 +295,20 @@ def notifications(
             for event in current["events"]:
                 if (
                     handles_event(event)
+                    and (not decisions_only or requires_parent(current, event))
                     and f"{identifier}:{event['id']}" not in receipts
                 ):
                     notice = record(current, event, None)
                     if not _resolved(notice, current):
                         matched.append((notice, current))
+    if decisions_only:
+        latest = {}
+        for notice, current in matched:
+            target = notice["progression_id"], notice["pr"]
+            previous = latest.get(target)
+            if previous is None or previous[0]["event_id"] < notice["event_id"]:
+                latest[target] = (notice, current)
+        matched = list(latest.values())
     return sorted(
         (
             {

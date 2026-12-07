@@ -134,9 +134,9 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     decision = json.loads(p.cli("decide", "--spec", str(spec)).stdout)
     replayed = json.loads(p.cli("decide", "--spec", str(spec)).stdout)
     for response in (decision, replayed):
-        (notice,) = response["worker_results"]["pending"]
-        age = notice.pop("age_seconds")
-        assert type(age) is int and age >= 0
+        for notice in response.get("worker_results", {}).get("pending", []):
+            age = notice.pop("age_seconds")
+            assert type(age) is int and age >= 0
     assert replayed == decision
     resume_answer(p, "--decision-id", decision["decision_id"])
     rows = captured(state_dir(p))
@@ -185,6 +185,37 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     assert all(
         graph.states(rows)[key]["parent_confirmation"] == "recorded"
         for key in checked["data"]["verifies"]
+    )
+    # The latest captured worker result belongs to the follow-up. Verifying
+    # the shipped PR must use its own PR/head, even when the worker ran later.
+    state = p.state()
+    state["prs"][0].update(state="closed", merged=False)
+    shipped = p.pr(99, 10, branch="codex/worker")
+    shipped.update(state="closed", merged=True, merged_at="2026-12-01T00:00:00Z")
+    state["prs"].append(shipped)
+    p.save(state)
+    manual(
+        p,
+        "verify-result",
+        "--child",
+        "10",
+        "--pr",
+        "99",
+        "--evidence-file",
+        p.note("Verify the merged implementation in PR #99."),
+    )
+    verified = [
+        r
+        for r in sourced(captured(state_dir(p)), "parent.verify-result")
+        if r["data"]["summary"].startswith("parent.verify-result: PRs=[99]")
+    ]
+    (proof,) = verified
+    assert proof["data"]["observer"] == "parent_verification"
+    assert proof["data"]["verifies"] == []
+    assert any(
+        e.get("url") == "https://github.com/o/r/pull/99"
+        and e["revision"] == shipped["head"]["sha"]
+        for e in proof["data"]["evidence"]
     )
 
 

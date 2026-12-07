@@ -66,6 +66,7 @@ def _write_archive_and_index(
     *,
     rebuilt: bool,
     damage: str | None,
+    court_gap: bool,
 ) -> None:
     archive = root / clip["exports"]["scene/scene"]["path"]
     metadata = root / clip["exports"]["scene/metadata"]["path"]
@@ -98,8 +99,11 @@ def _write_archive_and_index(
                 REGISTRY_IDS.index(interval["global_player_id"])
             )
     positions: NDArray[np.float32] = np.zeros((4, frames, 3), dtype=np.float32)
+    valid: NDArray[np.bool_] = np.ones((4, frames), dtype=np.bool_)
     side = 1 if clip["clip_id"].endswith("clip_012") else -1
     positions[:, :, 1] = (side * np.asarray([6, -4, 2, -8]))[:, None]
+    if court_gap and clip["clip_id"].endswith("clip_012"):
+        valid[3, 18:20] = False
     index_doc = json.loads(index.read_bytes())
     if rebuilt:
         positions[:, :, 1] *= 1.1
@@ -115,7 +119,7 @@ def _write_archive_and_index(
         _rebuild_event_component(index, index_doc, clip, arrays)
     arrays.update(
         player_position=positions,
-        player_valid=np.ones((4, frames), dtype=np.bool_),
+        player_valid=valid,
         player_track_ids=np.asarray(
             [row["player_track_id"] for row in rows], dtype=np.int32
         ),
@@ -180,6 +184,7 @@ def make_identity_fixture(
     base_digest: str | None = None,
     rebuilt: bool = False,
     damage: str | None = None,
+    court_gap: bool = False,
 ) -> Path:
     root: Path = inputs.root.with_name("identity-release")
     copytree(inputs.root, root)
@@ -233,6 +238,7 @@ def make_identity_fixture(
             rows_by_clip[clip["clip_id"]],
             rebuilt=rebuilt,
             damage=damage,
+            court_gap=court_gap,
         )
     if rebuilt:
         manifest["ball_events"]["unlabelable_frames"] = sum(

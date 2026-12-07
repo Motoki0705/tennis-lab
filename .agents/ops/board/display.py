@@ -445,10 +445,10 @@ def _contexts(
         scope = f"--repo {repo} " if multiple_repos else ""
         pending = [
             notice
-            for notice in notifications(store, key, row)
+            for notice in notifications(store, key, row, decisions_only=True)
             if not notice["acknowledged"]
         ]
-        workers = worker_notifications.pending(row, identity)
+        workers = worker_notifications.decision_pending(row, identity)
         if pending:
             latest = pending[-1]
             pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "

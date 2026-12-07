@@ -641,11 +641,11 @@
       "id": "scene-visualization",
       "files": [
         "tests/integration/tennis_scene/test_blender_export.py",
-        "tests/integration/tennis_scene/test_clip_studio_web.py"
+        "tests/integration/tennis_scene/test_human_annotation_web.py"
       ],
       "paths": [
         "tests/integration/tennis_scene/test_blender_export.py",
-        "tests/integration/tennis_scene/test_clip_studio_web.py",
+        "tests/integration/tennis_scene/test_human_annotation_web.py",
         "tests/conftest.py",
         "tests/README.md",
         "src/__init__.py",
@@ -659,7 +659,7 @@
         "tests/integration/tennis_scene/**",
         "tests/support/tennis_scene/**"
       ],
-      "reason": "Blender bundles and Clip Studio HTTP frame/range/export boundaries depend on scene archives, video and pipeline configuration (#1544).",
+      "reason": "Blender bundles and Human Annotation HTTP frame/range/export boundaries depend on scene archives, video and pipeline configuration (#1544).",
       "owner": "Motoki0705"
     },
     {

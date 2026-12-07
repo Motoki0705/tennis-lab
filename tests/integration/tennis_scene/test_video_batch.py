@@ -84,8 +84,8 @@ class SizeLimitedCourtSide(CourtSideModule):
 def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int = 2):
     pipeline, _, stages = setup_pipeline(tmp_path, monkeypatch)
     monkeypatch.setattr(pipeline, "publication_identity", lambda: {"fixture": "video-batch-v1"})
-    dataset = tmp_path / "dataset"
-    clips = [add_clip(dataset, f"video_000/clip_{i:03d}") for i in range(count)]
+    dataset = tmp_path / "match_001"
+    clips = [add_clip(dataset, f"match_001/clip_{i:03d}") for i in range(count)]
     events = []
 
     def factory(name: str) -> object:
@@ -105,7 +105,7 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int = 2):
 
 
 def execute(pipeline, dataset: Path, **options):
-    return run_video_batch(dataset, "video_000", pipeline, pipeline_config_yaml="fixture: video-batch-v1\n", **options)
+    return run_video_batch(dataset, pipeline, pipeline_config_yaml="fixture: video-batch-v1\n", **options)
 
 
 def scene(clip: Path) -> SceneResult:
@@ -141,15 +141,11 @@ def shared_batch_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import materialize_assets
 
     pipeline, paths, _, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     clips = [add_clip(dataset, clip_id) for clip_id in SHARED_CLIPS]
     for clip in clips:
         for path in paths:
-            (clip / path.name).write_bytes(path.read_bytes())
-    for path in (dataset / "dataset.json", *(clip / "clip.json" for clip in clips)):
-        document = json.loads(path.read_text())
-        document["dataset_id"] = "fixture"
-        save_json_atomic(document, path)
+            (clip / "media" / path.name).write_bytes(path.read_bytes())
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path)
     return pipeline, dataset, clips, artifact
 
@@ -160,13 +156,13 @@ def test_shared_court_is_acquired_once_before_the_plan_and_matches_single_entry(
     from src.utils.checksum import dual_sha256
 
     pipeline, dataset, clips, artifact = shared_batch_fixture(tmp_path, monkeypatch)
-    expected = pipeline.run(tuple(clips[0] / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+    expected = pipeline.run(tuple(clips[0] / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
         camera_ids=("cam0", "cam1", "cam2"), store_root=tmp_path / "single", clip_id=SHARED_CLIPS[0])
     request = tmp_path / "build-request.json"
     request.write_text('{"fixture": "frozen build boundary"}')
     if action == "build":
         pipeline.config = replace(pipeline.config, video_court=VideoArtifactConfig(
-            "build", artifact.root, "fixture", "video_000", request, dual_sha256(request), None, False))
+            "build", artifact.root, "match_001", "match_001", request, dual_sha256(request), None, False))
     pipeline.video_court, pipeline._video_court_key = None, None
     prepare = court_api.prepare_video_court
     acquired = []
@@ -196,7 +192,7 @@ def test_shared_court_is_acquired_once_before_the_plan_and_matches_single_entry(
     assert not progress["models"]
 
 
-@pytest.mark.parametrize("scope", [{"dataset_id": "foreign"}, {"video_id": "video_001"}])
+@pytest.mark.parametrize("scope", [{"dataset_id": "match_002", "video_id": "match_002"}])
 def test_shared_court_scope_is_rejected_before_acquisition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scope: dict) -> None:
     from src.tennis_scene.pipeline.video_court import prepare as court_api
 
@@ -214,7 +210,7 @@ def test_one_plan_reuses_each_model_once_and_records_real_batch_sizes(tmp_path: 
     monkeypatch.setattr(pipeline, "run", lambda *a, **kw: pytest.fail("batch must build one shared plan"))
     result = execute(pipeline, dataset)
     assert result.exit_code == 0 and [o.status for o in result.outcomes] == ["generated"] * count
-    assert set(result.plan.clips) == {f"video_000/clip_{i:03d}" for i in range(count)}
+    assert set(result.plan.clips) == {f"match_001/clip_{i:03d}" for i in range(count)}
     assert set(result.plan.statuses.values()) == {"executed"}
     assert all(clip.store.memory_entries == 0 for clip in result.plan.clips.values())
     assert all((stage.stage if isinstance(stage, SharedStage) else stage).calls == count for stage in stages.values())
@@ -244,7 +240,7 @@ def test_explicit_clip_passes_reload_and_record_models(tmp_path: Path, monkeypat
     result = execute(pipeline, dataset, batching=BatchConfig(enabled=True, clips_per_pass=1))
     assert [outcome.status for outcome in result.outcomes] == ["generated", "generated"]
     receipt = json.loads(result.progress_path.read_text())
-    assert [p["clips"] for p in receipt["passes"]] == [["video_000/clip_000"], ["video_000/clip_001"]]
+    assert [p["clips"] for p in receipt["passes"]] == [["match_001/clip_000"], ["match_001/clip_001"]]
     assert Counter(events) == {("load", "fake_ball"): 2, ("unload", "fake_ball"): 2,
                                ("load", "fake_pose"): 2, ("unload", "fake_pose"): 2}
     recorder = json.loads(result.progress_path.with_name("recording.json").read_text())
@@ -261,9 +257,9 @@ def test_batch_matches_single_entry_and_reuses_mixed_cache(tmp_path: Path, monke
     pipeline, dataset, clips, _, events = harness(tmp_path, monkeypatch)
     expected = []
     for clip in clips:
-        expected.append(pipeline.run(tuple(clip / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+        expected.append(pipeline.run(tuple(clip / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
             camera_ids=("cam0", "cam1", "cam2"), store_root=clip / "annotations/tennis_scene",
-            clip_id=f"video_000/{clip.name}"))
+            clip_id=f"match_001/{clip.name}"))
     # Completed nodes exist without dataset completion markers. Keep a non-prefix
     # cache mixture so resumption must inspect each node through the real plan.
     index_path = clips[1] / "annotations/tennis_scene/scene.json"
@@ -274,8 +270,8 @@ def test_batch_matches_single_entry_and_reuses_mixed_cache(tmp_path: Path, monke
     events.clear()
     result = execute(pipeline, dataset)
     assert result.exit_code == 0
-    assert result.plan.statuses[("video_000/clip_000", "ball_detection/cam1")] == "cached"
-    assert result.plan.statuses[("video_000/clip_001", "ball_detection/cam1")] == "executed"
+    assert result.plan.statuses[("match_001/clip_000", "ball_detection/cam1")] == "cached"
+    assert result.plan.statuses[("match_001/clip_001", "ball_detection/cam1")] == "executed"
     assert events == [("load", "fake_ball"), ("unload", "fake_ball")]
     for clip, original in zip(clips, expected, strict=True):
         actual = scene(clip)
@@ -293,10 +289,10 @@ def test_batch_keeps_the_single_entry_data_path_authority(tmp_path: Path, monkey
     pipeline, dataset, clips, _, _ = harness(data, monkeypatch, 1)
     foreign = tmp_path / "outside.mp4"
     foreign.write_bytes(b"foreign media")
-    media = clips[0] / "cam1.mp4"
+    media = clips[0] / "media/cam1.mp4"
     media.unlink()
     media.symlink_to(foreign)
-    with pytest.raises(ValueError, match="outside|root"):
+    with pytest.raises(ValueError, match="escapes match_001"):
         execute(pipeline, dataset)
     assert not list(dataset.rglob("annotations"))
 
@@ -319,12 +315,12 @@ def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: P
     monkeypatch.setattr(batch, "publish_annotation", publish_one)
     result = execute(pipeline, dataset, batching=BatchConfig(cpu_workers=1))
     assert result.exit_code == 1 and [o.status for o in result.outcomes] == ["generated", "failed", "generated"]
-    assert result.plan.statuses[("video_000/clip_001", "court_side")] == "failed"
-    assert result.plan.statuses[("video_000/clip_001", "scene_assembly")] == "blocked"
+    assert result.plan.statuses[("match_001/clip_001", "court_side")] == "failed"
+    assert result.plan.statuses[("match_001/clip_001", "scene_assembly")] == "blocked"
     assert not (clips[1] / "annotations/tennis_scene/annotation.json").exists()
     assert (clips[1] / "annotations/tennis_scene.failure.json").is_file()
-    assert published == ["video_000/clip_000", "video_000/clip_002"]
-    assert json.loads(result.progress_path.read_text())["clips"]["video_000/clip_001"]["reason"] == "clip_too_long"
+    assert published == ["match_001/clip_000", "match_001/clip_002"]
+    assert json.loads(result.progress_path.read_text())["clips"]["match_001/clip_001"]["reason"] == "clip_too_long"
 
 
 @pytest.mark.parametrize("failure_type", [ValueError, VideoReadError])
@@ -333,13 +329,13 @@ def test_clip_failure_keeps_the_resident_model_for_other_clips(tmp_path: Path, m
     pipeline, dataset, clips, stages, events = harness(tmp_path, monkeypatch)
     stage = stages["ball_detection/cam0"]
     def fail(inputs):
-        if inputs.video.path.parent == clips[0]:
+        if inputs.video.path.parent == clips[0] / "media":
             raise failure_type("malformed clip observation")
     stage.before = fail
     result = execute(pipeline, dataset)
     assert [o.status for o in result.outcomes] == ["failed", "generated"]
-    assert result.plan.statuses[("video_000/clip_000", "scene_assembly")] == "blocked"
-    assert result.plan.statuses[("video_000/clip_001", "hmr2_features")] == "executed"
+    assert result.plan.statuses[("match_001/clip_000", "scene_assembly")] == "blocked"
+    assert result.plan.statuses[("match_001/clip_001", "hmr2_features")] == "executed"
     assert events.count(("load", "fake_ball")) == events.count(("unload", "fake_ball")) == 1
     assert not (clips[0] / "annotations/tennis_scene/annotation.json").exists()
 
@@ -389,7 +385,7 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
 
 @pytest.mark.parametrize(
     ("clip_ids", "batching"),
-    [(None, None), (("video_000/clip_001", "video_000/clip_000"), BatchConfig(cpu_workers=1))],
+    [(None, None), (("match_001/clip_001", "match_001/clip_000"), BatchConfig(cpu_workers=1))],
     ids=("default", "reversed"),
 )
 def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(
@@ -513,8 +509,8 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
         # Same numeric outputs, distinct component lineage. Array equality
         # alone cannot authorize a marker for the original writer's settings.
         pipeline.code_identity = "another-writer"
-        pipeline.run(tuple(clip / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
-            camera_ids=("cam0", "cam1", "cam2"), store_root=clip / "annotations/tennis_scene", clip_id="video_000/clip_000")
+        pipeline.run(tuple(clip / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+            camera_ids=("cam0", "cam1", "cam2"), store_root=clip / "annotations/tennis_scene", clip_id="match_001/clip_000")
         done.set()
 
     writer = context.Process(target=single_writer)
@@ -539,7 +535,7 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
         else:
             def reconstruct(paths, cameras, directory):
                 return pipeline.run(paths, video_role=PathRole.DATA, camera_ids=cameras,
-                    store_root=directory / "annotations/tennis_scene", clip_id="video_000/clip_000")
+                    store_root=directory / "annotations/tennis_scene", clip_id="match_001/clip_000")
             outcomes = single.generate_pseudo_annotations(dataset, reconstruct, pipeline_config_yaml="fixture: video-batch-v1\n",
                 publication_identity=pipeline.publication_identity(), scene_export=pipeline.completed_scene_export)
         assert outcomes[0].status == "failed" and "superseded" in outcomes[0].error
@@ -588,7 +584,7 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
         pipeline.config = replace(pipeline.config, video_court_drift=court.drift)
     pins = {}
     for i, clip in enumerate(clips):
-        source = prepare_clip_source(tuple(clip / f"cam{c}.mp4" for c in range(3)),
+        source = prepare_clip_source(tuple(clip / "media" / f"cam{c}.mp4" for c in range(3)),
                                      ("cam0", "cam1", "cam2"), clip_id=SHARED_CLIPS[i]).source
         store = ClipStore(tmp_path / f"prefix-{i}", json_value(source))
         nodes = standard_definition(pipeline.config, source, code_identity=pipeline.code_identity,
@@ -604,7 +600,7 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
         "clips": {clip_id: {"role": "artifact", "directory": pin.directory.name, "inputs_digest": pin.digest}
                   for clip_id, pin in pins.items()}}, request)
     pipeline.config = replace(pipeline.config, video_court_side=VideoArtifactConfig(
-        action=action, directory=tmp_path / "side", dataset_id="fixture", video_id="video_000", rebuild=False,
+        action=action, directory=tmp_path / "side", dataset_id="match_001", video_id="match_001", rebuild=False,
         request=request if action == "build" else None,
         request_sha256=dual_sha256(request) if action == "build" else None,
         artifact_digest=artifact.digest if action == "load" else None))
@@ -615,7 +611,7 @@ def shared_side_batch_fixture(tmp_path, monkeypatch, action="load", evidence="pl
 def test_shared_side_is_acquired_once_before_plan_and_publishes_each_clip(tmp_path, monkeypatch, action, evidence):
     from src.tennis_scene.pipeline.video_court_side import prepare as side_api
     pipeline, dataset, clips, court, artifact = shared_side_batch_fixture(tmp_path, monkeypatch, action, evidence)
-    expected = pipeline.run(tuple(clips[0] / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+    expected = pipeline.run(tuple(clips[0] / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
         camera_ids=("cam0", "cam1", "cam2"), store_root=tmp_path / "single-side", clip_id=SHARED_CLIPS[0])
     pipeline.video_court_side, pipeline._video_court_side_key = None, None
     stages = pipeline.components
@@ -665,7 +661,7 @@ def test_shared_side_scope_is_rejected_before_acquisition(tmp_path, monkeypatch)
 
     pipeline, dataset, clips, _ = shared_batch_fixture(tmp_path, monkeypatch)
     pipeline.config = replace(pipeline.config, video_court_side=VideoArtifactConfig(
-        action="load", directory=tmp_path / "side", dataset_id="foreign", video_id="video_000",
+        action="load", directory=tmp_path / "side", dataset_id="match_002", video_id="match_002",
         rebuild=False, request=None, request_sha256=None, artifact_digest="a" * 64))
     monkeypatch.setattr("src.tennis_scene.pipeline.video_court_side.prepare.prepare_video_court_side",
                         lambda *a, **kw: pytest.fail("foreign scope must stop"))
@@ -704,8 +700,8 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
             return result
         scene_export.save_scene_result = first_save
         try:
-            pipeline.run(tuple(clips[0] / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
-                camera_ids=("cam0", "cam1", "cam2"), store_root=directory, clip_id="video_000/clip_000")
+            pipeline.run(tuple(clips[0] / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+                camera_ids=("cam0", "cam1", "cam2"), store_root=directory, clip_id="match_001/clip_000")
         finally:
             first_finished.set()
 
@@ -721,7 +717,7 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
     monkeypatch.setattr(ClipStore, "record_export", request_export)
     submit_export = PlanExecutor._submit_export
     def begin_export(executor, clip_id, pool):
-        if clip_id == "video_000/clip_000":
+        if clip_id == "match_001/clip_000":
             # Both plans/stores already exist. Synchronize their export phase,
             # without holding up a writer at store creation or cache lookup.
             start.set()
@@ -771,7 +767,7 @@ def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, mo
     else:
         directory = tmp_path / "single-final-check"
         with pytest.raises(ValueError, match="content changed"):
-            pipeline.run(tuple(clips[0] / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
+            pipeline.run(tuple(clips[0] / "media" / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
                          camera_ids=("cam0", "cam1", "cam2"), store_root=directory, clip_id=SHARED_CLIPS[0])
     assert damaged
     assert not json.loads((directory / "scene.json").read_text())["exports"]

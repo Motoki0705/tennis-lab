@@ -46,7 +46,6 @@ from parent.snapshot import snapshot
 from parent.state import Store
 from parent.work_targets import require_separate_self_prs
 
-FINAL_STAGES = {"completed", "transferred"}
 OBSERVE_MERGE_STAGES = {"merge_pending", "post_merge_wait"}
 PIN_FIELDS = ("number", "head_sha", "base_ref", "base_sha", "issues")
 
@@ -133,13 +132,19 @@ def checked_target(
     session: ParentSession,
     root: Path,
     old: dict[str, Any],
-    expected: dict[str, Any],
+    expected: dict[str, Any] | None,
     *,
     merged: bool,
 ) -> dict[str, Any]:
     n = old["number"]
     pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
-    LiveBackend.rebind_pr(session.gh.repo, pr, old, expected)
+    observed = {
+        "number": n,
+        "head_sha": pr["head"]["sha"],
+        "base_ref": pr["base"]["ref"],
+        "base_sha": pr["base"]["sha"],
+    }
+    LiveBackend.rebind_pr(session.gh.repo, pr, old, expected or observed)
     if merged:
         declared = closing_references(pr.get("body") or "", session.gh.repo)
         if (
@@ -147,14 +152,14 @@ def checked_target(
             or pr.get("state") != "closed"
             or pr["head"]["sha"] != old.get("merge_head")
             or pr["base"]["ref"] != old["base_ref"]
-            or expected["issues"] != old["issues"]
+            or (expected is not None and expected["issues"] != old["issues"])
             or declared
             != {(session.gh.repo.casefold(), issue) for issue in old["issues"]}
             or not pr.get("merge_commit_sha")
             or old.get("merge_commit", pr["merge_commit_sha"]) != pr["merge_commit_sha"]
         ):
             raise ValueError(f"PR #{n}: saved merge intent/result cannot be reconciled")
-        if "worker_child" in expected:
+        if expected is not None and "worker_child" in expected:
             raise ValueError(
                 f"PR #{n}: a submitted merge cannot change creating worker"
             )
@@ -172,9 +177,69 @@ def checked_target(
             head=entry["head_sha"],
             base=entry["base_sha"],
         )
-    if actual != set(expected["issues"]):
+    if expected is not None and actual != set(expected["issues"]):
         raise ValueError(f"PR #{n}: current closing Issues differ from rebind spec")
     return {**entry, "issues": sorted(actual), "pr": pr}
+
+
+def template(path: Path, session: ParentSession) -> dict[str, Any]:
+    with controller_lock(path, read_only=True):
+        state = read_controller_state(path)
+        if state["id"] != path.parent.name or state["status"] != "parent_wait":
+            raise ValueError("merge-rebind requires a stopped progression in parent_wait")
+        current = bind_owner(session, state, rebind=True)
+        spec: dict[str, Any] = {
+            "schema_version": 1,
+            "execution_basis_sha256": current["execution_basis_sha256"],
+            "reason": "",
+            "prs": [],
+        }
+        fill = {"reason": "現行の合意のもとで、このPRと閉鎖対象を再結合する理由。"}
+        if state["review"]["stage"] != "not_required":
+            spec["review_instruction"] = state["request"]["instruction"]
+            fill["review_instruction"] = "現行の受入条件でレビューする指示に更新する。"
+        knowledge = []
+        for old in state["targets"].values():
+            if old["stage"] in blocker_resolution.TERMINAL_STAGES:
+                continue
+            stage = old.get("resume_stage", old["stage"])
+            if stage == "repair_pending":
+                raise ValueError(
+                    f"PR #{old['number']}: reconcile the existing repair before rebinding"
+                )
+            merged = stage in OBSERVE_MERGE_STAGES
+            observed = checked_target(
+                session, Path(state["checkout"]), old, None, merged=merged
+            )
+            pin = (
+                {
+                    "number": old["number"],
+                    "head_sha": observed["head"]["sha"],
+                    "base_ref": observed["base"]["ref"],
+                    "base_sha": observed["base"]["sha"],
+                    "issues": old["issues"],
+                }
+                if merged
+                else {key: observed[key] for key in PIN_FIELDS}
+            )
+            spec["prs"].append(pin)
+            if state["request"].get("kind") == KNOWLEDGE_MERGE and not merged:
+                knowledge.append(
+                    {
+                        "pr_number": pin["number"],
+                        "head_sha": pin["head_sha"],
+                        "acceptance": "",
+                        "summary": "",
+                        "execution": "",
+                    }
+                )
+        if knowledge:
+            spec["knowledge_evidence"] = {"schema_version": 1, "prs": knowledge}
+            fill["knowledge_evidence"] = (
+                "対象HEADの受入を verified とし、検証結果を summary に記入する。"
+                "execution は verified または not_required。"
+            )
+        return {"review_run_id": state["id"], "input": spec, "fill": fill}
 
 
 def prepare_entries(
@@ -194,7 +259,7 @@ def prepare_entries(
     active = {
         t["number"]: t
         for t in state["targets"].values()
-        if t["stage"] not in FINAL_STAGES
+        if t["stage"] not in blocker_resolution.TERMINAL_STAGES
     }
     if set(active) != set(pins) or not active:
         raise ValueError("rebind spec must identify each unfinished PR exactly once")

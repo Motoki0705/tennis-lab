@@ -33,11 +33,11 @@ clause for game, match, service, let and change-of-ends rules.
 | `jsta-2021.v1` | Three-, five-, seven- or nine-game matches, or best of three or five sets using one of those game counts per set. Games use advantage scoring and a seven-point final game at the last equal game count. [JSTA competition rules](https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=10) |
 | `itf-2026.v1` | Best of three or five six-game sets with advantage or no-ad games. Choose how the final set ends, including a seven- or ten-point tie-break replacing that set. A one-tie-break game match is available for the Appendix VIII format. ITF options include the Appendix VI change of ends and no-let service. [ITF Rules of Tennis, 2026](https://www.itftennis.com/media/7221/2026-rules-of-tennis-english.pdf) |
 
-Clip Studio and analytics accept an optional `version` in stored scoring
+Human Annotation and analytics accept an optional `version` in stored scoring
 rules. An explicit version must be registered for the recorded sport. Records
 without a version use the fixed legacy mapping in `standard_rule_profile`
 (`soft_tennis` to `jsta-2021.v1`, `tennis` to `itf-2026.v1`). Saving an
-existing Clip Studio project preserves whether the version was recorded.
+existing Human Annotation project preserves whether the version was recorded.
 Unknown fields in a rules record are invalid.
 
 [tennis_match.py](tennis_match.py) adds singles or doubles and initial
@@ -91,7 +91,7 @@ for before in initial_states(setup):
   `advance_point` computes the score there, and the full transition raises
   `UnverifiedRule`. A new set may start from independently supplied hypotheses.
 
-Clip Studio and analytics decode their stored scoring fields to the same pinned
+Human Annotation and analytics decode their stored scoring fields to the same pinned
 profiles. They use the score, team service and end-change projections in
 [tennis_scoring.py](tennis_scoring.py). Use `MatchSetup` for individual service
 order, initial-state candidates and the documented competition options.

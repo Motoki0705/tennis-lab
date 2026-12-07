@@ -357,7 +357,7 @@ COURT_OFFLINE_TARGET_REMOVED_MODULES = (
 )
 TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
     "src.tennis_scene.configuration": (
-        "blender", "clip_studio", "common", "dataset", "pipeline", "visualization",
+        "blender", "human_annotation", "common", "dataset", "pipeline", "visualization",
     ),
     "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
 }
@@ -370,10 +370,11 @@ TENNIS_SCENE_DYNAMIC_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {}
 TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
     "ball_events.observations": "Shared ball and player evidence contracts.",
     "ball_events.rules": "Court-space event rules shared with point-outcome analysis.",
-    "clip_studio.project": "Stored projects.json contract.",
-    "clip_studio.score_chain": "Match score calculation over the stored ledger.",
-    "clip_studio.timeline": "Shared synchronization convention maps global time to original video frames.",
-    "generate_dataset.manifest": "Stored clip and dataset manifests.",
+    "human_annotation.project": "Shared match settings and score types.",
+    "human_annotation.storage": "Read-only ingestion of the saved match annotation.",
+    "human_annotation.score_chain": "Match score calculation over the stored ledger.",
+    "human_annotation.timeline": "Shared synchronization convention maps global time to original video frames.",
+    "generate_dataset.manifest": "Stored clip metadata and inventory.",
     "pipeline.storage": "Read-only artifact formats and adopted scene references.",
     "pipeline.provenance.source_identity": "Source pinning for point-outcome provenance.",
 }
@@ -491,9 +492,9 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.monocular_plcs",
     "src.tennis_scene.pipeline.definition",
     *TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES,
-    "src.tennis_scene.clip_studio.app",
-    "src.tennis_scene.clip_studio.migration",
-    "src.tennis_scene.clip_studio.render",
+    "src.tennis_scene.human_annotation.app",
+    "src.tennis_scene.human_annotation.migration",
+    "src.tennis_scene.human_annotation.render",
     "src.tennis_scene.dataset_pipeline",
     "src.tennis_scene.dataset_pipeline.assemble",
     "src.tennis_scene.dataset_pipeline.blcs_training",
@@ -1984,7 +1985,12 @@ def test_removed_modules_have_no_forwarding_path_or_owned_reference(
     deleted = _deleted_repository_modules()
     original = frozenset(REMOVED_MODULES)
     assert original <= deleted
+    # Audit the retired package name and every module removed under it.
+    renamed = "src.tennis_scene.clip_studio"
     removed = (
+        renamed,
+        f"src.tennis_scene.scripts.{renamed.rsplit('.', 1)[-1]}",
+        *(module for module in deleted if module.startswith(f"{renamed}.")),
         *REMOVED_MODULES,
         *BALL_STORE_REMOVED_MODULES,
         *BALL_MDD_CONSOLIDATION_REMOVED_MODULES,
@@ -2183,19 +2189,19 @@ def test_tennis_scene_package_declares_no_exports(
 TENNIS_SCENE_DEPENDENCY_RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "runtime": (
         "pipeline/runtime",
-        ("pipeline.components", "pipeline.recipes", "clip_studio", "visualization"),
+        ("pipeline.components", "pipeline.recipes", "human_annotation", "visualization"),
         (),
     ),
-    "components": ("pipeline/components", ("clip_studio", "visualization"), ()),
+    "components": ("pipeline/components", ("human_annotation", "visualization"), ()),
     "ground-truth": (
         "ground_truth", ("pipeline", "multiview_pose", "multiview_tracking", "multiview_scene"), (),
     ),
     "analytics": (
-        "analytics", ("ball_events", "clip_studio", "generate_dataset", "visualization", "pipeline", "configuration"),
+        "analytics", ("ball_events", "human_annotation", "generate_dataset", "visualization", "pipeline", "configuration"),
         tuple(TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST),
     ),
-    "clip-studio": ("clip_studio", ("generate_dataset",), ("generate_dataset.manifest",)),
-    "dataset": ("generate_dataset", ("clip_studio",), ()),
+    "human-annotation": ("human_annotation", ("generate_dataset",), ("generate_dataset.manifest",)),
+    "dataset": ("generate_dataset", ("human_annotation",), ()),
 }
 
 
@@ -2290,8 +2296,8 @@ def test_tennis_scene_libraries_do_not_import_cli(
         ),
         pytest.param(
             "analytics/visual_labels.py",
-            'def load_reader():\n    import src.tennis_scene.clip_studio.web',
-            "analytics", "src.tennis_scene.clip_studio.web", id="analytics-lazy-web",
+            'def load_reader():\n    import src.tennis_scene.human_annotation.web',
+            "analytics", "src.tennis_scene.human_annotation.web", id="analytics-lazy-web",
         ),
         pytest.param(
             "analytics/metrics.py",
@@ -2371,7 +2377,7 @@ def test_tennis_scene_reexport_check_rejects_injected_aliases(
             "analytics.ingest.score_adapter",
             (
                 "pipeline.orchestration", "pipeline.runtime", "pipeline.components", "pipeline.recipes",
-                "configuration", "clip_studio.export", "clip_studio.web",
+                "configuration", "human_annotation.export", "human_annotation.web",
                 "generate_dataset.pseudo_annotation",
             ),
         ),

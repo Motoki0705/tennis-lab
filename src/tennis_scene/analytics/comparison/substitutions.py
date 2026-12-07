@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.comparison.inputs import (
     FrozenRelease,
@@ -55,7 +56,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 
 
 @dataclass(frozen=True)
@@ -215,7 +216,7 @@ def replay_annotation(
             and row["kind"] != "unknown"
             and row["provenance_json"]["event_evidence"]["old_in_point"] is False
         )
-        coverage = np.zeros(clip["num_frames"], dtype=np.bool_)
+        coverage: NDArray[np.bool_] = np.zeros(clip["num_frames"], dtype=np.bool_)
         for start, end in stream["coverage"]:
             coverage[start:end] = True
         outcome = predict_point(
@@ -563,7 +564,7 @@ def _replay_scores(
                 **{
                     key: value
                     for key, value in row["metadata_json"].items()
-                    if key not in ("clip_studio_score", SCORE_EVIDENCE)
+                    if key not in ("human_annotation_score", SCORE_EVIDENCE)
                 },
                 "point_inference": {
                     **row["metadata_json"].get("point_inference", {}),

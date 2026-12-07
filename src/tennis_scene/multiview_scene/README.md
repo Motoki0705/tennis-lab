@@ -27,7 +27,7 @@ SceneResult のsidecarの `player_reconstruction_method` と `multiview_inputs` 
 
 ```bash
 args=(
-  --dataset "$I2363_RUN/inputs/dataset"
+  --dataset data/tennis_multiview/matches/match_001
   --progress "$I2363_RUN/all/progress/d1df39596d4f47f1896cb535191e7040/progress.json"
   --tracks "$TRACK_OUTPUT/integrated/meiji4"
   --candidates "$POSE_OUTPUT/refine/timing/meiji4"
@@ -38,7 +38,7 @@ args=(
 ```
 
 `prepare` はCPUで全クリップの入力とcropを確認します。GPUの `run` は共有training queueへ登録します。
-`--clip video_000/clip_000 --clip video_000/clip_020` で対象を絞れます。GPUのモデル設定は
+`--clip match_001/clip_000 --clip match_001/clip_020` で対象を絞れます。GPUのモデル設定は
 指定した当初のバッチ実行記録に従います。出力は `--output/<video_id>/<clip_name>/` のclip storeで、
 `exports/<scene_assembly ID>/scene.npz` にそのclipのSceneResultを保存します。
 

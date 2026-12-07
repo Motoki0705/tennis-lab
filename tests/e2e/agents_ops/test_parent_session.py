@@ -952,7 +952,10 @@ def test_wait_supplement_watches_latest_exact_title_and_refreshes_labels(
     )
     p.save(state)
     result = p.cli("wait-supplement", extra={"CLAUDE_CODE_SESSION_ID": ""})
-    assert json.loads(result.stdout) == {
+    value = json.loads(result.stdout)
+    (action,) = value.pop("next_actions")
+    assert action["command"] == "inbox" and "--parent 1 inbox" in action["shell"]
+    assert value == {
         "parent": 1,
         "supplement_state": final.removeprefix("supplement:"),
         "run_id": 102,
@@ -1036,7 +1039,10 @@ def test_wait_supplement_pages_runs_once_and_skips_wait_for_final_state(
     assert json.loads(p.cli("wait-supplement").stdout)["run_id"] == 101
     assert any("page=2" in a for c in p.calls() for a in c)
     offset = len(p.calls())
-    assert json.loads(p.cli("wait-supplement").stdout) == {
+    value = json.loads(p.cli("wait-supplement").stdout)
+    (action,) = value.pop("next_actions")
+    assert action["command"] == "inbox" and action["purpose"]
+    assert value == {
         "parent": 1,
         "supplement_state": "done",
         "run_id": None,
@@ -1968,27 +1974,28 @@ def test_handoff_retries_do_not_lose_claim_or_repeat_notice(
 ) -> None:
     p = parent_env
     p.agreed()
-    p.cli("handoff", "--note-file", p.note())
+    outgoing = "受入条件の証拠と次の作業を引き継ぐ。"
+    incoming = "受入条件の証拠と次の作業を引き受けた。"
+    p.cli("handoff", "--note-file", p.note(outgoing))
+    note = p.note(incoming)
     second = {"CLAUDE_CODE_SESSION_ID": "private-session-b-unique"}
     p.env["PARENT_FAIL_AFTER_COMMENT"] = str(evidence_number(p.state()))
-    failed = p.cli(
-        "handoff", "--accept", "--note-file", p.note(), ok=None, extra=second
-    )
+    failed = p.cli("handoff", "--accept", "--note-file", note, ok=None, extra=second)
     assert failed.returncode == 1
     receipt = json.loads(failed.stdout)
     assert receipt["parent_action_applied"] is True
     assert receipt["assignment_evidence"]["status"] == "error"
     assert "uncertain" in receipt["assignment_evidence"]["error"]
     p.env.pop("PARENT_FAIL_AFTER_COMMENT")
-    p.cli("handoff", "--accept", "--note-file", p.note(), extra=second)
+    p.cli("handoff", "--accept", "--note-file", note, extra=second)
     assert json.loads(p.cli("status", extra=second).stdout)["current_session_is_owner"]
-    assert (
-        sum(
-            '"event": "handoff"' in c["body"].splitlines()[0]
-            for c in evidence_comments(p.state())
-        )
-        == 1
-    )
+    notes: dict[str, list[str]] = {"handoff_pending": [], "handoff": []}
+    for comment in evidence_comments(p.state()):
+        marker, _, body = comment["body"].partition("\n\n")
+        for event in notes:
+            if f'"event": "{event}"' in marker:
+                notes[event].append(body)
+    assert notes == {"handoff_pending": [outgoing], "handoff": [incoming]}
 
 
 def test_partial_stop_dependency_resume_and_improvement_preserve_scope(

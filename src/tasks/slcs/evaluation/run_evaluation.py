@@ -161,11 +161,11 @@ def clip_fps(
     index = SLCSDataIndex.load(dataset_root)
     result = {}
     for record in index.clips:
-        key = (record.video_id, record.clip_id)
+        key = (record.match_id, record.clip_id)
         if key not in keys:
             continue
         manifest = ClipManifest.load(index.clip_dir(record))
-        if (manifest.video_id, manifest.clip_id) != key or manifest.fps != record.fps:
+        if (manifest.match_id, manifest.clip_id) != key or manifest.fps != record.fps:
             raise ValueError(f"Dataset/clip manifest mismatch for {key}")
         if not math.isfinite(manifest.fps) or manifest.fps <= 0:
             raise ValueError(f"FPS must be finite and positive for {key}")

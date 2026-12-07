@@ -14,8 +14,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import export_records, write_csv, write_json
 from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
+from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
 from src.tennis_scene.analytics.ingest.score_adapter import (
-    MEIJI_PROJECTS_SHA256,
     read_scores,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
@@ -60,10 +60,10 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             must_exist=True,
         ),
         BoundaryPathField(
-            "projects",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
-            PathKind.FILE,
+            PathKind.DIRECTORY,
             required=False,
             must_exist=True,
         ),
@@ -108,7 +108,7 @@ def _evaluate(
         raise FileExistsError(f"CSV destination already exists: {args.rows_csv}")
     release = read_v4(benchmark, verify_scene_exports=False)
     video = read_scores(
-        release, args.projects, resolver, projects_sha256=args.projects_sha256
+        release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
     gt = (
         load_ground_truth(args.terminal_gt, video)
@@ -201,7 +201,7 @@ def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
     _check_gt_pin(args)
     release = read_v4(args.benchmark, verify_scene_exports=False)
     video = read_scores(
-        release, args.projects, resolver, projects_sha256=args.projects_sha256
+        release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
     gt = load_ground_truth(args.terminal_gt, video)
     serve_observations, serve_pin = read_serve_observations(
@@ -258,8 +258,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         command.add_argument("--benchmark", required=True, type=Path)
     for command in (run, stored):
         command.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
-        command.add_argument("--projects", required=True, type=Path)
-        command.add_argument("--projects-sha256", default=MEIJI_PROJECTS_SHA256)
+        command.add_argument("--match-directory", required=True, type=Path)
+        command.add_argument("--annotation-sha256", default=MATCH_ANNOTATION_SHA256)
         command.add_argument("--terminal-gt-sha256")
     run.add_argument("--scope", choices=("development", "full"), default="development")
     run.add_argument("--mode", choices=(*MODES, "both"), default="both")
@@ -276,7 +276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         values = {
             name: path.expanduser().resolve()
-            for name in ("benchmark", "projects", "terminal_gt", "serve_observations", "rows_csv")
+            for name in ("benchmark", "match_directory", "terminal_gt", "serve_observations", "rows_csv")
             if (path := getattr(args, name, None)) is not None
         }
         roots = RuntimePathRoots(

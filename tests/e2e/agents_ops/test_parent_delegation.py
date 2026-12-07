@@ -91,9 +91,9 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
                 failure = json.loads(refused.stdout)
                 assert refused.returncode == 2
                 assert failure["applied"] == "request_saved"
-                assert failure["next_actions"] == [
-                    {"command": "delegate", "repeat_request": True}
-                ]
+                (recovery,) = failure["next_actions"]
+                assert recovery["command"] == "delegate" and recovery["repeat_request"]
+                assert recovery["purpose"] and "delegate --child 10" in recovery["shell"]
             started = json.loads(p.cli("delegate", "--child", "10", extra=env).stdout)
             assert started["launch_state"] == "started"
             if engine == "codex":

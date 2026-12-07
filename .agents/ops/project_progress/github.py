@@ -10,7 +10,7 @@ from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 from issues.evidence import require_work_issue
-from parent import metrics
+from parent import command_attempt, metrics
 from parent.policy import nonempty, number, object_value
 
 if TYPE_CHECKING:
@@ -37,6 +37,12 @@ assignees(first:100) {{ nodes {{ id login }} {PAGE} }}
 labels(first:100) {{ nodes {{ id name }} {PAGE} }}
 subIssuesSummary {{ total completed percentCompleted }}
 subIssues(first:100,after:$after) {{ nodes {{ id number repository {{ nameWithOwner }} }} {PAGE} }}"""
+
+CREATED_NODES = {
+    "createProjectV2Field": ("fields", "projectV2Field"),
+    "createProjectV2View": ("views", "projectV2View"),
+    "addProjectV2ItemById": ("items", "item"),
+}
 
 
 def complete(connection: Any) -> list[dict[str, Any]]:
@@ -264,18 +270,33 @@ class Projects:
     def mutate(
         self, operation: str, input_type: str, payload: dict[str, Any], output: str
     ) -> dict[str, Any]:
-        data = self.api(
-            f"mutation ProgressWrite($input:{input_type}!) {{ {operation}(input:$input) {{ {output} }} }}",
-            {"input": payload},
-        )
-        result: dict[str, Any] = object_value(data.get(operation))
-        return result
+        with self.io_scope():
+            effect = command_attempt.effect("github_write", "unknown", operation=operation)
+            data = self._api(
+                f"mutation ProgressWrite($input:{input_type}!) {{ {operation}(input:$input) {{ {output} }} }}",
+                {"input": payload},
+            )
+            result = object_value(data.get(operation))
+            if operation in CREATED_NODES:
+                connection, node = CREATED_NODES[operation]
+                identifier = nonempty(
+                    object_value(result.get(node)).get("id"), "created ID"
+                )
+                command_attempt.project_created(connection, identifier)
+            effect["state"] = "confirmed"
+            return result
 
     def create_board(
         self, owner_login: str, project_number: int, payload: dict[str, Any]
     ) -> str:
         with self.io_scope():
-            return self._create_board(owner_login, project_number, payload)
+            effect = command_attempt.effect(
+                "github_write", "unknown", operation="createProjectView",
+            )
+            view = self._create_board(owner_login, project_number, payload)
+            command_attempt.project_created("views", view)
+            effect["state"] = "confirmed"
+            return view
 
     def _create_board(
         self, owner_login: str, project_number: int, payload: dict[str, Any]

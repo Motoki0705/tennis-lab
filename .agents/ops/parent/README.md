@@ -1,6 +1,12 @@
 # 親セッションCLI
 
-親AIの手順と状況別の参照先は [parent-session](../../skills/parent-session/SKILL.md)。引数と入力例は `tl parent --help` および各サブコマンドの `--help` で確認する。
+親が判断することは [parent-session](../../skills/parent-session/SKILL.md)。現在の操作と入力はCLIの応答と `--help` を参照する。
+
+## 応答から続ける
+
+`inbox` は未対応の結果や判断を読み取り、受領済みの記録を更新しない。`next_actions` は観測時点の候補で、実行時に対象と担当を再照合する。入力の雛形は現在のIssueや証拠から生成する。
+
+未適用の台帳競合は新しい観測で試し直す。書き込み済みの場合は保存した識別子で照合できる範囲を続ける。担当世代の変更、適用の不確かさ、競合の継続は拒否の応答に示す。
 
 ## 責務と状態の正本
 
@@ -13,9 +19,7 @@
 
 ## 実装結果のレビューと受入
 
-`delegate` で委任し、`receive-worker` で結果を受領する。`review-request --prs PR` が対象HEADの検証結果とPR本文を正式レビューに渡し、レビューからマージ後の確認まで進める。委任・依頼の `--reason` は操作と同じ判断ログに残る。
-
-`acceptance-template` は機械照合した `facts` と、その時点の合意に対応する `input` を返す。`input.acceptance` の各判定と根拠を埋め、手動親は `release --ended --spec`、自律親は `workflow-report --spec` へ渡す。[全体受入の手順](../../skills/parent-session/references/finish.md#全体の受入)
+受領済みワーカー報告は、PR番号と完全HEADが一致する場合に正式レビューの証拠に使う。終了時は受入の雛形を発行したときの合意と、その後のマージ・検証・ワーカーの状態を再照合する。
 
 公開待ちは `status.remaining_publications` と終了時の `publication_exit` に出る。[自動回収の運用](../worker_logs/README.md#通常操作と自動回収)
 
@@ -109,25 +113,18 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 ## ワーカーの起動と受領
 
-手動親と自律親は `delegate --child N` を使う。基準commitの専用worktreeを準備し、起動記録を確認して `launch_state: started` を返す。
-`applied` は実際に保存・確認した範囲を示す。起動証拠を確認できない場合は元の予約やrunと `next_actions` を返す。
-作成済みworktreeの予約だけを行う場合は `--reserve-only --branch BRANCH --worktree PATH` を指定する。
+委任は基準commitの専用worktreeと起動記録を照合する。`applied` は実際に保存・確認した範囲を示す。起動証拠を確認できない場合は、元の予約やrunを応答に載せる。
 
-`receive-worker` は指定した親の全担当とレビュー・マージ進行から未受領の出来事を1件返す。`event.kind` が `worker_result` の場合はワーカー報告、`blocker_objection`・`parent_wait`・`completed` などの場合はレビュー進行の結果になる。 [レビュー進行の通知](../review/README.md#手動親への通知)
-`event` は結果ID・終端種別・本文・報告のPR番号と完全HEAD・検証結果・自動再開の要約を持つ。
-旧版の報告に構造化された検証結果がない場合は `verification_source: unconfirmed` を返す。
-担当名・子番号・結果IDで対象を限定でき、`--timeout` の時間満了（終了値124）の後は同じ操作で待てる。
-自律親は `--park` で休止を記録し、応答の `workflow_report` を親ターンの最終文に返す。
+`receive-worker` は判断待ちと直近の結果を優先して1件受領する。`event` には結果ID・終端種別・PR番号と完全HEAD・検証結果・自動再開の要約を載せる。旧版で構造化された検証結果が欠けている場合は `verification_source: unconfirmed` を返す。[レビュー進行の通知](../review/README.md#手動親への通知)
 
 手動の終端通知と受領は同じ結果IDを使う。出力後に担当世代を照合して対応済みにする。
 呼び鈴の配送と受領は別に保存する。結果IDを明示すれば応答を再確認でき、受領済みの応答には `status: already_received` が付く。
 
 手動の起動サービスと待機監視は起動元のruntime世代で動く。自律側はdispatcherで保存した予約と系列を引き継ぐ。
-`delegate --resume --result-id ID` は受領した結果に継続を結び付け、終了と回収を照合して同じセッションに指示を渡す。応答を失った場合は同じ結果IDと同じ入力で再送する。
-レビュー進行が作成ワーカーを自動修正に使った後は、`worker-diagnostics --child N` の `worker_result_id` を `delegate --resume --result-id ID` に渡す。担当名が複数あるときは両方の操作に `--worker NAME` を付ける。手動ワーカーの修正起動記録が `starting` のままでも、ランナーの終了・回収と修正依頼の一致を確認できればIDを返す。dispatcherが起動前に予約を取り消した場合は、照会に予約と `resume_source_job_id` が出る。停止理由を解消した後は、その再開元のIDで続行できる。以前の結果IDが最新ターンと一致しない場合は、応答の `next_actions` にある対象ワーカーの照会を行う。
+継続は、結果IDで特定した最新の実行済みターンと、終了・回収を照合して同じセッションへ渡す。修正の予約が `starting` でも、ランナーの終了と修正依頼の一致を確認できれば、そのターンを再開元に使える。起動前に取り消した予約は実行済みのターンに含めない。
 
 マージ済みの子にも同じセッションで続きの実装を依頼できる。続きのPRは、既存のworktreeと同じリポジトリ・ブランチから作成し、子を閉じる指定を付ける。同じ子を閉じる開いているPRは1本までで、レビュー進行は指定されたPRへ修正を直送する。
-通常の手順は [ワーカーの委任と受領](../../skills/parent-session/references/workers.md#委任と受領) を参照する。
+結果や検証待ちを返す契約は [共通のワーカー指示](worker_prompt.md#長時間の作業と結果の受け渡し) を参照する。
 
 ## 自動再開の上限
 
@@ -235,9 +232,13 @@ tl parent-local-jobs status "$job_id"
 子会話を別paneで開き直した場合も、ルートの確認に通らなければ担当操作を拒否する。
 print、ACP、入れ子、子agent、workflowからの担当操作、ホスト祖先を確認できないterminal sandboxや `setsid ... &` で切り離したシェルは対象外。
 担当登録・引継ぎ受領に使う起動と再開の手順は[手動親ランチャー](../herdr_labels/README.md#agyの手動起動と表示)を参照。
-担当後は共通の[委任と受領](../../skills/parent-session/references/workers.md#委任と受領)を使う。
+担当後は[親Issueの要点](../../skills/parent-session/SKILL.md)を使う。
 agyの識別情報がある `status` は、ホスト祖先・会話ロック・trajectoryの照合異常をエラーとして返す。
 自律親の起動範囲は[dispatcher](../dispatcher/README.md#担当実行枠中断復旧)を参照。
+
+## 終了時の改善提案
+
+担当タスクから見つかった独立の改善は、目的と観測の根拠を元の親に結び付けて記録できる。今回の未達は元の受入判定に残す。取り出して別の親Issueにするには、人間の明示の承認を対象の改訂版と出典に結び付ける。承認待ちでも元の親を終了できる。操作と入力は `tl parent improvement --help` から確認する。
 
 ## 改善提案の期限
 
@@ -256,14 +257,7 @@ tl parent improvement-expire --help
 項目・共感・取り組み先の正本は各Issueの `parent-feedback-event:v1` コメント。
 親とタイマーは同じGitHubアカウントで動かす。CLIが認証しているアカウントのIssueとコメントを採用し、親はマーカー中の親Issue番号で識別する。項目IDはGitHubのコメントID。
 
-```bash
-tl parent feedback periods
-tl parent feedback list
-tl parent feedback list --issue 1200
-tl parent --parent 1216 feedback add --snapshot SNAPSHOT --spec -
-tl parent --parent 1217 feedback empathize --issue 1200 --item 3456 --spec -
-tl parent --parent 1218 feedback take --issue 1200 --items 3456,7890
-```
+操作は `tl parent feedback --help` を参照する。
 
 - `periods` はopen/closedを含め、期間・状態・項目数を返す。`list` は共感数の降順で、同数なら項目ID順。共感数は登録した親を除く異なる親の数で、`empathies` に共感の根拠とコメントURL、`observed_parents` に登録した親を含む観測者、`taken_by` に全取り組み先を記す。
 - `add` のJSONは `summary`（1行）、`area`、`observation`、`evidence`、`impact` と任意の `proposal`。領域は `skill` / `parent-cli` / `board` / `dispatcher` / `workers` / `review` / `memory` / `other`。根拠は公開可能なURL、PR、ログなどの参照を1件以上含む文字列配列。現在期間の `list` が返す最新の `snapshot` が必要。期間のIssueがまだなければ `list` は空の一覧とsnapshotを返し、`add` がその期間を作成できる。

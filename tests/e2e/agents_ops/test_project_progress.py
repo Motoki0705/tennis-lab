@@ -447,6 +447,8 @@ def test_initial_registration_and_honest_denominators(project_env: ProjectEnv) -
     spec = p.initial()
     before = len(p.mutations())
     result = json.loads(p.sync("initial", spec, "--dry-run").stdout)
+    assert result["event"] == "initial"
+    assert result["next_actions"][0]["command"] == "inbox"
     assert len(p.mutations()) == before
     assert sum(row["operation"] == "add_item" for row in result["plan"]) == 7
     registry = (

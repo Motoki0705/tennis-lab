@@ -52,7 +52,7 @@
 - **不明点は積極的に質問する**: 方針を人間に明確にしてもらう必要があれば質問する。あいまいなまま動くだけのコードは技術負債になる。時間をかけて品質を追求する。
 - **モジュラーに作る**: 再利用が見込めるものは `src/utils` へ切り出す。タスクドメインに閉じたモジュールは、該当タスクのディレクトリ配下に新しいフォルダを作って置いてよい。
 - **ドキュメントを二重管理しない**: 同じ事柄を2か所に書かない。置き場所は [.agents/README.md](.agents/README.md#ファイル地図情報の住み分け) で決める。
-- **ワーカーはSolで起動する**: 親の実装・調査・検証は共通ランナー [agent_exec.sh](.agents/ops/lib/agent_exec.sh) を使い、モデルとeffortは [agents.conf](.agents/ops/lib/agents.conf) に従う。通常はmax、自動gate修正はhigh。正式レビューもSolに固定する。委任と統合は [parent-session](.agents/skills/parent-session/references/workers.md) に従う。Claude Codeの組込みサブエージェント（Agent tool）とCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。dshはユーザーがその案件で明示指定した場合だけ、[deepseek-harness skill](.agents/skills/deepseek-harness/SKILL.md) に従って使う。
+- **ワーカーはSolで起動する**: 親の実装・調査・検証は共通ランナー [agent_exec.sh](.agents/ops/lib/agent_exec.sh) を使い、モデルとeffortは [agents.conf](.agents/ops/lib/agents.conf) に従う。正式レビューもSolに固定する。委任の判断は [parent-session](.agents/skills/parent-session/SKILL.md#分割と委任) を参照する。Claude Codeの組込みサブエージェント（Agent tool）とCodex CLIの直接起動は、ユーザーが明示した場合だけ使う。dshはユーザーがその案件で明示指定した場合だけ、[deepseek-harness skill](.agents/skills/deepseek-harness/SKILL.md) に従って使う。
   [research-sessionの外部知識ワーカー](.agents/skills/research-session/references/external-knowledge.md) に限り、共通ランナーでClaude Opusを読み取り専用で起動する。
 - **親issueの担当登録**: 親issue（`issue:parent`）の作業（残作業・実装・調査の続き）を指示されたら、子issueを作らずに直接実装する場合も、作業を始める前に [parent-session skill](.agents/skills/parent-session/SKILL.md) で担当登録する。説明・要約・参照だけの依頼は担当ではない。
 - **親同士の連絡**: 名前での連絡と受信への応答は [parent-session skillの掲示板](.agents/skills/parent-session/references/board.md) に従う。
@@ -64,5 +64,4 @@
 - **ローカルGPU（既定）**: 必ず [.agents/skills/training-queue/SKILL.md](.agents/skills/training-queue/SKILL.md) を読み、training queue 経由で実行する。GPUに対して複数の学習プロセスを直接・同時に起動しない。worktreeで作業していても、queue state はworktree内に作らず、元のrepo rootの `.training_queue/` を共有する（必要なら `TRAINING_QUEUE_DIR` をrepo rootの `.training_queue/` に明示する）。
 - **Colab（ユーザーが指定した場合のみ）**: [.agents/skills/tennis-colab/SKILL.md](.agents/skills/tennis-colab/SKILL.md) を読み、ローカルでの開発とGit経由の反映、Colabでの実行・調査・修正・差分回収を行う。Driveの操作と管理方針は [.agents/skills/tennis-drive/SKILL.md](.agents/skills/tennis-drive/SKILL.md) とそのreferencesを正本とする。
 - **meiji-ia**: [tennis-meiji-ia skill](.agents/skills/tennis-meiji-ia/SKILL.md) に従い、GPUを使う処理はLSFの排他ジョブで実行する。
-- **ローカルの学習・評価・計測・長時間コマンド**: 投入・起動後の受け渡しは [parent-session](.agents/skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) に従う。
-- **Colabの長時間ジョブ**: 起動・安定確認・完了の受け渡しは [parent-session](.agents/skills/parent-session/references/workers.md#colabの長時間ジョブ) に従う。
+- **ローカルの学習・評価・計測・長時間コマンド**: 委任時の結果の受け渡しは [共通のワーカー指示](.agents/ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し) に従う。

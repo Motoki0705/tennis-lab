@@ -126,7 +126,7 @@ outbox只保存私有投递输入，不是发布单元。
 ## 审查因果链接
 
 使用 `decide` 连接自动流程的观察结果与父级下一步操作，并将判断ID传给 `review-request` 或 `merge-continue`。可选的重试与比较metadata保留明确的因果关系。
-CLI的审查、CI、修复、merge及合并后确认记录为 `machine`，不视为父级验证。`merge-continue` 保存父级指令，只有 `--rereview` 才要求追加整体审查。
+自动流程的审查、修复、合并与合并后确认记录为 `machine`。父级通过 `merge-continue` 提交的指令记录为父级行动。
 状态、恢复与模型选择遵循[自动流程契约](../review/README.md)。capture不会自行启动任务或发布Git。[私有比较](../review/evaluation/README.zh-CN.md)保留独立的历史资料。
 
 ## 显式记录父级判断
@@ -162,7 +162,7 @@ conditions/expected_result字段；CLI分配ID。初始判断须在 `basis` 提�
 
 `improvement-decide` 在候选正本中记录人类判断，不扩大已结束原父级journal的发布权限。
 后继父级通过agree导入批准时捕获观察结果。跨父级引用使用来源评论URL，不直接连接其他graph的记录ID。
-操作与人类确认的信任边界见 [结束时改进](../../skills/parent-session/references/finish.md#次回改善)。
+操作与人类确认的信任边界见 [结束时改进](../parent/README.md#終了時の改善提案)。
 
 ## 捕获失败与恢复
 
@@ -309,7 +309,7 @@ generation与目标担当快照，在prepare、commit、push、PR创建和merge�
 ```
 
 每个event保存共享的 `{record, sanitization}` envelope原样内容。
-README仅从该HEAD的公开记录和现有worker文件生成，不读取私有捕获/发布状态，也不调用LLM。
+父级README从该HEAD下对应父issue的公开记录和现有worker文件生成。
 按因果引用排序，只有独立记录之间使用时间和ID确定顺序；分开显示活动，包括分支和合流。
 中心表为 **時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠**。
 结果、判断、行动快照和更正各自保留链接与反向引用。正文转义后作为文字显示，不能注入Markdown链接或HTML。
@@ -319,7 +319,7 @@ README仅从该HEAD的公开记录和现有worker文件生成，不读取私有�
 worker文件稍后到达时，与原文件夹README双向链接；启动前拒绝后的initial重试也保留
 先前公开的轮次地址。只链接指示和最终报告，不复制正文。
 
-所有worker父issue均生成导航，包括完全没有event的输入。
+完整的审计导航生成涵盖所有worker父issue，包括完全没有event的输入。
 轮次键为 `(repo.casefold(), parent, issue, delegation_key, sequence)`，不以activity、phase或
 initial/resume为键。清单是经过验证的worker三个文件与event轮次的并集；分别显示公开worker
 分母、对应/未对应event、仅event和并集数量。有event不等于父级判断或捕获完整。
@@ -329,7 +329,8 @@ initial/resume为键。清单是经过验证的worker三个文件与event轮次�
 
 失败轮次可以有README，但不假装final已发布。私有发布残项只有通过已公开的类型化观察才能显示；
 否则 **公開待ち** 提示指向 `decision-log-status`。公开PR标注为观察时点的状态，后到达的main文件
-经过验证后更新所在位置。定期服务检查迟到文件，个别修复可使用 `publish-decision-log --retry`。
+经过验证后更新所在位置。通过Git路径查找工作日志缺少导航的父issue。定期恢复或
+`publish-decision-log --retry` 可以单独发布这些README，包括没有判断事件的父issue。
 
 ### 轮次与担当结束的类型化观察
 
@@ -408,22 +409,24 @@ v1 summary中的dict/list literal通过有大小限制的literal解析显示为�
 ## 有限发布例外与恢复
 
 这是独立于[worker三个文件例外](../worker_logs/README.md#専用prと限定merge例外)的条件。
-专用branch为 `decision-log/parent-<P>/<random-batch-key>`；detached发布worktree只能位于
-原仓库的 `.claude/worktrees/decision-log-<batch-key>-<revision>`。
+专用branch为 `decision-log/parent-<P>/<random-batch-key>`。新revision通过临时Git index创建，
+使用本地ref保留已检查的commit直至确认。旧revision可从原仓库的
+`.claude/worktrees/decision-log-<batch-key>-<revision>` 恢复已有的detached worktree。
 每个revision只有一个commit，其唯一父级是固定main。
 只有以下检查全部通过的专用PR，才可不要求Codex review、`Python` 或 `AGENT_AUTO_MERGE` 而创建/merge：
 
 - 检查完整raw Git差异、旧/新mode和blob字节。新event只能使用规范父issue/活动/ID路径，
   并与固定journal envelope一致。旧event和worker文件不可更改；拒绝删除、rename、symlink、
   可执行文件、gitlink、额外文件和代码/规则变更。
-- 检查schema、graph、metadata、公开正文、路径和链接。所需README必须全部存在，
-  与该PR HEAD记录集合的再生成结果逐字节一致；拒绝任意追加正文、缺页或非生成README变更。
+- 检查对应父issue的schema、graph、metadata、公开正文、路径和链接，并以所有文件名检查新event ID的唯一性。
+  父issue的README与从Git目录列表生成的父级目录索引均须逐字节符合该PR HEAD的再生成结果。
+  已发布的父级页面保留原路径，由该父issue的后续发布更新。旧renderer创建的revision仍进行原有的全树检查。
 - 检查origin/repo、branch、固定marker、准确HEAD、main base ref、文件数以及GitHub所有分页的
   PR文件名/状态，并在merge前重新取得PR。
 
-merge前fetch最新main，并比较其日志树与固定base的日志树。base的后代具有相同日志树时复用已验证revision。
-日志树变化时从完整记录并集重新生成，通过准确lease更新同一个PR branch，保留其他父/子issue的记录和链接。
-观察到三次日志树变化时返回 `pending / main_advanced`，等待以后显式重试，不等待或轮询。
+merge前fetch最新main，并比较对应父issue的树、父级目录索引及其Git目录列表与固定base。
+输入相同的base后代可以复用已验证的revision。输入变化时在此范围内重新生成，通过准确lease更新同一个PR branch。
+观察到三次输入变化时返回 `pending / main_advanced`，由后续显式重试处理。
 GitHub旧 `base.sha` 是快照，不能据此丢弃main更新。
 按HEAD执行merge，检查实际merge tree的生成内容、main祖先关系和保存的envelope。
 最后一次fetch与merge之间的外部更新也会在merge tree中检测；不一致时停在
@@ -459,14 +462,8 @@ commit后中断会复用完全核对的commit；push、PR创建和merge响应丢
 只有当前所有捕获均确认发布，`saved_to_main` 才为true；批次merged仍可能剩余新捕获或blocked。
 exit 0的pending不表示发布成功；有error或blocked返回exit 2。
 
-准确workflow排除模式以 `ci.yml` 和 `pull-request-labeler.yml` 为准，跟踪允许规则以 `.gitignore` 为准。
-范围是原三个文件、新event和各层README，不排除发布实现或任意raw日志。
-`paths-ignore` 仅检查路径，不检查变更类型或内容。仅修改旧event、向README手写追加正文、
-或混合新格式与worker三个文件的普通PR，也可能跳过CI和labeler，但不会因此取得有限发布例外。
-专用发布命令检查完整内容与README再生成的逐字节一致性；常规 `merge_gate.py` 仍要求review及
-该PR HEAD的 `Python` 成功，缺少check就拒绝merge。边界由这两项检查保证，跳过workflow本身不保证内容。
-GitHub原生路径过滤限制仍然存在。
-实际workflow省略及GitHub渲染在实现merge后的 #1817 中验证。
+[标签工作流](../../../.github/workflows/pull-request-labeler.yml) 按路径选择目标。
+本节的内容检查决定PR是否可通过专用流程发布。发布实现的改动遵循 [常规审查与合并](../review/README.md)。
 
 ## 验证
 

@@ -66,6 +66,7 @@ PUBLIC_ERRORS = frozenset(
         "private_storage_symlink",
         "private_value",
         "public_key_missing",
+        "publication_budget_exhausted",
         "publication_failed",
         "publication_identity_changed",
         "receipt_unavailable",

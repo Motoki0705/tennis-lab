@@ -56,7 +56,7 @@ raw・stderr等は追跡対象にしない。判断記録と生成READMEの追�
 | `decision` | nullable。approve/investigate/rejectと判断元の公開sequence |
 | `sources` | 標準指示のcommit/path/blob、送信した担当issueのURLと本文digest |
 | `instruction` | task/answer、親の追加指示原文の `additional_instructions` 配列 |
-| `worker` | agent、model/effortの選択値、観測値または明示的な未取得。通常はmax、[修正ターン](../../skills/parent-session/references/review.md)はhigh |
+| `worker` | agent、model/effortの選択値、観測値または明示的な未取得。通常はmax、[修正ターン](../review/README.md)はhigh |
 | `runtime` | completedというターン終了の事実。タスク成功の認定ではない |
 | `artifacts` | 固定した開始commit、報告に明記された同repoのPR/commit参照 |
 | `files / sanitization` | 公開本文のdigest、無害化の版・本文別の総置換件数・ローカルパスの種類別マスク件数 |
@@ -102,22 +102,13 @@ URLは原文と復号後の両方から取り出し、query/fragmentも復号し
 - ログ専用のmerge例外は、元の指示・受信記録から再生成し公開検査を通ったファイルに限定する。固定baseを唯一の親に持つ1 commit、Git上の全差分とGitHubが返す変更一覧が、各ターンの3ファイルの追加に完全一致することを照合する。既存ファイルの変更、rename、symlink、実行可能ファイルを拒否する。
 - merge直前にrepo、branch、marker、最新HEADを照合する。merge後はHEADとmerge commitがmainの祖先であること、全ファイルがmainで元の内容と一致することを確認し、`saved_to_main=true` を記録する。
 
-通常の [merge gate](../../skills/parent-session/references/review.md) とops-report memoryのCI必須処理は変更しない。
-保存実装、schema、公開検査、workflow、規則を変更するコードPRは通常レビューと対象HEADのPython成功が必要。
+保存実装、schema、公開検査、workflow、規則を変更するコードPRは [通常の正式レビューとマージ](../review/README.md) の対象。
 
 ## workflowの範囲と制約
 
-`ci.yml`のpull_requestとmain push、labelerのpull_request_targetでは、この形式の
-instruction.md/final.md/meta.jsonと、[別検査の判断記録・生成README](../decision_logs/README.ja.md#限定公開例外と復旧)を
-`paths-ignore` にする。ログのみは未起動、通常規模の混在PRは通常起動。
-knowledge.ymlの対象パス・手動workflow入口は変更せず、skip ciのcommit messageで代用しない。
-labelerにはpushイベントを追加しない。ログ実装のREADMEやPythonは除外対象ではない。
-
-[GitHubのnative path filter](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons)には差分評価上限・diff生成timeout等の制約があり、任意の巨大差分の絶対保証はしない。
-本入口のログ専用PR（最大96ファイル）と通常規模の混在PRを検証対象にする。
-通常・混在PRでworkflowが起動しなくても、repo内の通常merge gateは対象HEADの `Python` 成功を要求し、
-欠落時にはfail-closedで止まる。未検証のコードが静かにmergeされる例外へ広げない。
-mainにGitHub側の必須checkが導入された場合は、Pendingを無視せずmerge失敗を記録し、親が設定と契約を確認する。
+[labeler](../../../.github/workflows/pull-request-labeler.yml) の `paths-ignore` は、この形式の3ファイルと
+[判断記録・生成README](../decision_logs/README.ja.md#限定公開例外と復旧) に適用する。
+ラベル付けの有無と専用マージの可否は別に判定する。専用マージの内容検査は [限定merge例外](#専用prと限定merge例外) に従う。
 
 ## 通常操作と自動回収
 
@@ -127,7 +118,19 @@ CLIは委任・レビュー・マージや担当終了で監査記録を捕捉�
 
 運用の導入時に `spin ops install parent-publications` と `spin ops on parent-publications` を実行する。
 `tennis-lab-parent-publications.service` が5分ごとに、担当中と終了済みのワーカーログと判断ログを回収する。
-記録の照合が必要なエラーは `parent status` に残る。原因を直した上で、以下の復旧手順で対象を照合できる。
+回収は担当中の親を先に確認する。判断ログは初回に原本を検証し、journal・batch・捕捉ファイルの
+識別情報が同じ間は確認結果を再利用する。`parent status` は現在の原本を読む。
+開始から120秒で処理中の親も中断し、`maintenance_budget_exhausted` を記録する。
+次回は同じ巡回の確認済み親を引き継ぎ、中断した親から再開する。担当が変わった親は確認し直す。
+確認が1件も進まなかった回の次は別の未確認親から始める。
+`parent status` の `publication_maintenance.sweep` に直近の回収結果、処理段階、親番号、未確認の親数を表示する。
+`checked` は一巡の累計、`checked_this_run` は直近の起動で確認した件数。
+中断または失敗した回は `spin ops run parent-publications` でも `partial_failure` になる。
+systemdの130秒の制限で停止した場合は `service_timeout` を記録する。親を指定した手動回収の結果は `publication_maintenance.targeted` に出る。
+通常操作に伴う回収はワーカーログに30秒、引継ぎなどで行う判断ログ公開に60秒の上限を設ける。
+上限に達した回の `publication_budget_exhausted` と残件は通常応答または終了checkpointに残る。
+残り時間が不足している場合はPR作成・マージの試行記録を保存する前に中断する。試行記録を保存したら、時間制限付きの送信を行う。
+`remaining_publications` で現在の残件と個別の原因を確認し、原因を直した後は以下の復旧手順で対象を照合できる。
 
 ## 状態と復旧CLI
 
@@ -136,7 +139,7 @@ workerの終了値はrunnerの結果であり、公開CLIも保留なら0を返�
 `pending` なら同じturnの `publish-worker-log` で公開を続ける。他の作業を一律停止せず、未保存の事実を残す。
 公開エラーの終了値は2。状態ごとの原因と次の操作は下の表で照合する。
 
-親の操作は [復旧](../../skills/parent-session/references/recovery.md)、ターンと委任の指定は `parent publish-worker-log --help` を参照。
+ターンと委任の指定は `tl parent publish-worker-log --help` を参照。
 
 
 新しいworker/sessionを起動しない。statusは読み取り専用、dry-runはGit/HTTPの書込みもjournal更新も行わない。
@@ -302,8 +305,6 @@ unitは公開schema・無害化・追加専用policy、e2eはfake GitHubと使�
 
 実運用の受入確認はコードPRの通常merge後に親が指示する。それまでは未確認とする。
 
-1. 公開可能な正規turnを専用CLIで公開・mergeし、journal・3ファイル・PR・mainを照合する（来歴、冪等性、保存成功）。
-2. CIとlabelerのrun履歴をイベント・PR番号・merge commitで取得し、ログPRとmain mergeで未起動を確認する。
-   pull_request_targetはdefault branchのworkflowを使うため、PR headのcheck一覧だけで判定しない（CI省略）。
-3. 別の通常/混在probe PRで従来のworkflow起動を確認する。混在probeは実装PRへ入れず、確認後に未mergeで閉じる。
-4. 対照PRのCI完了後にも履歴を再取得し、照会時刻・対象workflow・PR番号・commitを実装PRへ記録する。
+1. 公開可能な正規turnを専用CLIで公開・マージする。元のjournal、公開検査済みの3ファイル、PRの差分、main上の保存内容が一致することと、再送時に重複しないことを確かめる。
+2. [labeler](../../../.github/workflows/pull-request-labeler.yml) の `pull_request_target` の実行履歴で、ログだけのPRは対象外、ラベル規則に当たるファイルを含む通常または混在PRは起動して期待するラベルが付くことを確かめる。履歴はdefault branchのworkflowを参照する。対照専用に作ったPRは確認後に閉じる。
+3. 照会時刻、workflowとイベント、各PR番号と確認したHEAD、観測したラベルとマージコミットを記録する。

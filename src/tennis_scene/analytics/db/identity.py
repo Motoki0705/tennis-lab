@@ -30,6 +30,7 @@ from src.tennis_scene.analytics.identity.benchmark import (
 )
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
+    ASSIGNMENT_VERSIONS,
     MAPPING_VERSION,
     MIN_STABLE_SECONDS,
     NET_DEADBAND_M,
@@ -60,8 +61,8 @@ from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     MatchPointId,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
 
@@ -176,7 +177,7 @@ def _load_clip(
         scene,
         source,
         identities,
-        stable_court_spans(scene, identities),
+        stable_court_spans(scene, identities, bridge_short_gaps=True),
         by_point,
         points,
         tuple(
@@ -586,6 +587,21 @@ def _pair_rows(
             )
             scoring_team = resolution.teams.get(members)
             scoring_reason = "court_pair_unresolved" if reason else resolution.reason
+            evidence = {
+                **clip.source,
+                "global_player_ids": list(members),
+                "pair_missing_reason": reason,
+                "scoring_team_missing_reason": scoring_reason,
+                "players_per_side": clip.scene.metadata["players_per_side"],
+                "root_net_deadband_m": NET_DEADBAND_M,
+                "min_stable_seconds": MIN_STABLE_SECONDS,
+                **resolution.evidence_for(members),
+            }
+            if span.bridged_gaps:
+                evidence["bridged_gaps"] = [
+                    {"start_frame": start, "end_frame": end}
+                    for start, end in span.bridged_gaps
+                ]
             records.append(
                 {
                     "clip_id": clip.row["id"],
@@ -602,16 +618,7 @@ def _pair_rows(
                     "pair_key": pair_key(members) if members else None,
                     "scoring_team": scoring_team,
                     "resolution_status": "resolved" if scoring_team else "unresolved",
-                    "evidence_json": {
-                        **clip.source,
-                        "global_player_ids": list(members),
-                        "pair_missing_reason": reason,
-                        "scoring_team_missing_reason": scoring_reason,
-                        "players_per_side": clip.scene.metadata["players_per_side"],
-                        "root_net_deadband_m": NET_DEADBAND_M,
-                        "min_stable_seconds": MIN_STABLE_SECONDS,
-                        **resolution.evidence_for(members),
-                    },
+                    "evidence_json": evidence,
                 }
             )
     return records
@@ -666,7 +673,7 @@ def _clip_report(
         "clip_id": clip.row["clip_id"],
         "split": clip.row["split"],
         "frames": clip.row["num_frames"],
-        "score_status": (clip.row["metadata_json"].get("clip_studio_score") or {}).get(
+        "score_status": (clip.row["metadata_json"].get("human_annotation_score") or {}).get(
             "status"
         ),
         "identity_maps": len(clip.identities),
@@ -738,8 +745,9 @@ def store_auto_linked_clips(
             "registry_sha256": sidecars.links["identity_registry_sha256"],
             "compatible_hitter_sources": [observation_pins],
         }
+        spans = stable_court_spans(scene, identities, bridge_short_gaps=True)
         loaded.append(
-            _Clip(row, scene, source, identities, stable_court_spans(scene, identities), {}, [])
+            _Clip(row, scene, source, identities, spans, {}, [])
         )
 
     partitions = {
@@ -919,7 +927,7 @@ def store_identity(
             for row in _owned_rows(
                 connection, "team_pair_assignments", owner_team_id, "clip_id", clip_ids
             )
-            if row["assignment_version"] == ASSIGNMENT_VERSION
+            if row["assignment_version"] in ASSIGNMENT_VERSIONS
         ],
         "clip_id",
     )

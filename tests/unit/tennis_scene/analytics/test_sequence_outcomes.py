@@ -30,7 +30,7 @@ def reviewed_point(
     release = read_annotation_components(
         fixture.root, manifest_sha256=fixture.manifest_sha256
     )
-    video = read_scores(release, fixture.projects, fixture.resolver())
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
     document = outcome_gt_document(video)
     gt = parse_ground_truth(
         json.dumps(document).encode(),

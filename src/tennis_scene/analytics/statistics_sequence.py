@@ -21,7 +21,7 @@ from src.tennis_scene.analytics.statistics_scoring import (
     opportunities_at,
     single_server_player,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ZERO, Side, other_side, require_side
 

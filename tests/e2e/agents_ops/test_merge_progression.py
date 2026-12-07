@@ -799,6 +799,121 @@ def test_blocker_repair_can_resume_after_prepush_wait(tmp_path: Path) -> None:
     assert repairs[0][2] != repairs[1][2]
 
 
+def test_legacy_repair_limit_resumes_last_verification_on_same_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    target = state["targets"]["11"]
+    target["worker"] = {"kind": "manual", "delegation_id": "creator"}
+    finding = {"prs": [11], "title": "Failure", "detail": "Test failed."}
+    state["review"]["result"] = {**backend.review_output, "blockers": [finding]}
+    module.blocker_resolution.initialize(state)
+    details = {
+        "blocker_round": 1,
+        "head": target["head_sha"],
+        "blockers": [{"id": "B1", **finding}],
+    }
+    waiting = {"outcome": "reported", "head_sha": target["head_sha"], "responses": []}
+    target["attempts"] = [
+        {
+            "id": "refused",
+            "details": details,
+            "report": {
+                "outcome": "needs_parent",
+                "parent_request": module.LEGACY_REGISTRY_REFUSAL,
+            },
+        },
+        {
+            "id": "waiting-1",
+            "details": details,
+            "report": {**waiting, "wait": {"kind": "local", "job_ids": ["job-1"]}},
+        },
+        {
+            "id": "waiting-2",
+            "details": {**details, "wait_result": {"kind": "local", "jobs": []}},
+            "report": {**waiting, "wait": {"kind": "local", "job_ids": ["job-2"]}},
+        },
+        # The resumed launcher may also have been refused after the second
+        # wait. The last turn that ran is still waiting for its job result.
+        {
+            "id": "refused-resume",
+            "details": {**details, "wait_result": {"kind": "local", "jobs": []}},
+            "report": {
+                "outcome": "needs_parent",
+                "parent_request": "busy",
+                "not_started": True,
+            },
+        },
+    ]
+    state["status"] = "parent_wait"
+    target.update(
+        stage="parent_wait", resume_stage="blocker_wait", reason="blocker_repair_limit"
+    )
+    save(path, state)
+    observed = []
+    result = {"kind": "local", "jobs": [{"job_id": "job-2", "exit_code": 0}]}
+
+    def wait(same_target: dict[str, Any], attempt: dict[str, Any]) -> dict[str, Any]:
+        assert same_target["worker"] == target["worker"]
+        observed.append(attempt["id"])
+        return result
+
+    monkeypatch.setattr(backend, "repair_wait", wait)
+    assert module.repair_usage(target["attempts"]) == {
+        "repairs": 1,
+        "not_started": 2,
+        "verification_waits": 2,
+        "verification_resumes": 1,
+    }
+    finished = continue_run(path, backend, clock)
+    assert finished["status"] == "completed" and backend.review_count == 0
+    assert observed == ["waiting-2"]
+    (repair,) = [call for call in backend.calls if call[0] == "repair"]
+    assert repair[3]["wait_result"] == result
+
+
+def test_third_repair_resumes_verification_until_the_separate_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Failure", "detail": "Test failed."}
+    ]
+    backend.reports = ["failed", "failed", "repaired"]
+    monkeypatch.setattr(module, "VERIFICATION_RESUME_LIMIT", 1)
+    original = backend.repair
+
+    def repair(
+        state: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
+    ) -> dict[str, Any]:
+        sequence = backend.repair_count[11]
+        backend.wait_once = sequence in {2, 3}
+        report = original(state, target, attempt)
+        if wait := report.get("wait"):
+            wait["job_ids"] = [f"job-{sequence}"]
+        return report
+
+    monkeypatch.setattr(backend, "repair", repair)
+    assert run(path, backend, clock)["status"] == "parent_wait"
+    assert continue_run(path, backend, clock)["status"] == "parent_wait"
+    paused = continue_run(path, backend, clock)
+    event = paused["events"][-1]
+    assert event["reason"] == "repair_verification_resume_limit"
+    assert event["repair_usage"]["total"] == {
+        "repairs": 3,
+        "not_started": 0,
+        "verification_waits": 2,
+        "verification_resumes": 1,
+    }
+    assert paused["targets"]["11"]["resume_stage"] == "repair_pending"
+    assert continue_run(path, backend, clock)["status"] == "completed"
+    assert backend.repair_count[11] == 5 and backend.review_count == 1
+
+
 def test_conflict_reverification_waits_for_its_final_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -902,8 +1017,31 @@ def test_blocker_retry_limit_keeps_the_unresolved_finding(tmp_path: Path) -> Non
         engine.continue_run("Parent requested the fix", prs=selected)
         result = engine.run()
     assert result["events"][-1]["reason"] == "blocker_repair_limit"
+    assert result["events"][-1]["repair_usage"]["total"]["repairs"] == 3
     assert backend.repair_count[11] == 3
     assert not backend.merged
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    selected = module.blocker_resolution.decide(
+        engine.state,
+        {
+            "schema_version": 1,
+            "decisions": [
+                {
+                    "pr": 11,
+                    "id": "B1",
+                    "action": "request_fix",
+                    "reason": "Continue after the limit.",
+                }
+            ],
+        },
+        lambda pr: backend.heads[pr],
+    )
+    backend.blocker_status.clear()
+    engine.continue_run(
+        "Parent approved another repair after inspecting the attempts.", prs=selected
+    )
+    assert engine.run()["status"] == "completed"
+    assert backend.repair_count[11] == 4 and backend.review_count == 1
 
 
 @pytest.mark.parametrize("completed", [False, True])

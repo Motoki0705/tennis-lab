@@ -329,8 +329,8 @@ def _parser() -> argparse.ArgumentParser:
     store.add_argument("--manifest-sha256", required=True)
     store.add_argument("--ingest-run", required=True, type=_positive_int)
     store.add_argument("--owner-team", required=True, type=_positive_int)
-    store.add_argument("--projects", type=Path, help="Confirmed ledger for a bounded sequence")
-    store.add_argument("--projects-sha256", help="SHA-256 of the confirmed ledger")
+    store.add_argument("--match-directory", type=Path, help="Confirmed ledger for a bounded sequence")
+    store.add_argument("--annotation-sha256", help="SHA-256 of the four match annotation files")
     store.add_argument("--data-root", type=Path, help="Root of the ledger's source paths")
     line_calls = gt_commands.add_parser(
         "line-calls",
@@ -554,7 +554,7 @@ def _run(args: argparse.Namespace) -> None:
                     owner_team_id=args.owner_team,
                     serve_observations=args.serve_observations,
                     serve_observations_sha256=args.serve_observations_sha256,
-                    projects=args.projects, projects_sha256=args.projects_sha256,
+                    match_directory=args.match_directory, annotation_sha256=args.annotation_sha256,
                     data_root=args.data_root,
                 )
             write_json(sys.stdout, report)

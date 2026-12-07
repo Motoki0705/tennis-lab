@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, TypeVar
 
+from src.tennis_scene.analytics.identity.pairs import active_pair_assignments
 from src.utils.tennis_scoring import Side, other_side
 
 Row = dict[str, Any]
@@ -95,7 +96,7 @@ def opening_pair_assignments(
 class AttributionReader:
     def __init__(self, tables: Tables, reading: AttributionReading | None = None):
         identities = tables["player_identity_maps"]
-        assignments = tables["team_pair_assignments"]
+        assignments = active_pair_assignments(tables["team_pair_assignments"])
         attributions = tables.get("shot_attributions", [])
         if reading is not None:
             identities = [reading.identity(row) for row in identities]
@@ -116,7 +117,8 @@ class AttributionReader:
         if len(self.attributions) != len(attributions):
             raise ValueError("Multiple S3 shot_attributions rows for one ball event")
         self._require_one_version(identities, "mapping_version")
-        self._require_one_version(assignments, "assignment_version")
+        for clip_assignments in self.pairs.values():
+            self._require_one_version(clip_assignments, "assignment_version")
 
     @staticmethod
     def _require_one_version(rows: list[Row], column: str) -> None:

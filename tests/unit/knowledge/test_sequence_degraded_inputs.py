@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.comparison.contact_alignment import AlignedConta
 from src.tennis_scene.analytics.events import StreamEvent
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.hitter import HitterScene
+from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs,
@@ -24,7 +25,6 @@ from src.tennis_scene.analytics.player_observations.inputs import (
 )
 from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
 from src.tennis_scene.ball_events.observations import PlayerEvidence
-from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from tests.support.knowledge_runs import c23_run_imports
 
@@ -68,7 +68,7 @@ def test_e4_carries_only_the_original_label_to_a_supported_destination(
         ),
         V4Event("smash", 45, "shot", "smash", "uncertain", 3, -1, True, True, None, {}),
     )
-    info = ClipManifest(
+    info = PublishedClipManifest(
         tmp_path,
         "meiji",
         "video_000/clip_000",
@@ -207,7 +207,7 @@ def test_cached_player_windows_release_their_source_mappings(
         lambda path, _: pinned if path == matching else {},
     )
     monkeypatch.setattr(FrozenInputs, "identity", lambda *_args, **_kw: object())
-    info = ClipManifest(
+    info = PublishedClipManifest(
         tmp_path,
         "meiji",
         "video_000/clip_000",

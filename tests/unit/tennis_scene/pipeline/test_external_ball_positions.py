@@ -21,9 +21,8 @@ from src.tennis_scene.pipeline.imports.external_ball_positions import (
 def external_clip(tmp_path: Path) -> tuple[ClipManifest, Path, dict[str, Any]]:
     manifest = ClipManifest(
         tmp_path,
-        "fixture",
-        "video_000/clip_065",
-        "video_000",
+        "match_001/clip_065",
+        "match_001",
         "clip_065",
         59.94005994005994,
         4,
