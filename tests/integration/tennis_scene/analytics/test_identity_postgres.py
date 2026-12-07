@@ -554,10 +554,9 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     assert result["mode"] == "hybrid"
     assert result["input_policy"]["sources"]["player_id"] == ["auto_link"]
     assert "geometry" not in result["input_policy"]["sources"]["line_call"]
-    assert any(
+    assert not any(
         row["metric_id"] == "conditional.point_win_rate"
         and "contact_height" in row["filters"]["bins"]
-        and row["denominator"] > 0
         for row in result["metric_snapshots"]
     )
     line_cells = [
