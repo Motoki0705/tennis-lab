@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
+from src.tennis_scene.analytics.facts.audit import summarize
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
@@ -544,6 +545,29 @@ def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> 
         ("service_line", "quality_json/contact_zone/candidates"),
         ("midcourt", "quality_json/contact_zone/candidates"),
     ]
+
+
+@pytest.mark.parametrize("has_comparison", [True, False], ids=["saved", "legacy"])
+def test_trajectory_timing_hold_requires_the_actual_comparison(has_comparison: bool) -> None:
+    reason = "trajectory_time_unresolved"
+    timing = {"precision_per_s": 8.0, "time_sigma_s": 0.125, "normalized_velocity_change": 4.2}
+    row = _serve_landing(contact_zone={"version": "contact_zone.v2", "zone": None, "missing_reason": reason})
+    row.update(definition_version=DEFINITION_VERSION, bin_version=BIN_VERSION)
+    event = {"fit_missing_reason": reason, "fit": {"time_error_s": 0.042}}
+    if has_comparison:
+        event["timing_comparison"] = timing
+    row["quality_json"]["contact"] = event
+    ledger = _ledger(ball_events=[_event()], shot_geometry_features=[row])
+    hold = _record(ledger, "contact_zone", row["id"])
+    assert hold.hold_reason == reason
+    if has_comparison:
+        assert hold.hold_origin is not None
+        assert hold.hold_origin.observations["contact"]["timing_comparison"] == timing
+        assert hold.hold_origin.thresholds["max_time_sigma_s"] == 0.070
+        assert hold.hold_origin.thresholds["min_normalized_velocity_change"] == 3.0
+    else:
+        assert hold.hold_origin is None
+        assert hold.hold_origin_missing_reason == "trajectory_timing_comparison_unavailable"
 
 
 def test_ledger_rejects_mixed_s4_bins_and_duplicate_event_geometry() -> None:
@@ -1172,6 +1196,105 @@ def test_score_hold_traces_propagation_and_scene_points_follow_the_same_run() ->
     assert states[key]["next_point_id"] is None
     assert states[key]["score_after"]["candidates"] == [first, second]
     assert states[key]["winner_team"]["confirmed"] == "A"
+
+
+def test_auto_role_mapping_preserves_its_cause_independently_of_the_winner() -> None:
+    point = _point(
+        outcome_prediction_id=1, server_team=None, winner_team=None, terminal_cause="unknown",
+        evidence_json={
+            "hold_reason": "near_line",
+            "server_side": 1, "server_frame": 20, "server_team_missing_reason": "court_pair_unresolved",
+            "winner_team_missing_reason": "court_side_undecided",
+            "score_reconstruction": {"transitions": []},
+        },
+    )
+    ledger = _ledger(points=[point])
+    server = _record(ledger, "point_server_team", 1)
+    assert server.hold_reason == "court_pair_unresolved" and not server.blocking_dependencies
+    assert server.hold_origin is not None
+    assert server.hold_origin.stage == "court_side_to_team"
+    assert server.hold_origin.observations["local_outcome"]["hold_reason"] == "near_line"
+    audit, _ = summarize(ledger, {}, {"val": 1})
+    assert {
+        (row["kind"], row["upstream_reason_code"]) for row in audit["held_origin_groups"]
+        if row["kind"] in ("point_server_team", "point_winner")
+    } == {("point_server_team", "court_pair_unresolved"), ("point_winner", "near_line")}
+
+
+def test_infeasible_sequence_keeps_the_explicit_rule_with_no_candidates() -> None:
+    reason = "one_point_per_clip_infeasible"
+    row = {
+        "id": 1, "sequence_run_id": 1, "clip_id": 1, "point_id": None,
+        "anchor_event_id": None, "anchor_frame": 0,
+        "facts": {"score_after": _fact(hold=reason), "winner_pair": _fact(hold=reason)},
+        "evidence": {"same_point": False, "hold_reason": reason, "option_indices": []},
+        "attempts": {},
+    }
+    ledger = _ledger(match_sequence_points=[row])
+    for kind in ("point_correspondence", "score_after", "point_winner_pair"):
+        fact = _record(ledger, kind, 1)
+        assert fact.hold_origin is not None
+        assert fact.hold_origin.upstream_reason_codes == (reason,)
+
+
+def test_interrupted_auto_score_links_to_the_saved_empty_clip() -> None:
+    missing_reason = "point_inference_requires_rule_stream"
+    gap = {**_clip(8, 2), "metadata_json": {
+        "point_inference": {"boundaries": "observed", "points": 0, "missing_reason": missing_reason},
+        "score_reconstruction": {"hold_reason": missing_reason, "transitions": []},
+    }}
+    repeated_gap = {**_clip(10, 14), "metadata_json": {
+        "score_reconstruction": {"hold_reason": "score_chain_interrupted", "transitions": []},
+    }}
+    clips = [repeated_gap, _clip(1, 8), gap, _clip(2, 20)]
+    points = [_point(i, clip_id=i, match_point_key=f"point-{i}",
+                     score_before_json=None, score_after_json=None,
+                     evidence_json={
+                         "winner_side": -1, "hold_reason": None,
+                         "score_reconstruction": {"hold_reason": "score_chain_interrupted", "transitions": []},
+                     }) for i in (1, 2)]
+    ledger = _ledger(clips=clips, points=points)
+    for row_id in (1, 2):
+        for kind in ("score_before", "score_after"):
+            score = _record(ledger, kind, row_id)
+            assert score.hold_origin is not None
+            origin = score.hold_origin
+            assert origin.observations["sequence_propagated_only"] is True
+            assert origin.upstream_reason_codes == (missing_reason, "score_uncertainty_propagated")
+            assert origin.observations["score_stop"] == {"point_ref": "clips/8", "hold_reason": missing_reason}
+    scenes = ScorePoints({"clips": clips, "points": points}).scenes({row["id"]: row for row in clips})
+    assert scenes["points/1"]["previous_point_id"] == "clips/8"
+    stop = scenes["clips/8"]
+    assert stop["entry_kind"] == "missing_point"
+    assert stop["score_before"] == {"hold_reason": missing_reason, "confirmed": None, "candidates": []}
+    assert stop["next_point_id"] == "points/1"
+    assert scenes["points/2"]["previous_point_id"] == "clips/10"
+
+
+@pytest.mark.parametrize("sequence_rules", ["bounded_single_point", "legacy"])
+def test_score_scene_keeps_exclusive_openings_in_the_same_slot(sequence_rules: str) -> None:
+    clips = [_clip(i, 10.0 * i) for i in (1, 2, 3)]
+    rows: list[Row] = [
+        {"id": index, "sequence_run_id": 5, "clip_id": clip_id, "anchor_frame": frame,
+         "point_id": None, "facts": {}}
+        for index, clip_id, frame in ((1, 1, 11), (2, 2, 7), (3, 2, 20), (4, 3, 1))
+    ]
+    scenes = ScorePoints({
+        "clips": clips, "match_sequence_points": rows[::-1],
+        "match_sequence_runs": [{"id": 5, "settings": {"sequence_rules": sequence_rules}}],
+    }).scenes({row["id"]: row for row in clips})
+    first, left, right, last = (f"match_sequence_points/{i}" for i in (1, 2, 3, 4))
+    if sequence_rules == "legacy":
+        assert scenes[left]["next_point_id"] == right
+        assert scenes[left]["alternative_point_ids"] == []
+    else:
+        assert scenes[first]["next_point_ids"] == [left, right]
+        assert scenes[first]["next_point_id"] is None
+        assert scenes[last]["previous_point_ids"] == [left, right]
+        for option, other in ((left, right), (right, left)):
+            assert scenes[option]["alternative_point_ids"] == [other]
+            assert scenes[option]["previous_point_ids"] == [first]
+            assert scenes[option]["next_point_ids"] == [last]
 
 
 @pytest.mark.parametrize(

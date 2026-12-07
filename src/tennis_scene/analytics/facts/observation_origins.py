@@ -7,7 +7,11 @@ from math import ceil
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.contracts import FactKind, FactRecord, HoldOrigin
-from src.tennis_scene.analytics.geometry import DEFINITION_VERSION, DEPTH_BIN_EDGES_M
+from src.tennis_scene.analytics.geometry import (
+    DEFINITION_VERSION,
+    DEPTH_BIN_EDGES_M,
+    TIMING_COMPARISON,
+)
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
@@ -32,6 +36,7 @@ _FIT_LIMITS = {
         "max_flight_disagreement_m": MAX_FLIGHT_DISAGREEMENT_M
     },
     "trajectory_time_unresolved": {
+        "min_timing_precision_per_s_exclusive": 0.0,
         "max_time_sigma_s": MAX_EVENT_TIME_SIGMA_S,
         "min_normalized_velocity_change": MIN_NORMALIZED_VELOCITY_CHANGE,
     },
@@ -43,6 +48,16 @@ _FIT_LIMITS = {
 
 def saved_fields(row: Record, *fields: str) -> Record:
     return {field: row[field] for field in fields if field in row}
+
+
+def missing_trajectory_timing(fact: FactRecord, row: Record) -> bool:
+    if (
+        fact.source.table != "shot_geometry_features"
+        or fact.hold_reason != "trajectory_time_unresolved"
+    ):
+        return False
+    field = "contact" if fact.kind == FactKind.CONTACT_ZONE else "first_bounce_evidence"
+    return TIMING_COMPARISON not in row["quality_json"].get(field, {})
 
 
 def _contact(fact: FactRecord, row: Record, clip: Record) -> tuple[str, Record, Record]:

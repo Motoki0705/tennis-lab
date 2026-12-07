@@ -34,21 +34,37 @@ settings_pin=278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79
 printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status
 
 mkdir -p "$receipts"
-label="org.tennis-lab.tennis-web.v6-owner=$TENNIS_WEB_DB_OWNER"
-docker volume create --label "$label" "$TENNIS_WEB_DB_VOLUME" >/dev/null
-docker run --detach --name "$TENNIS_WEB_DB_CONTAINER" --label "$label" \
-    --publish 127.0.0.1::5432 --volume "$TENNIS_WEB_DB_VOLUME:/var/lib/postgresql/data" \
+owner_label="org.tennis-lab.tennis-web.v6-owner"
+instance_label="org.tennis-lab.tennis-web.v6-instance"
+instance=$(.venv/bin/python -c 'from secrets import token_hex; print(token_hex(16))')
+labels=(--label "$owner_label=$TENNIS_WEB_DB_OWNER" --label "$instance_label=$instance")
+docker volume create "${labels[@]}" "$TENNIS_WEB_DB_VOLUME" >/dev/null
+container_id=$(docker create --name "$TENNIS_WEB_DB_CONTAINER" "${labels[@]}" \
+    --publish 127.0.0.1::5432 \
+    --mount "type=volume,source=$TENNIS_WEB_DB_VOLUME,target=/var/lib/postgresql/data" \
     --env POSTGRES_USER=tennis_web_builder --env POSTGRES_PASSWORD=tennis_web_builder \
-    --env POSTGRES_DB=tennis_web_dev postgres:17 >/dev/null
-address=$(docker port "$TENNIS_WEB_DB_CONTAINER" 5432/tcp)
+    --env POSTGRES_DB=tennis_web_dev postgres:17 -c "cluster_name=$instance")
+# The stopped container now holds a reference to this volume. Validate before
+# running the PostgreSQL entrypoint, which can initialize or alter the volume.
+if ! docker volume inspect "$TENNIS_WEB_DB_VOLUME" | jq -e \
+    --arg owner_label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" \
+    --arg instance_label "$instance_label" --arg instance "$instance" \
+    '.[0].Labels | .[$owner_label] == $owner and .[$instance_label] == $instance' >/dev/null; then
+    printf '%s\n' 'The mounted volume was not created by this preparation.' >&2
+    exit 1
+fi
+docker start "$container_id" >/dev/null
+address=$(docker port "$container_id" 5432/tcp)
+[[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]]
 export TENNIS_WEB_DB_PORT="${address##*:}"
-jq -n --arg container "$TENNIS_WEB_DB_CONTAINER" --argjson port "$TENNIS_WEB_DB_PORT" \
-    '{container:$container, port:$port, reviewed_database:"tennis_web_dev", auto_database:"tennis_analytics"}' \
+export TENNIS_WEB_DB_CONTAINER_ID="$container_id" TENNIS_ANALYTICS_EXPECTED_CLUSTER="$instance"
+jq -n --arg container "$TENNIS_WEB_DB_CONTAINER" --arg id "$container_id" --argjson port "$TENNIS_WEB_DB_PORT" \
+    '{container:$container, container_id:$id, port:$port, reviewed_database:"tennis_web_dev", auto_database:"tennis_analytics"}' \
     > "$receipts/database.json"
-timeout 60 bash -c 'until docker exec "$TENNIS_WEB_DB_CONTAINER" pg_isready -q -h 127.0.0.1 -U tennis_web_builder -d tennis_web_dev; do sleep 1; done'
+timeout 60 bash -c 'until docker exec "$1" pg_isready -q -h 127.0.0.1 -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' _ "$container_id"
 
 OUT="$receipts/reviewed" bash src/tennis_web/deployment/build-v6.sh --prepare
-psql=(docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder)
+psql=(docker exec -i "$container_id" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder)
 "${psql[@]}" -d tennis_web_dev -q -c 'CREATE DATABASE tennis_analytics'
 export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_analytics"
 run() {

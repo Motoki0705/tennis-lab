@@ -14,7 +14,11 @@ from src.tennis_scene.analytics.facts.contracts import (
     HoldOrigin,
     PredictionSelection,
 )
-from src.tennis_scene.analytics.facts.score_points import SEQUENCE_POINTS, ScorePoints
+from src.tennis_scene.analytics.facts.score_points import (
+    SCORE_CHAIN_INTERRUPTED,
+    SEQUENCE_POINTS,
+    ScorePoints,
+)
 from src.tennis_scene.analytics.facts.sequence_path import SequencePaths
 from src.tennis_scene.analytics.point_outcome.auto_point import OUTCOME_COLUMNS
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
@@ -32,6 +36,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
 from src.tennis_scene.analytics.point_outcome.sequence.selection import (
     PLAYER_WEIGHT,
     REPAIR_WEIGHT,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    ONE_POINT_PER_CLIP_INFEASIBLE,
 )
 
 _POINT_FACTS = frozenset(
@@ -127,6 +134,7 @@ class PointOrigins:
         tables = projection.tables
         self.projection = projection
         self.points = ScorePoints(tables)
+        self.auto_stops = self.points.auto_stops(projection.clips)
         self.paths = paths
         self.auto_paths = auto
         self.runs = {row["id"]: row for row in tables.get("match_sequence_runs", ())}
@@ -165,6 +173,7 @@ class PointOrigins:
         return {
             "point_ref": f"{SEQUENCE_POINTS}/{row['id']}",
             "same_point": evidence["same_point"],
+            "sequence_hold_reason": evidence.get("hold_reason"),
             "member_source_event_ids": evidence.get("member_source_event_ids"),
             "fps": clip.get("fps"),
             "unlabelable_intervals": clip.get("metadata_json", {}).get(
@@ -327,6 +336,8 @@ class PointOrigins:
             }
             stage = "match_sequence"
             winner = row["facts"].get("winner_team", {}).get("confirmed")
+            if context["sequence_hold_reason"] == ONE_POINT_PER_CLIP_INFEASIBLE:
+                upstream = {ONE_POINT_PER_CLIP_INFEASIBLE}
         else:
             thresholds = {
                 "max_score_candidates": MAX_SCORE_CANDIDATES,
@@ -360,6 +371,20 @@ class PointOrigins:
                 ):
                     stage = "court_side_to_team"
                     thresholds["required_covering_pairs"] = 1
+                # The saved role mapping is independent of a terminal call in the clip.
+                if (
+                    role_reason := context["role_evidence"]["team_missing_reason"]
+                ) and (role == "server" or role_reason != "court_side_undecided"):
+                    upstream = {role_reason}
+            if fact.kind in _SCORE_FACTS and (
+                score_reason := context["score_hold_reason"]
+            ):
+                if score_reason == SCORE_CHAIN_INTERRUPTED:
+                    upstream.clear()
+                    if (stop := self.auto_stops.get(row_id)) is not None:
+                        context = {**context, "score_stop": stop}
+                else:
+                    upstream = {score_reason}
         if any(outcome is not None for outcome in outcomes):
             thresholds.setdefault("serve_lead_in_s", SERVE_LEAD_IN_S)
             if not is_sequence:
@@ -370,14 +395,23 @@ class PointOrigins:
             and winner in ("A", "B")
             and (
                 context["transitions"]
-                or context.get("score_hold_reason") == "score_chain_interrupted"
+                or context.get("score_hold_reason") == SCORE_CHAIN_INTERRUPTED
             )
             and not upstream
         )
+        if (
+            context.get("score_hold_reason") == SCORE_CHAIN_INTERRUPTED
+            and fact.kind in _SCORE_FACTS
+        ):
+            upstream.add(
+                context.get("score_stop", {}).get(
+                    "hold_reason", SCORE_CHAIN_INTERRUPTED
+                )
+            )
+        if propagated:
+            upstream.add("score_uncertainty_propagated")
         if not upstream:
-            if propagated:
-                upstream.add("score_uncertainty_propagated")
-            elif local_status is None and not any(
+            if local_status is None and not any(
                 outcome is not None for outcome in outcomes
             ):
                 upstream.add("local_outcome_unobserved")

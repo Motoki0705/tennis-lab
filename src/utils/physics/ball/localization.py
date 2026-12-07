@@ -82,11 +82,19 @@ class EventEstimate:
 
 
 @dataclass(frozen=True, slots=True)
+class EventTimingComparison:
+    precision_per_s: float
+    time_sigma_s: float | None
+    normalized_velocity_change: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class EventFit:
     """Rejected candidates carry diagnostics without supplying a position."""
 
     candidate: EventEstimate | None
     missing_reason: FitFailure | None = None
+    timing_comparison: EventTimingComparison | None = None
 
     @property
     def estimate(self) -> EventEstimate | None:
@@ -234,7 +242,9 @@ def _estimate(
     # Timing is constrained most by the components whose velocities differ.
     precision = float(np.linalg.norm(velocity_delta / pair_sigma))
     if precision == 0:
-        return EventFit(None, "trajectory_time_unresolved")
+        return EventFit(
+            None, "trajectory_time_unresolved", EventTimingComparison(0.0, None, None)
+        )
     time_sigma = 1 / precision
     discrepancy = pre - post
     # A search boundary limits the representative time. Any shift required
@@ -287,6 +297,8 @@ def _estimate(
             gap, ground_gap, height_error, frame in search,
         ),
         reason,
+        EventTimingComparison(precision, time_sigma, velocity_change)
+        if reason == "trajectory_time_unresolved" else None,
     )
 
 

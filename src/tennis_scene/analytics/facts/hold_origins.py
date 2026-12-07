@@ -13,7 +13,10 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactRecord,
     PredictionSelection,
 )
-from src.tennis_scene.analytics.facts.observation_origins import observation_origin
+from src.tennis_scene.analytics.facts.observation_origins import (
+    missing_trajectory_timing,
+    observation_origin,
+)
 from src.tennis_scene.analytics.facts.point_origins import PointOrigins
 
 
@@ -69,6 +72,12 @@ def attach_hold_origins(projection: Projection, point_origins: PointOrigins) -> 
                 row["id"]: row for row in projection.tables.get(table, ())
             }
         row = by_table[table].get(fact.source.row_id)
+        if row is not None and missing_trajectory_timing(fact, row):
+            records[fact_id] = replace(
+                fact,
+                hold_origin_missing_reason="trajectory_timing_comparison_unavailable",
+            )
+            continue
         origin = point_origins.for_fact(fact, fact.hold_reason)
         if origin is None and row is not None:
             origin = observation_origin(

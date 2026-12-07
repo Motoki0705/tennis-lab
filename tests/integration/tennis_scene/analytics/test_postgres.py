@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from src.tasks.event_vlm.db_qa.snapshot import export_snapshot
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.export import DOMAIN_TABLES, MATCH_SEQUENCE_TABLES
@@ -532,6 +533,27 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     with postgres_db.connect() as connection:
         assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == head
         assert _row(connection, positions, position_id) == position
+
+
+def test_prepared_database_instance_is_checked_on_each_connection(
+    postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with postgres_db.connect() as connection:
+        cluster = connection.exec_driver_sql("SHOW cluster_name").scalar_one()
+    monkeypatch.setenv("TENNIS_ANALYTICS_EXPECTED_CLUSTER", f"{cluster}other")
+    rejected = analytics_engine(postgres_db.url)
+    try:
+        with pytest.raises(ValueError, match="differs from the prepared V6 instance"):
+            rejected.connect()
+    finally:
+        rejected.dispose()
+    monkeypatch.setenv("TENNIS_ANALYTICS_EXPECTED_CLUSTER", cluster)
+    accepted = analytics_engine(postgres_db.url)
+    try:
+        with accepted.connect() as connection:
+            assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+    finally:
+        accepted.dispose()
 
 
 def test_qa_snapshot_selects_one_position_generation_after_pair_upgrade(migrated_db: Engine) -> None:
