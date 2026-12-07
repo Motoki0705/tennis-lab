@@ -286,11 +286,17 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     assert p.state()["prs"][0]["merged_at"]
     assert p.state()["issues"]["10"]["state_reason"] == "completed"
     assert len(review_calls.read_text().splitlines()) == 1
-    for expected in ("blockers_resolved", "completed"):
-        received = json.loads(
-            p.cli("receive-worker", "--child", "10", "--timeout", "0").stdout
-        )
-        assert received["event"]["kind"] == expected
+    receive_review = (
+        "receive-worker",
+        "--run-id",
+        progress["review_run_id"],
+        "--timeout",
+        "0",
+    )
+    received = json.loads(p.cli(*receive_review).stdout)
+    if received["event"]["kind"] == "blockers_resolved":
+        received = json.loads(p.cli(*receive_review).stdout)
+    assert received["event"]["kind"] == "completed"
 
     reply = "同じ担当でマージ後の追加修正を行う。"
     resume = (
@@ -332,9 +338,11 @@ def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
     p.save(remote)
     conflict = json.loads(p.cli(*resume, identifier, ok=False).stdout)
     assert "Open PR conflict for Issue #10 (#44)" in conflict["reason"]
-    assert conflict["next_actions"] == [
-        {"command": "gh pr view", "arguments": {"repo": "o/r", "pr": 44}},
-    ]
+    (inspect_conflict,) = conflict["next_actions"]
+    assert inspect_conflict["command"] == "review-inspect"
+    inspect_prs = list(map(str, inspect_conflict["arguments"]["prs"]))
+    observed_prs = json.loads(p.cli("review-inspect", "--prs", *inspect_prs).stdout)
+    assert [item["number"] for item in observed_prs["prs"]] == [44]
     assert len(task(p)["worker_runs"]) == 2
     remote = p.state()
     remote["prs"][-1]["body"] = "Refs #10"

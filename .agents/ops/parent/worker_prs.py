@@ -12,8 +12,11 @@ class OpenPRConflict(ValueError):
     def __init__(self, message: str, repo: str, prs: list[int]) -> None:
         super().__init__(message)
         self.next_actions = [
-            {"command": "gh pr view", "arguments": {"repo": repo, "pr": pr}}
-            for pr in prs
+            {
+                "command": "review-inspect",
+                "arguments": {"repo": repo, "prs": prs},
+                "purpose": "対象PRとレビューの保存状態を確認する。",
+            }
         ]
 
 

@@ -234,8 +234,7 @@ def test_direct_repair_reports_conflicting_open_prs_before_launch(
     assert report["outcome"] == "needs_parent"
     assert "Open PR conflict for Issue #10 (#42, #43)" in report["parent_request"]
     assert "codex/worker" in report["parent_request"]
-    assert report["next_actions"] == [
-        {"command": "gh pr view", "arguments": {"repo": "o/r", "pr": n}}
-        for n in (42, 43)
-    ]
+    (action,) = report["next_actions"]
+    assert action["command"] == "review-inspect"
+    assert action["arguments"] == {"repo": "o/r", "prs": [42, 43]}
     assert not task(p).get("repair_attempts")

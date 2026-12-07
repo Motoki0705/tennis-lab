@@ -96,18 +96,13 @@ def available(
             if table is None and archived:
                 table = blocker_resolution.table(state, pr)
             args = {"parent": parent, "run_id": run}
-            repair_actions = saved.get("next_actions", [])
-            actions = [*repair_actions, {"command": "merge-status", "arguments": args}]
+            actions = [{"command": "merge-status", "arguments": args}]
             reverify = shown.get("reason") in {
                 "blocker_head_changed",
                 blocker_resolution.REVERIFICATION_REQUIRED,
             }
-            if (
-                not retired
-                and not repair_actions
-                and (
-                    archived or saved.get("resume_stage") == "blocker_wait" or reverify
-                )
+            if not retired and (
+                archived or saved.get("resume_stage") == "blocker_wait" or reverify
             ):
                 pending = [
                     {"pr": item["pr"], "id": item["finding"]["id"]}
@@ -151,6 +146,11 @@ def available(
                     }
                     for t in targets
                     if t["stage"] == "completed"
+                ]
+            if repair_actions := saved.get("next_actions"):
+                actions = [
+                    *repair_actions,
+                    {"command": "merge-status", "arguments": args},
                 ]
             yield Receipt(
                 identifier, float(saved.get("at", 0)), received, event, actions
