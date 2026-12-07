@@ -527,6 +527,7 @@ class ParentSession:
         )
 
         from .notifications import publication_status
+        from .publication_maintenance import status as maintenance_status
 
         row = self.row
         notices = (
@@ -554,11 +555,15 @@ class ParentSession:
         except (ValueError, OSError, KeyError, TypeError):
             publications = None
             inventory_error = "journal_unavailable"
+        maintenance = maintenance_status(
+            self.gh.repo, self.store.directory, self.parent
+        )
         return {
             "repo": self.gh.repo,
             "parent": self.parent,
             "remaining_publications": publications,
             "publication_inventory_error": inventory_error,
+            **({"publication_maintenance": maintenance} if maintenance else {}),
             "publication_recovery": dict(AUTOMATIC_RECOVERY)
             if publications or inventory_error else None,
             "decision_resume_command": decision_resume_command(

@@ -71,6 +71,12 @@ LABELS = {
 }
 CHANGES = {"changed": "変更あり", "unchanged": "変更なし", "unconfirmed": "未確認"}
 NOT_FINAL = "not a final-report observation"
+PROSE_ESCAPES = str.maketrans(
+    {
+        **{char: f"&#{ord(char)};" for char in "\\`*_{}[]()!#|"},
+        **{char: html.escape(char, quote=True) for char in "&<>\"'"},
+    }
+)
 
 
 def prose(value: Any, limit: int = 1400) -> str:
@@ -82,10 +88,7 @@ def prose(value: Any, limit: int = 1400) -> str:
         value = value[:limit] + "…（表示省略・記録本文を参照）"
         # Cutting text can create a credential/private-identifier boundary.
         checker.check(value)
-    escaped = "".join(
-        f"&#{ord(char)};" if char in "\\`*_{}[]()!#|" else html.escape(char, quote=True)
-        for char in value
-    )
+    escaped = value.translate(PROSE_ESCAPES)
     return escaped.replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
 
 

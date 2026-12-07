@@ -8,5 +8,7 @@ WorkingDirectory=%h/projects/tennis-lab
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 UMask=0077
 ExecStart=%h/.local/bin/tl parent --repo Motoki0705/tennis-lab maintain-publications
-TimeoutStartSec=5min
+ExecStopPost=%h/.local/bin/tl parent --repo Motoki0705/tennis-lab maintain-publications --service-exit
+TimeoutStartSec=130s
+TimeoutStopSec=10s
 KillMode=control-group

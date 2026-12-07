@@ -67,6 +67,32 @@ def test_deterministic_hierarchy_and_bidirectional_causal_links() -> None:
     )
 
 
+def test_navigation_path_work_scales_with_its_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = []
+    for child in range(10, 106):
+        row = result()
+        row["scope"].update(issue=child, activity_key=schema.new_id(), delegation=None)
+        rows.append(row)
+    original_path = navigation.PurePosixPath
+    path_visits = 0
+
+    def count_path(path: str) -> Any:
+        nonlocal path_visits
+        path_visits += 1
+        return original_path(path)
+
+    monkeypatch.setattr(navigation, "PurePosixPath", count_path)
+    small = navigation.generate(files(rows[:48]))
+    small_visits = path_visits
+    path_visits = 0
+    large = navigation.generate(files(rows))
+    assert len(large) >= 1.8 * len(small)
+    # A full child lookup per README grows by about 4x for these snapshots.
+    assert path_visits <= 3 * small_visits
+
+
 def test_direct_investigation_parallel_workers_join_and_handoff() -> None:
     worker = history()
     other = result()

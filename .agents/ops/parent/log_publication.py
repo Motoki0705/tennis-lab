@@ -26,6 +26,7 @@ from worker_logs.reconciliation import (
 from worker_logs.schema import integer
 
 from . import metrics
+from .publication_deadline import PublicationBudgetExpired, publication_budget
 from .state import Store
 
 READ_ONLY = {
@@ -128,11 +129,10 @@ def publish_decision_boundary(
     existing = read(log.path.with_name("publication.json"), log.repo, parent)
     require_batch_captures(log, existing)
     limit = {r["id"] for r in log.status() if r["publication_status"] != "published"}
+    publisher = Publisher(root, log, record_ids=limit)
     value: dict[str, Any] = {}
     for _ in range(2):
-        value = Publisher(root, log, record_ids=limit).publish(
-            retry=retry, owner_check=owner_check, actor=actor
-        )
+        value = publisher.publish(retry=retry, owner_check=owner_check, actor=actor)
         if value["state"] != "merged" or value.get("error") or not value["unpublished"]:
             break
         if not any(
@@ -436,8 +436,11 @@ class Continuation:
         if command in EXPLICIT_PUBLICATION and self.generation is None:
             self.error = "log_owner_unavailable"
             return
-        with metrics.timed("publication.worker_logs"):
-            self._sweep(command, allow_batch=allow_batch)
+        try:
+            with metrics.timed("publication.worker_logs"), publication_budget(30):
+                self._sweep(command, allow_batch=allow_batch)
+        except PublicationBudgetExpired:
+            self.error = self.error or "publication_budget_exhausted"
 
     def _sweep(self, command: str, *, allow_batch: bool) -> None:
         try:
@@ -524,6 +527,7 @@ class Continuation:
             self.error = (
                 str(exc) if isinstance(exc, PublicationError) else "publication_failed"
             )
+
     def complete(self, args: Any, value: Any, *, exit_code: int = 0) -> Any:
         from decision_logs import parent_commands as capture
 
@@ -531,8 +535,11 @@ class Continuation:
             value = capture.complete(args, value, exit_code=exit_code)
         self.sweep()
         if self.error and isinstance(value, dict):
-            value = {**value, "publication_error": self.error,
-                     "publication_recovery": dict(AUTOMATIC_RECOVERY)}
+            value = {
+                **value,
+                "publication_error": self.error,
+                "publication_recovery": dict(AUTOMATIC_RECOVERY),
+            }
         return self.finish_exit(args, value)
 
     def failed(self) -> Any:
@@ -630,14 +637,19 @@ class Continuation:
                 if not self._same_owner(owner):
                     self.error = "log_owner_mismatch"
                 else:
-                    published = publish_decisions(
-                        self.repo,
-                        self.parent,
-                        state_dir=self.store.directory,
-                        root=repo_root(),
-                        owner_check=lambda: self._same_owner(self._publication_owner()),
-                    )
+                    with publication_budget(60):
+                        published = publish_decisions(
+                            self.repo,
+                            self.parent,
+                            state_dir=self.store.directory,
+                            root=repo_root(),
+                            owner_check=lambda: self._same_owner(
+                                self._publication_owner()
+                            ),
+                        )
                     self.error = self.error or published.get("error")
+            except PublicationBudgetExpired:
+                self.error = "publication_budget_exhausted"
             except (
                 ValueError,
                 OSError,
@@ -674,6 +686,7 @@ class Continuation:
             )
         return {
             **value,
+            **({"publication_error": self.error} if self.error else {}),
             "publication_exit": checkpoint,
             "remaining_publications": checkpoint["remaining"],
             "publication_inventory_error": None

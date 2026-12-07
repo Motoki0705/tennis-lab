@@ -501,6 +501,9 @@ def parser() -> argparse.ArgumentParser:
         metavar="DELEGATION_ID",
         help="終了確認済みの旧Astra担当と同じPR・branch・worktreeを引き継ぐ",
     )
+    commands.choices["maintain-publications"].add_argument(
+        "--service-exit", action="store_true", help="record the systemd service result"
+    )
     decision_capture.add_parsers(commands)
     for name in forwarding.OWNERS:
         # main() forwards these before parsing; reaching the parser means that
@@ -838,14 +841,26 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             emit(value, indent=2)
             return 2 if value["errors"] else 0
         if args.command == "maintain-publications":
-            from .publication_maintenance import maintain
+            from .publication_maintenance import maintain, record_service_exit
 
-            value = maintain(
-                gh.repo, store, repo_root(),
-                issue_number(args.parent, gh.repo) if args.parent is not None else None,
+            if args.service_exit:
+                if args.parent is not None:
+                    raise ValueError("--service-exit applies to the repository sweep")
+                result = record_service_exit(
+                    gh.repo,
+                    store.directory,
+                    os.environ.get("INVOCATION_ID", ""),
+                    os.environ.get("SERVICE_RESULT", ""),
+                )
+                if result is not None:
+                    emit({"maintenance": result}, indent=2)
+                return 0
+            target = (
+                issue_number(args.parent, gh.repo) if args.parent is not None else None
             )
+            value = maintain(gh.repo, store, repo_root(), target)
             emit(value, indent=2)
-            return 2 if any(item["error"] for item in value["remaining"]) else 0
+            return 0 if value["maintenance"]["status"] == "completed" else 2
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
