@@ -110,7 +110,19 @@ def test_claude_bells_are_durable_private_and_idempotent(
             "minors": [{"prs": [11], "title": "Naming", "detail": "Clarify the variable"}],
             "unchecked": [],
         }
-        engine.emit("blocker", reason="blocker findings require parent instruction")
+        # A previous controller may have saved a severity notification before
+        # delivery. It must still project safe counts and a receipt address.
+        engine.state["events"].append(
+            {
+                "id": 1,
+                "kind": "blocker",
+                "pr": None,
+                "delivered": False,
+                "reason": "blocker findings require parent instruction",
+                "review_counts": {"blockers": 1, "minors": 1, "unchecked": 0},
+            }
+        )
+        engine.deliver()
         engine.pause(
             engine.state["targets"]["11"], f"observation_failed: {path} {credential}"
         )
@@ -138,9 +150,12 @@ def test_claude_bells_are_durable_private_and_idempotent(
         run = engine.state["id"]
         assert records[0]["review_counts"] == {"blockers": 1, "minors": 1, "unchecked": 0}
         assert "blocker 1 / minor 1 / 未確認 0" in messages[0]
+        identifier = importlib.import_module(
+            "lib.ops_review.progression_notify"
+        ).receipt_id(run, 2)
         assert messages[1] == (
-            f"[merge-progression:{run}#2] parent #3 PR #11 parent_wait (observation_failed): "
-            f"parent --parent 3 merge-status --run-id {run}"
+            f"[merge-progression:{run}#2] parent #3 PR #11 parent_wait (observation_failed)。"
+            f"tl parent --parent 3 receive-worker --result-id {identifier}"
         )
         assert " PR #" not in messages[-1]
         public = json.dumps(records + messages)

@@ -136,6 +136,8 @@ def require_committed_progression(
     if "review_run_id" not in saved:
         return  # Existing registrations predate the durable run binding.
     identifier = saved["review_run_id"]
+    if identifier in row.get("progression_holds", {}):
+        raise ValueError("progression_held")
     reason = "repair registration requires a committed progression binding"
     try:
         if identifier not in progression_ids(row):

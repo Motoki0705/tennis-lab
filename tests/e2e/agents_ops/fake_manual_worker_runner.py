@@ -220,6 +220,8 @@ def main() -> int:
     )
     if sequence := os.environ.get("MANUAL_FINAL_SEQUENCE"):
         final = json.loads(sequence)[len(task["worker_runs"]) - 1]
+    elif repair is not None and (blocker := os.environ.get("MANUAL_BLOCKER_REPORT")):
+        final = json.dumps({**json.loads(blocker), "repair_id": repair["repair_id"]})
     elif repair is None and final.strip():
         final += '\n\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}\n'
     (directory / "final.md").write_text(final, encoding="utf-8")

@@ -23,11 +23,27 @@ from parent.policy import digest, number
 from parent.session_records import dispatcher_owned
 from parent.state import Store
 
-KINDS = {"blocker", "parent_wait", "completed", "publication_warning"}
+KINDS = {
+    "blocker",
+    "blocker_objection",
+    "parent_wait",
+    "completed",
+    "publication_warning",
+}
 # Controller reasons can include local exceptions or agent-written text. Only
 # fixed reasons and the fixed part of structured diagnostics cross this boundary.
 PUBLIC_REASONS = {
     "auto_merge_disabled",
+    "archived_blocker_wait",
+    "blocker_creator_missing",
+    "blocker_decisions_required",
+    "blocker_head_changed",
+    "blocker_observation_failed",
+    "blocker_recovery_required",
+    "blocker_repair_failed",
+    "blocker_repair_limit",
+    "blocker_repair_unavailable",
+    "blocker_wait_already_consumed",
     "checkout_interrupted",
     "conflict",
     "creating_worker_changed",
@@ -43,6 +59,7 @@ PUBLIC_REASONS = {
     PRIOR_BLOCKER_REASON,
     "PR merged outside this progression",
     "PR is no longer open",
+    "progression_held",
     "recovery_required",
     "repair_capacity_deferred",
     "repair_failed",
@@ -56,6 +73,10 @@ PUBLIC_REASONS = {
 
 def handles_event(event: dict[str, Any]) -> bool:
     return display_event(event)["kind"] in KINDS
+
+
+def receipt_id(progression: str, event_id: int) -> str:
+    return digest(["progression-receipt", progression, event_id])
 
 
 def record(
@@ -117,8 +138,8 @@ def deliver_bell(
         ),
         message=(
             f"[merge-progression:{identifier}#{event_id}] parent #{parent}{pr}"
-            f" {shown['kind']}{reason}{severity}: parent --parent {parent}"
-            f" merge-status --run-id {identifier}"
+            f" {shown['kind']}{reason}{severity}。tl parent --parent {parent}"
+            f" receive-worker --result-id {receipt_id(identifier, event_id)}"
         ),
         source="tennis-merge-progression",
     )
@@ -138,7 +159,7 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
         return review_stage != "parent_wait"
     if kind == "completed":
         return status != "completed"
-    if kind == "parent_wait":
+    if kind in {"parent_wait", "blocker_objection"}:
         stage: str | None = state["targets"].get(str(pr), {}).get("stage")
         return stage == "transferred" or (
             stage != "parent_wait" and status != "parent_wait"
@@ -159,7 +180,7 @@ def _notice_state(
     return states[identifier]
 
 
-def _matches_run(
+def matches_run(
     state: dict[str, Any],
     identifier: str,
     repo: str,
@@ -205,7 +226,7 @@ def notifications(
         if state is not None and identifier != state["id"]:
             continue
         current = _notice_state(store, states, identifier)
-        if not _matches_run(current, identifier, repo, parent, owners):
+        if not matches_run(current, identifier, repo, parent, owners):
             continue
         events = current["events"]
         if not 1 <= event_id <= len(events):
@@ -236,7 +257,7 @@ def notifications(
             if state is not None and identifier != state["id"]:
                 continue
             current = _notice_state(store, states, identifier)
-            if not _matches_run(current, identifier, repo, parent, owners):
+            if not matches_run(current, identifier, repo, parent, owners):
                 continue
             for event in current["events"]:
                 if (
@@ -255,7 +276,11 @@ def notifications(
                     if field != "owner"
                 },
                 "generation": row["generation"],
-                "acknowledged": _resolved(notice, current),
+                "acknowledged": (
+                    receipt_id(notice["progression_id"], notice["event_id"])
+                    in row.get("progression_receipts", {})
+                    or _resolved(notice, current)
+                ),
             }
             for notice, current in matched
         ),

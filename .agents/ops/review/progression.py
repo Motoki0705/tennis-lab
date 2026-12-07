@@ -26,6 +26,8 @@ from parent.github import GitHubWriteError
 from parent.policy import nonempty, number, object_value
 from parent.state import Store, unique_object
 
+from . import blocker_resolution
+
 POLL_SECONDS = 60
 REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
@@ -42,6 +44,7 @@ BLOCKER_REASON = "blocker findings require parent instruction"
 PRIOR_BLOCKER_REASON = "previous blocker findings require explicit continuation"
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
 ACTIVE_STAGES = {
+    "blocker_wait",
     "gate_wait",
     "dependency_wait",
     "repair_pending",
@@ -90,6 +93,9 @@ class Backend(Protocol):
     ) -> dict[str, Any]: ...
     def recover_repair(
         self, state: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
+    ) -> dict[str, Any] | None: ...
+    def repair_wait(
+        self, target: dict[str, Any], attempt: dict[str, Any]
     ) -> dict[str, Any] | None: ...
     def merge(self, target: dict[str, Any], head: str) -> None: ...
     def issues_completed(self, target: dict[str, Any]) -> bool: ...
@@ -147,6 +153,9 @@ def read_progression_state(path: Path) -> dict[str, Any]:
                 "to": "gate_wait",
             }
     _decode_review(_object(state, "review"))
+    review = state["review"]
+    if review["stage"] == "parent_wait" and review.get("result", {}).get("blockers"):
+        blocker_resolution.initialize(state, archived=True)
     if "review_history" in state:
         for previous in _list(state, "review_history"):
             _decode_review(object_value(previous))
@@ -367,6 +376,8 @@ def validate_state(state: dict[str, Any]) -> bool:
         raise ValueError("unexpected review omission")
     if knowledge:
         nonempty(request.get("evidence"), "knowledge evidence")
+    elif not confirmation:
+        blocker_resolution.validate(state)
     return knowledge
 
 
@@ -464,13 +475,17 @@ class Engine:
             "reason": reason,
             "delivered": False,
             "changes": changes,
+            "at": self.clock(),
         }
-        if kind == "blocker":
-            result = self.state["review"]["result"]
-            event["review_counts"] = {
-                field: len(result[field])
-                for field in ("blockers", "minors", "unchecked")
-            }
+        if kind in {
+            "blocker_objection",
+            "blockers_resolved",
+            "parent_wait",
+            "completed",
+        } and (table := blocker_resolution.table(self.state, pr)):
+            event["blocker_responses"] = table
+        if kind in {"parent_wait", "blocker_objection"} and pr is not None:
+            event["resume_stage"] = self.state["targets"][str(pr)].get("resume_stage")
         self.state["events"].append(event)
         self.save()
 
@@ -486,14 +501,19 @@ class Engine:
                 self.save()
 
     def pause(
-        self, target: dict[str, Any], reason: str, *, resume: str | None = None
+        self,
+        target: dict[str, Any],
+        reason: str,
+        *,
+        resume: str | None = None,
+        kind: str = "parent_wait",
     ) -> None:
         target.update(
             resume_stage=resume or target["stage"], stage="parent_wait", reason=reason
         )
         if all(t["stage"] in INACTIVE_STAGES for t in self.state["targets"].values()):
             self.state["status"] = "parent_wait"
-        self.emit("parent_wait", pr=target["number"], reason=reason)
+        self.emit(kind, pr=target["number"], reason=reason)
 
     def block_start(self, pr: int | None, reason: str) -> None:
         if self.state["status"] in {"completed", "transferred"}:
@@ -536,11 +556,6 @@ class Engine:
                 )
             ):
                 raise ValueError("--prs must select unique PRs awaiting the parent")
-            findings = self.state["review"].get("result", {}).get("blockers", [])
-            if any(
-                str(n) not in selected for finding in findings for n in finding["prs"]
-            ):
-                raise ValueError("blocker continuation must cover all affected PRs")
         reason = self.backend.local(self.state)
         if reason:
             raise ValueError(reason)
@@ -554,12 +569,7 @@ class Engine:
             }
         )
         review = self.state["review"]
-        if (
-            review["stage"] == "parent_wait"
-            and review.get("result", {}).get("blockers")
-        ):
-            review.update(stage="accepted", blocker_continuation=evidence)
-        elif review["stage"] == "parent_wait":
+        if review["stage"] == "parent_wait":
             # A normal continuation re-enters the same round. A retry has
             # already reserved a new round in prepare().
             review.update(stage="running")
@@ -608,7 +618,9 @@ class Engine:
                 ) and prior.get("result", {}).get("blockers"):
                     review = self.state["review"] = copy.deepcopy(prior)
                     self.state["status"] = "parent_wait"
-                    self.emit("blocker", reason=PRIOR_BLOCKER_REASON)
+                    if review["stage"] == "parent_wait":
+                        blocker_resolution.initialize(self.state, archived=True)
+                    self.emit("parent_wait", reason="archived_blocker_wait")
                     return self.state
         while review["stage"] in {"requested", "running"}:
             if (delay := review.get("next_poll", 0) - self.clock()) > 0:
@@ -634,25 +646,16 @@ class Engine:
                 self.save()
                 # Re-entry can launch again only after a proven pre-CLI refusal.
                 result = self.backend.review(self.state, self.path.parent)
-                blocked = bool(result["blockers"])
                 review.pop("error", None)
                 review.pop("publication_retries", None)
                 review["result"] = result
-                if blocked:
-                    review["changes"] = self.backend.changes(self.state)
-                review["stage"] = "parent_wait" if blocked else "accepted"
-                if blocked:
-                    self.state["status"] = "parent_wait"
-                    self.emit("blocker", reason=BLOCKER_REASON)
-                else:
-                    self.save()
+                blocker_resolution.initialize(self.state)
+                self.save()
                 if result.get("publication_errors"):
                     self.emit(
                         "publication_warning",
                         reason="review result is saved; display publication failed",
                     )
-                if blocked:
-                    return self.state
             except RateWait as exc:
                 self.wait_rate(exc, review)
             except RetryReviewPublication:
@@ -675,20 +678,11 @@ class Engine:
                 return self.state
         if review["stage"] == "parent_wait":
             return self.state
-        if (
-            review["stage"] != "not_required"
-            and review["result"]["blockers"]
-            and not review.get("blocker_continuation")
-        ):
-            raise ValueError("review has no approval or explicit blocker continuation")
         self.state["status"] = "running"
         self.save()
         while True:
             for target in self.state["targets"].values():
-                if (
-                    target["stage"] in INACTIVE_STAGES
-                    or target["next_poll"] > self.clock()
-                ):
+                if not self.can_step(target) or target["next_poll"] > self.clock():
                     continue
                 # Commit the reset together with any successful step's state.
                 transient_error = target.pop("transient_error", None)
@@ -702,7 +696,9 @@ class Engine:
                     if isinstance(exc, CapacityError):
                         self.pause(target, f"repair_capacity_deferred: {exc}")
                         continue
-                    if stage in {"merge_pending", "repair_pending"}:
+                    if stage == "repair_pending" and self.blocker_attempt(target):
+                        reason = f"blocker_recovery_required: {exc}"
+                    elif stage in {"merge_pending", "repair_pending"}:
                         reason = "recovery_required"
                     elif isinstance(exc, RateWait):
                         target.update(
@@ -712,20 +708,21 @@ class Engine:
                         self.save()
                         continue
                     elif stage in {
+                        "blocker_wait",
                         "gate_wait",
                         "dependency_wait",
                         "post_merge_wait",
                     } and self.retry_transient_read(target, exc):
                         continue
                     else:
-                        reason = "observation_failed"
+                        reason = (
+                            f"blocker_observation_failed: {exc}"
+                            if stage == "blocker_wait"
+                            else "observation_failed"
+                        )
                     target["error"] = str(exc)
                     self.pause(target, reason)
-            active = [
-                t
-                for t in self.state["targets"].values()
-                if t["stage"] not in INACTIVE_STAGES
-            ]
+            active = [t for t in self.state["targets"].values() if self.can_step(t)]
             if not active:
                 completed = all(
                     t["stage"] in {"completed", "transferred"}
@@ -740,6 +737,22 @@ class Engine:
             delay = min(t["next_poll"] for t in active) - self.clock()
             if delay > 0:
                 self._wait(delay)
+
+    @staticmethod
+    def blocker_attempt(target: dict[str, Any]) -> bool:
+        attempts = target["attempts"]
+        return bool(attempts and attempts[-1].get("details", {}).get("blockers"))
+
+    def can_step(self, target: dict[str, Any]) -> bool:
+        stage = target["stage"]
+        # A multi-PR finding must be resolved on every affected PR before any
+        # target moves through the merge gate.
+        return stage not in INACTIVE_STAGES and (
+            stage == "blocker_wait"
+            or stage == "repair_pending"
+            and self.blocker_attempt(target)
+            or not blocker_resolution.active(self.state)
+        )
 
     def wait_rate(self, error: RateWait, target: dict[str, Any]) -> None:
         target["rate_limit"] = {"resume_at": error.resume_at, "reason": str(error)}
@@ -775,6 +788,9 @@ class Engine:
 
     def step(self, target: dict[str, Any]) -> None:
         stage = target["stage"]
+        if stage == "blocker_wait":
+            self.step_blockers(target)
+            return
         if stage in {"merge_pending", "repair_pending", "post_merge_wait"}:
             blocked = self.backend.local(self.state) or self.backend.human(
                 self.state, target
@@ -790,7 +806,12 @@ class Engine:
                 self.state, target, target["attempts"][-1]
             )
             if report is None:
-                self.pause(target, "recovery_required")
+                self.pause(
+                    target,
+                    "blocker_recovery_required"
+                    if self.blocker_attempt(target)
+                    else "recovery_required",
+                )
             elif report.get("outcome") == "reserved":
                 # #2175 persisted this reservation before claiming a launch.
                 # Reusing its ID cannot start a second runtime.
@@ -825,6 +846,10 @@ class Engine:
             return
         head = pr["head"]["sha"]
         target["observed_head"] = head
+        resolution = target.get("blocker_resolution")
+        if resolution and head != resolution["head"]:
+            self.pause(target, "blocker_head_changed")
+            return
         reason = self.backend.shape(target, pr)
         retries = target.pop("mergeability_retries", 0)
         if reason == MERGEABILITY_UNKNOWN:
@@ -940,6 +965,72 @@ class Engine:
             self.save()
         self.confirm_merge(target)
 
+    def step_blockers(self, target: dict[str, Any]) -> None:
+        resolution = target["blocker_resolution"]
+        findings = blocker_resolution.pending(self.state["review"], target)
+        if not findings:
+            target.update(stage="gate_wait", next_poll=0)
+            self.save()
+            return
+        if blocked := self.backend.local(self.state) or self.backend.human(
+            self.state, target
+        ):
+            self.pause(target, blocked)
+            return
+        responses = resolution["responses"]
+        findings = [
+            finding
+            for finding in findings
+            if responses.get(finding["id"], {}).get("status")
+            not in blocker_resolution.PARENT_REQUIRED
+        ]
+        if not findings:
+            self.pause(target, "blocker_decisions_required", kind="blocker_objection")
+            return
+        if not target.get("worker"):
+            self.pause(target, "blocker_creator_missing")
+            return
+        attempts = [
+            attempt
+            for attempt in target["attempts"]
+            if attempt.get("details", {}).get("blocker_round") == resolution["round"]
+        ]
+        if len(attempts) >= blocker_resolution.LIMIT:
+            self.pause(target, "blocker_repair_limit")
+            return
+        if any(
+            t["stage"] == "repair_pending" and self.blocker_attempt(t)
+            for t in self.state["targets"].values()
+        ):
+            self.later(target)
+            return
+        pr = self.backend.pr(target["number"])
+        observed = pr["head"]["sha"]
+        target["observed_head"] = observed
+        if pr.get("merged") or observed != resolution["head"]:
+            self.pause(target, "blocker_head_changed")
+            return
+        for finding in findings:
+            if responses.get(finding["id"], {}).get("status") == "fix_requested":
+                finding["parent_reason"] = responses[finding["id"]]["reason"]
+        details = {
+            "reason": "resolve formal review blockers",
+            "head": observed,
+            "blocker_round": resolution["round"],
+            "blockers": findings,
+        }
+        if (
+            attempts
+            and attempts[-1].get("report", {}).get("wait")
+            and not attempts[-1].get("wait_rejected")
+        ):
+            result = self.backend.repair_wait(target, attempts[-1])
+            if result is None:
+                self.later(target)
+                return
+            details["wait_result"] = result
+        self.launch_repair(target, details)
+
     def start_repair(self, target: dict[str, Any], reason: str) -> None:
         # Human controls are checked even when the cheap gate short-circuited.
         blocked = self.backend.local(self.state) or self.backend.human(
@@ -948,13 +1039,19 @@ class Engine:
         if blocked:
             self.pause(target, blocked, resume="gate_wait")
             return
-        if len(target["attempts"]) >= REPAIR_LIMIT:
+        if (
+            sum(not a.get("details", {}).get("blockers") for a in target["attempts"])
+            >= REPAIR_LIMIT
+        ):
             self.pause(target, "repair_limit", resume="gate_wait")
             return
         details = {
             "reason": reason,
             "head": target.get("observed_head") or target["head_sha"],
         }
+        self.launch_repair(target, details)
+
+    def launch_repair(self, target: dict[str, Any], details: dict[str, Any]) -> None:
         attempt = {"id": uuid.uuid4().hex, "details": details}
         target["attempts"].append(attempt)
         target["stage"] = "repair_pending"
@@ -967,6 +1064,9 @@ class Engine:
 
     def repaired(self, target: dict[str, Any], report: dict[str, Any]) -> None:
         target["attempts"][-1]["report"] = report
+        if self.blocker_attempt(target):
+            self.blocker_repaired(target, report)
+            return
         if report["outcome"] == "needs_parent":
             self.pause(target, report["parent_request"], resume="gate_wait")
         elif report["outcome"] == "repaired":
@@ -981,6 +1081,8 @@ class Engine:
                     self.pause(target, str(exc), resume="gate_wait")
                     return
                 target.update(comparison)
+            if resolution := target.get("blocker_resolution"):
+                resolution["head"] = report["head_sha"]
             target.update(stage="gate_wait", next_poll=0)
             self.save()
         elif report["outcome"] == "failed":
@@ -988,6 +1090,65 @@ class Engine:
             self.pause(target, f"repair_failed: {report['reason']}", resume="gate_wait")
         else:
             raise ValueError("unknown repair outcome")
+
+    def blocker_repaired(self, target: dict[str, Any], report: dict[str, Any]) -> None:
+        if report["outcome"] != "reported":
+            detail = report.get("reason") or report["parent_request"]
+            code = (
+                "blocker_repair_unavailable"
+                if report["outcome"] == "needs_parent"
+                else "blocker_repair_failed"
+            )
+            self.pause(target, f"{code}: {detail}", resume="blocker_wait")
+            return
+        if wait := report["wait"]:
+            prior_jobs = {
+                job
+                for attempt in target["attempts"][:-1]
+                for job in (attempt.get("report", {}).get("wait") or {}).get(
+                    "job_ids", []
+                )
+            }
+            if prior_jobs.intersection(wait["job_ids"]):
+                target["attempts"][-1]["wait_rejected"] = True
+                self.pause(
+                    target, "blocker_wait_already_consumed", resume="blocker_wait"
+                )
+                return
+            target.update(stage="blocker_wait", next_poll=0)
+            self.save()
+            return
+        resolution = target["blocker_resolution"]
+        head = report["head_sha"]
+        if target.get("rebound_head") and head != resolution["head"]:
+            try:
+                target.update(
+                    self.backend.rebound_snapshot(
+                        target, self.backend.pr(target["number"]), head=head
+                    )
+                )
+            except MergeHold as exc:
+                self.pause(target, str(exc), resume="blocker_wait")
+                return
+        resolution["head"] = head
+        for row in report["responses"]:
+            # The worker reports a single tested, pushed HEAD containing its fixes.
+            resolution["responses"][row["id"]] = {
+                **{key: val for key, val in row.items() if key != "id"},
+                **({"commit": head} if row["status"] == "fixed" else {}),
+                "source": "worker",
+            }
+        target["observed_head"] = head
+        if blocker_resolution.pending(self.state["review"], target):
+            self.pause(
+                target,
+                "blocker_decisions_required",
+                resume="blocker_wait",
+                kind="blocker_objection",
+            )
+        else:
+            target.update(stage="blocker_wait", next_poll=0)
+            self.emit("blockers_resolved", pr=target["number"])
 
     def confirm_merge(self, target: dict[str, Any]) -> None:
         pr = self.backend.pr(target["number"])

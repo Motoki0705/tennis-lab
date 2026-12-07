@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from issues import Issue
+from lib.ops_review import blocker_resolution
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
@@ -192,6 +193,9 @@ def register(
                 )
             entry, _ = snapshot(pr)
         entry["issues"] = issues
+        entry["requirements_sha256"] = requirement_digests(
+            parent, [children[i] for i in issues]
+        )
         entry["dependencies"] = formal_dependencies(
             session, [children[n] for n in issues]
         )
@@ -500,6 +504,7 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
             for t in state["targets"].values()
         ],
         "events": [display_event(event) for event in state["events"]],
+        "blocker_responses": blocker_resolution.table(state),
         "review_usage": review_usage(path, state),
         "decisions": state["decisions"],
     }
@@ -512,10 +517,36 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
         key = f"{request['repo'].casefold()}#{request['parent_issue']}"
         with store.consistent_snapshot():
             row = store.parents.get(key, {})
+        if hold := row.get("progression_holds", {}).get(state["id"]):
+            result["hold"] = hold
         notices = notifications(store, key, row, state=state)
         if notices:
             result["progression_notifications"] = notices
     return result
+
+
+def hold_progression(path: Path, store: Store, identity: str, reason: str) -> None:
+    from parent.github import GitHub
+
+    initial = read_progression_state(path)
+    request = initial["request"]
+    repo, parent = request["repo"], request["parent_issue"]
+    key = f"{repo.casefold()}#{parent}"
+    # A running controller owns state.json. The parent can still fence the
+    # next worker launch or merge submission through the registry.
+    with store.operation(key), store.locked():
+        session = ParentSession(GitHub(repo, store=store), store, parent, identity)
+        row = session.owner()
+        state = read_progression_state(path)
+        if state["request"].get("kind") in {KNOWLEDGE_MERGE, "post_merge_confirmation"}:
+            raise ValueError("merge-hold requires a formal review progression")
+        if state["status"] in {"completed", "transferred"}:
+            raise ValueError("progression is already closed")
+        row.setdefault("progression_holds", {})[state["id"]] = {
+            "reason": nonempty(reason, "hold reason"),
+            "generation": row["generation"],
+        }
+        store.save()
 
 
 def start(path: Path) -> None:
@@ -578,6 +609,7 @@ def continue_progression(
     *,
     prs: list[int] | None = None,
     retry_review: int | None = None,
+    blocker_decisions: dict[str, Any] | None = None,
 ) -> None:
     from lib.ops_review.knowledge_progression import refresh_evidence
     from lib.ops_review.parent_review_impl import reserve_retry
@@ -589,9 +621,17 @@ def continue_progression(
 
     if retry_review is not None and (retry_review < 1 or prs is not None):
         raise ValueError("--retry-review requires a positive round and the full PR set")
-    with controller_lock(path):
+    if blocker_decisions is not None and (retry_review is not None or prs is not None):
+        raise ValueError(
+            "--blocker-decisions selects its own PRs and does not retry review"
+        )
+    request = read_progression_state(path)["request"]
+    repo, parent = request["repo"], request["parent_issue"]
+    key = f"{repo.casefold()}#{parent}"
+    with controller_lock(path), store.operation(key):
         state = read_controller_state(path)
         backend = LiveBackend(state, store)
+        backend.allow_held_continuation = True
         with store.consistent_snapshot():
             session = ParentSession(backend.gh, store, backend.parent, identity)
             bind_owner(session, state)
@@ -604,6 +644,22 @@ def continue_progression(
         engine = Engine(path, backend, state=state)
         if engine.knowledge and retry_review is not None:
             raise ValueError("--retry-review requires a formal review run")
+        if blocker_decisions is not None:
+            prs = blocker_resolution.decide(
+                state, blocker_decisions, lambda n: backend.pr(n)["head"]["sha"]
+            )
+            instruction = json.dumps(blocker_decisions, ensure_ascii=False)
+        elif any(
+            (prs is None or t["number"] in prs)
+            and t["stage"] == "parent_wait"
+            and t.get("resume_stage") == "blocker_wait"
+            and any(
+                row["status"] in blocker_resolution.PARENT_REQUIRED
+                for row in t.get("blocker_resolution", {}).get("responses", {}).values()
+            )
+            for t in state["targets"].values()
+        ):
+            raise ValueError("unresolved objections require --blocker-decisions")
 
         def prepare(value: dict[str, Any]) -> None:
             verify_continuation(backend, value, prs)
@@ -612,9 +668,14 @@ def continue_progression(
             else:
                 if retry_review is not None:
                     reserve_retry(value, path.parent, backend.gh, retry_review)
-                refresh(backend, value, prs, instruction)
+                refresh(backend, value, prs)
 
         engine.continue_run(instruction, prs=prs, prepare=prepare)
+        with store.locked():
+            row = store.parents[key]
+            if state["id"] in row.get("progression_holds", {}):
+                del row["progression_holds"][state["id"]]
+                store.save()
     start(path)
 
 

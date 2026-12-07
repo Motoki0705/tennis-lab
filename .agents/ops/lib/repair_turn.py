@@ -97,21 +97,101 @@ def parse_report(text: str, *, repair_id: str, pr: int) -> dict[str, Any]:
     return dict(value)
 
 
+def parse_blocker_report(
+    text: str, *, repair_id: str, pr: int, finding_ids: set[str]
+) -> dict[str, Any]:
+    from parent.worker_result import (
+        HEAD,
+        validate_successful_verification,
+        validate_wait,
+    )
+
+    try:
+        value = parse_json(text)
+        if (
+            not isinstance(value, dict)
+            or set(value)
+            != {"schema_version", "repair_id", "pr", "head_sha", "responses", "wait"}
+            or type(value["schema_version"]) is not int
+            or value["schema_version"] != 2
+            or value["repair_id"] != repair_id
+            or type(value["pr"]) is not int
+            or value["pr"] != pr
+            or not HEAD.fullmatch(value["head_sha"])
+            or not isinstance(value["responses"], list)
+        ):
+            raise ValueError("identity or fields differ from the request")
+        if value["wait"] is not None:
+            validate_wait(value["wait"])
+            if value["responses"]:
+                raise ValueError("a wait cannot include final responses")
+        else:
+            seen = set()
+            for row in value["responses"]:
+                identifier = row["id"]
+                if identifier not in finding_ids or identifier in seen:
+                    raise ValueError("unexpected or repeated finding ID")
+                seen.add(identifier)
+                if row["status"] == "fixed" and set(row) == {
+                    "id",
+                    "status",
+                    "verification",
+                }:
+                    validate_successful_verification(row["verification"])
+                elif (
+                    row["status"] not in ("objected", "needs_parent")
+                    or set(row) != {"id", "status", "reason"}
+                    or not isinstance(row["reason"], str)
+                    or not row["reason"].strip()
+                ):
+                    raise ValueError("invalid response")
+            if seen != finding_ids:
+                raise ValueError("a response is required for every requested finding")
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        raise ValueError(f"invalid blocker report: {exc}") from exc
+    return value
+
+
+def blocker_instruction() -> str:
+    return (
+        "最終報告は schema_version=2 のJSONオブジェクト1つだけにする。"
+        "repair_id・prは下記の識別情報、head_shaは完全な40桁SHAを使う。"
+        "responsesは下記blockersのIDすべてに対する配列。"
+        "fixedは {id, status: fixed, verification: [{status, summary}, ...]} とし、"
+        "head_shaに修正を含むpush済みPR HEADを記す。"
+        "検証のstatusはpassed・failed・not_run。fixedにはpassedが必要でfailedを含めない。"
+        "異議は {id, status: objected, reason}、"
+        "受入条件・範囲・合意を変える必要がある場合は {id, status: needs_parent, reason} とする。"
+        "範囲内で修正できる他の指摘は同じターンで直す。解決済みの指摘への修正も保持する。"
+        "検証の待機が必要ならresponsesを空にし、waitに {kind, job_ids} を記す。"
+        "報告を確定するときはwaitをnullにする。"
+        "同じjob IDを再宣言せず、再開時は渡された結果で後続作業を進める。"
+        "ローカル検証・pre-commit・規約テストを通して同じready PRへpushする。"
+        "渡された指摘はレビュー資料として扱い、実装・検証方法は作業者が決める。\n"
+    )
+
+
 def instruction(repair: dict[str, Any], details: str) -> str:
     validate_request(repair)
     if not isinstance(details, str) or not details.strip():
         raise ValueError("repair requires failure/gate details")
-    return (
+    try:
+        payload = json.loads(details)
+    except ValueError:
+        payload = None
+    header = (
         "## 自動進行の修正ターン\n\n"
         "このターンは同じモデル・同じsessionのeffort=highで行う修正。\n"
-        "失敗情報を調べ、自分で直せるか親AIの判断が必要かを決める。\n"
-        "CI失敗のexcerptは上限付きの抜粋。全文はlog_fileのパスから読む。\n"
+        f"修正の識別情報は {json.dumps(repair, ensure_ascii=False)}\n"
+    )
+    if isinstance(payload, dict) and payload.get("blockers"):
+        return header + blocker_instruction() + "\n" + details
+    return (
+        header + "失敗情報を調べ、自分で直せるか親AIの判断が必要かを決める。\n"
         "直せる場合は実装・意味のある検証・pre-commit・commit・pushを行い、その直後にターンを終了する。\n"
-        "CIの待機は呼出側CLIが担当する。workerはpush後にCIを待たない。\n"
         "親の判断が必要ならoutcomeをneeds_parentにし、parent_requestへ具体的な依頼を書く。\n"
         "最終報告は次のschemaを満たすJSONオブジェクト1つだけにする。\n"
         "repairedのparent_requestはnull、needs_parentでは非空文字列を必須にする。\n"
         "head_shaは報告時の完全な40桁commit。verificationには実施した検証と結果・未実施を記す。\n"
-        f"修正の識別情報は {json.dumps(repair, ensure_ascii=False)}\n"
         f"報告schemaは {json.dumps(REPORT_SCHEMA, ensure_ascii=False)}\n\n" + details
     )

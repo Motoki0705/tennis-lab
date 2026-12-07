@@ -42,7 +42,7 @@
 
 結び直した run の blocker 対応や自動修正では、修正 HEAD と比較を一緒に保存する。以後に merge-base が変わった場合は親待ちになる。新しい比較を確認し、同じ run に改めて `merge-rebind` を実行する。
 
-結び直しの結果を確認してから `merge-continue --run-id RUN --instruction-file FILE` を実行する。記録専用 PR は受入確認 JSON を FILE に指定する。マージ送信の記録がある run は、保存済みの merge HEAD と GitHub のマージ結果を照合したうえで後確認へ進む。
+結び直しの結果を確認してから `merge-continue --run-id RUN --instruction-file FILE` を実行する。未解決の異議への判断には [判断JSON](review.md#通知を受けたら) を使う。記録専用 PR は受入確認 JSON を FILE に指定する。マージ送信の記録がある run は、保存済みの merge HEAD と GitHub のマージ結果を照合したうえで後確認へ進む。
 
 ## 正式レビューの再試行
 

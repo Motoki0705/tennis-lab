@@ -88,8 +88,8 @@ tl parent evidence-close --apply
 証拠用Issueの作成直後は、POST応答のIssue番号をjournalに保存し、番号を指定して取得した結果と照合する。
 ラベル付き一覧への反映前でも、直接照合が成功し、一覧に競合する紐付けがなければ確定できる。
 
-`receive-worker`・`wait-supplement`・`wait-merge` とレビュー・マージ操作の `--wait` は、起動した[runtime世代](../native/README.md)のまま終了まで待つ。mainの更新は待機を中断しない。中断した待機は、保存済みのrun・監視・進行記録から同じ操作で再開できる。
-待機するCLIが終了した後も、[隔離されたマージcontroller](../review/README.md#実行と保存) は進行を続ける。`wait-merge --run-id RUN --after EVENT` で同じ進行の次のイベントから合流できる。
+`receive-worker`・`wait-supplement` とレビュー・マージ操作の `--wait` は、起動した[runtime世代](../native/README.md)のまま終了まで待つ。mainの更新は待機を中断しない。中断した待機は、保存済みのrun・監視・進行記録から同じ操作で再開できる。
+待機するCLIが終了した後も、[隔離されたマージcontroller](../review/README.md#実行と保存) は進行を続ける。`receive-worker --run-id RUN` で同じ進行の次の未受領イベントを待てる。
 
 状態ルートは実ディレクトリを指定する。状態ルートと `parents/` は実行ユーザーが所有し、上位は root または実行ユーザーが所有する。
 状態ディレクトリ本体と状態ファイルにはグループ・その他への書込み権限を与えない。
@@ -105,7 +105,7 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 `applied` は実際に保存・確認した範囲を示す。起動証拠を確認できない場合は元の予約やrunと `next_actions` を返す。
 作成済みworktreeの予約だけを行う場合は `--reserve-only --branch BRANCH --worktree PATH` を指定する。
 
-`receive-worker` は指定した親の全担当から未受領の出来事を1件返す。応答の `event.kind` は `worker_result`。
+`receive-worker` は指定した親の全担当とレビュー・マージ進行から未受領の出来事を1件返す。`event.kind` が `worker_result` の場合はワーカー報告、`blocker_objection`・`parent_wait`・`completed` などの場合はレビュー進行の結果になる。 [レビュー進行の通知](../review/README.md#手動親への通知)
 `event` は結果ID・終端種別・本文・報告のPR番号と完全HEAD・検証結果・自動再開の要約を持つ。
 旧版の報告に構造化された検証結果がない場合は `verification_source: unconfirmed` を返す。
 担当名・子番号・結果IDで対象を限定でき、`--timeout` の時間満了（終了値124）の後は同じ操作で待てる。

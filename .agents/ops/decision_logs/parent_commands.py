@@ -49,6 +49,7 @@ COMMANDS = {
     "review-request": "review",
     "merge-knowledge": "merge",
     "merge-continue": "resume",
+    "merge-hold": "stop",
     "merge-confirm": "verify",
     "worker-diagnostics": "fetch",
     "publish-worker-log": "publish",

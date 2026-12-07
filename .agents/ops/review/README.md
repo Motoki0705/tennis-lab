@@ -20,8 +20,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 起動の失敗は `controller_start_failed` として進行に記録する。CLIのエラーと `controller.log` で原因を確認し、
 `merge-continue --run-id RUN --instruction-file FILE` で再開できる。
-稼働中のcontrollerへの合流と、checkout更新で `wait-merge` が75を返した場合の再実行は
-[親CLIの待機](../parent/README.md#排他とio) を参照する。
+稼働中のcontrollerからの結果は [親CLIの受領](../parent/README.md#ワーカー終端通知) に届く。
 
 メインcheckoutから `merge_gate.py --state` を直接実行した場合は、同じcheckoutの版を保護する。
 観測間隔で版が変わると中断を `parent_wait` に記録して75を返し、新しいCLIが通知を配送する。
@@ -37,11 +36,11 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 [結果schema](result_schema.json) は `summary`、`blockers`、`minors`、`unchecked` を受け付ける。指摘の重大度と根拠の定義は [レビュアーへの指示](finding_instructions.md) に置く。各指摘は対象PRを `prs` に持ち、対象外PRは保存時に `related_prs` へ移す。minorは最大3件。未確認事項は理由付きのテキストで保存する。
 
-blockerが0件なら進行は承認となり、結果をPRに記録してマージ前検証に入る。blockerがあれば親待ちへ移り、親が同じrunを `merge-continue` で再開する。PRコメントには指摘と未確認事項が見出し付きで載る。minorへの対応は任意とする。
+結果をPRに記録し、blockerがあれば対象PRごとの自動修正に進む。PRコメントには指摘と未確認事項が見出し付きで載る。minorへの対応は任意とする。
 
 コントローラーの再開時は、保存済み結果を使って認証済みの投稿者とコメント本文を照合し、未投稿分を送る。GitHubの一時障害では同じ結果の投稿を自動で再試行する。minorのみの結果で、公開可能なコメントの投稿が再試行後も失敗した場合は、投稿先を示してマージ前に停止する。私的情報など公開の検査に通らなかった本文はローカルに保存し、`publication_warning` を記録する。
 
-保管中の旧レビュー結果は読み取り時に当時の停止指摘をすべて `blockers` に移し、明示続行の記録を `blocker_continuation` に引き継ぐ。この変換は現行・履歴ラウンドに適用し、照会では保管ファイルを書き換えない。中断した旧runnerのfinalは、その完了と保存schemaの照合が取れた場合に回収する。新規の出力検査は現行schemaを使う。
+保管中の旧レビュー結果は読み取り時に停止指摘を `blockers` に移し、明示続行の記録を `blocker_continuation` に引き継ぐ。対応待ちの指摘は未対応のまま `parent_wait`（再開先 `blocker_wait`）として読む。照会では保管ファイルを書き換えない。旧runnerのfinalは、完了と保存schemaを照合して回収する。
 
 ## マージ用の証拠と送信
 
@@ -55,7 +54,7 @@ blockerが0件なら進行は承認となり、結果をPRに記録してマー�
 
 ## マージ前検証とmainの前進
 
-- PR CIは使用しない。正式レビューの承認またはblocker確認後の `merge-continue` に続き、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存を確認してそのままマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。
+- PR CIは使用しない。正式レビューが完了し、すべてのblockerの対応が確定したら、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存を確認してそのHEADを指定してマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。
 - コンフリクトやPR形状エラーがある場合は作成ワーカーの自動修正へ進み、push後は新HEADのマージ前検証（`gate_wait`）へ戻る。
 - マージ後はmerge commitと対象Issueの `closed/completed` を確認して完了にする。
 
@@ -77,8 +76,9 @@ blockerが0件なら進行は承認となり、結果をPRに記録してマー�
 ## 自動修正の入力と失敗
 
 - dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
-- 自動修正の指示には、停止理由（コンフリクト・PR形状エラー等）と対象HEADを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
-- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `gate_wait` から現HEADを読み直す。親がpushした修正に問題がなければマージへ進む。
+- blockerはレビュー結果の順に `B1`、`B2` と採番し、影響を受ける各PRの作成ワーカーの同じsessionへ対象HEADと一緒に渡す。結び直しでレビュー入力が変わった場合は、指摘IDにラウンドを含める（例 `R2-B1`）。未対応の指摘と親の判断理由を次の修正ターンに引き継ぐ。修正は新しいpush済みHEADと指摘ごとの成功した検証を照合する。異議や受入条件・範囲・合意の変更依頼は `blocker_objection`、作成ワーカー不在・再開不能・報告欠落・上限到達は理由付きの `parent_wait` になる。親の操作は [レビューとマージ](../../skills/parent-session/references/review.md#通知を受けたら) を参照する。
+- blocker対応はPRごとに同じレビュー内で最大3ターン。検証待ちからの再開と報告を回収できなかった回も数える。ローカルjob・queueの待機結果はレビューcontrollerが読み、同じ作成ワーカーへ渡す。応答の書式は [修正ターンの指示](../lib/repair_turn.py) にある。修正後は保存済みレビューを使ってマージ前検証に進む。
+- コンフリクト・PR形状の修正には停止理由と対象HEADを渡す。この修正はPRごとに最大3回で、有効な報告なしに終わった回は `repair_failed` となる。親が修正をpushした場合は `merge-continue` が `gate_wait` から現HEADを読み直す。すべての自動修正で共通の指示入力上限を適用する。
 - `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
 
 ## GitHub の再観測
@@ -102,11 +102,10 @@ blockerが0件なら進行は承認となり、結果をPRに記録してマー�
 
 ## 手動親への通知
 
-`blocker`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。`blocker` の呼び鈴とイベントの `review_counts` は、blocker・minor・未確認の件数を表示する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは各担当の未確認件数を親番号付きで表示する。掲示板の名前が未割当でも進行通知は参照できる。
+`blocker_objection`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは各担当の未確認件数を親番号付きで表示する。掲示板の名前が未割当でも進行通知は参照できる。
 自律親はdispatcherのwakeを使う。dispatcherの記録を持つ手動引継ぎ先には現在のセッション役割を照合し、手動親の経路へ送る。
 固定世代のcontrollerが旧形式のイベントを保存した場合は、保存済みrunのrepo・親番号・担当世代とイベントの一致を確認してhookへ表示する。
 引継ぎ前にイベントだけが保存されていた場合も、対象のrunと引継ぎ履歴を照合して受領側に表示する。
 配送結果を確定できない旧形式のイベントには `legacy_controller_event` を表示する。
 
-`merge-status` の `progression_notifications` で呼び鈴の受理、経路不明、受信拒否、配送結果不明、agyのhook待ちを確認できる。`status` には現在の担当世代で未対応の通知を表示する。`merge-status` と `wait-merge` は読み取り専用で、`merge-continue` が再開対象とrun全体の確認済みイベントIDを進行状態と同時に保存する。
-再開時の配送はこの位置を照合する。確認済みの呼び鈴は送信を省略して処理済みとし、他のPRの未確認通知は配送対象に残す。
+`receive-worker` は保存済みイベントから結果を返し、未受領のものを記録する。`blockers_resolved` は対応表を保存するイベントで、マージを進めながら受領できる。`completed` でも対応表とマージ結果を読める。`merge-status` の `blocker_responses` は現在の対応表、`progression_notifications` は呼び鈴の配送状態を返す。受領済み、または続行で処理済みになった通知は `status` の未対応件数から外れる。
