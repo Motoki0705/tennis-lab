@@ -124,11 +124,10 @@ def publish_decision_boundary(
     existing = read(log.path.with_name("publication.json"), log.repo, parent)
     require_batch_captures(log, existing)
     limit = {r["id"] for r in log.status() if r["publication_status"] != "published"}
+    publisher = Publisher(root, log, record_ids=limit)
     value: dict[str, Any] = {}
     for _ in range(2):
-        value = Publisher(root, log, record_ids=limit).publish(
-            retry=retry, owner_check=owner_check, actor=actor
-        )
+        value = publisher.publish(retry=retry, owner_check=owner_check, actor=actor)
         if value["state"] != "merged" or value.get("error") or not value["unpublished"]:
             break
         if not any(

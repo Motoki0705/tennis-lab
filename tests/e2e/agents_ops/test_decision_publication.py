@@ -1742,15 +1742,18 @@ def test_renderer_upgrade_uses_the_same_readme_only_publication_exception(
     env: DecisionEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     log = env.capture()
+    render = navigation.render
 
-    def previous_renderer(files: dict[str, bytes]) -> dict[str, bytes]:
-        generated: dict[str, bytes] = navigation.generate(files)
+    def previous_renderer(
+        files: dict[str, bytes], rows: list[dict[str, Any]]
+    ) -> dict[str, bytes]:
+        generated: dict[str, bytes] = render(files, rows)
         generated[".agents/logs/parents/README.md"] += "\n旧版の派生表示。\n".encode()
         return generated
 
     with monkeypatch.context() as patch:
-        patch.setattr(publication, "generate", previous_renderer)
-        patch.setattr(publication.policy, "generate", previous_renderer)
+        patch.setattr(navigation, "render", previous_renderer)
+        patch.setattr(publication.policy, "render", previous_renderer)
         assert env.decision_publisher(log).publish()["saved_to_main"]
     frozen = log.path.read_bytes()
     old_events = {
@@ -1777,9 +1780,12 @@ def test_renderer_upgrade_does_not_excuse_an_unconfirmed_publication(
     log = env.capture()
     publisher = env.decision_publisher(log)
     original_note = publisher.note
+    render = navigation.render
 
-    def previous_renderer(files: dict[str, bytes]) -> dict[str, bytes]:
-        generated: dict[str, bytes] = navigation.generate(files)
+    def previous_renderer(
+        files: dict[str, bytes], rows: list[dict[str, Any]]
+    ) -> dict[str, bytes]:
+        generated: dict[str, bytes] = render(files, rows)
         generated[".agents/logs/parents/README.md"] += b"\nEarlier derived layout.\n"
         return generated
 
@@ -1789,8 +1795,8 @@ def test_renderer_upgrade_does_not_excuse_an_unconfirmed_publication(
         original_note(batch, status, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(publication, "generate", previous_renderer)
-        patch.setattr(publication.policy, "generate", previous_renderer)
+        patch.setattr(navigation, "render", previous_renderer)
+        patch.setattr(publication.policy, "render", previous_renderer)
         patch.setattr(publisher, "note", interrupted_note)
         with pytest.raises(Crash):
             publisher.publish()

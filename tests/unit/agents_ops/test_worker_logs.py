@@ -72,6 +72,54 @@ def test_inventory_preserves_an_unreadable_namespace_without_entering_it(
     assert "private storage location" not in json.dumps(inventory)
 
 
+def test_maintenance_budget_resumes_at_the_next_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = importlib.import_module("parent.state")
+    maintenance = importlib.import_module("parent.publication_maintenance")
+    store = state.Store(tmp_path / "state")
+    owner = {"session": "codex:owner", "generation": 1, "tasks": {}, "reviews": []}
+    journal.atomic(
+        store.path,
+        {
+            "version": 1,
+            "parents": {
+                "o/r#3": {**owner, "status": "active"},
+                "o/r#9": {**owner, "status": "ended"},
+            },
+        },
+    )
+    attempted = []
+
+    def recover(
+        repo: str,
+        store: Any,
+        root: Path,
+        parent: int,
+        owner: dict[str, Any],
+        stage: Any,
+    ) -> dict[str, Any]:
+        stage("decision_logs")
+        attempted.append(parent)
+        return {"parent": parent, "remaining": [], "error": None}
+
+    monkeypatch.setattr(maintenance, "recover_parent", recover)
+    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", 0)
+    partial = maintenance.maintain("o/r", store, tmp_path, None)["maintenance"]
+    assert partial["status"] == "partial" and partial["unchecked"] == 1
+    assert partial["error"] == "maintenance_budget_exhausted"
+    monkeypatch.setattr(maintenance, "SWEEP_BUDGET_SECONDS", float("inf"))
+    complete = maintenance.maintain("o/r", store, tmp_path, None)["maintenance"]
+    assert complete["status"] == "completed" and complete["unchecked"] == 0
+    assert complete["error"] is None and attempted == [3, 9, 3]
+
+
+def test_public_text_allows_separators_and_rejects_format_controls() -> None:
+    safety.Guard().check("A\tB\r\nC\u2028D")
+    with pytest.raises(journal.PublicationError, match="control_character"):
+        safety.Guard().check("A\u200bB")
+
+
 @pytest.mark.parametrize(
     "value",
     [

@@ -443,6 +443,7 @@ public `Guard` を通す。切詰め後の文章と区切り文字を付けた�
 - schema・graph・metadata・本文・パス・リンクを検査する。必要なREADMEがすべて存在し、
   PRのHEADの正本からの再生成とバイト単位で一致すること。任意の文章、欠落ページ、
   正本から生成されないREADMEの変更を拒否する。
+  公開計画を再利用するのは、検査対象のログツリー全体が生成済みのバイト列と一致する場合に限る。
 - origin/repo、branch、固定marker、HEAD、mainというbase ref、件数と、全ページの
   GitHub PRファイル名/変更種別を確認し、merge直前にPRを再取得する。
 

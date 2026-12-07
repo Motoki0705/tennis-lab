@@ -127,7 +127,11 @@ CLIは委任・レビュー・マージや担当終了で監査記録を捕捉�
 
 運用の導入時に `spin ops install parent-publications` と `spin ops on parent-publications` を実行する。
 `tennis-lab-parent-publications.service` が5分ごとに、担当中と終了済みのワーカーログと判断ログを回収する。
-記録の照合が必要なエラーは `parent status` に残る。原因を直した上で、以下の復旧手順で対象を照合できる。
+回収は担当中の親を先に確認し、開始から120秒を過ぎたら次の親の処理を後の回に回す。
+途中で止まった場合、次回は最後に着手した親の次から確認する。
+`parent status` の `publication_maintenance.sweep` に直近の回収結果、処理段階、親番号、未確認の親数を表示する。
+systemdが時間制限で停止した場合は `service_timeout` を記録する。親を指定した手動回収の結果は `publication_maintenance.targeted` に出る。
+`remaining_publications` で現在の残件と個別の原因を確認し、原因を直した後は以下の復旧手順で対象を照合できる。
 
 ## 状態と復旧CLI
 

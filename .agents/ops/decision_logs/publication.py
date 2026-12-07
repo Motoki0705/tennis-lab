@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -27,7 +28,8 @@ from worker_logs.schema import digest, integer, json_bytes, sha
 from . import publication_policy as policy
 from . import publication_state as storage
 from .journal import Journal
-from .navigation import ROOT, event_path, generate
+from .navigation import ROOT, NavigationSnapshot, event_path, generate
+from .navigation import snapshot as navigation_snapshot
 from .schema import new_id
 
 
@@ -62,6 +64,15 @@ class GitHub(WorkerGitHub):
             page += 1
 
 
+@dataclass(frozen=True)
+class VerifiedPublication:
+    before: dict[str, bytes]
+    after: dict[str, bytes]
+    changes: dict[str, str]
+    parent: int
+    expected: dict[str, bytes]
+
+
 class Publisher:
     def __init__(
         self,
@@ -80,6 +91,9 @@ class Publisher:
         self.transport = GitTransport(self.root, self.path)
         self.document: dict[str, Any] = {}
         self._snapshots: dict[bytes, dict[str, bytes]] = {}
+        self._blobs: dict[bytes, bytes] = {}
+        self._planned: NavigationSnapshot | None = None
+        self._verified: VerifiedPublication | None = None
         self.record_ids = record_ids
         self.owner_check: Callable[[], bool] | None = None
         self.actor: dict[str, Any] | None = None
@@ -116,9 +130,13 @@ class Publisher:
             mode, kind, oid = metadata.split()
             require(mode == b"100644" and kind == b"blob", "unsafe_file_type")
             paths[name.decode("utf-8")] = oid
-        objects: dict[bytes, bytes] = {}
-        if paths:
-            oids = list(dict.fromkeys(paths.values()))
+        # Most blobs are shared by the base, candidate and confirmed main.
+        # The object ID lets later snapshots read just the new Git objects.
+        oids = list(
+            dict.fromkeys(oid for oid in paths.values() if oid not in self._blobs)
+        )
+        if oids:
+            objects = {}
             data = BytesIO(
                 self.transport.git(
                     "cat-file", "--batch", "--buffer", stdin=b"\n".join(oids) + b"\n"
@@ -137,7 +155,8 @@ class Publisher:
                 require(len(content) == size and data.read(1) == b"\n", "git_failed")
                 objects[oid] = content
             require(not data.read(1), "git_failed")
-        files = {name: objects[oid] for name, oid in paths.items()}
+            self._blobs.update(objects)
+        files = {name: self._blobs[oid] for name, oid in paths.items()}
         self._snapshots[tree] = files
         return dict(files)
 
@@ -221,22 +240,35 @@ class Publisher:
         expected = self.expected(batch)
         for name, raw in expected.items():
             require(name not in before or before[name] == raw, "record_already_exists")
-        union = {**before, **expected}
-        union.update(generate(union))
-        return {n: raw for n, raw in union.items() if before.get(n) != raw}
+        self._planned = navigation_snapshot({**before, **expected})
+        return {
+            n: raw for n, raw in self._planned.files.items() if before.get(n) != raw
+        }
 
     def verify(
         self, batch: dict[str, Any], revision: dict[str, Any], head: str | None = None
     ) -> dict[str, str]:
         head = head or revision["head"]
         diff = self.commit_diff(revision, head)
-        policy.verify(
+        candidate = VerifiedPublication(
             self.snapshot(revision["base"]),
             self.snapshot(head),
-            diff,
-            parent=batch["parent"],
-            expected=self.expected(batch),
+            dict(diff),
+            batch["parent"],
+            self.expected(batch),
         )
+        # Git structure is checked on each call. Reuse the expensive canonical
+        # README check only for identical input and output bytes and policy inputs.
+        if candidate != self._verified:
+            policy.verify(
+                candidate.before,
+                candidate.after,
+                candidate.changes,
+                parent=candidate.parent,
+                expected=candidate.expected,
+                planned=self._planned,
+            )
+            self._verified = candidate
         return diff
 
     def commit_diff(
@@ -381,6 +413,10 @@ class Publisher:
         else:
             require(not dirty, "worktree_dirty")
         if head == revision["base"]:
+            # Only exact plan bytes are written to the locked, detached
+            # worktree. A successor can continue these writes after handoff.
+            # Recheck the owner before staging, committing and saving.
+            require_owner(self.owner_check)
             for name, raw in files.items():
                 target = tree / name
                 require(
@@ -391,9 +427,7 @@ class Publisher:
                     ),
                     "worktree_symlink",
                 )
-                require_owner(self.owner_check)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                require_owner(self.owner_check)
                 target.write_bytes(raw)
             # Only the fully validated public file set is force-added; old main's
             # ignore rules may predate this new publication format.
@@ -582,7 +616,9 @@ class Publisher:
         # The current main may include worker files that arrived after the
         # decision batch merged. Their derived navigation must be current too;
         # the old merge tree being canonical is not proof about today's view.
-        canonical = all(saved.get(n) == raw for n, raw in generate(saved).items())
+        canonical = (
+            self._verified is not None and saved == self._verified.after
+        ) or all(saved.get(n) == raw for n, raw in generate(saved).items())
         if not canonical:
             batch.update(
                 state="blocked",
@@ -894,6 +930,8 @@ class Publisher:
     ) -> dict[str, Any]:
         self.owner_check, self.actor = owner_check, actor
         self.publication_actor = None
+        self._planned = None
+        self._verified = None
         with metrics.timed("publication.decision_logs"):
             return self._publish_or_preview(dry_run=dry_run, retry=retry)
 

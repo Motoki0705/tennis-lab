@@ -5,7 +5,9 @@ from __future__ import annotations
 import heapq
 import posixpath
 import re
+from bisect import bisect_left
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -119,16 +121,36 @@ def records(files: dict[str, bytes]) -> list[dict[str, Any]]:
 
 
 def link(source: str, target: str, label: str, anchor: str = "") -> str:
-    relative = posixpath.relpath(target, posixpath.dirname(source))
+    relative = posixpath.relpath("/" + target, posixpath.dirname("/" + source))
     return f"[{prose(label)}]({relative}{anchor})"
 
 
+@dataclass(frozen=True)
+class NavigationSnapshot:
+    files: dict[str, bytes]
+    readmes: dict[str, bytes]
+    event_paths: tuple[str, ...]
+
+
+def snapshot(files: dict[str, bytes]) -> NavigationSnapshot:
+    rows = records(files)
+    readmes = render(files, rows)
+    # The source envelopes and worker triples are unchanged by the overlay.
+    # render() has checked links and anchors against these exact output bytes.
+    return NavigationSnapshot(
+        {**files, **readmes}, readmes, tuple(event_path(row) for row in rows)
+    )
+
+
 def generate(files: dict[str, bytes]) -> dict[str, bytes]:
+    return render(files, records(files))
+
+
+def render(files: dict[str, bytes], rows: list[dict[str, Any]]) -> dict[str, bytes]:
     """Return every required README. No clock, private state, Git, or LLM calls.
 
-    Worker-only parents and event-only turns share the same logical inventory.
+    Rows are the validated records from this exact snapshot.
     """
-    rows = records(files)
     turn_inventory = inventory(files, rows)
     turn_groups = by_prefix(turn_inventory)
     if not rows and not turn_inventory:
@@ -136,7 +158,9 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
     by_id = {r["id"]: r for r in rows}
     labels = {r["id"]: f"{KIND[r['kind']]} {i}" for i, r in enumerate(rows, 1)}
     result_states = states(rows)
-    aggregated = aggregate(rows)
+    repeated = {
+        item["record_ids"][0]: item for item in aggregate(rows) if item["count"] > 1
+    }
     incoming: dict[str, list[str]] = defaultdict(list)
     decisions: dict[str, list[dict[str, Any]]] = defaultdict(list)
     actions: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -152,9 +176,8 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
         elif row["kind"] == "result" and row["data"]["action_id"]:
             action_results[row["data"]["action_id"]].append(row["id"])
 
-    parents = sorted(
-        {r["scope"]["parent"] for r in rows} | {key[1] for key in turn_inventory}
-    )
+    event_parents = {r["scope"]["parent"] for r in rows}
+    parents = sorted(event_parents | {key[1] for key in turn_inventory})
     views: dict[str, list[dict[str, Any]]] = {f"{ROOT}/README.md": rows}
     titles = {f"{ROOT}/README.md": "親の結果・判断記録"}
     turns = {
@@ -235,6 +258,16 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             path,
         )
     }
+    ordered_views = sorted(views)
+    upper_readmes: dict[str, str] = {}
+    child_readmes: dict[str, list[str]] = defaultdict(list)
+    for path in ordered_views:
+        if path == f"{ROOT}/README.md":
+            continue
+        upper = str(PurePosixPath(path).parent.parent / "README.md")
+        upper_readmes[path] = upper
+        if path not in activity_groups:
+            child_readmes[upper].append(path)
     record_pages: dict[str, str] = {}
     detail_pages: dict[str, tuple[str, list[dict[str, Any]], int, int]] = {}
     for path, selected in activity_groups.items():
@@ -304,10 +337,10 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             "#record-" + record_id,
         )
 
-    def latest_action(plan_id: str) -> dict[str, Any] | None:
-        history = actions[plan_id]
+    latest_actions = {}
+    for plan_id, history in actions.items():
         previous = {a["data"]["previous_action_id"] for a in history}
-        return next((a for a in history if a["id"] not in previous), None)
+        latest_actions[plan_id] = next(a for a in history if a["id"] not in previous)
 
     def result_brief(source: str, record_id: str) -> str:
         data = by_id[record_id]["data"]
@@ -325,7 +358,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
         output = []
         for plan in decision["data"]["next_actions"]:
             history = actions[plan["id"]]
-            latest = latest_action(plan["id"])
+            latest = latest_actions.get(plan["id"])
             status = (
                 STATE[latest["data"]["state"]]
                 if latest
@@ -469,7 +502,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
     def counts(selected: list[dict[str, Any]]) -> str:
         reports = [r for r in selected if r["kind"] == "result"]
         pending = sum(
-            (latest := latest_action(p["id"])) is None
+            (latest := latest_actions.get(p["id"])) is None
             or latest["data"]["state"] == "decided_not_executed"
             for r in selected
             if r["kind"] == "decision"
@@ -742,21 +775,22 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                 "",
             ]
         members = {r["id"] for r in selected}
-        for item in aggregated:
-            if item["count"] > 1 and set(item["record_ids"]) <= members:
+        for row in selected:
+            item = repeated.get(row["id"])
+            if (
+                item is not None
+                and item["count"] <= len(members)
+                and members.issuperset(item["record_ids"])
+            ):
                 lines += [
                     f"同条件の取得・確認 {item['count']} 件（{prose(item['first_at'])} 〜 {prose(item['last_at'])}）。原記録は上表に保持。",
                     "",
                 ]
         return lines
 
-    for path, selected in sorted(views.items()):
-        up = (
-            str(PurePosixPath(path).parent.parent / "README.md")
-            if path != f"{ROOT}/README.md"
-            else None
-        )
-        lines = header(path, titles[path], selected, up)
+    for path in ordered_views:
+        selected = views[path]
+        lines = header(path, titles[path], selected, upper_readmes.get(path))
         important = [r for r in selected if r["kind"] == "decision"]
         if important and path != f"{ROOT}/README.md":
             lines += [
@@ -772,15 +806,11 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
             lines += [""]
         if path != f"{ROOT}/README.md":
             lines += ["直近の観測（受入の判定とは別）: " + latest(path, selected), ""]
-        children = sorted(
-            p
-            for p in views
-            if p != path
-            and PurePosixPath(p).parent.parent == PurePosixPath(path).parent
-            and p not in activity_groups
-        )
         lines += catalog(
-            path, "children", "下の階層", [(p, titles[p], views[p]) for p in children]
+            path,
+            "children",
+            "下の階層",
+            [(p, titles[p], views[p]) for p in child_readmes.get(path, ())],
         )
         activities = sorted(
             {event_path(r).rsplit("/", 1)[0] + "/README.md" for r in selected}
@@ -821,7 +851,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                 "",
             ]
         directories = sorted(set(legacy[path]))
-        if directories and path in logical_turns | set(artifact_directories):
+        if directories and (path in logical_turns or path in artifact_directories):
             for directory in directories:
                 lines += [
                     "対応イベントなし: "
@@ -845,7 +875,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
                     f"親 #{p} の既存workerログ"
                     + (
                         "（対応イベントあり）"
-                        if any(r["scope"]["parent"] == p for r in rows)
+                        if p in event_parents
                         else "（対応イベント未確認）"
                     ),
                     views.get(f"{ROOT}/parent-{p}/README.md", []),
@@ -887,6 +917,7 @@ def generate(files: dict[str, bytes]) -> dict[str, bytes]:
 
 def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
     """Check all generated relative targets and record anchors in the same tree."""
+    names: list[str] | None = None
     for source, raw in readmes.items():
         for target in re.findall(r"\]\(([^)]+)\)", raw.decode("utf-8")):
             if urlsplit(target).scheme:
@@ -894,11 +925,16 @@ def validate_links(files: dict[str, bytes], readmes: dict[str, bytes]) -> None:
                 continue
             path, _, anchor = target.partition("#")
             name = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
-            require(
-                name.startswith(ROOT + "/")
-                and (name in files or any(p.startswith(name + "/") for p in files)),
-                "unsafe_reference",
-            )
+            require(name.startswith(ROOT + "/"), "unsafe_reference")
+            if name not in files:
+                if names is None:
+                    names = sorted(files)
+                prefix = name + "/"
+                index = bisect_left(names, prefix)
+                require(
+                    index < len(names) and names[index].startswith(prefix),
+                    "unsafe_reference",
+                )
             if anchor:
                 require(
                     name in files and f'id="{anchor}"'.encode() in files[name],

@@ -124,6 +124,7 @@ class Journal:
             / f"parent-{parent}"
             / "journal.json"
         )
+        self._validated_bytes: bytes | None = None
 
     def _safe_path(self) -> None:
         require(
@@ -353,7 +354,14 @@ class Journal:
         except OSError:
             raise PublicationError("journal_unavailable") from None
         try:
-            return self._validate(decode(raw))
+            row = decode(raw)
+            # Callers may edit the decoded row. Reuse validation only for the
+            # exact bytes read from disk, and always return a fresh object.
+            if raw == self._validated_bytes:
+                return row
+            checked = self._validate(row)
+            self._validated_bytes = raw
+            return checked
         except (PublicationError, TypeError, KeyError, ValueError, OverflowError):
             raise PublicationError("journal_invalid") from None
 

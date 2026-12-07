@@ -7,7 +7,7 @@ from typing import Any
 from worker_logs.journal import require
 from worker_logs.schema import integer
 
-from .navigation import EVENT, event_path, generate, records
+from .navigation import EVENT, NavigationSnapshot, event_path, records, render
 
 
 def changes(raw: bytes) -> dict[str, str]:
@@ -38,11 +38,22 @@ def verify(
     *,
     parent: int,
     expected: dict[str, bytes],
+    planned: NavigationSnapshot | None = None,
 ) -> None:
     """No code, worker-log edits, old event edits, or handwritten README text."""
     require(bool(diff), "unsafe_diff")
     old_records = {event_path(r): before[event_path(r)] for r in records(before)}
-    new_records = {event_path(r): after[event_path(r)] for r in records(after)}
+    # Only an exact match to the entire previously rendered tree can reuse the
+    # plan. A different commit content or base still goes through the policy.
+    if planned is not None and planned.files != after:
+        planned = None
+    new_rows = [] if planned is not None else records(after)
+    new_paths = (
+        planned.event_paths
+        if planned is not None
+        else tuple(event_path(row) for row in new_rows)
+    )
+    new_records = {name: after[name] for name in new_paths}
     require(
         all(new_records.get(n) == raw for n, raw in old_records.items()),
         "record_already_exists",
@@ -53,7 +64,7 @@ def verify(
     )
     added = set(new_records) - set(old_records)
     require(added == set(expected) - set(old_records), "unsafe_diff")
-    generated = generate(after)
+    generated = planned.readmes if planned is not None else render(after, new_rows)
     require(
         all(after.get(n) == raw for n, raw in generated.items()),
         "prepared_content_changed",

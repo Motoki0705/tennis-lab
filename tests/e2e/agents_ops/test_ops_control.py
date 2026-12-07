@@ -838,6 +838,13 @@ def test_issue_maintenance_timer_installs_without_starting(
     assert "Type=oneshot" in service and command in service
     assert "improvement-extract" not in service
     assert "ExecStart=%h/.local/bin/tl parent " in service
+    if target == "parent-publications":
+        assert "TimeoutStartSec=5min" in service
+        assert any(
+            line.startswith("ExecStopPost=%h/.local/bin/tl parent ")
+            and line.endswith("maintain-publications --service-exit")
+            for line in service.splitlines()
+        )
     assert "PYTHONPATH" not in service
     assert [call for call in control.calls() if call[2] != "show"] == [
         ["systemctl", "--user", "daemon-reload"]
