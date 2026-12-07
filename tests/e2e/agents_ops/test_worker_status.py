@@ -523,6 +523,7 @@ def test_identifier_lists_at_display_limits_keep_worker_status_visible(
     assert child["title"] == {**title, "source": "parent_registry.task"}
     assert child["summary"]["message"] == {
         **summary,
+        "kind": "action",
         "received_at": NOW.isoformat(),
         "time_status": "observed",
     }
@@ -559,6 +560,10 @@ def test_summary_last_message_recent_tools_and_legacy_times(fixture: Any) -> Non
         "次の確認を準備する",
     ]
     assert summary["messages"][-2] == summary["message"]
+    assert [entry["kind"] for entry in summary["messages"]] == [
+        "action", "reasoning", "reasoning", "action", "reasoning",
+    ]
+    assert summary["action"]["text"] == ("完了" * 200)[:300]
     assert summary["messages"][2]["status"] == "hidden"
     assert all(step["received_at"] == NOW.isoformat() for step in summary["messages"])
     assert [t["kind"] for t in summary["tools"]] == ["mcp_tool_call", "file_change"]
@@ -580,6 +585,7 @@ def test_summary_last_message_recent_tools_and_legacy_times(fixture: Any) -> Non
     assert legacy["summary"]["tools"][0]["time_status"] == "unavailable"
     assert legacy["summary"]["messages"] == [
         {
+            "kind": "action",
             "status": "visible",
             "text": "旧ログの発言",
             "truncated": False,
@@ -1780,6 +1786,7 @@ def test_worker_status_hides_quoted_paths_inside_code(fixture: Any, value: str) 
     f.record()
     f.events([item("agent_message", text=value)])
     assert f.child()["summary"]["message"] == {
+        "kind": "action",
         "status": "hidden",
         "text": None,
         "truncated": False,
