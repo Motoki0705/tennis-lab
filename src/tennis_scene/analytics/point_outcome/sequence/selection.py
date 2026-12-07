@@ -22,8 +22,16 @@ def most_likely_transitions(
     transitions: Sequence[Row], *, frozen_policy: bool = False,
 ) -> list[Row]:
     """Report stored edges shared by the maximum-weight feasible paths."""
+    selected, _ = rank_transitions(transitions, frozen_policy=frozen_policy)
+    return selected
+
+
+def rank_transitions(
+    transitions: Sequence[Row], *, frozen_policy: bool = False,
+) -> tuple[list[Row], list[Row]]:
+    """Return the selected edges and all edges on equally weighted best paths."""
     if not transitions:
-        return []
+        return [], []
     layers: list[list[Arc]] = [
         [] for _ in range(1 + max(row["stop_layer"] for row in transitions))
     ]
@@ -52,4 +60,4 @@ def most_likely_transitions(
         lattice, reachability(lattice), players=PLAYER_WEIGHT, repairs=REPAIR_WEIGHT,
         frozen_policy=frozen_policy,
     )
-    return [rows[edge] for edge in path.best]
+    return [rows[edge] for edge in path.best], [rows[edge] for edge in path.optimal]

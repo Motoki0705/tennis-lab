@@ -111,6 +111,7 @@ def test_strict_point_rate_consumes_the_ledger_winner(
     held = FactLedger(ledger.scope, tuple(
         replace(
             row, decision=Decision.HELD, value=None, hold_reason="fixture_hold",
+            hold_origin_missing_reason="source_evidence_unavailable",
             prediction_missing_reason=MissingPrediction.NO_CANDIDATE, chain=Chain.ROOT,
         ) if row.kind == "point_winner" else row
         for row in ledger.records
@@ -143,6 +144,7 @@ def test_practical_win_rate_uses_winner_policy_and_retains_rejected_points_in_bo
     original = next(row for row in ledger.records if row.kind == "point_winner" and row.value == "B")
     candidate = Candidate("B", replace(original.source, kind=SourceKind.MATCH_SEQUENCE))
     held = replace(original, decision=Decision.HELD, value=None, hold_reason="multiple_candidates",
+                   hold_origin_missing_reason="source_evidence_unavailable",
                    candidates=(candidate,), prediction=candidate, chain=Chain.ROOT)
     ledger = replace(ledger, records=tuple(held if row == original else row for row in ledger.records))
     policy = FactPolicy("a" * 64, {}, {"ingest": None}, {group_key(held): decision})
@@ -1308,6 +1310,7 @@ def test_practical_score_sources_include_the_predictions_that_complete_the_game(
     initial = next(row for row in ledger.records if row.kind == "score_before" and row.subject.point_id == 2)
     candidate = Candidate(initial.value, replace(initial.source, kind=SourceKind.AUTO_SCORE))
     held = replace(initial, decision=Decision.HELD, value=None, hold_reason="score_before_unresolved",
+                   hold_origin_missing_reason="source_evidence_unavailable",
                    candidates=(candidate,), prediction=candidate, chain=Chain.ROOT)
     ledger = replace(ledger, records=tuple(held if row == initial else row for row in ledger.records))
     for decision in (PolicyDecision.REJECT, PolicyDecision.ESTIMATE):

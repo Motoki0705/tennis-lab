@@ -31,6 +31,7 @@ from src.utils.tennis_scoring import (
 ObservationPolicy = Literal["service", "service_and_end"]
 OBSERVATION_POLICIES: tuple[ObservationPolicy, ...] = ("service", "service_and_end")
 MAX_SCORE_CANDIDATES = 1024
+SCORE_TIE_ABS_TOLERANCE = 1e-12
 _Edge = TypeVar("_Edge")
 _State = TypeVar("_State")
 _Observation = TypeVar("_Observation")
@@ -140,7 +141,7 @@ def ranked_score_transitions(
     peak = max(weights[index] for index, _ in available)
     return tuple(
         (index, edge) for index, edge in available
-        if isclose(weights[index], peak, rel_tol=0, abs_tol=1e-12)
+        if isclose(weights[index], peak, rel_tol=0, abs_tol=SCORE_TIE_ABS_TOLERANCE)
     )
 
 

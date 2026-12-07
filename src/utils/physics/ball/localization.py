@@ -31,6 +31,11 @@ _FLIGHT_DURATION_S = 0.10
 _MINIMUM_SAMPLES = 3
 _SAMPLE_NOISE_M = 0.012
 _GROUND_WEIGHT = 0.30
+MAX_SAMPLE_RESIDUAL_M = 0.30
+MAX_FLIGHT_DISAGREEMENT_M = 0.35
+MAX_EVENT_TIME_SIGMA_S = 0.070
+MIN_NORMALIZED_VELOCITY_CHANGE = 3.0
+MAX_GROUND_HEIGHT_ERROR_M = 0.20
 
 
 def _xyz(vector: Vector) -> XYZ:
@@ -264,13 +269,15 @@ def _estimate(
             ground_gap = float(np.linalg.norm(np.subtract(ground_before[1], ground_after[1])))
 
     reason: FitFailure | None = None
-    if max(before.max_residual_m, after.max_residual_m) > 0.30:
+    if max(before.max_residual_m, after.max_residual_m) > MAX_SAMPLE_RESIDUAL_M:
         reason = "trajectory_residual_too_large"
-    elif gap > 0.35:
+    elif gap > MAX_FLIGHT_DISAGREEMENT_M:
         reason = "trajectory_flights_disagree"
-    elif time_sigma > 0.070 or velocity_change < 3.0:
+    elif time_sigma > MAX_EVENT_TIME_SIGMA_S or velocity_change < MIN_NORMALIZED_VELOCITY_CHANGE:
         reason = "trajectory_time_unresolved"
-    elif height_error is not None and (abs(height_error) > 0.20 or not v_pre[2] < 0 < v_post[2]):
+    elif height_error is not None and (
+        abs(height_error) > MAX_GROUND_HEIGHT_ERROR_M or not v_pre[2] < 0 < v_post[2]
+    ):
         reason = "trajectory_ground_contact_unresolved"
     return EventFit(
         EventEstimate(

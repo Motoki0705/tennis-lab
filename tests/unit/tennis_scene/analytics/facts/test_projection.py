@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy
 from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.score_points import ScorePoints
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
@@ -29,6 +30,7 @@ from src.tennis_scene.analytics.geometry import (
     DEFINITION_VERSION,
     LEGACY_BIN_VERSION,
 )
+from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     PREVIOUS_ASSIGNMENT_VERSION,
@@ -198,8 +200,8 @@ def test_contact_kind_and_subtype(
 
 
 def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() -> None:
-    best = {"local_player_id": 12, "score": 0.71}
-    other = {"local_player_id": 4, "score": 0.69}
+    best = {"local_player_id": 12, "score": 0.71, "contact": {"distance_m": 0.65}}
+    other = {"local_player_id": 4, "score": 0.69, "contact": {"distance_m": 0.73}}
     base = {
         "ball_event_id": 1,
         "id": 1,
@@ -210,8 +212,8 @@ def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() ->
         "margin_to_second": 0.02,
         "rejection_reason": "competing_players",
         "candidates_json": [best, other],
-        "rule_version": "rule.v1",
-        "evidence_json": {"source": "rule"},
+        "rule_version": DEFAULT_THRESHOLDS.rule_version,
+        "evidence_json": {"source": "rule", "frame_uncertainty_s": 0.06},
     }
     ledger = _ledger(
         ball_events=[_event()],
@@ -244,6 +246,15 @@ def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() ->
         0.02,
     )
     assert [candidate.value for candidate in held.candidates] == [12, 4]
+    assert held.hold_origin is not None
+    assert held.hold_origin.thresholds["min_margin"] == 0.18
+    assert held.hold_origin.observations["evidence_json"]["frame_uncertainty_s"] == 0.06
+    assert [
+        item["contact"]["distance_m"] for item in held.hold_origin.observations["candidates_json"]
+    ] == [0.65, 0.73]
+    assert held.hold_origin.prediction_selection is not None
+    assert held.hold_origin.prediction_selection.method == "highest_saved_hitter_score"
+    assert held.hold_origin.prediction_selection.tied is False
     missing = _record(ledger, "shot_hitter", 2)
     assert (
         missing.prediction is None
@@ -251,6 +262,8 @@ def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() ->
     )
     confirmed = _record(ledger, "shot_hitter", 3)
     assert confirmed.value == 12 and confirmed.prediction is None
+    assert "hold_origin" not in confirmed.to_record()
+    assert "hold_origin_missing_reason" not in confirmed.to_record()
 
 
 def test_held_scoring_team_and_rule_server_trace_to_the_unresolved_identity() -> None:
@@ -517,6 +530,7 @@ def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> 
         "zone": None,
         "missing_reason": "contact_zone_boundary_spanned",
         "candidates": ["service_line", "midcourt"],
+        "boundary_distance_m": 0.08,
     })
     row.update(definition_version=DEFINITION_VERSION, bin_version=BIN_VERSION)
     zone = _record(
@@ -524,6 +538,8 @@ def test_fitted_zone_projects_all_boundary_candidates_without_a_prediction() -> 
     )
     assert zone.decision == "held" and zone.prediction is None
     assert zone.prediction_missing_reason == "ambiguous_saved_candidates"
+    assert zone.hold_origin is not None
+    assert zone.hold_origin.observations["contact_zone"]["boundary_distance_m"] == 0.08
     assert [(c.value, c.source.field) for c in zone.candidates] == [
         ("service_line", "quality_json/contact_zone/candidates"),
         ("midcourt", "quality_json/contact_zone/candidates"),
@@ -993,7 +1009,8 @@ def test_serve_number_can_trace_a_replay_only_conflict() -> None:
     assert later.blocking_dependencies == (replay.id,)
 
 
-def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold() -> None:
+@pytest.mark.parametrize("tied", [False, True], ids=["weighted", "tied"])
+def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold(tied: bool) -> None:
     first, second = _event(point_id=1), _event(2, 50, point_id=1)
     sequence = {
         "id": 7,
@@ -1046,10 +1063,13 @@ def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold()
             }},
         }
 
-    def option(row_id: int, index: int, number: int) -> Row:
+    def option(row_id: int, index: int, number: int, local_reason: str) -> Row:
         return {
             "id": row_id, "sequence_run_id": 9, "option_index": index,
-            "evidence": {"serves": [{"attempt": {"source_event_id": "e2", "serve_number": number}}]},
+            "evidence": {
+                "serves": [{"attempt": {"source_event_id": "e2", "serve_number": number}}],
+                "local_outcome": {"winner_side": None, "hold_reason": local_reason},
+            },
         }
 
     ledger = _ledger(
@@ -1063,16 +1083,30 @@ def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold()
         ball_events=[first, second],
         match_sequence_points=[sequence],
         serve_attempts=[stored],
-        match_sequence_options=[option(9, 0, 1), option(10, 1, 2)],
-        match_sequence_transitions=[transition(2, 9, "B", 2.0), transition(3, 10, "A", 0.0)],
+        match_sequence_options=[
+            option(9, 0, 1, "serve_restart_tracking_gap"), option(10, 1, 2, "no_decisive_contact")
+        ],
+        match_sequence_transitions=[
+            transition(2, 9, "B", 0.0 if tied else 2.0), transition(3, 10, "A", 0.0)
+        ],
     )
     winner = _record(ledger, "point_winner", 1)
     assert [item.value for item in winner.candidates] == ["B", "A"]
-    assert winner.prediction is not None and winner.prediction.value == "A"
-    assert winner.prediction.source.table == "match_sequence_transitions"
-    assert winner.prediction.source.row_id == 3
-    assert winner.metadata is not None
-    assert winner.metadata["prediction_path"]["weights"] == {"players": 0.5, "repairs": 2.0}
+    assert winner.hold_origin is not None
+    origin = winner.hold_origin
+    assert origin.upstream_reason_codes == ("no_decisive_contact", "serve_restart_tracking_gap")
+    assert origin.observations["local_winner_resolved"] is False
+    assert [edge["winner_team"] for edge in origin.observations["transitions"]] == ["B", "A"]
+    assert origin.observations["ranking"]["optimal_transition_ids"] == ([2, 3] if tied else [3])
+    assert origin.prediction_selection is not None and origin.prediction_selection.tied is tied
+    if tied:
+        assert winner.prediction is None
+    else:
+        assert winner.prediction is not None and winner.prediction.value == "A"
+        assert winner.prediction.source.table == "match_sequence_transitions"
+        assert winner.prediction.source.row_id == 3
+        assert winner.metadata is not None
+        assert winner.metadata["prediction_path"]["weights"] == {"players": 0.5, "repairs": 2.0}
     cause = _record(ledger, "terminal_cause", 1)
     assert cause.prediction is not None and cause.prediction.value == "out_long"
     assert cause.prediction.source.table == "match_sequence_points"
@@ -1081,14 +1115,63 @@ def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold()
     assert earlier.hold_reason == "serve_result_unobserved" and earlier.chain == "root"
     assert number.blocking_dependencies == (earlier.id,)
     assert number.hold_reason == "prior_serve_result_unresolved"
-    assert number.prediction is not None and number.prediction.value == 2
-    assert number.prediction.source.table == "match_sequence_options"
+    if tied:
+        assert number.prediction is None
+    else:
+        assert number.prediction is not None and number.prediction.value == 2
+        assert number.prediction.source.table == "match_sequence_options"
     assert number.subject.event_id == 2
     assert _record(ledger, "serve_result", 7).value == "in"
     assert _record(ledger, "point_server_player", 7).blocking_dependencies == (
         _record(ledger, "point_server_pair", 7).id,
     )
     assert _record(ledger, "score_before", 1).value == {"points": [0, 1]}
+
+
+def test_score_hold_traces_propagation_and_scene_points_follow_the_same_run() -> None:
+    first, second = {"points": [1, 2]}, {"points": [2, 1]}
+    scores = {
+        "score_after": _fact(None, first, second, hold="multiple_candidates"),
+        "winner_team": _fact("A"),
+    }
+    target = {
+        "id": 7, "sequence_run_id": 9, "clip_id": 2, "point_id": None,
+        "anchor_event_id": None, "anchor_frame": 11, "facts": scores, "attempts": {},
+        "evidence": {"same_point": True, "option_indices": [0]},
+    }
+    prior = {**target, "id": 3, "clip_id": 1, "evidence": {"same_point": True}}
+    next_other_run = {**target, "id": 8, "sequence_run_id": 99, "anchor_frame": 14}
+    clips = [_clip(1, 5), _clip(2, 10)]
+    transition = {
+        "id": 2, "sequence_run_id": 9, "option_id": 9,
+        "start_layer": 0, "stop_layer": 1, "before_state": 0, "after_state": 1,
+        "facts": {"winner_team": "A", "score_after": second},
+        "evidence": {"cost": {"rejected": 0, "local": 0, "players": 0, "repairs": 0, "shared": []}},
+    }
+    tables: dict[str, list[Row]] = {
+        "clips": clips, "match_sequence_points": [next_other_run, target, prior],
+        "match_sequence_options": [{
+            "id": 9, "sequence_run_id": 9, "option_index": 0,
+            "evidence": {"local_outcome": {"winner_side": -1, "hold_reason": None}},
+        }],
+        "match_sequence_transitions": [transition, {
+            **transition, "id": 4, "before_state": 2, "after_state": 3,
+            "facts": {"winner_team": "A", "score_after": first},
+        }],
+    }
+    score = _record(_ledger(**tables), "score_after", 7)
+    assert score.hold_origin is not None
+    assert score.hold_origin.upstream_reason_codes == ("score_uncertainty_propagated",)
+    assert score.hold_origin.observations["local_winner_resolved"] is True
+    assert score.hold_origin.observations["sequence_propagated_only"] is True
+    index = ScorePoints(tables)
+    states = index.scenes({row["id"]: row for row in clips})
+    assert index.key(score) == ("match_sequence_points", 7)
+    key = score.hold_origin.observations["point_ref"]
+    assert states[key]["previous_point_id"] == "match_sequence_points/3"
+    assert states[key]["next_point_id"] is None
+    assert states[key]["score_after"]["candidates"] == [first, second]
+    assert states[key]["winner_team"]["confirmed"] == "A"
 
 
 @pytest.mark.parametrize(
@@ -1355,6 +1438,11 @@ def test_auto_held_candidates_follow_observation_support_not_storage(
     assert winner.value is None and cause.value is None
     assert {candidate.value for candidate in winner.candidates} == {"A", "B"}
     assert {candidate.value for candidate in cause.candidates} == {"net_error", "double_fault"}
+    for fact in (winner, cause):
+        assert fact.hold_origin is not None
+        assert fact.hold_origin.upstream_reason_codes == ("near_line",)
+        assert fact.hold_origin.prediction_selection is not None
+        assert fact.hold_origin.prediction_selection.tied is (fault_weight == 0.5)
     if fault_weight == 0.5:
         assert winner.prediction is None and cause.prediction is None
     else:

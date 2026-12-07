@@ -14,9 +14,11 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_scopes,
     query_records,
 )
+from src.tennis_scene.analytics.facts.auto_path import selected_auto_points
 from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.context import Projection, Tables
 from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.hold_origins import attach_hold_origins
 from src.tennis_scene.analytics.facts.observations import (
     project_contacts,
     project_geometry,
@@ -24,8 +26,10 @@ from src.tennis_scene.analytics.facts.observations import (
     project_pairs,
 )
 from src.tennis_scene.analytics.facts.outcomes import project_gt_labels, project_points
+from src.tennis_scene.analytics.facts.point_origins import PointOrigins
 from src.tennis_scene.analytics.facts.reviewed_teams import bound_reviewed_labels
 from src.tennis_scene.analytics.facts.saved_predictions import add_saved_predictions
+from src.tennis_scene.analytics.facts.sequence_path import sequence_paths
 from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 from src.tennis_scene.analytics.facts.spatial import (
@@ -46,6 +50,7 @@ _FACT_TABLES = (
     "clips",
     "points",
     "event_streams",
+    "point_outcome_predictions",
     "ball_events",
     "shot_hitter_estimates",
     "court_net_profiles",
@@ -93,7 +98,9 @@ def project_facts(
     landings = project_geometry(projection, contacts)
     project_crossing_times(projection, contacts)
     project_position_zones(projection, contacts)
-    sequence = project_points(projection, pairs)
+    paths = sequence_paths(tables, frozen_policy=frozen_policy)
+    auto_paths = selected_auto_points(projection)
+    sequence = project_points(projection, pairs, paths.selected, auto_paths)
     project_serves(projection, sequence, contacts, landings)
     statistics_labels: set[int] = set()
     if selected_gt is not None:
@@ -118,6 +125,7 @@ def project_facts(
         )
     if statistics is not None:
         project_shot_outcomes(projection, statistics.contacts, contacts)
+    attach_hold_origins(projection, PointOrigins(projection, paths, auto_paths))
     mode = configuration["input_mode"] if configuration is not None else None
     if statistics_policy is not None:
         mode = statistics_policy.mode
