@@ -574,7 +574,7 @@ def test_serve_number_can_trace_a_replay_only_conflict() -> None:
     assert later.blocking_dependencies == (replay.id,)
 
 
-def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
+def test_sequence_predicts_from_the_weighted_path_and_keeps_a_prior_serve_hold() -> None:
     first, second = _event(point_id=1), _event(2, 50, point_id=1)
     sequence = {
         "id": 7,
@@ -583,7 +583,7 @@ def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
         "point_id": 1,
         "anchor_event_id": 1,
         "anchor_frame": 20,
-        "evidence": {"same_point": True, "option_indices": [0]},
+        "evidence": {"same_point": True, "option_indices": [0, 1]},
         "facts": {
             "winner_team": _fact(None, "B", "A", hold="multiple_candidates"),
             "terminal_cause": _fact(None, "out_long", hold="point_or_value_unobserved"),
@@ -617,6 +617,22 @@ def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
         "source_kind": "match_sequence",
         "evidence_json": {},
     }
+    def transition(row_id: int, option: int, winner: str, player_cost: float) -> Row:
+        return {
+            "id": row_id, "sequence_run_id": 9, "option_id": option,
+            "start_layer": 0, "stop_layer": 1, "before_state": 0, "after_state": 1,
+            "facts": {"winner_team": winner},
+            "evidence": {"cost": {
+                "rejected": 0, "local": 0.0, "players": player_cost, "repairs": 0, "shared": [],
+            }},
+        }
+
+    def option(row_id: int, index: int, number: int) -> Row:
+        return {
+            "id": row_id, "sequence_run_id": 9, "option_index": index,
+            "evidence": {"serves": [{"attempt": {"source_event_id": "e2", "serve_number": number}}]},
+        }
+
     ledger = _ledger(
         points=[
             _point(
@@ -628,13 +644,16 @@ def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
         ball_events=[first, second],
         match_sequence_points=[sequence],
         serve_attempts=[stored],
-        match_sequence_options=[{"id": 9, "sequence_run_id": 9, "option_index": 0}],
-        match_sequence_transitions=[{"option_id": 9}],
+        match_sequence_options=[option(9, 0, 1), option(10, 1, 2)],
+        match_sequence_transitions=[transition(2, 9, "B", 2.0), transition(3, 10, "A", 0.0)],
     )
     winner = _record(ledger, "point_winner", 1)
     assert [item.value for item in winner.candidates] == ["B", "A"]
-    assert winner.prediction is None
-    assert winner.prediction_missing_reason == "prediction_requires_statistics_runtime"
+    assert winner.prediction is not None and winner.prediction.value == "A"
+    assert winner.prediction.source.table == "match_sequence_transitions"
+    assert winner.prediction.source.row_id == 3
+    assert winner.metadata is not None
+    assert winner.metadata["prediction_path"]["weights"] == {"players": 0.5, "repairs": 2.0}
     cause = _record(ledger, "terminal_cause", 1)
     assert cause.prediction is not None and cause.prediction.value == "out_long"
     assert cause.prediction.source.table == "match_sequence_points"
@@ -643,7 +662,9 @@ def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
     assert earlier.hold_reason == "serve_result_unobserved" and earlier.chain == "root"
     assert number.blocking_dependencies == (earlier.id,)
     assert number.hold_reason == "prior_serve_result_unresolved"
-    assert number.prediction is None and number.subject.event_id == 2
+    assert number.prediction is not None and number.prediction.value == 2
+    assert number.prediction.source.table == "match_sequence_options"
+    assert number.subject.event_id == 2
     assert _record(ledger, "serve_result", 7).value == "in"
     assert _record(ledger, "point_server_player", 7).blocking_dependencies == (
         _record(ledger, "point_server_pair", 7).id,
@@ -818,8 +839,14 @@ def test_unbound_sequence_keeps_the_attempt_and_explains_the_root() -> None:
         assert record.prediction is not None and record.prediction.value == expected
 
 
-def test_auto_score_projects_saved_winner_and_unranked_score_edges() -> None:
-    before = {"points": [0, 0]}
+def test_auto_score_predicts_from_persisted_order_on_a_connected_path() -> None:
+    def state(a: int, b: int) -> Row:
+        return {
+            "count": {"games": [0, 0], "points": [a, b]},
+            "first_server": "A", "team_a_court_side": 1, "hard_tiebreak_phase": 0,
+        }
+
+    before = state(0, 0)
     ledger = _ledger(
         points=[
             _point(
@@ -832,30 +859,41 @@ def test_auto_score_projects_saved_winner_and_unranked_score_edges() -> None:
                     "score_reconstruction": {
                         "transitions": [
                             {
-                                "before": {"count": before},
-                                "after": {"count": {"points": [0, 1]}},
+                                "before": before,
+                                "after": state(0, 1),
                                 "winner": "B",
                                 "server": "A",
                             },
                             {
-                                "before": {"count": before},
-                                "after": {"count": {"points": [1, 0]}},
+                                "before": before,
+                                "after": state(1, 0),
                                 "winner": "A",
                                 "server": "A",
                             },
                         ]
                     }
                 },
-            )
+            ),
+            _point(
+                2, start_frame=70, outcome_prediction_id=8, score_source=None,
+                score_status="unknown", score_before_json=None, score_after_json=None,
+                evidence_json={"score_reconstruction": {"transitions": [
+                    {"before": state(1, 0), "after": state(2, 0), "winner": "A", "server": "A"},
+                    {"before": state(0, 1), "after": state(0, 2), "winner": "B", "server": "A"},
+                ]}},
+            ),
         ],
     )
     winner = _record(ledger, "point_winner", 1)
     assert winner.value == "B" and winner.source.kind == "point_rule"
     previous = _record(ledger, "score_before", 1)
-    assert previous.prediction is not None and previous.prediction.value == before
+    assert previous.prediction is not None and previous.prediction.value == before["count"]
     after = _record(ledger, "score_after", 1)
-    assert after.prediction is None
-    assert after.prediction_missing_reason == "prediction_requires_statistics_runtime"
+    assert after.prediction is not None and after.prediction.value == state(0, 1)["count"]
+    assert after.prediction.source.field.endswith("/transitions/0/after/count")
+    next_score = _record(ledger, "score_after", 2)
+    assert next_score.prediction is not None and next_score.prediction.value == state(0, 2)["count"]
+    assert next_score.prediction.source.field.endswith("/transitions/1/after/count")
 
 
 def test_overlap_keeps_distinct_rows_and_refuses_an_ambiguous_event_match() -> None:

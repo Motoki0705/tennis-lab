@@ -6,6 +6,7 @@ from sqlalchemy import Connection, select
 
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
+    Record,
     export_scopes,
     outcome_gt_scopes,
     query_records,
@@ -35,12 +36,6 @@ _FACT_TABLES = (
     "match_sequence_options",
     "match_sequence_transitions",
 )
-_SUPPORT_COLUMNS = {
-    "match_sequence_options": ("id", "sequence_run_id", "option_index"),
-    "match_sequence_transitions": ("option_id",),
-}
-
-
 def project_facts(tables: Tables, scope: Scope) -> FactLedger:
     projection = Projection(tables)
     contacts = project_contacts(projection)
@@ -62,6 +57,21 @@ def read_facts(
     owner_team_id: int | None = None,
 ) -> FactLedger:
     """Project a fixed scope from the caller's read snapshot."""
+    rows, scope = read_fact_tables(
+        connection, ingest_run_id=ingest_run_id, match_context_id=match_context_id,
+        owner_team_id=owner_team_id,
+    )
+    return project_facts(rows, scope)
+
+
+def read_fact_tables(
+    connection: Connection,
+    *,
+    ingest_run_id: int | None = None,
+    match_context_id: int | None = None,
+    owner_team_id: int | None = None,
+) -> tuple[dict[str, list[Record]], Scope]:
+    """Read the ledger evidence and its ingest pins from one snapshot."""
     if (ingest_run_id is None) == (match_context_id is None):
         raise ValueError("Select exactly one ingest run or match context")
     root_name = "match_contexts" if match_context_id is not None else "ingest_runs"
@@ -99,18 +109,15 @@ def read_facts(
         table.name: [
             dict(row)
             for row in connection.execute(
-                select(
-                    *(
-                        table.c[name]
-                        for name in _SUPPORT_COLUMNS.get(
-                            table.name, tuple(table.c.keys())
-                        )
-                    )
-                )
+                select(table)
                 .where(table.c.owner_team_id == owner, predicate)
                 .order_by(table.c.id)
             ).mappings()
         ]
         for table, predicate in (*scoped_tables, *gt_tables)
     }
-    return project_facts(rows, Scope(owner, run_id, match_context_id))
+    rows["ingest_runs"] = (
+        query_records(connection, DOMAIN_TABLES["ingest_runs"], owner_team_id=owner, row_id=run_id)
+        if match_context_id is not None else root_rows
+    )
+    return rows, Scope(owner, run_id, match_context_id)

@@ -7,13 +7,6 @@ from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
-from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
-    Arc,
-    EvidenceCost,
-    Lattice,
-    reachability,
-    weighted_paths,
-)
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_score_candidates import (
@@ -28,31 +21,6 @@ from src.tennis_scene.analytics.statistics_scoring import (
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ZERO, Side, other_side, require_side
-
-
-def most_likely_transitions(transitions: list[Row]) -> list[Row]:
-    """Choose a connected Viterbi path through the stored minimum-rejection edges."""
-    if not transitions:
-        return []
-    layers: list[list[Arc]] = [[] for _ in range(1 + max(row["stop_layer"] for row in transitions))]
-    rows: dict[tuple[int, Arc], Row] = {}
-    # Ingest saves arcs in graph order. Keep that order for equal-weight paths.
-    for row in sorted(transitions, key=lambda item: item["id"]):
-        cost = row["evidence"]["cost"]
-        arc = Arc(
-            row["before_state"], row["after_state"], row["stop_layer"], row["option_id"],
-            EvidenceCost(**{**cost, "shared": tuple(tuple(pair) for pair in cost["shared"])}),
-        )
-        start = row["start_layer"]
-        layers[start].append(arc)
-        rows[start, arc] = row
-    lattice = Lattice(
-        tuple(sorted({arc.before for arc in layers[0]})),
-        tuple(tuple(layer) for layer in layers),
-    )
-    # The post-review match-sequence weights are fixed for practical.v1.
-    path = weighted_paths(lattice, reachability(lattice), players=0.5, repairs=2.0)
-    return [rows[edge] for edge in path.best]
 
 
 def _service_membership(

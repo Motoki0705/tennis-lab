@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Generic, Literal, TypeVar
 
@@ -102,6 +102,16 @@ class ScoreTransition:
             row["server"],
             row["winner"],
         )
+
+
+def select_score_transition(
+    transitions: Sequence[ScoreTransition], previous: ScoreCandidate | None,
+) -> tuple[int, ScoreTransition]:
+    """Use persisted order for equally supported edges in the feasible prefix."""
+    for index, edge in enumerate(transitions):
+        if previous is None or edge.before == previous:
+            return index, edge
+    raise ValueError("Candidate score transitions do not extend the selected path")
 
 
 @dataclass(frozen=True, slots=True)
