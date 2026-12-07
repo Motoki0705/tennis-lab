@@ -48,7 +48,10 @@ def verification(
         return
     try:
         proof = session.worker_task(child)["verification"]
-        targets = op.row.get("verification_targets", []) if heads is None else []
+        parent_verified = (
+            heads is None or op.row["entrypoint"] == "parent.verify-result"
+        )
+        targets = op.row.get("verification_targets", []) if parent_verified else []
         if not targets and heads is None:
             from pathlib import Path
 
@@ -81,7 +84,7 @@ def verification(
                 proof,
                 artifact="saved parent verification",
                 status="success",
-                observer="machine" if heads is not None else "parent_verification",
+                observer="parent_verification" if parent_verified else "machine",
                 verifies=targets,
                 summary=f"{op.row['entrypoint']}: PRs={proof['prs']}; "
                 + proof["evidence"].splitlines()[0],

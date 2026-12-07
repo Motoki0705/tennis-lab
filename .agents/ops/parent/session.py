@@ -1958,8 +1958,10 @@ class ParentSession:
 
         return record(self, child, value, key)
 
-    def record_result(self, child: int, evidence: str) -> dict[str, Any]:
-        return self.record_results([child], evidence)[0]
+    def record_result(
+        self, child: int, evidence: str, *, pr: int | None = None
+    ) -> dict[str, Any]:
+        return self.record_results([child], evidence, only_pr=pr)[0]
 
     def result_prs(
         self, parent: Issue, selected: list[int]
@@ -1989,8 +1991,12 @@ class ParentSession:
         return by_issue
 
     def record_results(
-        self, selected: list[int], evidence: str | dict[int, str],
-        *, reviewed_heads: dict[int, str] | None = None,
+        self,
+        selected: list[int],
+        evidence: str | dict[int, str],
+        *,
+        reviewed_heads: dict[int, str] | None = None,
+        only_pr: int | None = None,
     ) -> list[dict[str, Any]]:
         """Accept a group with one family/PR observation and one progress update."""
         self.owner()
@@ -2022,8 +2028,10 @@ class ParentSession:
                 "verification evidence",
             )
             prs = [
-                p for p in by_issue[child]
-                if reviewed_heads is None or p["number"] in reviewed_heads
+                p
+                for p in by_issue[child]
+                if (reviewed_heads is None or p["number"] in reviewed_heads)
+                and (only_pr is None or p["number"] == only_pr)
             ]
             if not prs:
                 raise ValueError(f"#{child}: result no longer matches any selected PR")
@@ -2057,10 +2065,15 @@ class ParentSession:
             from decision_logs.parent_sources import verification
 
             verification(
-                self, child,
-                heads={
-                    p["number"]: reviewed_heads[p["number"]] for p in prs
-                } if reviewed_heads is not None else None,
+                self,
+                child,
+                heads={p["number"]: reviewed_heads[p["number"]] for p in prs}
+                if reviewed_heads is not None
+                else (
+                    {p["number"]: p["head"]["sha"] for p in prs}
+                    if only_pr is not None
+                    else None
+                ),
             )
             results.append({"child": child, "prs": [p["number"] for p in prs]})
         progress = {} if observed else self.sync_progress()

@@ -138,6 +138,7 @@ def require_committed_progression(
     saved: dict[str, Any],
 ) -> None:
     """A prepared registry entry gains authority when the run saves its binding."""
+    from lib.ops_review.blocker_resolution import TERMINAL_STAGES
     from lib.ops_review.merge_gate_impl import progression_ids, state_path
     from lib.ops_review.progression import progression_subject, read
 
@@ -163,7 +164,7 @@ def require_committed_progression(
             or state["owner"] != saved["owner"]
             or state["generation"] != saved["generation"]
             or target["number"] != saved["pr"]
-            or target["stage"] in {"completed", "transferred"}
+            or target["stage"] in TERMINAL_STAGES
             or worker["kind"] != "dispatcher"
             or worker["progression_id"] != progression_id
             or worker["child"] != saved["child"]
