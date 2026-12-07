@@ -1,0 +1,3282 @@
+{
+  "counts": {
+    "abs_offset:0.075": {
+      "correct": 579,
+      "held": 9087,
+      "wrong": 54
+    },
+    "abs_offset:0.15": {
+      "correct": 4198,
+      "held": 5511,
+      "wrong": 11
+    },
+    "abs_offset:0.225": {
+      "correct": 7994,
+      "held": 1723,
+      "wrong": 3
+    },
+    "abs_offset:0.3": {
+      "correct": 8757,
+      "held": 962,
+      "wrong": 1
+    },
+    "all": {
+      "correct": 21528,
+      "held": 17283,
+      "wrong": 69
+    },
+    "angle:10": {
+      "correct": 5883,
+      "held": 7010,
+      "wrong": 67
+    },
+    "angle:25": {
+      "correct": 7599,
+      "held": 5360,
+      "wrong": 1
+    },
+    "angle:45": {
+      "correct": 8046,
+      "held": 4913,
+      "wrong": 1
+    },
+    "axis:baseline": {
+      "correct": 10495,
+      "held": 8902,
+      "wrong": 43
+    },
+    "axis:sideline": {
+      "correct": 11033,
+      "held": 8381,
+      "wrong": 26
+    },
+    "noise:exact": {
+      "correct": 4860,
+      "held": 2916
+    },
+    "noise:height_minus": {
+      "correct": 3850,
+      "held": 3891,
+      "wrong": 35
+    },
+    "noise:height_plus": {
+      "correct": 3808,
+      "held": 3958,
+      "wrong": 10
+    },
+    "noise:median": {
+      "correct": 4805,
+      "held": 2971
+    },
+    "noise:p90": {
+      "correct": 4205,
+      "held": 3547,
+      "wrong": 24
+    }
+  },
+  "implementation_head": "d159d67e3cf770faeab616c0b2be5364e74c3ba1",
+  "noise": [
+    {
+      "axis_noise_sigma_m": 0.0,
+      "scenario": "exact",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.016940386690677572,
+      "scenario": "median",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "p90",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_minus",
+      "z_bias_m": -0.07121641362735887
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_plus",
+      "z_bias_m": 0.07121641362735887
+    }
+  ],
+  "seed": 3802,
+  "wrong": [
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.16100140948597275,
+        0.19511982434519315,
+        0.10866339223501556
+      ],
+      "estimated_frame": 3.25,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.05956573165661006,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.053072496539408376,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.16156791328160663,
+        0.2832732409611731,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.016610767296701082,
+      "rms_before": 0.03869630808421474,
+      "search_edge": true,
+      "speed_mps": 10,
+      "time_error_s": 0.028262531564770065,
+      "v_post": [
+        3.8326416210044316,
+        5.165658899824455,
+        0.3704362497929583
+      ],
+      "v_pre": [
+        4.676682289820296,
+        8.045500946714476,
+        -0.7033507928044944
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.249060973323799,
+        0.2920469839623179,
+        0.20057515989834623
+      ],
+      "estimated_frame": 2.75,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.12222949342623433,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.08891286383235766,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2677575238336113,
+        -0.36963967307298895,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.06678075569005203,
+      "rms_before": 0.0299003643069505,
+      "search_edge": true,
+      "speed_mps": 10,
+      "time_error_s": 0.03586635593589474,
+      "v_post": [
+        4.927633130331744,
+        6.782930230453669,
+        0.2738895577417663
+      ],
+      "v_pre": [
+        6.417776678820513,
+        7.269549277413665,
+        -2.9461434463031413
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.17844158973913185,
+        0.25963370362728333,
+        0.04110957015662142
+      ],
+      "estimated_frame": 5.75,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.18928410667586362,
+      "ground_frames": [
+        null,
+        5.755999300933266
+      ],
+      "height_error": -0.003929520463114618,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3150924540679705,
+        -0.4091586488573653,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.038116696133092466,
+      "rms_before": 0.007241612926227398,
+      "search_edge": true,
+      "speed_mps": 10,
+      "time_error_s": 0.017967693777074602,
+      "v_post": [
+        6.7559213129661195,
+        9.385743567279825,
+        1.3689183421701556
+      ],
+      "v_pre": [
+        6.770957589095334,
+        9.71279816035273,
+        -3.006738760335348
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.17844158973913185,
+        0.25963370362728333,
+        0.04110957015662142
+      ],
+      "estimated_frame": 5.75,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.18928410667586362,
+      "ground_frames": [
+        null,
+        5.755999300933266
+      ],
+      "height_error": -0.003929520463114618,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3150924540679705,
+        -0.4091586488573653,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.038116696133092466,
+      "rms_before": 0.007241612926227398,
+      "search_edge": true,
+      "speed_mps": 10,
+      "time_error_s": 0.017967693777074602,
+      "v_post": [
+        6.7559213129661195,
+        9.385743567279825,
+        1.3689183421701556
+      ],
+      "v_pre": [
+        6.770957589095334,
+        9.71279816035273,
+        -3.006738760335348
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.1407419730852777,
+        0.1270884579929575,
+        0.086012105945874
+      ],
+      "estimated_frame": 3.771641483760026,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.004413386221484795,
+      "ground_frames": [
+        4.233676461565876,
+        3.3372154434737253
+      ],
+      "height_error": 0.03125055682948624,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.13733437522821085,
+        0.2672759192791493,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.03224568945120819,
+      "rms_before": 0.04683405813274452,
+      "search_edge": false,
+      "speed_mps": 10,
+      "time_error_s": 0.018417001093490357,
+      "v_post": [
+        4.819928829158768,
+        4.464307906879236,
+        2.173495681685344
+      ],
+      "v_pre": [
+        5.313003664007158,
+        8.111892845845777,
+        -1.8729996450868773
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.18964011934010377,
+        0.2038822657754976,
+        0.3388207203159799
+      ],
+      "estimated_frame": 3.0,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.2025806896192351,
+      "ground_frames": [
+        3.1061917327420434,
+        2.3620794368021545
+      ],
+      "height_error": 0.0727898903255004,
+      "hold": null,
+      "incidence_deg": 45,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.11483559679387893,
+        0.28226204284120837,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.055095200923454296,
+      "rms_before": 0.11102143229396076,
+      "search_edge": false,
+      "speed_mps": 10,
+      "time_error_s": 0.022454298201396543,
+      "v_post": [
+        4.875730774619344,
+        3.8253821125036804,
+        6.2881791499905155
+      ],
+      "v_pre": [
+        3.275641861766197,
+        8.225165516765385,
+        -2.6085981893125703
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2649872249949812,
+        0.3301460193680079,
+        0.07889339079559021
+      ],
+      "estimated_frame": 3.25,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.08959030705841464,
+      "ground_frames": [
+        2.8945919588542095,
+        null
+      ],
+      "height_error": -0.01718660321173939,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.34236228354984055,
+        0.5286038352342245,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.005856667457164036,
+      "rms_before": 0.08067410478173924,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.021912205930504237,
+      "v_post": [
+        9.626011377549954,
+        10.755917835476263,
+        3.330897288106662
+      ],
+      "v_pre": [
+        10.786449353462878,
+        14.182794707611762,
+        -0.8112185702463341
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2649872249949812,
+        0.3301460193680079,
+        0.07889339079559021
+      ],
+      "estimated_frame": 3.25,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.08959030705841464,
+      "ground_frames": [
+        2.8945919588542095,
+        null
+      ],
+      "height_error": -0.01718660321173939,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.34236228354984055,
+        0.5286038352342245,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.005856667457164036,
+      "rms_before": 0.08067410478173924,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.021912205930504237,
+      "v_post": [
+        9.626011377549954,
+        10.755917835476263,
+        3.330897288106662
+      ],
+      "v_pre": [
+        10.786449353462878,
+        14.182794707611762,
+        -0.8112185702463341
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 3,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.2649872249949812,
+        0.3301460193680079,
+        0.07889339079559021
+      ],
+      "estimated_frame": 3.25,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.08959030705841464,
+      "ground_frames": [
+        2.8945919588542095,
+        null
+      ],
+      "height_error": -0.01718660321173939,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.34236228354984055,
+        0.5286038352342245,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.005856667457164036,
+      "rms_before": 0.08067410478173924,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.021912205930504237,
+      "v_post": [
+        9.626011377549954,
+        10.755917835476263,
+        3.330897288106662
+      ],
+      "v_pre": [
+        10.786449353462878,
+        14.182794707611762,
+        -0.8112185702463341
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 5,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13396818997537635,
+        0.17253850769848117,
+        0.20114072362778512
+      ],
+      "estimated_frame": 4.592686306662043,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.06152907728093956,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.10938048063260483,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.21534823122288815,
+        0.2650181506616044,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.04590306209062201,
+      "rms_before": 0.013009842488667123,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.011274720927936932,
+      "v_post": [
+        6.631829285312562,
+        11.244232127741508,
+        1.3921187061416487
+      ],
+      "v_pre": [
+        12.194748275104445,
+        15.89446213071962,
+        -2.3693216435224524
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.10985609456471777,
+        0.13029663694911153,
+        0.10003393032012386
+      ],
+      "estimated_frame": 6.465719000664187,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.0722293212507463,
+      "ground_frames": [
+        6.641511960753668,
+        null
+      ],
+      "height_error": 0.04920511958791987,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2454373503625857,
+        -0.28932404040951676,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.010218159804262059,
+      "rms_before": 0.038562344162686495,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.006657418856175366,
+      "v_post": [
+        10.87541666358813,
+        12.758467232545746,
+        1.5460668550584975
+      ],
+      "v_pre": [
+        12.162845597834712,
+        16.90719656719762,
+        -4.7231063457382945
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.10985609456471777,
+        0.13029663694911153,
+        0.10003393032012386
+      ],
+      "estimated_frame": 6.465719000664187,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.0722293212507463,
+      "ground_frames": [
+        6.641511960753668,
+        null
+      ],
+      "height_error": 0.04920511958791987,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2454373503625857,
+        -0.28932404040951676,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.010218159804262059,
+      "rms_before": 0.038562344162686495,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.006657418856175366,
+      "v_post": [
+        10.87541666358813,
+        12.758467232545746,
+        1.5460668550584975
+      ],
+      "v_pre": [
+        12.162845597834712,
+        16.90719656719762,
+        -4.7231063457382945
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.11419029730834412,
+        0.15385234455867264,
+        0.34094023844716614
+      ],
+      "estimated_frame": 3.133660779724307,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.12137438398958118,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.16245489226602755,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.29027282870448534,
+        0.3148704192721523,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.021012576483359358,
+      "rms_before": 0.07032652341494997,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009273818205310648,
+      "v_post": [
+        8.390159529647626,
+        11.058311527943227,
+        0.008441586181737293
+      ],
+      "v_pre": [
+        12.288271842650904,
+        15.452786521464919,
+        -2.0319172973296244
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.11419029730834412,
+        0.15385234455867264,
+        0.34094023844716614
+      ],
+      "estimated_frame": 3.133660779724307,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.12137438398958118,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.16245489226602755,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.29027282870448534,
+        0.3148704192721523,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.021012576483359358,
+      "rms_before": 0.07032652341494997,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009273818205310648,
+      "v_post": [
+        8.390159529647626,
+        11.058311527943227,
+        0.008441586181737293
+      ],
+      "v_pre": [
+        12.288271842650904,
+        15.452786521464919,
+        -2.0319172973296244
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 3,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.11419029730834412,
+        0.15385234455867264,
+        0.34094023844716614
+      ],
+      "estimated_frame": 3.133660779724307,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.12137438398958118,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.16245489226602755,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.29027282870448534,
+        0.3148704192721523,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.021012576483359358,
+      "rms_before": 0.07032652341494997,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009273818205310648,
+      "v_post": [
+        8.390159529647626,
+        11.058311527943227,
+        0.008441586181737293
+      ],
+      "v_pre": [
+        12.288271842650904,
+        15.452786521464919,
+        -2.0319172973296244
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1887179555068478,
+        0.22743047969247335,
+        0.1452601869775605
+      ],
+      "estimated_frame": 3.4904615938493584,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.037973923728936154,
+      "ground_frames": [
+        3.734078749265338,
+        3.032249447375673
+      ],
+      "height_error": 0.03147989414699534,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.386267150272719,
+        -0.40654002954784996,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.03186414816251248,
+      "rms_before": 0.04879367905887587,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01391511559527617,
+      "v_post": [
+        11.045360964860096,
+        12.85012766314736,
+        1.3794995589602523
+      ],
+      "v_pre": [
+        12.633246451824435,
+        17.869217075788615,
+        -4.986099312532155
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1887179555068478,
+        0.22743047969247335,
+        0.1452601869775605
+      ],
+      "estimated_frame": 3.4904615938493584,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.037973923728936154,
+      "ground_frames": [
+        3.734078749265338,
+        3.032249447375673
+      ],
+      "height_error": 0.03147989414699534,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.386267150272719,
+        -0.40654002954784996,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.03186414816251248,
+      "rms_before": 0.04879367905887587,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01391511559527617,
+      "v_post": [
+        11.045360964860096,
+        12.85012766314736,
+        1.3794995589602523
+      ],
+      "v_pre": [
+        12.633246451824435,
+        17.869217075788615,
+        -4.986099312532155
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1887179555068478,
+        0.22743047969247335,
+        0.1452601869775605
+      ],
+      "estimated_frame": 3.4904615938493584,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.037973923728936154,
+      "ground_frames": [
+        3.734078749265338,
+        3.032249447375673
+      ],
+      "height_error": 0.03147989414699534,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.386267150272719,
+        -0.40654002954784996,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.03186414816251248,
+      "rms_before": 0.04879367905887587,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01391511559527617,
+      "v_post": [
+        11.045360964860096,
+        12.85012766314736,
+        1.3794995589602523
+      ],
+      "v_pre": [
+        12.633246451824435,
+        17.869217075788615,
+        -4.986099312532155
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1887179555068478,
+        0.22743047969247335,
+        0.1452601869775605
+      ],
+      "estimated_frame": 3.4904615938493584,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.037973923728936154,
+      "ground_frames": [
+        3.734078749265338,
+        3.032249447375673
+      ],
+      "height_error": 0.03147989414699534,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": 0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.386267150272719,
+        -0.40654002954784996,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.03186414816251248,
+      "rms_before": 0.04879367905887587,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01391511559527617,
+      "v_post": [
+        11.045360964860096,
+        12.85012766314736,
+        1.3794995589602523
+      ],
+      "v_pre": [
+        12.633246451824435,
+        17.869217075788615,
+        -4.986099312532155
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2773929418848943,
+        0.3155194997421351,
+        0.20056163905399937
+      ],
+      "estimated_frame": 8.25,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.020838194657546334,
+      "ground_frames": [
+        null,
+        7.37340769309365
+      ],
+      "height_error": 0.10287323702526727,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.2394016707681571,
+        0.4103776103285586,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.02522133221069334,
+      "rms_before": 0.058063964956038897,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.01552785009544762,
+      "v_post": [
+        9.583203902704541,
+        11.038206413347107,
+        3.351836358904018
+      ],
+      "v_pre": [
+        10.334449697896165,
+        14.856919068492312,
+        -1.8063497266260151
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.19580297803277852,
+        0.2779311660322715,
+        0.12817677003031333
+      ],
+      "estimated_frame": 8.139976869816197,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.01534581921598951,
+      "ground_frames": [
+        null,
+        7.454998246561098
+      ],
+      "height_error": 0.08292622931980828,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.2889744626803785,
+        0.2981881477364984,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.017635255832612568,
+      "rms_before": 0.019584966851523646,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009584149034825271,
+      "v_post": [
+        8.789948608217694,
+        11.903715460208355,
+        3.4529870973162904
+      ],
+      "v_pre": [
+        11.555969248365816,
+        14.941751807724957,
+        -2.009023884336874
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 5,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.31149680262627694,
+        0.392108124650146,
+        0.11721421222822054
+      ],
+      "estimated_frame": 6.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.09788042302378391,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.020401432909038897,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.225,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.4705904068135896,
+        0.6516598553011462,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.023638755931572015,
+      "rms_before": 0.06815209908704464,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.02886669328548111,
+      "v_post": [
+        8.13947826299458,
+        12.13308931927056,
+        4.0040551399650255
+      ],
+      "v_pre": [
+        9.930481283728508,
+        13.883785830304756,
+        -1.5129126404803677
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 5,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.31149680262627694,
+        0.392108124650146,
+        0.11721421222822054
+      ],
+      "estimated_frame": 6.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.09788042302378391,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.020401432909038897,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.4705904068135896,
+        0.6516598553011462,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.023638755931572015,
+      "rms_before": 0.06815209908704464,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.02886669328548111,
+      "v_post": [
+        8.13947826299458,
+        12.13308931927056,
+        4.0040551399650255
+      ],
+      "v_pre": [
+        9.930481283728508,
+        13.883785830304756,
+        -1.5129126404803677
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 5,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.31149680262627694,
+        0.392108124650146,
+        0.11721421222822054
+      ],
+      "estimated_frame": 6.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.09788042302378391,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.020401432909038897,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.4705904068135896,
+        0.6516598553011462,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.023638755931572015,
+      "rms_before": 0.06815209908704464,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.02886669328548111,
+      "v_post": [
+        8.13947826299458,
+        12.13308931927056,
+        4.0040551399650255
+      ],
+      "v_pre": [
+        9.930481283728508,
+        13.883785830304756,
+        -1.5129126404803677
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 5,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.31149680262627694,
+        0.392108124650146,
+        0.11721421222822054
+      ],
+      "estimated_frame": 6.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.09788042302378391,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.020401432909038897,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.4705904068135896,
+        0.6516598553011462,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.023638755931572015,
+      "rms_before": 0.06815209908704464,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.02886669328548111,
+      "v_post": [
+        8.13947826299458,
+        12.13308931927056,
+        4.0040551399650255
+      ],
+      "v_pre": [
+        9.930481283728508,
+        13.883785830304756,
+        -1.5129126404803677
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 5,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.31149680262627694,
+        0.392108124650146,
+        0.11721421222822054
+      ],
+      "estimated_frame": 6.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.09788042302378391,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": 0.020401432909038897,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.4705904068135896,
+        0.6516598553011462,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.023638755931572015,
+      "rms_before": 0.06815209908704464,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.02886669328548111,
+      "v_post": [
+        8.13947826299458,
+        12.13308931927056,
+        4.0040551399650255
+      ],
+      "v_pre": [
+        9.930481283728508,
+        13.883785830304756,
+        -1.5129126404803677
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.25903199249010844,
+        0.36816510016616,
+        0.1655576994606688
+      ],
+      "estimated_frame": 6.0,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.04216983496693164,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.03131536792361015,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.43497192981381394,
+        0.4815136664422385,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.024861768279377666,
+      "rms_before": 0.09115548420055639,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.026440001129954645,
+      "v_post": [
+        8.580473068469747,
+        12.732692726702046,
+        2.8672393710761783
+      ],
+      "v_pre": [
+        10.585996035381577,
+        12.436926996567824,
+        -0.8291388567317355
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.25903199249010844,
+        0.36816510016616,
+        0.1655576994606688
+      ],
+      "estimated_frame": 6.0,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.04216983496693164,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.03131536792361015,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.43497192981381394,
+        0.4815136664422385,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.024861768279377666,
+      "rms_before": 0.09115548420055639,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.026440001129954645,
+      "v_post": [
+        8.580473068469747,
+        12.732692726702046,
+        2.8672393710761783
+      ],
+      "v_pre": [
+        10.585996035381577,
+        12.436926996567824,
+        -0.8291388567317355
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.25903199249010844,
+        0.36816510016616,
+        0.1655576994606688
+      ],
+      "estimated_frame": 6.0,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.04216983496693164,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.03131536792361015,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.43497192981381394,
+        0.4815136664422385,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.024861768279377666,
+      "rms_before": 0.09115548420055639,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.026440001129954645,
+      "v_post": [
+        8.580473068469747,
+        12.732692726702046,
+        2.8672393710761783
+      ],
+      "v_pre": [
+        10.585996035381577,
+        12.436926996567824,
+        -0.8291388567317355
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.17400553373061992,
+        0.19014641926664688,
+        0.06368320230357459
+      ],
+      "estimated_frame": 8.42953746869134,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.08172084596944962,
+      "ground_frames": [
+        8.198815065931907,
+        8.318402205918925
+      ],
+      "height_error": -0.004828467432133637,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.25069417283497564,
+        0.315192962240288,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.014242486979456351,
+      "rms_before": 0.04682741954935999,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01270191325231201,
+      "v_post": [
+        7.792210381909001,
+        11.438376559560801,
+        3.052963598848418
+      ],
+      "v_pre": [
+        11.212834214347627,
+        15.1980400702678,
+        -2.767461089587137
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.17400553373061992,
+        0.19014641926664688,
+        0.06368320230357459
+      ],
+      "estimated_frame": 8.42953746869134,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.08172084596944962,
+      "ground_frames": [
+        8.198815065931907,
+        8.318402205918925
+      ],
+      "height_error": -0.004828467432133637,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.25069417283497564,
+        0.315192962240288,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.014242486979456351,
+      "rms_before": 0.04682741954935999,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.01270191325231201,
+      "v_post": [
+        7.792210381909001,
+        11.438376559560801,
+        3.052963598848418
+      ],
+      "v_pre": [
+        11.212834214347627,
+        15.1980400702678,
+        -2.767461089587137
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.3,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.225,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.225,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.2688148608813319,
+        0.3111643253052745,
+        0.08145333632816618
+      ],
+      "estimated_frame": 9.25,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06441146036727108,
+      "ground_frames": [
+        null,
+        9.024055743293482
+      ],
+      "height_error": 0.013693588438453405,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.54284990634475,
+        0.6515528825845218,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.028943458967243634,
+      "rms_before": 0.03011438537574204,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.024490890464675192,
+      "v_post": [
+        7.583949232831905,
+        11.389696273810227,
+        2.6079568209445605
+      ],
+      "v_pre": [
+        10.885124390700286,
+        13.407394703119285,
+        -0.27217860613040634
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.38304394192812163,
+        0.47714757326573476,
+        0.1914275395233035
+      ],
+      "estimated_frame": 6.79199463271222,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.12119784008674124,
+      "ground_frames": [
+        7.213742099603968,
+        null
+      ],
+      "height_error": 0.061200711355309176,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_plus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3666187398200439,
+        -0.5559032874260041,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.07019914165167213,
+      "rms_before": 0.05094149857481217,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.026443166952110485,
+      "v_post": [
+        10.986051825379866,
+        16.547267863351436,
+        2.632539793259842
+      ],
+      "v_pre": [
+        13.351595240645404,
+        15.728003959038887,
+        -5.066240960073752
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1487758823393191,
+        0.19493131946142117,
+        0.1293099440618793
+      ],
+      "estimated_frame": 3.0,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.05554173935356142,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.06319013838145526,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.232817284502988,
+        -0.2862792976545383,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.05731188361703017,
+      "rms_before": 0.028762129201858264,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.011071738634178334,
+      "v_post": [
+        10.40312728410014,
+        13.142099982926606,
+        1.5549233458662768
+      ],
+      "v_pre": [
+        11.827733544416077,
+        16.800296308757755,
+        -4.624216609768728
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.1487758823393191,
+        0.19493131946142117,
+        0.1293099440618793
+      ],
+      "estimated_frame": 3.0,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.05554173935356142,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.06319013838145526,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.232817284502988,
+        -0.2862792976545383,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.05731188361703017,
+      "rms_before": 0.028762129201858264,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.011071738634178334,
+      "v_post": [
+        10.40312728410014,
+        13.142099982926606,
+        1.5549233458662768
+      ],
+      "v_pre": [
+        11.827733544416077,
+        16.800296308757755,
+        -4.624216609768728
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.15940825317646298,
+        0.24086461254587802,
+        0.05138452432031912
+      ],
+      "estimated_frame": 2.884089334202413,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.027229145662366776,
+      "ground_frames": [
+        null,
+        3.9010182955385613
+      ],
+      "height_error": -0.016079973426658862,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2167377847195475,
+        -0.3612718185860885,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.057081440408212926,
+      "rms_before": 0.03614204083487694,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.009113620916780849,
+      "v_post": [
+        10.173726717128934,
+        14.193434092462914,
+        1.3852434705865142
+      ],
+      "v_pre": [
+        12.700998041984903,
+        14.894653618530151,
+        -4.224371050402598
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.14109967112019522,
+        0.1434276053678059,
+        0.08365626631004466
+      ],
+      "estimated_frame": 8.25,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.07539170627174815,
+      "ground_frames": [
+        7.680661756857468,
+        null
+      ],
+      "height_error": -0.04765151716098893,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.16809028878218785,
+        0.26503062784469,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.031258928366133885,
+      "rms_before": 0.07528171752454689,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.007616723194276966,
+      "v_post": [
+        10.271542644271959,
+        11.070514448872565,
+        4.171382881127146
+      ],
+      "v_pre": [
+        11.524128229536874,
+        14.627323740129652,
+        -3.782165171527137
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.1766410638844314,
+        0.22564931544190578,
+        0.09476484564638693
+      ],
+      "estimated_frame": 5.75,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.024041300807455635,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.035084653259931,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.21961106900385172,
+        -0.32244150813434197,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.059546570067616024,
+      "rms_before": 0.04412379680926769,
+      "search_edge": true,
+      "speed_mps": 20,
+      "time_error_s": 0.014621614723743697,
+      "v_post": [
+        9.710662198861211,
+        12.97734326932106,
+        0.8222944082789069
+      ],
+      "v_pre": [
+        12.330514354219943,
+        16.87515245090295,
+        -3.861757730859977
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.21390277461429696,
+        0.250678918186232,
+        0.14763851157470884
+      ],
+      "estimated_frame": 3.0,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.07506469999685883,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.054450475022740835,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.32712887634365795,
+        -0.3237888030753455,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.06313629391879368,
+      "rms_before": 0.03258778297504713,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.015219786611024178,
+      "v_post": [
+        11.622062536358934,
+        13.250166295547084,
+        1.8177380557916294
+      ],
+      "v_pre": [
+        10.860546651368598,
+        16.859830793716842,
+        -4.753823366058735
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.21219779283611437,
+        0.296189912702675,
+        0.13801970039008993
+      ],
+      "estimated_frame": 2.8016247718346095,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.10604853763345487,
+      "ground_frames": [
+        2.8527119049383844,
+        null
+      ],
+      "height_error": -0.022012318224298184,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3501953664122497,
+        -0.3796127238060516,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.07244446256900024,
+      "rms_before": 0.034956600645486016,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.015742511245937636,
+      "v_post": [
+        10.187746443546676,
+        13.841877391322129,
+        0.737701065021667
+      ],
+      "v_pre": [
+        11.238310909539589,
+        19.513837890563764,
+        -4.008422050781168
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.21219779283611437,
+        0.296189912702675,
+        0.13801970039008993
+      ],
+      "estimated_frame": 2.8016247718346095,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.10604853763345487,
+      "ground_frames": [
+        2.8527119049383844,
+        null
+      ],
+      "height_error": -0.022012318224298184,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3501953664122497,
+        -0.3796127238060516,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.07244446256900024,
+      "rms_before": 0.034956600645486016,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.015742511245937636,
+      "v_post": [
+        10.187746443546676,
+        13.841877391322129,
+        0.737701065021667
+      ],
+      "v_pre": [
+        11.238310909539589,
+        19.513837890563764,
+        -4.008422050781168
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.20461637187776582,
+        0.30581152304639103,
+        0.07859574185310758
+      ],
+      "estimated_frame": 5.803961177849916,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.084416137374765,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.021554929570360787,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2933543935144213,
+        -0.43201653326526757,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.06696643298379008,
+      "rms_before": 0.058572547677711785,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.016526491090235167,
+      "v_post": [
+        10.37731228086882,
+        14.671231202098715,
+        0.33339471913044544
+      ],
+      "v_pre": [
+        13.047228590657031,
+        15.74532653158664,
+        -3.7243508623882455
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "sideline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.20461637187776582,
+        0.30581152304639103,
+        0.07859574185310758
+      ],
+      "estimated_frame": 5.803961177849916,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.084416137374765,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.021554929570360787,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2933543935144213,
+        -0.43201653326526757,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.06696643298379008,
+      "rms_before": 0.058572547677711785,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.016526491090235167,
+      "v_post": [
+        10.37731228086882,
+        14.671231202098715,
+        0.33339471913044544
+      ],
+      "v_pre": [
+        13.047228590657031,
+        15.74532653158664,
+        -3.7243508623882455
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.21180992962960193,
+        0.2790467821845063,
+        0.0673491806506844
+      ],
+      "estimated_frame": 5.916249220157356,
+      "fps": 60,
+      "frame_phase": 0.4,
+      "gap": 0.01675111068516124,
+      "ground_frames": [
+        5.826901651026028,
+        7.022128269716531
+      ],
+      "height_error": -0.004229695072234904,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.2620871836231976,
+        -0.4001857081353246,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.06008096624070858,
+      "rms_before": 0.05214059710802911,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.017949699567266122,
+      "v_post": [
+        9.94924934464068,
+        13.758974227315733,
+        0.25489885020082464
+      ],
+      "v_pre": [
+        12.395644399704596,
+        16.112107724152835,
+        -3.639488698634374
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.20405010348676644,
+        0.20811135284653323,
+        0.16446431145622945
+      ],
+      "estimated_frame": 9.160210808654748,
+      "fps": 60,
+      "frame_phase": 0.75,
+      "gap": 0.07447043155409375,
+      "ground_frames": [
+        null,
+        null
+      ],
+      "height_error": -0.09948850554936227,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.21306650594792148,
+        0.312007342070976,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.0383208355580315,
+      "rms_before": 0.06938941032806506,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.013461535422306978,
+      "v_post": [
+        11.45705144004678,
+        12.353100840986583,
+        6.00778320622363
+      ],
+      "v_pre": [
+        11.533009410795774,
+        15.303771363597907,
+        -2.558926911635539
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "baseline",
+      "before": 8,
+      "call": "in",
+      "error_xyz_m": [
+        0.10409358883927712,
+        0.13875005548388172,
+        0.15921113757481103
+      ],
+      "estimated_frame": 6.659575675029561,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.1425251302401974,
+      "ground_frames": [
+        6.620847850006696,
+        6.403881784453106
+      ],
+      "height_error": 0.012292442504579046,
+      "hold": null,
+      "incidence_deg": 25,
+      "noise": "p90",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.10487604359393149,
+        -0.2276063702007175,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.026595579411732764,
+      "rms_before": 0.05043019049004256,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.005645923500523556,
+      "v_post": [
+        6.859864474137707,
+        12.102679310507865,
+        4.677976720947275
+      ],
+      "v_pre": [
+        13.258843391009327,
+        15.904931822053697,
+        -12.174752510507272
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.4298270572912457,
+        0.6195978106253609,
+        0.12915719299036815
+      ],
+      "estimated_frame": 8.154845528171837,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.059115009684125475,
+      "ground_frames": [
+        null,
+        8.09075906733723
+      ],
+      "height_error": 0.022578944250569513,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.5283187840110779,
+        0.7235320439750637,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.01615215438224329,
+      "rms_before": 0.1006684866067508,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.026825180835954417,
+      "v_post": [
+        15.127211781207022,
+        19.859821725186862,
+        4.4221973145204805
+      ],
+      "v_pre": [
+        15.925548811627577,
+        22.382522802025274,
+        -1.327071167042547
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.4298270572912457,
+        0.6195978106253609,
+        0.12915719299036815
+      ],
+      "estimated_frame": 8.154845528171837,
+      "fps": 30,
+      "frame_phase": 0.1,
+      "gap": 0.059115009684125475,
+      "ground_frames": [
+        null,
+        8.09075906733723
+      ],
+      "height_error": 0.022578944250569513,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.5283187840110779,
+        0.7235320439750637,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.01615215438224329,
+      "rms_before": 0.1006684866067508,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.026825180835954417,
+      "v_post": [
+        15.127211781207022,
+        19.859821725186862,
+        4.4221973145204805
+      ],
+      "v_pre": [
+        15.925548811627577,
+        22.382522802025274,
+        -1.327071167042547
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.1823162089474076,
+        0.22834732957848575,
+        0.09013100794437254
+      ],
+      "estimated_frame": 3.0,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.015156188244004195,
+      "ground_frames": [
+        3.1779281728906636,
+        2.8537631496029
+      ],
+      "height_error": 0.0217115113766206,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.27508341909964906,
+        0.4233540079734205,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.029435187977976278,
+      "rms_before": 0.01546020165345165,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.01026091126746232,
+      "v_post": [
+        15.604867610386927,
+        19.47210683470929,
+        5.1588636489923285
+      ],
+      "v_pre": [
+        18.161128831094214,
+        23.883010506554683,
+        -3.0346339930179296
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.1823162089474076,
+        0.22834732957848575,
+        0.09013100794437254
+      ],
+      "estimated_frame": 3.0,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.015156188244004195,
+      "ground_frames": [
+        3.1779281728906636,
+        2.8537631496029
+      ],
+      "height_error": 0.0217115113766206,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.27508341909964906,
+        0.4233540079734205,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.029435187977976278,
+      "rms_before": 0.01546020165345165,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.01026091126746232,
+      "v_post": [
+        15.604867610386927,
+        19.47210683470929,
+        5.1588636489923285
+      ],
+      "v_pre": [
+        18.161128831094214,
+        23.883010506554683,
+        -3.0346339930179296
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 3,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.1823162089474076,
+        0.22834732957848575,
+        0.09013100794437254
+      ],
+      "estimated_frame": 3.0,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.015156188244004195,
+      "ground_frames": [
+        3.1779281728906636,
+        2.8537631496029
+      ],
+      "height_error": 0.0217115113766206,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.27508341909964906,
+        0.4233540079734205,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.029435187977976278,
+      "rms_before": 0.01546020165345165,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.01026091126746232,
+      "v_post": [
+        15.604867610386927,
+        19.47210683470929,
+        5.1588636489923285
+      ],
+      "v_pre": [
+        18.161128831094214,
+        23.883010506554683,
+        -3.0346339930179296
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 3,
+      "call": "in",
+      "error_xyz_m": [
+        0.11853733635670974,
+        0.1379464537507818,
+        0.04590644430051479
+      ],
+      "estimated_frame": 2.054169518673974,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.04339878405094562,
+      "ground_frames": [
+        2.1688826908058276,
+        2.061553960354395
+      ],
+      "height_error": 0.011353849281596225,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.1970682219295971,
+        -0.2424093797088941,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.0188286007387251,
+      "rms_before": 0.05159273244779072,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.004541006725811369,
+      "v_post": [
+        15.181797094709545,
+        20.950046424230543,
+        2.7828873168032313
+      ],
+      "v_pre": [
+        19.822564152201874,
+        26.985220762544703,
+        -6.1131960372427745
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.3458004951649273,
+        0.44434234312894555,
+        0.11840970919846763
+      ],
+      "estimated_frame": 8.22066691049931,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.0417763733092188,
+      "ground_frames": [
+        null,
+        8.172263591169205
+      ],
+      "height_error": 0.01269616723725333,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.43537698582821194,
+        0.56654985540569,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.03366045696353674,
+      "rms_before": 0.0845157218777069,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.02002775993758508,
+      "v_post": [
+        13.876539822264835,
+        19.589473906688138,
+        5.249738978131751
+      ],
+      "v_pre": [
+        16.862019241236347,
+        22.583177284230537,
+        -3.78801850548533
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.3458004951649273,
+        0.44434234312894555,
+        0.11840970919846763
+      ],
+      "estimated_frame": 8.22066691049931,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.0417763733092188,
+      "ground_frames": [
+        null,
+        8.172263591169205
+      ],
+      "height_error": 0.01269616723725333,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.43537698582821194,
+        0.56654985540569,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.03366045696353674,
+      "rms_before": 0.0845157218777069,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.02002775993758508,
+      "v_post": [
+        13.876539822264835,
+        19.589473906688138,
+        5.249738978131751
+      ],
+      "v_pre": [
+        16.862019241236347,
+        22.583177284230537,
+        -3.78801850548533
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.13786483638771307,
+        0.1445804763081116,
+        0.04161942435030344
+      ],
+      "estimated_frame": 3.1100997761050535,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.08262365068020187,
+      "ground_frames": [
+        3.076465363085086,
+        3.243983806930645
+      ],
+      "height_error": -0.013228110271671978,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.2082897116765075,
+        0.22777285209003725,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.034982768981028894,
+      "rms_before": 0.04040889562338059,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.004172690566266536,
+      "v_post": [
+        13.903728299501998,
+        20.349786685718673,
+        4.634093807471002
+      ],
+      "v_pre": [
+        17.915276581297046,
+        24.76094953345385,
+        -5.268679252812154
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.22476566363755007,
+        0.25282669988902257,
+        0.13303260323072125
+      ],
+      "estimated_frame": 8.23504376013726,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06382882193693923,
+      "ground_frames": [
+        8.496627476427644,
+        8.12869248942484
+      ],
+      "height_error": 0.02625702879246429,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.3165783870082674,
+        0.37822147444258025,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.04826381858189943,
+      "rms_before": 0.018613853855706436,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.01094646540541168,
+      "v_post": [
+        14.794078449043178,
+        18.49807384976246,
+        4.553889920992096
+      ],
+      "v_pre": [
+        19.638118251273042,
+        24.84260822821637,
+        -4.139198526338065
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "sideline",
+      "before": 8,
+      "call": "out_wide",
+      "error_xyz_m": [
+        0.22476566363755007,
+        0.25282669988902257,
+        0.13303260323072125
+      ],
+      "estimated_frame": 8.23504376013726,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.06382882193693923,
+      "ground_frames": [
+        8.496627476427644,
+        8.12869248942484
+      ],
+      "height_error": 0.02625702879246429,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.3165783870082674,
+        0.37822147444258025,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.04826381858189943,
+      "rms_before": 0.018613853855706436,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.01094646540541168,
+      "v_post": [
+        14.794078449043178,
+        18.49807384976246,
+        4.553889920992096
+      ],
+      "v_pre": [
+        19.638118251273042,
+        24.84260822821637,
+        -4.139198526338065
+      ]
+    },
+    {
+      "after": 5,
+      "axis": "baseline",
+      "before": 8,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.1268045474500556,
+        0.15314862933462717,
+        0.13352681521312335
+      ],
+      "estimated_frame": 8.112375980226163,
+      "fps": 30,
+      "frame_phase": 0.75,
+      "gap": 0.021995148795251745,
+      "ground_frames": [
+        8.00375542637901,
+        8.119898557423449
+      ],
+      "height_error": -0.007713610870625158,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.19118566308079993,
+        0.29480729516093573,
+        0.033
+      ],
+      "reference": "in",
+      "rms_after": 0.04439382532191587,
+      "rms_before": 0.043463813851798955,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.006469935553132703,
+      "v_post": [
+        14.457426972640004,
+        19.166785074068137,
+        3.936452077853763
+      ],
+      "v_pre": [
+        18.208744810865593,
+        25.372015777366514,
+        -3.998203340206669
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.23880224561898022,
+        0.30104040553470424,
+        0.10263003210501263
+      ],
+      "estimated_frame": 3.0,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.06316329618444282,
+      "ground_frames": [
+        3.0376034496745388,
+        3.702137458127167
+      ],
+      "height_error": -0.008081018085386731,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3182692546128004,
+        -0.45012705088503374,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.055246885236032287,
+      "rms_before": 0.031966017392413934,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.011561562938591882,
+      "v_post": [
+        16.905992215261843,
+        20.65770044632129,
+        1.6916831329967672
+      ],
+      "v_pre": [
+        20.544224042018495,
+        26.310900492749514,
+        -4.594710118979925
+      ]
+    },
+    {
+      "after": 3,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.23880224561898022,
+        0.30104040553470424,
+        0.10263003210501263
+      ],
+      "estimated_frame": 3.0,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.06316329618444282,
+      "ground_frames": [
+        3.0376034496745388,
+        3.702137458127167
+      ],
+      "height_error": -0.008081018085386731,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.3182692546128004,
+        -0.45012705088503374,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.055246885236032287,
+      "rms_before": 0.031966017392413934,
+      "search_edge": false,
+      "speed_mps": 32,
+      "time_error_s": 0.011561562938591882,
+      "v_post": [
+        16.905992215261843,
+        20.65770044632129,
+        1.6916831329967672
+      ],
+      "v_pre": [
+        20.544224042018495,
+        26.310900492749514,
+        -4.594710118979925
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "baseline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.26053340275105885,
+        0.36934920985345304,
+        0.11774260673257808
+      ],
+      "estimated_frame": 2.75,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.05770992570515526,
+      "ground_frames": [
+        null,
+        3.6573909114195313
+      ],
+      "height_error": -0.0321692465646403,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.4215514778469991,
+        -0.5013385841864142,
+        0.033
+      ],
+      "reference": "out_long",
+      "rms_after": 0.09200586734716139,
+      "rms_before": 0.03441974328248448,
+      "search_edge": true,
+      "speed_mps": 32,
+      "time_error_s": 0.013154771653167098,
+      "v_post": [
+        16.80009563658205,
+        21.632756134595105,
+        2.2357509836255844
+      ],
+      "v_pre": [
+        21.021641295931705,
+        28.65107061870142,
+        -8.387594487321948
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.26053340275105885,
+        0.36934920985345304,
+        0.11774260673257808
+      ],
+      "estimated_frame": 2.75,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.05770992570515526,
+      "ground_frames": [
+        null,
+        3.6573909114195313
+      ],
+      "height_error": -0.0321692465646403,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.4215514778469991,
+        -0.5013385841864142,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.09200586734716139,
+      "rms_before": 0.03441974328248448,
+      "search_edge": true,
+      "speed_mps": 32,
+      "time_error_s": 0.013154771653167098,
+      "v_post": [
+        16.80009563658205,
+        21.632756134595105,
+        2.2357509836255844
+      ],
+      "v_pre": [
+        21.021641295931705,
+        28.65107061870142,
+        -8.387594487321948
+      ]
+    },
+    {
+      "after": 8,
+      "axis": "sideline",
+      "before": 5,
+      "call": "in",
+      "error_xyz_m": [
+        0.26053340275105885,
+        0.36934920985345304,
+        0.11774260673257808
+      ],
+      "estimated_frame": 2.75,
+      "fps": 60,
+      "frame_phase": 0.1,
+      "gap": 0.05770992570515526,
+      "ground_frames": [
+        null,
+        3.6573909114195313
+      ],
+      "height_error": -0.0321692465646403,
+      "hold": null,
+      "incidence_deg": 10,
+      "noise": "height_minus",
+      "offset_m": 0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        -0.4215514778469991,
+        -0.5013385841864142,
+        0.033
+      ],
+      "reference": "out_wide",
+      "rms_after": 0.09200586734716139,
+      "rms_before": 0.03441974328248448,
+      "search_edge": true,
+      "speed_mps": 32,
+      "time_error_s": 0.013154771653167098,
+      "v_post": [
+        16.80009563658205,
+        21.632756134595105,
+        2.2357509836255844
+      ],
+      "v_pre": [
+        21.021641295931705,
+        28.65107061870142,
+        -8.387594487321948
+      ]
+    }
+  ]
+}

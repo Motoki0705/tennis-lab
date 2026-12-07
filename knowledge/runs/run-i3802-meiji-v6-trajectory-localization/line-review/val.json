@@ -1,0 +1,15 @@
+{
+  "final": {
+    "correct": 32,
+    "held": 4
+  },
+  "implementation_head": "9a23b52d9da3f6ce93c71ff3ae4b8f95fa7bcc98",
+  "initial": {
+    "correct": 32,
+    "held": 3,
+    "wrong": 1
+  },
+  "initial_csv_sha256": "ac6a3c865008f2f3b4413a270815b411e667a6c2a11dbc98a9f06052f6c23fae",
+  "new_or_changed_confirmations": 0,
+  "retained_identical": 32
+}

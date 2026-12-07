@@ -2,6 +2,10 @@
 
 明治 V6 の固定69クリップを使い、注釈や検出器が示す時刻の周りで、重力と抗力を含む前後の飛行を当てはめた。実装は `s4_geometry.v5`、条件は `contact_zone.v2` と `s4_bins.v3`。比較元は専用DBに保存済みの `s4_geometry.v4`。レビュー済み系列と注釈系列は同じ注釈・3D・S4入力を共有する。Auto は保存済みのV3ルールイベントと当時の打者側を使い、ラベルを開かずに scene assembly の3Dを読み出した。 [幾何の契約](https://github.com/Motoki0705/tennis-lab/blob/ea2cbd9c2d0968d4224e3e2b7e4672ee7a1c919d/src/tennis_scene/analytics/README.md#event-localization-and-uncertainty) · [固定 V6 の入力](../run-i3276-meiji-v6-analytics/README.md)
 
+## レビュー後の追試
+
+初回val、接地投影のtrain比較、合成格子、修正後のV6を追試した。修正後はV6のライン参照173件で161件確定・誤り0件。旧S4の162件に1件届かなかった。独立した実データでの確認は親 #3714 の最終test採点で行う。以下は初回の実装版の記録。 [追試の結果と再現手順](line-review/README.md)
+
 ## 確定と保留
 
 「変更」は前後の両方で確定し、離散値が変わった数。深さの保留率は、旧版で位置が保存されていた同じ226着弾にそろえた。Issue本文の239件はこのDBの着弾行では再現できなかった。旧版の打点ゾーン保留164件のうち160件、旧版の深さ保留61件のうち60件は境界をまたいだ。
