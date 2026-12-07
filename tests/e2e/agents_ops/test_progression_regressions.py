@@ -222,7 +222,7 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
 
 
 @pytest.mark.parametrize(
-    "prior", ["review_paused", "repair_paused", "running", "active"]
+    "prior", ["review_paused", "repair_paused", "running", "active", "legacy_ci_wait"]
 )
 def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     parent_env: ParentEnv,
@@ -232,17 +232,20 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     # recover, so the parent merged by hand. Confirmation used to refuse while
     # that run kept the PR's lease.
     p = parent_env
-    numbers, fake, _ = prepared(p, count=1)
+    numbers, fake, calls = prepared(p, count=1)
     (n,) = numbers
     remote = p.state()
-    remote["prs"][0]["labels"] = [{"name": "needs-human"}]
+    if prior == "legacy_ci_wait":
+        remote["prs"][0]["mergeable"] = False
+    else:
+        remote["prs"][0]["labels"] = [{"name": "needs-human"}]
     p.save(remote)
     value = request(p, numbers, fake)
     assert value["status"] == "parent_wait"
     path = progression_path(p, value)
     join_controller(path)
     remote = p.state()
-    remote["prs"][0]["labels"] = []
+    remote["prs"][0].update(labels=[], mergeable=True)
     p.save(remote)
     done = subprocess.run(
         [
@@ -261,7 +264,7 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    p.env.pop("AGENT_AUTO_MERGE", None)
+    after_manual_merge = len(p.calls())
     before = json.loads(path.read_text())
     if prior == "active":
         before["status"] = "running"
@@ -272,7 +275,36 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
             resume_stage="repair_pending",
             reason="recovery_required",
         )
+    elif prior == "legacy_ci_wait":
+        target = before["targets"][str(n)]
+        assert before["review"]["stage"] == "accepted"
+        assert target["stage"] == "parent_wait"
+        review_calls = calls.read_bytes()
+        target.update(
+            resume_stage="ci_wait",
+            reason="ci_timeout",
+            ci_head=target["head_sha"],
+            ci_since=1000,
+        )
     path.write_text(json.dumps(before))
+    if prior == "legacy_ci_wait":
+        result = json.loads(
+            p.cli(
+                "merge-continue",
+                "--run-id",
+                value["review_run_id"],
+                "--instruction-file",
+                p.note("現在のPR状態を照合する。"),
+                "--wait",
+            ).stdout
+        )
+        assert result["status"] == "parent_wait"
+        (target,) = result["prs"]
+        assert target["reason"] == "PR merged outside this progression"
+        assert target["resume_stage"] == "gate_wait"
+        join_controller(path)
+        assert calls.read_bytes() == review_calls
+    p.env.pop("AGENT_AUTO_MERGE", None)
     with path.with_suffix(".lock").open("a") as lock:
         if prior == "running":
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -295,6 +327,9 @@ def test_merge_confirm_takes_over_a_manual_merge_from_a_paused_progression(
     assert response.returncode == 0, response.stderr
     confirmed = json.loads(response.stdout)
     assert confirmed["status"] == "completed"
+    assert not any(
+        c[:2] == ["pr", "merge"] for c in p.calls()[after_manual_merge:]
+    )
     target = state["targets"][str(n)]
     assert "resume_stage" not in target
     assert (target["stage"], target["transferred_to"]) == (

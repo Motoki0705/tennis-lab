@@ -38,6 +38,8 @@ Launcher 経由では `TL_RUNTIME_ROOT`・`TL_REPO_ROOT`・`TL_RUNTIME_HOME` が
 
 State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保存済み dispatcher assignment、レビュー進行、dispatcher schedule、掲示板 DB、AutoDream の契約を既存 reader で確認する。掲示板はDBとWALのsignatureを照合して一時コピーを作り、旧schemaなら同じ書き込み経路でコピーを移行して読み取る。続いて各入口の `--help` と queue 完了レコードの自己試験を実行する。`tl-runtime` は verifier を `tl` を通さずに起動するので、verifier が各入口に `tl` と同じ起動を与える。起動 PID は渡さず、世代の directory を共有 lock 付きで開いて `TL_RUNTIME_GENERATION_FD` として渡す。
 
+レビュー進行の検査には、状態照会・続行と同じ [CI撤去前に保存した進行の読み取り規則](../review/README.md#ci撤去前に保存した進行) を適用する。
+
 対応世代は入口表に `board_migration_protocol: 1` を宣言する。Supervisor はその世代の verifier に引数 `--board-migration-protocol 1` を渡す。終了0では `schema_version: 1`・`status: "passed"`・`reason: "passed"` と `checks` のオブジェクトを確認し、対応世代では `checks.board_migration_required` の真偽値も必須とする。
 
 検査に合格した対応世代では、Supervisor は同じプロトコル引数と `--migrate-board` で別プロセスを起動し、共有DBを確認する。検査後に作られたDBも対象になる。実行上限は120秒で、移行できないDBは `held/state_incompatible` になる。運用手順は [共有DBのschema更新](../board/README.md#共有dbのschemaを更新する)を参照。

@@ -114,6 +114,41 @@ def read(path: Path) -> dict[str, Any]:
     return value
 
 
+def read_progression_state(path: Path) -> dict[str, Any]:
+    """Load v1 progression state and normalize archived stages and review results."""
+    state = read(path)
+    version = state.get("schema_version")
+    request = state.get("request")
+    targets = state.get("targets")
+    if (
+        type(version) is not int
+        or version != 1
+        or not isinstance(request, dict)
+        or request.get("kind") == "post_merge_confirmation"
+        or not isinstance(targets, dict)
+    ):
+        return state
+
+    for target in targets.values():
+        if not isinstance(target, dict):
+            continue
+        field = "resume_stage" if target.get("stage") == "parent_wait" else "stage"
+        if target.get(field) == "ci_wait":
+            # Preserve the CI observations as history. The current gate will
+            # observe the PR again when the owning parent continues the run.
+            target[field] = "gate_wait"
+            target["stage_migration"] = {
+                "field": field,
+                "from": "ci_wait",
+                "to": "gate_wait",
+            }
+    _decode_review(_object(state, "review"))
+    if "review_history" in state:
+        for previous in _list(state, "review_history"):
+            _decode_review(object_value(previous))
+    return state
+
+
 def save(path: Path, value: dict[str, Any]) -> None:
     Store.write_json(path, value)
 
@@ -328,19 +363,9 @@ def validate_state(state: dict[str, Any]) -> bool:
     return knowledge
 
 
-def read_state(path: Path) -> dict[str, Any]:
-    """Read and normalize progression state without writing it back."""
-    state = read(path)
-    _decode_review(_object(state, "review"))
-    if "review_history" in state:
-        for previous in _list(state, "review_history"):
-            _decode_review(object_value(previous))
-    return state
-
-
 def read_controller_state(path: Path) -> dict[str, Any]:
     """Read the persisted engine and backend inputs without opening any locks."""
-    state = read_state(path)
+    state = read_progression_state(path)
     validate_state(state)
     _, parent = progression_subject(state)
     request = state["request"]
@@ -404,7 +429,7 @@ class Engine:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.path, self.backend, self.clock, self.sleep = path, backend, clock, sleep
-        self.state = read_state(path) if state is None else state
+        self.state = read_progression_state(path) if state is None else state
         self.knowledge = validate_state(self.state)
 
     def save(self) -> None:
@@ -436,7 +461,8 @@ class Engine:
         if kind == "blocker":
             result = self.state["review"]["result"]
             event["review_counts"] = {
-                field: len(result[field]) for field in ("blockers", "minors", "unchecked")
+                field: len(result[field])
+                for field in ("blockers", "minors", "unchecked")
             }
         self.state["events"].append(event)
         self.save()
