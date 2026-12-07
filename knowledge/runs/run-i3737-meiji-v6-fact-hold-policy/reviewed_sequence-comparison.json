@@ -1,5 +1,5 @@
 {
-  "audit_sha256": "34b6b393796b8163cf8b978acce910ea039f856ab7996fd1c85c5fe8781714ed",
+  "audit_sha256": "a14d3602a37bcc0e5a9e2d71aacd4fe5ac1667e846dbe9731a4caac12f4321ec",
   "diagnostics": {
     "unknown_groups": []
   },
@@ -603,7 +603,7 @@
       "split": "test"
     },
     {
-      "adopted": 44,
+      "adopted": 0,
       "kind": "scoring_team",
       "mode": "teacher",
       "split": "test"
@@ -769,8 +769,8 @@
       "wrong": 0
     },
     {
-      "adopted": 174,
-      "evaluated": 164,
+      "adopted": 0,
+      "evaluated": 0,
       "kind": "scoring_team",
       "mode": "teacher",
       "split": "train",
@@ -945,8 +945,8 @@
       "wrong": 0
     },
     {
-      "adopted": 38,
-      "evaluated": 38,
+      "adopted": 0,
+      "evaluated": 0,
       "kind": "scoring_team",
       "mode": "teacher",
       "split": "val",
@@ -1027,7 +1027,7 @@
       "split": "test"
     },
     {
-      "adopted": 35,
+      "adopted": 34,
       "kind": "landing_result",
       "mode": "practical",
       "split": "test"
@@ -1087,7 +1087,7 @@
       "split": "test"
     },
     {
-      "adopted": 44,
+      "adopted": 0,
       "kind": "scoring_team",
       "mode": "practical",
       "split": "test"
@@ -1173,8 +1173,8 @@
       "wrong": 0
     },
     {
-      "adopted": 151,
-      "evaluated": 115,
+      "adopted": 149,
+      "evaluated": 114,
       "kind": "landing_result",
       "mode": "practical",
       "split": "train",
@@ -1253,8 +1253,8 @@
       "wrong": 0
     },
     {
-      "adopted": 174,
-      "evaluated": 164,
+      "adopted": 0,
+      "evaluated": 0,
       "kind": "scoring_team",
       "mode": "practical",
       "split": "train",
@@ -1349,8 +1349,8 @@
       "wrong": 0
     },
     {
-      "adopted": 40,
-      "evaluated": 31,
+      "adopted": 39,
+      "evaluated": 30,
       "kind": "landing_result",
       "mode": "practical",
       "split": "val",
@@ -1429,8 +1429,8 @@
       "wrong": 0
     },
     {
-      "adopted": 38,
-      "evaluated": 38,
+      "adopted": 0,
+      "evaluated": 0,
       "kind": "scoring_team",
       "mode": "practical",
       "split": "val",
@@ -1469,7 +1469,7 @@
       "wrong": 0
     }
   ],
-  "policy_sha256": "74a1cb77ba3fa445bd4349a80cde7fa33b536bc5310189cb56488e4cbd15b10c",
+  "policy_sha256": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
   "schema_version": "analytics_fact_policy_comparison.v1",
   "scope": {
     "ingest_run_id": 1,

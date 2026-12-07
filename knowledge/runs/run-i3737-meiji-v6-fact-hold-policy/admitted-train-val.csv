@@ -60,7 +60,7 @@ reviewed_sequence,81,34,point_winner,teacher,train,0
 reviewed_sequence,33,33,point_winner_pair,teacher,train,0
 reviewed_sequence,77,30,score_after,teacher,train,0
 reviewed_sequence,76,29,score_before,teacher,train,0
-reviewed_sequence,174,164,scoring_team,teacher,train,0
+reviewed_sequence,0,0,scoring_team,teacher,train,0
 reviewed_sequence,107,50,serve_number,teacher,train,0
 reviewed_sequence,98,41,serve_result,teacher,train,0
 reviewed_sequence,215,0,shot_hitter,teacher,train,0
@@ -82,7 +82,7 @@ reviewed_sequence,16,5,point_winner,teacher,val,0
 reviewed_sequence,4,4,point_winner_pair,teacher,val,0
 reviewed_sequence,16,5,score_after,teacher,val,0
 reviewed_sequence,17,6,score_before,teacher,val,0
-reviewed_sequence,38,38,scoring_team,teacher,val,0
+reviewed_sequence,0,0,scoring_team,teacher,val,0
 reviewed_sequence,31,15,serve_number,teacher,val,0
 reviewed_sequence,25,9,serve_result,teacher,val,0
 reviewed_sequence,60,60,shot_hitter,teacher,val,0
@@ -94,7 +94,7 @@ reviewed_sequence,174,164,court_pair,practical,train,0
 reviewed_sequence,140,0,landing_course,practical,train,0
 reviewed_sequence,110,0,landing_depth,practical,train,0
 reviewed_sequence,144,0,landing_lane,practical,train,0
-reviewed_sequence,151,115,landing_result,practical,train,1
+reviewed_sequence,149,114,landing_result,practical,train,1
 reviewed_sequence,188,186,player_identity,practical,train,2
 reviewed_sequence,47,0,point_correspondence,practical,train,0
 reviewed_sequence,46,46,point_server_pair,practical,train,0
@@ -104,7 +104,7 @@ reviewed_sequence,81,34,point_winner,practical,train,0
 reviewed_sequence,35,35,point_winner_pair,practical,train,0
 reviewed_sequence,77,30,score_after,practical,train,0
 reviewed_sequence,76,29,score_before,practical,train,0
-reviewed_sequence,174,164,scoring_team,practical,train,0
+reviewed_sequence,0,0,scoring_team,practical,train,0
 reviewed_sequence,107,50,serve_number,practical,train,0
 reviewed_sequence,105,48,serve_result,practical,train,1
 reviewed_sequence,215,0,shot_hitter,practical,train,0
@@ -116,7 +116,7 @@ reviewed_sequence,38,38,court_pair,practical,val,0
 reviewed_sequence,38,0,landing_course,practical,val,0
 reviewed_sequence,33,0,landing_depth,practical,val,0
 reviewed_sequence,39,0,landing_lane,practical,val,0
-reviewed_sequence,40,31,landing_result,practical,val,1
+reviewed_sequence,39,30,landing_result,practical,val,1
 reviewed_sequence,44,44,player_identity,practical,val,0
 reviewed_sequence,11,0,point_correspondence,practical,val,0
 reviewed_sequence,11,11,point_server_pair,practical,val,0
@@ -126,7 +126,7 @@ reviewed_sequence,16,5,point_winner,practical,val,0
 reviewed_sequence,5,5,point_winner_pair,practical,val,0
 reviewed_sequence,16,5,score_after,practical,val,0
 reviewed_sequence,17,6,score_before,practical,val,0
-reviewed_sequence,38,38,scoring_team,practical,val,0
+reviewed_sequence,0,0,scoring_team,practical,val,0
 reviewed_sequence,31,15,serve_number,practical,val,0
 reviewed_sequence,32,14,serve_result,practical,val,1
 reviewed_sequence,60,60,shot_hitter,practical,val,0

@@ -34,12 +34,12 @@ metrics:
           evaluated: 768
           wrong: 2
         teacher:
-          adopted: 2954
-          evaluated: 932
+          adopted: 2780
+          evaluated: 768
           wrong: 2
         practical:
-          adopted: 2978
-          evaluated: 949
+          adopted: 2802
+          evaluated: 784
           wrong: 4
       val:
         strict:
@@ -47,12 +47,12 @@ metrics:
           evaluated: 245
           wrong: 0
         teacher:
-          adopted: 737
-          evaluated: 283
+          adopted: 699
+          evaluated: 245
           wrong: 0
         practical:
-          adopted: 752
-          evaluated: 294
+          adopted: 713
+          evaluated: 255
           wrong: 2
     auto:
       train:
@@ -81,7 +81,7 @@ metrics:
           adopted: 647
           evaluated: 341
           wrong: 2
-  new_predictions_train_val: 227
+  new_predictions_train_val: 224
   identical_statistics_cells: 10060
 artifacts:
   run_dir: knowledge/runs/run-i3737-meiji-v6-fact-hold-policy
@@ -100,12 +100,12 @@ tags:
 - fact-ledger
 summary_impact: none
 repro:
-  commit: b6328478df76c38d2ff50c685550233e587c33ab
+  commit: 86cc41d50eb81e4f878df614036f61a74b5d2e06
   command: bash "$RUN_DIR/repro.sh"
 ---
 
 ## 考察 / Findings
 
-train の保留予測を出典別に評価し、採否方針を固定した。レビュー済み構成で A/B の予測を212行追加し、独立参照との一致は train 164/164・val 38/38だった。
+train の保留予測を出典別に評価し、採否方針を固定した。レビュー済み構成で A/B の予測を212行追加し、train 164件・val 38件の参照は V4 サーブを共有する。同一出典のため、A/B 方針は保留になった。
 
 両構成の確定記録は先行台帳と一致し、統計の全10,060セルはバイト一致した。test は件数のみとした。閾値は人間の確認待ちなので、標準 pipeline と統計・QA の採用判断を維持する。 [採否・比較・再現手順](../../runs/run-i3737-meiji-v6-fact-hold-policy/README.md)

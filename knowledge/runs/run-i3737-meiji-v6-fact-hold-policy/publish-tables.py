@@ -123,6 +123,12 @@ def validate_profile(mode, out, before):
         assert row["policy"]["policy_sha256"] == shas["policy"]
         if row["split"] == "test":
             assert {"correct", "reference"}.isdisjoint(row)
+        elif row["kind"] == "scoring_team":
+            for witness in row["reference"]["witnesses"]:
+                assert all(
+                    anchor["split"] == row["split"]
+                    for anchor in witness["evidence"]["scoring_anchors"]
+                )
     summary = {
         "head": (out / f"{mode}-head").read_text().strip(),
         "sha256": shas,
@@ -155,7 +161,10 @@ def new_predictions(mode, raw, old, scenes):
             continue
         key = (subject["match_context_id"], subject["identity_key"], *group)
         counts[split, *group]["added"] += 1
-        correct = scenes[row["id"]].get("correct")
+        scene = scenes[row["id"]]
+        status = scene["reference"]["status"]
+        counts[split, *group][status] += 1
+        correct = scene.get("correct")
         if correct is not None and key not in seen:
             seen.add(key)
             counts[split, *group]["compared"] += 1
@@ -170,6 +179,9 @@ def new_predictions(mode, raw, old, scenes):
             "added": count["added"],
             "compared": count["compared"],
             "correct": count["correct"],
+            "same_source": count["reference_same_source"],
+            "reference_unresolved": count["reference_unresolved"],
+            "reference_missing": count["reference_missing"],
         }
 
 

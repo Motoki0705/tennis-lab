@@ -1,5 +1,5 @@
 {
-  "audit_sha256": "34b6b393796b8163cf8b978acce910ea039f856ab7996fd1c85c5fe8781714ed",
+  "audit_sha256": "a14d3602a37bcc0e5a9e2d71aacd4fe5ac1667e846dbe9731a4caac12f4321ec",
   "groups": [
     {
       "accuracy": null,
@@ -299,14 +299,14 @@
       "wrong": 0
     },
     {
-      "accuracy": 1.0,
-      "compared": 1,
-      "correct": 1,
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
       "count": 2,
-      "decision": "estimate",
+      "decision": null,
       "hold_reason": "service_box_side_unknown",
       "kind": "landing_result",
-      "prediction_source_kind": "match_sequence",
+      "prediction_source_kind": null,
       "wrong": 0
     },
     {
@@ -420,11 +420,11 @@
       "wrong": 0
     },
     {
-      "accuracy": 1.0,
-      "compared": 164,
-      "correct": 164,
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
       "count": 174,
-      "decision": "relax",
+      "decision": null,
       "hold_reason": "no_confirmed_scoring_anchor",
       "kind": "scoring_team",
       "prediction_source_kind": "match_sequence",
@@ -642,13 +642,14 @@
         "benchmark_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
         "definition_version": "match_sequence.v4",
         "derived_inputs_sha256": "95c4774aed0453b0035494190fbeffc1e92401a79aa0e77991f350e0036586c8",
+        "identity_condition": "match_default",
         "identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
         "input_mode": "annotated_sequence",
         "match_settings_sha256": null,
         "oracle_clip_boundaries": false,
         "projects_sha256": null
       },
-      "ledger_sha256": "7f3c5ee80c05a86e2f5cceaf2e4aae2431ba9dd3febcce1b1c6fd7573c1089b4",
+      "ledger_sha256": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
       "outcome_gt": {
         "gt_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
         "min_confidence": "high",
@@ -662,6 +663,7 @@
         "benchmark_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
         "definition_version": "6",
         "derived_inputs_sha256": null,
+        "identity_condition": null,
         "identity_links_sha256": null,
         "input_mode": "gt",
         "match_settings_sha256": null,
