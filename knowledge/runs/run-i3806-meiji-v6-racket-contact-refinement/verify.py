@@ -1,4 +1,4 @@
-"""Recheck the adoption criteria against the fixed point and contact tables."""
+"""Recheck the review-fixed comparison against the saved point and contact tables."""
 
 import csv
 import json
@@ -26,43 +26,27 @@ def verify_points(folder):
     before, after = methods["baseline"], methods["combined"]
     assert len(before) == 58 and len(rows) == 4 * len(before)
     assert Counter(r["split"] for r in before.values()) == {"train": 47, "val": 11}
-    assert all(group.keys() == before.keys() for group in methods.values())
-    assert all(
-        outcome(row) == outcome(methods["certain_bounce"][clip])
-        for clip, row in before.items()
-    )
-    for method, expected in (
-        ("baseline", {"train": 25, "val": 6}),
-        ("merge_duplicates", {"train": 26, "val": 6}),
-        ("certain_bounce", {"train": 25, "val": 6}),
-        ("combined", {"train": 26, "val": 6}),
-    ):
-        group = methods[method]
-        assert Counter(r["split"] for r in group.values() if r["winner"]) == expected
-        assert all(
-            outcome(row) == outcome(group[clip])
-            for clip, row in before.items()
-            if row["winner"]
-        )
+    for group in methods.values():
+        assert group.keys() == before.keys()
+        assert Counter(r["split"] for r in group.values() if r["winner"]) == {
+            "train": 25, "val": 6,
+        }
+        assert all(outcome(row) == outcome(group[clip]) for clip, row in before.items())
+        assert all(r["winner_match"] == "correct" for r in group.values() if r["winner"])
+        causes = Counter(r["cause_match"] for r in group.values())
+        assert causes == {"reference_unresolved": 37, "held": 12, "correct": 9}
 
-    newly_decided = [
-        clip for clip, row in after.items() if row["winner"] and not before[clip]["winner"]
-    ]
-    assert newly_decided == ["video_000/clip_016"]
-    point = after[newly_decided[0]]
-    assert outcome(point) == ("-1", "out_wide")
-    assert point["winner_match"] == point["cause_match"] == "correct"
-    for method, matching in (("baseline", 9), ("combined", 10)):
-        outcomes = Counter(r["cause_match"] for r in methods[method].values())
-        assert outcomes["correct"] == matching and outcomes["held"] == 21 - matching
-        assert outcomes["incorrect"] == 0
+    assert after["video_000/clip_016"]["hold"] == "contact_side_unknown"
+    changed_holds = [clip for clip in before if before[clip]["hold"] != after[clip]["hold"]]
+    assert changed_holds == ["video_000/clip_033"]
+    assert before[changed_holds[0]]["hold"] == "same_side_or_unresolved_consecutive_contacts"
+    assert after[changed_holds[0]]["hold"] == "near_line"
 
     scores = read_rows(folder / "score-series.csv")
     assert len(scores) == 58
-    point_score = next(r for r in scores if r["clip"] == newly_decided[0])
-    assert point_score["combined_local_winner_team"] == point_score["reference_winner"] == "A"
     for method in ("baseline", "combined"):
         [confirmed] = [r for r in scores if r[f"{method}_score_status"] == "auto"]
+        assert confirmed["clip"] == "video_000/clip_000"
         assert all(
             confirmed[f"{method}_score_{side}_json"] == confirmed[f"reference_score_{side}_json"]
             for side in ("before", "after")
@@ -70,22 +54,24 @@ def verify_points(folder):
 
 
 def verify_contacts(folder):
-    groups = {
-        (r["split"], r["version"], r["stage"], r["kind"]): r
-        for r in read_rows(folder / "contacts.csv")
-    }
+    rows = read_rows(folder / "contacts.csv")
+    groups = {(r["split"], r["version"], r["stage"], r["kind"]): r for r in rows}
+    assert len(groups) == len(rows) == 88
     comparisons = [
         (key, groups[(key[0], "baseline", *key[2:])], new)
         for key, new in groups.items()
         if key[1] == "combined"
     ]
     assert len(comparisons) == 22
+    improvements = set()
     for (split, _, stage, kind), before, after in comparisons:
         assert (before["tp"], before["reference"]) == (after["tp"], after["reference"])
-        assert Fraction(int(after["tp"]), int(after["predicted"])) >= Fraction(
-            int(before["tp"]), int(before["predicted"])
-        )
-        assert int(after["dup"]) <= int(before["dup"])
+        old_precision = Fraction(int(before["tp"]), int(before["predicted"]))
+        new_precision = Fraction(int(after["tp"]), int(after["predicted"]))
+        assert new_precision >= old_precision
+        if new_precision > old_precision:
+            improvements.add((split, stage, kind))
+        assert after["dup"] == before["dup"]
         certainty_only = groups[(split, "certain_bounce", stage, kind)]
         assert all(
             before[key] == value
@@ -94,21 +80,22 @@ def verify_contacts(folder):
         )
         if kind != "bounce":
             assert after["certain"] == "0"
-    for split, possible in (("train", "66"), ("val", "15")):
+    assert improvements == {("val", stage, "shot") for stage in ("physical", "role", "planning_role")}
+    for split, certain_count, duplicates in (("train", "66", "8"), ("val", "15", "1")):
         certain = groups[(split, "combined", "physical", "bounce")]
-        assert certain["certain"] == certain["certain_correct"] == possible
-        assert certain["certain"] == groups[(split, "certain_bounce", "physical", "bounce")]["certain"]
-    for stage in ("physical", "role"):
-        before, after = (
-            groups[("train", method, stage, "shot")] for method in ("baseline", "combined")
-        )
-        assert int(after["dup"]) == int(before["dup"]) - 1
+        assert certain["certain"] == certain["certain_correct"] == certain_count
+        assert certain_count == groups[(split, "certain_bounce", "physical", "bounce")]["certain"]
+        assert groups[(split, "combined", "physical", "shot")]["dup"] == duplicates
+    assert groups[("val", "baseline", "physical", "shot")]["fp"] == "17"
+    assert groups[("val", "combined", "physical", "shot")]["fp"] == "16"
+    for split, correct, total in (("train", "48", "56"), ("val", "10", "14")):
+        certain = groups[(split, "combined", "role", "bounce")]
+        assert (certain["certain_correct"], certain["certain"]) == (correct, total)
 
-    merges = read_rows(folder / "merged-rackets.csv")
-    assert [(r["clip"], r["source_candidates"], r["kind"]) for r in merges] == [
-        ("video_000/clip_016", "rule:846:shot,rule:853:shot", "shot"),
-        ("video_000/clip_033", "rule:329:shot,rule:336:shot", "shot"),
-    ]
+    [merge] = read_rows(folder / "merged-rackets.csv")
+    assert (merge["clip"], merge["split"], merge["source_candidates"], merge["kind"]) == (
+        "video_000/clip_033", "val", "rule:329:shot,rule:336:shot", "shot",
+    )
     misses = read_rows(folder / "contact-misses.csv")
     assert not any(
         r["clip"] == "video_000/clip_047"
@@ -121,12 +108,12 @@ def verify_contacts(folder):
 
 def main(folder):
     receipt = json.loads((folder / "summary.json").read_text())
-    assert receipt["git_head"] == "67976d1cfff85437883c4cbb6b86004830ce4016"
+    assert receipt["git_head"] == "b22a8f9a6043c3ebf531b90f1772773a632f9533"
     assert receipt["inventory"] == {"train": 47, "val": 11, "test": 11}
     assert receipt["scored_splits"] == ["train", "val"]
     verify_points(folder)
     verify_contacts(folder)
-    print("58点を照合し、既決31点の維持、勝者の増分1点、再現率の維持、確定バウンド81/81件を確認した。")
+    print("58点を照合し、既決31点の維持、新規確定0点、全種類の再現率の維持、valの物理打球の誤検出17→16件、確定バウンド81/81件を確認した。")
 
 
 if __name__ == "__main__":

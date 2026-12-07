@@ -13,17 +13,17 @@ summary_impact: updated
 config:
   dataset: meiji_4cam/video_000
   manifest_sha256: 24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955
-  evaluated_commit: 67976d1cfff85437883c4cbb6b86004830ce4016
-  implementation_head: 8992a696b11d5741ac005a5f1cbef082c671b6b3
+  evaluated_commit: b22a8f9a6043c3ebf531b90f1772773a632f9533
   scored_splits: [train, val]
   split_counts: {train: 47, val: 11, test: 11}
   producer: analytics.rule_contact_refinement.v2
 metrics:
-  clip_winners: {pre_i3798: 30, baseline: 31, combined: 32, preserved: 31, total: 58}
-  new_winners_match: {correct: 1, total: 1}
+  clip_winners: {pre_i3798: 30, baseline: 31, pre_review: 32, combined: 31, preserved: 31, total: 58}
+  new_winners: 0
   physical_bounce_certain: {train_correct: 66, train_total: 66, val_correct: 15, val_total: 15}
-  physical_racket_duplicates: {baseline: 9, combined: 8}
-  whole_clip_terminal_gt_v2: {baseline_matched: 9, combined_matched: 10, eligible: 21}
+  physical_racket_duplicates: {train_baseline: 8, train_combined: 8, val_baseline: 1, val_combined: 1}
+  val_physical_racket_false_positives: {baseline: 17, combined: 16}
+  whole_clip_terminal_gt_v2: {baseline_matched: 9, combined_matched: 9, eligible: 21}
 artifacts:
   run_dir: knowledge/runs/run-i3806-meiji-v6-racket-contact-refinement
   report: knowledge/runs/run-i3806-meiji-v6-racket-contact-refinement/README.md
@@ -45,6 +45,6 @@ tags:
 
 ## 考察 / Findings
 
-現行列の後段でラケット接触だけを統合し、既決31点の勝者と終了原因を保った。train の `clip_016` が新たに勝者 A・終了原因 `out_wide` と決まり、台帳と終了原因 GT v2 に一致した。物理接触とプレー役割の種類別再現率は train・val の全種類で維持した。物理バウンドの `certain` は81/81が人手の接触と一致した。
+直接観測を条件に加えた最終版は、既決31点の勝者と終了原因を維持した。物理接触とプレー役割の種類別再現率は train・val で維持し、val の物理打球の誤検出は17→16件、物理バウンドの `certain` は81/81件が人手と一致した。
 
-ラケット接触への限定は前版の val の結果を見た後に決めた。固定した構成で train と val を再計測し、test は11点の件数だけを確認した。V6 の球3D は人手の2D座標を含む。自動2D検出からの性能は未計測。 [固定版の比較と制約](../../runs/run-i3806-meiji-v6-racket-contact-refinement/README.md)
+レビュー前に追加確定した `clip_016` は、統合に推定座標を使っていたため保留に戻した。新規確定0点で物理打球の重複も train 8件・val 1件が残った。直接観測の条件を優先する親判断により、重複の全解消と勝者の増分は採用条件から外れた。先行評価で同じ val を複数回閲覧した。V6 の球3Dは人手の2D座標と推定・補間座標を含む。test は11点の件数を確認した。 [固定版の比較と残る課題](../../runs/run-i3806-meiji-v6-racket-contact-refinement/README.md)

@@ -60,9 +60,9 @@ video_000/clip_015,train,merge_duplicates,,-1,held,intercepted_before_bounce,,un
 video_000/clip_015,train,certain_bounce,,-1,held,intercepted_before_bounce,,unknown,net_error,held
 video_000/clip_015,train,combined,,-1,held,intercepted_before_bounce,,unknown,net_error,held
 video_000/clip_016,train,baseline,,-1,held,contact_side_unknown,,unknown,out_wide,held
-video_000/clip_016,train,merge_duplicates,-1,-1,correct,,1125,out_wide,out_wide,correct
+video_000/clip_016,train,merge_duplicates,,-1,held,contact_side_unknown,,unknown,out_wide,held
 video_000/clip_016,train,certain_bounce,,-1,held,contact_side_unknown,,unknown,out_wide,held
-video_000/clip_016,train,combined,-1,-1,correct,,1125,out_wide,out_wide,correct
+video_000/clip_016,train,combined,,-1,held,contact_side_unknown,,unknown,out_wide,held
 video_000/clip_017,train,baseline,1,1,correct,,336,unreturned,unreturned,reference_unresolved
 video_000/clip_017,train,merge_duplicates,1,1,correct,,336,unreturned,unreturned,reference_unresolved
 video_000/clip_017,train,certain_bounce,1,1,correct,,336,unreturned,unreturned,reference_unresolved

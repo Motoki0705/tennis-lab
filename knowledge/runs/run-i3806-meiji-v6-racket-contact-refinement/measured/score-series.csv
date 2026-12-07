@@ -14,7 +14,7 @@ video_000/clip_012,val,"{'games': [0, 1], 'points': [4, 3]}","{'games': [1, 1], 
 video_000/clip_013,train,"{'games': [1, 1], 'points': [0, 0]}","{'games': [1, 1], 'points': [0, 1]}",B,unknown,,,,score_chain_interrupted,,unknown,,,,score_chain_interrupted,
 video_000/clip_014,train,"{'games': [1, 1], 'points': [0, 1]}","{'games': [1, 1], 'points': [0, 2]}",B,unknown,,,,score_chain_interrupted,B,unknown,,,,score_chain_interrupted,B
 video_000/clip_015,train,"{'games': [1, 1], 'points': [0, 2]}","{'games': [1, 1], 'points': [1, 2]}",A,unknown,,,,score_chain_interrupted,,unknown,,,,score_chain_interrupted,
-video_000/clip_016,train,"{'games': [1, 1], 'points': [1, 2]}","{'games': [1, 1], 'points': [2, 2]}",A,unknown,,,,score_chain_interrupted,,unknown,,,,score_chain_interrupted,A
+video_000/clip_016,train,"{'games': [1, 1], 'points': [1, 2]}","{'games': [1, 1], 'points': [2, 2]}",A,unknown,,,,score_chain_interrupted,,unknown,,,,score_chain_interrupted,
 video_000/clip_017,train,"{'games': [1, 1], 'points': [2, 2]}","{'games': [1, 1], 'points': [2, 3]}",B,unknown,,,,score_chain_interrupted,B,unknown,,,,score_chain_interrupted,B
 video_000/clip_018,train,"{'games': [1, 1], 'points': [2, 3]}","{'games': [1, 2], 'points': [0, 0]}",B,unknown,,,,score_chain_interrupted,B,unknown,,,,score_chain_interrupted,B
 video_000/clip_020,train,"{'games': [1, 2], 'points': [1, 0]}","{'games': [1, 2], 'points': [1, 1]}",B,unknown,,,,score_chain_interrupted,,unknown,,,,score_chain_interrupted,
