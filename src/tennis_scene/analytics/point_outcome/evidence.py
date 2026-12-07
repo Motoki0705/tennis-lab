@@ -144,17 +144,25 @@ class FlightEvidence:
             return error_m
         return None
 
+    def refinement_hold(self, first: int, last: int) -> str | None:
+        return next((
+            reason for start, stop, reason in self.track.refinement_gaps
+            if first <= start and stop - 1 <= last
+        ), None)
+
     def _motion_hold(
         self, first: int, last: int, *, allow_ground: bool = False
     ) -> str | None:
         if not 0 <= first <= last < len(self.measured):
-            return GAP_MISSING_ANCHORS
+            return str(GAP_MISSING_ANCHORS)
+        if reason := self.refinement_hold(first, last):
+            return reason
         window = max(1, round(self.track.fps * DEFAULT_THRESHOLDS.velocity_window_s))
         start, stop = max(0, first - window), min(len(self.measured), last + window + 1)
         if not self.positions_observed[start:stop].all():
-            return GAP_MISSING_ANCHORS
+            return str(GAP_MISSING_ANCHORS)
         if any(low <= last and first <= high for low, high in self.contact_windows):
-            return GAP_CONTACT_POSSIBLE
+            return str(GAP_CONTACT_POSSIBLE)
         if not continuous_motion(
             self.track,
             first,
@@ -164,7 +172,7 @@ class FlightEvidence:
             ball_radius_m=self.profile.ball_radius_m,
             allow_ground=allow_ground,
         ):
-            return GAP_CONTACT_POSSIBLE
+            return str(GAP_CONTACT_POSSIBLE)
         return None
 
     def unreturned_tail_hold(self, bounce: GeometryEvent) -> str | None:
@@ -172,10 +180,12 @@ class FlightEvidence:
         first, last = floor(bounce.upper) + 1, len(self.measured) - 1
         if first > last:
             return "no_decisive_contact"
+        if reason := self.refinement_hold(first, last):
+            return reason
         if self._unadopted_shot_in(bounce.lower, last, self.unadopted_shot_frames):
-            return GAP_CONTACT_POSSIBLE
+            return str(GAP_CONTACT_POSSIBLE)
         if not self.positions_observed[first : last + 1].all():
-            return GAP_MISSING_ANCHORS
+            return str(GAP_MISSING_ANCHORS)
         coverage = self.track.event_coverage
         if coverage is None:
             return self._motion_hold(first, last, allow_ground=True)
@@ -193,6 +203,10 @@ class FlightEvidence:
     def tracking_hold(
         self, first: int, last: int, *, y_limit: tuple[int, float] | None = None
     ) -> str | None:
+        # A contact at either endpoint may have separate detector evidence.
+        # A wholly interior rejected window cannot certify a continuous flight.
+        if reason := self.refinement_hold(first + 1, last - 1):
+            return reason
         if self.covers(first, last):
             return None
         if not 0 <= first <= last < len(self.measured):
@@ -214,11 +228,11 @@ class FlightEvidence:
                     sign, limit = y_limit
                     y = self.track.positions[low : high + 1, 1]
                     if (sign * y + FLIGHT_MEASUREMENT_ERROR_M >= limit).any():
-                        return GAP_BOUNDARY_UNCERTAIN
+                        return str(GAP_BOUNDARY_UNCERTAIN)
                 continue
-            _, reason = self.gaps.certify(low, high, y_limit=y_limit)
-            if reason is not None:
-                return reason
+            _, gap_reason = self.gaps.certify(low, high, y_limit=y_limit)
+            if gap_reason is not None:
+                return str(gap_reason)
         return None
 
     def link_hold(self, start: GeometryEvent, end: GeometryEvent) -> str | None:

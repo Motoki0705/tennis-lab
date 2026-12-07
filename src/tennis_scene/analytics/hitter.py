@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 from hashlib import sha256
-from math import ceil, isfinite
+from math import ceil, floor, isfinite
 from typing import Any, Literal
 
 import numpy as np
@@ -17,6 +17,7 @@ from src.tennis_scene.ball_events.observations import (
     landmark_distances,
     side_velocities,
 )
+from src.utils.physics.ball.localization import EventEstimate
 
 RULE_REVISION = "court-hitter-v2"
 
@@ -141,11 +142,23 @@ class ShotHitter:
         return record
 
 
+def fitted_court_side(hitter: ShotHitter, fit: EventEstimate) -> int:
+    if hitter.resolution_status == "resolved":
+        side = int(hitter.evidence_json["best_contact"]["player_side"])
+        if side:
+            return side
+    y = fit.position_xyz_m[1]
+    if abs(y) <= max(fit.error_xyz_m[1], DEFAULT_THRESHOLDS.net_zone_m):
+        return 0
+    return 1 if y > 0 else -1
+
+
 @dataclass(frozen=True, slots=True)
 class _ContactWindow:
     frames: NDArray[np.intp]
     ball_valid: NDArray[np.bool_]
     motion_observed_frames: list[int]
+    ball_y: NDArray[np.float64]
     distances: NDArray[np.float64]
     root_y: NDArray[np.float32]
     player_sides: NDArray[np.int8]
@@ -177,7 +190,7 @@ def _contact_window(
     ball_valid = scene.ball_valid[start:stop]
     players = scene.players
     landmarks = players.positions[:, start:stop]
-    root_y = landmarks[:, :, 0, 1]
+    root_y = np.where(players.valid[:, start:stop, 0], landmarks[:, :, 0, 1], np.nan)
     root_side_valid = players.valid[:, start:stop, 0] & (
         np.abs(root_y) > rules.side_deadband_m
     )
@@ -191,12 +204,37 @@ def _contact_window(
         frames,
         ball_valid,
         (np.flatnonzero(motion_valid) + motion_start).tolist(),
+        scene.ball[start:stop, 1].astype(np.float64),
         distances,
         root_y,
         player_sides,
         incoming,
         outgoing,
         motion_change,
+    )
+
+
+def _fitted_window(
+    scene: HitterScene, fit: EventEstimate, rules: HitterThresholds
+) -> _ContactWindow:
+    center = fit.fractional_frame
+    low, high = floor(center), ceil(center)
+    fraction = center - low
+    players = scene.players
+    first, last = players.positions[:, low], players.positions[:, high]
+    landmarks = (first * (1 - fraction) + last * fraction)[:, None]
+    valid = (players.valid[:, low] & players.valid[:, high])[:, None]
+    root_y = np.where(valid[:, :, 0], landmarks[:, :, 0, 1], np.nan)
+    sides = np.where(
+        valid[:, :, 0] & (np.abs(root_y) > rules.side_deadband_m), np.sign(root_y), 0
+    ).astype(np.int8)
+    position = np.asarray(fit.position_xyz_m)
+    incoming = np.asarray([fit.before.velocity_xyz_mps])
+    outgoing = np.asarray([fit.after.velocity_xyz_mps])
+    return _ContactWindow(
+        np.asarray([round(center)]), np.ones(1, dtype=bool), list(fit.frames),
+        position[1:2], landmark_distances(landmarks, valid, position), root_y, sides,
+        incoming, outgoing, np.linalg.norm((outgoing - incoming)[:, :2], axis=-1),
     )
 
 
@@ -263,11 +301,11 @@ def _player_candidate(
             float(distances[sample, landmark]),
             float(relative[sample, landmark]),
             float(window.root_y[player, sample])
-            if scene.players.valid[player, frame, 0]
+            if np.isfinite(window.root_y[player, sample])
             else None,
             side,
             alignment,
-            float(scene.ball[frame, 1]),
+            float(window.ball_y[sample]),
             before.tolist() if np.isfinite(before).all() else None,
             after.tolist() if np.isfinite(after).all() else None,
             float(window.motion_change[sample]) if has_motion[sample] else None,
@@ -335,6 +373,7 @@ def estimate_hitter(
     frame_uncertainty: int,
     court_side: int,
     thresholds: HitterThresholds = DEFAULT_THRESHOLDS,
+    contact_fit: EventEstimate | None = None,
 ) -> ShotHitter:
     """Score every player with joint-valid ball and landmark samples."""
     if (
@@ -346,7 +385,15 @@ def estimate_hitter(
     track_ids = scene.players.track_ids
     if track_ids is None:
         raise ValueError("Hitter estimation requires clip-local track IDs")
-    window = _contact_window(scene, frame, frame_uncertainty, thresholds)
+    if contact_fit is not None and (
+        not 0 <= contact_fit.fractional_frame <= len(scene.ball) - 1
+        or round(contact_fit.fractional_frame) != frame
+    ):
+        raise ValueError("Hitter contact fit disagrees with its frame")
+    window = (
+        _contact_window(scene, frame, frame_uncertainty, thresholds)
+        if contact_fit is None else _fitted_window(scene, contact_fit, thresholds)
+    )
     candidates = sorted(
         (
             _player_candidate(
@@ -369,7 +416,9 @@ def estimate_hitter(
     first = best.contact if best else None
     second = runner_up.contact if runner_up else None
     ball_frames = window.frames[window.ball_valid].tolist()
-    uncertainty_s = frame_uncertainty / scene.fps
+    uncertainty_s = (
+        frame_uncertainty / scene.fps if contact_fit is None else contact_fit.time_error_s
+    )
     status, reason = _decision(
         best, second, margin, window, frame, uncertainty_s, thresholds
     )
@@ -398,5 +447,9 @@ def estimate_hitter(
                 1, round(scene.fps * thresholds.motion_window_s)
             ),
             "best_contact": asdict(first) if first else None,
+            **({
+                "refined_contact_frame": contact_fit.fractional_frame,
+                "refined_contact_xyz_m": list(contact_fit.position_xyz_m),
+            } if contact_fit is not None else {}),
         },
     )

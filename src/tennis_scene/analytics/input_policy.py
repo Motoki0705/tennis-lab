@@ -9,9 +9,11 @@ from types import MappingProxyType
 from typing import Any
 
 from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     coverage_status,
     frame_in_coverage,
     statistically_eligible,
+    validate_contact_refinement_scope,
     validate_coverage,
 )
 from src.tennis_scene.analytics.metrics import (
@@ -337,6 +339,10 @@ def _validate_rule_point(
             for key in ("producer", "producer_version", "input_sha256")
         )
         or provenance.get("coverage") != stream["coverage"]
+        or (
+            "unconfirmed_refinement" in provenance
+            and provenance["unconfirmed_refinement"] != stream["provenance_json"].get("unconfirmed_refinement")
+        )
     ):
         raise ValueError("State-machine point provenance disagrees with its rule stream")
 
@@ -554,6 +560,10 @@ def validate_inputs(
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
+    validate_contact_refinement_scope(
+        (stream.get("producer"), stream.get("producer_version"))
+        for stream in streams.values()
+    )
     for stream in streams.values():
         source_kind = stream["source_kind"]
         policy.require("events", source_kind)
@@ -563,6 +573,10 @@ def validate_inputs(
                 f"{clip['clip_id']}: Unsupported rule stream producer {stream['producer']!r}. "
                 "Reingest the pinned observations."
             )
+        if stream.get("producer") == REFINED_SOURCE:
+            configuration = stream.get("provenance_json", {}).get("configuration")
+            if not isinstance(configuration, dict) or stream.get("producer_version") != digest_json(configuration):
+                raise ValueError("Contact refinement configuration disagrees with its saved producer version")
         frames = clip["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):
