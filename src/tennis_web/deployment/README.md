@@ -9,7 +9,6 @@
 ```bash
 export DATA_ROOT="$PWD/data"
 export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
-export V6_FACT_POLICY="$PWD/knowledge/runs/run-i3752-meiji-v6-statistics-readings/reviewed_sequence-policy.json"
 export OUT="$PWD/outputs/tennis-web-v6"
 export TENNIS_WEB_DB_CONTAINER=tennis-web-v6-local
 export TENNIS_WEB_DB_OWNER=local-dev
@@ -24,7 +23,32 @@ docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
   --env POSTGRES_PASSWORD=tennis_web_builder postgres:17
 ```
 
-担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。PostgreSQL が起動したら `bash src/tennis_web/deployment/build-v6.sh` を実行します。`V6_FACT_POLICY` は `reviewed_sequence` の監査から導出した方針を指します。構築はこの方針の SHA-256 を生成結果と照合します。初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
+担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
+
+同じ入力の監査済み方針を再利用する場合は、`V6_FACT_POLICY` にそのファイルを指定し、`bash src/tennis_web/deployment/build-v6.sh` を実行します。新しい入力の方針は下記の手順で作ります。`--prepare` は専用DBに監査用の入力まで保存します。別の参照用GTスコープのURLとIDを `FACTS_REFERENCE_DATABASE_URL`、`V6_REFERENCE_MATCH_CONTEXT` に設定してください。 [V6の独立参照を使う監査](../../../knowledge/runs/run-i3737-meiji-v6-fact-hold-policy/README.md#再現)
+
+```bash
+bash src/tennis_web/deployment/build-v6.sh --prepare
+export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_web_dev"
+export V6_FACT_POLICY="$OUT/reviewed_sequence-policy.json"
+.venv/bin/python -m src.tennis_scene.analytics facts audit \
+  --statistics-mode reviewed_sequence \
+  --owner-team "$(jq -er .owner_team_id "$OUT/prepared-scope.json")" \
+  --match-context "$(jq -er .match_context_id "$OUT/prepared-scope.json")" \
+  --reference-match-context "${V6_REFERENCE_MATCH_CONTEXT:?Set the pinned GT context ID}" \
+  --benchmark "$DATA_ROOT/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6" \
+  --manifest-sha256 24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955 \
+  --data-root "$DATA_ROOT" \
+  --terminal-gt-sha256 897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654 \
+  --hitter-reference knowledge/runs/run-i3276-meiji-v6-analytics/hitter-reference-v6.csv \
+  --hitter-reference-sha256 6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2 \
+  > "$OUT/reviewed_sequence-audit.json"
+.venv/bin/python -m src.tennis_scene.analytics facts policy derive \
+  --audit "$OUT/reviewed_sequence-audit.json" --output "$V6_FACT_POLICY"
+bash src/tennis_web/deployment/build-v6.sh
+```
+
+標準構築は指定した方針の統計モードと入力の来歴を検査し、生成結果の方針 SHA-256 を照合します。
 
 構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 

@@ -19,15 +19,14 @@ REPAIR_WEIGHT = 2.0
 
 
 def most_likely_transitions(transitions: Sequence[Row]) -> list[Row]:
-    """Choose a connected Viterbi path through the stored minimum-rejection edges."""
+    """Report stored edges shared by the maximum-weight feasible paths."""
     if not transitions:
         return []
     layers: list[list[Arc]] = [
         [] for _ in range(1 + max(row["stop_layer"] for row in transitions))
     ]
     rows: dict[tuple[int, Arc], Row] = {}
-    # Ingest saves arcs in graph order. Keep that order for equal-weight paths.
-    for row in sorted(transitions, key=lambda item: item["id"]):
+    for row in transitions:
         cost = row["evidence"]["cost"]
         arc = Arc(
             row["before_state"],
