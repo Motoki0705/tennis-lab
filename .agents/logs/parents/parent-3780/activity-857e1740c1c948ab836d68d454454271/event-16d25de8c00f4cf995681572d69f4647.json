@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "9fbc3ea85679170943350809af8c9d8d986beed8465ed012cf7601327e5e4344",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7988f0feda5a4d4fa99f6f878a30b2e2",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "reason": "# 追加の検証（#3782、正式レビューの前に実施）\n\nPR #3803 の報告で「PlaywrightによるブラウザE2Eは未実施」とあった。この画面は人が試合の同期・ラリー区間・カウントを入力する入口で、今回 `index.html`・`studio.js`・`review.js` が新しいAPIの項目名（`match_id`・`match_path`・`counts.exported` など）へ書き換わっている。Pythonのテストだけでは画面側の読み違いを検出できないため、正式レビューの前に次を実施する。\n\n## 行うこと\n\n1. 編集画面のブラウザ回帰 `tests/e2e/tennis_scene/human_annotation_browser.mjs` を、READMEの手順どおり一時DATA rootの検証専用試合（`match_900`）に対して実行する。\n2. 読取専用画面のブラウザ回帰 `tests/e2e/tennis_scene/human_annotation_review_browser.mjs` を、検証専用試合（`match_901`）に対して実行する。\n3. 実データの確認（書込みなし）: `match_001` を読取専用モードで起動し、ブラウザで開いて、ラリー69件・書き出し済み69件・要確認0件・確定カウント69件が画面とAPIの両方で表示されること、コンソールとページのエラーが0件であることを確認する。スクリーンショットを作業出力領域（`outputs/`）に保存する。読取専用モードが書込みを拒否することを確認し、実行前後で `match_001/human_annotation/` の3ファイルと `match.json` のSHA-256が変わっていないことを記録する。\n4. 失敗があれば原因を直し、回帰テストを追加・修正して、影響範囲の検証と push 前の規約テストをやり直す。失敗がなければコードは変えない。\n5. PR #3803 本文の「ローカル検証」を実施結果で更新する（「未実施」の記載を置き換える）。HEAD が変わった場合は検証済みHEADも更新する。\n\n## 環境\n\n- Chromium はユーザーのキャッシュ（`ms-playwright`）に導入済み。Playwright の Node モジュールは既存の導入先を探して `PLAYWRIGHT_MODULE` に指定する。見つからない場合は、repo外の作業出力領域に `npm install playwright` で導入してよい（repo の追跡ファイルと `package.json` は変えない）。\n- ポートは他の作業と重ならない空きを使い、起動したサーバーは終了時に必ず止める。\n\n## 分岐と停止条件\n\n- ブラウザ回帰の失敗が今回の変更に起因する場合: 修正して再実行する。同じ失敗に対する修正の試行は3回まで。\n- 失敗が今回の変更と無関係（変更前の `224c2fbd1ad622216d2773f963e8182a0fff0cfb` でも同じ失敗になる）と確認できた場合: 修正せず、変更前後の比較結果を添えて報告する。\n- Playwright を導入・起動できない、または上限内で直らない場合: 作業を止め、観測結果と必要な判断を `needs_parent` で返す。\n- 既存データ（`match_001` を含む）を変更・移動・削除しない。\n\n## 返すもの\n\nPR番号、完全HEAD、各ブラウザ回帰の件数と終了値、実データ確認の観測値とスクリーンショットの保存先（repo相対）、`state: \"done\"`。公開物に選手名・ペア名・ホームディレクトリの絶対パスを書かない（スクリーンショットは公開しない）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a2525322504487b92255fe1fcc1cfe6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=687863ac8dd21025d9d182d531e8484a9a34a35899de7c072905f40af0ee8f37; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "16d25de8c00f4cf995681572d69f4647",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "857e1740c1c948ab836d68d454454271",
+      "delegation": {
+        "key": "d-26077d3a3fb94b82b1f2e50512193c9e",
+        "turn": 3
+      },
+      "issue": 3782,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T15:43:38.691433+00:00"
+      },
+      "recorded_at": "2026-12-07T15:43:38.691449+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

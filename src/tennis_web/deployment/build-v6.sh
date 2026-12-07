@@ -82,9 +82,13 @@ git rev-parse HEAD > "$OUT/implementation-head"
 run() {
   local name=$1
   shift
+  printf '%q ' .venv/bin/python -m src.tennis_scene.analytics "$@" >> "$OUT/commands.sh"
+  printf '\n' >> "$OUT/commands.sh"
   /usr/bin/time -f '%e' -o "$OUT/$name.seconds" \
     .venv/bin/python -m src.tennis_scene.analytics "$@" > "$OUT/$name.json"
 }
+
+: > "$OUT/commands.sh"
 
 export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_web_dev"
 psql=(docker exec -i "$container_id" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)

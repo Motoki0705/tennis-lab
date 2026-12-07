@@ -57,6 +57,6 @@ OUT=outputs/event_vlm/db_qa
   --policy "$FACT_POLICY" --output "$OUT/meiji-v6-db-qa-ledger-v3"
 ```
 
-`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。複数の outcome GT release がある試合では `--gt-release-sha256` で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
+`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。`reviewed_sequence` 方針では、方針の outcome GT の SHA-256 と一致する版がスナップショットに必要。`--gt-release-sha256` を指定する場合も同じ SHA-256 を使う。他の方針でスナップショットに複数の版がある場合は、この引数で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
 
 `score` は旧版と新版の JSONL を読み、型付き回答の採点に使える。保存済みの旧版1,993問の再現用コードと入力は [明治 V6 保留監査の実行記録](../../../../knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/README.md#現行-qa-の照合)で固定している。
