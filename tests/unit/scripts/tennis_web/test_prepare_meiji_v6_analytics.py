@@ -65,19 +65,17 @@ fi
 """
 
 
-@pytest.mark.parametrize("scenario", ["foreign_volume", "replaced_container"])
-def test_prepare_keeps_the_created_docker_resources(
-    scenario: str, tmp_path: Path
-) -> None:
+def _prepare(
+    tmp_path: Path, scenario: str, *args: str
+) -> subprocess.CompletedProcess[str]:
     docker = tmp_path / "docker"
     docker.write_text(f"#!{sys.executable}\n" + DOCKER)
     docker.chmod(0o755)
     fake_bash = tmp_path / "bash"
     fake_bash.write_text(BASH.format(container_id="c" * 64))
     fake_bash.chmod(0o755)
-    out = tmp_path / "receipts"
-    result = subprocess.run(
-        ["/bin/bash", SCRIPT],
+    return subprocess.run(
+        ["/bin/bash", SCRIPT, *args],
         cwd=ROOT,
         env={
             **os.environ,
@@ -86,7 +84,7 @@ def test_prepare_keeps_the_created_docker_resources(
             "FAKE_DOCKER_SCENARIO": scenario,
             "DATA_ROOT": str(tmp_path),
             "C16_PLAYER": str(tmp_path),
-            "OUT": str(out),
+            "OUT": str(tmp_path / "receipts"),
             "TENNIS_WEB_DB_CONTAINER": "isolated-test",
             "TENNIS_WEB_DB_OWNER": "test-owner",
         },
@@ -94,6 +92,15 @@ def test_prepare_keeps_the_created_docker_resources(
         capture_output=True,
         text=True,
     )
+
+
+@pytest.mark.parametrize("scenario", ["foreign_volume", "replaced_container"])
+def test_prepare_keeps_the_created_docker_resources(
+    scenario: str, tmp_path: Path
+) -> None:
+    args = ("--complete",) if scenario == "replaced_container" else ()
+    result = _prepare(tmp_path, scenario, *args)
+    out = tmp_path / "receipts"
     commands = [
         json.loads(line) for line in (tmp_path / "commands").read_text().splitlines()
     ]
@@ -120,3 +127,23 @@ def test_prepare_keeps_the_created_docker_resources(
         assert (
             json.loads((out / "database.json").read_text())["container_id"] == "c" * 64
         )
+        assert not (out / "outputs.sha256").exists()
+
+
+def test_complete_rejects_previous_outputs_before_creating_db(tmp_path: Path) -> None:
+    out = tmp_path / "receipts"
+    statistics = out / "reviewed" / "statistics.json"
+    statistics.parent.mkdir(parents=True)
+    old_statistics = '{"generation":"previous"}\n'
+    old_manifest = "previous run manifest\n"
+    statistics.write_text(old_statistics)
+    (out / "outputs.sha256").write_text(old_manifest)
+
+    result = _prepare(tmp_path, "replaced_container", "--complete")
+
+    assert result.returncode == 1, result.stderr
+    assert "new output directory" in result.stderr
+    assert statistics.read_text() == old_statistics
+    assert (out / "outputs.sha256").read_text() == old_manifest
+    assert not (tmp_path / "created").exists()
+    assert not (out / "database.json").exists()
