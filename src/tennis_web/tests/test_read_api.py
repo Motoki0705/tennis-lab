@@ -360,6 +360,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert response.headers["content-encoding"] == "gzip"
         assert "accept-encoding" in response.headers["vary"].lower()
         detail = response.json()
+        assert detail["title"] == "match_001"
         uncompressed = client.get(route, headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in uncompressed.headers
         assert uncompressed.json() == detail
@@ -678,10 +679,12 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert updated["fact_policy_sha256"] == sha256(fact_policy).hexdigest()
         [previous] = client.get("/v0/matches").raise_for_status().json()
         assert previous["metricsStatus"] == "stale"
+        assert previous["title"] == "match_001"
         assert previous["source"]["generation"] == report["generation"]
         assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
         [published] = client.get("/v0/matches").raise_for_status().json()
         assert published["metricsStatus"] == "current"
+        assert published["title"] == "match_001"
         assert published["source"]["generation"] == updated["generation"]
         estimated = client.get(
             f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},

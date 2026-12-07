@@ -95,6 +95,11 @@ def test_smooth_flight_cannot_verify_a_contact() -> None:
     fit = _fit(_samples((-2.4, 7.1, 1.27), BEFORE))
     assert fit.estimate is None
     assert fit.missing_reason == "trajectory_time_unresolved"
+    assert fit.candidate is not None and fit.candidate.time_error_s == pytest.approx(0.0458333)
+    timing = fit.timing_comparison
+    assert timing is not None
+    assert timing.time_sigma_s == pytest.approx(0.16916, rel=0.005)
+    assert timing.normalized_velocity_change == pytest.approx(0.34366, rel=0.005)
 
 
 def test_fit_rejects_large_residual_and_returns_diagnostics() -> None:

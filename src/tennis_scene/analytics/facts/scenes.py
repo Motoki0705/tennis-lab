@@ -21,6 +21,7 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactRecord,
 )
 from src.tennis_scene.analytics.facts.readings import Admission
+from src.tennis_scene.analytics.facts.score_points import ScorePoints
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
     IdentityClip,
@@ -174,6 +175,9 @@ def _scene_row(
         "kind": record.kind,
         "decision": record.decision,
         "hold_reason": record.hold_reason,
+        **({"hold_origin": asdict(record.hold_origin)} if record.hold_origin is not None else {}),
+        **({"hold_origin_missing_reason": record.hold_origin_missing_reason}
+           if record.hold_origin_missing_reason is not None else {}),
         "chain": record.chain,
         "blocking_dependencies": record.blocking_dependencies,
         "value": record.value,
@@ -211,6 +215,7 @@ def export_scenes(
     admissions: Mapping[str, Admission] | None = None,
 ) -> dict[str, Any]:
     clips = {row["id"]: row for row in tables["clips"]}
+    score_points = ScorePoints(tables)
     points = {row["id"]: row for row in tables["points"]}
     geometry = {row["id"]: row for row in tables["shot_geometry_features"]}
     by_clip: dict[int, list[Record]] = defaultdict(list)
@@ -227,6 +232,9 @@ def export_scenes(
         clip_id = record.subject.clip_id
         start, stop = _window(record, clip, points, geometry)
         scenes[record.id] = _scene_row(record, judgment, clip, start, stop)
+        if (key := score_points.key(record)) is not None:
+            table, row_id = key
+            scenes[record.id]["score_sequence_point_id"] = f"{table}/{row_id}"
         if admissions is not None:
             scenes[record.id]["policy"] = admissions[record.id].to_record()
         if clip_id not in contexts:
@@ -243,4 +251,5 @@ def export_scenes(
         "benchmark_sha256": benchmark.manifest_sha256,
         "records": scenes,
         "clips": contexts,
+        "score_sequence_points": score_points.scenes(clips),
     }

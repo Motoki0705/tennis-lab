@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "15b9a3b5444f314abcc7f7ffb2e0d79c1f7a41638e88b94390fa9f9bbbf19a60",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "5dd8159470584aeeb32d3b6159d75a73",
+          "instruction": "Execute parent.review-request",
+          "operation": "review",
+          "summary": "parent.review-request",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/3820"
+        }
+      ],
+      "reason": "複数モジュール（シーン再構成のイベント入力、analytics、event_vlm、ball_refiner_3d、人手レビュー）の入力契約と保存形式を変える96ファイルの変更で、下流の統計とWeb用DBに影響するため。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "904e939095954e23b84459af60f3fe83",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.review-request; artifact=operation judgement; content_sha256=b9121310f264fa6ae096f0ef98402f2ebb8f76937cb389924d7b85e6b3b8ddd1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c7eb437ca91c48018194065268995aee",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0ea57fd2fd1d4e83979b30a86524ae40",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "385ed93a3a6c4e0b992b98b6bd999a0a"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T18:45:49.777024+00:00"
+      },
+      "recorded_at": "2026-12-07T18:45:49.777041+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

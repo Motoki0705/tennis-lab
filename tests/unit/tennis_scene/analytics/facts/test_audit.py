@@ -30,7 +30,9 @@ from src.tennis_scene.analytics.facts.contracts import (
     FactRecord,
     FactSource,
     FactSubject,
+    HoldOrigin,
     MissingPrediction,
+    PredictionSelection,
     Scope,
     SourceKind,
 )
@@ -84,6 +86,7 @@ def _row(
         candidates=(candidate,) if candidate is not None else (),
         prediction_missing_reason=None if candidate else MissingPrediction.NO_CANDIDATE,
         hold_reason="uncertain",
+        hold_origin_missing_reason="source_evidence_unavailable",
         chain=Chain.INHERITED if blockers else Chain.ROOT,
         dependencies=blockers,
         blocking_dependencies=blockers,
@@ -162,6 +165,45 @@ def test_counts_separate_provenance_coverage_and_count_only_test() -> None:
         FactLedger(ledger.scope, rows[::-1]), refs, {"test": 1, "train": 1}
     )
     assert json_export_sha256(audit) == json_export_sha256(reverse)
+
+
+def test_origin_groups_count_each_cause_and_grade_only_independent_train_val() -> None:
+    def with_origin(row: FactRecord, *causes: str) -> FactRecord:
+        return replace(
+            row, hold_origin=HoldOrigin(
+                "match_sequence", "multiple_candidates", {"max_distinct_values": 1},
+                {"local_winner_resolved": False}, causes,
+                PredictionSelection("most_likely_path", False),
+            ),
+            hold_origin_missing_reason=None,
+        )
+
+    gap, line = "serve_restart_tracking_gap", "near_line"
+    train = with_origin(_row(1, kind=FactKind.POINT_WINNER, prediction="A"), gap, line)
+    duplicate = with_origin(
+        replace(_row(2, kind=FactKind.POINT_WINNER, prediction="B", split="val"),
+                subject=replace(train.subject, split="val", clip_db_id=2)),
+        gap,
+    )
+    test = with_origin(_row(3, kind=FactKind.POINT_WINNER, prediction="A", split="test"), gap)
+    missing = _row(4, kind=FactKind.POINT_WINNER)
+    reference = choose_reference(FactKind.POINT_WINNER, (Witness("A", "score", {}),), same_source=False)
+    audit, judgments = summarize(
+        FactLedger(Scope(1, 1, 1), (train, duplicate, test, missing)),
+        {row.id: reference for row in (train, duplicate, test)},
+        {"train": 1, "val": 1, "test": 1},
+    )
+    groups = {(row["split"], row["upstream_reason_code"]): row for row in audit["held_origin_groups"]}
+    assert [groups["train", cause]["held_prediction_accuracy"] for cause in (gap, line)] == [1.0, 1.0]
+    assert groups["val", gap]["duplicate_score_records"] == 1
+    assert groups["val", gap]["held_prediction_accuracy"] is None
+    assert groups["test", gap]["count"] == 1 and "held_prediction_accuracy" not in groups["test", gap]
+    assert test.id not in judgments
+    assert next(row for row in audit["hold_origin_coverage"] if row["split"] == "train") == {
+        "split": "train", "held": 2, "available": 1, "missing_by_reason": {"source_evidence_unavailable": 1}
+    }
+    scene = _scene_row(train, None, _clip(), 0, 20)
+    assert scene["hold_origin"] == train.to_record()["hold_origin"]
 
 
 def test_overlapping_clips_count_the_same_physical_prediction_once() -> None:

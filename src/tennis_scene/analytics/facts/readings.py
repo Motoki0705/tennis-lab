@@ -133,8 +133,7 @@ class AdoptedFact:
 
     def to_record(self) -> Record:
         return {
-            "id": self.original.id,
-            **asdict(self.original),
+            **self.original.to_record(),
             "adopted_value": self.value,
             "policy": self.admission.to_record(),
         }

@@ -1,0 +1,107 @@
+{
+  "attempts": [
+    {
+      "attempt": {
+        "corroborating_bounce_frame": null,
+        "fault_cause": "net",
+        "hold_reason": null,
+        "outcome_event_id": "e002",
+        "replay_index": 0,
+        "result": "fault",
+        "serve_number": 1,
+        "source_event_id": "e001"
+      },
+      "possible_frames": [
+        146,
+        146
+      ]
+    },
+    {
+      "attempt": {
+        "corroborating_bounce_frame": null,
+        "fault_cause": null,
+        "hold_reason": "serve_result_unobserved",
+        "outcome_event_id": null,
+        "replay_index": 0,
+        "result": "unknown",
+        "serve_number": 2,
+        "source_event_id": "e008"
+      },
+      "possible_frames": [
+        430,
+        440
+      ]
+    }
+  ],
+  "clip_id": "video_000/clip_029",
+  "id": "match_sequence_points/30/facts/winner_pair/point_winner_pair",
+  "reason": "multiple_candidates",
+  "tie": true,
+  "transitions": [
+    {
+      "cost": {
+        "local": 0.0,
+        "players": 0.0,
+        "rejected": 0,
+        "repairs": 0,
+        "shared": []
+      },
+      "score_after": {
+        "games": [
+          1,
+          2
+        ],
+        "points": [
+          4,
+          3
+        ]
+      },
+      "score_before": {
+        "games": [
+          1,
+          2
+        ],
+        "points": [
+          3,
+          3
+        ]
+      },
+      "winner_pair": "[\"player_02\",\"player_04\"]",
+      "winner_team": "A"
+    },
+    {
+      "cost": {
+        "local": 0.0,
+        "players": 0.0,
+        "rejected": 0,
+        "repairs": 0,
+        "shared": []
+      },
+      "score_after": {
+        "games": [
+          1,
+          2
+        ],
+        "points": [
+          3,
+          4
+        ]
+      },
+      "score_before": {
+        "games": [
+          1,
+          2
+        ],
+        "points": [
+          3,
+          3
+        ]
+      },
+      "winner_pair": "[\"player_01\",\"player_03\"]",
+      "winner_team": "B"
+    }
+  ],
+  "upstream_reason_codes": [
+    "serve_restart_tracking_gap"
+  ]
+}

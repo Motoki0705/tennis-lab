@@ -1,0 +1,7 @@
+新配置のWeb用DBは構築できました。同じv19の旧配置対照と比べ、3,412セルすべての値・区間・分子・分母・確認根拠が一致しました。主要14表と、Web一覧が参照する23テーブルの行IDも一致しました。試合IDへの切り替えに伴い、来歴のパスとハッシュ、ポイントキー69件のスコープ、一覧タイトルが変わりました。[子Issueの比較記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7499089726)
+
+固定基準v18との差727セルは、旧配置のままv19へ切り替えた場合にも再現しました。**受入に同じv19での比較を使えるか、旧IDに依存する学習系3箇所も今回の移行対象に含めるか、親の判断が必要です。**
+
+移行先の69クリップと31,162ファイルの検証、変更ファイルのpre-commitは通過済みです。新配置のDBは `2b0e7d45d29b208bf6b7c64520c83477de53348d` を基点とする作業差分で構築しました。現在はAPI照合と回帰テストの結果待ちで、コミットとPRは未作成です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T230124Z_2a522cf1273d_scene-store-native-cpu-regressions","20261207T230301Z_8a2b1efcc091_scene-store-db-affected-regressions","20261207T230346Z_9d6d81e6c5d5_scene-store-web-acceptance-api","20261207T230856Z_a3399453db5f_scene-store-native-web-db-regressions","20261207T231023Z_40ebb6a76027_scene-store-current-analytics-unit"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"v19同士で3,412セルの値と主要14表・Web一覧の23入力テーブルの行IDが一致"},{"status":"failed","summary":"固定基準v18との照合で727セルの値が異なる。旧配置をv19で構築した場合にも同じ差が出る"},{"status":"passed","summary":"標準APIで69クリップを読み込み、非ID配列2,484件と自動連結276行を照合。31,162ファイルのマニフェスト検証と変更ファイルのpre-commitが通過"},{"status":"not_run","summary":"コミット後のpush前規約テストと実装・記録PRの提出"}]}

@@ -132,6 +132,7 @@ def _record(
         prediction=candidates[0] if candidates else None,
         candidates=candidates,
         hold_reason=reason,
+        hold_origin_missing_reason="source_evidence_unavailable",
         prediction_missing_reason=None
         if candidates
         else MissingPrediction.NO_CANDIDATE,

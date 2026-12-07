@@ -254,6 +254,52 @@ def _duplicate_clips(ledger: FactLedger) -> set[str]:
     return duplicates
 
 
+def _hold_origins(
+    held: Sequence[FactRecord],
+    judgments: Mapping[str, Judgment],
+    clip_dups: set[str],
+    scored_splits: frozenset[str],
+) -> dict[str, Any]:
+    by_cause: dict[tuple[FactKind, str], list[FactRecord]] = defaultdict(list)
+    coverage: dict[str, Counter[str]] = defaultdict(Counter)
+    for row in held:
+        split = row.subject.split
+        if row.hold_origin is None:
+            assert row.hold_origin_missing_reason is not None
+            coverage[split][row.hold_origin_missing_reason] += 1
+        else:
+            coverage[split]["available"] += 1
+            for reason in row.hold_origin.upstream_reason_codes:
+                by_cause[row.kind, reason].append(row)
+    groups = []
+    for (kind, cause), rows in sorted(by_cause.items()):
+        duplicates = duplicate_scores(rows, judgments)
+        by_split: dict[str, list[FactRecord]] = defaultdict(list)
+        for row in rows:
+            by_split[row.subject.split].append(row)
+        for split, samples in sorted(by_split.items()):
+            scored = split in scored_splits
+            counts = _counts(samples, judgments, clip_dups, duplicates, scored=scored)
+            if scored:
+                evaluated = counts["held_prediction_evaluated"]
+                counts["held_prediction_accuracy"] = (
+                    counts["held_prediction_correct"] / evaluated if evaluated else None
+                )
+            groups.append({"split": split, "kind": kind, "upstream_reason_code": cause, **counts})
+    return {
+        "held_origin_groups": groups,
+        "hold_origin_coverage": [
+            {
+                "split": split,
+                "held": counts.total(),
+                "available": counts["available"],
+                "missing_by_reason": {code: count for code, count in sorted(counts.items()) if code != "available"},
+            }
+            for split, counts in sorted(coverage.items())
+        ],
+    }
+
+
 def summarize(
     ledger: FactLedger,
     references: Mapping[str, Reference],
@@ -293,6 +339,7 @@ def summarize(
         "scope": asdict(ledger.scope),
         "clips_by_split": dict(clip_counts),
         "scored_splits": sorted(scored_splits),
+        **_hold_origins(held, judgments, clip_dups, scored_splits),
         "groups": [
             {
                 "split": split,

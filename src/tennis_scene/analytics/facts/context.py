@@ -232,6 +232,7 @@ class Projection:
                 prediction=prediction,
                 candidates=tuple(candidates),
                 hold_reason=reason,
+                hold_origin_missing_reason="source_evidence_unavailable",
                 prediction_missing_reason=prediction_missing_reason if prediction is None else None,
                 dependencies=deps,
                 blocking_dependencies=blockers,

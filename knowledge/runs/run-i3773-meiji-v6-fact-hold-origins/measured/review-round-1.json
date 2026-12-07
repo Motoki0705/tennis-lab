@@ -1,0 +1,156 @@
+{
+  "historical_auto_statistics": {
+    "earlier": {
+      "cells": 3344,
+      "sha256": "ce83d7a2fdde21c905716f3686159a02869614cf8a3ff4010f1ae491709e3660"
+    },
+    "earlier_only": [
+      {
+        "bin": "4.0-4.5m",
+        "cells": 8,
+        "metric_id": "conditional.point_win_rate",
+        "shot_role": null
+      },
+      {
+        "bin": "4.0-4.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "non_serve"
+      },
+      {
+        "bin": "4.0-4.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "rally"
+      },
+      {
+        "bin": "4.0-4.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "return"
+      },
+      {
+        "bin": "4.0-4.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "serve"
+      },
+      {
+        "bin": "7.0-7.5m",
+        "cells": 8,
+        "metric_id": "conditional.point_win_rate",
+        "shot_role": null
+      },
+      {
+        "bin": "7.0-7.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "non_serve"
+      },
+      {
+        "bin": "7.0-7.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "rally"
+      },
+      {
+        "bin": "7.0-7.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "return"
+      },
+      {
+        "bin": "7.0-7.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "serve"
+      }
+    ],
+    "round_one_repair": {
+      "cells": 3304,
+      "sha256": "3ead1d337ceefcc264bbad1129f79746d73c6b50df78197340dbf07a51ad9502"
+    },
+    "round_one_repair_only": [
+      {
+        "bin": "3.0-3.5m",
+        "cells": 8,
+        "metric_id": "conditional.point_win_rate",
+        "shot_role": null
+      },
+      {
+        "bin": "3.0-3.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "non_serve"
+      },
+      {
+        "bin": "3.0-3.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "rally"
+      },
+      {
+        "bin": "3.0-3.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "return"
+      },
+      {
+        "bin": "3.0-3.5m",
+        "cells": 8,
+        "metric_id": "conditional.shot_error_rate",
+        "shot_role": "serve"
+      }
+    ]
+  },
+  "round_one_before_after": {
+    "auto": {
+      "facts_sha256": [
+        "854898a0bd1e1fb889a7dfc8e055eb89fc4980335f3db8d3585490c2b5afa873",
+        "73f7f2da4bdf54c273232b08ffea42a11f831ee04d661343ea7a392eeb68ff28"
+      ],
+      "infeasible_series_facts": [
+        0,
+        0
+      ],
+      "raw_timing_conditions": {
+        "velocity_change_below_limit": 12
+      },
+      "server_cause_groups": [
+        [
+          {
+            "count": 1,
+            "split": "train",
+            "upstream_reason_code": "serve_not_observed"
+          }
+        ],
+        [
+          {
+            "count": 1,
+            "split": "train",
+            "upstream_reason_code": "court_side_undecided"
+          }
+        ]
+      ],
+      "statistics_sha256": "3ead1d337ceefcc264bbad1129f79746d73c6b50df78197340dbf07a51ad9502"
+    },
+    "reviewed_sequence": {
+      "facts_sha256": [
+        "7f83191b859e4a1142ea60f0824a475db1f30d56f3418bad729ddbc150874ab6",
+        "be53229dc7ffccb8f4f32168468dab1c005d797927a2ea0de24547fbc06992e5"
+      ],
+      "infeasible_series_facts": [
+        0,
+        0
+      ],
+      "raw_timing_conditions": {
+        "velocity_change_below_limit": 4
+      },
+      "server_cause_groups": [
+        [],
+        []
+      ],
+      "statistics_sha256": "e9db4f7087e6e0f5ae56153f84962f056229967da42ee9ad725f8122a20dca79"
+    }
+  }
+}

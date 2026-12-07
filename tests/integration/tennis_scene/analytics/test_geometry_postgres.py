@@ -8,11 +8,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, text, update
+from sqlalchemy import Engine, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.tennis_scene.analytics import geometry_inputs
+from src.tennis_scene.analytics import geometry, geometry_inputs
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.geometry import (
     persist_geometry_observations,
@@ -43,6 +43,7 @@ from src.tennis_scene.analytics.ingest.input_files import file_sha256
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import MatchInventory
+from src.utils.physics.ball.localization import EventFit, EventTimingComparison
 
 MATCH_MANIFEST = "f" * 64
 
@@ -544,3 +545,46 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     assert all(
         "contact_x_side" in row["quality_json"] for row in refreshed["shot_geometry_features"]
     )
+
+
+def test_reextraction_adds_timing_comparison_to_legacy_rows_in_place(
+    postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    owner, run, _, clip = _insert_v4_evidence(postgres_db)
+    original_fit = geometry._fit_event
+    timing: EventTimingComparison | None = None
+
+    def fit_event(*args: Any) -> EventFit:
+        _, events, index, _, _ = args
+        if events[index].source_event_id == "e1":
+            return EventFit(None, "trajectory_time_unresolved", timing)
+        return original_fit(*args)
+
+    monkeypatch.setattr(geometry, "_fit_event", fit_event)
+    shots = ShotGeometryFeature.__table__
+    with postgres_db.begin() as connection:
+
+        def reextract() -> list[Any]:
+            persist_geometry_observations(
+                connection, owner_team_id=owner, ingest_run_id=run, clips=(clip,),
+                manifest_sha256=MATCH_MANIFEST,
+            )
+            return list(connection.execute(
+                select(shots.c.id, shots.c.quality_json).order_by(shots.c.id)
+            ).mappings())
+
+        before = reextract()
+        assert "timing_comparison" not in before[0]["quality_json"]["contact"]
+
+        timing = EventTimingComparison(8.0, 0.125, 4.2)
+        after = reextract()
+        assert [row["id"] for row in before] == [row["id"] for row in after]
+        assert after[0]["quality_json"]["contact"]["timing_comparison"] == {
+            "precision_per_s": 8.0, "time_sigma_s": 0.125, "normalized_velocity_change": 4.2,
+        }
+        assert reextract() == after
+
+        timing = EventTimingComparison(10.0, 0.1, 4.2)
+        with pytest.raises(ValueError, match="Conflicting shot_geometry_features evidence"):
+            reextract()

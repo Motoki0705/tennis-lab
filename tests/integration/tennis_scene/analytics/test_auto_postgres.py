@@ -36,9 +36,14 @@ from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
 )
-from src.tennis_scene.analytics.events import stream_coverage
+from src.tennis_scene.analytics.events import REFINED_SOURCE, stream_coverage
 from src.tennis_scene.analytics.export import export_records
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.facts.reader import read_facts
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    FittedRacketContact,
+    GeometryEvent,
+)
 from src.tennis_scene.analytics.ingest.auto import (
     read_auto_match,
     read_settings,
@@ -60,9 +65,8 @@ from src.tennis_scene.match_manifest import (
     generate_match_manifest,
     read_match_inventory,
 )
-from src.tennis_scene.player_identity.sidecars import (
-    read_match_identity_sidecars,
-)
+from src.tennis_scene.player_identity.sidecars import read_match_identity_sidecars
+from src.utils.physics.ball.localization import fit_ball_event
 from tests.support.tennis_scene.analytics_ingest import digest, write_json
 from tests.support.tennis_scene.auto_match import auto_observations
 from tests.support.tennis_scene.auto_scene import (
@@ -547,6 +551,7 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     sidecars = read_match_identity_sidecars(inventory)
     release = read_auto_match(inventory, settings, sidecars)
     [clip] = release.clips
+    assert clip.stream.producer == REFINED_SOURCE
     originally_available = clip.observed.arrays["ball_3d_valid"]
     positions = clip.observed.arrays["ball_3d"]
     unedited = project_auto_clip(
@@ -589,6 +594,19 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
             )
         [event_stream] = tables["event_streams"]
         assert event_stream["input_sha256"] == source.observed.observation_sha256
+        if name == "control":
+            [stored_clip] = tables["clips"]
+            other_clip = {**stored_clip, "id": stored_clip["id"] + 1}
+            mixed = {
+                **tables,
+                "clips": [stored_clip, other_clip],
+                "event_streams": [event_stream, {
+                    **event_stream, "id": event_stream["id"] + 1, "clip_id": other_clip["id"],
+                    "producer": deletion.stream.producer, "producer_version": deletion.stream.producer_version,
+                }],
+            }
+            with pytest.raises(ValueError, match="cannot mix contact refinement"):
+                validate_inputs(mixed, policy)
         _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
         indexes[name] = index_cells(cells, tables)
         [point] = tables["points"]
@@ -613,7 +631,102 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
 
 
-def test_auto_inference_is_independent_of_annotation_and_scoring_labels(
+def test_mixed_contact_producers_are_rejected_at_ingest_and_fact_read(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = int(_owner(postgres_db))
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path, include_held=True)
+    settings = read_settings(settings_path)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    release = read_auto_match(inventory, settings, sidecars)
+    first, second = release.clips
+    legacy = auto_point.rule_stream(second.observed)
+    mixed = replace(release, clips=(first, replace(second, stream=legacy)))
+    runs = _TABLES["ingest_runs"]
+    with pytest.raises(ValueError, match="cannot mix contact refinement"):
+        persist_auto_ingest(postgres_db, owner, mixed, settings, sidecars, oracle_clip_boundaries=True)
+    with postgres_db.connect() as connection:
+        assert connection.scalars(select(runs.c.id)).all() == []
+
+    scoped = persist_auto_ingest(postgres_db, owner, release, settings, sidecars, oracle_clip_boundaries=True)
+    match_id = scoped["match_context_id"]
+    streams, clips = (_TABLES[name] for name in ("event_streams", "clips"))
+    with postgres_db.begin() as connection:
+        assert read_facts(connection, match_context_id=match_id, owner_team_id=owner).records
+        clip_id = connection.scalar(select(clips.c.id).where(
+            clips.c.clip_id == second.clip.clip_id, clips.c.match_context_id == match_id,
+        ))
+        connection.execute(update(streams).where(streams.c.clip_id == clip_id).values(
+            producer=legacy.producer, producer_version=legacy.producer_version,
+        ))
+        with pytest.raises(ValueError, match="cannot mix contact refinement"):
+            read_facts(connection, match_context_id=match_id, owner_team_id=owner)
+
+
+def test_fitted_contact_is_shared_by_point_geometry_and_hitter(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = int(_owner(postgres_db))
+    root, pin, _, _, _, settings_path = auto_observations(tmp_path)
+    settings = read_settings(settings_path)
+    inventory = read_match_inventory(root, manifest_sha256=pin)
+    sidecars = read_match_identity_sidecars(inventory)
+    release = read_auto_match(inventory, settings, sidecars)
+    [clip] = release.clips
+    raw_shot = next(row for row in clip.stream.events if row.contact.kind == "shot")
+    frame = raw_shot.contact.frame
+    arrays = clip.observed.arrays
+    result = fit_ball_event(
+        arrays["ball_3d"], arrays["ball_3d_valid"], fps=FPS,
+        center_frame=frame, frame_uncertainty=1, first_frame=0,
+        last_frame=LANDING - 1, drag_per_m=0.035,
+    )
+    assert result.estimate is not None
+    # Set the fixed contact anchor deliberately apart from the raw sample.
+    time = frame + 0.3
+    position = (1.75, 11.4, 2.2)
+    assert tuple(arrays["ball_3d"][frame]) != position
+    fit = replace(result.estimate, fractional_frame=time, position_xyz_m=position)
+    fitted = FittedRacketContact(
+        raw_shot.contact.source_event_id, frame, "shot", status="probable",
+        fractional_frame=time, fit=fit,
+    )
+    localized = replace(raw_shot, contact=fitted, evidence={
+        **raw_shot.evidence,
+        "features": {**raw_shot.evidence["features"], "ball_position_m": list(position),
+                     "refined_contact_time": time},
+    })
+    stream = replace(clip.stream, events=tuple(
+        localized if row is raw_shot else row for row in clip.stream.events
+    ))
+    scoped = persist_auto_ingest(
+        postgres_db, owner, replace(release, clips=(replace(clip, stream=stream),)),
+        settings, sidecars, oracle_clip_boundaries=True,
+    )
+    with postgres_db.connect() as connection:
+        rows, _ = read_statistics_tables(
+            connection, scoped["match_context_id"], owner, "auto", None, None, pin,
+        )
+    saved = next(row for row in rows["ball_events"] if row["kind"] == "shot")
+    assert saved["time_s"] == pytest.approx(time / FPS)
+    [prediction] = rows["point_outcome_predictions"]
+    event = next(row for row in prediction["evidence_json"]["input_events"] if row["kind"] == "shot")
+    assert event["fractional_frame"] == time
+    assert event["fit"]["position_xyz_m"] == list(position)
+    geometry = next(row for row in rows["shot_geometry_features"] if row["ball_event_id"] == saved["id"])
+    assert geometry["contact_time_s"] == pytest.approx(time / FPS)
+    assert geometry["quality_json"]["contact"]["position_xyz_m"] == list(position)
+    hitter = next(row for row in rows["shot_hitter_estimates"] if row["ball_event_id"] == saved["id"])
+    assert hitter["local_player_id"] == 12, hitter["rejection_reason"]
+    assert event["court_side"] == geometry["quality_json"]["hitter_court_side"] == 1
+    assert hitter["evidence_json"]["refined_contact_xyz_m"] == list(position)
+    assert hitter["evidence_json"]["refined_contact_frame"] == time
+
+
+def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
     tmp_path: Path,
 ) -> None:
     root, pin, _, _, _, settings_path = auto_observations(tmp_path)
@@ -754,6 +867,8 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
             point_id=point_id, provenance_json=provenance,
         ))
         changed = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+        with pytest.raises(ValueError, match="rule stream contact digest"):
+            read_statistics_tables(connection, context, owner, "auto", None, None, pin)
     assert changed.keys() == references[1].keys()
     assert resolve_stream_evidence(indexes[1], changed, units[1]) != expected
 

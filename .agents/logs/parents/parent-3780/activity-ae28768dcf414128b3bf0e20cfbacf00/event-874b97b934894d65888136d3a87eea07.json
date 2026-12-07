@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "1e63539443bed98b58cdfb7fd3c19537262133a27f455a588e29b65e71301617",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "cd591f4f245449038ab1f3fda61cd66a",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "reason": "# 子 #3782 への追加の文脈\n\n親が事前調査で確認した事実と、このタスクで許可する範囲を渡す。進め方は任せる。\n\n## 確認済みの事実（2026-12-07、main 3d62640f8）\n\n- 現在の配置: `data/tennis_multiview/raw/meiji_4cam/video_000/` に `cam0.mp4`〜`cam3.mp4` と `audio/`（m4a 2本）。`processed/meiji_4cam/` に `projects.json`（version 2、`video_000` の sources 4件・clips 69件・match・全クリップ確定済みの score）、`dataset/dataset.json`（version 2、69クリップ）、`dataset/videos/video_000/clips/clip_NNN/{clip.json, media/cam0..3.mp4}`。\n- `clip.json` の `cameras[].source_path` は絶対パスを保存している。新形式では絶対パスを保存しない。\n- `dataset/videos/video_000/` には注釈のディレクトリ（`clip_000-068_ball_positions` など4つ）も同居している。これは後続の子 #3783 が扱うので、このタスクでは読まない・動かさない。\n- `raw/meiji_4cam` と `processed/meiji_4cam` は作業ディスク上の実ディレクトリ（保管設定の `resident_units`）。ただし `processed/meiji_4cam/benchmarks` だけは保管ディスクへのシンボリックリンクで、ハードリンクを張れない。このタスクでは `benchmarks` を読まない。\n- `dataset/` のクリップ映像は `benchmarks` 内の映像とは別のinode。\n- `clip_studio` を参照するファイルは `src`・`tests`・`docs`・`scripts`・`.agents` で約93件。analytics（スコア取り込み、終了原因、比較）と `scripts/ci_metrics` も含む。\n- analytics の `ingest/score_adapter.py` は `projects.json` のSHA-256を定数で固定している。Web用DBの構築は `src/tennis_web/deployment/build-v6.sh` と同ディレクトリのREADMEが手順の正本。\n- `data/tennis_multiview/raw` と `processed` の他の子（`meiji_3cam`、`tennis_clip`、`tennis_clip_source`）は保管ディスクへのリンクで、今後使わないと人間が判断した。変換しない。\n\n## 許可する範囲\n\n- 共有の `data/` は worktree からメインcheckoutへのリンクになっている。`data/tennis_multiview/matches/match_001/` の新規作成と、そこへのハードリンク・新規ファイルの書き込みはこのタスクの範囲とする。\n- 既存の `data/` 配下のファイルの変更・移動・削除は範囲外。必要に見えても実行せず `needs_parent` で返す。\n- 既存の共有DBコンテナ・ボリュームを変更しない。基準用のDBは専用のコンテナ・ボリュームに作る。\n\n## 分岐と停止条件\n\n- 移行前の基準（Web用DBのエクスポート）: deployment のREADMEどおりに専用DBへ1回構築を試す。判定の証拠はビルドスクリプトの終了値と受領ファイル。固定入力（選手観測の固定ファイルなど）が見つからない、Dockerが使えない、構築が失敗する場合は、再試行は原因を直した1回までとし、それでも失敗したら基準の項目だけを未達として観測結果を `needs_parent` で返す。他の受入条件の作業は先に完了させる。\n- 基準は、コードを変更する前の基準commit（worktreeの分岐元）で構築する。\n- 変換の検証で不一致が1件でも出たら、`match_001` の該当ファイルを確定扱いにせず、不一致の内容を報告する。\n- GPUは使わない。長いローカルコマンドは親CLIのローカルjobで起動してよい。\n\n## 公開に関する注意\n\n- 指示・報告・PR・Issueは公開repoに残る。選手やペアの名前、メールアドレス、ホームディレクトリの絶対パスを書かない。パスはrepo相対で書く。\n- 変換スクリプトと実行記録は `knowledge/` の記録専用PRに分ける（[ワーカーの手順](.agents/skills/parent-session/references/workers.md) の「ナレッジ記録PRの作成」）。実装PRは通常PRとする。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "81fcaf8ef7614ae3ab7d9f86c38cc398",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=e790deb5416b5696f8d00122a1869a56970e73bf3b054c06f9f9bc46f3a265db; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "874b97b934894d65888136d3a87eea07",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ae28768dcf414128b3bf0e20cfbacf00",
+      "delegation": null,
+      "issue": 3782,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T14:23:01.484263+00:00"
+      },
+      "recorded_at": "2026-12-07T14:23:01.484280+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -17,11 +17,12 @@ from src.tennis_scene.analytics.events import (
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.point_outcome.auto_point import rule_stream
+from src.tennis_scene.analytics.point_outcome.auto_point import refined_rule_stream
 from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
     read_unlabeled_observations,
 )
+from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
@@ -243,7 +244,10 @@ def _auto_clip(
         observed.hitter_scene()
         stream = model.stream(observed)
     else:
-        stream = rule_stream(observed)
+        profile = resolve_profile(
+            dataset_id=clip.dataset_id, sport_type=settings.match.to_dict()["rules"]["type"],
+        )
+        stream = refined_rule_stream(observed, profile, match_format=settings.match_format)
     return AutoClip(
         clip,
         split,
@@ -308,6 +312,7 @@ def read_auto_match(
             layout.root,
             {"clip_id": clip_id, "frames": clip.num_frames, "fps": clip.fps, "scene": index_record},
             extra_columns=_SCENE_COLUMNS,
+            read_ball_support=model is None,
         )
         media = [
             {
