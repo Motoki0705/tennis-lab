@@ -383,7 +383,7 @@ def test_start_failure_is_visible_and_continue_launches_a_fresh_unit(
         ).stdout
     )
     assert continued["status"] == "completed", continued
-    assert continued["review_run_id"] == paused["review_run_id"]
+    assert continued["review_run_id"] == paused["run_id"]
     assert len(calls.read_text().splitlines()) == 1
     resumed = launches(p)[-1]
     assert resumed["unit"] != first["unit"]

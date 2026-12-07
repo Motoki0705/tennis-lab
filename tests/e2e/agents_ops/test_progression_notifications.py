@@ -178,10 +178,14 @@ def test_codex_uses_the_bound_thread_and_sends_one_line_once(
     replay_saved_events(engine)
     (call,) = [json.loads(line) for line in calls.read_text().splitlines()]
     run = engine.state["id"]
+    identifier = importlib.import_module(
+        "lib.ops_review.progression_notify"
+    ).receipt_id(run, 1)
     assert call["args"][4:] == [
         THREAD,
         "--message",
-        f"[merge-progression:{run}#1] parent #2 completed: parent --parent 2 merge-status --run-id {run}",
+        f"[merge-progression:{run}#1] parent #2 completed。"
+        f"tl parent --parent 2 receive-worker --result-id {identifier}",
     ]
     assert call["cwd"] == str(bells.home / "original cwd")
     assert call["phases"] == ["uncertain"]

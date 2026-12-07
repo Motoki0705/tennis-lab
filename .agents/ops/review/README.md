@@ -20,7 +20,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 起動の失敗は `controller_start_failed` として進行に記録する。CLIのエラーと `controller.log` で原因を確認し、
 `merge-continue --run-id RUN --instruction-file FILE` で再開できる。
-稼働中のcontrollerからの結果は [親CLIの受領](../parent/README.md#ワーカー終端通知) に届く。
+稼働中のcontrollerからの結果は [親CLIの受領](../parent/README.md#ワーカーの起動と受領) に届く。
 
 メインcheckoutから `merge_gate.py --state` を直接実行した場合は、同じcheckoutの版を保護する。
 観測間隔で版が変わると中断を `parent_wait` に記録して75を返し、新しいCLIが通知を配送する。
