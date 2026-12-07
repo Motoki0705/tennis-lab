@@ -1,0 +1,38 @@
+{
+  "controlled": {
+    "clips": 69,
+    "clips_with_exclusive_openings": 0,
+    "empty_clips": 1,
+    "empty_score_stops": {
+      "no_point_segment_detected": 1
+    },
+    "empty_stop_trace": {
+      "clip_id": "video_000/clip_002",
+      "hold_kind": "score_after",
+      "local_winner_resolved": true,
+      "point_frame": 0,
+      "stop": {
+        "clip_id": "video_000/clip_000",
+        "hold_reason": "no_point_segment_detected"
+      }
+    },
+    "entries": 70,
+    "exclusive_opening_candidates": 0,
+    "holds_only_propagated_from_empty_stop": 68,
+    "holds_referencing_empty_stop": 138,
+    "omitted_event_feed": "video_000/clip_000",
+    "points_referencing_empty_stop": 69
+  },
+  "observed": {
+    "clips": 69,
+    "clips_with_exclusive_openings": 0,
+    "empty_clips": 0,
+    "empty_score_stops": {},
+    "empty_stop_trace": null,
+    "entries": 70,
+    "exclusive_opening_candidates": 0,
+    "holds_only_propagated_from_empty_stop": 0,
+    "holds_referencing_empty_stop": 0,
+    "points_referencing_empty_stop": 0
+  }
+}

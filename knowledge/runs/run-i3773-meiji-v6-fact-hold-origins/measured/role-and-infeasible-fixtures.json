@@ -1,0 +1,66 @@
+{
+  "original_head": "fd9c8b483f2e963376cc9ccee5808c4e9b25e7d9",
+  "repaired_head": "f903242d817412da5c357cc46b157a5869f05814",
+  "original": {
+    "auto_role": [
+      {
+        "count": 1,
+        "kind": "point_server_team",
+        "upstream_reason_code": "near_line"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner",
+        "upstream_reason_code": "near_line"
+      }
+    ],
+    "infeasible_series": [
+      {
+        "count": 1,
+        "kind": "point_correspondence",
+        "upstream_reason_code": "local_outcome_unobserved"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner_pair",
+        "upstream_reason_code": "local_outcome_unobserved"
+      },
+      {
+        "count": 1,
+        "kind": "score_after",
+        "upstream_reason_code": "local_outcome_unobserved"
+      }
+    ]
+  },
+  "repaired": {
+    "auto_role": [
+      {
+        "count": 1,
+        "kind": "point_server_team",
+        "upstream_reason_code": "court_pair_unresolved"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner",
+        "upstream_reason_code": "near_line"
+      }
+    ],
+    "infeasible_series": [
+      {
+        "count": 1,
+        "kind": "point_correspondence",
+        "upstream_reason_code": "one_point_per_clip_infeasible"
+      },
+      {
+        "count": 1,
+        "kind": "point_winner_pair",
+        "upstream_reason_code": "one_point_per_clip_infeasible"
+      },
+      {
+        "count": 1,
+        "kind": "score_after",
+        "upstream_reason_code": "one_point_per_clip_infeasible"
+      }
+    ]
+  }
+}
