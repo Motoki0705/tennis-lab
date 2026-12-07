@@ -1,0 +1,71 @@
+{
+  "implementation_head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+  "environment": {
+    "python": "3.11",
+    "cpu_only": true,
+    "postgres_mode": "repeatable read, read only",
+    "dependency_source": "pinned repo environment with sqlalchemy and psycopg available"
+  },
+  "sequence_replay": {
+    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+    "job_id": "20261207T163619Z_efdee45ab1f7_issue-3798-verified-sequence-publication",
+    "exit_code": 0,
+    "duration_seconds": 129.176,
+    "command": ".venv/bin/python \"$RUN_DIR/run_v6.py\" reviewed_sequence --players \"$C16_PLAYER\" --output \"$OUT\"",
+    "configurations": [
+      "reviewed_sequence",
+      "annotated_sequence"
+    ],
+    "projection_sha256": "0aaadee1836080ec22e91705e9856faa0d4f32e4b9ff8ec8b176457482a27ab9"
+  },
+  "auto_replay": {
+    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+    "job_id": "20261207T163619Z_43fa723bd028_issue-3798-verified-auto-publication",
+    "exit_code": 0,
+    "duration_seconds": 53.878,
+    "command": ".venv/bin/python \"$RUN_DIR/run_v6.py\" auto --output \"$OUT\"",
+    "configurations": [
+      "auto"
+    ]
+  },
+  "comparison": {
+    "command": ".venv/bin/python \"$RUN_DIR/pack.py\" \"$OUT\"",
+    "exit_code": 0,
+    "result": "acceptance.json"
+  },
+  "focused_unit_tests": {
+    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+    "command": ".venv/bin/python -m pytest -q -n 0 --no-cov --tb=short --durations=6 tests/unit/tennis_scene/analytics/point_outcome tests/unit/tennis_scene/analytics/test_auto_points.py tests/unit/tennis_scene/analytics/test_sequence_outcomes.py",
+    "exit_code": 0,
+    "passed": 303,
+    "added_cases": 22,
+    "pytest_seconds": 19.52
+  },
+  "prepush": {
+    "head": "506a50bb04e4cde05be2ba161a226777a42b3f2c",
+    "job_id": "20261207T161659Z_1d97b69f8cd8_issue-3798-prepush-final-head",
+    "exit_code": 0,
+    "duration_seconds": 377.944,
+    "command": ".venv/bin/python -m scripts.ci_metrics.prepush",
+    "passed": 289,
+    "pytest_seconds": 264.4,
+    "prepush_seconds": 269.43,
+    "suites": [
+      "agents-documentation",
+      "architecture-boundaries",
+      "architecture-consumers",
+      "configuration-source-contracts",
+      "documented-preflight",
+      "public-documentation"
+    ]
+  },
+  "postgres_regression": {
+    "head": "849e15a4f6511f8b5b9861dd5fb68ca58cbf4e34",
+    "job_id": "20261207T160954Z_7a57cf18e3c9_issue-3798-postgres-regression",
+    "exit_code": 0,
+    "duration_seconds": 77.424,
+    "container": "tennis-lab-3714-3798-tests",
+    "passed": 31,
+    "pytest_seconds": 72.39
+  }
+}
