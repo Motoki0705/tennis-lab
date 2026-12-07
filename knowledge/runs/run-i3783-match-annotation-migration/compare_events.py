@@ -66,7 +66,7 @@ def compare_clip(layout: MatchLayout, release: dict, clip: ClipManifest, origina
 def verify() -> None:
     manifest = (RELEASE / "manifest.json").read_bytes()
     assert sha256(manifest).hexdigest() == RELEASE_SHA
-    layout = MatchLayout(MATCH)
+    layout = MatchLayout(MATCH.resolve(strict=True))
     stats: Counter = Counter()
     representative = {}
     for row in json.loads(manifest)["clips"]:

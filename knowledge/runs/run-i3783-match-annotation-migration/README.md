@@ -1,6 +1,6 @@
 # 試合内の注釈への移行照合
 
-対象は #3783 の `match_001`。読み手とWeb用DBの構築手順の実行版を [implementation-head](implementation-head) に記録した。
+対象は #3783 の `match_001`。読み手とWeb用DBの構築手順の実行版を [implementation-head.txt](implementation-head.txt) に記録した。
 
 | 入力・比較対象 | 照合結果 |
 | --- | --- |
@@ -11,9 +11,24 @@
 | Web用DB | 終了原因69点、統計3,412セル、主要14表。保存形式の移行で変わった参照ダイジェストと専用DBの再構築時に生成されるメタデータを補正し、行・項目の不一致0。 |
 | レビュー画面 | Chromiumでclip_008の4視点動画（960×540、224フレーム）、イベント位置へのシーク、確認の追加、3回分の履歴を含むJSONのダウンロードを確認。 |
 
-集計と差分は [注釈の変換結果](annotation-comparison.jsonl)、[イベント配列比較](event-comparison.txt)、[分割と選手ID](evaluation-comparison.json)、[Web用DB比較](web-comparison.json) に残した。Web用DBの基準は [#3796 のハッシュ一覧](../run-match-input-migration/web-baseline-sha256.txt) を使った。DBの行データと動画はローカルの実行出力に保存した。
+集計と差分は [注釈の変換結果](annotation-comparison.jsonl)、[イベント配列比較](event-comparison.jsonl)、[分割と選手ID](evaluation-comparison.json)、[初回のWeb用DB比較](web-comparison.json) に残した。Web用DBの基準は [#3796 のハッシュ一覧](../run-match-input-migration/web-baseline-sha256.txt) を使った。DBの行データと動画はローカルの実行出力に保存した。
 
 `rg -n 'multiview-v[0-9]|ball_events_v2|meiji_event_labels|terminal_cause_gt' src tests scripts` の結果は [参照一覧](legacy-references.txt) に記録した。残る参照は既存公開再構成の読み取りと過去の検証入力に属する。公開再構成の読み替えは #3784 が扱う。
+
+## 位置推定の入力ハッシュ
+
+連続する再構築で `player_position_samples.input_sha256` が `eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c`（`a00d8fbfb`）から `25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1`（`c42183e2f`）へ変わった。入力の完全版は `player_position.v1/player_position_zone.v1`、`reviewed_sequence` の入力方針（終了原因のハッシュ・採用するレビュー種別・最低信頼度を含む）、空のメトリクス定義、および次の入力行をJSONに直列化したもの。
+
+| 入力 | 2回の再構築の間での差分 |
+| --- | --- |
+| `match_sequence_runs` | `source_head` が上記の2つのコミット間で変化する。行の残りの項目は同じ。 |
+| `match_sequence_points`、`match_sequence_options`、`match_sequence_transitions` | バイト一致。 |
+| `ingest_runs`、`match_contexts`、`clips`、`points`、`point_outcome_predictions`、`event_streams`、`ball_events` | バイト一致。 |
+| `shot_hitter_estimates`、`flight_arcs`、`shot_geometry_features`、`net_plane_crossings`、`court_net_profiles` | バイト一致。 |
+| `player_identity_maps`、`team_pair_assignments`、`serve_attempts`、派生した `shot_attributions` | バイト一致。 |
+| `point_outcome_gt_releases`、`point_outcome_gt_labels`、`point_outcome_gt_serve_attempts` | バイト一致。 |
+
+検証は実装側の関数が生成した入力を専用DBから取得する。その中の `match_sequence_runs.source_head` だけを各コミットに置き換え、双方の観測済みSHA-256を再計算する。再計算で使った各入力の行数とSHA-256は `positioning-inputs.json` に出力する。移行前のCSVと比較する際は、現行DBの位置推定行が監査済みの入力ハッシュを参照することを確認し、位置・採否・証拠の内容を比較する。 [入力ハッシュの検証コード](positioning_inputs.py) · [Web用DBの比較コード](compare_web.py)
 
 ## 実データでの再確認
 

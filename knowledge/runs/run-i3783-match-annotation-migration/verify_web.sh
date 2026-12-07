@@ -58,10 +58,16 @@ for table in "${tables[@]}"; do
   "${psql[@]}" -c "\\copy (SELECT * FROM public.$table AS r ORDER BY row_to_json(r)::text COLLATE \"C\") TO STDOUT WITH CSV HEADER" \
     > "$OUT/tables/$table.csv"
 done
-.venv/bin/python -B "$SCRIPT_DIR/compare_web.py" "$baseline" "$OUT" | tee "$OUT/comparison.json"
+comparison=0
+.venv/bin/python -B "$SCRIPT_DIR/positioning_inputs.py" "$OUT" > "$OUT/positioning-inputs.json" || comparison=$?
+if [[ $comparison == 0 ]]; then
+  jq '{only_changed_field, position_inputs:(.inputs | length), historical}' "$OUT/positioning-inputs.json"
+  .venv/bin/python -B "$SCRIPT_DIR/compare_web.py" "$baseline" "$OUT" | tee "$OUT/comparison.json" || comparison=$?
+fi
 CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -q -n 0 \
   tests/integration/tennis_scene/analytics/test_outcome_gt_postgres.py > "$OUT/pytest.log" 2>&1 || {
     tail -20 "$OUT/pytest.log"
     exit 1
   }
 tail -8 "$OUT/pytest.log"
+exit "$comparison"

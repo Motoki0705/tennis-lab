@@ -1,31 +1,18 @@
 scripts/tennis_web/verify_v6.py:547:    manifest = data_root / "tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6/manifest.json"
-tests/integration/tasks/event_vlm/test_pinned_processors.py:64:        "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/"
-tests/integration/tennis_scene/player_identity/test_tracking_annotation_roundtrip.py:73:            "benchmark_version": "multiview-v6",
-tests/integration/tennis_scene/player_identity/test_tracking_annotation_roundtrip.py:162:        benchmark_id="meiji_4cam/multiview-v6",
-tests/unit/tennis_scene/player_identity/test_tracking_sidecars.py:87:            "benchmark_id": "meiji_4cam/multiview-v6",
-tests/unit/tennis_scene/player_identity/test_tracking_sidecars.py:215:            "benchmark_version": "multiview-v6",
-tests/integration/tennis_scene/analytics/test_hitter_postgres.py:91:        "benchmark_id": "meiji_4cam/multiview-v4",
-tests/integration/tennis_scene/analytics/test_auto_postgres.py:237:        "benchmark_id": "meiji_4cam/multiview-v5",
-tests/support/tennis_scene/analytics_identity.py:242:        benchmark_id="meiji_4cam/multiview-v6",
-tests/integration/tennis_scene/test_annotated_sequence.py:235:    release = root / "benchmarks/multiview-v6"
-tests/integration/tennis_scene/test_annotated_sequence.py:266:            "benchmark_id": "meiji_4cam/multiview-v6",
-tests/integration/tennis_scene/test_annotated_sequence.py:292:        release.with_name("multiview-v6-identity") / manifest_pin / "match_default"
-tests/integration/tennis_scene/test_annotated_sequence.py:383:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
-tests/integration/tennis_scene/test_annotated_sequence.py:524:                    root / "benchmarks/multiview-v6", meiji.V6_MANIFEST
-tests/integration/tennis_scene/test_annotated_sequence.py:585:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
-tests/support/tennis_scene/analytics_ingest.py:535:            "benchmark_id": "meiji_4cam/multiview-v4",
-tests/unit/tennis_scene/analytics/point_outcome/sequence/test_baseline.py:805:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
-src/tennis_web/site/README.md:55:  --v6-root "$PWD/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6" \
-src/tennis_web/site/scripts/export_scene_asset.py:48:V6_BENCHMARK_ID = "meiji_4cam/multiview-v6"
-src/tennis_web/site/public/scene/rally.json:1340:    "benchmark_id": "meiji_4cam/multiview-v6",
-src/tennis_web/tests/test_site_scene_asset.py:266:        json.dumps({"benchmark_id": "meiji_4cam/multiview-v6", "clips": []})
-src/tennis_web/deployment/README.md:7:`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。V6 リリース、`multiview-v6-identity` の `match_default` リンク、`tennis_multiview/matches/match_001/` の人手注釈と、試合内の `ai_annotation/ball_events/`・`human_annotation/point_outcome_review.json` が必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。 [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) · [終了原因 GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
-src/tennis_web/deployment/build-v6.sh:40:release="$meiji/benchmarks/multiview-v6"
-src/tennis_web/deployment/build-v6.sh:121:  --auto-identity-dir "$meiji/benchmarks/multiview-v6-identity/$manifest/match_default" \
-src/tasks/event_vlm/vlm_inputs/README.md:100:integration test requires all four cached revisions and the multiview-v4
 src/tennis_scene/README.md:342:### 明治4カメラの公開済み multiview-v6
 src/tennis_scene/README.md:344:公開版は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` にあります。
 src/tennis_scene/README.md:356:公開済みの `match_default` は `benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` にあります。
+src/tennis_scene/ball_events/README.md:27:  --benchmark data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2 \
+src/tennis_scene/ball_events/README.md:29:  --output-root outputs --run-id meiji-multiview-v2-rule
+src/tennis_scene/player_identity/README.md:13:| `benchmark_version`、`base_manifest_sha256` | `multiview-v6` と固定入力の v5 manifest |
+src/tennis_scene/player_identity/tracking_sidecars.py:68:        or document.get("benchmark_version") != "multiview-v6"
+src/tennis_scene/player_identity/tracking_sidecars.py:149:        document.get("benchmark_id") != "meiji_4cam/multiview-v6"
+src/tennis_scene/player_identity/tracking_sidecars.py:204:            "meiji_4cam/multiview-v4",
+src/tennis_scene/player_identity/tracking_sidecars.py:205:            "meiji_4cam/multiview-v5",
+src/tennis_scene/player_identity/meiji_tracking_identity.py:148:        or evidence["benchmark_version"] != "multiview-v4"
+src/tennis_scene/player_identity/meiji_tracking_identity.py:400:            "benchmark_version": "multiview-v6",
+tests/unit/tennis_scene/player_identity/test_tracking_sidecars.py:87:            "benchmark_id": "meiji_4cam/multiview-v6",
+tests/unit/tennis_scene/player_identity/test_tracking_sidecars.py:215:            "benchmark_version": "multiview-v6",
 src/tennis_scene/analytics/README.md:42:inputs=(--data-root "$data_root" --release-root "$meiji/benchmarks/multiview-v4" --match-directory "$data_root/tennis_multiview/matches/match_001")
 src/tennis_scene/analytics/README.md:198:benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
 src/tennis_scene/analytics/README.md:213:identity_benchmark="$meiji/benchmarks/multiview-v5"
@@ -33,32 +20,45 @@ src/tennis_scene/analytics/README.md:237:identity_benchmark=data/tennis_multivie
 src/tennis_scene/analytics/README.md:311:benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
 src/tennis_scene/analytics/README.md:427:Frozen multiview-v5 uses a detached pair of sidecars bound to the release manifest. Prepare the descriptors with `tracked_release_descriptors` using the frozen detector rows and their cached appearance data, then link them with `link_players` and save to a separate directory with `write_identity_outputs(..., base_manifest_sha256=release_pin)`. Both inputs require `source=auto_link`, the observed video scope, the same clip inventory and the original local track IDs in P-axis order.
 src/tennis_scene/analytics/README.md:678:The frozen multiview-v5 ball trajectory is triangulated from annotated 2D observations. The benchmark's Auto column applies the V3 rule event detector, point state machine, and `auto_link` identities with that ball input. The same trajectory is used in the benchmark substitutions.
-src/tennis_scene/analytics/geometry_v4.py:292:        or document["benchmark_id"] != "meiji_4cam/multiview-v4"
-src/tennis_scene/analytics/geometry_v4.py:533:        **({"benchmark_id": "meiji_4cam/multiview-v4"} if scene_version == 4 else {}),
-src/tennis_scene/player_identity/README.md:13:| `benchmark_version`、`base_manifest_sha256` | `multiview-v6` と固定入力の v5 manifest |
-src/tennis_scene/player_identity/meiji_tracking_identity.py:148:        or evidence["benchmark_version"] != "multiview-v4"
-src/tennis_scene/player_identity/meiji_tracking_identity.py:400:            "benchmark_version": "multiview-v6",
-src/tennis_scene/player_identity/tracking_sidecars.py:68:        or document.get("benchmark_version") != "multiview-v6"
-src/tennis_scene/player_identity/tracking_sidecars.py:149:        document.get("benchmark_id") != "meiji_4cam/multiview-v6"
-src/tennis_scene/player_identity/tracking_sidecars.py:204:            "meiji_4cam/multiview-v4",
-src/tennis_scene/player_identity/tracking_sidecars.py:205:            "meiji_4cam/multiview-v5",
-src/tennis_scene/analytics/player_observations/inputs.py:43:RELEASE_ID = "meiji_4cam/multiview-v6"
-src/tennis_scene/analytics/player_observations/inputs.py:106:                self.root.with_name("multiview-v6-identity")
-src/tennis_scene/analytics/player_observations/audit.py:519:    v4_root = frozen.root.with_name("multiview-v4")
-src/tennis_scene/analytics/player_observations/audit.py:520:    v5_root = frozen.root.with_name("multiview-v5")
 src/tennis_scene/analytics/ingest/v4_reader.py:657:    is_v4 = version == "multiview-v4" and scene_schema_version == 4
 src/tennis_scene/analytics/ingest/v4_reader.py:660:        raise ValueError("Expected a multiview-v4 benchmark")
 src/tennis_scene/analytics/ingest/sequence.py:67:    if (release_root.parent.name, release_root.name) != ("benchmarks", "multiview-v6"):
 src/tennis_scene/analytics/ingest/sequence.py:68:        raise ValueError("Select the native Meiji benchmarks/multiview-v6 release")
-src/tennis_scene/analytics/hitter_v4.py:1:"""Read shot identities and checked data references from multiview-v4."""
 src/tennis_scene/analytics/ingest/__init__.py:1:"""Read-only multiview-v4 and Human Annotation adapters for analytics ingest."""
+tests/unit/tennis_scene/analytics/point_outcome/sequence/test_baseline.py:805:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
 src/tennis_scene/analytics/point_outcome/README.md:3:This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Human Annotation match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Human Annotation ledger and, when supplied, to the separately frozen point outcome labels.
 src/tennis_scene/analytics/point_outcome/README.md:81:benchmark="$meiji/benchmarks/multiview-v4"
-src/tennis_scene/ball_events/README.md:27:  --benchmark data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2 \
-src/tennis_scene/ball_events/README.md:29:  --output-root outputs --run-id meiji-multiview-v2-rule
+src/tennis_scene/analytics/point_outcome/sequence/perturbations.py:250:    root = meiji / "benchmarks/multiview-v6"
+src/tennis_scene/analytics/point_outcome/sequence/perturbations.py:302:    root = meiji / "benchmarks/multiview-v6"
 src/tennis_scene/analytics/point_outcome/sequence/meiji.py:99:    release_root = root / "benchmarks" / "multiview-v6"
 src/tennis_scene/analytics/point_outcome/sequence/meiji.py:102:        release.benchmark_id != "meiji_4cam/multiview-v6"
 src/tennis_scene/analytics/point_outcome/sequence/meiji.py:113:            release_root.with_name("multiview-v6-identity")
 src/tennis_scene/analytics/point_outcome/sequence/meiji.py:350:    v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
-src/tennis_scene/analytics/point_outcome/sequence/perturbations.py:250:    root = meiji / "benchmarks/multiview-v6"
-src/tennis_scene/analytics/point_outcome/sequence/perturbations.py:302:    root = meiji / "benchmarks/multiview-v6"
+tests/support/tennis_scene/analytics_identity.py:242:        benchmark_id="meiji_4cam/multiview-v6",
+src/tennis_scene/analytics/geometry_v4.py:292:        or document["benchmark_id"] != "meiji_4cam/multiview-v4"
+src/tennis_scene/analytics/geometry_v4.py:533:        **({"benchmark_id": "meiji_4cam/multiview-v4"} if scene_version == 4 else {}),
+src/tennis_scene/analytics/player_observations/inputs.py:43:RELEASE_ID = "meiji_4cam/multiview-v6"
+src/tennis_scene/analytics/player_observations/inputs.py:106:                self.root.with_name("multiview-v6-identity")
+src/tennis_scene/analytics/player_observations/audit.py:519:    v4_root = frozen.root.with_name("multiview-v4")
+src/tennis_scene/analytics/player_observations/audit.py:520:    v5_root = frozen.root.with_name("multiview-v5")
+src/tennis_scene/analytics/hitter_v4.py:1:"""Read shot identities and checked data references from multiview-v4."""
+tests/integration/tasks/event_vlm/test_pinned_processors.py:64:        "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/"
+tests/support/tennis_scene/analytics_ingest.py:535:            "benchmark_id": "meiji_4cam/multiview-v4",
+src/tasks/event_vlm/vlm_inputs/README.md:100:integration test requires all four cached revisions and the multiview-v4
+tests/integration/tennis_scene/analytics/test_hitter_postgres.py:91:        "benchmark_id": "meiji_4cam/multiview-v4",
+tests/integration/tennis_scene/analytics/test_auto_postgres.py:237:        "benchmark_id": "meiji_4cam/multiview-v5",
+tests/integration/tennis_scene/player_identity/test_tracking_annotation_roundtrip.py:73:            "benchmark_version": "multiview-v6",
+tests/integration/tennis_scene/player_identity/test_tracking_annotation_roundtrip.py:162:        benchmark_id="meiji_4cam/multiview-v6",
+tests/integration/tennis_scene/test_annotated_sequence.py:235:    release = root / "benchmarks/multiview-v6"
+tests/integration/tennis_scene/test_annotated_sequence.py:266:            "benchmark_id": "meiji_4cam/multiview-v6",
+tests/integration/tennis_scene/test_annotated_sequence.py:292:        release.with_name("multiview-v6-identity") / manifest_pin / "match_default"
+tests/integration/tennis_scene/test_annotated_sequence.py:383:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
+tests/integration/tennis_scene/test_annotated_sequence.py:524:                    root / "benchmarks/multiview-v6", meiji.V6_MANIFEST
+tests/integration/tennis_scene/test_annotated_sequence.py:585:    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
+src/tennis_web/site/README.md:55:  --v6-root "$PWD/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6" \
+src/tennis_web/site/scripts/export_scene_asset.py:48:V6_BENCHMARK_ID = "meiji_4cam/multiview-v6"
+src/tennis_web/site/public/scene/rally.json:1340:    "benchmark_id": "meiji_4cam/multiview-v6",
+src/tennis_web/deployment/README.md:7:`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。V6 リリース、`multiview-v6-identity` の `match_default` リンク、`tennis_multiview/matches/match_001/` の人手注釈と、試合内の `ai_annotation/ball_events/`・`human_annotation/point_outcome_review.json` が必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。 [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) · [終了原因 GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
+src/tennis_web/tests/test_site_scene_asset.py:266:        json.dumps({"benchmark_id": "meiji_4cam/multiview-v6", "clips": []})
+src/tennis_web/deployment/build-v6.sh:40:release="$meiji/benchmarks/multiview-v6"
+src/tennis_web/deployment/build-v6.sh:121:  --auto-identity-dir "$meiji/benchmarks/multiview-v6-identity/$manifest/match_default" \

@@ -14,10 +14,8 @@ _REKEYED_DIGESTS = {
         "202507f5b69b650c63ab240da76a51805bb06e161503bcccd26d41e9db2d3ab1",
     "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654":
         "75eb7ed7bf7e40d06e5f569708783d1d186022165e45a30b17cf8913c3b47ed6",
-    # Positioning inputs include the score digest. The positions are compared below.
-    "b22127a9947d0d8396d9e541431e802903435bae3ef8e31285e32956b23b566d":
-        "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
 }
+_BASELINE_POSITION_INPUT = "b22127a9947d0d8396d9e541431e802903435bae3ef8e31285e32956b23b566d"
 _TABLES = (
     "ball_events", "clips", "match_contexts", "metric_snapshots", "player_identity_maps",
     "player_position_samples", "point_outcome_gt_labels", "point_score_predictions", "points",
@@ -72,12 +70,19 @@ def compare(baseline: Path, result: Path) -> bool:
     assert _REKEYED_DIGESTS[old["outcome_gt_policy"]["gt_sha256"]] == new["outcome_gt_policy"]["gt_sha256"]
     digests = {**_REKEYED_DIGESTS, old["generation"]: new["generation"]}
     normalized = _normalize(old, digests)
+    positioning = json.loads((result / "positioning-inputs.json").read_bytes())
+    current_position_input = positioning["current_input_sha256"]
     raw_statistics_diffs = sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
     statistics_diffs = sorted(key for key in normalized.keys() | new.keys() if normalized.get(key) != new.get(key))
     table_diffs = {}
 
     for table in _TABLES:
         a, b = (_rows(root / "tables" / f"{table}.csv") for root in (baseline, result))
+        if table == "player_position_samples":
+            if {row["input_sha256"] for row in a.values()} != {_BASELINE_POSITION_INPUT}:
+                raise ValueError("The fixed baseline has a different positioning fingerprint")
+            if {row["input_sha256"] for row in b.values()} != {current_position_input}:
+                raise ValueError("The position rows do not use the audited input digest")
         raw_fields: Counter[str] = Counter()
         fields: Counter[str] = Counter()
         for key in a.keys() & b.keys():
@@ -87,6 +92,8 @@ def compare(baseline: Path, result: Path) -> bool:
                 # The copied DB has different xmin/tableoid values and timestamps.
                 left = _without_regenerated_projection_metadata(left)
                 right = _without_regenerated_projection_metadata(right)
+            if table == "player_position_samples":
+                left = {**left, "input_sha256": current_position_input}
             left = _normalize(left, digests)
             fields.update(name for name in left.keys() | right.keys() if left.get(name) != right.get(name))
         table_diffs[table] = {
@@ -99,6 +106,10 @@ def compare(baseline: Path, result: Path) -> bool:
         "points": len(new["point_outcomes"]), "statistics_cells": len(new["metric_snapshots"]),
         "raw_changed_statistics_sections": raw_statistics_diffs,
         "changed_statistics_sections_after_normalization": statistics_diffs,
+        "positioning_input": {
+            "baseline_sha256": _BASELINE_POSITION_INPUT, "current_sha256": current_position_input,
+            "verified_historical_digests": positioning["historical"],
+        },
         "tables": table_diffs,
     }, indent=2, sort_keys=True))
     return not statistics_diffs and not any(

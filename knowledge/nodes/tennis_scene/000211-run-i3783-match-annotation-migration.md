@@ -2,7 +2,7 @@
 id: run-i3783-match-annotation-migration
 type: run
 task: tennis_scene
-sequence: 210
+sequence: 211
 recorded_at: '2026-12-08'
 title: 試合内のAI注釈と終了原因レビューへの移行照合
 issue: 3783
@@ -23,7 +23,7 @@ metrics:
   web_statistics_cells: 3412
   input_mismatches: 0
 repro:
-  commit: c42183e2ff2ba05252255431180e2531573b8149
+  commit: 31c0d2f9248f20e8f9d2e5f4aa9c354a9e48c2dc
   command: bash knowledge/runs/run-i3783-match-annotation-migration/repro.sh ../parent-3780-issue-3783-primary
 artifacts:
   run_dir: knowledge/runs/run-i3783-match-annotation-migration

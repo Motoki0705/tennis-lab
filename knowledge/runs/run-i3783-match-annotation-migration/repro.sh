@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 implementation=$(realpath -e -- "${1:?Give the implementation checkout as the first argument}")
 cd "$implementation"
-test "$(git rev-parse HEAD)" = "$(cat "$SCRIPT_DIR/implementation-head")"
+test "$(git rev-parse HEAD)" = "$(cat "$SCRIPT_DIR/implementation-head.txt")"
 git diff --quiet HEAD --
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES=''
