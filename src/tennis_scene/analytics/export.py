@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -61,16 +61,24 @@ def _json_encoder(*, indent: int | None = None) -> json.JSONEncoder:
     )
 
 
+def _json_export_chunks(value: Any) -> Iterator[str]:
+    yield from _json_encoder(indent=2).iterencode(value)
+    yield "\n"
+
+
 def write_json(stream: TextIO, value: Any) -> None:
-    stream.write(_json_encoder(indent=2).encode(value) + "\n")
+    stream.writelines(_json_export_chunks(value))
+
+
+def json_export_bytes(value: Any) -> bytes:
+    return "".join(_json_export_chunks(value)).encode("utf-8")
 
 
 def json_export_sha256(value: Any) -> str:
     """Hash the UTF-8 export bytes as the encoder produces them."""
     digest = sha256()
-    for chunk in _json_encoder(indent=2).iterencode(value):
+    for chunk in _json_export_chunks(value):
         digest.update(chunk.encode("utf-8"))
-    digest.update(b"\n")
     return digest.hexdigest()
 
 

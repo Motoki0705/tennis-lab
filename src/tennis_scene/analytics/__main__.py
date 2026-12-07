@@ -6,7 +6,6 @@ import argparse
 import sys
 from collections.abc import Sequence
 from hashlib import sha256
-from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,11 +17,18 @@ from src.tennis_scene.analytics.db.connection import analytics_engine, migration
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
     export_records,
+    json_export_bytes,
     query_records,
     write_csv_export,
     write_json,
     write_records,
 )
+from src.tennis_scene.analytics.facts.policy import (
+    FactPolicy,
+    Thresholds,
+    derive_policy,
+)
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.identity.attribution import SHOT_ATTRIBUTION_FIELDS
 from src.tennis_scene.analytics.ingest import cli as ingest_cli
 from src.tennis_scene.analytics.ingest.input_files import json_object
@@ -236,7 +242,10 @@ def _parser() -> argparse.ArgumentParser:
     fact_commands = facts.add_subparsers(dest="facts_command", required=True)
     fact_export = fact_commands.add_parser("export", help="export JSON and its SHA-256")
     fact_audit = fact_commands.add_parser("audit", help="compare facts against a pinned reference")
-    for fact_command in (fact_export, fact_audit):
+    fact_read = fact_commands.add_parser("read", help="read facts admitted by one reading")
+    fact_read.add_argument("--mode", type=ReadingMode, choices=list(ReadingMode), required=True)
+    fact_read.add_argument("--policy", type=Path)
+    for fact_command in (fact_export, fact_audit, fact_read):
         fact_scope = fact_command.add_mutually_exclusive_group(required=True)
         fact_scope.add_argument("--ingest-run", type=_positive_int)
         fact_scope.add_argument("--match-context", type=_positive_int)
@@ -251,7 +260,19 @@ def _parser() -> argparse.ArgumentParser:
     fact_audit.add_argument("--hitter-reference", type=Path, required=True)
     fact_audit.add_argument("--hitter-reference-sha256", required=True)
     fact_audit.add_argument("--scenes-output", type=Path)
-    fact_audit.add_argument("--score-test", action="store_true", help="explicitly opt into scoring test")
+    fact_audit.add_argument("--policy", type=Path)
+    fact_audit.add_argument("--comparison-output", type=Path)
+    fact_audit.add_argument("--score-test", metavar="POLICY_SHA256", help="score test once with the supplied policy digest")
+
+    fact_policy = fact_commands.add_parser("policy", help="manage a frozen hold policy")
+    policy_commands = fact_policy.add_subparsers(dest="policy_command", required=True)
+    derive = policy_commands.add_parser("derive", help="derive a policy from a fact audit's train split")
+    defaults = Thresholds()
+    derive.add_argument("--audit", type=Path, required=True)
+    derive.add_argument("--output", type=Path, required=True)
+    derive.add_argument("--relax-min-accuracy", type=float, default=defaults.relax_min_accuracy)
+    derive.add_argument("--reject-below-accuracy", type=float, default=defaults.reject_below_accuracy)
+    derive.add_argument("--min-comparisons", type=_positive_int, default=defaults.min_comparisons)
 
     attributions = commands.add_parser(
         "attributions", help="read shot attribution for an ingest run or match"
@@ -412,6 +433,15 @@ def _run(args: argparse.Namespace) -> None:
         run_geometry_command(args)
         return
 
+    if args.command == "facts" and args.facts_command == "policy":
+        thresholds = Thresholds(
+            args.relax_min_accuracy, args.reject_below_accuracy, args.min_comparisons
+        )
+        policy_payload = derive_policy(args.audit.read_bytes(), thresholds)
+        args.output.write_bytes(policy_payload)
+        print(f"sha256={sha256(policy_payload).hexdigest()}", file=sys.stderr)
+        return
+
     engine = analytics_engine()
     try:
         if args.command == "facts":
@@ -430,9 +460,12 @@ def _run(args: argparse.Namespace) -> None:
                     connection, ingest_run_id=args.ingest_run,
                     match_context_id=args.match_context, owner_team_id=args.owner_team,
                 )
-            stream = StringIO()
-            write_json(stream, ledger.to_record())
-            payload = stream.getvalue().encode("utf-8")
+            if args.facts_command == "read":
+                policy = FactPolicy.load(args.policy.read_bytes()) if args.policy is not None else None
+                records = read_view(ledger, args.mode, policy).to_record()
+            else:
+                records = ledger.to_record()
+            payload = json_export_bytes(records)
             sys.stdout.buffer.write(payload)
             print(f"sha256={sha256(payload).hexdigest()}", file=sys.stderr)
             return

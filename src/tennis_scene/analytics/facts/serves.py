@@ -41,6 +41,12 @@ CONTINUATION_REASONS = frozenset(
 PreviousAttempt = tuple[FactRecord, FactRecord] | None
 
 
+def serve_result_for_landing(value: str) -> str | None:
+    if value in LINE_RESULTS:
+        return "in" if value == "in" else "fault"
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class _Attempt:
     subject: FactSubject
@@ -108,10 +114,8 @@ def _landing_candidates(landings: list[FactRecord]) -> tuple[Candidate, ...]:
                 landing.source,
                 margin=(landing.metadata or {}).get("line_margin_m"),
             )
-        if candidate is not None and candidate.value in LINE_RESULTS:
-            candidates.append(
-                replace(candidate, value="in" if candidate.value == "in" else "fault")
-            )
+        if candidate is not None and (result := serve_result_for_landing(candidate.value)):
+            candidates.append(replace(candidate, value=result))
     return tuple(candidates)
 
 

@@ -305,6 +305,14 @@ class PublishedMatchSummary(Base):
     summary: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
+class FactTestScoreReceipt(Base):
+    __tablename__ = "fact_test_score_receipts"
+
+    benchmark_sha256: Mapped[str] = mapped_column(Text, primary_key=True)
+    input_mode: Mapped[str] = mapped_column(Text, primary_key=True)
+    receipt: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 class Clip(_OwnedRecord, Base):
     __tablename__ = "clips"
     __table_args__ = (
