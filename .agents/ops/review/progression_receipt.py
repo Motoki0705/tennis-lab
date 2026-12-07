@@ -257,6 +257,11 @@ def available(
                     for t in targets
                     if t["stage"] == "completed"
                 ]
+            if repair_actions := saved.get("next_actions"):
+                actions = [
+                    *repair_actions,
+                    {"command": "merge-status", "arguments": args},
+                ]
             yield Receipt(
                 identifier, float(saved.get("at", 0)), received, event, actions
             )

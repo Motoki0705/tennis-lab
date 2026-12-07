@@ -1,0 +1,8 @@
+configuration,split,kind,hold_reason,prediction_source_kind,added,compared,correct,same_source,reference_unresolved,reference_missing
+reviewed_sequence,train,scoring_team,no_confirmed_scoring_anchor,match_sequence,174,0,0,164,0,10
+reviewed_sequence,train,serve_number,gt_serve_number_unresolved,match_sequence,7,0,0,0,7,0
+reviewed_sequence,train,serve_result,terminal_gt_visual_serve_result_unknown,geometry_observed,1,0,0,0,1,0
+reviewed_sequence,train,serve_result,terminal_gt_visual_serve_result_unknown,match_sequence,2,0,0,0,2,0
+reviewed_sequence,val,scoring_team,no_confirmed_scoring_anchor,match_sequence,38,0,0,38,0,0
+reviewed_sequence,val,serve_number,gt_serve_number_unresolved,match_sequence,1,0,0,0,1,0
+reviewed_sequence,val,serve_result,terminal_gt_visual_serve_result_unknown,geometry_observed,1,0,0,0,1,0

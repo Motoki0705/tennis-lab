@@ -258,10 +258,20 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
                 local={key: self.local[key] for key in changed if key in self.local},
                 owners=self.local_owners(include_mode=True),
             )
-            for key in changed:
-                self.local.pop(key, None)
-                for projection in self.projections.values():
-                    projection.pop(key, None)
+            self._discard(changed)
+
+    def observe(self) -> list[str]:
+        response = self.native.request("observe")
+        self.metadata = response["view"]
+        changed: list[str] = response["changed"]
+        self._discard(changed)
+        return changed
+
+    def _discard(self, keys: Iterable[str]) -> None:
+        for key in keys:
+            self.local.pop(key, None)
+            for projection in self.projections.values():
+                projection.pop(key, None)
 
     def project(
         self, op: str, keys: Iterable[str]
@@ -512,6 +522,10 @@ class Store:
             self._using(self._open_rows(stack)),
         ):
             yield self
+
+    def observe_changes(self) -> list[str]:
+        """Advance a read-only snapshot and return the keys of changed records."""
+        return self.parents.observe()
 
     @contextmanager
     def consistent_snapshot(self, *, hold_lock: bool = False) -> Iterator[Store]:

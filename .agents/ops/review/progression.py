@@ -33,6 +33,8 @@ REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
 GITHUB_RETRY_DELAYS = (10, 20, 40, 60, 60)
+REPAIR_REGISTRY_DELAYS = (0.1, 0.2, 0.4)
+REPAIR_NOT_RESERVED = "repair launch failed before its reservation; no runtime started"
 # Knowledge PRs observe GitHub closing their issues after the merge.
 ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
@@ -360,6 +362,11 @@ def validate_state(state: dict[str, Any]) -> bool:
         attempts = _list(target, "attempts")
         for attempt in attempts:
             nonempty(object_value(attempt).get("id"), "repair attempt ID")
+            retries = attempt.get("registry_retries", 0)
+            if type(retries) is not int or not 0 <= retries <= len(
+                REPAIR_REGISTRY_DELAYS
+            ):
+                raise ValueError("invalid repair registry retry count")
         if effective_stage == "repair_pending" and not attempts:
             raise ValueError("pending repair is missing its attempt record")
         if effective_stage == "merge_pending":
@@ -458,10 +465,19 @@ class Engine:
         save(self.path, self.state)
 
     def emit(
-        self, kind: str, *, pr: int | None = None, reason: str | None = None
+        self,
+        kind: str,
+        *,
+        pr: int | None = None,
+        reason: str | None = None,
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         self._record_event(
-            kind, pr, reason, self.backend.notification_changes(self.state, pr)
+            kind,
+            pr,
+            reason,
+            self.backend.notification_changes(self.state, pr),
+            next_actions=next_actions,
         )
         self.deliver()
 
@@ -471,6 +487,8 @@ class Engine:
         pr: int | None,
         reason: str | None,
         changes: dict[str, Any],
+        *,
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         event = {
             "id": len(self.state["events"]) + 1,
@@ -481,6 +499,8 @@ class Engine:
             "changes": changes,
             "at": self.clock(),
         }
+        if next_actions:
+            event["next_actions"] = next_actions
         if kind in {
             "blocker_objection",
             "blockers_resolved",
@@ -511,13 +531,14 @@ class Engine:
         *,
         resume: str | None = None,
         kind: str = "parent_wait",
+        next_actions: list[dict[str, Any]] | None = None,
     ) -> None:
         target.update(
             resume_stage=resume or target["stage"], stage="parent_wait", reason=reason
         )
         if all(t["stage"] in INACTIVE_STAGES for t in self.state["targets"].values()):
             self.state["status"] = "parent_wait"
-        self.emit(kind, pr=target["number"], reason=reason)
+        self.emit(kind, pr=target["number"], reason=reason, next_actions=next_actions)
 
     def block_start(self, pr: int | None, reason: str) -> None:
         if self.state["status"] in {"completed", "transferred"}:
@@ -700,6 +721,9 @@ class Engine:
                     if isinstance(exc, CapacityError):
                         self.pause(target, f"repair_capacity_deferred: {exc}")
                         continue
+                    if stage == "repair_pending" and isinstance(exc, RegistryConflict):
+                        self.retry_repair_registry(target)
+                        continue
                     if stage == "repair_pending" and self.blocker_attempt(target):
                         reason = f"blocker_recovery_required: {exc}"
                     elif stage in {"merge_pending", "repair_pending"}:
@@ -790,6 +814,35 @@ class Engine:
         target.update(stage="gate_wait", mergeability_retries=retries + 1)
         self.later(target, MERGEABILITY_DELAYS[retries])
 
+    def retry_repair_registry(self, target: dict[str, Any]) -> None:
+        attempt = target["attempts"][-1]
+        retries = attempt.get("registry_retries", 0)
+        if reason := self.backend.local(self.state):
+            self.pause(target, reason)
+        elif retries < len(REPAIR_REGISTRY_DELAYS):
+            attempt["registry_retries"] = retries + 1
+            self.later(target, REPAIR_REGISTRY_DELAYS[retries])
+        else:
+            self.pause(
+                target,
+                f"repair_registry_busy: parent registry conflicts continued after {retries} retries. "
+                "Let the pending updates finish, then continue the saved repair.",
+                next_actions=[
+                    {
+                        "command": "merge-continue",
+                        "arguments": {
+                            "parent": self.state["request"]["parent_issue"],
+                            "run_id": self.state["id"],
+                            "prs": [target["number"]],
+                        },
+                        "required_input": {
+                            "option": "--instruction-file",
+                            "fill": "台帳の競合が解消したことを確認し、保存済みの修正依頼の続行を指示する。",
+                        },
+                    }
+                ],
+            )
+
     def step(self, target: dict[str, Any]) -> None:
         stage = target["stage"]
         if stage == "blocker_wait":
@@ -811,6 +864,10 @@ class Engine:
                 self.resume_waiting_repair(target, attempt)
                 return
             report = self.backend.recover_repair(self.state, target, attempt)
+            retry_unreserved = attempt.get("registry_retries") and report == {
+                "outcome": "failed",
+                "reason": REPAIR_NOT_RESERVED,
+            }
             if report is None:
                 self.pause(
                     target,
@@ -818,10 +875,22 @@ class Engine:
                     if self.blocker_attempt(target)
                     else "recovery_required",
                 )
-            elif report.get("outcome") == "reserved":
-                # #2175 persisted this reservation before claiming a launch.
-                # Reusing its ID cannot start a second runtime.
-                report = self.backend.repair(self.state, target, target["attempts"][-1])
+            elif report.get("outcome") == "reserved" or retry_unreserved:
+                # Reuse the repair ID only after recovery proves there is no running turn.
+                if attempt.get("registry_retries"):
+                    pr = self.backend.pr(target["number"])
+                    if (
+                        pr.get("merged")
+                        or pr["head"]["sha"] != attempt["details"]["head"]
+                    ):
+                        blocker = self.blocker_attempt(target)
+                        self.pause(
+                            target,
+                            "blocker_head_changed" if blocker else "repair_head_changed",
+                            resume="blocker_wait" if blocker else "gate_wait",
+                        )
+                        return
+                report = self.backend.repair(self.state, target, attempt)
                 if report.get("outcome") == "running":
                     self.later(target)
                 else:
@@ -1113,7 +1182,12 @@ class Engine:
             self.blocker_repaired(target, report)
             return
         if report["outcome"] == "needs_parent":
-            self.pause(target, report["parent_request"], resume="gate_wait")
+            self.pause(
+                target,
+                report["parent_request"],
+                resume="gate_wait",
+                next_actions=report.get("next_actions"),
+            )
         elif report["outcome"] == "repaired":
             resolution = target.get("blocker_resolution")
             if resolution and blocker_resolution.stale_fixes(
@@ -1156,7 +1230,12 @@ class Engine:
                 if report["outcome"] == "needs_parent"
                 else "blocker_repair_failed"
             )
-            self.pause(target, f"{code}: {detail}", resume=stage)
+            self.pause(
+                target,
+                f"{code}: {detail}",
+                resume=stage,
+                next_actions=report.get("next_actions"),
+            )
             return
         if wait := report["wait"]:
             prior_jobs = {

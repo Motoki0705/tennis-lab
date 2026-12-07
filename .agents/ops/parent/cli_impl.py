@@ -294,7 +294,9 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="--result-id と再開不能の証拠を指定してセッションを置換する",
     )
-    delegate.add_argument("--result-id", help="続きの依頼の起点となる受領済み結果")
+    delegate.add_argument(
+        "--result-id", help="受領またはworker-diagnosticsで確認した継続元の結果ID"
+    )
     delegate.add_argument("--plan-action", choices=("approve", "investigate", "reject"))
     delegate.add_argument("--reason", help="委任または続行の判断理由")
     delegate.add_argument("--model", help="初回のモデル。継続は保存したモデルを使う")

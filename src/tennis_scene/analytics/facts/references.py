@@ -32,11 +32,16 @@ from src.tennis_scene.analytics.facts.reference_points import (
     PointReference,
     point_references,
 )
+from src.tennis_scene.analytics.facts.reference_teams import (
+    SplitTeams,
+    split_team_references,
+)
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.identity.pairs import pair_key
 from src.tennis_scene.analytics.outcome_gt.line_calls import line_call_references
 from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.sequence_outcomes import (
+    FIRST_SERVER_A,
     REVIEW_CONFLICT,
     sequence_reference_count,
     sequence_reference_side,
@@ -55,6 +60,7 @@ LINE_SOURCES = ("gt_terminal_out", "gt_terminal_in", "returned_in", "gt_serve")
 REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.CONTACT_KIND: (CONTACT,),
     FactKind.CONTACT_SUBTYPE: (CONTACT,),
+    FactKind.CONTACT_COURT_SIDE: (CONTACT,),
     FactKind.SHOT_HITTER: (HITTER,),
     FactKind.PLAYER_IDENTITY: (IDENTITY,),
     FactKind.COURT_PAIR: (IDENTITY,),
@@ -63,6 +69,9 @@ REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.LANDING_LANE: (),
     FactKind.LANDING_DEPTH: (),
     FactKind.LANDING_COURSE: (),
+    FactKind.FIRST_BOUNCE: (),
+    FactKind.NET_CROSSING_TIME: (),
+    FactKind.PLAYER_POSITION_ZONE: (),
     FactKind.CONTACT_ZONE: (),
     FactKind.SERVE_NUMBER: (OUTCOME,),
     FactKind.SERVE_RESULT: (OUTCOME,),
@@ -259,6 +268,14 @@ class References:
         self.visual = visual
         self.reference_clip = {clip["clip_id"]: clip["id"] for clip in truth["clips"]}
         self.ref_events = align_events(target, truth)
+        self.ref_matches = {
+            clip["id"]: clip.get("match_context_id") for clip in truth["clips"]
+        }
+        self.sequence_team_order = {
+            row["match_context_id"]
+            for row in target.get("match_sequence_runs", ())
+            if row["settings"].get("opening") == FIRST_SERVER_A
+        }
         self.labels = {row["clip_id"]: row for row in truth["point_outcome_gt_labels"]}
         self.points = point_references(target, truth, self.labels)
         [target_ingest] = target["ingest_runs"]
@@ -275,13 +292,19 @@ class References:
         self.gt_attempts = {
             row["id"]: row for row in target["point_outcome_gt_serve_attempts"]
         }
-        self.gt_releases = {
+        self.gt_releases: dict[int, Record] = {
             row["id"]: row for row in target["point_outcome_gt_releases"]
         }
         self.target_attempts = {
             row["id"]: row for row in target.get("serve_attempts", ())
         }
         self.target_events = {row["id"]: row for row in target["ball_events"]}
+        self.shared_scoring_contacts = {
+            ref["id"]
+            for event_id, ref in self.ref_events.items()
+            if self.target_events[event_id]["event_source"] == "annotation"
+            and self.target_events[event_id].get("court_side") == ref.get("court_side")
+        }
         self.target_pairs = {row["id"]: row for row in target["team_pair_assignments"]}
         annotation = truth if annotation is None else annotation
         self.identities: dict[tuple[int, int], list[Record]] = defaultdict(list)
@@ -289,17 +312,58 @@ class References:
             if row["evidence_json"].get("source") == "annotation":
                 self.identities[row["clip_id"], row["local_player_id"]].append(row)
         self.pairs: dict[tuple[int, int], list[Record]] = defaultdict(list)
-        roster: dict[str, set[str]] = defaultdict(set)
         for row in annotation["team_pair_assignments"]:
             if row["evidence_json"].get("source") != "annotation":
                 continue
             if row["court_side"] is not None:
                 self.pairs[row["clip_id"], row["court_side"]].append(row)
-            if row["scoring_team"] is not None and row["pair_key"] is not None:
-                roster[row["scoring_team"]].add(row["pair_key"])
-        self.roster = {
-            team: next(iter(pairs)) for team, pairs in roster.items() if len(pairs) == 1
+        self.teams = split_team_references(truth, self.pairs)
+
+    def _teams_for(self, record: FactRecord, ref_clip: int) -> SplitTeams | None:
+        match = self.ref_matches.get(ref_clip)
+        return (
+            self.teams.get((match, record.subject.split)) if match is not None else None
+        )
+
+    def _scoring_team(
+        self,
+        record: FactRecord,
+        clip: int,
+        rows: Sequence[Record],
+        start: int,
+        stop: int,
+    ) -> list[Witness]:
+        teams = self._teams_for(record, clip)
+        if teams is None:
+            return []
+        sequence_source = (
+            record.prediction is not None
+            and record.prediction.source.kind == SourceKind.MATCH_SEQUENCE
+        )
+        if sequence_source and (
+            record.subject.match_context_id not in self.sequence_team_order
+            or teams.first_server not in ("A", "B")
+        ):
+            return []
+        by_pair = {
+            pair: sequence_reference_side(team, teams.first_server)
+            if sequence_source and teams.first_server is not None
+            else team
+            for team, pair in teams.pair_by_team.items()
         }
+        return [
+            Witness(
+                by_pair[item.value],
+                SCORE,
+                {
+                    **item.evidence,
+                    "scoring_anchors": teams.anchors,
+                    "ledger_first_server": teams.first_server,
+                },
+            )
+            for item in _interval_witnesses(rows, "pair_key", start, stop, IDENTITY)
+            if item.value in by_pair
+        ]
 
     def _identity(self, record: FactRecord, clip: int) -> list[Witness]:
         subject, kind = record.subject, record.kind
@@ -312,12 +376,14 @@ class References:
         else:
             side = (record.metadata or {}).get(selector)
             rows = self.pairs.get((clip, side), ()) if side is not None else ()
+        if kind == FactKind.SCORING_TEAM:
+            return self._scoring_team(record, clip, rows, subject.frame, subject.end_frame)
         return _interval_witnesses(
             rows,
             field,
             subject.frame,
             subject.end_frame,
-            SCORE if kind == FactKind.SCORING_TEAM else IDENTITY,
+            IDENTITY,
         )
 
     def _hitter(self, record: FactRecord, event: Record) -> Witness | None:
@@ -352,7 +418,8 @@ class References:
         }
         if kind in _PAIR_SCORE_FIELDS:
             evidence["scoring_team"] = value
-            value = self.roster.get(value)
+            teams = self._teams_for(record, self.reference_clip[record.subject.clip_id])
+            value = teams.pair_by_team.get(value) if teams else None
         elif point.first_server is not None and value is not None:
             evidence["ledger_first_server"] = point.first_server
             if field.startswith("score_"):
@@ -427,8 +494,15 @@ class References:
         )
         if event is None:
             return []
-        if kind in (FactKind.CONTACT_KIND, FactKind.CONTACT_SUBTYPE):
-            value = event["kind" if kind == FactKind.CONTACT_KIND else "subtype"]
+        contact_field = {
+            FactKind.CONTACT_KIND: "kind",
+            FactKind.CONTACT_SUBTYPE: "subtype",
+            FactKind.CONTACT_COURT_SIDE: "court_side",
+        }.get(kind)
+        if contact_field is not None:
+            value = event.get(contact_field)
+            if kind == FactKind.CONTACT_COURT_SIDE and value not in (-1, 1):
+                return []
             return (
                 [
                     Witness(
@@ -535,6 +609,15 @@ class References:
         source = (
             record.prediction.source if record.prediction is not None else record.source
         )
+        if record.kind == FactKind.SCORING_TEAM and source.kind == SourceKind.MATCH_SEQUENCE:
+            # Annotated sequence inputs include the same V4 service-court
+            # observations used by these witnesses to name the pairs.
+            if any(
+                anchor["reference_event_id"] in self.shared_scoring_contacts
+                for item in witnesses for anchor in item.evidence["scoring_anchors"]
+            ):
+                return ReferenceStatus.SAME_SOURCE
+            return ReferenceStatus.UNRESOLVED
         if source.kind == SourceKind.PROJECTS_JSON or (
             source.kind == SourceKind.OUTCOME_GT
             and record.kind == FactKind.POINT_WINNER

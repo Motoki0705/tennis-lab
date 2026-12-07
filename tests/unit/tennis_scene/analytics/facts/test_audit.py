@@ -385,8 +385,10 @@ def test_cli_requires_test_scoring_to_be_explicit() -> None:
         "--hitter-reference-sha256",
         sha,
     ]
-    assert _parser().parse_args(args).score_test is False
-    assert _parser().parse_args([*args, "--score-test"]).score_test is True
+    assert _parser().parse_args(args).score_test is None
+    with pytest.raises(SystemExit):
+        _parser().parse_args([*args, "--score-test"])
+    assert _parser().parse_args([*args, "--score-test", sha]).score_test == sha
     tables: dict[str, list[dict[str, Any]]] = {
         "clips": [{"id": 1, "split": "train"}, {"id": 2, "split": "test"}],
         "ball_events": [{"id": 10, "clip_id": 1}, {"id": 11, "clip_id": 2}],
@@ -471,6 +473,129 @@ def point_oracle(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Record]]:
     }
 
 
+@pytest.mark.parametrize("first_server", ["A", "B"])
+def test_sequence_scoring_team_uses_split_local_project_anchors_as_shared_evidence(
+    point_oracle: dict[str, list[Record]], first_server: str
+) -> None:
+    clips, points, events, attempts = [], [], [], []
+    pairs: list[Record] = []
+    for clip_id, split in enumerate(("train", "val", "test"), start=1):
+        point_id = 29 + clip_id
+        clips.append(
+            {
+                **_clip(),
+                "id": clip_id,
+                "clip_id": "video/clip" if clip_id == 1 else f"video/clip_{clip_id}",
+                "match_context_id": 1,
+                "split": split,
+            }
+        )
+        points.append(
+            {
+                **point_oracle["points"][0],
+                "id": point_id,
+                "clip_id": clip_id,
+                "match_point_key": f"p{clip_id}",
+                "server_team": first_server
+                if split == "train"
+                else ("A" if first_server == "B" else "B"),
+            }
+        )
+        events.append(
+            {
+                "id": 100 + clip_id,
+                "clip_id": clip_id,
+                "point_id": point_id,
+                "frame": 7,
+                "frame_uncertainty": 1,
+                "court_side": -1,
+                "event_source": "annotation",
+                "adopted_in_v4": True,
+                "in_point": True,
+                "status": "certain",
+                "source_event_id": "e1",
+                "subtype": "serve_overhead",
+            }
+        )
+        attempts.append(
+            {
+                "id": clip_id,
+                "clip_id": clip_id,
+                "point_id": point_id,
+                "ball_event_id": 100 + clip_id,
+                "evidence_json": {"point_context_reason": None},
+            }
+        )
+        pairs.extend(
+            {
+                "id": clip_id * 2 + (side > 0),
+                "clip_id": clip_id,
+                "court_side": side,
+                "pair_key": pair,
+                "start_frame": 0,
+                "end_frame": 30,
+                "scoring_team": None,
+                "evidence_json": {
+                    "source": "annotation",
+                    "scoring_team_missing_reason": "conflicting_scoring_anchors",
+                },
+            }
+            for side, pair in ((-1, "first-pair"), (1, "other-pair"))
+        )
+    truth = {
+        **point_oracle,
+        "clips": clips,
+        "points": points,
+        "ball_events": events,
+        "serve_attempts": attempts,
+        "team_pair_assignments": pairs,
+        "match_contexts": [{"id": 1, "first_server": first_server}],
+    }
+    measured = _row(8, prediction="A", kind=FactKind.SCORING_TEAM, end_frame=20)
+    candidate = Candidate(
+        "A",
+        FactSource(
+            "match_sequence_points",
+            1,
+            SourceKind.MATCH_SEQUENCE,
+            "facts/server_team/confirmed",
+        ),
+    )
+    record = replace(
+        measured,
+        prediction=candidate,
+        candidates=(candidate,),
+        metadata={"court_side": -1},
+    )
+    prior = None
+    for scored in (frozenset(("train",)), frozenset(("train", "val", "test"))):
+        scoped = for_scored_splits(truth, scored)
+        target = {
+            **scoped,
+            "match_sequence_runs": [
+                {"match_context_id": 1, "settings": {"opening": "first_server_a"}}
+            ],
+        }
+        ref = References(target, scoped, {}, "", _POLICY).for_record(record)
+        assert ref.status == ReferenceStatus.SAME_SOURCE
+        [witness] = ref.witnesses
+        assert witness.value == "A"
+        assert witness.evidence["ledger_first_server"] == first_server
+        assert [
+            anchor["reference_event_id"]
+            for anchor in witness.evidence["scoring_anchors"]
+        ] == [101]
+        if prior is not None:
+            assert ref == prior
+        prior = ref
+        report, _ = summarize(
+            FactLedger(Scope(1, 1, 1), (record,)), {record.id: ref}, {"train": 1}
+        )
+        [group] = report["held_prediction_groups"]
+        assert group["held_prediction_evaluated"] == 0
+        assert group["reference_same_source"] == 1
+
+
 def test_score_provenance_and_pending_review_are_not_scored(
     point_oracle: dict[str, list[Record]],
 ) -> None:
@@ -519,6 +644,43 @@ def _annotated_event(row_id: int, source_id: str, frame: int, kind: str) -> Reco
         "adopted_in_v4": True,
         "in_point": True,
     }
+
+
+@pytest.mark.parametrize(
+    ("annotated_side", "correct"), [(0, None), (None, None), (-1, False), (1, True)]
+)
+def test_court_side_reference_requires_a_known_side(
+    point_oracle: dict[str, list[Record]],
+    annotated_side: int | None,
+    correct: bool | None,
+) -> None:
+    annotation = _annotated_event(20, "e1", 8, "shot")
+    point_oracle["ball_events"] = [{**annotation, "court_side": annotated_side}]
+    target = {
+        **point_oracle,
+        "ball_events": [
+            {
+                **annotation,
+                "id": 10,
+                "event_source": "rule",
+                "adopted_in_v4": None,
+                "court_side": 1,
+            }
+        ],
+    }
+    fact = _row(1, kind=FactKind.CONTACT_COURT_SIDE, value=1)
+    fact = replace(
+        fact,
+        subject=replace(fact.subject, event_id=10),
+        source=FactSource("ball_events", 10, SourceKind.RULE, "court_side"),
+    )
+    refs = References(target, point_oracle, {}, "c" * 64, _POLICY)
+    reference = refs.for_record(fact)
+    expected = (
+        ReferenceStatus.MISSING if correct is None else ReferenceStatus.INDEPENDENT
+    )
+    assert reference.status == expected
+    assert judge(fact, reference).correct is correct
 
 
 def _gt_serve(**updates: Any) -> Record:

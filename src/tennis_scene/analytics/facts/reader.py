@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.export import (
     outcome_gt_scopes,
     query_records,
 )
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.context import Projection, Tables
 from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
 from src.tennis_scene.analytics.facts.observations import (
@@ -20,16 +21,25 @@ from src.tennis_scene.analytics.facts.observations import (
     project_pairs,
 )
 from src.tennis_scene.analytics.facts.outcomes import project_gt_labels, project_points
+from src.tennis_scene.analytics.facts.saved_predictions import add_saved_predictions
 from src.tennis_scene.analytics.facts.serves import project_gt_serves, project_serves
+from src.tennis_scene.analytics.facts.spatial import (
+    project_crossing_times,
+    project_position_zones,
+)
+from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 
 _FACT_TABLES = (
     "match_contexts",
     "clips",
     "points",
+    "event_streams",
     "ball_events",
     "shot_hitter_estimates",
     "court_net_profiles",
     "shot_geometry_features",
+    "net_plane_crossings",
+    POSITION_TABLE,
     "player_identity_maps",
     "team_pair_assignments",
     "serve_attempts",
@@ -38,17 +48,24 @@ _FACT_TABLES = (
     "match_sequence_options",
     "match_sequence_transitions",
 )
+
+
 def project_facts(tables: Tables, scope: Scope) -> FactLedger:
     projection = Projection(tables)
     contacts = project_contacts(projection)
     project_hitters(projection, contacts)
     pairs = project_pairs(projection)
     landings = project_geometry(projection, contacts)
+    project_crossing_times(projection, contacts)
+    project_position_zones(projection, contacts)
     sequence = project_points(projection, pairs)
     project_serves(projection, sequence, contacts, landings)
     labels = project_gt_labels(projection, sequence)
     project_gt_serves(projection, labels, contacts)
-    return FactLedger(scope, tuple(projection.records.values()))
+    add_saved_predictions(projection, landings)
+    runs = tables.get("ingest_runs", ())
+    configuration = ingest_configuration(runs[0]) if runs else None
+    return FactLedger(scope, tuple(projection.records.values()), configuration)
 
 
 def read_facts(

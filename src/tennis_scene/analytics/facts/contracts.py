@@ -14,6 +14,7 @@ SCHEMA_VERSION = "analytics_facts.v1"
 class FactKind(StrEnum):
     CONTACT_KIND = "contact_kind"
     CONTACT_SUBTYPE = "contact_subtype"
+    CONTACT_COURT_SIDE = "contact_court_side"
     SHOT_HITTER = "shot_hitter"
     PLAYER_IDENTITY = "player_identity"
     COURT_PAIR = "court_pair"
@@ -22,6 +23,9 @@ class FactKind(StrEnum):
     LANDING_LANE = "landing_lane"
     LANDING_DEPTH = "landing_depth"
     LANDING_COURSE = "landing_course"
+    FIRST_BOUNCE = "first_bounce"
+    NET_CROSSING_TIME = "net_crossing_time"
+    PLAYER_POSITION_ZONE = "player_position_zone"
     CONTACT_ZONE = "contact_zone"
     SERVE_NUMBER = "serve_number"
     SERVE_RESULT = "serve_result"
@@ -72,6 +76,10 @@ class Chain(StrEnum):
 class MissingPrediction(StrEnum):
     NO_CANDIDATE = "no_candidate"
     STATISTICS_RUNTIME = "prediction_requires_statistics_runtime"
+    AMBIGUOUS_SAVED_CANDIDATES = "ambiguous_saved_candidates"
+    AMBIGUOUS_SEQUENCE_LINK = "ambiguous_sequence_link"
+    SEQUENCE_LINK_MISSING = "sequence_link_missing"
+    LANDING_INPUTS_MISSING = "landing_inputs_missing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +226,7 @@ class Scope:
 class FactLedger:
     scope: Scope
     records: tuple[FactRecord, ...]
+    input_configuration: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         by_id = {record.id: record for record in self.records}

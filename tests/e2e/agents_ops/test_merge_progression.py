@@ -468,6 +468,93 @@ def test_unavailable_blocker_fix_stays_parked(
     assert not any(call[0] in {"shape", "merge"} for call in backend.calls)
 
 
+def test_repair_registry_retry_exhaustion_continues_the_saved_attempt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Behavior", "detail": "Fix the regression."},
+    ]
+    send = backend.repair
+    requested_ids: list[str] = []
+
+    def conflicting_send(state: Any, target: Any, attempt: Any) -> Any:
+        requested_ids.append(attempt["id"])
+        raise module.RegistryConflict("registry changed during GitHub retrieval")
+
+    backend.recovered = {"outcome": "failed", "reason": module.REPAIR_NOT_RESERVED}
+    monkeypatch.setattr(backend, "repair", conflicting_send)
+    paused = run(path, backend, clock)
+    target = paused["targets"]["11"]
+    (attempt,) = target["attempts"]
+    assert requested_ids == [attempt["id"]] * 4
+    assert (
+        target["stage"] == "parent_wait" and target["resume_stage"] == "repair_pending"
+    )
+    (event,) = paused["events"]
+    assert event["reason"].startswith("repair_registry_busy:")
+    (action,) = event["next_actions"]
+    assert action["command"] == "merge-continue"
+    assert action["arguments"]["run_id"] == paused["id"]
+
+    monkeypatch.setattr(backend, "repair", send)
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    engine.continue_run(
+        "The concurrent receipts have finished.", prs=action["arguments"]["prs"]
+    )
+    finished = engine.run()
+    assert finished["status"] == "completed"
+    (accepted,) = finished["targets"]["11"]["attempts"]
+    assert accepted["id"] == attempt["id"] and backend.repair_count[11] == 1
+
+
+@pytest.mark.parametrize("change", ["ownership", "head", "ended"])
+def test_conflicting_repair_checks_for_changes_and_existing_results(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Behavior", "detail": "Fix the regression."},
+    ]
+    backend.recovered = {"outcome": "failed", "reason": module.REPAIR_NOT_RESERVED}
+    send = backend.repair
+    deliveries: list[str] = []
+
+    def conflicting_send(state: Any, target: Any, attempt: Any) -> Any:
+        deliveries.append(attempt["id"])
+        if change == "ownership":
+            backend.local_error = "owner_changed"
+        elif change == "head":
+            backend.heads[11] = "f" * 40
+        else:
+            backend.recovered = send(state, target, attempt)
+        raise module.RegistryConflict("registry changed during GitHub retrieval")
+
+    monkeypatch.setattr(backend, "repair", conflicting_send)
+    result = run(path, backend, clock)
+    (attempt,) = result["targets"]["11"]["attempts"]
+    assert deliveries == [attempt["id"]]
+    if change == "ended":
+        assert (
+            result["status"] == "completed"
+            and attempt["report"]["outcome"] == "reported"
+        )
+    else:
+        assert result["status"] == "parent_wait"
+        assert result["events"][-1]["reason"] == (
+            "owner_changed" if change == "ownership" else "blocker_head_changed"
+        )
+
+
 @pytest.mark.parametrize("objection", ["objected", "needs_parent"])
 def test_shared_blocker_holds_both_prs_until_the_parent_decides(
     tmp_path: Path, objection: str

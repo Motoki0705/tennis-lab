@@ -86,7 +86,10 @@ let cursor = null;
 let deliverReaction;
 const context = vm.createContext({
   document,
-  window: { addEventListener() {} },
+  window: {
+    addEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+  },
   location: { hash: "" },
   clearTimeout() {},
   setTimeout() {},

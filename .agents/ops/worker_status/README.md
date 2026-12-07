@@ -29,6 +29,7 @@ children = refreshed["parents"][0]["children"]
 | 引数（CLIはハイフン表記） | 意味・既定値 |
 |---|---|
 | `parent` / `repo` | 親番号 / `owner/repo`の絞り込み。未指定は全repoの対象親。repo特定のためにghを呼ばない |
+| `assignments` | Python APIだけ。`owner/repo#番号`をキー、現在の`session`・`status`・`generation`を値とする所有情報で絞り込む。空のマップは対象なし |
 | `state_dir` | 親stateのディレクトリ。未指定は`parent.state.state_directory()`のXDG state |
 | `dispatcher_state_dir` | dispatcher state。未指定は親stateと同じ親ディレクトリの`dispatcher` |
 | `include_inactive` | 既定false。通常はactive・handoff_pendingのみ。trueならended・releasedも含む |
@@ -43,12 +44,14 @@ children = refreshed["parents"][0]["children"]
 
 ## 入力と読み取り境界
 
-- 親registryは`parent.state.Store.read_data()`を使う。version 1/2を読み、後者は親別JSONと
+- 親registryは`parent.state.Store.snapshot()`を使う。version 1/2を読み、後者は親別JSONと
   所有索引を照合する。operation・registry・session lockを取らず、作成・初期化・saveを呼ばない。
-  照合対象は出力に含める各親の行だけ。repo・parent・担当状態のフィルタで対象外となる親の
-  更新は取得を失敗させない。破損・未知schemaなどregistryそのものの検証失敗は従来どおりエラー。
+  取得前後の照合では、各親の行を比較する。repo・parent・担当状態・`assignments`で対象外となる親の
+  更新自体は取得を失敗させない。破損・未知schemaなどregistryそのものの検証失敗は従来どおりエラー。
   対象候補は呼出し開始時に選び、各親の取得直前にその行を読み直す。直前に担当終了した親は
-  `include_inactive=False`なら除外し、新たに追加された親は次の呼出しから対象にする。
+  `include_inactive=False`なら除外する。`assignments`の所有情報から外れた親も除外する。
+  新たに追加された親は次の呼出しから収集対象にする。秘匿検査へは収集開始時の全行と、取得前後および公開直前に
+  観測した追加・変更行を加える。取得中に見つかった秘匿値は終了まで保持する。v2 の行の再取得は差分を使う。
 - GitHubは各親の取得直後にその親の行を取得前と比較する。変更があれば、その親だけ最新行を
   読み直して**1回だけ**GitHubを取り直し、旧結果は捨てる。取り直しも変化した場合や対象行が
   消失した場合は`registry_changed_retry`で全体を失敗させ、部分成功を返さない。
@@ -136,8 +139,9 @@ github.launch_plan）、`fields`（判断に使った入力フィールド名）
 | `updates_stalled` | 実行中かつ受信時刻があり、無更新時間が閾値を**超えた**場合true。閾値ちょうどはfalse。判定不能・実行中以外はnull。停止や失敗に読み替えない |
 | `dependencies[]` | ローカル委任記録の依存子番号`child`と`status`。停止記録ありはstopped、それ以外はunobserved。ローカルだけではGitHubの完了・利用できる依存PRを推定しない |
 | `stop_record` | 明示停止のreason/facts/impact/resume_condition/next_action。値は下記の秘匿済みtext object。通常は空object |
-| `summary.message` | 読めた範囲の最後のユーザー向け発言先頭300字。text objectにreceived_at・time_statusを付ける |
-| `summary.messages[]` | 行動説明・思考サマリーの直近20件をイベント順に返す。各要素は先頭300字のtext objectと`received_at`・`time_status`を持つ |
+| `summary.message` | 読めた範囲の最後のユーザー向け発言先頭300字。text objectに`kind: action`・`received_at`・`time_status`を付ける |
+| `summary.messages[]` | 行動説明・思考サマリーの直近20件をイベント順に返す。各要素は先頭300字のtext objectと`kind: action`または`reasoning`、`received_at`・`time_status`を持つ |
+| `summary.action` | 公開検査を通った最新の発言の先頭本文段落を1行にしたtext object。整形後にも同じ公開検査を適用し、`received_at`と、それ以降の非表示件数`hidden_after`・未取得件数`unavailable_after`を付ける |
 | `summary.tools[]` | 直近ツール。kind・received_at・time_status。command_executionはcommand先頭行、mcp_tool_callはserver/tool、file_changeはchange_countだけ |
 | `summary.tail_truncated` | 末尾読取り上限により省略された可能性がある |
 | `github`（子） | 未指定時は`{status:not_requested}`。指定時は下記のGitHub観測 |
@@ -152,7 +156,8 @@ text objectは`{status:visible|hidden|unavailable, text:string|null, truncated:b
 旧runのツール時刻は未取得と明示する。同じitem IDのツール更新は最新の1件へまとめる。
 `message`は最後のユーザー向け発言を保持する。末尾範囲に該当する発言が無ければ未取得になる。
 `messages`にはCodexの完了した`agent_message`・`reasoning`と、Claudeの`assistant`イベントの`thinking`・`text`ブロックおよび
-`result`の文字列を含める。連続する同一原文は初出の1件を表示する。`message`と`tools`はCLIからも引き続き取得できる。
+`result`の文字列を含める。同じ種別で原文が連続して一致する場合は初出の1件を表示する。
+`message`と`tools`はCLIからも引き続き取得できる。
 `tail_truncated`はバイト数の読取り上限に対応する。
 
 `command_execution.command`は、展開なしに「シェル・オプション・1引数」と確定できる

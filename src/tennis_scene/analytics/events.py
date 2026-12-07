@@ -103,6 +103,21 @@ def frame_in_coverage(frame: int, coverage: Sequence[Sequence[int]]) -> bool:
     return any(start <= frame < end for start, end in coverage)
 
 
+def interval_in_coverage(
+    start: int, stop: int, coverage: Sequence[Sequence[int]]
+) -> bool:
+    """Check a nonempty half-open interval against ordered coverage ranges."""
+    for lo, hi in coverage:
+        if hi <= start:
+            continue
+        if lo > start:
+            return False
+        if hi >= stop:
+            return True
+        start = hi
+    return False
+
+
 def validate_coverage(coverage: Sequence[Sequence[int]], frames: int) -> None:
     previous_end = 0
     for start, end in coverage:

@@ -192,7 +192,7 @@ def _manual(
             raise ValueError("worker result has no matching follow-up history")
 
 
-def _managed_id(dispatch: dict[str, Any], job: dict[str, Any]) -> str:
+def managed_result_id(dispatch: dict[str, Any], job: dict[str, Any]) -> str:
     return digest(["dispatcher-worker-result", dispatch["assignment_id"], job["id"]])
 
 
@@ -211,7 +211,7 @@ def _managed(
         if job["role"] != "implementation" or job.get("repair"):
             continue
         child, worker = job["child"], job.get("worker_name", worker_slots.PRIMARY)
-        identifier = _managed_id(dispatch, job)
+        identifier = managed_result_id(dispatch, job)
         if not select(child, worker, identifier):
             continue
         followup = job.get("worker_result")
@@ -313,6 +313,41 @@ def results(
         else _manual(store, row, identity, select, include_handled, include_received_decisions)
     )
     return sorted(source, key=lambda r: (r.finished_at, r.id))
+
+
+def continuation_source(
+    store: Store,
+    row: dict[str, Any],
+    identity: str,
+    child: int,
+    worker: str,
+    result_id: str,
+) -> Path | None:
+    """Resolve a receipt or a repair result without publishing a second event."""
+    received = results(
+        store, row, identity, child=child, worker=worker, result_id=result_id
+    )
+    if received:
+        return received[0].directory
+    if dispatch := row.get("dispatch"):
+        for job in dispatch["jobs"].values():
+            if (
+                job["role"] == "implementation"
+                and job["child"] == child
+                and job.get("worker_name", worker_slots.PRIMARY) == worker
+                and job.get("repair")
+                and job["phase"] == "ended"
+                and not job.get("cancelled_before_start")
+                and managed_result_id(dispatch, job) == result_id
+            ):
+                return Path(job["directory"]) / "runtime"
+        return None
+    task = worker_slots.record(row, child, worker)
+    for directory in manual_workers.run_directories(store, task):
+        attempt = manual_workers.repair_for_run(task, directory)
+        if attempt and manual_workers.repair_result_id(attempt, directory) == result_id:
+            return directory
+    return None
 
 
 def _report(result: Result) -> tuple[str | None, dict[str, Any]]:

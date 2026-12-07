@@ -225,7 +225,7 @@ def main() -> int:
     elif repair is None and final.strip():
         final += '\n\nPARENT_RESULT {"schema_version":1,"state":"done","wait":null}\n'
     (directory / "final.md").write_text(final, encoding="utf-8")
-    if previous is None and (pr := os.environ.get("MANUAL_PR_AFTER_START")):
+    if repair is None and (pr := os.environ.get("MANUAL_PR_AFTER_START")):
         github = Path(os.environ["PARENT_GH_STATE"])
         state = json.loads(github.read_text())
         state["prs"].append(json.loads(pr))

@@ -1,0 +1,1290 @@
+{
+  "change_reasons": [
+    {
+      "change": "removed",
+      "count": 6,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "bounce_within_fixed_window",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 15,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "contact_classification",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "contact_classification",
+      "reason": "contact_uncertain",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 2,
+      "decision": "confirmed",
+      "policy": null,
+      "question_type": "interval_shot_count",
+      "reason": "rally_coverage_gap",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 10,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "interval_shot_count",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "interval_shot_count",
+      "reason": "contact_uncertain",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 6,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "landing_line_call",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 7,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "net_split_time_comparison",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 8,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "net_zone_player_count",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "net_zone_player_count",
+      "reason": "contact_uncertain",
+      "split": "train"
+    },
+    {
+      "change": "added",
+      "count": 1,
+      "decision": "confirmed",
+      "policy": null,
+      "question_type": "point_winner_side",
+      "reason": "teacher_reading_admitted",
+      "split": "train"
+    },
+    {
+      "change": "added",
+      "count": 1,
+      "decision": "held",
+      "policy": "missing_prediction",
+      "question_type": "point_winner_side",
+      "reason": "human_review_conflict",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 17,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "same_player_pair_comparison",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "same_player_pair_comparison",
+      "reason": "contact_uncertain",
+      "split": "train"
+    },
+    {
+      "change": "added",
+      "count": 5,
+      "decision": "confirmed",
+      "policy": null,
+      "question_type": "serve_result",
+      "reason": "teacher_reading_admitted",
+      "split": "train"
+    },
+    {
+      "change": "added",
+      "count": 3,
+      "decision": "held",
+      "policy": "missing_prediction",
+      "question_type": "serve_result",
+      "reason": "terminal_gt_visual_serve_result_unknown",
+      "split": "train"
+    },
+    {
+      "change": "added",
+      "count": 2,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "serve_result",
+      "reason": "terminal_gt_visual_serve_result_unknown",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 6,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "shot_course",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 7,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "shot_to_bounce_duration",
+      "reason": "contact_probable",
+      "split": "train"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "bounce_within_fixed_window",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 5,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "contact_classification",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 3,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "interval_shot_count",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "landing_line_call",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "net_split_time_comparison",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "net_zone_player_count",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 6,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "same_player_pair_comparison",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "added",
+      "count": 1,
+      "decision": "confirmed",
+      "policy": null,
+      "question_type": "serve_result",
+      "reason": "teacher_reading_admitted",
+      "split": "val"
+    },
+    {
+      "change": "added",
+      "count": 1,
+      "decision": "held",
+      "policy": "missing_prediction",
+      "question_type": "serve_result",
+      "reason": "terminal_gt_visual_serve_result_unknown",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "shot_course",
+      "reason": "contact_probable",
+      "split": "val"
+    },
+    {
+      "change": "removed",
+      "count": 1,
+      "decision": "held",
+      "policy": "unmeasured_group",
+      "question_type": "shot_to_bounce_duration",
+      "reason": "contact_probable",
+      "split": "val"
+    }
+  ],
+  "counts": [
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 396,
+      "old": 412,
+      "question_type": "contact_classification",
+      "removed": 16,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 89,
+      "old": 107,
+      "question_type": "same_player_pair_comparison",
+      "removed": 18,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 191,
+      "old": 200,
+      "question_type": "net_zone_player_count",
+      "removed": 9,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 134,
+      "old": 140,
+      "question_type": "shot_course",
+      "removed": 6,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 130,
+      "old": 136,
+      "question_type": "landing_line_call",
+      "removed": 6,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 144,
+      "old": 151,
+      "question_type": "shot_to_bounce_duration",
+      "removed": 7,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 141,
+      "old": 148,
+      "question_type": "net_split_time_comparison",
+      "removed": 7,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 88,
+      "old": 94,
+      "question_type": "bounce_within_fixed_window",
+      "removed": 6,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 34,
+      "old": 47,
+      "question_type": "interval_shot_count",
+      "removed": 13,
+      "split": "train"
+    },
+    {
+      "added": 5,
+      "answer_changed": 0,
+      "new": 57,
+      "old": 52,
+      "question_type": "serve_result",
+      "removed": 0,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 41,
+      "old": 41,
+      "question_type": "point_terminal_cause",
+      "removed": 0,
+      "split": "train"
+    },
+    {
+      "added": 1,
+      "answer_changed": 0,
+      "new": 47,
+      "old": 46,
+      "question_type": "point_winner_side",
+      "removed": 0,
+      "split": "train"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 104,
+      "old": 109,
+      "question_type": "contact_classification",
+      "removed": 5,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 26,
+      "old": 32,
+      "question_type": "same_player_pair_comparison",
+      "removed": 6,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 54,
+      "old": 55,
+      "question_type": "net_zone_player_count",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 37,
+      "old": 38,
+      "question_type": "shot_course",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 32,
+      "old": 33,
+      "question_type": "landing_line_call",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 39,
+      "old": 40,
+      "question_type": "shot_to_bounce_duration",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 38,
+      "old": 39,
+      "question_type": "net_split_time_comparison",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 26,
+      "old": 27,
+      "question_type": "bounce_within_fixed_window",
+      "removed": 1,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 7,
+      "old": 10,
+      "question_type": "interval_shot_count",
+      "removed": 3,
+      "split": "val"
+    },
+    {
+      "added": 1,
+      "answer_changed": 0,
+      "new": 16,
+      "old": 15,
+      "question_type": "serve_result",
+      "removed": 0,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 10,
+      "old": 10,
+      "question_type": "point_terminal_cause",
+      "removed": 0,
+      "split": "val"
+    },
+    {
+      "added": 0,
+      "answer_changed": 0,
+      "new": 11,
+      "old": 11,
+      "question_type": "point_winner_side",
+      "removed": 0,
+      "split": "val"
+    }
+  ],
+  "inputs": {
+    "gt_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
+    "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+    "ledger_sha256": "a46ef5b9b5c3147713cb8720321fc563324cdc93430d59f4c922c5d4e37cd8b2",
+    "policy_sha256": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
+    "reference_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "snapshot_sha256": "13fc68f6abf47f7dc4aab05c6828482e672eb56c99e3e4ca82b25cc083c4aeaa",
+    "teacher_sha256": "3b0b67a2c60aaf6bb35d441fafb7abd59c84b759597cea91f28954b13cd08cc7",
+    "v2_manifest_sha256": "fd08fc5f534641aed718674f9744ab88d775a05720cca2e3f3fa6c6b63b5b20b",
+    "v3_manifest_sha256": "b6705e83347c37728d56bb61ab6b248944da22f5837bfe23d5765f26651cfb9e"
+  },
+  "reference_agreement": [
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "contact_classification",
+      "reference_missing": 0,
+      "reference_same_source": 396,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "contact_classification",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "same_player_pair_comparison",
+      "reference_missing": 89,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "same_player_pair_comparison",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_zone_player_count",
+      "reference_missing": 191,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_zone_player_count",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_course",
+      "reference_missing": 134,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_course",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 107,
+      "correct": 107,
+      "question_type": "landing_line_call",
+      "reference_missing": 23,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "landing_line_call",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_to_bounce_duration",
+      "reference_missing": 0,
+      "reference_same_source": 144,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_to_bounce_duration",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_split_time_comparison",
+      "reference_missing": 141,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_split_time_comparison",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "bounce_within_fixed_window",
+      "reference_missing": 0,
+      "reference_same_source": 88,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "bounce_within_fixed_window",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "interval_shot_count",
+      "reference_missing": 0,
+      "reference_same_source": 34,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "interval_shot_count",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 41,
+      "correct": 41,
+      "question_type": "serve_result",
+      "reference_missing": 0,
+      "reference_same_source": 11,
+      "reference_unresolved": 5,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "serve_result",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 1,
+      "correct": 1,
+      "question_type": "point_terminal_cause",
+      "reference_missing": 0,
+      "reference_same_source": 13,
+      "reference_unresolved": 27,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "point_terminal_cause",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 34,
+      "correct": 34,
+      "question_type": "point_winner_side",
+      "reference_missing": 0,
+      "reference_same_source": 12,
+      "reference_unresolved": 1,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "point_winner_side",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "train"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "contact_classification",
+      "reference_missing": 0,
+      "reference_same_source": 104,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "contact_classification",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 26,
+      "correct": 26,
+      "question_type": "same_player_pair_comparison",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "same_player_pair_comparison",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_zone_player_count",
+      "reference_missing": 54,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_zone_player_count",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_course",
+      "reference_missing": 37,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_course",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 26,
+      "correct": 26,
+      "question_type": "landing_line_call",
+      "reference_missing": 6,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "landing_line_call",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_to_bounce_duration",
+      "reference_missing": 0,
+      "reference_same_source": 39,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "shot_to_bounce_duration",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_split_time_comparison",
+      "reference_missing": 38,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "net_split_time_comparison",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "bounce_within_fixed_window",
+      "reference_missing": 0,
+      "reference_same_source": 26,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "bounce_within_fixed_window",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "interval_shot_count",
+      "reference_missing": 0,
+      "reference_same_source": 7,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "interval_shot_count",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 9,
+      "correct": 9,
+      "question_type": "serve_result",
+      "reference_missing": 0,
+      "reference_same_source": 6,
+      "reference_unresolved": 1,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "serve_result",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "confirmed",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "point_terminal_cause",
+      "reference_missing": 0,
+      "reference_same_source": 7,
+      "reference_unresolved": 3,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "point_terminal_cause",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": 1.0,
+      "adoption_basis": "confirmed",
+      "compared": 5,
+      "correct": 5,
+      "question_type": "point_winner_side",
+      "reference_missing": 0,
+      "reference_same_source": 6,
+      "reference_unresolved": 0,
+      "split": "val"
+    },
+    {
+      "accuracy": null,
+      "adoption_basis": "policy_relax",
+      "compared": 0,
+      "correct": 0,
+      "question_type": "point_winner_side",
+      "reference_missing": 0,
+      "reference_same_source": 0,
+      "reference_unresolved": 0,
+      "split": "val"
+    }
+  ],
+  "schema_version": "db_qa_comparison.v1",
+  "scope": 1,
+  "split_totals": {
+    "new": {
+      "test": 0,
+      "train": 1492,
+      "val": 400
+    },
+    "old": {
+      "test": 0,
+      "train": 1574,
+      "val": 419
+    }
+  },
+  "terminal_exclusions_3694": [
+    {
+      "clip_id": "video_000/clip_001",
+      "gt_cause": "unreturned",
+      "gt_label_id": 2,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:6440319c43f312af",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/2/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:1044fb1d55e1ee94",
+      "v3_terminal_anchor": 560
+    },
+    {
+      "clip_id": "video_000/clip_006",
+      "gt_cause": "unknown",
+      "gt_label_id": 7,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "missing_prediction",
+          "reason": "human_review_conflict"
+        },
+        {
+          "decision": "held",
+          "policy": "missing_prediction",
+          "reason": "point_or_value_unobserved"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    },
+    {
+      "clip_id": "video_000/clip_007",
+      "gt_cause": "other",
+      "gt_label_id": 8,
+      "gt_terminal_frame": 315,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "unmeasured_group",
+          "reason": "terminal_cause_other"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    },
+    {
+      "clip_id": "video_000/clip_009",
+      "gt_cause": "unreturned",
+      "gt_label_id": 10,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:f68b2c1949d7b7e4",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/10/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:69afeb0038a5e38e",
+      "v3_terminal_anchor": 973
+    },
+    {
+      "clip_id": "video_000/clip_011",
+      "gt_cause": "net_error",
+      "gt_label_id": 12,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:0bc85a29b660c75d",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/12/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:458804f8812acdd9",
+      "v3_terminal_anchor": 1146
+    },
+    {
+      "clip_id": "video_000/clip_030",
+      "gt_cause": "unreturned",
+      "gt_label_id": 31,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:50b5430078637c40",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/31/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:1bdf6082fff1b1c6",
+      "v3_terminal_anchor": 514
+    },
+    {
+      "clip_id": "video_000/clip_035",
+      "gt_cause": "other",
+      "gt_label_id": 36,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "missing_prediction",
+          "reason": "point_or_value_unobserved"
+        },
+        {
+          "decision": "held",
+          "policy": "unmeasured_group",
+          "reason": "terminal_cause_other"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    },
+    {
+      "clip_id": "video_000/clip_039",
+      "gt_cause": "net_error",
+      "gt_label_id": 40,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:97581de472364a51",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/40/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:66c29445f37eaade",
+      "v3_terminal_anchor": 872
+    },
+    {
+      "clip_id": "video_000/clip_041",
+      "gt_cause": "double_fault",
+      "gt_label_id": 42,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:1a1b9b8f390ab065",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/42/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:6204bfa54d7179ee",
+      "v3_terminal_anchor": 780
+    },
+    {
+      "clip_id": "video_000/clip_046",
+      "gt_cause": "other",
+      "gt_label_id": 47,
+      "gt_terminal_frame": 370,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "missing_prediction",
+          "reason": "point_or_value_unobserved"
+        },
+        {
+          "decision": "held",
+          "policy": "unmeasured_group",
+          "reason": "terminal_cause_other"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    },
+    {
+      "clip_id": "video_000/clip_052",
+      "gt_cause": "net_error",
+      "gt_label_id": 53,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:b5f631548f823c39",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/53/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:81f07d3d843bf66a",
+      "v3_terminal_anchor": 424
+    },
+    {
+      "clip_id": "video_000/clip_062",
+      "gt_cause": "unreturned",
+      "gt_label_id": 63,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": "point_terminal_cause:70f164a54f68e7ac",
+      "v3_exclusion": [],
+      "v3_fact_ids": [
+        "point_outcome_gt_labels/63/terminal_cause/terminal_cause"
+      ],
+      "v3_question_id": "point_terminal_cause:046f62224f2f9fee",
+      "v3_terminal_anchor": 429
+    },
+    {
+      "clip_id": "video_000/clip_065",
+      "gt_cause": "other",
+      "gt_label_id": 66,
+      "gt_terminal_frame": 282,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "unmeasured_group",
+          "reason": "terminal_cause_other"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    },
+    {
+      "clip_id": "video_000/clip_067",
+      "gt_cause": "other",
+      "gt_label_id": 68,
+      "gt_terminal_frame": null,
+      "item4_v1_included": false,
+      "v2_question_id": null,
+      "v3_exclusion": [
+        {
+          "decision": "held",
+          "policy": "missing_prediction",
+          "reason": "point_or_value_unobserved"
+        },
+        {
+          "decision": "held",
+          "policy": "unmeasured_group",
+          "reason": "terminal_cause_other"
+        }
+      ],
+      "v3_fact_ids": [],
+      "v3_question_id": null,
+      "v3_terminal_anchor": null
+    }
+  ],
+  "verified_teacher_questions": 1892
+}

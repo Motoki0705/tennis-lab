@@ -34,6 +34,10 @@ enum Payload<'a> {
     Row(&'a Value),
     Projection(BTreeMap<String, Value>),
     Changed(&'a BTreeSet<String>),
+    Observation {
+        view: View<'a>,
+        changed: BTreeSet<String>,
+    },
     Equal(bool),
 }
 
@@ -98,6 +102,22 @@ impl Server {
             return Err(registry_changed());
         }
         Ok(())
+    }
+
+    fn observe(&mut self, reads: &mut Reads) -> Result<Payload<'_>> {
+        if self.files.writable() {
+            return Err(Error::protocol(
+                "observation requires a read-only registry view",
+            ));
+        }
+        self.validated()?;
+        let after = Snapshot::read(&mut self.files, self.current.as_ref(), true, reads)?;
+        let changed = self.current()?.changed(&after, reads)?;
+        self.current = Some(after);
+        Ok(Payload::Observation {
+            view: self.current()?.view(),
+            changed,
+        })
     }
 
     fn refresh(&mut self, focus: Option<&str>, reads: &mut Reads) -> Result<Payload<'_>> {
@@ -235,6 +255,7 @@ impl Server {
                 self.suspend()?;
                 Ok(Payload::Empty)
             }
+            "observe" => self.observe(reads),
             "refresh" => self.refresh(request.get("focus").and_then(Value::as_str), reads),
             "accept" => self.accept(
                 updates(take(request, "local")?)?,

@@ -12,6 +12,7 @@ from src.utils.tennis_scoring import ScoreCount, Side, other_side
 
 SEQUENCE_BINDING = "sequence_binding"
 REVIEW_CONFLICT = "human_review_conflict"
+FIRST_SERVER_A = "first_server_a"
 
 
 @dataclass(frozen=True)

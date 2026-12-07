@@ -7,16 +7,19 @@ import math
 import re
 import subprocess
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from dispatcher.schedule import Schedule
-from parent.state import Store, state_directory
+from parent.policy import ACTIVE
+from parent.state import OWNERSHIP_FIELDS, Store, state_directory
 from parent.worker_preflight import summary as planning_summary
 from parent.worker_preflight import validate_snapshot
 
 from . import task_view
+from .action_summary import summarize_actions
 from .github import parent_snapshot
 from .records import RecordError, inspect_run, timestamp
 from .safety import Guard, StatusError
@@ -38,13 +41,52 @@ def registry(store: Store) -> dict[str, Any]:
         raise StatusError("registry_missing")
     parents = dict(store.parents)
     for key, row in parents.items():
-        if not re.fullmatch(
-            r"[a-z0-9][a-z0-9-]*/[a-z0-9_.-]+#[1-9][0-9]*", key
-        ):
-            raise StatusError("invalid_registry_key")
-        if any(not re.fullmatch(r"[1-9][0-9]*", child) for child in row["tasks"]):
-            raise StatusError("invalid_registry_task")
+        _validate_parent(key, row)
     return parents
+
+
+def _validate_parent(key: str, row: Mapping[str, Any]) -> None:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*/[a-z0-9_.-]+#[1-9][0-9]*", key):
+        raise StatusError("invalid_registry_key")
+    if any(not re.fullmatch(r"[1-9][0-9]*", child) for child in row["tasks"]):
+        raise StatusError("invalid_registry_task")
+
+
+def _observe_registry(store: Store, guard: Guard) -> None:
+    changed = store.observe_changes()
+    if not store.registry_exists():
+        raise StatusError("registry_missing")
+    # Changes to any parent's row can introduce private values seen in the
+    # selected run's text. Retain them even if that row is changed again.
+    for key in changed:
+        row = store.parents.get(key)
+        if row is not None:
+            _validate_parent(key, row)
+            guard.observe_parent(row)
+
+
+def _read_parent(store: Store, key: str, guard: Guard) -> dict[str, Any]:
+    _observe_registry(store, guard)
+    row = store.parents.get(key)
+    if row is None:
+        raise StatusError("registry_changed_retry")
+    return row
+
+
+def _selected(
+    key: str,
+    row: Mapping[str, Any],
+    assignments: Mapping[str, Mapping[str, Any]] | None,
+    include_inactive: bool,
+) -> bool:
+    if not include_inactive and row["status"] not in ACTIVE:
+        return False
+    if assignments is None:
+        return True
+    expected = assignments.get(key)
+    return expected is not None and all(
+        row[field] == expected[field] for field in OWNERSHIP_FIELDS
+    )
 
 
 def evidence(source: str, fields: list[str], code: str) -> dict[str, Any]:
@@ -214,11 +256,13 @@ def child_status(
         "updates_stalled": None,
         "summary": {
             "message": {
+                "kind": "action",
                 **guard.text(None),
                 "received_at": None,
                 "time_status": "unavailable",
             },
             "messages": [],
+            "action": summarize_actions(guard, ()),
             "tools": [],
             "tail_truncated": False,
         },
@@ -406,12 +450,16 @@ def collect_status(
     tail_bytes: int = 262144,
     tool_limit: int = 5,
     secrets: Mapping[str, Any] | None = None,
+    assignments: Mapping[str, Mapping[str, Any]] | None = None,
+    projection_lock: AbstractContextManager[object] | None = None,
 ) -> dict[str, Any]:
     """Return JSON-serializable parent/child observations; see README for fields.
 
     GitHub is opt-in. All sources are read without taking an operation/registry/
     session lock. A failed observation raises StatusError; no partial success.
     Additional private session records are retained by the guard across rereads.
+    Only assignments still matching the supplied ownership records are collected.
+    A caller may serialize local projection while letting GitHub reads proceed.
     """
     if (
         type(stale_after) not in {int, float}
@@ -433,113 +481,105 @@ def collect_status(
     if now.tzinfo is None:
         raise StatusError("clock_requires_timezone")
     now = now.astimezone(UTC)
+    local = projection_lock if projection_lock is not None else nullcontext()
     try:
-        store = Store(Path(state_dir) if state_dir is not None else state_directory())
-        with store.snapshot():
-            parents = registry(store)
-        guard = Guard({**parents, **(secrets or {})})
-        directory = (
-            Path(dispatcher_state_dir)
-            if dispatcher_state_dir is not None
-            else store.directory.parent / "dispatcher"
-        )
-        schedule = Schedule(directory)
-        exists = schedule.path.exists() or schedule.path.is_symlink()
-        dispatcher = {
-            "status": "available" if exists else "unused",
-            "label": "自律dispatcher記録あり" if exists else "自律dispatcher未使用",
-        }
-        if exists:
-            schedule.read()  # validate only; never initialize, lock or save
-        output: dict[str, Any] = {
-            "schema_version": 1,
-            "observed_at": now.isoformat(),
-            "stale_after_seconds": stale_after,
-            "dispatcher": dispatcher,
-            "github": {"status": "not_requested", "fetched_at": None},
-            "parents": [],
-        }
-        for key, row in sorted(parents.items()):
-            repository, number = key.rsplit("#", 1)
-            n = int(number)
-            if (
-                (repo and repository.casefold() != repo.casefold())
-                or (parent is not None and parent != n)
-                or (
-                    not include_inactive
-                    and row["status"] not in {"active", "handoff_pending"}
+        with ExitStack() as snapshot:
+            store = Store(Path(state_dir) if state_dir is not None else state_directory())
+            with local:
+                snapshot.enter_context(store.snapshot())
+                parents = registry(store)
+                guard = Guard({**parents, **(secrets or {})})
+                directory = (
+                    Path(dispatcher_state_dir)
+                    if dispatcher_state_dir is not None
+                    else store.directory.parent / "dispatcher"
                 )
-            ):
-                continue
-            for attempt in range(2 if github else 1):
-                # A preceding parent's GitHub observation may take seconds.
-                # Start this parent's window from a fresh row, not the registry
-                # captured at the beginning of the whole request.
-                with store.snapshot():
-                    current = registry(store)
-                    guard.observe_parents(current)
-                    row = current.get(key)
-                    if row is None:
-                        raise StatusError("registry_changed_retry")
-                    if not include_inactive and row["status"] not in {
-                        "active",
-                        "handoff_pending",
-                    }:
-                        break
-                    remote = parent_snapshot(repository, n, store, guard) if github else {}
-                if github:
-                    with store.snapshot():
-                        fresh = registry(store)
-                    guard.observe_parents(fresh)
-                    if fresh.get(key) != row:
-                        if attempt == 0:
-                            continue
-                        raise StatusError("registry_changed_retry")
-                record = {
-                    "repo": repository,
-                    "parent": n,
-                    "assignment": row["status"],
-                    "generation": row["generation"],
-                    "source": "parent_registry",
-                    "children": [],
-                }
-                for child in sorted({int(k) for k in row["tasks"]} | set(remote)):
-                    primary = row["tasks"].get(str(child), {})
-                    for name, task in [
-                        ("primary", primary),
-                        *primary.get("helpers", {}).items(),
-                    ]:
-                        observation = child_status(
-                            child,
-                            task,
-                            row,
-                            guard,
-                            state=store.directory,
-                            dispatch_enabled=exists,
-                            remote=remote.get(child),
-                            now=now,
-                            stale_after=stale_after,
-                            tail_bytes=tail_bytes,
-                            tool_limit=tool_limit,
-                        )
-                        if primary.get("helpers"):
-                            observation["worker_name"] = guard.text(name)["text"]
-                        record["children"].append(observation)
-                if not github:
-                    with store.snapshot():
-                        fresh = registry(store)
-                    guard.observe_parents(fresh)
-                    if fresh.get(key) != row:
-                        raise StatusError("registry_changed_retry")
-                output["parents"].append(record)
-                break
-        if github:
-            output["github"] = {
-                "status": "observed",
-                "fetched_at": datetime.now(UTC).isoformat(),
+                schedule = Schedule(directory)
+                exists = schedule.path.exists() or schedule.path.is_symlink()
+                if exists:
+                    schedule.read()  # validate only; never initialize, lock or save
+            dispatcher = {
+                "status": "available" if exists else "unused",
+                "label": "自律dispatcher記録あり" if exists else "自律dispatcher未使用",
             }
-        guard.check(output)
-        return output
+            output: dict[str, Any] = {
+                "schema_version": 1,
+                "observed_at": now.isoformat(),
+                "stale_after_seconds": stale_after,
+                "dispatcher": dispatcher,
+                "github": {"status": "not_requested", "fetched_at": None},
+                "parents": [],
+            }
+            for key, row in sorted(parents.items()):
+                repository, number = key.rsplit("#", 1)
+                n = int(number)
+                if (
+                    (repo and repository.casefold() != repo.casefold())
+                    or (parent is not None and parent != n)
+                    or not _selected(key, row, assignments, include_inactive)
+                ):
+                    continue
+                for attempt in range(2 if github else 1):
+                    # A preceding parent's GitHub observation may take seconds.
+                    # Start this parent's window from a fresh row, not the registry
+                    # captured at the beginning of the whole request.
+                    with local:
+                        row = _read_parent(store, key, guard)
+                        if not _selected(key, row, assignments, include_inactive):
+                            break
+                    remote = parent_snapshot(repository, n, store, guard) if github else {}
+                    with local:
+                        if github:
+                            fresh = _read_parent(store, key, guard)
+                            if fresh != row:
+                                if attempt == 0:
+                                    continue
+                                raise StatusError("registry_changed_retry")
+                        record = {
+                            "repo": repository,
+                            "parent": n,
+                            "assignment": row["status"],
+                            "generation": row["generation"],
+                            "source": "parent_registry",
+                            "children": [],
+                        }
+                        for child in sorted({int(k) for k in row["tasks"]} | set(remote)):
+                            primary = row["tasks"].get(str(child), {})
+                            for name, task in [
+                                ("primary", primary),
+                                *primary.get("helpers", {}).items(),
+                            ]:
+                                observation = child_status(
+                                    child,
+                                    task,
+                                    row,
+                                    guard,
+                                    state=store.directory,
+                                    dispatch_enabled=exists,
+                                    remote=remote.get(child),
+                                    now=now,
+                                    stale_after=stale_after,
+                                    tail_bytes=tail_bytes,
+                                    tool_limit=tool_limit,
+                                )
+                                if primary.get("helpers"):
+                                    observation["worker_name"] = guard.text(name)["text"]
+                                record["children"].append(observation)
+                        if not github:
+                            fresh = _read_parent(store, key, guard)
+                            if fresh != row:
+                                raise StatusError("registry_changed_retry")
+                    output["parents"].append(record)
+                    break
+            if github:
+                output["github"] = {
+                    "status": "observed",
+                    "fetched_at": datetime.now(UTC).isoformat(),
+                }
+            with local:
+                _observe_registry(store, guard)
+                guard.check(output)
+            return output
     except StatusError:
         raise
     except (

@@ -47,6 +47,8 @@ from . import (
     worker_followup,
     worker_notifications,
     worker_preflight,
+    worker_prs,
+    worker_result,
     worker_slots,
 )
 from .execution import authorization, requirement_body
@@ -55,7 +57,6 @@ from .guidance import Refusal
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
 from .policy import (
     child_stopped,
-    closing_issues,
     closing_references,
     dependencies,
     digest,
@@ -219,6 +220,21 @@ def repair_for_run(task: dict[str, Any], directory: Path) -> dict[str, Any] | No
         if command[command.index("--run-dir") + 1] == str(directory):
             return object_value(attempt)
     return None
+
+
+def repair_result_id(attempt: dict[str, Any], directory: Path) -> str | None:
+    # The controller can stop after the runtime ends but before it saves its
+    # receipt. Callers confirm the runner's termination before using this ID.
+    if attempt["launch_state"] not in {"starting", "ended"}:
+        return None
+    return digest(
+        [
+            "manual-repair-result",
+            attempt["delegation_id"],
+            attempt["request"]["repair_id"],
+            directory.name,
+        ]
+    )
 
 
 def matching_contract(task: dict[str, Any], record: dict[str, Any]) -> None:
@@ -1097,25 +1113,13 @@ def prepare_run(
         )
     migration = task.get("astra_handoff", {}).get("to") == task["delegation_id"]
     if (continuation or migration) and session.worker == "primary":
-        prs = [
-            p
-            for p in session.gh.pulls()
-            if child in closing_issues(p.get("body") or "", session.gh.repo)
-        ]
-        if len(prs) > 1 or any(
-            (p["state"] != "open" and not p.get("merged_at"))
-            or p["head"]["ref"] != task["branch"]
-            for p in prs
-        ):
-            raise ValueError(
-                "worker continuation requires a unique open or merged PR on the reserved branch"
-            )
-        if repair is not None and (
-            len(prs) != 1
-            or prs[0]["number"] != repair["pr"]
-            or prs[0]["state"] != "open"
-        ):
-            raise ValueError("repair requires the creating worker's open PR")
+        worker_prs.require_current_pr(
+            session.gh.repo,
+            child,
+            task["branch"],
+            session.gh.pulls({child}),
+            repair_pr=repair["pr"] if repair else None,
+        )
     with session.gh.io_scope():
         validate_worktree(Path(task["worktree"]), task["branch"])
         for base in planned["stacked_on"]:
@@ -1168,6 +1172,10 @@ def prepare_run(
             raise ValueError(
                 "worker termination and cleanup must be confirmed before resume"
             )
+        if (source_repair := repair_for_run(task, previous)) and (
+            previous_record["contract"].get("repair") != source_repair["request"]
+        ):
+            raise ValueError("repair runtime does not match the saved request")
         if resume and previous_record.get("recovery_error"):
             raise ValueError(
                 "previous turn evidence is unconfirmed; inspect stop recovery or use --replace-session"
@@ -1774,6 +1782,8 @@ def run_worker(
                 refused = {key: proof["summary"][key] for key in SUMMARY_KEYS}
                 capacity_reason = reason
     if not admission.spawned or capacity_reason:
+        repair_conflict = repair is not None and admission.retryable_conflict
+        cancel_unstarted = repair_conflict or admission.repair_held
         if not committed:
             return code, {
                 "child": child,
@@ -1785,7 +1795,7 @@ def run_worker(
                     {"retryable_conflict": True} if admission.retryable_conflict else {}
                 ),
             }
-        if repair is not None and not capacity_reason:
+        if repair is not None and not capacity_reason and not cancel_unstarted:
             with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
                 store.focus(session.key)
                 row = store.parents.get(session.key, {})
@@ -1847,14 +1857,29 @@ def run_worker(
                 raise RegistryConflict(
                     "worker reservation changed after rejected launch"
                 )
-            if capacity_reason and repair is not None:
+            if repair is not None and (capacity_reason or cancel_unstarted):
                 attempt = current["repair_attempts"][repair["repair_id"]]
-                if attempt.get("launch_claim") != admission.repair_claim:
+                if cancel_unstarted:
+                    expected_state = (
+                        "reserved" if admission.repair_claim is None else "starting"
+                    )
+                    if (
+                        attempt["launch_state"] != expected_state
+                        or attempt.get("launch_claim") != admission.repair_claim
+                    ):
+                        return 0, repair_receipt(child, delegation, command, attempt)
+                    if not directory_absent(directory):
+                        raise ValueError(
+                            "repair acquired runtime evidence during admission"
+                        )
+                elif attempt.get("launch_claim") != admission.repair_claim:
                     raise RegistryConflict(
                         "repair claim changed after capacity refusal"
                     )
-                attempt["launch_state"] = "capacity_deferred"
-                attempt.pop("launch_claim")
+                attempt["launch_state"] = (
+                    "cancelled_unstarted" if cancel_unstarted else "capacity_deferred"
+                )
+                attempt.pop("launch_claim", None)
                 attempt.pop("claim_process", None)
             rollback_launch(
                 store,
@@ -1883,8 +1908,11 @@ def run_worker(
             "launch_state": "capacity_deferred"
             if capacity_reason
             else "rejected_before_start",
-            "next_action": "retry_same_operation",
+            "next_action": "continue_review"
+            if admission.repair_held
+            else "retry_same_operation",
             "log_publication": log_result,
+            **({"retryable_conflict": True} if repair_conflict else {}),
             "reason": capacity_reason
             or proc.stderr.decode(errors="replace")
             or "worker rejected before starting",
@@ -2113,6 +2141,17 @@ def inspect_manual(
             if (directory / "final.md").is_file()
             else None,
         }
+        if not stop and terminated and (repair := repair_for_run(task, directory)):
+            record = confirmed_result(task, directory, proof)
+            if record["contract"].get("repair") != repair["request"]:
+                raise ValueError("repair runtime does not match the saved request")
+            if worker_result.has_resumable_session(record) and (
+                identifier := repair_result_id(repair, directory)
+            ):
+                response.update(
+                    worker_result_id=identifier,
+                    worker_result_generation=generation,
+                )
     if notice is not None:
         # Keep the caller's operation lock through the delivery receipt update.
         # The original launcher may still be recording the same termination.

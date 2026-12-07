@@ -6,20 +6,29 @@ import argparse
 import os
 import sys
 from collections import Counter
+from collections.abc import Sequence
+from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
-from io import StringIO
 from pathlib import Path
 
 from sqlalchemy import Engine
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
-from src.tennis_scene.analytics.export import Record, json_export_sha256, write_json
+from src.tennis_scene.analytics.export import (
+    Record,
+    json_export_bytes,
+    json_export_sha256,
+)
 from src.tennis_scene.analytics.facts.audit import DEFAULT_SCORED_SPLITS, summarize
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
 from src.tennis_scene.analytics.facts.context import Tables
 from src.tennis_scene.analytics.facts.contracts import Scope
+from src.tennis_scene.analytics.facts.policy import FactPolicy
+from src.tennis_scene.analytics.facts.policy_comparison import compare_readings
 from src.tennis_scene.analytics.facts.qa_exclusions import qa_exclusion_reasons
 from src.tennis_scene.analytics.facts.reader import project_facts, read_fact_tables
+from src.tennis_scene.analytics.facts.readings import admissions
 from src.tennis_scene.analytics.facts.references import (
     REFERENCE_BY_KIND,
     References,
@@ -27,6 +36,10 @@ from src.tennis_scene.analytics.facts.references import (
     for_scored_splits,
 )
 from src.tennis_scene.analytics.facts.scenes import export_scenes
+from src.tennis_scene.analytics.facts.test_scoring import (
+    TestScoringReceipt,
+    ledger_for_test_policy,
+)
 from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import (
@@ -84,7 +97,8 @@ def _read(
 
 
 def _validate_timeline(tables: Tables, benchmark: IdentityBenchmark) -> Record:
-    [run] = tables["ingest_runs"]
+    runs: Sequence[Record] = tables["ingest_runs"]
+    [run] = runs
     if run["v4_manifest_sha256"] != benchmark.manifest_sha256:
         raise ValueError("Audit scope differs from the requested benchmark SHA-256")
     if {row["clip_id"] for row in tables["clips"]} != benchmark.clips.keys():
@@ -176,27 +190,10 @@ def _native_identity_reference(
     return {"player_identity_maps": identities, "team_pair_assignments": pairs}
 
 
-def _receipt(run: Record) -> Record:
-    summary = run["summary_json"]
-    return {
-        "input_mode": summary.get("input_mode", "gt"),
-        "definition_version": run["definition_version"],
-        "benchmark_sha256": run["v4_manifest_sha256"],
-        "projects_sha256": run["projects_json_sha256"],
-        "derived_inputs_sha256": run["derived_inputs_sha256"],
-        "identity_links_sha256": summary.get("identity_links_sha256"),
-        "match_settings_sha256": summary.get("match_settings_sha256"),
-        "oracle_clip_boundaries": summary.get("oracle_clip_boundaries"),
-    }
-
-
-def _payload(report: Record) -> bytes:
-    stream = StringIO()
-    write_json(stream, report)
-    return stream.getvalue().encode("utf-8")
-
-
 def run(args: argparse.Namespace, engine: Engine) -> None:
+    hold_policy = FactPolicy.load(args.policy.read_bytes()) if args.policy is not None else None
+    if hold_policy is None and (args.score_test is not None or args.comparison_output is not None):
+        raise ValueError("--score-test and --comparison-output require --policy")
     tables, scope, truth, truth_scope = _read(args, engine)
     # Storage tiers can place the benchmark behind a symlink inside DATA_ROOT.
     # Retain that path for video playback and verify files at their resolved paths.
@@ -222,9 +219,6 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         args.terminal_gt_min_confidence,
     )
     selected = _select_gt(truth, policy.gt_sha256)
-    scored = DEFAULT_SCORED_SPLITS | ({"test"} if args.score_test else set())
-    ref_tables = for_scored_splits({**truth, **selected}, scored)
-    target_tables = for_scored_splits(tables, scored)
     visual, visual_sha = read_visual_labels(
         args.hitter_reference,
         {name: clip.split for name, clip in benchmark.clips.items()},
@@ -234,6 +228,39 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             "Visual hitter reference SHA-256 disagrees with --hitter-reference-sha256"
         )
 
+    qa_ledger = project_facts(tables, scope)
+    if args.score_test is not None:
+        assert hold_policy is not None
+        ledger, ledger_sha = ledger_for_test_policy(
+            qa_ledger, hold_policy.training_inputs.get("ledger_sha256")
+        )
+    else:
+        ledger = qa_ledger
+        ledger_sha = json_export_sha256(ledger.to_record())
+    assessed = admissions(ledger, hold_policy) if hold_policy is not None else None
+    reference_release = selected["point_outcome_gt_releases"][0]
+    inputs = {
+        "ledger_sha256": ledger_sha,
+        "ingest": ingest_configuration(ingest),
+        "reference_ingest": ingest_configuration(reference_ingest),
+        "reference_ingest_run_id": truth_scope.ingest_run_id,
+        "reference_match_context_id": truth_scope.match_context_id,
+        "outcome_gt": policy.to_json(),
+        "projects_sha256": reference_release["projects_json_sha256"],
+        "serve_observations_sha256": reference_release["serve_observations_sha256"],
+        "visual_hitter_sha256": visual_sha,
+        "annotation_identity_sha256": benchmark.sidecars.links_sha256,
+    }
+    receipt = None
+    scored = DEFAULT_SCORED_SPLITS
+    if args.score_test is not None:
+        assert hold_policy is not None
+        receipt = TestScoringReceipt.reserve(
+            engine, hold_policy, args.score_test, asdict(scope), inputs
+        )
+        scored |= {"test"}
+    ref_tables = for_scored_splits({**truth, **selected}, scored)
+    target_tables = for_scored_splits(tables, scored)
     annotation = (
         None
         if any(
@@ -242,7 +269,6 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         )
         else _native_identity_reference(benchmark, ref_tables["clips"])
     )
-    ledger = project_facts(tables, scope)
     builder = References(
         target_tables, ref_tables, visual, visual_sha, policy, annotation=annotation
     )
@@ -260,30 +286,28 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         refs,
         Counter(row["split"] for row in tables["clips"]),
         scored_splits=scored,
-        qa_exclusions=qa_exclusion_reasons(ledger, tables, target_release_id),
+        qa_exclusions=qa_exclusion_reasons(qa_ledger, tables, target_release_id, hold_policy),
         normalize=partial(comparison_identity_value, mapping=identity_mapping),
     )
-    reference_release = selected["point_outcome_gt_releases"][0]
     report.update(
         {
-            "inputs": {
-                "ledger_sha256": json_export_sha256(ledger.to_record()),
-                "ingest": _receipt(ingest),
-                "reference_ingest": _receipt(reference_ingest),
-                "reference_ingest_run_id": truth_scope.ingest_run_id,
-                "reference_match_context_id": truth_scope.match_context_id,
-                "outcome_gt": policy.to_json(),
-                "projects_sha256": reference_release["projects_json_sha256"],
-                "serve_observations_sha256": reference_release[
-                    "serve_observations_sha256"
-                ],
-                "visual_hitter_sha256": visual_sha,
-                "annotation_identity_sha256": benchmark.sidecars.links_sha256,
-            },
+            "inputs": inputs,
             "reference_by_kind": REFERENCE_BY_KIND,
             "identity_mapping_fit_on_train": identity_mapping,
         }
     )
+    payload = json_export_bytes(report)
+    digest = sha256(payload).hexdigest()
+    if args.comparison_output is not None or receipt is not None:
+        assert hold_policy is not None and assessed is not None
+        comparison = compare_readings(ledger, hold_policy, assessed, judgments, scored, digest)
+        if receipt is not None:
+            receipt.complete(report, comparison, digest)
+            print(f"test_scoring_receipt={receipt.benchmark}/{receipt.input_mode}", file=sys.stderr)
+        if args.comparison_output is not None:
+            comparison_payload = json_export_bytes(comparison)
+            args.comparison_output.write_bytes(comparison_payload)
+            print(f"comparison_sha256={sha256(comparison_payload).hexdigest()}", file=sys.stderr)
     if args.scenes_output is not None:
         manifest = FileRef(
             benchmark_root / "manifest.json", benchmark.manifest_sha256
@@ -296,10 +320,10 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             {row["clip_id"]: row for row in manifest["clips"]},
             benchmark_root,
             data_root,
+            admissions=assessed,
         )
-        payload = _payload(scenes)
-        args.scenes_output.write_bytes(payload)
-        print(f"scenes_sha256={sha256(payload).hexdigest()}", file=sys.stderr)
-    payload = _payload(report)
+        scenes_payload = json_export_bytes(scenes)
+        args.scenes_output.write_bytes(scenes_payload)
+        print(f"scenes_sha256={sha256(scenes_payload).hexdigest()}", file=sys.stderr)
     sys.stdout.buffer.write(payload)
-    print(f"sha256={sha256(payload).hexdigest()}", file=sys.stderr)
+    print(f"sha256={digest}", file=sys.stderr)
