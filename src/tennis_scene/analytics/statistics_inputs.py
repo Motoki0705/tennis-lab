@@ -8,10 +8,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.geometry import (
-    BIN_VERSION,
-    READABLE_DEFINITION_VERSIONS,
     SERVE_SUBTYPES,
     nominal_landing_bins,
+    readable_geometry,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -413,8 +412,7 @@ def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
     rows = [
         row
         for row in tables["shot_geometry_features"]
-        if row["definition_version"] in READABLE_DEFINITION_VERSIONS
-        and row["bin_version"] == BIN_VERSION
+        if readable_geometry(row)
     ]
     grouped = group_rows(rows, "ball_event_id")
     if any(len(group) > 1 for group in grouped.values()):

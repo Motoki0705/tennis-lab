@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.facts.spatial import (
     project_bounce,
     project_contact_side,
 )
-from src.tennis_scene.analytics.geometry import nominal_landing_bins
+from src.tennis_scene.analytics.geometry import nominal_landing_bins, readable_geometry
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
     ContactZoneEvidence,
@@ -317,6 +317,7 @@ def _landing(
     reason = (
         missing
         or quality.get("landing_context_reason")
+        or quality.get("line_call_held_reason")
         or ("landing_uncertain" if result == "uncertain" else None)
         or (
             "landing_estimated"
@@ -367,7 +368,7 @@ def _project_bins(
         landing.source, kind=SourceKind.GEOMETRY, field="quality_json/contact_zone/zone"
     )
     nominal_zone = nearest_contact_zone(
-        ContactZoneEvidence(zone_value, zone_reason), row.get("contact_y_m")
+        ContactZoneEvidence(zone_value, zone_reason, zone.get("version")), row.get("contact_y_m")
     )
     zone_candidate = (
         Candidate(nominal_zone, replace(source, field="contact_y_m"))
@@ -447,6 +448,7 @@ def project_geometry(
     }
     result: dict[int, list[FactRecord]] = defaultdict(list)
     for row in projection.tables.get("shot_geometry_features", ()):
+        readable_geometry(row)
         contact = contacts[row["ball_event_id"]]
         landing = _landing(projection, row, contact)
         result[row["ball_event_id"]].append(landing)

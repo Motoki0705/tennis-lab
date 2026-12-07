@@ -399,6 +399,7 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
             "line_call_candidates": ["in", "out_long"],
             "landing_region": "service_box",
             "contact_zone": {
+                "version": "contact_zone.v1",
                 "zone": None,
                 "missing_reason": "contact_zone_boundary_spanned",
             },

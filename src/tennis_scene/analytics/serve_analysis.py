@@ -9,6 +9,7 @@ from math import isfinite
 from typing import Generic, Literal, TypeVar, cast
 
 from src.tennis_scene.analytics.events import statistically_eligible
+from src.tennis_scene.analytics.geometry import DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.practical_estimates import PracticalSource
 from src.tennis_scene.analytics.profiles import CourtNetProfile
@@ -211,7 +212,10 @@ def _contact_side(geometry: Row | None, end: CourtEnd | None) -> Fact[ServeSide]
     if end is None:
         return Fact(None, "server_end_unresolved")
     quality = geometry["quality_json"]
-    if not quality.get("contact_window_fully_observed"):
+    if geometry.get("definition_version") == DEFINITION_VERSION:
+        if quality.get("contact", {}).get("position_source_kind") != "observed":
+            return Fact(None, "serve_contact_fit_not_observed")
+    elif not quality.get("contact_window_fully_observed"):
         return Fact(None, "serve_contact_window_incomplete")
     if "contact_x_side" not in quality:
         return Fact(None, "serve_contact_window_side_not_generated")

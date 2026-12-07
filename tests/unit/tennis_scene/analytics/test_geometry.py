@@ -10,15 +10,25 @@ from numpy.typing import NDArray
 
 from src.tasks.blcs.generate_dataset.api_server.metrics import net_clearance_m
 from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    DEFINITION_VERSION,
+    LEGACY_BIN_VERSION,
     BallTrajectory,
     GeometryEvent,
     GeometryResult,
     MatchFormat,
     extract_geometry,
+    geometry_bin_version,
+    landing_line_call,
 )
 from src.tennis_scene.analytics.profiles import (
     SOFT_TENNIS_STANDARD,
     TENNIS_ITF_STANDARD,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    CONTACT_ZONE_VERSION,
+    contact_zone,
+    merged_contact_zone,
 )
 
 
@@ -91,23 +101,24 @@ def test_piecewise_ballistic_truth_quantifies_fractional_positions_speeds_and_cl
     )
     shot = result.shots[0]
     assert shot.contact_position is not None
-    assert shot.contact_position.source_kind == "estimated"
-    assert shot.contact_position.used_frames == (9, 10)
-    assert shot.contact_time_s == pytest.approx(10.25 / fps, abs=1e-12)
-    assert shot.contact_position.xyz == pytest.approx(contact, abs=3e-5)
+    assert shot.contact_position.source_kind == "observed"
+    assert abs(shot.contact_time_s * fps - contact_frame) < 0.15
+    assert shot.contact_position.xyz == pytest.approx(contact, abs=0.007)
 
     assert shot.incoming is not None and shot.outgoing is not None
-    assert shot.incoming.frames == (9, 10)
-    assert shot.outgoing.frames == (11, 12)
-    assert abs(shot.incoming.speed_mps - hypot(*velocity_in)) < 0.012
-    assert abs(shot.outgoing.speed_mps - hypot(*velocity_out)) < 0.012
-    assert shot.outgoing_heading_rad == pytest.approx(atan2(5.5, 20), abs=1e-10)
+    assert shot.incoming.frames[-1] == 10
+    assert shot.outgoing.frames[0] == 11
+    # This trajectory omits drag. A short flight fit still resolves both speeds.
+    assert abs(shot.incoming.speed_mps - hypot(*velocity_in)) < 0.20
+    assert abs(shot.outgoing.speed_mps - hypot(*velocity_out)) < 0.80
+    assert shot.outgoing_heading_rad == pytest.approx(atan2(5.5, 20), abs=1e-6)
 
     (crossing,) = (row for row in result.crossings if row.status == "crossed")
     z_net_ball = height + 1.25 * 0.4 - gravity * 0.4**2 / 2
     assert crossing.fractional_frame == pytest.approx(106.25, abs=1e-10)
     assert crossing.used_frames == (106, 107)
-    assert crossing.time_to_net_s == pytest.approx(0.4, abs=1e-10)
+    assert crossing.time_s is not None
+    assert crossing.time_to_net_s == pytest.approx(crossing.time_s - shot.contact_time_s)
     assert crossing.x_m == pytest.approx(0.2, abs=1e-10)
     assert crossing.z_center_m == pytest.approx(z_net_ball, abs=2e-5)
     assert crossing.net_clearance_center_m == pytest.approx(z_net_ball - 1.07, abs=2e-5)
@@ -117,13 +128,13 @@ def test_piecewise_ballistic_truth_quantifies_fractional_positions_speeds_and_cl
 
     landing = shot.landing
     assert landing.position is not None and landing.bounce_event is not None
-    assert landing.position.source_kind == "estimated"
-    assert landing.position.xyz == pytest.approx((2.125, 7.0, radius), abs=3e-5)
-    assert landing.bounce_event.center / fps - shot.contact_time_s == pytest.approx(
-        0.75
+    assert landing.position.source_kind == "observed"
+    assert landing.position.xyz == pytest.approx((2.125, 7.0, radius), abs=0.007)
+    assert landing.position.fit.fractional_frame / fps - shot.contact_time_s == pytest.approx(
+        0.75, abs=0.001
     )
-    assert landing.depth_m == pytest.approx(4.885)
-    assert landing.line_margin_m == pytest.approx(3.393)
+    assert landing.depth_m == pytest.approx(4.885, abs=0.007)
+    assert landing.line_margin_m == pytest.approx(3.393, abs=0.007)
     assert (landing.lane, landing.course, landing.result) == (
         "right",
         "crosscourt",
@@ -131,28 +142,64 @@ def test_piecewise_ballistic_truth_quantifies_fractional_positions_speeds_and_cl
     )
 
 
-def test_speed_windows_exclude_contact_uncertainty_and_flag_ambiguous_height() -> None:
-    track = np.zeros((15, 3))
-    track[:, 1] = [-8, -7, -6, -5, -4, -3, -2, -1, 2, 4, 6, 7, 8, 9, 10]
-    track[:, 2] = 0.6
-    track[5, 2] = 0.45
-    result = extract_geometry(
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 10.0),
-        [_shot(6, frame_uncertainty=1), _bounce(13)],
-        profile=SOFT_TENNIS_STANDARD,
-        match_format="doubles",
+def _physical_shot(
+    landing_xy: tuple[float, float],
+    *,
+    contact: tuple[float, float, float] = (-2.0, -6.0, 1.30),
+    side: int = -1,
+    subtype: str = "groundstroke_forehand",
+    match_format: MatchFormat = "doubles",
+    invalid: Sequence[int] = (),
+    unlabelable: Sequence[int] = (),
+    estimated: Sequence[int] = (),
+    extra_events: Sequence[GeometryEvent] = (),
+) -> GeometryResult:
+    fps, shot_frame, bounce_frame = 120.0, 16.25, 100.4
+    turn = (np.arange(118) - shot_frame) / fps
+    end = (bounce_frame - shot_frame) / fps
+    point = np.asarray(contact)
+    incoming = np.array([-1.2, -12.0, 2.1])
+    ground = np.array([*landing_xy, 0.033])
+    outgoing = (ground - point) / end
+    outgoing[2] += 9.81 * end / 2
+    samples = np.where(turn[:, None] < 0, incoming, outgoing) * turn[:, None] + point
+    samples[:, 2] -= 9.81 * turn**2 / 2
+    post = turn > end
+    post_time = turn[post] - end
+    rebound = np.array([outgoing[0] * 0.5, outgoing[1] * 0.5, 3.5])
+    samples[post] = ground + post_time[:, None] * rebound
+    samples[post, 2] -= 9.81 * post_time**2 / 2
+    valid: NDArray[np.bool_] = np.ones(len(samples), dtype=bool)
+    covered = valid.copy()
+    modelled = np.zeros_like(valid)
+    valid[list(invalid)] = False
+    covered[list(unlabelable)] = False
+    modelled[list(estimated)] = True
+    events = sorted(
+        [_shot(16, subtype, court_side=side, frame_uncertainty=2),
+         _bounce(100, frame_uncertainty=2), *extra_events],
+        key=lambda event: event.frame,
     )
-    shot = result.shots[0]
+    return extract_geometry(
+        BallTrajectory(samples * [-side, -side, 1], valid, fps, covered, modelled),
+        events,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format=match_format,
+    )
+
+
+def test_speed_fit_uses_its_own_flights_and_holds_height_at_a_boundary() -> None:
+    result = _physical_shot((2.0, 8.0), contact=(-2.0, -6.0, 1.5))
+    (shot,) = result.shots
     assert shot.incoming is not None and shot.outgoing is not None
-    assert (shot.incoming.frames, shot.incoming.speed_mps) == ((3, 4), 10.0)
-    assert (shot.outgoing.frames, shot.outgoing.speed_mps) == ((8, 9), 20.0)
-    assert shot.contact_height_m == 0.6
-    assert shot.quality["contact"]["time_uncertainty_s"] == 0.1
+    assert shot.incoming.frames[-1] == 16
+    assert shot.outgoing.frames[0] == 17
+    assert shot.incoming.velocity_mps == pytest.approx((-1.2, -12.0, 2.1), abs=0.26)
+    assert shot.outgoing.velocity_mps[1] == pytest.approx(20.0, abs=0.8)
+    assert shot.contact_height_m == pytest.approx(1.5, abs=0.02)
+    assert shot.quality["contact"]["annotation_time_uncertainty_s"] == 2 / 120
     assert shot.quality["contact_height_bin_ambiguous"]
     assert "contact_height" not in shot.bins
-    assert result.arcs[1].start_event == shot.shot_event
-    assert result.arcs[1].sample_runs == ((8, 12),)
-    assert result.crossings[1].status == "unknown_gap"
 
 
 @pytest.mark.parametrize(
@@ -215,13 +262,10 @@ def test_fractional_contacts_do_not_borrow_samples_from_other_arcs() -> None:
         _bounce(9),
     ]
     result = _axis([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6], events, invalid=[5])
-    assert result.shots[0].outgoing is not None
-    assert result.shots[0].outgoing.frames == (3, 4)
-    assert result.shots[1].incoming is None
-    assert (
-        result.shots[1].outgoing is None
-    )  # No jump over the frame closest to contact.
-    assert result.shots[1].contact_position is None
+    for shot in result.shots:
+        assert shot.incoming is None and shot.outgoing is None
+        assert shot.contact_position is None
+        assert shot.quality["contact"]["fit_missing_reason"] == "trajectory_insufficient_samples"
 
 
 def test_all_crossings_include_exact_plane_run_and_return_but_skip_touches() -> None:
@@ -240,8 +284,7 @@ def test_all_crossings_include_exact_plane_run_and_return_but_skip_touches() -> 
     assert rows[1].used_frames == (7, 8)
     assert rows[1].source_kind == "estimated"
     assert all(c.crossing_in_net_span is False for c in rows)
-    assert result.shots[0].landing.position is not None
-    assert result.shots[0].landing.position.source_kind == "estimated"
+    assert result.shots[0].landing.missing_reason == "trajectory_residual_too_large"
 
 
 def test_excluded_return_after_bounce_ends_serve_crossing_attribution() -> None:
@@ -258,7 +301,7 @@ def test_excluded_return_after_bounce_ends_serve_crossing_attribution() -> None:
         [_shot(0, "serve_overhead"), _bounce(6), rejected],
     )
     (serve,) = result.shots
-    assert serve.landing.position is not None
+    assert serve.landing.missing_reason == "trajectory_flights_disagree"
     (crossing,) = (row for row in result.crossings if row.status == "crossed")
     assert crossing.used_frames == (2, 3)
     assert result.arcs[2].end_event == rejected
@@ -282,7 +325,7 @@ def test_net_contact_has_its_own_boundary_and_crossing_uses_shot_time(
     (crossed,) = (row for row in result.crossings if row.status == "crossed")
     assert result.arcs[crossed.arc_index].start_event == net
     assert crossed.fractional_frame == 8.5
-    assert crossed.time_to_net_s == pytest.approx(7.5 / 20)
+    assert crossed.time_to_net_s == pytest.approx(8.5 / 20 - result.shots[0].contact_time_s)
     assert crossed.net_clearance_bottom_m == pytest.approx(-0.203)
     landing = result.shots[0].landing
     if subtype == "service_let":
@@ -293,25 +336,15 @@ def test_net_contact_has_its_own_boundary_and_crossing_uses_shot_time(
             == bounce.source_event_id
         )
     else:
-        assert landing.position is not None and landing.result == "in"
+        assert landing.missing_reason == "trajectory_ground_contact_unresolved"
 
 
 def test_rotating_both_horizontal_axes_preserves_heading_lane_course_and_depth() -> (
     None
 ):
-    n = 17
-    base = np.stack(
-        (np.linspace(-2.8, 4.0, n), np.linspace(-7.0, 14.0, n), np.ones(n)), axis=1
-    )
     features = []
     for side in (-1, 1):
-        track = base * [-side, -side, 1]
-        result = extract_geometry(
-            BallTrajectory(track, np.ones(n, dtype=bool), 30.0),
-            [_shot(1, court_side=side), _bounce(15)],
-            profile=SOFT_TENNIS_STANDARD,
-            match_format="doubles",
-        )
+        result = _physical_shot((3.3, 13.0), side=side)
         features.append(result.shots[0])
         assert [c.direction_y for c in result.crossings if c.is_primary] == [-side]
     a, b = features
@@ -321,7 +354,7 @@ def test_rotating_both_horizontal_axes_preserves_heading_lane_course_and_depth()
     assert a.landing.lane == b.landing.lane == "right"
     assert a.landing.course == b.landing.course == "crosscourt"
     assert a.landing.result == b.landing.result == "out_long"
-    assert a.landing.depth_m == pytest.approx(-0.8025)
+    assert a.landing.depth_m == pytest.approx(11.885 - 13, abs=0.04)
     assert a.bins["landing_depth"] == "out-long"
 
 
@@ -330,13 +363,13 @@ def test_rotating_both_horizontal_axes_preserves_heading_lane_course_and_depth()
     [
         ("singles", "groundstroke_forehand", 4.9, 8.0, "out_wide", -0.752),
         ("doubles", "groundstroke_forehand", 4.9, 8.0, "in", 0.618),
-        ("doubles", "groundstroke_forehand", 5.518, 8.0, "in", 0.0),
+        ("doubles", "groundstroke_forehand", 5.518, 8.0, "uncertain", 0.0),
         (
             "doubles",
             "groundstroke_forehand",
             5.511,
             11.911,
-            "out_both",
+            "uncertain",
             0.033 - hypot(0.026, 0.026),
         ),
         ("doubles", "serve_underhand", -1.0, 7.0, "out_long", -0.567),
@@ -353,47 +386,39 @@ def test_landing_uses_match_lines_service_diagonal_and_ball_disk(
     call: str,
     margin: float,
 ) -> None:
-    track = np.tile(np.array([2.0, -5.0, 1.0]), (12, 1))
-    track[9:, :] = (x, y, 0.033)
-    result = extract_geometry(
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
-        [_shot(1, subtype), _bounce(10)],
-        profile=SOFT_TENNIS_STANDARD,
-        match_format=match_format,
+    result = _physical_shot(
+        (x, y), subtype=subtype, match_format=match_format, contact=(2.0, -5.0, 1.3)
     )
     landing = result.shots[0].landing
     assert landing.result == call
-    assert landing.line_margin_m == pytest.approx(margin, abs=1e-10)
-    assert landing.depth_m == pytest.approx(11.885 - y)
+    assert landing.line_margin_m == pytest.approx(margin, abs=0.035)
+    assert landing.depth_m == pytest.approx(11.885 - y, abs=0.035)
 
 
-def test_bounce_crossing_a_service_line_within_uncertainty_withholds_call() -> None:
-    track = np.tile(np.array([2.0, -5.0, 1.0]), (13, 1))
-    track[9:12] = [(-1.0, 6.3, 0.04), (-1.0, 6.41, 0.035), (-1.0, 6.5, 0.04)]
-    result = extract_geometry(
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
-        [_shot(1, "serve_overhead"), _bounce(10, frame_uncertainty=1)],
-        profile=SOFT_TENNIS_STANDARD,
-        match_format="doubles",
-    )
-    shot = result.shots[0]
+def test_nominal_line_call_uses_ball_disk_at_court_corner() -> None:
+    bounds = (-5.485, 5.485, 11.885, 0.033)
+    edge, call = landing_line_call(5.518, 8.0, *bounds)
+    assert call == "in" and edge == pytest.approx(0.0, abs=1e-12)
+    margin, call = landing_line_call(5.511, 11.911, *bounds)
+    assert call == "out_both"
+    assert margin == pytest.approx(0.033 - hypot(0.026, 0.026))
+
+
+def test_service_line_floor_holds_a_fit_on_either_side_of_the_line() -> None:
+    (shot,) = _physical_shot(
+        (-1.0, 6.43), subtype="serve_overhead", contact=(2.0, -5.0, 1.3)
+    ).shots
     assert shot.landing.result == "uncertain"
-    assert shot.landing.line_margin_m == pytest.approx(0.023)
     assert shot.quality["line_call_candidates"] == ["in", "out_long"]
+    assert shot.quality["line_call_held_reason"] == "line_boundary_spanned"
 
 
-def test_unknown_service_side_preserves_each_boxes_window_calls() -> None:
-    track = np.tile(np.array([0.0, -5.0, 1.0]), (13, 1))
-    track[9:12] = [(-1.0, 6.3, 0.04), (-1.0, 6.41, 0.035), (-1.0, 6.5, 0.04)]
-    shot = extract_geometry(
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
-        [_shot(1, "serve_overhead"), _bounce(10, frame_uncertainty=1)],
-        profile=SOFT_TENNIS_STANDARD,
-        match_format="doubles",
-    ).shots[0]
+def test_unknown_service_side_preserves_each_boxes_fit_calls() -> None:
+    (shot,) = _physical_shot(
+        (-1.0, 6.43), subtype="serve_overhead", contact=(0.0, -5.0, 1.3)
+    ).shots
     assert shot.landing.result == "uncertain"
     assert shot.quality["landing_context_reason"] == "service_box_side_unknown"
-    assert shot.quality["landing_window_fully_observed"] is True
     assert shot.quality["service_box_line_call_candidates"] == {
         "right": ["in", "out_long"],
         "left": ["out_both", "out_wide"],
@@ -401,78 +426,46 @@ def test_unknown_service_side_preserves_each_boxes_window_calls() -> None:
 
 
 @pytest.mark.parametrize(
-    ("samples", "held_axis", "possible", "other_axis", "resolved_bin"),
+    ("xy", "held_axis", "possible", "other_axis", "resolved_bin"),
     [
-        (
-            [(-1.798, 8.0), (-1.844, 8.0), (-1.937, 8.0)],
-            "landing_lane",
-            ["center", "left"],
-            "landing_depth",
-            "2-4m",
-        ),
-        (
-            [(2.0, 9.869), (2.0, 10.1), (2.0, 10.225)],
-            "landing_depth",
-            ["0-2m", "2-4m"],
-            "landing_lane",
-            "right",
-        ),
+        ((-10.97 / 6, 8.0), "landing_lane", ["center", "left"], "landing_depth", "2-4m"),
+        ((2.0, 9.885), "landing_depth", ["0-2m", "2-4m"], "landing_lane", "right"),
     ],
 )
-def test_bounce_window_holds_only_the_axis_with_a_spanned_bin_boundary(
-    samples: list[tuple[float, float]],
+def test_fit_holds_only_the_axis_with_a_spanned_bin_boundary(
+    xy: tuple[float, float],
     held_axis: str,
     possible: list[str],
     other_axis: str,
     resolved_bin: str,
 ) -> None:
-    track = np.tile(np.array([2.0, -5.0, 1.0]), (13, 1))
-    track[9:12] = [(x, y, 0.033) for x, y in samples]
-    result = extract_geometry(
-        BallTrajectory(track, np.ones(len(track), dtype=bool), 30.0),
-        [_shot(1), _bounce(10, frame_uncertainty=1)],
-        profile=SOFT_TENNIS_STANDARD,
-        match_format="doubles",
-    )
-    shot = result.shots[0]
+    (shot,) = _physical_shot(xy).shots
     assert shot.landing.position is not None
-    assert shot.landing.position.xyz == (*samples[1], 0.033)
-    assert shot.landing.depth_m == pytest.approx(11.885 - samples[1][1])
+    assert shot.landing.position.xyz == pytest.approx((*xy, 0.033), abs=0.035)
     assert held_axis not in shot.bins
     assert shot.bins[other_axis] == resolved_bin
-    assert shot.quality["landing_bin_evidence"][held_axis] == {
-        "candidates": possible,
-        "held_reason": "boundary_spanned",
-    }
-    if held_axis == "landing_lane":
-        assert shot.landing.lane is None
-    else:
-        assert shot.landing.lane == "right"
+    evidence = shot.quality["landing_bin_evidence"][held_axis]
+    assert evidence["candidates"] == possible
+    assert evidence["held_reason"] == "boundary_spanned"
+    assert evidence["boundary_distance_m"] < 0.035
 
 
-def test_incomplete_bounce_window_keeps_observation_and_holds_landing_bins() -> None:
-    result = _axis(
-        [-8, -7, -6, -4, 2, 3, 4, 5, 6],
-        [_shot(1), _bounce(7, frame_uncertainty=1)],
-        invalid=[8],
-    )
-    shot = result.shots[0]
-    assert shot.landing.position is not None
-    assert shot.landing.depth_m == pytest.approx(6.885)
-    for field in ("landing_lane", "landing_depth"):
-        assert field not in shot.bins
-        assert (
-            shot.quality["landing_bin_evidence"][field]["held_reason"]
-            == "timing_window_incomplete"
-        )
+def test_missing_post_bounce_flight_holds_all_landing_measurements() -> None:
+    (shot,) = _physical_shot((-1.0, 6.5), invalid=range(100, 118)).shots
+    assert shot.landing.position is None
+    assert shot.landing.missing_reason == "trajectory_missing_3d"
+    assert shot.quality["first_bounce_evidence"]["original_frame"] == 100
+    assert shot.quality["first_bounce_evidence"]["fit_missing_reason"] == shot.landing.missing_reason
+    assert "landing_lane" not in shot.bins and "landing_depth" not in shot.bins
 
 
 def test_self_court_bounce_preserves_evidence_and_withholds_landing() -> None:
-    result = _axis([-8, -7, -6, -5, -4, -3, -2, -1], [_shot(1), _bounce(6)])
-    shot = result.shots[0]
+    (shot,) = _physical_shot((0.0, -2.0)).shots
     assert shot.landing.missing_reason == "self_court_bounce"
     assert shot.landing.position is None and shot.landing.depth_m is None
-    assert shot.quality["first_bounce_evidence"]["position_xyz_m"] == [0.0, -2.0, 0.9]
+    assert shot.quality["first_bounce_evidence"]["position_xyz_m"] == pytest.approx(
+        [0.0, -2.0, 0.033], abs=0.035
+    )
 
 
 def test_a_volley_retains_an_observed_crossing_but_has_no_landing_for_incoming_shot() -> (
@@ -485,9 +478,7 @@ def test_a_volley_retains_an_observed_crossing_but_has_no_landing_for_incoming_s
     launch, volley = result.shots
     assert launch.landing.missing_reason == "intercepted_before_bounce"
     assert launch.landing.position is None
-    assert volley.incoming is not None and volley.outgoing is not None
-    assert volley.incoming.frames == (6, 7)
-    assert volley.outgoing.frames == (9, 10)
+    assert volley.shot_event.frame == 8
     assert [row.fractional_frame for row in result.crossings if row.is_primary] == [
         4.5,
         11.5,
@@ -515,44 +506,64 @@ def test_a_new_point_cannot_supply_a_prior_shots_bounce_or_crossing() -> None:
 )
 def test_contact_zone_uses_the_same_line_boundaries_on_both_ends(distance: float, zone: str) -> None:
     for sign in (-1, 1):
-        (shot,) = _axis([sign * distance] * 5, [_shot(2)]).shots
-        assert shot.quality["contact_zone"] == {
-            "version": "contact_zone.v1", "zone": zone, "missing_reason": None,
-        }
+        evidence = contact_zone(sign * distance, 0.0)
+        assert evidence.zone == zone
+        assert evidence.version == CONTACT_ZONE_VERSION
 
 
-@pytest.mark.parametrize(
-    ("ys", "invalid", "reason"),
-    [
-        ([-6.39, -7.44, -7.39, -7.35, -6.0], (), "contact_zone_boundary_spanned"),
-        ([-6.39, -6.4, -6.5, -6.35, -6.0], (1,), "contact_zone_window_incomplete"),
-        ([-6.39, -6.4, -6.5, -6.35, -6.0], (0, 1, 2, 3, 4), "contact_coordinates_missing"),
-    ],
-)
-def test_contact_zone_holds_ambiguous_and_missing_windows(
-    ys: list[float], invalid: tuple[int, ...], reason: str
-) -> None:
-    (shot,) = _axis(ys, [_shot(2, frame_uncertainty=1)], invalid=invalid).shots
-    assert shot.quality["contact_zone"] == {
-        "version": "contact_zone.v1", "zone": None, "missing_reason": reason,
-    }
+def test_contact_zone_holds_a_boundary_crossed_by_the_fit_error() -> None:
+    (shot,) = _physical_shot((2.0, 8.0), contact=(-2.0, -7.4, 1.30)).shots
+    evidence = shot.quality["contact_zone"]
+    assert evidence["version"] == CONTACT_ZONE_VERSION
+    assert evidence["zone"] is None
+    assert evidence["missing_reason"] == "contact_zone_boundary_spanned"
+    assert evidence["boundary_distance_m"] < 0.035
 
 
-def test_shot_trajectory_keeps_run_endpoints_and_stops_at_first_bounce() -> None:
-    ys = [-11, -10, -9, -8, -7, -6, -4, 0, 3, 5, 6, 7, 8]
-    events = [_shot(1), _net(7, "net_in"), _bounce(10)]
-    (shot,) = _axis(ys, events, x=1.75, invalid=(5,), estimated=(8,)).shots
-    assert shot.quality["trajectory"] == {
-        "version": "shot_trajectory.v1",
-        "source_kind": "estimated",
-        "segments": [
-            [[0.0, 1.75, -10.0, 0.9], [0.05, 1.75, -9.0, 0.9], [0.15, 1.75, -7.0, 0.9]],
-            [[0.25, 1.75, -4.0, 0.9], [0.35, 1.75, 3.0, 0.9], [0.45, 1.75, 6.0, 0.9]],
-        ],
-    }
-    (held,) = _axis(ys, events, unlabelable=(4,)).shots
-    points = held.quality["trajectory"]["segments"][0]
-    assert [point[0] for point in points] == [0.0, 0.05, 0.1]
+def test_contact_zone_reader_rejects_mixed_evidence_versions() -> None:
+    def row(version: str) -> dict:
+        return {"quality_json": {"contact_zone": {
+            "version": version, "zone": "baseline", "missing_reason": None,
+        }}}
+
+    legacy = row("contact_zone.v1")
+    current = row(CONTACT_ZONE_VERSION)
+    assert merged_contact_zone([legacy]).zone == merged_contact_zone([current]).zone
+    with pytest.raises(ValueError, match="mixed persisted contact-zone versions"):
+        merged_contact_zone([legacy, current])
+
+
+def test_geometry_reader_requires_matching_versions_and_one_bin_definition() -> None:
+    old = {"definition_version": "s4_geometry.v4", "bin_version": LEGACY_BIN_VERSION}
+    new = {"definition_version": DEFINITION_VERSION, "bin_version": BIN_VERSION}
+    assert geometry_bin_version([old]) == LEGACY_BIN_VERSION
+    assert geometry_bin_version([new]) == BIN_VERSION
+    with pytest.raises(ValueError, match="requires s4_bins.v3"):
+        geometry_bin_version([{**new, "bin_version": LEGACY_BIN_VERSION}])
+    with pytest.raises(ValueError, match="mixed bin versions"):
+        geometry_bin_version([old, new])
+
+
+def test_shot_trajectory_keeps_run_endpoints_and_stops_at_fitted_bounce() -> None:
+    (shot,) = _physical_shot((2.0, 8.0), invalid=(40,), estimated=(65,)).shots
+    trajectory = shot.quality["trajectory"]
+    assert trajectory["source_kind"] == "estimated"
+    first, second = trajectory["segments"]
+    frame = shot.contact_time_s * 120
+    assert shot.contact_position is not None
+    assert first[0] == [0.0, *shot.contact_position.xyz]
+    assert first[-1][0] == pytest.approx((39 - frame) / 120)
+    assert second[0][0] == pytest.approx((41 - frame) / 120)
+    # An isolated 3D gap in the outbound flight prevents attribution of the
+    # landing measurement. The trajectory still ends at the labelled bounce.
+    assert shot.landing.missing_reason == "tracking_gap"
+    assert second[-1][0] == pytest.approx((100 - frame) / 120)
+    (complete,) = _physical_shot((2.0, 8.0)).shots
+    time = complete.quality["trajectory"]["segments"][0][-1][0]
+    assert complete.landing.position is not None
+    assert time == pytest.approx(
+        (int(complete.landing.position.fit.fractional_frame) - 120 * complete.contact_time_s) / 120
+    )
 
 
 def test_itf_clearance_matches_existing_blcs_simulator_and_its_ball_radius() -> None:
