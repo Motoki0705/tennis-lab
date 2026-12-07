@@ -59,7 +59,7 @@ EXAMPLES = {
     "review-request": "review-request --prs 1250 --instruction 品質比較を確認 --evidence-file - --wait\n検証結果をstdinで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。成果の記録もこの操作が行う。同じPRの再送は既存runを返す。",
     "review-preflight": "review-preflight --issues 1217\n着手時の閉鎖予定Issueを照合する。PR作成後は --prs 1250 を指定する。記録専用は --operation merge-knowledge --evidence-file verified.json を追加する。",
     "merge-knowledge": "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n選択したPR番号・完全HEADの受入確認をversion 1 JSONで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。JSONとPR本文の書式は parent-session の「記録専用PRをマージする」を参照。",
-    "merge-continue": "merge-continue --run-id RUN --instruction-file fixes.md --wait\nmajorごとの修正commit・検証結果・親の判断を記す。同じrunで現HEADのマージ条件へ進む。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。\n正式レビューの障害復旧は merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md。終了したラウンド番号は merge-status の review.round を使う。",
+    "merge-continue": "merge-continue --run-id RUN --instruction-file fixes.md --wait\nblockerごとの修正commit・検証結果・親の判断を記す。同じrunで現HEADのマージ条件へ進む。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。\n正式レビューの障害復旧は merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md。終了したラウンド番号は merge-status の review.round を使う。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
     "merge-rebind": "merge-rebind --run-id RUN --spec rebind.json\n現在の実行根拠・HEAD・base・閉鎖対象を照合して親待ちのrunを更新する。確認後に merge-continue を実行する。",

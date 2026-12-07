@@ -35,9 +35,9 @@ runtimeの終了は作業の成功ではない。失敗や不足を成功とし�
 
 PR CIは使用せず、レビューと修正の完了後にそのままマージする。変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカルで十分に検証する。
 
-ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、major修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、`state: "done"` を返す。正式レビューとコンフリクト時の修正・マージ進行は親のレビュー進行CLIが扱う。
+ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、blocker修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、`state: "done"` を返す。正式レビューとコンフリクト時の修正・マージ進行は親のレビュー進行CLIが扱う。
 
-通常PRとmajor修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
+通常PRとblocker修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
 `scripts/ci_metrics/prepush.py` がない場合は、`git fetch origin main` で最新の `origin/main` を取得し、取り込んでから実行する。取り込めない場合や更新後も入口がない場合は、検証報告に「未導入のため未実行」と理由を明示する。
 同じ選択範囲の実績などから規約テストがターン内に収まると見込める場合は、`--no-resource-wait` を付けて共有pytestラッパー経由で実行する。空き枠を取得できなければpytestを起動せず終了値75を返す。終了値75、長時間の見込み、または同オプションが未導入の場合は、[規約テストの投入手順](../../skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機)に沿って独立jobへ投入し、`kind: "local"` で引き渡す。成功を確認してからpushし、選択理由・結果・所要をPRに残す。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
 

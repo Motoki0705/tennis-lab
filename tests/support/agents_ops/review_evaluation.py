@@ -38,9 +38,10 @@ def runner_evidence(
         if output is not None
         else json.dumps(
             {
-                "verdict": "approve",
                 "summary": "Fixture complete",
-                "major": [],
+                "blockers": [],
+                "minors": [],
+                "unchecked": [],
             }
         )
     )

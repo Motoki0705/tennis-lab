@@ -169,7 +169,7 @@ def refresh(
                 target["worker"] = updated
         if (
             state["review"]["stage"] == "parent_wait"
-            and state["review"].get("result", {}).get("verdict") == "major"
+            and state["review"].get("result", {}).get("blockers")
         ):
             session.record_results(
                 sorted({n for t in selected for n in t["issues"]}), evidence

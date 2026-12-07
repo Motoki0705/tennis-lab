@@ -464,7 +464,7 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument(
         "--instruction-file",
         required=True,
-        help="majorの対処・検証または続行理由。記録専用のマージ送信前は受入確認JSON",
+        help="blockerの対処・検証または続行理由。記録専用のマージ送信前は受入確認JSON",
     )
     resume_scope = resume.add_mutually_exclusive_group()
     resume_scope.add_argument("--prs", nargs="+", type=int)

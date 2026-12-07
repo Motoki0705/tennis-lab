@@ -60,8 +60,11 @@ def reviewed(op: Operation | None, value: dict[str, Any]) -> None:
         return
     try:
         with op.transaction():
+            blockers = len(value["blockers"])
             op.finish(
-                value, status="success", summary="Broad review: " + value["verdict"]
+                value,
+                status="success",
+                summary=f"Broad review recorded {blockers} blocker findings",
             )
     except Exception:
         op.mark_failed(lost_source="review.result")

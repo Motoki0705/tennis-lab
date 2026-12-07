@@ -1,48 +1,53 @@
 {
   "type": "object",
+  "definitions": {
+    "finding": {
+      "type": "object",
+      "properties": {
+        "prs": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Include at least one affected review target. Additional PR numbers are retained as references.",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["prs", "title", "detail"],
+      "additionalProperties": false
+    }
+  },
   "properties": {
-    "verdict": {
-      "type": "string",
-      "enum": [
-        "approve",
-        "major"
-      ]
-    },
     "summary": {
       "type": "string"
     },
-    "major": {
+    "blockers": {
       "type": "array",
       "items": {
-        "type": "object",
-        "properties": {
-          "prs": {
-            "type": "array",
-            "description": "Include at least one affected review target. Additional PR numbers are retained as references.",
-            "items": {
-              "type": "integer"
-            }
-          },
-          "title": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "prs",
-          "title",
-          "detail"
-        ],
-        "additionalProperties": false
+        "$ref": "#/definitions/finding"
+      }
+    },
+    "minors": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/definitions/finding"
+      }
+    },
+    "unchecked": {
+      "type": "array",
+      "items": {
+        "type": "string"
       }
     }
   },
-  "required": [
-    "verdict",
-    "summary",
-    "major"
-  ],
+  "required": ["summary", "blockers", "minors", "unchecked"],
   "additionalProperties": false
 }

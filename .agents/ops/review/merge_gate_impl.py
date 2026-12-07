@@ -18,6 +18,7 @@ from issues import Issue
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
+    display_event,
     new_state,
     read,
     read_controller_state,
@@ -331,9 +332,9 @@ def parked(store: Store, repo: str, parent: int | None) -> dict[str, Any]:
                 continue
             event = next(
                 (
-                    e
-                    for e in reversed(state["events"])
-                    if e["kind"] in {"major", "parent_wait"}
+                    event
+                    for raw in reversed(state["events"])
+                    if (event := display_event(raw))["kind"] in {"blocker", "parent_wait"}
                 ),
                 {},
             )
@@ -498,7 +499,7 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
             {k: v for k, v in t.items() if k != "worker"}
             for t in state["targets"].values()
         ],
-        "events": state["events"],
+        "events": [display_event(event) for event in state["events"]],
         "review_usage": review_usage(path, state),
         "decisions": state["decisions"],
     }
