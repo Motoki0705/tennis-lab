@@ -339,7 +339,7 @@ def test_parent_cli_help_routes_the_standard_workflow_to_one_skill_page(
     assert {routes[name] for name in standard} == {PARENT_SKILL}
 
 
-def test_retired_parent_references_are_absent_from_current_guidance() -> None:
+def test_retired_parent_references_and_flags_are_absent_from_current_guidance() -> None:
     names = "finish", "ownership", "recovery", "review", "workers"
     for name in names:
         assert not (PARENT_SKILL.parent / "references" / f"{name}.md").exists()
@@ -349,7 +349,10 @@ def test_retired_parent_references_are_absent_from_current_guidance() -> None:
             "git",
             "grep",
             "-nIE",
+            "-e",
             pattern,
+            "-e",
+            r"(^|[^[:alnum:]_-])--rereview([^[:alnum:]_-]|$)",
             "--",
             "AGENTS.md",
             ".agents",

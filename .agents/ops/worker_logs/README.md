@@ -293,8 +293,6 @@ unitは公開schema・無害化・追加専用policy、e2eはfake GitHubと使�
 
 実運用の受入確認はコードPRの通常merge後に親が指示する。それまでは未確認とする。
 
-1. 公開可能な正規turnを専用CLIで公開・mergeし、journal・3ファイル・PR・mainを照合する（来歴、冪等性、保存成功）。
-2. CIとlabelerのrun履歴をイベント・PR番号・merge commitで取得し、ログPRとmain mergeで未起動を確認する。
-   pull_request_targetはdefault branchのworkflowを使うため、PR headのcheck一覧だけで判定しない（CI省略）。
-3. 別の通常/混在probe PRで従来のworkflow起動を確認する。混在probeは実装PRへ入れず、確認後に未mergeで閉じる。
-4. 対照PRのCI完了後にも履歴を再取得し、照会時刻・対象workflow・PR番号・commitを実装PRへ記録する。
+1. 公開可能な正規turnを専用CLIで公開・マージする。元のjournal、公開検査済みの3ファイル、PRの差分、main上の保存内容が一致することと、再送時に重複しないことを確かめる。
+2. [labeler](../../../.github/workflows/pull-request-labeler.yml) の `pull_request_target` の実行履歴で、ログだけのPRは対象外、ラベル規則に当たるファイルを含む通常または混在PRは起動して期待するラベルが付くことを確かめる。履歴はdefault branchのworkflowを参照する。対照専用に作ったPRは確認後に閉じる。
+3. 照会時刻、workflowとイベント、各PR番号と確認したHEAD、観測したラベルとマージコミットを記録する。

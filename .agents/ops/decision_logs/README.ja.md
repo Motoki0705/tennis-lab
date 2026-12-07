@@ -127,7 +127,7 @@ commitが同じだけで作業中コードも同じとは認定せず、未観�
 ## レビューの因果リンク
 
 `decide` で観測した自動進行の結果と親の次の操作を結び、返された判断IDを `review-request` または `merge-continue` へ渡す。前回結果と比較のmetadataを指定すれば、その因果関係を明示して保存する。
-CLIのレビュー・CI・修正・merge・merge後確認は `machine` として捕捉し、親の確認に読み替えない。`merge-continue` は親の指示を記録し、`--rereview` が追加の大局レビューの明示要求になる。
+自動進行のレビュー・修正・マージ・マージ後確認は `machine` として捕捉する。親が `merge-continue` で渡した指示は親の行動として記録する。
 状態・復旧・モデル選択は [自動進行の契約](../review/README.md) に従う。capture自体は作業起動やGit公開を行わない。[非公開比較](../review/evaluation/README.ja.md)の歴史資料は分離して保持する。
 
 ## 親の判断を明示記録する

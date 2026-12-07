@@ -50,7 +50,12 @@ EXAMPLES = {
     "receive-worker": "receive-worker --timeout 300\nワーカーとレビュー・マージ進行の出来事を受領する。進行を絞るには --run-id RUN、通知の特定結果は --result-id ID。自律親の休止は --park。",
     "cancel-worker-launch": "cancel-worker-launch --child 1217 --worker quality --run-dir RUN_DIR\n起動応答または障害調査で確認したrunを指定。ランナー消滅とrun dir不在が確認できる予約を取り消す。",
     "register": "register --summary 推論時間の短縮\n表示要約は全角12字以内。担当登録後は agree で実行根拠を記録する。",
-    "handoff": "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n渡す親は --note-file、受ける親が --accept を使う。",
+    "handoff": (
+        "handoff --accept --summary 推論時間の検証 --note-file handoff.md\n"
+        "渡す親は --note-file、受ける親が --accept を使う。\n"
+        "双方のメモ本文はGitHubの公開証拠用Issueに載る。"
+        "セッションID・非公開のrunやworktreeのパス・秘密を除き、公開できる内容だけを書く。"
+    ),
     "agree": "agree --spec -\nagreement-template で作った input を渡す。掲示板の回答を使う場合は human_confirmation に回答の原文を置き、改行して最終行を「出典 board:回答の投稿ID」にする。質問への回答では回答の投稿IDを指定する。",
     "create-child": "create-child --spec -\ncreate-child-template で作った input を渡す。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",

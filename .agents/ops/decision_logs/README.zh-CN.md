@@ -126,7 +126,7 @@ outbox只保存私有投递输入，不是发布单元。
 ## 审查因果链接
 
 使用 `decide` 连接自动流程的观察结果与父级下一步操作，并将判断ID传给 `review-request` 或 `merge-continue`。可选的重试与比较metadata保留明确的因果关系。
-CLI的审查、CI、修复、merge及合并后确认记录为 `machine`，不视为父级验证。`merge-continue` 保存父级指令，只有 `--rereview` 才要求追加整体审查。
+自动流程的审查、修复、合并与合并后确认记录为 `machine`。父级通过 `merge-continue` 提交的指令记录为父级行动。
 状态、恢复与模型选择遵循[自动流程契约](../review/README.md)。capture不会自行启动任务或发布Git。[私有比较](../review/evaluation/README.zh-CN.md)保留独立的历史资料。
 
 ## 显式记录父级判断

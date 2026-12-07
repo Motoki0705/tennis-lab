@@ -30,6 +30,26 @@ directory): `jobs/` (pending), `running/`, `done/`, `failed/`, `cancelled/`,
 Always run it from the repository root so queued commands inherit the right CWD
 (the enqueue CWD is recorded in each job and restored at run time).
 
+## Reserving a place in the queue
+
+Once the command and budget are agreed, append the job to the shared FIFO even
+when the GPU is busy. Delegated workers use `add` and leave `start` and `serve`
+to the parent or service operator. The parent checks that the service is running
+before delegation. If it stops, the worker reports the outage and the parent
+restores it as an independent service. The agent runner reaps a worker's
+descendants at the end of its turn, which would also stop a queue and training
+launched by that worker.
+
+Give delegated production training and full measurement jobs an
+`--estimate-seconds` value. Short smoke runs, existing automated callers, and
+manual submissions may omit it. For a delegated job, use a stable idempotency
+key and return the `.job` ID from `queued:` in the [queue wait declaration](../../ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し).
+
+Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
+add concurrently; a single worker consumes them in registration order. History
+maintenance uses a short queue-wide lock. Keyed registration also uses a per-key
+lock; unrelated keys remain independent after maintenance.
+
 ## Subcommands
 
 ```bash
@@ -74,22 +94,6 @@ before starting the command. A refusal leaves the FIFO head in `jobs/`, shows
 `wait=d-capacity` in `list` and records the reason in the worker log. The worker
 rechecks capacity without holding the GPU locks for that job. The CI queue uses
 the watchdog's published verdict.
-
-## Reserving a place in the queue
-
-Once the command and budget are agreed, append the job to the shared FIFO even
-when the GPU is busy. The parent checks worker availability before delegation and
-starts the queue service independently if needed. Delegated workers submit jobs
-to that queue.
-Give delegated production training and full measurement jobs an
-`--estimate-seconds` value. Short smoke runs, existing automated callers, and
-manual submissions may omit it. For a delegated job, use a stable idempotency
-key and return the `.job` ID from `queued:` in the [queue wait declaration](../../ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し).
-
-Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
-add concurrently; a single worker consumes them in registration order. History
-maintenance uses a short queue-wide lock. Keyed registration also uses a per-key
-lock; unrelated keys remain independent after maintenance.
 
 ## Estimating and observing the schedule
 
