@@ -521,8 +521,11 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
         "scene_npz_sha256": clip["scene_npz_sha256"],
         "event_detection_sha256": clip["metadata_json"]["event_detection"]["sha256"],
     }
-    assert feature["contact_height_m"] == pytest.approx(0.75)
-    assert feature["bins_json"]["contact_height"] == "0.5-1.0m"
+    # The rebuilt fixture has a linear, constant-height track. It establishes
+    # source provenance without providing a fitted racket-contact position.
+    assert feature["contact_height_m"] is None
+    assert "contact_height" not in feature["bins_json"]
+    assert feature["quality_json"]["contact"]["fit_missing_reason"] is not None
     for row in (arc, feature):
         assert {key: row["quality_json"][key] for key in source} == source
 

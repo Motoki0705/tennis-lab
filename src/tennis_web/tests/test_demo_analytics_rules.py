@@ -24,9 +24,10 @@ from src.tennis_scene.analytics.facts.policy import FactPolicy, group_key
 from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
 from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
+from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.shot_analysis import (
-    CONTACT_ZONE_VERSION,
+    LEGACY_CONTACT_ZONE_VERSION,
     ContactZoneEvidence,
 )
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
@@ -90,7 +91,8 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
         "landing_missing_reason": "tracking_gap" if landing is None else None,
         "first_bounce_frame": None,
         "line_margin_m": None,
-        "definition_version": "fixture",
+        "definition_version": "s4_geometry.v4",
+        "bin_version": LEGACY_BIN_VERSION,
         "profile_id": None,
         "bins_json": {},
         "contact_y_m": facts["contactY"],
@@ -101,7 +103,7 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
             "line_call_nominal": landing.get("nominalResult") if landing else None,
             "speed_source_kind": {"outgoing": speed["source"] if speed else None},
             "contact": {"position_source_kind": height["source"] if height else None},
-            "contact_zone": {"version": CONTACT_ZONE_VERSION, "zone": facts["zone"], "missing_reason": facts["zoneMissingReason"]},
+            "contact_zone": {"version": LEGACY_CONTACT_ZONE_VERSION, "zone": facts["zone"], "missing_reason": facts["zoneMissingReason"]},
         },
     }
     call, hold = geometry_line_evidence((view,), {event_id: geometry})

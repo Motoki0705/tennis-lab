@@ -51,6 +51,7 @@ from src.tennis_scene.analytics.facts.readings import (
     ReadingMode,
     read_view,
 )
+from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 
 _FAKE_SHA = "a" * 64
 _GT_SHA_V1 = "c" * 64
@@ -485,7 +486,8 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
             landing_missing_reason=None,
             quality_json={},
             profile_id=1,
-            definition_version="v1",
+            definition_version="s4_geometry.v4",
+            bin_version=LEGACY_BIN_VERSION,
             bins_json={"landing_course": shot.get("landing_course")},
         )
     for crossing in snapshot["net_plane_crossings"]:
