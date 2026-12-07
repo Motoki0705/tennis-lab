@@ -35,10 +35,8 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
+    events_for_point,
     reviewed_score_row,
-)
-from src.tennis_scene.analytics.sequence_outcomes import (
-    events_for_point as events_for_point,
 )
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
