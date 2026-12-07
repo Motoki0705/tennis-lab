@@ -1880,6 +1880,7 @@ def test_reaction_changes_refresh_threads_outside_the_name_filter(
 def test_gets_and_disallowed_methods_leave_bytes_and_unread_unchanged(
     world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    prepare_execution_herdr(world)
     post = world.post()
     paths = [world.store.path, Path(str(world.store.path) + "-wal")]
     before = {path: path.read_bytes() for path in paths if path.exists()}
