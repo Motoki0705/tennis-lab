@@ -1,0 +1,3809 @@
+{
+  "reviewed_sequence": {
+    "before": {
+      "strict": {
+        "reference": 1151,
+        "exact": 57,
+        "bounds": 741,
+        "unavailable": 1463
+      },
+      "practical": {
+        "reference": 2295,
+        "exact": 39,
+        "unavailable": 1078
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 1151,
+        "exact": 57,
+        "bounds": 741,
+        "unavailable": 1463
+      },
+      "practical": {
+        "reference": 2326,
+        "exact": 39,
+        "bounds": 28,
+        "unavailable": 1019
+      }
+    },
+    "changes": {
+      "same": 2725,
+      "changed_value": 656,
+      "missing_to_value": 31
+    },
+    "changes_without_linked_groups": {},
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_height",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 71
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 435
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_uncertain",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 392
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 435
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_uncertain",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 392
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 29
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          null,
+          "geometry",
+          "confirmed"
+        ],
+        "cells": 91
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 29
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 88
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 70
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 66
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 5
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 110
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "ambiguous_event_order",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 6
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 210
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "service_box_side_unknown",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 9
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 11
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 333
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "outgoing_speed",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 47
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_correspondence",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 179
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 5
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 178
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_player",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 21
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_player",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 170
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_team",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 179
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_team",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 131
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 45
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 53
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 79
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 40
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "estimate"
+        ],
+        "cells": 6
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 5
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 53
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 22
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "prior_serve_result_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 61
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 61
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "rejected_service_observation",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 11
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 18
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 22
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "uncertain_landing",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 16
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 39
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 61
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 130
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 39
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          null,
+          "rule",
+          "confirmed"
+        ],
+        "cells": 533
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 54
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_height",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 17
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 17
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_zone",
+          null,
+          "geometry",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 24
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_correspondence",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_player",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_team",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_team",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "estimate"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_number",
+          "prior_serve_result_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_number",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_number",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          null,
+          "rule",
+          "confirmed"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 7
+      }
+    ],
+    "value_to_missing_from_reject": 0,
+    "value_to_missing_cells": [],
+    "point_rate_intervals": 294
+  },
+  "annotated_sequence": {
+    "before": {
+      "strict": {
+        "reference": 529,
+        "bounds": 676,
+        "unavailable": 2099
+      },
+      "practical": {
+        "reference": 1470,
+        "unavailable": 1834
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 529,
+        "bounds": 676,
+        "unavailable": 2099
+      },
+      "practical": {
+        "reference": 2112,
+        "unavailable": 1149,
+        "bounds": 43
+      }
+    },
+    "changes": {
+      "same": 2210,
+      "changed_value": 436,
+      "missing_to_value": 650,
+      "value_to_missing": 8
+    },
+    "changes_without_linked_groups": {},
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_height",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 44
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 277
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 225
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 277
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 225
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 16
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          null,
+          "geometry",
+          "confirmed"
+        ],
+        "cells": 59
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 59
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 43
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 26
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 63
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 90
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 209
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "outgoing_speed",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 22
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_correspondence",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 98
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 98
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_player",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 15
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_player",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 98
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_team",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 98
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_team",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 98
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 70
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 86
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 39
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "estimate"
+        ],
+        "cells": 45
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_winner_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_after",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_after",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_after",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_before",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_before",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "score_before",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 7
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "gt_serve_number_unresolved",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          "prior_serve_result_unresolved",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 12
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 15
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "rejected_service_observation",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 17
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 9
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "terminal_gt_visual_serve_result_unknown",
+          "outcome_gt",
+          "missing_prediction"
+        ],
+        "cells": 13
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 20
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 90
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 40
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          null,
+          "rule",
+          "confirmed"
+        ],
+        "cells": 334
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 30
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 40
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_height",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 89
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 265
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 605
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 265
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          null,
+          "annotation",
+          "confirmed"
+        ],
+        "cells": 605
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 219
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_zone",
+          null,
+          "geometry",
+          "confirmed"
+        ],
+        "cells": 216
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "ambiguous_event_order",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 28
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "point_truncated",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "ambiguous_event_order",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 72
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 9
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "point_truncated",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 72
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "ambiguous_event_order",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 38
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "point_truncated",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 54
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "ambiguous_event_order",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 215
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "point_truncated",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "service_box_side_unknown",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 14
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "tracking_gap",
+          "geometry",
+          "missing_prediction"
+        ],
+        "cells": 9
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 442
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "outgoing_speed",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 50
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_correspondence",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 182
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 182
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_player",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "missing_prediction"
+        ],
+        "cells": 52
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_player",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 182
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_team",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 182
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_team",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 78
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 78
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          null,
+          "projects_json",
+          "confirmed"
+        ],
+        "cells": 78
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner_pair",
+          "point_or_value_unobserved",
+          "match_sequence",
+          "estimate"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner_pair",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 78
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 78
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 16
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          null,
+          "rule",
+          "confirmed"
+        ],
+        "cells": 622
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 192
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 137
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 263
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "terminal_cause",
+          null,
+          "match_sequence",
+          "confirmed"
+        ],
+        "cells": 28
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "terminal_cause",
+          null,
+          "outcome_gt",
+          "confirmed"
+        ],
+        "cells": 28
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_after",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_before",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        "cells": 8
+      }
+    ],
+    "value_to_missing_from_reject": 8,
+    "value_to_missing_cells": [
+      {
+        "cell": [
+          "game.service_win_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 1.0,
+        "after_value": null,
+        "before_denominator": 1,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 1
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 5
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 5
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "game.return_win_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 1,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 1
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 5
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 5
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_conversion_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 2,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 2
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 1.0,
+        "after_value": null,
+        "before_denominator": 2,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 2
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "player",
+          "player_01",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.3333333333333333,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.25,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.match_point_conversion_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.match_point_conversion_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]",
+          "{\"input_policy\": {\"mode\": \"annotated_sequence\", \"oracle_clip_boundaries\": false, \"outcome_gt\": null, \"sources\": {\"events\": [\"annotation\"], \"hitter\": [\"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"match_sequence\"], \"score\": [\"match_sequence\"], \"serve_attempt\": [\"match_sequence\"], \"terminal_cause\": [\"match_sequence\"]}}, \"mode\": \"annotated_sequence\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 22
+          },
+          {
+            "group": [
+              "point_winner_pair",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 20
+          },
+          {
+            "group": [
+              "score_after",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 27
+          },
+          {
+            "group": [
+              "score_before",
+              "multiple_candidates",
+              "match_sequence",
+              "reject"
+            ],
+            "records": 26
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      }
+    ],
+    "point_rate_intervals": 296
+  },
+  "auto": {
+    "before": {
+      "strict": {
+        "reference": 84,
+        "bounds": 78,
+        "unavailable": 3182
+      },
+      "practical": {
+        "reference": 158,
+        "unavailable": 3186
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 84,
+        "bounds": 78,
+        "unavailable": 3182
+      },
+      "practical": {
+        "reference": 1179,
+        "unavailable": 2056,
+        "bounds": 109
+      }
+    },
+    "changes": {
+      "same": 2278,
+      "changed_value": 9,
+      "missing_to_value": 1039,
+      "value_to_missing": 18
+    },
+    "changes_without_linked_groups": {},
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "rule",
+          "relax"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "rule",
+          "missing_prediction"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "point_server_team",
+          null,
+          "point_rule",
+          "confirmed"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_number",
+          null,
+          "point_rule",
+          "confirmed"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          null,
+          "point_rule",
+          "confirmed"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 7
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "same_side_competing_players",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 7
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_height",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 192
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "rule",
+          "relax"
+        ],
+        "cells": 1035
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "rule",
+          "missing_prediction"
+        ],
+        "cells": 1035
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_zone",
+          null,
+          "geometry",
+          "confirmed"
+        ],
+        "cells": 195
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 13
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 24
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_course",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 144
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 144
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 19
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 24
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_depth",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 278
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 40
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 14
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 24
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_lane",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 216
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "hitter_side_unknown",
+          "geometry_observed",
+          "missing_prediction"
+        ],
+        "cells": 49
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 309
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 890
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "outgoing_speed",
+          null,
+          "geometry_observed",
+          "confirmed"
+        ],
+        "cells": 30
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_server_team",
+          null,
+          "point_rule",
+          "confirmed"
+        ],
+        "cells": 143
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "point_winner",
+          null,
+          "point_rule",
+          "confirmed"
+        ],
+        "cells": 139
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 114
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "same_side_competing_players",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 81
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 119
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          null,
+          "rule",
+          "confirmed"
+        ],
+        "cells": 1033
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "point_winner",
+          "court_side_undecided",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 17
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_after",
+          "score_after_unresolved",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 18
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_before",
+          "score_before_unresolved",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 18
+      }
+    ],
+    "value_to_missing_from_reject": 18,
+    "value_to_missing_cells": [
+      {
+        "cell": [
+          "game.service_win_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.25,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 8
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 15
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 15
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "game.service_win_rate",
+          "team",
+          "B",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.25,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 24
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 21
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 21
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "game.return_win_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.75,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 24
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 21
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 21
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "game.return_win_rate",
+          "team",
+          "B",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.75,
+        "after_value": null,
+        "before_denominator": 4,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 4
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 8
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 15
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 15
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_conversion_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.5,
+        "after_value": null,
+        "before_denominator": 6,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 6
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_conversion_rate",
+          "team",
+          "B",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 1.0,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_conversion_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 1,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 1
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "team",
+          "B",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.5,
+        "after_value": null,
+        "before_denominator": 6,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 6
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 9
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 1.0,
+        "after_value": null,
+        "before_denominator": 1,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 1
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "player",
+          "player_01",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.3333333333333333,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 3
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 3
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 3
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "player",
+          "player_03",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.6666666666666666,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 6
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 6
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 6
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "player",
+          "player_04",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 2,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 2
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 4
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "game_context"
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.45454545454545453,
+        "after_value": null,
+        "before_denominator": 11,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 11
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 13
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 14
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 14
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "team",
+          "B",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.4444444444444444,
+        "after_value": null,
+        "before_denominator": 9,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 9
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 14
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 13
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 13
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.0,
+        "after_value": null,
+        "before_denominator": 1,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 1
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 1
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.3333333333333333,
+        "after_value": null,
+        "before_denominator": 3,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 3
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 4
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 4
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      },
+      {
+        "cell": [
+          "score.match_point_conversion_rate",
+          "team",
+          "A",
+          "{\"input_policy\": {\"mode\": \"auto\", \"oracle_clip_boundaries\": true, \"outcome_gt\": null, \"score_anchor_policy\": \"P0\", \"sources\": {\"events\": [\"rule\"], \"hitter\": [\"model\", \"rule\"], \"line_call\": [\"geometry\"], \"player_id\": [\"auto_link\"], \"point_winner\": [\"point_rule\"], \"score\": [\"auto_score\"], \"serve_attempt\": [\"point_rule\"], \"terminal_cause\": [\"point_rule\"]}}, \"mode\": \"auto\"}"
+        ],
+        "change": "value_to_missing",
+        "before_value": 0.5,
+        "after_value": null,
+        "before_denominator": 2,
+        "after_denominator": 0,
+        "before_sources": {
+          "most_likely_path": 2
+        },
+        "after_sources": {},
+        "fact_groups": [
+          {
+            "group": [
+              "point_winner",
+              "court_side_undecided",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_after",
+              "score_after_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          },
+          {
+            "group": [
+              "score_before",
+              "score_before_unresolved",
+              "auto_score",
+              "reject"
+            ],
+            "records": 2
+          }
+        ],
+        "has_reject": true,
+        "group_scope": "sample"
+      }
+    ],
+    "point_rate_intervals": 304
+  }
+}

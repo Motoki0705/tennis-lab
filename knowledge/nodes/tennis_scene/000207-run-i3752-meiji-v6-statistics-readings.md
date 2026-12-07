@@ -1,0 +1,47 @@
+---
+id: run-i3752-meiji-v6-statistics-readings
+type: run
+task: tennis_scene
+sequence: 207
+recorded_at: '2026-12-07'
+title: 明治 V6 の台帳読み出しによる統計比較
+issue: 3752
+provider: codex
+date: '2026-12-07'
+status: done
+summary_impact: updated
+config:
+  dataset: meiji_4cam/video_000
+  manifest_sha256: 24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955
+  modes: [reviewed_sequence, annotated_sequence, auto]
+  scored_splits: [train, val]
+  statistics_version: analytics_statistics.v19
+  practical_version: ledger_practical.v2
+metrics:
+  strict_equal_cells: {reviewed_sequence: 3412, annotated_sequence: 3304, auto: 3344}
+  practical_value_changed: {reviewed_sequence: 656, annotated_sequence: 436, auto: 9}
+  practical_value_missing: {reviewed_sequence: 0, annotated_sequence: 8, auto: 18}
+  practical_value_gained: {reviewed_sequence: 31, annotated_sequence: 650, auto: 1039}
+  point_rates_with_intervals: {reviewed_sequence: 294, annotated_sequence: 296, auto: 304}
+artifacts:
+  run_dir: knowledge/runs/run-i3752-meiji-v6-statistics-readings
+  report: knowledge/runs/run-i3752-meiji-v6-statistics-readings/README.md
+  receipts: knowledge/runs/run-i3752-meiji-v6-statistics-readings/receipts.json
+  comparison: knowledge/runs/run-i3752-meiji-v6-statistics-readings/summary.json
+repro:
+  commit: 1068924800bdabd5e4c2bb87de72a712daec2c61
+  command: 'bash "$RUN_DIR/repro.sh"'
+parents:
+- run-i3718-meiji-v6-fact-hold-audit
+- run-i3737-meiji-v6-fact-hold-policy
+relations: []
+papers: []
+tags:
+- meiji_4cam
+- analytics
+- fact-ledger
+---
+
+## 考察 / Findings
+
+明治 V6 の3構成で、台帳から生成した厳格統計の全10,060セルが保存済みの基準とバイト一致した。実用の値が消えた26セルは、方針の `reject` で勝者または得点前後のスコアを採用できなかった。採用した実用分子・分母に加え、主要な率894セルに区間と未確定の点数を保存した。先行研究の統計方針の課題に対し、台帳から一貫して値と区間を書き出せることを確認した。標準パイプラインの全試合 DP の採用根拠は先行研究にある。 [比較方法・差分・再現手順](../../runs/run-i3752-meiji-v6-statistics-readings/README.md)

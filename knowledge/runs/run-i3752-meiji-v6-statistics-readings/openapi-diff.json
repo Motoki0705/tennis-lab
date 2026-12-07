@@ -1,0 +1,51 @@
+{
+  "head": "69386f0ad027124a821c70b8af460ac5f819a578",
+  "baseline_sha256": "812e87dd63ef633127106f089e5b32a741fd398fe5ea6e19ce807870f10489ae",
+  "current_sha256": "e698e23094549acab5623270728500b5d2c9301de30f436a20f2a6401957dce3",
+  "changes": {
+    "LandingPosition": {
+      "optional": [],
+      "vocabulary": [
+        "practicalSources"
+      ]
+    },
+    "PracticalMetricEvidence": {
+      "optional": [
+        "lowerBound",
+        "unresolvedPointCount",
+        "upperBound"
+      ],
+      "vocabulary": [
+        "bySource",
+        "version"
+      ]
+    },
+    "PracticalShotResult": {
+      "optional": [],
+      "vocabulary": [
+        "sources"
+      ]
+    },
+    "ServeAnalysisRow": {
+      "optional": [
+        "practicalPopulation",
+        "strictCandidate"
+      ],
+      "vocabulary": [
+        "practicalCourseSources"
+      ]
+    },
+    "ShotAnalysisRow": {
+      "optional": [
+        "practicalPopulation",
+        "practicalZoneSources",
+        "strictCandidate"
+      ],
+      "vocabulary": []
+    },
+    "added_schemas": [
+      "PracticalServePopulation",
+      "PracticalShotPopulation"
+    ]
+  }
+}
