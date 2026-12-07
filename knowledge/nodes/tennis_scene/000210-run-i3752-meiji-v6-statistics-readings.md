@@ -2,7 +2,7 @@
 id: run-i3752-meiji-v6-statistics-readings
 type: run
 task: tennis_scene
-sequence: 209
+sequence: 210
 recorded_at: '2026-12-07'
 title: 明治 V6 の台帳読み出しによる統計比較
 issue: 3752
@@ -29,7 +29,7 @@ artifacts:
   receipts: knowledge/runs/run-i3752-meiji-v6-statistics-readings/receipts.json
   comparison: knowledge/runs/run-i3752-meiji-v6-statistics-readings/summary.json
 repro:
-  commit: 62cb2134020d5d61fb0c94969d14f188b9114a9d
+  commit: f830492afd49dafff78f5dd47f70d10314125003
   command: 'bash "$RUN_DIR/repro.sh"'
 parents:
 - run-i3718-meiji-v6-fact-hold-audit

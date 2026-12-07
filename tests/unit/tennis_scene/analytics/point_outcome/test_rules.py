@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.point_outcome import whole_clip
 from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_BOUNDARY_UNCERTAIN,
@@ -94,6 +95,427 @@ def test_no_winner_on_single_legal_bounce_or_line_uncertainty(
     assert result.hold_reason == reason
     assert result.terminal_cause == "unknown"
     assert result.winner_side is result.terminal_time_s is None
+
+
+@pytest.mark.parametrize(
+    ("landing", "trajectory_gap", "winner", "cause", "reason"),
+    [
+        ((0.0, 8.0, 0.04), None, -1, "unreturned", None),
+        ((0.0, 13.0, 0.04), None, 1, "out_long", None),
+        ((0.0, -3.0, 0.04), None, 1, "other", None),
+        (None, None, None, "unknown", "point_truncated"),
+        (
+            (0.0, 8.0, 0.04),
+            slice(90, 100),
+            None,
+            "unknown",
+            "flight_gap_missing_measured_anchors",
+        ),
+    ],
+    ids=["unreturned", "out", "own-half", "airborne", "unobserved-tail"],
+)
+def test_bounded_clip_uses_observed_terminal_landing(
+    landing: XYZ | None,
+    trajectory_gap: slice | None,
+    winner: int | None,
+    cause: str,
+    reason: str | None,
+) -> None:
+    events = [*_START]
+    knots = {**_START_POS, 139: (0.0, 9.5, 0.7)}
+    if landing is not None:
+        events.append(event(72, "bounce"))
+        knots[72] = landing
+    result = predict_point(
+        track(knots, gap=trajectory_gap),
+        events,
+        mode="oracle_v4",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert (result.winner_side, result.terminal_cause, result.hold_reason) == (
+        winner,
+        cause,
+        reason,
+    )
+    if cause == "unreturned":
+        assert result.terminal_frame is None
+        assert "e72" in result.evidence_event_ids
+        assert result.decision is not None
+        assert result.decision.observed_through_frame == 139
+
+
+@pytest.mark.parametrize("same_end", [True, False])
+def test_same_side_replay_keeps_first_service_call_and_next_number_open(
+    same_end: bool,
+) -> None:
+    end = 1 if same_end else -1
+    events = [
+        _SERVE,
+        _SERVE_LANDING,
+        event(70, "shot", "serve_overhead", end),
+        event(89, "bounce"),
+        event(99, "shot", "groundstroke_forehand", -end),
+        event(120, "net", "net_fault"),
+    ]
+    positions = {
+        20: _START_POS[20],
+        36: (-2.0, -6.37, 0.04),
+        70: (2.0, 11.0 * end, 2.0),
+        89: (-2.0, -4.0 * end, 0.04),
+        99: (-2.0, -6.0 * end, 0.85),
+        120: (-1.0, 0.0, 0.7),
+    }
+    result = predict_point(
+        track(positions),
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    if same_end:
+        assert (result.winner_side, result.terminal_cause) == (1, "net_error")
+        assert [(a.serve_number, a.result) for a in result.serve_attempts] == [
+            (1, "unknown"),
+            (None, "unknown"),
+        ]
+        assert result.serve_attempts[1].hold_reason == "replay_service_line_unconfirmed"
+        assert result.decision is not None
+        assert result.decision.restarts[0].condition == "same_side_replay"
+    else:
+        assert result.winner_side is None
+        assert result.hold_reason == "multiple_points_or_server_conflict"
+
+
+@pytest.mark.parametrize("dropped_flight", [False, True], ids=["two-bounces", "return-label"])
+def test_replay_cannot_discard_evidence_of_a_live_service(dropped_flight: bool) -> None:
+    intervening = (
+        event(53, "shot", "groundstroke_forehand", -1)
+        if dropped_flight
+        else event(53, "bounce", "bounce")
+    )
+    observations = track(
+        {
+            20: _START_POS[20],
+            36: _START_POS[36],
+            53: (-2, -6, 0.8 if dropped_flight else 0.04),
+            70: (2, 11, 2),
+            89: (-2, -4, 0.04),
+            99: (-2, -8, 0.85),
+            120: (0, 0, 0.7),
+        },
+        gap=slice(40, 51) if dropped_flight else None,
+    )
+    result = predict_point(
+        observations,
+        [
+            _SERVE,
+            _SERVE_LANDING,
+            intervening,
+            event(70, "shot", "serve_overhead", 1),
+            event(89, "bounce"),
+            event(99, "shot", "groundstroke_forehand", -1),
+            event(120, "net", "net_fault"),
+        ],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert result.winner_side is None
+    assert result.hold_reason == (
+        "legal_serve_followed_by_serve" if dropped_flight else "multiple_points_or_server_conflict"
+    )
+    assert result.serve_attempts[0].result == "in"
+
+
+@pytest.mark.parametrize(
+    "rally_winner", [-1, 1], ids=["same-winner", "conflicting-winner"]
+)
+def test_near_line_second_serve_does_not_use_a_return_as_a_line_call(
+    rally_winner: int,
+) -> None:
+    final = (
+        event(123, "bounce") if rally_winner == -1 else event(123, "net", "net_fault")
+    )
+    events = [
+        _SERVE,
+        _SERVE_LANDING,
+        event(70, "shot", "serve_overhead", 1),
+        event(89, "bounce"),
+        event(99, "shot", "groundstroke_forehand", -1),
+        final,
+    ]
+    positions = {
+        20: _START_POS[20],
+        36: (-2.0, -7.7, 0.04),
+        70: (2.0, 11.0, 2.0),
+        89: (-2.0, -6.37, 0.04),
+        99: (-2.0, -8.0, 1.0),
+        123: (0.0, 3.5, 0.04) if rally_winner == -1 else (0.0, 0.0, 0.6),
+    }
+    result = predict_point(
+        track(positions),
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert result.serve_attempts[1].result == "unknown"
+    assert result.decision is not None and result.decision.line_margin_m is not None
+    assert [row.serve_call for row in result.decision.hypotheses] == ["in", "fault"]
+    assert result.terminal_cause == "unknown"
+    if rally_winner == -1:
+        assert result.winner_side == -1 and result.hold_reason is None
+        assert result.cause_hold_reason == "near_line"
+    else:
+        assert result.winner_side is None and result.hold_reason == "near_line"
+        assert result.decision.ranking_penalty(
+            1, "in"
+        ) < result.decision.ranking_penalty(-1, "fault")
+
+
+@pytest.mark.parametrize(
+    ("gap_end", "same_player", "missing", "winner"),
+    [
+        (69, True, False, 1),
+        (70, True, False, None),
+        (69, False, False, None),
+        (69, True, True, None),
+    ],
+    ids=[
+        "covered-retry-suffix",
+        "nominal-contact-hidden",
+        "different-server",
+        "missing-3d",
+    ],
+)
+def test_fault_residual_gap_cannot_erase_an_unobserved_replay_contact(
+    gap_end: int, same_player: bool, missing: bool, winner: int | None
+) -> None:
+    events = [
+        _SERVE,
+        event(36, "net", "net_fault"),
+        replace(event(70, "shot", "serve_overhead", 1), frame_uncertainty=3),
+        event(89, "bounce"),
+        event(99, "shot", "groundstroke_forehand", -1),
+        event(120, "net", "net_fault"),
+    ]
+    trajectory = track(
+        {
+            20: _START_POS[20],
+            36: (0.0, 0.0, 0.7),
+            70: (2.0, 11.0, 2.0),
+            89: (-2.0, -4.0, 0.04),
+            99: (-2.0, -6.0, 0.85),
+            120: (-1.0, 0.0, 0.7),
+        },
+        gap=slice(68, 69) if missing else None,
+    )
+    coverage = np.ones_like(trajectory.valid)
+    coverage[55 : gap_end + 1] = False
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage),
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        dead_ball_windows=((55, gap_end),),
+        serving_players={
+            "e20": "server",
+            "e70": "server" if same_player else "partner",
+        },
+    )
+    assert result.winner_side == winner
+    assert result.decision is not None
+    if winner is not None:
+        assert result.decision.restarts[0].contact_window == (70, 73)
+        assert [(a.serve_number, a.result) for a in result.serve_attempts] == [
+            (1, "fault"),
+            (2, "unknown"),
+        ]
+    else:
+        assert result.hold_reason in (
+            "serve_restart_tracking_gap",
+            "multiple_points_or_server_conflict",
+        )
+
+
+@pytest.mark.parametrize(
+    ("missing", "reversal", "winner", "reason"),
+    [
+        (False, False, -1, None),
+        (True, False, None, "flight_gap_missing_measured_anchors"),
+        (False, True, None, "flight_gap_contact_possible"),
+    ],
+    ids=["continuous-after-landing", "no-3d", "possible-contact"],
+)
+def test_uncovered_tail_requires_measured_continuous_motion(
+    missing: bool,
+    reversal: bool,
+    winner: int | None,
+    reason: str | None,
+) -> None:
+    trajectory = track(
+        {
+            **_START_POS,
+            72: (0.0, 6.0, 0.04),
+            94: (0.0, 7.0, 0.04),
+            98: (0.0, 8.0, 0.04) if reversal else (0.0, 7.1, 0.04),
+            102: (0.0, 7.2, 0.04),
+            139: (0.0, 8.0, 0.04),
+        },
+        gap=slice(98, 99) if missing else None,
+    )
+    coverage = np.ones_like(trajectory.valid)
+    coverage[94:103] = False
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage),
+        [*_START, event(72, "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert (result.winner_side, result.hold_reason) == (winner, reason)
+
+
+@pytest.mark.parametrize("what", ["excluded-window", "excluded-shot", "last-step-reversal", "straight-tail"])
+def test_single_bounce_does_not_hide_possible_tail_contact(what: str) -> None:
+    reversing = what == "last-step-reversal"
+    trajectory = track(
+        {
+            **_START_POS,
+            72: (0, 6, 0.04),
+            131: (0, 6 + 8 / 30, 0.8),
+            138: (0, 7.2, 0.8),
+            139: (0, 7.2 + (-3 if reversing else 4) / 30, 0.8),
+        }
+    )
+    coverage = np.ones_like(trajectory.valid)
+    if what in ("last-step-reversal", "straight-tail"):
+        coverage[134:] = False
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage),
+        [*_START, event(72, "bounce")],
+        mode="oracle_v4",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        excluded_contact_windows=((72, 139),) if what.startswith("excluded") else (),
+        unadopted_shot_frames=(73,) if what == "excluded-shot" else None,
+    )
+    if what == "straight-tail":
+        assert (result.winner_side, result.terminal_cause) == (-1, "unreturned")
+    else:
+        assert (result.winner_side, result.hold_reason) == (None, GAP_CONTACT_POSSIBLE)
+
+
+@pytest.mark.parametrize(
+    ("gap_start", "excluded_retry", "winner"),
+    [(139, None, 1), (138, None, None), (140, 109, None), (140, 139, 1)],
+    ids=["cannot-fit-another-scored-serve", "possible-unobserved-retry", "excluded-retry", "excluded-final-frame"],
+)
+def test_first_serve_fault_explanation_needs_room_for_a_scored_retry(
+    gap_start: int, excluded_retry: int | None, winner: int | None
+) -> None:
+    trajectory = track(
+        {
+            **_START_POS,
+            36: (-2.0, -6.37, 0.04),
+            72: (0.0, 0.0, 0.6),
+        }
+    )
+    coverage = np.ones_like(trajectory.valid)
+    coverage[gap_start:] = False
+    result = predict_point(
+        replace(trajectory, event_coverage=coverage),
+        [*_START, event(72, "net", "net_fault")],
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        restart_blockers=() if excluded_retry is None else (excluded_retry,),
+    )
+    assert result.winner_side == winner
+    [serve] = result.serve_attempts
+    assert serve.serve_number == 1
+    assert (serve.result, serve.hold_reason) == ("unknown", "near_line")
+
+
+@pytest.mark.parametrize("two_bounces", [False, True])
+def test_bounded_rule_does_not_restore_an_in_call_when_the_service_box_is_uncertain(
+    monkeypatch: pytest.MonkeyPatch, two_bounces: bool,
+) -> None:
+    original = whole_clip.extract_geometry
+
+    def ambiguous_service_box(*args, **kwargs):
+        geometry = original(*args, **kwargs)
+        [serve] = geometry.shots
+        quality = dict(serve.quality)
+        del quality["line_call_bounds_m"]
+        quality["landing_context_reason"] = "service_box_side_unknown"
+        return replace(geometry, shots=(replace(serve, quality=quality),))
+
+    monkeypatch.setattr(whole_clip, "extract_geometry", ambiguous_service_box)
+    events = [_SERVE, _SERVE_LANDING]
+    if two_bounces:
+        events.append(event(77, "bounce"))
+    result = predict_point(
+        track({20: _START_POS[20], 36: _START_POS[36], 139: (-2, -6, 0.04)}),
+        events,
+        mode="oracle_v4",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+    )
+    assert result.winner_side is None
+    [serve] = result.serve_attempts
+    assert (serve.result, result.hold_reason) == ("unknown", "service_box_side_unknown")
+
+
+@pytest.mark.parametrize("unknown_contact", [False, True])
+def test_dead_ball_after_a_known_let_does_not_advance_service_number(
+    unknown_contact: bool,
+) -> None:
+    first_end = event(36, "net", "service_let")
+    second = event(70, "shot", "serve_overhead", 1)
+    events = [_SERVE, first_end, second, event(88, "net", "net_fault")]
+    if unknown_contact:
+        events.insert(2, event(59, "unknown"))
+    trajectory = track(
+        {
+            20: _START_POS[20],
+            36: (0.0, 0.0, 0.9),
+            70: (2.0, 11.0, 2.0),
+            88: (0.0, 0.0, 0.7),
+        },
+        gap=slice(50, 61),
+    )
+    result = predict_point(
+        trajectory,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        one_point_per_clip=True,
+        serving_players={"e20": "server", "e70": "server"},
+    )
+    assert result.winner_side is None
+    if unknown_contact:
+        assert result.hold_reason == "serve_restart_unknown_contact"
+    else:
+        assert result.hold_reason == "first_fault_without_second_serve"
+        assert [
+            (attempt.serve_number, attempt.result) for attempt in result.serve_attempts
+        ] == [
+            (1, "let"),
+            (1, "fault"),
+        ]
 
 
 @pytest.mark.parametrize(
@@ -728,6 +1150,37 @@ def test_automatic_fault_can_resume_only_with_same_side_serve_candidate() -> Non
     )
     assert unresolved.winner_side is None
     assert unresolved.hold_reason == "serve_restart_unknown_contact"
+
+
+def test_bounded_auto_uses_a_replay_already_supported_by_the_rule_stream() -> None:
+    retry = event(70, "shot", side=1)
+    events = [_SERVE, event(36, "bounce"), retry, event(89, "bounce")]
+    ball = track(
+        {
+            20: _START_POS[20],
+            36: (-2.0, -7.7, 0.04),
+            70: (2.0, 11.0, 2),
+            89: (-2.0, -4.0, 0.04),
+            139: (-2.0, -8.0, 0.6),
+        }
+    )
+    result = predict_point(
+        ball,
+        events,
+        mode="auto_events",
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        retry_candidates={retry.source_event_id},
+        one_point_per_clip=True,
+    )
+    assert (result.winner_side, result.terminal_cause) == (1, "unreturned")
+    assert [
+        (a.source_event_id, a.serve_number, a.result) for a in result.serve_attempts
+    ] == [
+        ("e20", 1, "fault"),
+        ("e70", 2, "in"),
+    ]
+    assert retry.subtype is None
 
 
 def test_proven_out_precedes_an_unassigned_automatic_shot() -> None:

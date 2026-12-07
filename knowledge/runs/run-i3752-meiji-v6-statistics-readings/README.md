@@ -26,7 +26,7 @@
 
 reviewed_sequence では、開幕サーブとレビュー済みの点のスコアが結び付いた69点に `reviewed_opening_serve` の A/B 確定174件を得た。従来の区間保留14件は全体を置き換え、160件は確定できる部分を分割した。確定範囲外の区間を保持した結果、A/B の保留総数は421件から517件になった。この出典は開幕サーブで A/B を割り当てる監査参照と同じ出典として扱う。annotated_sequence と Auto にはこの確定を適用していない。
 
-旧集計が継続プレーを根拠に採用した49接触は、両系列で台帳の `shot_outcome` の保留予測に結び付いた。実用の読み出しは同一出典の予測を未検証として採用し、今回の全出力では各系列50接触を数えた。終了原因に基づく10接触（reviewed_sequence）と13接触（annotated_sequence）は対象打球へ一意に結び付いた。先行方針で測定に基づく `relax`、`estimate`、`reject` の群は、再生成後も一致した。方針は監査時の統計モードに固定した。系列の統計生成は `statistics_mode` のない #3737 の方針を拒否する。標準の `build-v6.sh` には同じモードで監査した reviewed_sequence 方針を渡す。比較用の方針は各構成の [reviewed_sequence](reviewed_sequence-policy.json)、[annotated_sequence](annotated_sequence-policy.json)、[Auto](auto-policy.json) を参照する。
+旧集計が継続プレーを根拠に採用した49接触は、両系列で台帳の `shot_outcome` の保留予測に結び付いた。実用の読み出しは同一出典の予測を未検証として採用し、今回の全出力では各系列50接触を数えた。終了原因に基づく10接触（reviewed_sequence）と13接触（annotated_sequence）は対象打球へ一意に結び付いた。先行方針で測定に基づく `relax`、`estimate`、`reject` の群は、再生成後も一致した。方針は監査時の統計モードに固定した。系列の統計生成は `statistics_mode` のない #3737 の方針を拒否する。標準の `build-v6.sh` には、デプロイ用の入力と同じ来歴・同じモードで監査した reviewed_sequence 方針を渡す。入力の来歴が変わった場合は `build-v6.sh --prepare` で監査用の入力を用意する。比較用の方針は各構成の [reviewed_sequence](reviewed_sequence-policy.json)、[annotated_sequence](annotated_sequence-policy.json)、[Auto](auto-policy.json) を参照する。
 
 ## 再現
 

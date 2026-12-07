@@ -11,8 +11,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS as HITTER_THRESHOLDS
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
+    FLIGHT_MEASUREMENT_ERROR_M,
     SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
@@ -27,12 +29,92 @@ FLIGHT_GAP_HOLDS = frozenset(
 
 
 def measured_frames(track: BallTrajectory) -> NDArray[np.bool_]:
-    measured = track.valid.copy()
+    measured = observed_positions(track)
     if track.event_coverage is not None:
         measured &= track.event_coverage
-    if track.estimated is not None:
-        measured &= ~track.estimated
     return measured
+
+
+def observed_positions(track: BallTrajectory) -> NDArray[np.bool_]:
+    """3D measurements, independently of the event annotation coverage."""
+    return (
+        track.valid.copy()
+        if track.estimated is None
+        else track.valid & ~track.estimated
+    )
+
+
+def ball_out_of_player_reach(
+    track: BallTrajectory,
+    roots: NDArray[np.floating[Any]],
+    valid: NDArray[np.bool_],
+    player_count: int,
+) -> NDArray[np.bool_]:
+    """A distant tail cannot conceal another shot while all players are visible."""
+    # Use horizontal distance, then expand the racket reach for localization
+    # error and one frame of movement between the measured samples.
+    distances = np.where(
+        valid,
+        np.linalg.norm(roots[..., :2] - track.positions[np.newaxis, :, :2], axis=-1),
+        np.inf,
+    ).min(axis=0, initial=np.inf)
+    measured = observed_positions(track) & (valid.sum(axis=0) == player_count)
+    allowance = HITTER_THRESHOLDS.root_reach_m + 2 * FLIGHT_MEASUREMENT_ERROR_M
+    ball_step = np.linalg.norm(np.diff(track.positions[:, :2], axis=0), axis=1)
+    player_step = np.where(
+        valid[:, :-1] & valid[:, 1:],
+        np.linalg.norm(np.diff(roots[..., :2], axis=1), axis=-1),
+        0.0,
+    ).max(axis=0, initial=0.0)
+    swept = (
+        measured[:-1]
+        & measured[1:]
+        & (valid[:, :-1] == valid[:, 1:]).all(axis=0)
+        & (np.minimum(distances[:-1], distances[1:]) > allowance + ball_step + player_step)
+    )
+    # Interior samples need clearance on both adjoining frame intervals.
+    return measured & np.r_[True, swept] & np.r_[swept, True]
+
+
+def continuous_motion(
+    track: BallTrajectory,
+    first: int,
+    last: int,
+    *,
+    window: int,
+    measurement_error_m: float,
+    ball_radius_m: float,
+    allow_ground: bool,
+) -> bool:
+    """Check for a velocity break between observed samples around a coverage gap.
+
+    Compare the two window-average velocities after gravity correction. The
+    equivalent midpoint displacement permits an error of twice the position
+    uncertainty. Ground motion can change vertical speed at a low bounce, but
+    a horizontal direction or speed break still requires an explanation.
+    """
+    centers = np.arange(max(1, first), min(last + 1, len(track.valid) - 1))
+    if not len(centers):
+        return False
+    spans = np.minimum(window, np.minimum(centers, len(track.valid) - 1 - centers))
+    positions = track.positions.astype(np.float64, copy=False)
+    before, middle, after = (
+        positions[centers - spans],
+        positions[centers],
+        positions[centers + spans],
+    )
+    # Direction reversal is independent evidence of a possible impulse.
+    # In a short window, displacement from the chord can be within position
+    # error even when the incoming and outgoing horizontal velocities oppose.
+    incoming, outgoing = middle[:, :2] - before[:, :2], after[:, :2] - middle[:, :2]
+    if (np.sum(incoming * outgoing, axis=1) < 0).any():
+        return False
+    offset = middle - (before + after) / 2
+    offset[:, 2] -= GRAVITY_MPS2 * (spans / track.fps) ** 2 / 2
+    if allow_ground:
+        near_ground = np.minimum.reduce((before[:, 2], middle[:, 2], after[:, 2]))
+        offset[near_ground <= ball_radius_m + measurement_error_m, 2] = 0
+    return bool((np.linalg.norm(offset, axis=1) <= 2 * measurement_error_m).all())
 
 
 def contact_time_bounds(event: GeometryEvent) -> tuple[float, float]:

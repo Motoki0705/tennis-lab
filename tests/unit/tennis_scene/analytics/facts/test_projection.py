@@ -1143,6 +1143,55 @@ def test_auto_score_predicts_from_persisted_order_on_a_connected_path() -> None:
     assert next_score.prediction.source.field.endswith("/transitions/1/after/count")
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("fault_weight", [0.2, 0.5], ids=["preferred-cause", "true-tie"])
+def test_auto_held_candidates_follow_observation_support_not_storage(
+    reverse: bool, fault_weight: float,
+) -> None:
+    def state(a: int, b: int) -> Row:
+        return {
+            "count": {"games": [0, 0], "points": [a, b]},
+            "first_server": "A", "team_a_court_side": 1, "hard_tiebreak_phase": 0,
+        }
+
+    hypotheses = [
+        {"winner_side": 1, "terminal_cause": "net_error", "weight": 0.5},
+        {"winner_side": -1, "terminal_cause": "double_fault", "weight": fault_weight},
+    ]
+    before = state(0, 0)
+    edges = [
+        {"before": before, "after": state(1, 0), "server": "A", "winner": "A"},
+        {"before": before, "after": state(0, 1), "server": "A", "winner": "B"},
+    ]
+    weights = [0.5, fault_weight]
+    if reverse:
+        hypotheses.reverse()
+        edges.reverse()
+        weights.reverse()
+    ledger = _ledger(points=[_point(
+        winner_team=None, score_status="unknown", score_source=None,
+        score_before_json=None, score_after_json=None,
+        outcome_prediction_id=3, terminal_cause="unknown", terminal_cause_source="unknown",
+        evidence_json={
+            "hold_reason": "near_line",
+            "point_decision": {"hypotheses": hypotheses},
+            "score_reconstruction": {"transitions": edges, "transition_weights": weights},
+        },
+    )])
+    winner = _record(ledger, "point_winner", 1)
+    cause = _record(ledger, "terminal_cause", 1)
+    assert winner.value is None and cause.value is None
+    assert {candidate.value for candidate in winner.candidates} == {"A", "B"}
+    assert {candidate.value for candidate in cause.candidates} == {"net_error", "double_fault"}
+    if fault_weight == 0.5:
+        assert winner.prediction is None and cause.prediction is None
+    else:
+        assert winner.prediction is not None and winner.prediction.value == "A"
+        assert cause.prediction is not None and cause.prediction.value == "net_error"
+        assert cause.prediction.source.kind == "point_rule"
+        assert cause.prediction.source.field.endswith("/terminal_cause")
+
+
 def test_overlap_keeps_distinct_rows_and_refuses_an_ambiguous_event_match() -> None:
     clips = [_clip(), _clip(2, 10.5)]
     points = [_point(), _point(2, clip_id=2)]

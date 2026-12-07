@@ -1,8 +1,10 @@
-"""Read the selected Auto score path from its persisted, ordered edges."""
+"""Read the supported Auto score paths from persisted transitions."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import reduce
+from operator import getitem
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
@@ -11,7 +13,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
-    select_score_transition,
+    ranked_score_transitions,
 )
 
 _FIELDS = {
@@ -25,26 +27,32 @@ _FIELDS = {
 @dataclass(frozen=True)
 class SelectedAutoPoint:
     point_id: int
-    index: int
-    transition: Record
+    transitions: tuple[tuple[int, Record], ...]
+    observation_weighted: bool
 
     def candidate(self, field: str) -> Candidate | None:
         path = _FIELDS.get(field)
         if path is None:
             return None
-        value = self.transition
-        for key in path:
-            value = value[key]
+        index = self.transitions[0][0]
+        values = [reduce(getitem, path, row) for _, row in self.transitions]
+        if any(value != values[0] for value in values[1:]):
+            return None
         source = FactSource(
             "points",
             self.point_id,
             SourceKind.AUTO_SCORE,
-            f"evidence_json/{SCORE_EVIDENCE}/transitions/{self.index}/{'/'.join(path)}",
+            f"evidence_json/{SCORE_EVIDENCE}/transitions/{index}/{'/'.join(path)}",
         )
-        return Candidate(value, source)
+        return Candidate(values[0], source)
 
     def evidence(self) -> Record:
-        return {"method": "persisted_order", "transition_index": self.index}
+        if not self.observation_weighted and len(self.transitions) == 1:
+            return {"method": "persisted_order", "transition_index": self.transitions[0][0]}
+        return {
+            "method": "observation_weighted",
+            "transition_indices": [index for index, _ in self.transitions],
+        }
 
 
 def selected_auto_points(projection: Projection) -> dict[int, SelectedAutoPoint]:
@@ -65,18 +73,24 @@ def selected_auto_points(projection: Projection) -> dict[int, SelectedAutoPoint]
         if SCORE_EVIDENCE in point["evidence_json"]
     ]
     picked: dict[int, SelectedAutoPoint] = {}
-    states: dict[int, ScoreCandidate] = {}
+    states: dict[int, set[ScoreCandidate]] = {}
     stopped = set()
     for point in sorted(auto, key=order):
         match = projection.clips[point["clip_id"]]["match_context_id"]
-        stored = point["evidence_json"][SCORE_EVIDENCE].get("transitions", ())
+        evidence = point["evidence_json"][SCORE_EVIDENCE]
+        stored = evidence.get("transitions", ())
         if not stored:
             stopped.add(match)
             continue
         if match in stopped:
             raise ValueError("Candidate score transitions resume after a hold")
         edges = tuple(ScoreTransition.from_record(row) for row in stored)
-        index, edge = select_score_transition(edges, states.get(match))
-        states[match] = edge.after
-        picked[point["id"]] = SelectedAutoPoint(point["id"], index, stored[index])
+        weights = evidence.get("transition_weights")
+        selected = ranked_score_transitions(edges, states.get(match), weights)
+        states[match] = {edge.after for _, edge in selected}
+        picked[point["id"]] = SelectedAutoPoint(
+            point["id"],
+            tuple((index, stored[index]) for index, _ in selected),
+            weights is not None,
+        )
     return picked

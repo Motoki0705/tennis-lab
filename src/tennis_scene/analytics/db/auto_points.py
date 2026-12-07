@@ -56,7 +56,7 @@ def store_rule_points(
     }
     stored = []
     for inference, match_point_key in zip(inferences, match_point_keys, strict=True):
-        outcome = asdict(inference.outcome)
+        outcome = inference.outcome.to_record()
         columns = {name: outcome.pop(name) for name in OUTCOME_COLUMNS}
         prediction_id = connection.execute(
             insert(_TABLES["point_outcome_predictions"])
@@ -102,6 +102,7 @@ def store_rule_points(
                     "confidence": inference.outcome.confidence,
                     "hold_reason": inference.outcome.hold_reason,
                     "cause_hold_reason": inference.outcome.cause_hold_reason,
+                    **({"point_decision": outcome["decision"]} if "decision" in outcome else {}),
                     "match_point_key_missing_reason": None
                     if match_point_key is not None
                     else "overlapping_clip_point_identity_unresolved",
@@ -162,6 +163,10 @@ def store_rule_attempts(
                 event_ids[source] for source in outcome.evidence_event_ids
             ]
         }
+        if (source := outcome.winner_attribution_event_id) is not None:
+            evidence["winner_attribution_frame"] = next(
+                event.frame for event in inference.events if event.source_event_id == source
+            )
         for name, source in cited.items():
             evidence[f"{name}_source_event_id"] = source
             evidence[f"{name}_ball_event_id"] = event_ids[source] if source else None
@@ -222,7 +227,8 @@ def assign_rule_teams(connection: Connection, clip_ids: Sequence[int]) -> None:
                 )
             ).scalar_one()
             teams, team_evidence = resolve_rule_teams(
-                clip_pairs, evidence["server_side"], first_serve, evidence["winner_side"], terminal
+                clip_pairs, evidence["server_side"], first_serve, evidence["winner_side"],
+                evidence.get("winner_attribution_frame") if terminal is None else terminal,
             )
             connection.execute(
                 update(points)
