@@ -1,0 +1,588 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+from src.tennis_scene.analytics.facts.contracts import (
+    FactKind,
+    FactLedger,
+    FactRecord,
+    Scope,
+)
+from src.tennis_scene.analytics.facts.reader import project_facts
+
+Row = dict[str, Any]
+
+
+def _clip(row_id: int = 1, start: float = 10.0) -> Row:
+    return {
+        "id": row_id,
+        "clip_id": f"clip_{row_id}",
+        "split": "val",
+        "match_context_id": 2,
+        "global_start_sec": start,
+        "global_end_sec": start + 5,
+        "fps": 30.0,
+    }
+
+
+def _event(row_id: int = 1, frame: int = 20, **fields: Any) -> Row:
+    return {
+        "id": row_id,
+        "clip_id": 1,
+        "point_id": None,
+        "source_event_id": f"e{row_id}",
+        "frame": frame,
+        "event_source": "annotation",
+        "kind": "shot",
+        "subtype": "serve_overhead",
+        "status": "certain",
+        "adopted_in_v4": True,
+        "in_point": True,
+        "statistical_eligible": True,
+        **fields,
+    }
+
+
+def _point(row_id: int = 1, **fields: Any) -> Row:
+    return {
+        "id": row_id,
+        "clip_id": 1,
+        "match_point_key": "physical-point",
+        "start_frame": 20,
+        "end_frame": 70,
+        "winner_team": "B",
+        "server_team": "A",
+        "score_status": "confirmed",
+        "score_source": "projects_json",
+        "outcome_prediction_id": None,
+        "terminal_cause": "net_error",
+        "terminal_cause_source": "derived_v4_score",
+        "score_before_json": {"points": [0, 1]},
+        "score_after_json": {"points": [0, 2]},
+        "evidence_json": {},
+        **fields,
+    }
+
+
+def _ledger(**tables: list[Row]) -> FactLedger:
+    return project_facts({"clips": [_clip()], **tables}, Scope(1, 1, 2))
+
+
+def _record(
+    ledger: FactLedger, kind: str, row_id: int, table: str | None = None
+) -> FactRecord:
+    [record] = [
+        record
+        for record in ledger.records
+        if record.kind == kind
+        and record.source.row_id == row_id
+        and (table is None or record.source.table == table)
+    ]
+    return record
+
+
+@pytest.mark.parametrize(
+    ("fields", "decision", "expected"),
+    [
+        ({}, "confirmed", "serve_overhead"),
+        ({"status": "uncertain", "confidence": 0.34}, "held", "serve_overhead"),
+        ({"statistical_eligible": False}, "held", "serve_overhead"),
+        (
+            {"event_source": "rule", "adopted_in_v4": None, "subtype": None},
+            "held",
+            None,
+        ),
+        (
+            {"kind": "bounce", "subtype": None, "in_point": False},
+            "not_applicable",
+            None,
+        ),
+        ({"adopted_in_v4": False, "in_point": False}, "not_applicable", None),
+    ],
+)
+def test_contact_kind_and_subtype(
+    fields: Row,
+    decision: str,
+    expected: str | None,
+) -> None:
+    ledger = _ledger(ball_events=[_event(**fields)])
+    kind = _record(ledger, "contact_kind", 1)
+    subtype = _record(ledger, "contact_subtype", 1)
+    assert subtype.decision == decision
+    assert subtype.dependencies == (kind.id,)
+    assert subtype.subject.frame == 20
+    if decision == "held" and expected is not None:
+        assert subtype.prediction is not None and subtype.prediction.value == expected
+        if "confidence" in fields:
+            assert subtype.prediction.score == 0.34
+    elif decision == "held":
+        assert kind.value == "shot" and kind.source.kind == "rule"
+        assert subtype.prediction_missing_reason == "no_candidate"
+    elif decision == "not_applicable":
+        assert subtype.exclusion_reason in ("outside_point", "v4_not_adopted")
+        assert not subtype.candidates
+    else:
+        assert kind.value == "shot" and subtype.value == expected
+
+
+def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() -> None:
+    best = {"local_player_id": 12, "score": 0.71}
+    other = {"local_player_id": 4, "score": 0.69}
+    base = {
+        "ball_event_id": 1,
+        "id": 1,
+        "resolution_status": "ambiguous",
+        "local_player_id": None,
+        "local_player_index": None,
+        "best_score": 0.71,
+        "margin_to_second": 0.02,
+        "rejection_reason": "competing_players",
+        "candidates_json": [best, other],
+        "rule_version": "rule.v1",
+        "evidence_json": {"source": "rule"},
+    }
+    ledger = _ledger(
+        ball_events=[_event()],
+        shot_hitter_estimates=[
+            base,
+            {
+                **base,
+                "id": 2,
+                "confidence": None,
+                "best_score": None,
+                "margin_to_second": None,
+                "candidates_json": [{"local_player_id": 12, "score": None}],
+                "rejection_reason": "no_valid_player",
+            },
+            {
+                **base,
+                "id": 3,
+                "resolution_status": "resolved",
+                "local_player_id": 12,
+                "rejection_reason": None,
+            },
+        ],
+    )
+    held = _record(ledger, "shot_hitter", 1)
+    assert held.hold_reason == "competing_players" and held.chain == "root"
+    assert held.prediction is not None
+    assert (held.prediction.value, held.prediction.score, held.prediction.margin) == (
+        12,
+        0.71,
+        0.02,
+    )
+    assert [candidate.value for candidate in held.candidates] == [12, 4]
+    missing = _record(ledger, "shot_hitter", 2)
+    assert (
+        missing.prediction is None
+        and missing.prediction_missing_reason == "no_candidate"
+    )
+    confirmed = _record(ledger, "shot_hitter", 3)
+    assert confirmed.value == 12 and confirmed.prediction is None
+
+
+def test_held_scoring_team_and_rule_server_trace_to_the_unresolved_identity() -> None:
+    identity = {
+        "clip_id": 1,
+        "id": 1,
+        "local_player_id": 11,
+        "start_frame": 10,
+        "end_frame": 90,
+        "resolution_status": "unresolved",
+        "global_player_id": None,
+        "mapping_version": "identity.v1",
+        "evidence_json": {"source": "auto_link", "reason": "low_margin"},
+    }
+    pair = {
+        "clip_id": 1,
+        "id": 1,
+        "court_side": None,
+        "start_frame": 10,
+        "end_frame": 90,
+        "first_identity_map_id": None,
+        "second_identity_map_id": None,
+        "pair_key": None,
+        "scoring_team": None,
+        "resolution_status": "unresolved",
+        "assignment_version": "pair.v1",
+        "evidence_json": {
+            "pair_missing_reason": "global_identity_unresolved",
+            "scoring_team_missing_reason": "court_pair_unresolved",
+        },
+    }
+    ledger = _ledger(
+        player_identity_maps=[
+            identity,
+            {
+                **identity,
+                "id": 2,
+                "local_player_id": 13,
+                "global_player_id": "p3",
+                "resolution_status": "resolved",
+            },
+        ],
+        team_pair_assignments=[
+            pair,
+            {
+                **pair,
+                "id": 2,
+                "first_identity_map_id": 2,
+                "pair_key": "p3",
+                "scoring_team": "A",
+                "resolution_status": "resolved",
+                "evidence_json": {},
+            },
+        ],
+        points=[
+            _point(
+                outcome_prediction_id=3,
+                server_team=None,
+                evidence_json={
+                    "server_team_missing_reason": "scoring_team_unresolved",
+                    "server_pair_assignment_id": 1,
+                },
+            )
+        ],
+    )
+    identity_fact = _record(ledger, "player_identity", 1)
+    pair_fact = _record(ledger, "court_pair", 1)
+    team_fact = _record(ledger, "scoring_team", 1)
+    server = _record(ledger, "point_server_team", 1)
+    assert identity_fact.chain == "root" and identity_fact.hold_reason == "low_margin"
+    assert pair_fact.blocking_dependencies == (identity_fact.id,)
+    assert team_fact.blocking_dependencies == (pair_fact.id,)
+    assert server.blocking_dependencies == (team_fact.id,)
+    assert _record(ledger, "player_identity", 2).value == "p3"
+    assert _record(ledger, "court_pair", 2).value == "p3"
+    assert _record(ledger, "scoring_team", 2).value == "A"
+
+
+def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() -> None:
+    base = {
+        "id": 1,
+        "ball_event_id": 1,
+        "landing_result": "in",
+        "landing_source_kind": "observed",
+        "landing_missing_reason": None,
+        "first_bounce_frame": 40,
+        "profile_id": 5,
+        "line_margin_m": 0.013,
+        "landing_depth_m": 2.4,
+        "contact_y_m": -9.0,
+        "definition_version": "geometry.v1",
+        "bins_json": {"landing_lane": "left"},
+        "quality_json": {
+            "line_call_nominal": "out_long",
+            "line_call_candidates": ["in", "out_long"],
+            "landing_region": "service_box",
+            "contact_zone": {
+                "zone": None,
+                "missing_reason": "contact_zone_boundary_spanned",
+            },
+        },
+    }
+    ledger = _ledger(
+        ball_events=[_event()],
+        shot_geometry_features=[
+            base,
+            {**base, "id": 2, "landing_source_kind": "estimated"},
+            {**base, "id": 3, "landing_result": "uncertain"},
+            {
+                **base,
+                "id": 4,
+                "landing_result": "not_applicable",
+                "landing_source_kind": None,
+                "landing_missing_reason": "tracking_gap",
+                "quality_json": {},
+                "bins_json": {},
+            },
+            {
+                **base,
+                "id": 5,
+                "landing_result": "not_applicable",
+                "landing_source_kind": None,
+                "landing_missing_reason": "net_stopped",
+                "quality_json": {},
+                "bins_json": {},
+            },
+        ],
+    )
+    assert _record(ledger, "landing_result", 1).value == "in"
+    estimate = _record(ledger, "landing_result", 2)
+    assert estimate.hold_reason == "landing_estimated"
+    assert (
+        estimate.prediction is not None
+        and estimate.prediction.source.kind == "geometry_estimated"
+    )
+    uncertain = _record(ledger, "landing_result", 3)
+    assert uncertain.prediction is not None
+    assert (uncertain.prediction.value, uncertain.prediction.margin) == (
+        "out_long",
+        0.013,
+    )
+    assert [candidate.value for candidate in uncertain.candidates] == ["out_long", "in"]
+    missing = _record(ledger, "landing_result", 4)
+    assert (
+        missing.hold_reason == "tracking_gap"
+        and missing.prediction_missing_reason == "no_candidate"
+    )
+    assert _record(ledger, "landing_depth", 4).blocking_dependencies == (missing.id,)
+    assert _record(ledger, "landing_result", 5).exclusion_reason == "net_stopped"
+    assert _record(ledger, "landing_lane", 1).value == "left"
+    assert _record(ledger, "contact_zone", 1).prediction is not None
+    zone = _record(ledger, "contact_zone", 1).prediction
+    assert zone is not None and zone.value == "midcourt"
+
+
+def _fact(value: Any = None, *candidates: Any, hold: str | None = None) -> Row:
+    return {"confirmed": value, "candidates": list(candidates), "hold_reason": hold}
+
+
+def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
+    first, second = _event(point_id=1), _event(2, 50, point_id=1)
+    sequence = {
+        "id": 7,
+        "sequence_run_id": 9,
+        "clip_id": 1,
+        "point_id": 1,
+        "anchor_event_id": 1,
+        "anchor_frame": 20,
+        "evidence": {"same_point": True, "option_indices": [0]},
+        "facts": {
+            "winner_team": _fact(None, "B", "A", hold="multiple_candidates"),
+            "terminal_cause": _fact(None, "out_long", hold="point_or_value_unobserved"),
+            "server_pair": _fact(hold="point_or_value_unobserved"),
+            "server_player": _fact(hold="point_or_value_unobserved"),
+        },
+        "attempts": {
+            "e1": {
+                "frame": 20,
+                "facts": {"number": _fact(1), "result": _fact()},
+                "hold_reasons": ["serve_result_unobserved"],
+            },
+            "e2": {
+                "frame": 50,
+                "facts": {
+                    "number": _fact(None, 1, 2, hold="multiple_candidates"),
+                    "result": _fact("in"),
+                },
+            },
+        },
+    }
+    stored = {
+        "id": 10,
+        "clip_id": 1,
+        "point_id": 1,
+        "ball_event_id": 1,
+        "attempt_index": 0,
+        "serve_number": 1,
+        "result": "unknown",
+        "replay_index": 0,
+        "source_kind": "match_sequence",
+        "evidence_json": {},
+    }
+    ledger = _ledger(
+        points=[
+            _point(
+                winner_team=None,
+                terminal_cause="unknown",
+                score_source="match_sequence",
+            )
+        ],
+        ball_events=[first, second],
+        match_sequence_points=[sequence],
+        serve_attempts=[stored],
+        match_sequence_options=[{"id": 9, "sequence_run_id": 9, "option_index": 0}],
+        match_sequence_transitions=[{"option_id": 9}],
+    )
+    winner = _record(ledger, "point_winner", 1)
+    assert [item.value for item in winner.candidates] == ["B", "A"]
+    assert winner.prediction is None
+    assert winner.prediction_missing_reason == "prediction_requires_statistics_runtime"
+    cause = _record(ledger, "terminal_cause", 1)
+    assert cause.prediction is not None and cause.prediction.value == "out_long"
+    assert cause.prediction.source.table == "match_sequence_points"
+    earlier = _record(ledger, "serve_result", 10)
+    number = _record(ledger, "serve_number", 7)
+    assert earlier.hold_reason == "serve_result_unobserved" and earlier.chain == "root"
+    assert number.blocking_dependencies == (earlier.id,)
+    assert number.hold_reason == "prior_serve_result_unresolved"
+    assert number.prediction is None and number.subject.event_id == 2
+    assert _record(ledger, "serve_result", 7).value == "in"
+    assert _record(ledger, "point_server_player", 7).blocking_dependencies == (
+        _record(ledger, "point_server_pair", 7).id,
+    )
+    assert _record(ledger, "score_before", 1).value == {"points": [0, 1]}
+
+
+def test_gt_and_reviewed_score_cite_separate_sources_and_keep_the_raw_hold() -> None:
+    label = {
+        "id": 1,
+        "clip_id": 1,
+        "point_id": 1,
+        "terminal_frame": 66,
+        "terminal_event_id": None,
+        "winner_team": "B",
+        "winner_consistency": "consistent",
+        "match_point_key": "from-ledger",
+        "terminal_cause": "other",
+        "undetermined_reason": None,
+        "release_id": 8,
+        "confidence": "high",
+        "label_source_kind": "human_reviewed",
+        "evidence_json": {
+            "sequence_binding": {
+                "score": {
+                    "winner_team": "B",
+                    "server_team": "A",
+                    "score_before": {"points": [2, 1]},
+                    "score_after": {"points": [2, 2]},
+                },
+            }
+        },
+    }
+    ledger = _ledger(
+        points=[_point(winner_team=None)],
+        point_outcome_gt_labels=[
+            label,
+            {
+                **label,
+                "id": 2,
+                "release_id": 9,
+                "terminal_cause": "unknown",
+                "undetermined_reason": "The reviewing camera lost the ball.",
+            },
+        ],
+        point_outcome_gt_releases=[
+            {"id": 8, "gt_sha256": "a" * 64},
+            {"id": 9, "gt_sha256": "b" * 64},
+        ],
+    )
+    raw = _record(ledger, "point_winner", 1, "points")
+    reviewed = _record(ledger, "point_winner", 1, "point_outcome_gt_labels")
+    assert raw.decision == "held" and raw.prediction is None
+    assert reviewed.value == "B" and reviewed.source.kind == "projects_json"
+    assert (
+        reviewed.subject.identity_key
+        == raw.subject.identity_key
+        == "match/2/point/from-ledger"
+    )
+    terminal = _record(ledger, "terminal_cause", 1, "point_outcome_gt_labels")
+    assert (
+        terminal.hold_reason == "terminal_cause_other"
+        and terminal.source.kind == "outcome_gt"
+    )
+    assert terminal.prediction is not None and terminal.prediction.value == "other"
+    unknown = _record(ledger, "terminal_cause", 2, "point_outcome_gt_labels")
+    assert unknown.hold_reason == "gt_terminal_cause_undetermined"
+    assert unknown.prediction_missing_reason == "no_candidate"
+
+
+def test_unbound_sequence_keeps_the_attempt_and_explains_the_root() -> None:
+    unbound = {
+        "id": 7,
+        "sequence_run_id": 9,
+        "clip_id": 1,
+        "point_id": None,
+        "anchor_event_id": 1,
+        "anchor_frame": 20,
+        "evidence": {
+            "same_point": False,
+            "hold_reason": "point_correspondence_unresolved",
+        },
+        "facts": {
+            "winner_team": _fact(None, "B", hold="point_correspondence_unresolved")
+        },
+        "attempts": {"e1": {"frame": 20, "facts": {"number": _fact(None, 1)}}},
+    }
+    ledger = _ledger(
+        ball_events=[_event(in_point=False)], match_sequence_points=[unbound]
+    )
+    root = _record(ledger, "point_correspondence", 7)
+    assert root.chain == "root" and root.prediction_missing_reason == "no_candidate"
+    for kind, expected in (("point_winner", "B"), ("serve_number", 1)):
+        record = _record(ledger, kind, 7)
+        assert record.subject.point_id is None
+        assert record.chain == "inherited" and record.blocking_dependencies == (
+            root.id,
+        )
+        assert record.prediction is not None and record.prediction.value == expected
+
+
+def test_auto_score_projects_saved_winner_and_unranked_score_edges() -> None:
+    before = {"points": [0, 0]}
+    ledger = _ledger(
+        points=[
+            _point(
+                outcome_prediction_id=3,
+                score_source=None,
+                score_status="unknown",
+                score_before_json=None,
+                score_after_json=None,
+                evidence_json={
+                    "score_reconstruction": {
+                        "transitions": [
+                            {
+                                "before": {"count": before},
+                                "after": {"count": {"points": [0, 1]}},
+                                "winner": "B",
+                                "server": "A",
+                            },
+                            {
+                                "before": {"count": before},
+                                "after": {"count": {"points": [1, 0]}},
+                                "winner": "A",
+                                "server": "A",
+                            },
+                        ]
+                    }
+                },
+            )
+        ],
+    )
+    winner = _record(ledger, "point_winner", 1)
+    assert winner.value == "B" and winner.source.kind == "point_rule"
+    previous = _record(ledger, "score_before", 1)
+    assert previous.prediction is not None and previous.prediction.value == before
+    after = _record(ledger, "score_after", 1)
+    assert after.prediction is None
+    assert after.prediction_missing_reason == "prediction_requires_statistics_runtime"
+
+
+def test_overlap_keeps_distinct_rows_and_refuses_an_ambiguous_event_match() -> None:
+    clips = [_clip(), _clip(2, 10.5)]
+    points = [_point(), _point(2, clip_id=2)]
+    events = [_event(1, 20, point_id=1), _event(2, 5, clip_id=2, point_id=2)]
+    ledger = _ledger(clips=clips, points=points, ball_events=events)
+    left, right = (_record(ledger, "contact_kind", row_id) for row_id in (1, 2))
+    assert (
+        left.id != right.id and left.subject.identity_key == right.subject.identity_key
+    )
+    assert (
+        _record(ledger, "point_winner", 1).subject.identity_key
+        == _record(ledger, "point_winner", 2).subject.identity_key
+    )
+    ledger = _ledger(
+        clips=clips,
+        points=points,
+        ball_events=[*events, _event(3, 6, clip_id=2, point_id=2)],
+    )
+    assert (
+        len(
+            {_record(ledger, "contact_kind", i).subject.identity_key for i in (1, 2, 3)}
+        )
+        == 3
+    )
+
+
+def test_ledger_rejects_dangling_and_cyclic_references() -> None:
+    ledger = _ledger(ball_events=[_event(status="uncertain")])
+    first = _record(ledger, FactKind.CONTACT_KIND, 1)
+    second = _record(ledger, FactKind.CONTACT_SUBTYPE, 1)
+    with pytest.raises(ValueError, match="dependency is outside"):
+        FactLedger(ledger.scope, (second,))
+    with pytest.raises(ValueError, match="cycle"):
+        FactLedger(ledger.scope, (replace(first, dependencies=(second.id,)), second))

@@ -1,0 +1,346 @@
+"""Join stored serve attempts with sequence alternatives and landing evidence."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, replace
+
+from src.tennis_scene.analytics.export import Record
+from src.tennis_scene.analytics.facts.context import Projection
+from src.tennis_scene.analytics.facts.contracts import (
+    Candidate,
+    Decision,
+    FactKind,
+    FactRecord,
+    FactSource,
+    FactSubject,
+    SourceKind,
+)
+from src.tennis_scene.analytics.facts.observations import LINE_RESULTS
+from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS, candidate_values
+
+SERVE_ATTEMPTS = "serve_attempts"
+GT_ATTEMPTS = "point_outcome_gt_serve_attempts"
+SERVE_RESULTS = frozenset(("in", "fault", "let"))
+CONTINUATION_REASONS = frozenset(
+    (
+        "multiple_candidates",
+        "point_or_value_unobserved",
+        "initial_or_transition_unconfirmed",
+        "serve_number_unknown",
+        "serve_attempt_number_unknown",
+        "service_lead_in_unobserved",
+    )
+)
+PreviousAttempt = tuple[FactRecord, FactRecord] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Attempt:
+    subject: FactSubject
+    source: FactSource
+    index: int
+    row: Record | None
+    sequence: Record | None = None
+    sequence_source: FactSource | None = None
+
+    def support(self, field: str) -> Record:
+        return self.sequence.get("facts", {}).get(field, {}) if self.sequence else {}
+
+
+def _landing_candidates(landings: list[FactRecord]) -> tuple[Candidate, ...]:
+    candidates = []
+    for landing in landings:
+        if (landing.metadata or {}).get("landing_region") != "service_box":
+            continue
+        candidate = landing.prediction
+        if landing.decision == Decision.CONFIRMED:
+            candidate = Candidate(
+                landing.value,
+                landing.source,
+                margin=(landing.metadata or {}).get("line_margin_m"),
+            )
+        if candidate is not None and candidate.value in LINE_RESULTS:
+            candidates.append(
+                replace(candidate, value="in" if candidate.value == "in" else "fault")
+            )
+    return tuple(candidates)
+
+
+def _project_attempt(
+    projection: Projection,
+    attempt: _Attempt,
+    contacts: dict[int, FactRecord],
+    landings: dict[int, list[FactRecord]],
+    correspondence: FactRecord | None,
+    path_available: bool,
+    prior: PreviousAttempt,
+) -> tuple[FactRecord, FactRecord]:
+    row, sequence = attempt.row, attempt.sequence
+    subject = attempt.subject
+    evidence = row["evidence_json"] if row is not None else {}
+    holds = tuple(sequence.get("hold_reasons", ())) if sequence is not None else ()
+    contact = contacts.get(subject.event_id) if subject.event_id is not None else None
+    dependencies = tuple(
+        record for record in (contact, correspondence) if record is not None
+    )
+    blockers = (correspondence,) if correspondence is not None else ()
+    excluded = (
+        contact.exclusion_reason if contact is not None and row is not None else None
+    )
+    metadata = {
+        "attempt_index": attempt.index,
+        "replay_index": row["replay_index"] if row is not None else None,
+        "sequence_hold_reasons": holds,
+        "evidence_ball_event_ids": evidence.get("evidence_ball_event_ids"),
+    }
+    records = []
+    for kind, field, column in (
+        (FactKind.SERVE_NUMBER, "number", "serve_number"),
+        (FactKind.SERVE_RESULT, "result", "result"),
+    ):
+        support = attempt.support(field)
+        source = replace(
+            attempt.source,
+            field=column if row is not None else f"{attempt.source.field}{field}",
+        )
+        seq_source = attempt.sequence_source
+        candidates = candidate_values(
+            support.get("candidates", ()),
+            replace(seq_source, field=f"{seq_source.field}{field}/candidates")
+            if seq_source
+            else source,
+        )
+        value = row[column] if row is not None else support.get("confirmed")
+        if value == "unknown":
+            value = None
+        reason = (
+            evidence.get("point_context_reason")
+            or evidence.get(f"{field}_reason")
+            or support.get("hold_reason")
+            or f"{column}_unresolved"
+        )
+        if value is not None and evidence.get("point_context_reason"):
+            candidates = candidate_values(
+                (value, *(candidate.value for candidate in candidates)), source
+            )
+            value = None
+        deps, blocked = dependencies, blockers
+        if kind == FactKind.SERVE_NUMBER and prior:
+            deps = (*deps, *prior)
+            if reason in CONTINUATION_REASONS:
+                blocked = (*blocked, *prior)
+                if prior[1].decision == Decision.HELD:
+                    reason = "prior_serve_result_unresolved"
+                elif prior[0].decision == Decision.HELD:
+                    reason = "prior_serve_number_unresolved"
+        if kind == FactKind.SERVE_RESULT and value is None and not candidates:
+            if holds and len(holds) == 1 and not evidence.get("result_reason"):
+                reason = holds[0]
+            if (
+                contact is not None
+                and (contact.metadata or {}).get("status") == "certain"
+            ):
+                assert subject.event_id is not None
+                land = landings.get(subject.event_id, [])
+                candidates = _landing_candidates(land)
+                if candidates:
+                    deps = (*deps, *land)
+        # Ranked alternatives are absent from the sequence projection. A sole
+        # known value can be retained even if a supporting path leaves it blank.
+        first = (
+            candidates[0]
+            if candidates and all(c.value == candidates[0].value for c in candidates)
+            else None
+        )
+        records.append(
+            projection.add(
+                kind,
+                subject,
+                source,
+                value=value,
+                prediction=first,
+                candidates=candidates,
+                reason=reason,
+                runtime=path_available
+                and len(candidates) > 1
+                and seq_source is not None,
+                excluded=excluded,
+                dependencies=deps,
+                blocked_by=blocked,
+                metadata=metadata,
+            )
+        )
+    return records[0], records[1]
+
+
+def project_serves(
+    projection: Projection,
+    sequence: dict[int, tuple[FactRecord, bool]],
+    contacts: dict[int, FactRecord],
+    landings: dict[int, list[FactRecord]],
+) -> None:
+    raw = projection.tables.get(SERVE_ATTEMPTS, ())
+    bound = {
+        (row["point_id"], row["ball_event_id"]): row
+        for row in raw
+        if row["source_kind"] == SourceKind.MATCH_SEQUENCE
+    }
+    consumed = set()
+    by_point: dict[int, list[_Attempt]] = defaultdict(list)
+    seq_for_point = {}
+    for row in projection.tables.get(SEQUENCE_POINTS, ()):
+        correspondence, path = sequence[row["id"]]
+        point_id = row["point_id"]
+        if point_id is not None:
+            seq_for_point[point_id] = (correspondence, path)
+        prior: PreviousAttempt = None
+        ordered = sorted(
+            row["attempts"].items(), key=lambda item: (item[1]["frame"], item[0])
+        )
+        for index, (event_key, detail) in enumerate(ordered):
+            event_id = projection.event_ids.get((row["clip_id"], event_key))
+            merged = bound.get((point_id, event_id))
+            source = FactSource(
+                SEQUENCE_POINTS,
+                row["id"],
+                SourceKind.MATCH_SEQUENCE,
+                f"attempts/{event_key}/facts/",
+            )
+            if merged is None:
+                subject = projection.subject(
+                    row["clip_id"],
+                    frame=detail["frame"],
+                    point_id=point_id,
+                    event_id=event_id,
+                    identity_key=None
+                    if event_id is not None
+                    else f"sequence-serve/{row['id']}/{event_key}",
+                )
+                attempt = _Attempt(subject, source, index, None, detail, source)
+                if point_id is None:
+                    prior = _project_attempt(
+                        projection,
+                        attempt,
+                        contacts,
+                        landings,
+                        correspondence,
+                        path,
+                        prior,
+                    )
+                else:
+                    by_point[point_id].append(attempt)
+            else:
+                consumed.add(merged["id"])
+                by_point[point_id].append(_from_row(projection, merged, detail, source))
+    for row in raw:
+        if row["id"] not in consumed:
+            by_point[row["point_id"]].append(_from_row(projection, row))
+    for point_id, attempts in by_point.items():
+        point_correspondence, has_path = seq_for_point.get(point_id, (None, False))
+        prior = None
+        for attempt in sorted(
+            attempts,
+            key=lambda item: (
+                item.subject.frame is None,
+                item.subject.frame or 0,
+                item.index,
+                item.source.row_id,
+            ),
+        ):
+            prior = _project_attempt(
+                projection,
+                attempt,
+                contacts,
+                landings,
+                point_correspondence,
+                has_path,
+                prior,
+            )
+
+
+def _from_row(
+    projection: Projection,
+    row: Record,
+    sequence: Record | None = None,
+    sequence_source: FactSource | None = None,
+) -> _Attempt:
+    event_id = row["ball_event_id"]
+    frame = projection.events[event_id]["frame"] if event_id is not None else None
+    subject = projection.subject(
+        row["clip_id"],
+        frame=frame,
+        point_id=row["point_id"],
+        event_id=event_id,
+        attempt_id=row["id"],
+        identity_key=f"serve/{row['id']}" if event_id is None else None,
+    )
+    source = FactSource(
+        SERVE_ATTEMPTS, row["id"], SourceKind(row["source_kind"]), "serve_number"
+    )
+    return _Attempt(
+        subject, source, row["attempt_index"], row, sequence, sequence_source
+    )
+
+
+def project_gt_serves(
+    projection: Projection,
+    labels: dict[int, FactSubject],
+    contacts: dict[int, FactRecord],
+) -> None:
+    for row in projection.tables.get(GT_ATTEMPTS, ()):
+        label = labels[row["label_id"]]
+        event_id = row["ball_event_id"]
+        contact = contacts.get(event_id) if event_id is not None else None
+        subject = (
+            replace(
+                contact.subject,
+                point_id=label.point_id,
+                match_point_key=label.match_point_key,
+            )
+            if contact is not None
+            else replace(
+                label,
+                frame=None,
+                event_id=None,
+                source_event_id=None,
+                identity_key=f"gt-serve/{row['id']}",
+            )
+        )
+        metadata = {
+            name: row[name]
+            for name in ("label_id", "attempt_index", "result_basis", "replay_index")
+        }
+        for kind, field in (
+            (FactKind.SERVE_NUMBER, "serve_number"),
+            (FactKind.SERVE_RESULT, "result"),
+        ):
+            source = FactSource(GT_ATTEMPTS, row["id"], SourceKind.OUTCOME_GT, field)
+            reason = None
+            value = row[field]
+            if kind == FactKind.SERVE_RESULT and (
+                value not in SERVE_RESULTS or row["result_basis"] == "unknown"
+            ):
+                reason = (
+                    row["result_evidence_json"].get("reason")
+                    or "gt_serve_result_unobserved"
+                )
+                if value not in SERVE_RESULTS:
+                    value = None
+            candidate = (
+                Candidate(value, source)
+                if reason is not None and value is not None
+                else None
+            )
+            projection.add(
+                kind,
+                subject,
+                source,
+                value=value if reason is None else None,
+                prediction=candidate,
+                candidates=(candidate,) if candidate else (),
+                reason=reason or "gt_serve_number_unresolved",
+                excluded=contact.exclusion_reason if contact is not None else None,
+                dependencies=(contact,) if contact is not None else (),
+                metadata=metadata,
+            )

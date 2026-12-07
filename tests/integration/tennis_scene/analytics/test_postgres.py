@@ -4,6 +4,7 @@ import csv
 import json
 import subprocess
 import sys
+from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -1089,6 +1090,28 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     )
     output = capsys.readouterr()
     assert output.out == "" and "No ingest_runs record" in output.err
+
+    match_facts = ["facts", *match_export]
+    assert main(match_facts) == 0
+    first_facts = capsys.readouterr()
+    assert main(match_facts) == 0
+    assert capsys.readouterr() == first_facts
+    assert first_facts.err == f"sha256={sha256(first_facts.out.encode('utf-8')).hexdigest()}\n"
+    ledger = json.loads(first_facts.out)
+    assert ledger["schema_version"] == "analytics_facts.v1"
+    assert ledger["scope"]["match_context_id"] == own["match_contexts"]
+    assert {fact["subject"]["clip_db_id"] for fact in ledger["records"]} == {own["clips"]}
+    observed = {
+        (fact["kind"], fact["source"]["table"]): fact
+        for fact in ledger["records"]
+    }
+    assert observed["contact_subtype", "ball_events"]["value"] == "serve_overhead"
+    assert observed["landing_result", "shot_geometry_features"]["hold_reason"] == "tracking_gap"
+    assert observed["terminal_cause", "point_outcome_gt_labels"]["source"]["kind"] == "outcome_gt"
+    assert main(["facts", "export", "--ingest-run", str(own["ingest_runs"])]) == 0
+    assert json.loads(capsys.readouterr().out)["records"] == ledger["records"]
+    assert main(["facts", "export", "--match-context", str(foreign["match_contexts"]), "--owner-team", str(team)]) == 1
+    assert "No match_contexts record" in capsys.readouterr().err
 
 
 def test_landing_states_and_crossing_profile_are_enforced(migrated_db: Engine) -> None:
