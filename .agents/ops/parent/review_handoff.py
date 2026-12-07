@@ -195,7 +195,7 @@ INSPECTION_ERRORS = (ValueError, OSError, subprocess.SubprocessError)
 
 def verification_evidence(
     session: ParentSession, pr: dict[str, Any], issues: set[int]
-) -> dict[str, str]:
+) -> dict[str, Any]:
     n, head, body = pr["number"], pr["head"]["sha"], pr.get("body") or ""
     checks = None
     for child, _ in creating_workers(session.row, issues, n, pr["head"]["ref"]):
@@ -213,25 +213,44 @@ def verification_evidence(
             return "公開用テキストの検査で詳細を省略。元の受領結果またはPR本文を参照。"
 
     report = (
-        "\n".join(f"- {check['status']} — {safe_text(check['summary'])}" for check in checks)
+        "\n".join(
+            f"- {check['status']} — {safe_text(check['summary'])}" for check in checks
+        )
         if checks
         else "対象HEADの構造化された検証結果は未確認。"
     )
-    sections = [
-        f"### {heading}\n{safe_text(content)}"
-        for heading in (
-            "実行証拠", "検証", "検証結果", "テスト", "Verification", "Testing",
-            "Tests", "未確認事項", "未実施", "残課題",
-        )
+    verification_headings = (
+        "実行証拠",
+        "検証",
+        "検証結果",
+        "テスト",
+        "Verification",
+        "Testing",
+        "Tests",
+    )
+    sections = {
+        heading: safe_text(content)
+        for heading in (*verification_headings, "未確認事項", "未実施", "残課題")
         if (content := raw_section(body, heading))
-    ]
-    pr_body = "\n\n".join(sections) or "検証の節なし。レビュー資料のPR本文を参照。"
+    }
+    pr_body = (
+        "\n\n".join(
+            f"### {heading}\n{content}" for heading, content in sections.items()
+        )
+        or "検証の節なし。レビュー資料のPR本文を参照。"
+    )
     evidence = (
         f"PR #{n} / HEAD {head}\n\n"
         f"受領済みワーカー結果\n{report}\n\n"
         f"PR本文の記載\n{pr_body}"
     )
-    return {"head": head, "body_sha256": digest(body), "text": evidence}
+    return {
+        "head": head,
+        "body_sha256": digest(body),
+        "text": evidence,
+        "has_evidence": any(check["status"] == "passed" for check in checks or [])
+        or any(heading in sections for heading in verification_headings),
+    }
 
 
 def preflight(
@@ -409,7 +428,7 @@ def request(
     parent, children = session.work_items()
     targets = set(children)
     linked: set[int] = set()
-    proofs: dict[int, dict[str, str]] = {}
+    proofs: dict[int, dict[str, Any]] = {}
     entries = []
     for n in prs:
         pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
@@ -431,7 +450,12 @@ def request(
     from lib.ops_review.merge_gate_impl import register
 
     result = register(
-        session, prs, instruction, reason, review_selection, options or {},
+        session,
+        prs,
+        instruction,
+        reason,
+        review_selection,
+        options or {},
         verification=proofs,
     )
     return _acknowledge_reviewed_worker_results(session, result)

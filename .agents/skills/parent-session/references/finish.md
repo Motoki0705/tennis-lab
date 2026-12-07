@@ -37,7 +37,7 @@ Webで得た回答は `details.answers` の `source` に `board:回答ID`、`quo
 
 1. `tl parent --parent N acceptance-template` の `facts` を読む。CLIがマージ済みPR、マージ後確認、Issueの状態、未終了ワーカー、通知と証拠URLを集める。作業側に残る条件があれば `facts.blocked` を確認する。
 2. 雛形の `input` を使い、各条件の `state` と `evidence` を記す。条件と対応する根拠を読み、達成を `met`、未達を `unmet`、未確認を `unverified` にする。
-3. 手動親は `release --ended --spec -`、自律親は `workflow-report --spec -` へ `input` を送る。CLIは未達か未確認があれば、その判定を保存して担当を続ける。全条件が `met` なら現在の実行証拠を再照合し、親Issueへの通知を公開して受入を保存する。途中失敗は同じ入力で再開できる。
+3. 手動親は `release --ended --spec -`、自律親は `workflow-report --spec -` へ `input` を送る。CLIは未達か未確認があれば、その判定を保存して担当を続ける。全条件が `met` なら現在の実行証拠を再照合し、現在の受入に対応する通知を親Issueへ公開して受入を保存する。途中失敗は同じ入力で再開できる。引継ぎ先が決まるまで担当を手放す場合は `release --note-file` を使う。
 4. `publication_exit` と `status.remaining_publications` で、未公開の監査記録と回収先を確認できる。公開待ちは定期サービスが再試行する。[終了checkpointと回収](../../../ops/worker_logs/README.md#続行一括回収終了checkpoint)
 
 ## 次回改善

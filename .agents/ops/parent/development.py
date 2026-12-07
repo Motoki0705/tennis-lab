@@ -786,6 +786,7 @@ def report(
     spec: dict[str, Any],
     *,
     verified_prs: list[int] | None = None,
+    notification_ref: str | None = None,
 ) -> dict[str, Any]:
     completed = spec.get("state") == "completed"
     if (
@@ -813,17 +814,27 @@ def report(
     )
     completion = None
     if completed:
-        from .completion import record
+        from .completion import completion_notice, record, requirements, validate_finish
+        from .improvements import candidates
         from .notifications import completion as published_completion
+        from .notifications import notify
 
-        notice = published_completion(session)
-        if notice is None:
-            raise ValueError(
-                "completed requires an explicit completion notification; use notify with key=completion and verified achievements/remaining/artifacts"
-            )
         if spec["finish"].get("state") != "completed":
             raise ValueError("completed report requires a completed finish")
-        completion = record(session, spec["finish"], prs=prs)
+        if notification_ref is None:
+            # A resumed workflow can still carry the previously stored finish.
+            # Publish the notification for that finish under the current basis.
+            finish = spec["finish"]
+            required = requirements(session)
+            validate_finish(finish, required, candidates(session), session.parent)
+            notice_spec = completion_notice(session, finish, required, prs)
+            notification_ref = notify(session, notice_spec, acceptance=True)["record_url"]
+        notice = published_completion(session, notification_ref)
+        if notice is None:
+            raise ValueError("completed requires a matching published notification")
+        completion = record(
+            session, spec["finish"], prs=prs, notification_ref=notice.url
+        )
         session.post(
             {
                 "event": "workflow_completed",

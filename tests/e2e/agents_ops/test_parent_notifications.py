@@ -11,7 +11,11 @@ from fastapi.testclient import TestClient
 
 from tests.e2e.agents_ops.test_board import run_board
 from tests.e2e.agents_ops.test_board_web import write_headers
-from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
+from tests.e2e.agents_ops.test_parent_session import (
+    ParentEnv,
+    evidence_number,
+    legacy_ended,
+)
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 
@@ -547,8 +551,7 @@ def test_completion_is_fixed_across_retry_release_and_new_generation(
         "Five training and nine evaluation conditions; human acceptance remains."
     )
     notify(p, spec)
-    p.cli("release", "--ended", "--note-file", str(note))
-    p.cli("release", "--ended", "--note-file", str(note))
+    legacy_ended(p)
     p.cli(
         "handoff",
         "--accept",
@@ -560,7 +563,10 @@ def test_completion_is_fixed_across_retry_release_and_new_generation(
         notify(p, spec, extra={"CLAUDE_CODE_SESSION_ID": "next-owner"}).stdout
     )
     assert again["url"] == first["url"]
-    assert len(p.state()["comments"]["1"]) == 1
+    assert (
+        sum('"event": "notification",' in c["body"] for c in p.state()["comments"]["1"])
+        == 1
+    )
     assert "Human demonstration unverified" in p.state()["issues"]["1"]["body"]
     spec["details"]["remaining"] = []
     assert (

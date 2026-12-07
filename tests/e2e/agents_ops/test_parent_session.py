@@ -37,6 +37,33 @@ def untracked_legacy_fixture(p: ParentEnv) -> None:
             shutil.rmtree(path)
 
 
+def legacy_ended(p: ParentEnv, *, parent: int = 1) -> None:
+    """Load a pre-structured-acceptance assignment into the fixture."""
+    policy = importlib.import_module("parent.policy")
+    state = importlib.import_module("parent.state")
+    store = state.Store(
+        Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    )
+    with store.locked():
+        row = store.parents[f"o/r#{parent}"]
+        state.set_assignment_status(row, "ended")
+        event = {"parent": parent, "event": "ended", "generation": row["generation"]}
+        store.save()
+    remote = p.state()
+    comment_id = 1 + max(
+        (c["id"] for comments in remote["comments"].values() for c in comments),
+        default=0,
+    )
+    remote["comments"].setdefault(str(parent), []).append(
+        {
+            "id": comment_id,
+            "user": {"login": "operator"},
+            "body": policy.marker(event) + "\n\n旧運用で担当終了を記録した。",
+        }
+    )
+    p.save(remote)
+
+
 FAKE_GH = r"""
 import json, os, re, sys
 from urllib.parse import parse_qs
@@ -568,6 +595,7 @@ class ParentEnv:
         extra: dict[str, str] | None = None,
         summary: str | None = "テスト親の要約",
         stdin: str | None = None,
+        entry: tuple[str, ...] = ("-m", "parent"),
     ) -> subprocess.CompletedProcess[str]:
         # Most callers exercise other parent contracts. Tests of missing/saved
         # summaries pass summary=None to send the command exactly as written.
@@ -579,8 +607,7 @@ class ParentEnv:
         result = subprocess.run(
             [
                 sys.executable,
-                "-m",
-                "parent",
+                *entry,
                 "--repo",
                 repo,
                 *(("--parent", parent) if parent is not None else ()),
@@ -731,7 +758,7 @@ class ParentEnv:
             "title": f"子issue #{child} の実装",
             "state": "open",
             "draft": False,
-            "body": f"Closes #{child}",
+            "body": f"Closes #{child}\n\n## Testing\nFixture regression checks passed.",
             "merged_at": None,
             "head": {
                 "sha": head or run_git(self.repo, "rev-parse", "HEAD"),
@@ -1308,6 +1335,8 @@ def test_identity_errors_precede_io_and_codex_uses_environment(
 
 
 def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -> None:
+    from tests.support.agents_ops.improvements import end_after_verified_merge
+
     p = parent_env
     p.agreed()
     assert "require board schema 8" in p.cli("register", parent="2", ok=False).stderr
@@ -1319,7 +1348,7 @@ def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -
     p.child("pending-rejected", ok=False)
     p.cli("handoff", "--accept", "--note-file", p.note(), extra=second)
     p.cli("checking", ok=False)  # previous session lost ownership
-    p.cli("release", "--ended", "--note-file", p.note(), extra=second)
+    end_after_verified_merge(p, extra=second)
     assert json.loads(p.cli("status").stdout)["assignment"] == "ended"
     p.cli("register", ok=False)
     p.cli("handoff", "--accept", "--note-file", p.note())

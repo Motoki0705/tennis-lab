@@ -22,6 +22,7 @@ import pytest
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.hook_process import hook_command
+from tests.support.agents_ops.improvements import end_after_verified_merge
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
@@ -881,9 +882,7 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
     assert pane["tokens"]["tl_inbox_label"] == "未読:1"
     inbox = messages.inbox({**p.env, **new_extra}, unread=True)["posts"]
     assert [row["id"] for row in inbox] == [post["id"]]
-    ended = json.loads(
-        p.cli("release", "--ended", "--note-file", p.note(), extra=new_extra).stdout
-    )
+    ended = json.loads(end_after_verified_merge(p, extra=new_extra).stdout)
     assert ended["board_sync"]["status"] == "retired"
     pane = labels.read()["panes"]["w1:p2"]
     assert "display_agent" not in pane and pane["tokens"] == {}

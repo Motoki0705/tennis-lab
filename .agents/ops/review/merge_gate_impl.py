@@ -157,7 +157,7 @@ def register(
     selection: dict[str, Any],
     options: dict[str, Any],
     *,
-    verification: dict[int, dict[str, str]] | None = None,
+    verification: dict[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from lib.ops_review import knowledge_records
     from lib.ops_review.knowledge_progression import transfer_parked
@@ -226,19 +226,27 @@ def register(
             }
         entries.append(entry)
     if verification is not None:
-        closing = sorted({child for entry in entries for child in entry["issues"]})
-        session.record_results(
-            closing,
-            {
-                child: "\n\n".join(
-                    entry["verification"]
-                    for entry in entries
-                    if child in entry["issues"]
-                )
-                for child in closing
-            },
-            reviewed_heads={entry["number"]: entry["head_sha"] for entry in entries},
-        )
+        evidenced = [
+            entry for entry in entries if verification[entry["number"]]["has_evidence"]
+        ]
+        if evidenced:
+            closing = sorted(
+                {child for entry in evidenced for child in entry["issues"]}
+            )
+            session.record_results(
+                closing,
+                {
+                    child: "\n\n".join(
+                        entry["verification"]
+                        for entry in evidenced
+                        if child in entry["issues"]
+                    )
+                    for child in closing
+                },
+                reviewed_heads={
+                    entry["number"]: entry["head_sha"] for entry in evidenced
+                },
+            )
     identifier = f"parent-{session.parent}-{uuid.uuid4().hex}"
     request = {
         "schema_version": 4,

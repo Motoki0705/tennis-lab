@@ -313,6 +313,38 @@ def test_maintenance_replays_worker_and_decision_journals_after_owner_ends(
     assert env.github.calls == calls
 
 
+def test_maintenance_retries_conflict_observed_before_merge(
+    env: DecisionEnv,
+) -> None:
+    maintenance = importlib.import_module("parent.publication_maintenance")
+    log = env.capture()
+    env.github.mergeable = False
+    blocked = env.decision_publisher(log).publish()
+    assert blocked["state"] == "blocked" and blocked["error"] == "merge_conflict"
+    assert env.github.calls.count("merge") == 0
+    journal.atomic(
+        env.state / "registry.json",
+        {
+            "version": 1,
+            "parents": {
+                "o/r#1": {
+                    "session": "codex:fixture",
+                    "generation": 1,
+                    "status": "active",
+                    "tasks": {},
+                    "reviews": [],
+                }
+            },
+        },
+    )
+    (pr,) = env.github.rows.values()
+    pr["mergeable"] = True
+    store = store_module.Store(env.state)
+    assert maintenance.maintain("o/r", store, env.root, 1)["remaining"] == []
+    assert all(row["publication_status"] == "published" for row in log.status())
+    assert env.github.calls.count("create") == env.github.calls.count("merge") == 1
+
+
 def test_supervisor_exit_publishes_typed_checkpoint_and_explicit_acceptance(
     env: DecisionEnv,
 ) -> None:

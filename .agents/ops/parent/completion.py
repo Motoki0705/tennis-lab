@@ -320,7 +320,11 @@ def validate_finish(
 
 
 def record(
-    session: ParentSession, spec: dict[str, Any], *, prs: list[int] | None = None
+    session: ParentSession,
+    spec: dict[str, Any],
+    *,
+    prs: list[int] | None = None,
+    notification_ref: str | None = None,
 ) -> dict[str, Any]:
     session.owner()
     auth = authorization(session)
@@ -340,7 +344,7 @@ def record(
     if spec["state"] == "completed":
         from .notifications import completion as published_completion
 
-        if published_completion(session) is None:
+        if published_completion(session, notification_ref) is None:
             raise ValueError(
                 "completed finish requires a published completion notification"
             )
@@ -387,7 +391,7 @@ def submit_acceptance(
     """The parent supplies the judgement for each agreed criterion."""
     from .development import report, verify_completion
     from .improvements import candidates
-    from .notifications import notify, saved
+    from .notifications import notify
 
     fields(submission, {"schema_version", "basis_ref", "acceptance"})
     if (
@@ -439,13 +443,10 @@ def submit_acceptance(
             "completion": result,
         }
     prs = verify_completion(session)
-    history = session.gh.record_history(session.parent, session.login)
-    previous = saved(history).get("completion")
     published = notify(
         session,
-        previous.payload["notification"]
-        if previous
-        else completion_notice(session, finish, required, prs),
+        completion_notice(session, finish, required, prs),
+        acceptance=True,
     )
     if authorization(session) != auth:
         raise ValueError("completion authorization changed during notification")
@@ -463,8 +464,14 @@ def submit_acceptance(
                 "finish": finish,
             },
             verified_prs=prs,
+            notification_ref=published["record_url"],
         )
-    return release(session, finish, verified_prs=prs)
+    return release(
+        session,
+        finish,
+        verified_prs=prs,
+        notification_ref=published["record_url"],
+    )
 
 
 def completion_notice(
@@ -509,6 +516,7 @@ def release(
     spec: dict[str, Any],
     *,
     verified_prs: list[int] | None = None,
+    notification_ref: str,
 ) -> dict[str, Any]:
     previous = session.row.get("completion", {})
     if session.row.get("status") == "ended" and previous.get("finish_sha256") == digest(
@@ -516,8 +524,10 @@ def release(
     ):
         # Replay repairs no execution and never revives the ended source owner.
         return dict(session.status())
-    record(session, spec, prs=verified_prs)
-    return dict(session.lifecycle("ended", spec["summary"]))
+    record(session, spec, prs=verified_prs, notification_ref=notification_ref)
+    return dict(
+        session.lifecycle("ended", spec["summary"], completion_ref=notification_ref)
+    )
 
 
 def require_report_receipt(

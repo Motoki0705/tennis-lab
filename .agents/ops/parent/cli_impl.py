@@ -1028,6 +1028,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             emit(value)
             return 0 if value["status"] == "captured" else 2
         capture_source = not read_only(args)
+        if args.command == "release" and args.ended != bool(args.spec):
+            raise ValueError(
+                "use release --ended --spec with acceptance-template input"
+            )
+        if args.command in {"release", "workflow-report"} and args.spec:
+            args.submission = read_object(args.spec)
         if args.command in {
             "improvement",
             "improvement-propose",
@@ -1300,9 +1306,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
                 result = notify(session, read_object(args.spec))
             elif command == "workflow-report":
-                from .development import load, report
+                from .development import report
 
-                spec = load(Path(args.spec))
+                spec = args.submission
                 if spec.get("schema_version") == 3:
                     from .completion import submit_acceptance
 
@@ -1330,18 +1336,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "release":
                 with continuation.ending_assignment():
                     if args.spec:
-                        if not args.ended:
-                            raise ValueError(
-                                "structured finish requires release --ended"
-                            )
                         from .completion import submit_acceptance
 
-                        spec = read_object(args.spec)
-                        result = submit_acceptance(session, spec, managed_report=False)
+                        result = submit_acceptance(
+                            session, args.submission, managed_report=False
+                        )
                     else:
                         result = session.lifecycle(
-                            "ended" if args.ended else "released",
-                            read_text(args.note_file),
+                            "released", read_text(args.note_file)
                         )
             elif command == "handoff":
                 if args.summary is not None and not args.accept:

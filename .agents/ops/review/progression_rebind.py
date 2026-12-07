@@ -445,8 +445,11 @@ def update_state(
         n = entry["number"]
         if n not in entries:
             continue
-        entry.update(entries[n])
         target = state["targets"][str(n)]
+        if entry["head_sha"] != entries[n]["head_sha"]:
+            entry.pop("verification", None)
+            target.pop("verification", None)
+        entry.update(entries[n])
         target.update(
             entries[n],
             stage="parent_wait",

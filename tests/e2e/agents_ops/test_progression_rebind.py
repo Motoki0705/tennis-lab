@@ -76,6 +76,9 @@ def rebind_spec(p: ParentEnv, *, child: int = 10, **fields: Any) -> dict[str, An
 def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
+    state = p.state()
+    state["prs"][0]["body"] += "\n\n## 検証\n元HEADでの回帰が成功した。"
+    p.save(state)
     conflicted(p)
     initial = request(p, numbers, fake)
     assert initial["status"] == "parent_wait"
@@ -97,6 +100,12 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     assert path.read_bytes() == before
 
     remote = p.state()
+    tree = p.repo / ".claude/worktrees/pr-0"
+    (tree / "new-head.txt").write_text("revised implementation\n")
+    run_git(tree, "add", "new-head.txt")
+    run_git(tree, "commit", "-m", "Implement the revised agreement")
+    remote["prs"][0]["head"]["sha"] = run_git(tree, "rev-parse", "HEAD")
+    remote["prs"][0]["body"] = "Closes #10"
     remote["prs"][0]["mergeable"] = True
     p.save(remote)
     spec = rebind_spec(p, child=10)
@@ -145,10 +154,13 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     assert resumed["review_run_id"] == initial["review_run_id"]
     assert resumed["review"]["result"]["blockers"]
     assert len(calls.read_text().splitlines()) == 2
+    original, new = (json.loads(line) for line in calls.read_text().splitlines())
+    assert "元HEADでの回帰が成功した。" in original["prompt"]
+    assert "元HEADでの回帰が成功した。" not in new["prompt"]
+    assert new["context"]["prs"][0]["pr"]["head"]["sha"] == spec["prs"][0]["head_sha"]
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
     join_controller(path)
 
-    tree = p.repo / ".claude/worktrees/pr-0"
     (tree / "fix.txt").write_text("corrected for the revised requirement\n")
     run_git(tree, "add", "fix.txt")
     run_git(tree, "commit", "-m", "Address the new requirement")

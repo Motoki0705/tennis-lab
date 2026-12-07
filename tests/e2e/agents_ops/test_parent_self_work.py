@@ -424,13 +424,13 @@ def test_self_result_review_merge_completion_without_creating_children(
     merged = g.cli("merge")
     assert merged.returncode == 0, merged.stderr + merged.stdout
     assert p.state()["issues"]["1"]["state_reason"] == "completed"
-    p.announce_completion()
-    completed = p.cli("workflow-report", "--spec", completion_spec(p, accepted=True))
+    spec = p.spec(acceptance_for(p))
+    completed = p.cli("workflow-report", "--spec", spec)
     assert json.loads(completed.stdout)["state"] == "completed"
     if task.get("delegated"):
         assert task["preflight"]["accepted_turn_id"] == turn["snapshot"]["turn_id"]
-    p.cli("release", "--ended", "--note-file", p.note("全体受入と実行終了を照合した。"))
-    p.cli("release", "--ended", "--note-file", p.note("全体受入と実行終了を照合した。"))
+    p.cli("release", "--ended", "--spec", spec)
+    p.cli("release", "--ended", "--spec", spec)
     notices = p.state()["comments"]["1"]
     assert len(notices) == 1 and '"key": "completion"' in notices[0]["body"]
     assert store(p).read_data()["parents"]["o/r#1"]["status"] == "ended"

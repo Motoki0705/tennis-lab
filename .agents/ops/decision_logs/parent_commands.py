@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -212,8 +213,10 @@ def operation_judgement(
     elif command == "merge-hold":
         evaluation = "stop"
         resume_conditions = ["親が保留の理由を再確認し、同じ進行に続行を指示する。"]
-    elif args.command in {"release", "workflow-report"} and getattr(args, "spec", None):
-        spec = decode(Path(args.spec).read_bytes())
+    elif args.command in {"release", "workflow-report"} and getattr(
+        args, "submission", None
+    ):
+        spec = args.submission
         if spec.get("schema_version") != 3:
             return None
         outcomes = spec.get("acceptance", [])
@@ -228,17 +231,24 @@ def operation_judgement(
     if not reason or not reason.strip():
         return None
     entrypoint = f"parent.{command}"
-    body = issue(child or parent).get("body") or ""
+    try:
+        body = issue(child or parent).get("body") or ""
+        basis = {
+            "kind": "public",
+            "url": targets[0],
+            "revision": None,
+            "content_sha256": sha(body.encode()),
+        }
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # The reason is already available locally. A later read could retrieve
+        # a different issue body, so preserve the unavailable snapshot honestly.
+        basis = {
+            "kind": "unavailable",
+            "reason": "Issue body unavailable when the parent judgement was captured.",
+        }
     return {
         "inputs": [],
-        "basis": [
-            {
-                "kind": "public",
-                "url": targets[0],
-                "revision": None,
-                "content_sha256": sha(body.encode()),
-            }
-        ],
+        "basis": [basis],
         "reason": reason.strip(),
         "evaluation": evaluation,
         "next_actions": [

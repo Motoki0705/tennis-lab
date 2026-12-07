@@ -9,7 +9,7 @@ from tests.e2e.agents_ops.test_manual_worker_runs import state_dir
 from tests.e2e.agents_ops.test_parent_delegation import install_runner
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_progression_cli import fake_reviewer
+from tests.e2e.agents_ops.test_progression_cli import fake_reviewer, prepared, request
 from tests.e2e.agents_ops.test_worker_followup import prepare_service
 
 
@@ -91,6 +91,24 @@ def test_child_can_merge_and_finish_while_audit_publication_fails(
             str(fake),
             "--reason",
             "差分と既存の回帰を正式に照合する。",
+            entry=(
+                "-c",
+                """
+from decision_logs import parent_commands
+from parent import cli_impl
+
+begin = parent_commands.begin
+
+def unavailable_issue(number):
+    raise OSError("audit issue snapshot unavailable")
+
+def begin_without_snapshot(args, store, repo, parent, issue):
+    return begin(args, store, repo, parent, unavailable_issue)
+
+parent_commands.begin = begin_without_snapshot
+raise SystemExit(cli_impl.main())
+""",
+            ),
         ).stdout
     )
     assert review["status"] == "requested", review
@@ -128,11 +146,56 @@ def test_child_can_merge_and_finish_while_audit_publication_fails(
         "publications.service"
     )
     capture = importlib.import_module("decision_logs.capture")
-    records = capture.status(state_dir(p), "o/r", 1)["records"]
+    records = capture.status(state_dir(p), "o/r", 1, retry=True)["records"]
     decisions = [
         r["record"]["data"] for r in records if r["record"]["kind"] == "decision"
     ]
     reasons = {r["next_actions"][0]["summary"]: r["reason"] for r in decisions}
     assert reasons["parent.delegate"] == "既存の回帰を優先するため委任する。"
     assert reasons["parent.review-request"] == "差分と既存の回帰を正式に照合する。"
+    review_decision = next(
+        row
+        for row in decisions
+        if row["next_actions"][0]["summary"] == "parent.review-request"
+    )
+    assert [e["kind"] for e in review_decision["basis"]] == ["unavailable"]
     assert "PR #100の回帰7件" in reasons["parent.release"]
+
+
+def test_missing_verification_reaches_review_without_accepting_the_artifact(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    policy = importlib.import_module("parent.policy")
+    remote = p.state()
+    parent = remote["issues"]["1"]
+    parent["body"] = policy.replace_section(
+        parent["body"], "全体の完了条件", "- [ ] 受入証拠を照合する。"
+    )
+    p.save(remote)
+    numbers, fake, calls = prepared(p)
+    remote = p.state()
+    remote["prs"][0]["body"] = "Closes #10\n\n## 未実施\n回帰テストは未実施。"
+    p.save(remote)
+    reviewed = request(p, numbers, fake)
+    assert reviewed["status"] == "completed"
+    assert (
+        "対象HEADの構造化された検証結果は未確認。"
+        in json.loads(calls.read_text())["prompt"]
+    )
+    result = json.loads(p.cli("reconcile").stdout)
+    assert result["tasks"][0]["artifacts_accepted"] is False
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert "current result verification missing" in template["facts"]["blocked"]
+    spec = template["input"]
+    for outcome in spec["acceptance"]:
+        outcome.update(state="met", evidence="対象PRを確認した。")
+    rejected = p.cli("release", "--ended", "--spec", p.spec(spec), ok=False)
+    assert "current result verification missing" in rejected.stderr
+    capture = importlib.import_module("decision_logs.capture")
+    records = capture.status(state_dir(p), "o/r", 1)["records"]
+    assert not any(
+        row["record"]["kind"] == "result"
+        and row["record"]["data"]["summary"].startswith("parent.review-request: PRs=")
+        for row in records
+    )

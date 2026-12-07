@@ -636,7 +636,9 @@ class ParentSession:
 
         return status(self)
 
-    def lifecycle(self, action: str, note: str) -> dict[str, Any]:
+    def lifecycle(
+        self, action: str, note: str, *, completion_ref: str | None = None
+    ) -> dict[str, Any]:
         row = self.row
         nonempty(note, "handoff/release note")
         self.public(note)
@@ -646,10 +648,10 @@ class ParentSession:
         if action == "ended":
             from .notifications import completion
 
-            record = completion(self)
-            if record:
-                event["completion_ref"] = record.url
-                note = f"担当終了。全体の成果・未達・残件: {record.url}"
+            if completion_ref is None or completion(self, completion_ref) is None:
+                raise ValueError("ending requires the current published completion")
+            event["completion_ref"] = completion_ref
+            note = f"担当終了。全体の成果・未達・残件: {completion_ref}"
         if row.get("status") == action and row.get("session") == self.session:
             if not any(
                 e["body"] == marker({"parent": self.parent, **event}) + "\n\n" + note
