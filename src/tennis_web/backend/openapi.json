@@ -2536,6 +2536,17 @@
             "title": "Estimatedcount",
             "type": "integer"
           },
+          "lowerBound": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowerbound"
+          },
           "measurementSum": {
             "anyOf": [
               {
@@ -2554,6 +2565,28 @@
           "unknownCount": {
             "title": "Unknowncount",
             "type": "integer"
+          },
+          "unresolvedPointCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unresolvedpointcount"
+          },
+          "upperBound": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upperbound"
           },
           "value": {
             "anyOf": [

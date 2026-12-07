@@ -210,6 +210,66 @@ def test_snapshot_provenance_cannot_create_duplicate_web_cells() -> None:
         metric_cells(generation)
 
 
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "bounds"),
+    [(1, 2, (0.2, 0.8)), (0, 0, (0.0, 1.0)), (1, 2, None)],
+)
+def test_saved_point_rate_interval_is_optional_web_evidence(
+    numerator: int, denominator: int, bounds: tuple[float, float] | None,
+) -> None:
+    basis = METRIC_DEFINITIONS["point.win_rate"]
+    practical: Row = {
+        "version": "practical.v1",
+        "value": numerator / denominator if denominator else None,
+        "numerator": numerator,
+        "denominator": denominator,
+        "candidate_count": denominator + 3,
+        "unknown_count": 3,
+        "estimated_count": 0,
+        "by_source": {},
+        "measurement_sum": None,
+        **(
+            {"lower_bound": bounds[0], "upper_bound": bounds[1], "unresolved_point_count": 3}
+            if bounds is not None else {}
+        ),
+    }
+    snapshot = _snapshot(
+        id=1,
+        metric_id=basis.metric_id,
+        definition_version=basis.definition_version,
+        subject_type="team",
+        subject_id="A",
+        filters={"confirmation_evidence": {"practical_estimate": practical}},
+        bin_version=None,
+        numerator=0,
+        denominator=0,
+        resolved_count=0,
+        candidate_count=3,
+        unknown_count=3,
+        value=None,
+        status="unavailable",
+        estimate_kind="unavailable",
+        source_ids={},
+    )
+    generation = SavedGeneration(
+        "a" * 64, datetime(2026, 12, 5, tzinfo=UTC), InputPolicy.for_mode("gt"),
+        None, [snapshot],
+    )
+    [cell] = metric_cells(generation)
+    assert cell.evidence is not None and cell.evidence.practical is not None
+    evidence = cell.evidence.practical.model_dump(by_alias=True)
+    assert evidence["value"] == practical["value"]
+    assert evidence["unknownCount"] == 3
+    keys = ("lowerBound", "upperBound", "unresolvedPointCount")
+    if bounds is None:
+        assert all(key not in evidence for key in keys)
+    else:
+        assert tuple(evidence[key] for key in keys) == (*bounds, 3)
+        practical["upper_bound"] = 0.9
+        with pytest.raises(ValueError, match="disagrees with its point counts"):
+            metric_cells(generation)
+
+
 def test_openapi_matches_live_routes() -> None:
     artifact = PROJECT_ROOT / "src/tennis_web/backend/openapi.json"
     schema = create_app().openapi()

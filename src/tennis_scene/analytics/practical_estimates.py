@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import isclose, isfinite
 from typing import Any, Literal, Self, get_args
 
@@ -32,6 +32,16 @@ class PracticalEstimate:
     estimated_count: int
     by_source: dict[PracticalSource, int]
     measurement_sum: float | None = None
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+    unresolved_point_count: int | None = None
+
+    def to_record(self) -> dict[str, Any]:
+        record = asdict(self)
+        for field in ("lower_bound", "upper_bound", "unresolved_point_count"):
+            if record[field] is None:
+                del record[field]
+        return record
 
     @classmethod
     def from_record(cls, record: Mapping[str, Any]) -> Self:

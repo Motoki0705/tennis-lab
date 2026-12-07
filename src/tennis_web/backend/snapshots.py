@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
@@ -288,7 +288,7 @@ def metric_cells(
                         "excluded_by_reason": record.excluded_by_reason,
                         "winner_source": confirmation.get("winner_source"),
                         "strict_value": strict,
-                        "practical": asdict(practical) if practical is not None else None,
+                        "practical": practical.to_record() if practical is not None else None,
                     }
                 ),
             )

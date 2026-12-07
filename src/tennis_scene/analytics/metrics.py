@@ -891,6 +891,35 @@ class MetricRecord:
         self._validate_estimate(definition)
         if (practical := self.practical_estimate) is not None:
             practical.validate(definition.value_kind)
+            self._validate_practical_interval(definition, practical)
+
+    def _validate_practical_interval(
+        self, definition: MetricDefinition, practical: PracticalEstimate
+    ) -> None:
+        low, high = practical.lower_bound, practical.upper_bound
+        unresolved = practical.unresolved_point_count
+        if low is None and high is None and unresolved is None:
+            return
+        if (
+            definition.unit != "point"
+            or definition.value_kind != "rate"
+            or type(unresolved) is not int
+            or not 0 <= unresolved <= practical.unknown_count
+            or practical.denominator + unresolved == 0
+            or low is None or high is None
+            or type(low) not in (int, float)
+            or type(high) not in (int, float)
+            or not 0 <= low <= high <= 1
+        ):
+            raise ValueError("Practical intervals require a point rate and unresolved point count")
+        expected_low, expected_high = rate_bounds(
+            practical.numerator, practical.denominator, unresolved
+        )
+        if not (
+            isclose(low, expected_low, rel_tol=1e-12)
+            and isclose(high, expected_high, rel_tol=1e-12)
+        ):
+            raise ValueError("Practical interval disagrees with its point counts")
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
         if self.metric_id == POSITION_METRIC and self.estimate_kind not in ("reference", "unavailable"):

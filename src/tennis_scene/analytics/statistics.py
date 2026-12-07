@@ -611,7 +611,7 @@ def _cell(
             subject.id,
             {
                 **filters,
-                "confirmation_evidence": {**confirmation, "practical_estimate": asdict(practical)},
+                "confirmation_evidence": {**confirmation, "practical_estimate": practical.to_record()},
             },
             bin_version,
             n,

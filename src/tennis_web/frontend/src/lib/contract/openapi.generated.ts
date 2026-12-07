@@ -1055,12 +1055,18 @@ export interface components {
             denominator: number;
             /** Estimatedcount */
             estimatedCount: number;
+            /** Lowerbound */
+            lowerBound?: number | null;
             /** Measurementsum */
             measurementSum: number | null;
             /** Numerator */
             numerator: number;
             /** Unknowncount */
             unknownCount: number;
+            /** Unresolvedpointcount */
+            unresolvedPointCount?: number | null;
+            /** Upperbound */
+            upperBound?: number | null;
             /** Value */
             value: number | null;
             /**

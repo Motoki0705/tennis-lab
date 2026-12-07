@@ -22,7 +22,7 @@ from src.tennis_scene.analytics.facts.policy import (
     group_key,
 )
 
-READING_VERSION = "analytics_fact_reading.v1"
+READING_VERSION = "analytics_fact_reading.v2"
 
 
 class ReadingMode(StrEnum):
@@ -35,6 +35,7 @@ class AdoptionBasis(StrEnum):
     CONFIRMED = "confirmed"
     POLICY_RELAX = "policy_relax"
     ESTIMATE = "estimate"
+    UNVERIFIED_ESTIMATE = "unverified_estimate"
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,9 @@ class Admission:
                 and mode != ReadingMode.STRICT
             )
             or (
-                self.adoption_basis == AdoptionBasis.ESTIMATE
+                self.adoption_basis in (
+                    AdoptionBasis.ESTIMATE, AdoptionBasis.UNVERIFIED_ESTIMATE
+                )
                 and mode == ReadingMode.PRACTICAL
             )
         )
@@ -89,6 +92,7 @@ def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admis
             elif decision == PolicyDecision.ESTIMATE:
                 basis = AdoptionBasis.ESTIMATE
             elif decision is None:
+                basis = AdoptionBasis.UNVERIFIED_ESTIMATE
                 reason = "unmeasured_group"
             admission = Admission(digest, decision, basis, reason)
         result[record.id] = admission

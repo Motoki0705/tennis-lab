@@ -173,6 +173,9 @@ export interface PracticalMetricEvidence {
   estimatedCount: number;
   bySource: Partial<Record<PracticalSource, number>>;
   measurementSum: number | null;
+  lowerBound?: number | null;
+  upperBound?: number | null;
+  unresolvedPointCount?: number | null;
 }
 
 export interface MetricEvidence {

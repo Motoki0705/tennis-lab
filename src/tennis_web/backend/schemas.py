@@ -224,6 +224,9 @@ class PracticalMetricEvidence(ResponseModel):
     estimated_count: int
     by_source: dict[PracticalSource, int]
     measurement_sum: float | None
+    lower_bound: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    upper_bound: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    unresolved_point_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class MetricEvidence(ResponseModel):
