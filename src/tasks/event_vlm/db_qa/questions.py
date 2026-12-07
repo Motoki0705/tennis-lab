@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
+from src.tennis_scene.analytics.events import interval_in_coverage
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
     FactKind,
@@ -352,23 +353,32 @@ class PointQuestions:
             meta = row.metadata or {}
             if meta.get("frame") == frame:
                 groups[meta["input_sha256"], meta["phase"]][meta["slot"]].append(row)
-        complete = [group for group in groups.values() if group.keys() == {0, 1, 2, 3}]
-        if len(complete) != 1:
+        selections = [
+            tuple(self.index.choose(group[slot]) for slot in range(4))
+            for group in groups.values()
+            if group.keys() == {0, 1, 2, 3}
+        ]
+        if not selections:
+            self.skip(key, "position_slots_incomplete", rows or (event,))
+            return
+        admitted = [
+            tuple(slot.fact for slot in group if slot.fact is not None)
+            for group in selections
+        ]
+        complete = [zones for zones in admitted if len(zones) == 4]
+        if not complete:
+            for group in selections:
+                for slot in group:
+                    self.fact(key, slot, (event,))
+            return
+        if len(complete) > 1:
             self.skip(
                 key,
-                "position_slots_incomplete"
-                if not complete
-                else "position_input_ambiguous",
-                rows or (event,),
+                "position_input_ambiguous",
+                [fact.original for group in complete for fact in group],
             )
             return
-        selected = [
-            self.fact(key, self.index.choose(slot), (event,))
-            for _, slot in sorted(complete[0].items())
-        ]
-        if any(fact is None for fact in selected):
-            return
-        zones = tuple(fact for fact in selected if fact is not None)
+        [zones] = complete
         count = sum(fact.value == "net_to_service_line" for fact in zones)
         start = max(0, frame - self.frames(0.5))
         self.add(
@@ -662,7 +672,7 @@ class PointQuestions:
             assert first is not None and last is not None
             if rally_unseen:
                 self.skip(count_key, "rally_contact_unavailable", rally_unseen)
-            elif not any(lo <= first <= last < hi for lo, hi in coverage):
+            elif not interval_in_coverage(first, last + 1, coverage):
                 self.skip(count_key, "rally_coverage_gap", rally_shots)
             else:
                 count = len(rally_shots)

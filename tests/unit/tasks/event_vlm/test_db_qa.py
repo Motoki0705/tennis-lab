@@ -476,11 +476,9 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
     for identity in snapshot["player_identity_maps"]:
         identity.update(mapping_version="v1", evidence_json={"source": "auto_link"})
     for pos in snapshot["player_position_samples"]:
-        pos.update(
-            frame=events[pos["event_id"]]["frame"],
-            input_sha256=_FAKE_SHA,
-            zone_missing_reason=None,
-        )
+        pos["frame"] = events[pos["event_id"]]["frame"]
+        pos.setdefault("input_sha256", _FAKE_SHA)
+        pos.setdefault("zone_missing_reason", None)
     for shot in snapshot["shot_geometry_features"]:
         shot.update(
             line_margin_m=None,
@@ -529,12 +527,13 @@ def _generate(
 ) -> tuple[list[LedgerQaRecord], str | None]:
     if ledger is None:
         ledger = _project(snapshot)
-    return generate_db_qa_records(
+    result: tuple[list[LedgerQaRecord], str | None] = generate_db_qa_records(
         snapshot,
         ledger,
         read_view(ledger, ReadingMode.TEACHER, policy or _policy(ledger)),
         **kwargs,
     )
+    return result
 
 
 def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
@@ -559,12 +558,39 @@ def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
     count_recs = [r for r in recs_a if r.question_type == "interval_shot_count"]
     assert len(count_recs) == 1
     assert count_recs[0].answer.value == 3
+    snap["event_streams"][0]["coverage"] = [[0, 100], [100, 360]]
+    contiguous, _ = _generate(snap, snapshot_sha256=_FAKE_SHA)
+    assert [
+        r for r in contiguous if r.question_type == "interval_shot_count"
+    ] == count_recs
 
     # Major 5: unlabelable_intervals overlapping the rally suppresses interval_shot_count.
     snap_gap = _minimal_snapshot()
-    snap_gap["event_streams"] = [{"clip_id": 10, "coverage": [[0, 100], [111, 360]]}]
+    snap_gap["event_streams"] = [{"clip_id": 10, "coverage": [[0, 100], [101, 360]]}]
     recs_gap, _ = _generate(snap_gap, snapshot_sha256=_FAKE_SHA)
     assert not any(r.question_type == "interval_shot_count" for r in recs_gap)
+
+
+def test_position_question_counts_only_complete_adopted_inputs() -> None:
+    snapshot = _minimal_snapshot()
+    original = tuple(snapshot["player_position_samples"])
+    alternate = [
+        {**row, "id": row["id"] + 1000, "input_sha256": "e" * 64} for row in original
+    ]
+    alternate[0]["zone"] = None
+    snapshot["player_position_samples"].extend(alternate)
+    records, _ = _generate(snapshot, snapshot_sha256=_FAKE_SHA)
+    [count] = [row for row in records if row.question_type == "net_zone_player_count"]
+    assert count.answer.value == 2
+    assert {
+        ref.source.row_id
+        for ref in count.evidence
+        if ref.kind == FactKind.PLAYER_POSITION_ZONE
+    } == {701, 702, 703, 704}
+
+    alternate[0]["zone"] = "net_to_service_line"
+    ambiguous, _ = _generate(snapshot, snapshot_sha256=_FAKE_SHA)
+    assert not any(row.question_type == "net_zone_player_count" for row in ambiguous)
 
 
 def test_qa_landing_exclusions_follow_the_generated_question() -> None:

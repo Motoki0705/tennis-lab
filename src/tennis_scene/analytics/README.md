@@ -186,6 +186,7 @@ Repeat `facts audit` with `--policy policy.json --comparison-output comparison.j
 #### Score a frozen policy on test once
 
 After approval of the threshold and policy, repeat the same audit with `--policy policy.json --score-test "$POLICY_SHA256"`. Supply the SHA-256 of the exact policy file. The target and reference inputs must match the pins used to derive the policy.
+If a policy was frozen before the spatial facts for video QA were added, test scoring uses the earlier fact population only when its recomputed digest matches the policy. The receipt records that population's digest and checks the same scope, reference pins and one-time reservation.
 
 Test scoring requires analytics migration `0015_fact_test_score_receipts` and a connection allowed to write the receipt in the target database. The CLI reserves the benchmark and input mode in `fact_test_score_receipts` before scoring, then saves the policy digest, input pins and test results. The unique database key blocks repeats from other working directories or clients using that database, including a changed policy or an interrupted run. The migration preserves existing receipts on downgrade attempts.
 

@@ -501,6 +501,8 @@ class References:
         }.get(kind)
         if contact_field is not None:
             value = event.get(contact_field)
+            if kind == FactKind.CONTACT_COURT_SIDE and value not in (-1, 1):
+                return []
             return (
                 [
                     Witness(
