@@ -37,7 +37,9 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 [結果schema](result_schema.json) は `summary`、`blockers`、`minors`、`unchecked` を受け付ける。指摘の重大度と根拠の定義は [レビュアーへの指示](finding_instructions.md) に置く。各指摘は対象PRを `prs` に持ち、対象外PRは保存時に `related_prs` へ移す。minorは最大3件。未確認事項は理由付きのテキストで保存する。
 
-blockerが0件なら進行は承認となり、そのままマージ前検証に入る。blockerがあれば親待ちへ移り、親が同じrunを `merge-continue` で再開する。PRコメントには指摘と未確認事項が見出し付きで載る。minorへの対応は任意とする。
+blockerが0件なら進行は承認となり、結果をPRに記録してマージ前検証に入る。blockerがあれば親待ちへ移り、親が同じrunを `merge-continue` で再開する。PRコメントには指摘と未確認事項が見出し付きで載る。minorへの対応は任意とする。
+
+コントローラーの再開時は、保存済み結果を使って認証済みの投稿者とコメント本文を照合し、未投稿分を送る。GitHubの一時障害では同じ結果の投稿を自動で再試行する。minorのみの結果で、公開可能なコメントの投稿が再試行後も失敗した場合は、投稿先を示してマージ前に停止する。私的情報など公開の検査に通らなかった本文はローカルに保存し、`publication_warning` を記録する。
 
 保管中の旧レビュー結果は読み取り時に当時の停止指摘をすべて `blockers` に移し、明示続行の記録を `blocker_continuation` に引き継ぐ。この変換は現行・履歴ラウンドに適用し、照会では保管ファイルを書き換えない。中断した旧runnerのfinalは、その完了と保存schemaの照合が取れた場合に回収する。新規の出力検査は現行schemaを使う。
 

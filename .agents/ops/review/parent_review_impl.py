@@ -6,7 +6,9 @@ import fcntl
 import hashlib
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from json import JSONDecodeError
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any, Literal
 
 from dispatcher.runtime import Runtime, alive, capacity_refusal, gate
@@ -19,6 +21,9 @@ from lib.ops_review.parent_review_policy import (
     saved_result,
 )
 from lib.ops_review.progression import (
+    GITHUB_RETRY_DELAYS,
+    RetryReviewPublication,
+    is_transient_read,
     read,
     review_attempt,
     review_launch_directory,
@@ -34,7 +39,7 @@ from lib.ops_review.review_workspace import (
 )
 from lib.review_settings import policy_agent, runtime_view
 from parent.execution import requirement_body
-from parent.github import GitHub
+from parent.github import GitHub, GitHubWriteError
 from parent.policy import closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
@@ -398,7 +403,12 @@ def run_review(
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     result_path = review_dir / "result.json"
     if result_path.exists():
-        return saved_result(read(result_path))
+        stored = read(result_path)
+        result = saved_result(stored)
+        if "verdict" in stored:
+            # Archived rounds used a different comment body.
+            return result
+        return publish_result(state, directory, gh, result_path, result)
     execution_path = review_dir / "execution.json"
     runner = review_runner(state)
     attempt = 0
@@ -420,7 +430,7 @@ def run_review(
         if not capacity_refusal(record):
             result = completed_result(review_dir, launch, saved, record)
             save_execution(execution_path, "completed", attempt, guarded=guarded)
-            return publish_result(state, directory, gh, saved, result_path, result)
+            return publish_result(state, directory, gh, result_path, result)
         require_matching_runtime(launch, saved, record)
         require_clean_workspace(Path(state["checkout"]), request["review_run_id"])
         save_execution(execution_path, "capacity_deferred", attempt, guarded=guarded)
@@ -668,20 +678,31 @@ def run_review(
     )
     reviewed(operation, result)
     save_execution(execution_path, "completed", attempt, guarded=True)
-    return publish_result(state, directory, gh, materials, result_path, result)
+    return publish_result(state, directory, gh, result_path, result)
+
+
+def retryable_publication(error: Exception) -> bool:
+    if isinstance(error, GitHubWriteError):
+        return error.status in {None, 403, 408, 429, 500, 502, 503, 504}
+    return is_transient_read(error) or isinstance(
+        error, (OSError, JSONDecodeError, TimeoutExpired)
+    )
 
 
 def publish_result(
     state: dict[str, Any],
     directory: Path,
     gh: GitHub,
-    materials: dict[str, Any],
     result_path: Path,
     result: dict[str, Any],
 ) -> dict[str, Any]:
-    # Display copies are not merge evidence. Save the result first; a restarted
-    # controller returns it without replaying publication or launching an agent.
+    # The canonical result is durable before any comment is sent. A restarted
+    # controller can reconcile its display without launching an agent.
     request = state["request"]
+    prs = [p["number"] for p in review_targets(state)]
+    if result.get("reviewed_heads", {}).keys() != {str(pr) for pr in prs}:
+        raise ValueError("saved review does not match its publication targets")
+    prior_errors = result.pop("publication_errors", None)
     root = Path(state["checkout"])
     public = {
         "schema_version": 2,
@@ -707,7 +728,6 @@ def publish_result(
         body += "\n\n### 未確認\n"
         for item in result["unchecked"]:
             body += "\n- " + neutralize_markers(item)
-    errors = []
     try:
         if len(body) > 60000 or str(root) in body or str(directory) in body:
             raise ValueError(
@@ -722,14 +742,30 @@ def publish_result(
         result["publication_errors"] = [{"error": str(exc)}]
         save(result_path, result)
         return result
-    for p in materials["prs"]:
+    errors = []
+    retries = state["review"].get("publication_retries", 0)
+    for pr in prs:
         try:
-            gh.write(
-                "POST", f"repos/{gh.repo}/issues/{p['number']}/comments", {"body": body}
-            )
-        except (ValueError, OSError) as exc:
-            errors.append({"pr": p["number"], "error": str(exc)})
+            with gh.fresh_reads():
+                login = gh.authenticated_login()
+                published = any(
+                    comment.get("body") == body
+                    and (comment.get("user") or {}).get("login") == login
+                    for comment in gh.comments(pr)
+                )
+            if not published:
+                gh.write(
+                    "POST", f"repos/{gh.repo}/issues/{pr}/comments", {"body": body}
+                )
+        except (ValueError, OSError, TimeoutExpired) as exc:
+            if retries < len(GITHUB_RETRY_DELAYS) and retryable_publication(exc):
+                raise RetryReviewPublication(str(exc)) from exc
+            errors.append({"pr": pr, "error": str(exc)})
     if errors:
         result["publication_errors"] = errors
+    if errors or prior_errors is not None:
         save(result_path, result)
+    if errors and result["minors"] and not result["blockers"]:
+        failed_prs = ", ".join(f"#{error['pr']}" for error in errors)
+        raise ValueError(f"review comments could not be published on {failed_prs}")
     return result

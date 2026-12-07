@@ -306,15 +306,17 @@ def summarize(
         ):
             raise ValueError("invalid comparison case or invocation count")
         groups[row["condition"]].append(row)
-        cases.append(
-            {
-                "run_id": row["run_id"],
-                "case_id": row["case_id"],
-                "model": row["model"],
-                "condition": row["condition"],
-                **judged(row, truth[row["case_id"]], judgments.get(row["run_id"])),
-            }
-        )
+        score = {
+            "run_id": row["run_id"],
+            "case_id": row["case_id"],
+            "model": row["model"],
+            "condition": row["condition"],
+            **judged(row, truth[row["case_id"]], judgments.get(row["run_id"])),
+        }
+        output = row.get("output") or {}
+        if "unchecked" in output:
+            score["unchecked"] = output["unchecked"]
+        cases.append(score)
     conditions = {}
     for name in CONDITIONS:
         group = groups[name]
@@ -337,6 +339,7 @@ def summarize(
             or any(p["coverage"] != "reviewed" for p in row["output"].get("prs", []))
             for row in group
         )
+        coverage_measured = all("prs" in (row.get("output") or {}) for row in eligible)
         durations = [row.get("elapsed_seconds") for row in group]
         conditions[name] = {
             "status": "measured" if group else "not_started",
@@ -365,7 +368,9 @@ def summarize(
                 or row["runtime_status"] not in {"completed", "not_invoked"}
                 for row in group
             ),
-            "code_unconfirmed_rate": ratio(code_unknown, len(group)),
+            "code_unconfirmed_rate": (
+                ratio(code_unknown, len(group)) if coverage_measured else None
+            ),
             "evidence_waits": sum(
                 len(p.get("evidence_waits", []))
                 for row in group

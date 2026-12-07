@@ -124,6 +124,7 @@ runtime 失败和无效或缺失输出从质量计数及问题率分母排除，
 失败调用的实测资源仍全部计入。
 runtime 失败计数包含 agent 启动前的失败；正常复用的 `not_invoked` 与失败区分。误报、问题无法确认、代码 `not_reviewed`、
 证据等待、格式失败、runtime 失败及失败并集分别报告。
+条件包含缺少逐 PR 覆盖范围的当前结果时，`code_unconfirmed_rate` 为 `null`。各 run 的 `unchecked` 保留在 `detection` 中。
 额外启动率为含多个独立调用的 episode 数除以已观察 episode 数。
 资格比较的 episode 为案例/模型，选择投影则按案例计算。
 

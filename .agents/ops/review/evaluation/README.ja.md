@@ -141,6 +141,7 @@ runtime失敗と無効・欠落出力は、品質件数と指摘率の分母か�
 親のmatchがあっても検出成功にしない。失敗起動の実測使用量・時間は引き続き加算する。
 runtime失敗件数にはAI起動前の失敗も含める。再利用のための正常な `not_invoked` とは区別する。
 誤指摘、指摘の確認不能、コードの `not_reviewed`、証拠待ち、形式失敗、runtime失敗、失敗の和集合を分ける。
+PRごとの確認範囲を持たない現行結果を含む条件では、`code_unconfirmed_rate` は `null` とする。各runの `unchecked` は `detection` に残す。
 追加起動率は、複数の異なるAI起動を持つepisode数を、観測episode数で割る。
 資格評価のepisodeはケースとモデル、選択射影ではケース単位である。
 

@@ -30,7 +30,7 @@ POLL_SECONDS = 60
 REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
-TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
+GITHUB_RETRY_DELAYS = (10, 20, 40, 60, 60)
 # Knowledge PRs observe GitHub closing their issues after the merge.
 ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
@@ -54,6 +54,10 @@ class RateWait(Exception):
     def __init__(self, resume_at: float, reason: str) -> None:
         super().__init__(reason)
         self.resume_at = resume_at
+
+
+class RetryReviewPublication(Exception):
+    """The saved review is ready and its GitHub display can be retried."""
 
 
 class MergeHold(ValueError):
@@ -266,6 +270,9 @@ def _validate_review(review: dict[str, Any]) -> None:
         or not math.isfinite(review["next_poll"])
     ):
         raise ValueError("invalid review next_poll")
+    retries = review.get("publication_retries", 0)
+    if type(retries) is not int or retries < 0:
+        raise ValueError("invalid review publication retries")
     if review["stage"] == "accepted":
         _object(review, "result")
     if "blocker_continuation" in review:
@@ -556,6 +563,7 @@ class Engine:
             # A normal continuation re-enters the same round. A retry has
             # already reserved a new round in prepare().
             review.update(stage="running")
+            review.pop("publication_retries", None)
         # Advance the notice cursors in the same write as the continuation.
         # A partial continuation leaves other PRs' notices unacknowledged.
         events = self.state["events"]
@@ -628,6 +636,7 @@ class Engine:
                 result = self.backend.review(self.state, self.path.parent)
                 blocked = bool(result["blockers"])
                 review.pop("error", None)
+                review.pop("publication_retries", None)
                 review["result"] = result
                 if blocked:
                     review["changes"] = self.backend.changes(self.state)
@@ -646,6 +655,10 @@ class Engine:
                     return self.state
             except RateWait as exc:
                 self.wait_rate(exc, review)
+            except RetryReviewPublication:
+                retries = review.get("publication_retries", 0)
+                review["publication_retries"] = retries + 1
+                self.later(review, GITHUB_RETRY_DELAYS[retries])
             except Exception as exc:
                 if review["stage"] == "requested" and self.retry_transient_read(
                     review, exc
@@ -746,10 +759,10 @@ class Engine:
         if not is_transient_read(error):
             return False
         retries = observation.get("transient_error", {}).get("retries", 0)
-        if retries >= len(TRANSIENT_READ_DELAYS):
+        if retries >= len(GITHUB_RETRY_DELAYS):
             return False
         observation["transient_error"] = {"retries": retries + 1, "reason": str(error)}
-        self.later(observation, TRANSIENT_READ_DELAYS[retries])
+        self.later(observation, GITHUB_RETRY_DELAYS[retries])
         return True
 
     def wait_mergeability(self, target: dict[str, Any], retries: int) -> None:

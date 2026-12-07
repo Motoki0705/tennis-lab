@@ -859,6 +859,28 @@ def test_minor_match_does_not_count_as_blocking_detection(modules: Any) -> None:
     assert detection["false_negatives"] == 2
 
 
+def test_current_review_reports_unchecked_without_inventing_coverage(
+    modules: Any,
+) -> None:
+    archived, gold, _ = scoring_case()
+    current = observation(
+        "current",
+        output={
+            "summary": "Partial review",
+            "blockers": [],
+            "minors": [],
+            "unchecked": ["Could not retrieve the target code."],
+        },
+    )
+    truth = {"schema_version": 1, "cases": [gold]}
+    archived_report = modules.metrics.summarize([archived], truth)
+    assert archived_report["conditions"]["astra_fixed"]["code_unconfirmed_rate"] == 0.0
+    report = modules.metrics.summarize([archived, current], truth)
+    assert report["conditions"]["astra_fixed"]["code_unconfirmed_rate"] is None
+    by_run = {case["run_id"]: case for case in report["detection"]}
+    assert by_run["current"]["unchecked"] == ["Could not retrieve the target code."]
+
+
 def test_runtime_failure_candidate_is_retained_but_excluded_from_quality(
     modules: Any,
 ) -> None:

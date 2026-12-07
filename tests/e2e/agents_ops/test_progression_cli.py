@@ -110,30 +110,38 @@ def join_controller(state_file: Path) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
 
 
-def interrupt_review(p: ParentEnv, state_file: Path, *, when: str) -> None:
-    # Run the production controller with a process exit at one atomic write.
+def run_review_controller(
+    p: ParentEnv, state_file: Path, *, boundary: str
+) -> subprocess.CompletedProcess[str]:
     entry = """
 import os
 import sys
-from lib.ops_review import merge_gate_impl, parent_review_impl
+from lib.ops_review import merge_gate_impl, progression
+
+boundary = sys.argv[2]
+if boundary == 'publication_retry':
+    progression.GITHUB_RETRY_DELAYS = (0, 0)
+
+from lib.ops_review import parent_review_impl
 
 save = parent_review_impl.save
-boundary = sys.argv[2]
 
 def interrupt(path, value):
-    match = path.parent.name == 'review-1' and path.name == boundary
-    if match and boundary == 'result.json':
+    review = path.parent.name == 'review-1'
+    if review and path.name == 'result.json' and boundary == 'result.json':
         os._exit(75)
     save(path, value)
-    if match and boundary == 'execution.json':
+    if review and (path.name, boundary) in {
+        ('execution.json', 'execution.json'), ('result.json', 'saved_result')
+    }:
         os._exit(75)
 
 parent_review_impl.save = interrupt
 sys.argv[1:] = ['--state', sys.argv[1]]
 sys.exit(merge_gate_impl.main())
 """
-    process = subprocess.run(
-        [sys.executable, "-c", entry, str(state_file), when],
+    return subprocess.run(
+        [sys.executable, "-c", entry, str(state_file), boundary],
         cwd=p.repo,
         env=p.env,
         capture_output=True,
@@ -141,6 +149,10 @@ sys.exit(merge_gate_impl.main())
         timeout=30,
         check=False,
     )
+
+
+def interrupt_review(p: ParentEnv, state_file: Path, *, when: str) -> None:
+    process = run_review_controller(p, state_file, boundary=when)
     assert process.returncode == 75, process.stdout + process.stderr
 
 
@@ -935,6 +947,56 @@ def test_private_review_text_is_not_published_or_rereviewed(
     assert result["review"]["result"]["publication_errors"]
     assert not p.comments(100)
     assert len(calls.read_text().splitlines()) == 1
+
+
+def test_saved_minor_publication_recovers_before_merge(parent_env: ParentEnv) -> None:
+    p = parent_env
+    numbers, fake, calls = prepared(p)
+    (number,) = numbers
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps(
+            {
+                "summary": "Reviewed",
+                "blockers": [],
+                "minors": [
+                    {"prs": numbers, "title": "Shorten docs", "detail": "Repeated."}
+                ],
+                "unchecked": [],
+            }
+        )
+    )
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    state_file = progression_path(p, result)
+    join_controller(state_file)
+    interrupt_review(p, state_file, when="saved_result")
+    assert (state_file.parent / "review-1/result.json").is_file()
+    earlier_events = len(json.loads(state_file.read_text())["events"])
+    assert p.comments(number) == []
+    assert p.state()["prs"][0]["state"] == "open"
+
+    remote = p.state()
+    remote["review_comment_faults"] = {str(number): ["unavailable", "response_lost"]}
+    p.save(remote)
+    recovered = run_review_controller(p, state_file, boundary="publication_retry")
+    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
+    result = json.loads(recovered.stdout)
+    assert result["status"] == "completed"
+    assert result["decisions"] == []
+    assert [e["kind"] for e in result["events"][earlier_events:]] == ["completed"]
+    assert "publication_errors" not in result["review"]["result"]
+    assert len(calls.read_text().splitlines()) == 1
+    (comment,) = p.comments(number)
+    assert "\n### Minor\n\n- Shorten docs" in comment["body"]
+    history = p.calls()
+    posts = [
+        i
+        for i, args in enumerate(history)
+        if f"repos/o/r/issues/{number}/comments" in args and "POST" in args
+    ]
+    assert len(posts) == 2
+    assert posts[-1] < next(
+        i for i, args in enumerate(history) if args[:2] == ["pr", "merge"]
+    )
 
 
 def test_saved_terminal_review_recovers_after_controller_error(

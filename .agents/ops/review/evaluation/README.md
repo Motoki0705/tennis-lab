@@ -167,7 +167,9 @@ match cannot promote it to a successful detection. Failed calls still contribute
 their measured resource use.
 Runtime failures include startup failures before an agent is spawned; no-call reuse with `not_invoked` is reported separately. False findings, finding confirmation failures,
 code `not_reviewed`, evidence waits, format failures, runtime failures and their
-union are reported separately. The additional-launch rate is episodes with more
+union are reported separately. When a condition includes current results without
+per-PR coverage, `code_unconfirmed_rate` is `null`. Each run retains its `unchecked`
+items in `detection`. The additional-launch rate is episodes with more
 than one unique model call divided by observed episodes. An episode is a case/model
 for qualification and a case for the selection projection.
 
