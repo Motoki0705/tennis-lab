@@ -159,9 +159,9 @@ def test_cli_rejects_an_explicit_alternate_gt_pin(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     labels = tmp_path / "synthetic-labels.json"
-    projects = tmp_path / "projects.json"
+    match = tmp_path / "match_001"
     write_json(labels, {})
-    write_json(projects, {})
+    match.mkdir()
     assert (
         main(
             [
@@ -172,8 +172,8 @@ def test_cli_rejects_an_explicit_alternate_gt_pin(
                 str(tmp_path),
                 "--benchmark",
                 str(tmp_path),
-                "--projects",
-                str(projects),
+                "--match-directory",
+                str(match),
                 "--terminal-gt",
                 str(labels),
                 "--terminal-gt-sha256",

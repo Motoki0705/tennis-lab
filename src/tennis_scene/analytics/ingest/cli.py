@@ -36,10 +36,10 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "projects",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
-            PathKind.FILE,
+            PathKind.DIRECTORY,
             must_exist=True,
         ),
         BoundaryPathField(
@@ -65,19 +65,19 @@ def add_commands(
     ):
         parser = commands.add_parser(name, help=help_text)
         parser.add_argument("--release-root", dest="v4_root", required=True, type=Path)
-        parser.add_argument("--projects", required=name == "audit", type=Path)
+        parser.add_argument("--match-directory", required=name == "audit", type=Path)
         parser.add_argument(
             "--data-root",
             type=Path,
             default=PROJECT_ROOT / "data",
-            help="root for Clip Studio's data-relative camera paths",
+            help="root for Human Annotation's data-relative camera paths",
         )
         parser.add_argument("--manual-supplement", type=Path)
         parser.add_argument(
             "--manifest-sha256",
             help="expected release manifest SHA-256 (required for v5, defaults to frozen Meiji V4)",
         )
-        parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
+        parser.add_argument("--annotation-sha256", help="expected match annotation SHA-256")
         if name == "ingest":
             parser.add_argument("--owner-team", required=True, type=positive_int)
             parser.add_argument("--mode", choices=INGEST_MODES, default="gt")
@@ -105,8 +105,8 @@ def _run_auto(args: argparse.Namespace) -> None:
     )
     from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
 
-    if any(value is not None for value in (args.projects, args.projects_sha256, args.manual_supplement)):
-        raise ValueError("Auto ingest rejects projects.json and manual supplement inputs")
+    if any(value is not None for value in (args.match_directory, args.annotation_sha256, args.manual_supplement)):
+        raise ValueError("Auto ingest rejects match annotation and manual supplement inputs")
     if any(value is None for value in (
         args.manifest_sha256, args.match_settings, args.clip_boundaries,
         args.auto_identity_dir, args.identity_links_sha256,
@@ -155,8 +155,8 @@ def run(args: argparse.Namespace) -> None:
             args.match_settings, args.clip_boundaries, args.model_events, args.model_events_sha256,
         )):
             raise ValueError("Automatic match settings and model events require --mode auto")
-        if args.projects is None:
-            raise ValueError("GT and Hybrid ingest require --projects")
+        if args.match_directory is None:
+            raise ValueError("GT and Hybrid ingest require --match-directory")
         if args.mode == "hybrid":
             from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 
@@ -179,7 +179,7 @@ def run(args: argparse.Namespace) -> None:
 
     values = {
         name: value.expanduser().resolve()
-        for name in ("v4_root", "projects", "manual_supplement")
+        for name in ("v4_root", "match_directory", "manual_supplement")
         if (value := getattr(args, name)) is not None
     }
     resolver = PathResolver(
@@ -205,9 +205,9 @@ def run(args: argparse.Namespace) -> None:
         raise ValueError("Hybrid auto_link sidecars require a native SceneResult v5 ingest")
     video = read_scores(
         release,
-        paths.declared("projects").path,
+        paths.declared("match_directory").path,
         resolver,
-        projects_sha256=args.projects_sha256,
+        annotation_sha256=args.annotation_sha256,
     )
     supplement_path = (
         paths.declared("manual_supplement").path

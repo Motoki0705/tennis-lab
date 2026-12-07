@@ -23,7 +23,7 @@ def test_explicit_overfit_mode_reuses_train_windows_for_all_stages(
     root = tmp_path / "dataset"
     index = build_slcs_dataset_fixture(
         root,
-        SLCSFixtureDatasetConfig(videos=("video_000",), num_frames=16),
+        SLCSFixtureDatasetConfig(videos=("match_001",), num_frames=16),
     )
     split_file = root / "splits.json"
     save_split_file(
@@ -157,7 +157,7 @@ def test_setup_reuses_datasets_and_token_caches_across_stages(
 
     def build(split: str) -> SLCSWindowDataset:
         calls.append(split)
-        dataset = original_build(split)
+        dataset: SLCSWindowDataset = original_build(split)
         assert dataset._dino_cache, "Fixture must exercise real eager token caching"
         built[split] = dataset
         return dataset

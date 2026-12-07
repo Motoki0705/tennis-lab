@@ -1,6 +1,6 @@
 # Point outcomes and score reconstruction
 
-This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Clip Studio match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Clip Studio ledger and, when supplied, to the separately frozen point outcome labels.
+This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Human Annotation match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Human Annotation ledger and, when supplied, to the separately frozen point outcome labels.
 
 ## Match sequence benchmark with detailed annotations
 
@@ -63,7 +63,7 @@ Scoring `--split test` requires `--preregistration` with JSON fields `schema_ver
 The scoring projections use the shared [competition rules and match state
 contract](../../../utils/README.md#tennis-match-rules).
 
-`reconstruct_scores` consumes a chronological sequence of point rows with an explicit status, a team winner or a court-side winner, and optional confirmed anchors. It reuses Clip Studio's score position and the soft and hard tennis scoring rules. An anchor carries the before count and the serving team. Each estimate contains before/after scores, serving team, winner team, which court side is A, game/match boundaries and anchor use or a hold reason.
+`reconstruct_scores` consumes a chronological sequence of point rows with an explicit status, a team winner or a court-side winner, and optional confirmed anchors. It reuses Human Annotation's score position and the soft and hard tennis scoring rules. An anchor carries the before count and the serving team. Each estimate contains before/after scores, serving team, winner team, which court side is A, game/match boundaries and anchor use or a hold reason.
 
 A court-side winner maps to A/B using the observed serve side and the serving team calculated from the current score. Court orientation is clip-local. An independently supplied A side or serving team can reveal a contradiction. The Meiji baseline has no independent orientation input, so its inferred team can change when score drift changes the predicted server. The reference server is used by the specified anchors and for evaluation.
 
@@ -85,7 +85,7 @@ mkdir -p outputs/point-outcome
   --benchmark "$benchmark" > outputs/point-outcome/auto-events.json
 
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate \
-  --benchmark "$benchmark" --projects "$meiji/projects.json" \
+  --benchmark "$benchmark" --match-directory "$data_root/tennis_multiview/matches/match_001" \
   --scope development \
   --rows-csv outputs/point-outcome/development.csv \
   > outputs/point-outcome/development.json
@@ -103,7 +103,7 @@ Production Auto ingest stores the rule points itself (see [Infer points from the
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate-stored \
-  --benchmark "$benchmark" --projects "$meiji/projects.json" \
+  --benchmark "$benchmark" --match-directory "$data_root/tennis_multiview/matches/match_001" \
   --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
   --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
   --ingest-run <auto run id> --owner-team <id> > outputs/point-outcome/stored.json

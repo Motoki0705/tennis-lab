@@ -896,7 +896,7 @@
     },
     {
       "count": 13,
-      "file": "tests/integration/tennis_scene/test_clip_studio_web.py",
+      "file": "tests/integration/tennis_scene/test_human_annotation_web.py",
       "phase_s": {
         "call": 10.813579774000118,
         "setup": 0.4252619689996209,
@@ -1049,7 +1049,7 @@
     },
     {
       "count": 1,
-      "file": "tests/unit/tennis_scene/clip_studio/test_review_cli.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_review_cli.py",
       "phase_s": {
         "call": 8.349922438999783,
         "setup": 0.0011659850001706218,
@@ -2993,7 +2993,7 @@
     },
     {
       "count": 9,
-      "file": "tests/unit/tennis_scene/clip_studio/test_sources.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_sources.py",
       "phase_s": {
         "call": 0.23748563199933415,
         "setup": 0.03845285099941975,
@@ -3281,7 +3281,7 @@
     },
     {
       "count": 25,
-      "file": "tests/unit/tennis_scene/clip_studio/test_state.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_state.py",
       "phase_s": {
         "call": 0.013997350999034097,
         "setup": 0.1723697829993398,
@@ -3398,7 +3398,7 @@
     },
     {
       "count": 17,
-      "file": "tests/unit/tennis_scene/clip_studio/test_review.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_review.py",
       "phase_s": {
         "call": 0.015668913000354223,
         "setup": 0.14439555199942333,
@@ -3587,7 +3587,7 @@
     },
     {
       "count": 9,
-      "file": "tests/unit/tennis_scene/clip_studio/test_web.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_web.py",
       "phase_s": {
         "call": 0.05013152100127627,
         "setup": 0.08168549200127018,
@@ -3704,7 +3704,7 @@
     },
     {
       "count": 21,
-      "file": "tests/unit/tennis_scene/clip_studio/test_project.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_project.py",
       "phase_s": {
         "call": 0.014448568999796407,
         "setup": 0.095655968999381,
@@ -3776,7 +3776,7 @@
     },
     {
       "count": 9,
-      "file": "tests/unit/tennis_scene/clip_studio/test_audio_sync.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_audio_sync.py",
       "phase_s": {
         "call": 0.08734195300121428,
         "setup": 0.019727739999325422,
@@ -3983,7 +3983,7 @@
     },
     {
       "count": 10,
-      "file": "tests/unit/tennis_scene/clip_studio/test_render.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_render.py",
       "phase_s": {
         "call": 0.023404005000884354,
         "setup": 0.06083200500006569,
@@ -4325,7 +4325,7 @@
     },
     {
       "count": 9,
-      "file": "tests/unit/tennis_scene/clip_studio/test_initialization.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_initialization.py",
       "phase_s": {
         "call": 0.014211418999821035,
         "setup": 0.04973348699923008,
@@ -4334,7 +4334,7 @@
     },
     {
       "count": 10,
-      "file": "tests/unit/tennis_scene/clip_studio/test_export.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_export.py",
       "phase_s": {
         "call": 0.005713106999792217,
         "setup": 0.05716244499990353,
@@ -4874,7 +4874,7 @@
     },
     {
       "count": 6,
-      "file": "tests/unit/tennis_scene/clip_studio/test_layout.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_layout.py",
       "phase_s": {
         "call": 0.009197053000207234,
         "setup": 0.03276032000076157,
@@ -5261,7 +5261,7 @@
     },
     {
       "count": 3,
-      "file": "tests/unit/tennis_scene/clip_studio/test_web_exporting.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_web_exporting.py",
       "phase_s": {
         "call": 0.007397985999887169,
         "setup": 0.02442230200040285,
@@ -5369,7 +5369,7 @@
     },
     {
       "count": 15,
-      "file": "tests/unit/tennis_scene/clip_studio/test_timeline.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_timeline.py",
       "phase_s": {
         "call": 0.006339444000332151,
         "setup": 0.01903586700109372,
@@ -6440,7 +6440,7 @@
     },
     {
       "count": 7,
-      "file": "tests/unit/tennis_scene/clip_studio/test_imaging.py",
+      "file": "tests/unit/tennis_scene/human_annotation/test_imaging.py",
       "phase_s": {
         "call": 0.0038398580004468386,
         "setup": 0.009455788000195753,
@@ -8142,7 +8142,7 @@
     {
       "count": 13,
       "errors": 0,
-      "fixture": "tests.integration.tennis_scene.test_clip_studio_web.web_client [function]",
+      "fixture": "tests.integration.tennis_scene.test_human_annotation_web.web_client [function]",
       "setup_s": 0.35882614400134116,
       "skipped": 0,
       "xfailed": 0
@@ -8270,7 +8270,7 @@
     {
       "count": 93,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.conftest.path_resolver [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.conftest.path_resolver [function]",
       "setup_s": 0.17146000099864978,
       "skipped": 0,
       "xfailed": 0
@@ -8486,7 +8486,7 @@
     {
       "count": 13,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.test_review.review_data [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.test_review.review_data [function]",
       "setup_s": 0.03354537800032631,
       "skipped": 0,
       "xfailed": 0
@@ -8518,7 +8518,7 @@
     {
       "count": 83,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.conftest.two_camera_project [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.conftest.two_camera_project [function]",
       "setup_s": 0.029505524000796868,
       "skipped": 0,
       "xfailed": 0
@@ -8622,7 +8622,7 @@
     {
       "count": 4,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.test_initialization.runtime [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.test_initialization.runtime [function]",
       "setup_s": 0.015227202999994915,
       "skipped": 0,
       "xfailed": 0
@@ -9022,7 +9022,7 @@
     {
       "count": 33,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.conftest.studio_state [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.conftest.studio_state [function]",
       "setup_s": 0.0018967599999086815,
       "skipped": 0,
       "xfailed": 0
@@ -9078,7 +9078,7 @@
     {
       "count": 65,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.conftest.two_camera_infos [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.conftest.two_camera_infos [function]",
       "setup_s": 0.0014650420007455978,
       "skipped": 0,
       "xfailed": 0
@@ -9086,7 +9086,7 @@
     {
       "count": 6,
       "errors": 0,
-      "fixture": "tests.unit.tennis_scene.clip_studio.test_web.editor [function]",
+      "fixture": "tests.unit.tennis_scene.human_annotation.test_web.editor [function]",
       "setup_s": 0.0013643040001625195,
       "skipped": 0,
       "xfailed": 0

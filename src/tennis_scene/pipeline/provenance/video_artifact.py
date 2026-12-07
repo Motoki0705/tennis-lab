@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.generate_dataset.manifest import validate_id_component
+from src.tennis_scene.match_layout import validate_match_id
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.io import write_json_atomic
@@ -64,10 +64,9 @@ class VideoArtifactConfig:
     rebuild: bool
 
     def __post_init__(self) -> None:
-        if self.action not in {'build', 'load'} or not self.dataset_id or not self.video_id:
-            raise ValueError('video_shared requires explicit build/load and dataset/video IDs')
-        validate_id_component(self.dataset_id, field_name='dataset_id')
-        validate_id_component(self.video_id, field_name='video_id')
+        if self.action not in {'build', 'load'} or self.dataset_id != self.video_id:
+            raise ValueError('video_shared requires explicit build/load and one match ID')
+        validate_match_id(self.video_id)
         for value in (self.request_sha256, self.artifact_digest):
             if value is not None:
                 validate_digest(value)
@@ -79,9 +78,9 @@ class VideoArtifactConfig:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any], resolver: PathResolver) -> VideoArtifactConfig:
-        if any(value[k] is None for k in ('action', 'directory', 'dataset_id', 'video_id')):
+        if any(value[k] is None for k in ('action', 'directory', 'match_id')):
             raise ValueError('video_shared acquisition and scope must be explicit')
-        return cls(value['action'], resolver.resolve(PathRole.ARTIFACT, value['directory']), value['dataset_id'], value['video_id'],
+        return cls(value['action'], resolver.resolve(PathRole.ARTIFACT, value['directory']), value['match_id'], value['match_id'],
                    None if value['request'] is None else resolver.resolve(PathRole.ARTIFACT, value['request']),
                    value['request_sha256'], value['artifact_digest'], value['rebuild'])
 

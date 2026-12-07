@@ -124,7 +124,7 @@ name and canonical E: input; this also applies to alignment scene-root boundarie
 and ClipSource serialization. Its E: subtree is checked for
 escape; undeclared external links, mismatches, missing E: and parent escapes fail.
 Resolved inputs/workspaces remain canonical E: paths. `PathResolver.relative`
-maps a validated reference to its logical DATA-relative name; Clip Studio uses
+maps a validated reference to its logical DATA-relative name; Human Annotation uses
 this for discovery, project serialization and review-CLI configuration. This
 preserves existing serialized names without changing physical workspace paths. Existing real/custom DATA directories and all other
 roles keep ordinary containment rules. Consumers must use this reviewed runtime
@@ -150,7 +150,7 @@ hiding an invalid configured layout.
 
 Initial migration leaves all previous outputs on E: and starts D: output roots
 empty. Copy/hash resident inputs, create the declared external references, and
-pause/restart Clip Studio around the switch; verify both raw videos and processed
+pause/restart Human Annotation around the switch; verify both raw videos and processed
 `projects.json` through their original data-relative paths on D:. Capacity acceptance
 for this migration uses Linux filesystem free space. The [physical D: capacity
 watchdog](../d_capacity/README.md) controls new starts and reads the Windows

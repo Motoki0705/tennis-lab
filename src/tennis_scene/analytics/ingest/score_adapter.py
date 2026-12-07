@@ -1,36 +1,35 @@
-"""Join the frozen timeline to the official Clip Studio point ledger."""
+"""Join the frozen timeline to the official Human Annotation point ledger."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from math import isclose
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.analytics.ingest.published_clip import (
+    match_clip_key,
+    published_raw_suffix,
+)
 from src.tennis_scene.analytics.ingest.v4_reader import (
     V4Clip,
     V4Release,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
-    ClipStudioProjects,
     MatchSettings,
     ScoreStatus,
 )
-from src.tennis_scene.clip_studio.score_chain import score_views
+from src.tennis_scene.human_annotation.score_chain import score_views
+from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.tennis_scoring import ScoreCount, advance_point, match_over
 
 TIME_TOLERANCE_SEC = 1e-9
 POINT_KEY = "point"
-MEIJI_PROJECTS_SHA256 = (
-    "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0"
-)
-
-
 @dataclass(frozen=True)
 class PointIdentityHold:
     reason: str
@@ -118,10 +117,10 @@ class ScoredVideo:
 def _project_sources(clip: V4Clip, sources: tuple[dict[str, str | float], ...]) -> None:
     by_camera = {source["camera_id"]: source for source in sources}
     if by_camera.keys() != set(clip.clip.camera_ids):
-        raise ValueError(f"{clip.clip_id}: camera IDs disagree with projects.json")
+        raise ValueError(f"{clip.clip_id}: camera IDs disagree with match registration")
     for camera in clip.clip.cameras:
         saved = by_camera[camera["camera_id"]]
-        relative = Path(str(saved["path"])).parts
+        relative = published_raw_suffix(camera["camera_id"])
         raw_path, offset = camera.get("source_path"), camera.get("offset_sec")
         if (
             not isinstance(raw_path, str)
@@ -145,7 +144,7 @@ def _time_errors(clip: V4Clip, project_clip: Clip) -> tuple[float, float]:
     end = abs(clip.global_end_sec - project_clip.end_sec)
     if max(start, end) > TIME_TOLERANCE_SEC:
         raise ValueError(
-            f"{clip.clip_id}: source time mismatch with projects.json "
+            f"{clip.clip_id}: source time mismatch with saved rally interval "
             f"(start error {start:.12g} s, end error {end:.12g} s)"
         )
     return start, end
@@ -274,42 +273,39 @@ def _validate_chain(
 
 def read_scores(
     release: V4Release,
-    projects_path: Path,
+    match_directory: Path,
     resolver: PathResolver,
     *,
-    projects_sha256: str | None = None,
+    annotation_sha256: str | None = None,
 ) -> ScoredVideo:
-    path = resolver.validate(PathRole.DATA, projects_path)
-    raw = path.read_bytes()
-    digest = sha256(raw).hexdigest()
-    if projects_sha256 is not None and digest != sha256_value(
-        projects_sha256, "projects_sha256"
+    layout = MatchLayout(resolver.validate(PathRole.DATA, match_directory))
+    project, digest = load_annotation(layout)
+    if annotation_sha256 is not None and digest != sha256_value(
+        annotation_sha256, "annotation_sha256"
     ):
-        raise ValueError("projects.json SHA-256 mismatch")
-    collection = ClipStudioProjects.from_dict(json_object(raw, str(path)), resolver)
-    if (
-        collection.dataset_id != release.dataset_id
-        or release.video_id not in collection.projects
-    ):
-        raise ValueError(
-            "projects.json does not contain the frozen benchmark's dataset/video"
-        )
-    project = collection.projects[release.video_id]
+        raise ValueError("Match annotation SHA-256 mismatch")
     match = project.match
     if match is None:
-        raise ValueError(f"{release.video_id}: projects.json is missing match settings")
+        raise ValueError(f"{layout.match_id}: missing match settings")
     timeline = sorted(
-        project.clips, key=lambda clip: (clip.start_sec, clip.end_sec, clip.name)
+        (replace(clip, name=clip.clip_key) for clip in project.clips),
+        key=lambda clip: (clip.start_sec, clip.end_sec, clip.name),
     )
-    by_name = {clip.clip.clip_name: clip for clip in release.clips}
+    by_name = {
+        match_clip_key(release.dataset_id, clip.clip_id, match_id=layout.match_id): clip
+        for clip in release.clips
+    }
     clip_names = {clip.name for clip in timeline}
     if clip_names != by_name.keys():
         raise ValueError(
-            "projects.json clip IDs differ from V4 "
+            "Match clip IDs differ from the published release "
             f"(missing={sorted(by_name.keys() - clip_names)}, extra={sorted(clip_names - by_name.keys())})"
         )
 
-    sources = tuple(source.to_dict(resolver) for source in project.sources)
+    sources: tuple[dict[str, str | float], ...] = tuple(
+        {"camera_id": source.camera_id, "path": layout.relative(source.path), "offset_sec": source.offset_sec}
+        for source in project.sources
+    )
     time_errors = {}
     for clip in timeline:
         v4 = by_name[clip.name]

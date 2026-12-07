@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
+from src.tennis_scene.analytics.identity.pairs import active_pair_assignments
 from src.utils.tennis_scoring import Side, other_side
 
 Row = dict[str, Any]
@@ -62,7 +63,7 @@ class AttributionReader:
             if row["resolution_status"] == "resolved" and row["global_player_id"]
         }
         self.identities = group_rows(identities, "clip_id")
-        assignments = tables["team_pair_assignments"]
+        assignments = active_pair_assignments(tables["team_pair_assignments"])
         self.pairs = group_rows(assignments, "clip_id")
         if (identities or assignments) and "shot_attributions" not in tables:
             raise ValueError(
@@ -73,7 +74,8 @@ class AttributionReader:
         if len(self.attributions) != len(attributions):
             raise ValueError("Multiple S3 shot_attributions rows for one ball event")
         self._require_one_version(identities, "mapping_version")
-        self._require_one_version(assignments, "assignment_version")
+        for clip_assignments in self.pairs.values():
+            self._require_one_version(clip_assignments, "assignment_version")
 
     @staticmethod
     def _require_one_version(rows: list[Row], column: str) -> None:

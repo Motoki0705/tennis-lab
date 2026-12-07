@@ -18,6 +18,7 @@ from src.tennis_scene.analytics.events import (
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
+from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
 from src.tennis_scene.analytics.ingest.v4_reader import (
     _BenchmarkFiles,
     _clip_timeline,
@@ -28,15 +29,14 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
     read_unlabeled_observations,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.generate_dataset.manifest import (
+    AUTO_WINDOW_RELEASE_SCHEMA,
+    split_clip_id,
+)
+from src.tennis_scene.human_annotation.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
-)
-from src.tennis_scene.generate_dataset.manifest import (
-    AUTO_WINDOW_RELEASE_SCHEMA,
-    ClipManifest,
-    split_clip_id,
 )
 from src.tennis_scene.player_identity.sidecars import (
     IDENTITY_FEATURES_NODE,
@@ -92,7 +92,7 @@ def read_settings(path: Path) -> AutoSettings:
 
 @dataclass(frozen=True)
 class AutoClip:
-    clip: ClipManifest
+    clip: PublishedClipManifest
     split: str
     start: float
     end: float

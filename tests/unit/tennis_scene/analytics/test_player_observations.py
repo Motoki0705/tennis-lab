@@ -15,6 +15,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
 )
+from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
 from src.tennis_scene.analytics.player_observations.__main__ import main
 from src.tennis_scene.analytics.player_observations.audit import (
@@ -42,7 +43,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
 )
 from src.tennis_scene.ball_events.observations import PlayerEvidence
-from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_rules import ScoringRules
@@ -106,7 +106,7 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
         _event("bounce", 19, "bounce", "bounce"),
         _event("r", 23, "shot", "groundstroke_forehand"),
     )
-    clip = ClipManifest(
+    clip = PublishedClipManifest(
         Path("."),
         "meiji_4cam",
         CLIP_ID,
@@ -280,12 +280,12 @@ def test_generate_rejects_evaluation_arguments(
                 "gt_id",
                 "--opening-a-end",
                 "1",
-                "--projects",
+                "--match-directory",
                 str(tmp_path / "projects.json"),
             ]
         )
     assert exc.value.code == 2
-    assert "unrecognized arguments: --projects" in capsys.readouterr().err
+    assert "unrecognized arguments: --match-directory" in capsys.readouterr().err
 
 
 def test_generation_validates_benchmark_kind_before_loading(

@@ -39,7 +39,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
 from src.tennis_scene.analytics.statistics_sequence import (
     SequenceRatePopulation,
 )
-from src.tennis_scene.clip_studio.project import MatchSettings, count_to_dict
+from src.tennis_scene.human_annotation.project import MatchSettings, count_to_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ScoreCount,
