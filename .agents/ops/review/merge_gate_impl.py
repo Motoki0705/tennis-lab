@@ -18,9 +18,11 @@ from issues import Issue
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     Engine,
+    display_event,
     new_state,
     read,
     read_controller_state,
+    read_state,
     review_attempt,
     review_launch_directory,
     save,
@@ -328,9 +330,9 @@ def parked(store: Store, repo: str, parent: int | None) -> dict[str, Any]:
                 continue
             event = next(
                 (
-                    e
-                    for e in reversed(state["events"])
-                    if e["kind"] in {"major", "parent_wait"}
+                    event
+                    for raw in reversed(state["events"])
+                    if (event := display_event(raw))["kind"] in {"blocker", "parent_wait"}
                 ),
                 {},
             )
@@ -479,7 +481,7 @@ def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
 
 
 def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
-    state = read(path)
+    state = read_state(path)
     result = {
         "review_run_id": state["id"],
         "status": state["status"],
@@ -495,7 +497,7 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
             {k: v for k, v in t.items() if k != "worker"}
             for t in state["targets"].values()
         ],
-        "events": state["events"],
+        "events": [display_event(event) for event in state["events"]],
         "review_usage": review_usage(path, state),
         "decisions": state["decisions"],
     }
@@ -527,7 +529,7 @@ def start(path: Path) -> None:
         # controller may already own the run or have advanced its state.
         try:
             with controller_lock(path):
-                if read(path) == state:
+                if read_state(path) == state:
                     store = Store(path.parents[2])
                     Engine(path, LiveBackend(state, store), state=state).block_start(
                         None, "controller_start_failed"

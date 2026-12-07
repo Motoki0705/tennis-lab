@@ -844,6 +844,21 @@ def test_parent_classification_must_be_complete_and_unambiguous(
         modules.metrics.judged(row, gold["findings"], judgment)
 
 
+def test_minor_match_does_not_count_as_blocking_detection(modules: Any) -> None:
+    row, gold, judgment = scoring_case()
+    row["output"] = {
+        "summary": "Reviewed",
+        "blockers": [],
+        "minors": [{"prs": [1699], "title": "Guard", "detail": "The gold defect."}],
+        "unchecked": ["Runtime unavailable"],
+    }
+    judgment["matches"][0]["finding_id"] = "minor-1"
+    judgment["other_findings"] = []
+    detection = modules.metrics.judged(row, gold["findings"], judgment)
+    assert detection["true_positives"] == 0
+    assert detection["false_negatives"] == 2
+
+
 def test_runtime_failure_candidate_is_retained_but_excluded_from_quality(
     modules: Any,
 ) -> None:

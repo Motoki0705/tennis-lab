@@ -1,4 +1,4 @@
-"""One broad review result: approve or major findings. No merge authorization."""
+"""Validate review findings and decode the results of archived rounds."""
 
 from __future__ import annotations
 
@@ -10,40 +10,100 @@ from parent.policy import nonempty, object_value
 from parent.state import unique_object
 
 PREFIX = "<!-- parent-review:v1 "
+RESULT_FIELDS = {"summary", "blockers", "minors", "unchecked"}
+FINDING_FIELDS = {"prs", "title", "detail"}
+RESULT_METADATA = {"reviewed_heads", "runtime", "publication_errors"}
+MINOR_LIMIT = 3
 
 
 def load_json(text: str) -> Any:
     return json.loads(text, object_pairs_hook=unique_object)
 
 
-def parse_output(text: str, numbers: Sequence[int]) -> dict[str, Any]:
-    value = object_value(load_json(text))
-    if set(value) != {"verdict", "summary", "major"}:
-        raise ValueError("review requires verdict, summary and major")
-    nonempty(value["summary"], "review summary")
-    if value["verdict"] not in ("approve", "major") or not isinstance(
-        value["major"], list
-    ):
-        raise ValueError("review must approve or list major findings")
-    for finding in value["major"]:
+def _pr_numbers(value: Any) -> list[int]:
+    if not isinstance(value, list) or any(type(n) is not int or n < 1 for n in value):
+        raise ValueError("finding requires positive integer PR numbers")
+    return value
+
+
+def _validate_result(
+    result: dict[str, Any], numbers: set[int] | None
+) -> dict[str, Any]:
+    # A saved result already has normalized PR references and can carry runtime
+    # evidence. The reviewer's wire format cannot supply either of those fields.
+    metadata = RESULT_METADATA if numbers is None else set()
+    if set(result) - metadata != RESULT_FIELDS:
+        raise ValueError("review requires summary, blockers, minors and unchecked")
+    nonempty(result["summary"], "review summary")
+    for key in ("blockers", "minors", "unchecked"):
+        if not isinstance(result[key], list):
+            raise ValueError(f"review {key} must be a list")
+    if len(result["minors"]) > MINOR_LIMIT:
+        raise ValueError(f"review can include at most {MINOR_LIMIT} minor findings")
+    for entry in result["unchecked"]:
+        nonempty(entry, "unchecked item")
+    for finding in [*result["blockers"], *result["minors"]]:
         finding = object_value(finding)
-        if set(finding) != {"prs", "title", "detail"}:
-            raise ValueError("major finding requires prs, title and detail")
-        prs = finding["prs"]
-        if not isinstance(prs, list) or any(type(n) is not int or n < 1 for n in prs):
-            raise ValueError("major finding requires positive integer PR numbers")
-        covered = [n for n in prs if n in numbers]
+        related_field = {"related_prs"} if numbers is None else set()
+        if set(finding) - related_field != FINDING_FIELDS:
+            raise ValueError("finding requires prs, title and detail")
+        prs = _pr_numbers(finding["prs"])
+        covered = prs if numbers is None else [n for n in prs if n in numbers]
         if not covered or len(set(covered)) != len(covered):
-            raise ValueError("major finding must identify unique reviewed PRs")
+            raise ValueError("finding must identify unique reviewed PRs")
         nonempty(finding["title"], "finding title")
         nonempty(finding["detail"], "finding detail")
-        finding["prs"] = covered
-        related = list(dict.fromkeys(n for n in prs if n not in numbers))
-        if related:
-            finding["related_prs"] = related
-    if (value["verdict"] == "approve") != (not value["major"]):
-        raise ValueError("review verdict and major findings disagree")
-    return value
+        if numbers is None:
+            related = _pr_numbers(finding.get("related_prs", []))
+            if len(set(related)) != len(related) or set(related).intersection(prs):
+                raise ValueError("finding has invalid related PRs")
+        else:
+            finding["prs"] = covered
+            related = list(dict.fromkeys(n for n in prs if n not in numbers))
+            if related:
+                finding["related_prs"] = related
+    if "reviewed_heads" in result:
+        object_value(result["reviewed_heads"])
+    return result
+
+
+def parse_output(text: str, numbers: Sequence[int]) -> dict[str, Any]:
+    return _validate_result(object_value(load_json(text)), set(numbers))
+
+
+def _archived_result(result: dict[str, Any]) -> dict[str, Any]:
+    verdict, findings = result.get("verdict"), result.get("major")
+    if (
+        verdict not in ("approve", "major")
+        or not isinstance(findings, list)
+        or (verdict == "major") != bool(findings)
+        or RESULT_FIELDS.difference({"summary"}).intersection(result)
+    ):
+        raise ValueError("invalid archived review verdict or findings")
+    return {
+        **{
+            key: value
+            for key, value in result.items()
+            if key not in {"verdict", "major"}
+        },
+        "blockers": findings,
+        "minors": [],
+        "unchecked": [],
+    }
+
+
+def saved_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep every historical merge hold when reading results from disk."""
+    if "verdict" in result or "major" in result:
+        result = _archived_result(result)
+    return _validate_result(result, None)
+
+
+def parse_archived_output(text: str, numbers: Sequence[int]) -> dict[str, Any]:
+    """Decode a final whose completed runner was pinned to the archived schema."""
+    return _validate_result(
+        _archived_result(object_value(load_json(text))), set(numbers)
+    )
 
 
 def marker(record: Mapping[str, Any]) -> str:

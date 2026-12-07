@@ -40,7 +40,7 @@
 
 正式レビューの対象差分・受入範囲・実行根拠のいずれかが変わった場合は、新しい条件を `review_instruction` に記す。同じ条件とレビュー資料を照合できた場合は、保存済み結果を使って現 HEAD のマージ前検証から再開する。記録専用 PR のマージ送信前は、[現 HEAD の受入確認 JSON](review.md#記録専用prをマージする) を `knowledge_evidence` オブジェクトに入れる。
 
-結び直した run の major 対応や自動修正では、修正 HEAD と比較を一緒に保存する。以後に merge-base が変わった場合は親待ちになる。新しい比較を確認し、同じ run に改めて `merge-rebind` を実行する。
+結び直した run の blocker 対応や自動修正では、修正 HEAD と比較を一緒に保存する。以後に merge-base が変わった場合は親待ちになる。新しい比較を確認し、同じ run に改めて `merge-rebind` を実行する。
 
 結び直しの結果を確認してから `merge-continue --run-id RUN --instruction-file FILE` を実行する。記録専用 PR は受入確認 JSON を FILE に指定する。マージ送信の記録がある run は、保存済みの merge HEAD と GitHub のマージ結果を照合したうえで後確認へ進む。
 
@@ -60,6 +60,6 @@
 
 通常の修正は同じワーカーのsession・branch・worktreeで継続する。手動委任で元sessionが使えないと保存記録から確かめた場合に限り、`run-worker --replace-session --prompt-file next.md --restart-evidence-file reason.md` で次の指示と、終了・再開不能の証拠を渡す。
 
-旧Astra担当に修正が残るときは、終了・回収を確認し、元のPR・branch・worktree、残るmajorと検証結果を引き継ぐ。手動は `delegate --handoff-from-astra 旧委任ID --restart-evidence-file 引継ぎ文` のあと通常の `run-worker`、自律は `start-worker --handoff-from-astra 旧委任ID --handoff-evidence-file 引継ぎ文`。各コマンドには通常の担当・worktree等の引数も渡す。
+旧Astra担当に修正が残るときは、終了・回収を確認し、元のPR・branch・worktree、残るblockerと検証結果を引き継ぐ。手動は `delegate --handoff-from-astra 旧委任ID --restart-evidence-file 引継ぎ文` のあと通常の `run-worker`、自律は `start-worker --handoff-from-astra 旧委任ID --handoff-evidence-file 引継ぎ文`。各コマンドには通常の担当・worktree等の引数も渡す。
 
 CLI更新後は新しいcheckoutから同じstateを使う。version 1のregistryを移す場合は全親の呼出元を揃えてから `state-migrate`。退避した `registry-v1.backup.json` には移行後の更新が含まれないため、復旧時は現在の親別記録と照合する。

@@ -105,6 +105,19 @@ def findings(row: dict[str, Any]) -> list[dict[str, Any]]:
     output = row.get("output")
     if output is None:
         return []
+    if "blockers" in output:
+        return [
+            {
+                "id": f"{severity}-{i}",
+                "severity": severity,
+                "title": f["title"],
+                "detail": f["detail"],
+                "path": None,
+                "line": None,
+            }
+            for severity, field in (("blocker", "blockers"), ("minor", "minors"))
+            for i, f in enumerate(output[field], 1)
+        ]
     if "major" in output:
         return [
             {
@@ -179,7 +192,8 @@ def judged(
                 raise ValueError("invalid parent finding match")
             if match["finding_id"] in classified:
                 raise ValueError("duplicate match or multiple gold IDs for one finding")
-            matched.add(match["gold_id"])
+            if emitted[match["finding_id"]].get("severity") != "minor":
+                matched.add(match["gold_id"])
             classified.add(match["finding_id"])
         for item in judgment["other_findings"]:
             if (

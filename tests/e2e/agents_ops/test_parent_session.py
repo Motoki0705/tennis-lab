@@ -2586,7 +2586,7 @@ def make_review_env(
     fake.chmod(0o755)
     output = p.root / "review-output.json"
     output.write_text(
-        json.dumps({"verdict": "approve", "summary": "Reviewed fixture", "major": []})
+        json.dumps({"summary": "Reviewed fixture", "blockers": [], "minors": [], "unchecked": []})
     )
     calls = p.root / "review-calls.jsonl"
     calls.touch()

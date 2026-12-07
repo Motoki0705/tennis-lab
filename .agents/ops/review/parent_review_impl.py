@@ -12,7 +12,12 @@ from typing import Any, Literal
 from dispatcher.runtime import Runtime, alive, capacity_refusal, gate
 from lib.agent_events import runtime_errors_failed
 from lib.d_capacity import CapacityError
-from lib.ops_review.parent_review_policy import marker, parse_output
+from lib.ops_review.parent_review_policy import (
+    marker,
+    parse_archived_output,
+    parse_output,
+    saved_result,
+)
 from lib.ops_review.progression import (
     read,
     review_attempt,
@@ -40,6 +45,13 @@ OPS = ops_root()
 HERE = OPS / "review"
 MAX_REVIEW_ATTEMPTS = 3
 RETRYABLE_END_REASONS = {"runtime_error", "startup_failed", "usage_limit"}
+# Both former broad-review schemas occur in persisted runner evidence. Only a
+# completed and matching launch pinned to one of those schemas can recover its
+# archived final through the adapter.
+ARCHIVED_SCHEMA_DIGESTS = {
+    "5301f5b05194ef1c1831b49309976138f5cbc97a4b5f76c28097cf5378e33e09",
+    "5a03415a1f26aa88e20b0f7bb31f39fe88939dddad956f0df1fb96e08e4a4a45",
+}
 RUNTIME_INITIALIZATION_FILES = {
     "session.lock",
     "review-selection.json",
@@ -351,10 +363,17 @@ def completed_result(
     ):
         raise ValueError("review runtime did not complete and clean up")
     require_matching_runtime(launch, materials, record)
-    final = launch / "agent-runtime/final.md"
-    result = parse_output(
-        final.read_text(), [entry["number"] for entry in materials["prs"]]
-    )
+    runtime = launch / "agent-runtime"
+    final = (runtime / "final.md").read_text()
+    numbers = [entry["number"] for entry in materials["prs"]]
+    schema_digest = record["contract"].get("json_schema_sha256")
+    if schema_digest in ARCHIVED_SCHEMA_DIGESTS:
+        archived_schema = (runtime / "output-schema.json").read_bytes()
+        if hashlib.sha256(archived_schema).hexdigest() != schema_digest:
+            raise ValueError("archived review schema differs from the completed launch")
+        result = parse_archived_output(final, numbers)
+    else:
+        result = parse_output(final, numbers)
     result.update(
         reviewed_heads={
             str(entry["number"]): entry["head_sha"] for entry in materials["prs"]
@@ -379,7 +398,7 @@ def run_review(
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     result_path = review_dir / "result.json"
     if result_path.exists():
-        return read(result_path)
+        return saved_result(read(result_path))
     execution_path = review_dir / "execution.json"
     runner = review_runner(state)
     attempt = 0
@@ -672,14 +691,22 @@ def publish_result(
         **result,
     }
     body = marker(public) + "\n\n" + neutralize_markers(result["summary"])
-    for finding in result["major"]:
-        body += "\n\n- " + neutralize_markers(
-            finding["title"] + ": " + finding["detail"]
-        )
-        if related := finding.get("related_prs"):
-            targets = ", ".join(f"#{n}" for n in finding["prs"])
-            references = ", ".join(f"#{n}" for n in related)
-            body += f"\n  対象 PR {targets}。参照 PR {references}。"
+    for field, heading in (("blockers", "Blocker"), ("minors", "Minor")):
+        if not result[field]:
+            continue
+        body += f"\n\n### {heading}\n"
+        for finding in result[field]:
+            body += "\n- " + neutralize_markers(
+                finding["title"] + "。 " + finding["detail"]
+            )
+            if related := finding.get("related_prs"):
+                targets = ", ".join(f"#{n}" for n in finding["prs"])
+                references = ", ".join(f"#{n}" for n in related)
+                body += f"\n  対象 PR {targets}。参照 PR {references}。"
+    if result["unchecked"]:
+        body += "\n\n### 未確認\n"
+        for item in result["unchecked"]:
+            body += "\n- " + neutralize_markers(item)
     errors = []
     try:
         if len(body) > 60000 or str(root) in body or str(directory) in body:

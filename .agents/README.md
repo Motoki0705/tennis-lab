@@ -83,7 +83,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **自律割当された親**: dispatcherのbootstrapで予約と実行根拠を受理し、[開発workflow](skills/parent-session/references/dispatch.md) で実装子から実merge/closeまで照合する。自律根拠を人間合意に読み替えない。委任先の既定とdshの明示指定は [AGENTS.md](../AGENTS.md#開発ルール) に従う。
 - **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しと手動委任の自動再開は [parent-session](skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) に従う。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
-- **merge**: PR CI・main push CIは使用せず（`.github/workflows/ci.yml`・`knowledge.yml`・`tennis-web.yml` は手動 `workflow_dispatch` のみ）、親がレビュー依頼を1回出し、大局レビュー、軽いgate（PR形状・競合修正・人間制御・先行依存）、merge後確認をCLIが自動進行する。親がmajorの対応を確認したらCIを待たずにそのままマージを続行する。記録専用PRはローカルで `kg_validate.py` / `kg_repro_paths.py` を検証してマージする。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
+- **merge**: PR CI・main push CIは使用せず（`.github/workflows/ci.yml`・`knowledge.yml`・`tennis-web.yml` は手動 `workflow_dispatch` のみ）、親がレビュー依頼を1回出し、大局レビュー、軽いgate（PR形状・競合修正・人間制御・先行依存）、merge後確認をCLIが自動進行する。blockerがあれば親が対応を確認し、続行を指示する。記録専用PRはローカルで `kg_validate.py` / `kg_repro_paths.py` を検証してマージする。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
 
 ## 研究ループ（概要）
 

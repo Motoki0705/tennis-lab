@@ -67,8 +67,8 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 - `--after-run` の待機中は、後続の未登録・自動再開の枠待ち・予約済み・登録済みを `wait_target` として標準エラーに表示する。指定したrunに終了記録があるかも表示する。現在のrunを確認したい場合は `--after-run` を省いた例を使う。起動を予定している場合はそのまま待機できる。
 - `wait_state=ended` は、宣言を受けた監視と自動再開がある場合はその一連の終了まで含む。最後のrunの成否は `runner_summary`、成果は `final_file`、監視の成否・親の判断・再開回数は `followup` で確認する。終了コード124は読取側の時間満了。同じ指定で再待機できる。終了コード2は理由を読んで [復旧](recovery.md) へ進む。
 - 手動親は `wait-worker` を起動していない場合も、呼び鈴や `worker_results` のIDを `inspect-worker --child 1217 --worker primary --result-id RESULT_ID` に渡して、終了したrunの `followup` と `final_file` を確認できる。通知と待機が両方届いた場合は `worker_result_id` で照合する。他の操作で対応した結果は `ack-worker-result --id RESULT_ID` で記録する。[CLIの通知と対応済みの定義](../../../ops/parent/README.md#ワーカー終端通知)
-- 通常PRの実装やmajor修正の依頼には、[ローカルqueue・長時間コマンドの待機](#ローカルqueue長時間コマンドの待機) に沿って引き渡し条件を書く。親は `done` のターンの終了・回収とローカル検証の結果を照合し、[レビューとマージ](review.md) に進む。
-- 調査だけを任せるターンは `--planning`。結果から次の方針を決め、必要に応じて `decide-worker-plan` で回答を結び付ける。同じ担当に続きやmajor修正を頼むときは、終了・回収を照合して手動の `run-worker --resume` または自律の `continue-worker` を使う。
+- 通常PRの実装やblocker修正の依頼には、[ローカルqueue・長時間コマンドの待機](#ローカルqueue長時間コマンドの待機) に沿って引き渡し条件を書く。親は `done` のターンの終了・回収とローカル検証の結果を照合し、[レビューとマージ](review.md) に進む。
+- 調査だけを任せるターンは `--planning`。結果から次の方針を決め、必要に応じて `decide-worker-plan` で回答を結び付ける。同じ担当に続きやblocker修正を頼むときは、終了・回収を照合して手動の `run-worker --resume` または自律の `continue-worker` を使う。
 - 補助担当はcommitまたは測定結果を返す。統合担当が競合を解消して統合HEADを検証し、担当Issueを閉じるPRに `Closes #1217` を書く。親はPRのbranch・HEADと条件ごとの証拠を確かめ、[レビューとマージ](review.md) の手順に進む。個別に受入だけを記録する場合は `record-result`。
 - 複数担当の一人を止めるには `stop-worker --worker 名前`。Issue全体の保留は `stop` を使う。自律親で担当が一人のときの `stop-worker` は、対象Issueを保留し、依存して保留されたjobにも停止を要求する。影響先は `launch_plan` で確認する。停止要求だけでは終了・枠解放は確定しない。[終了が不明な場合](recovery.md)
 
@@ -110,7 +110,7 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 
 [共通のワーカー指示](../../../ops/parent/worker_prompt.md) が、最終メッセージ末尾の `PARENT_RESULT` の形式を定める。親が書く具体指示も、投入／push／長時間ローカルコマンド起動までの作業と、結果を受け取ってからの作業に区切る。
 
-- 通常PR・major修正では、PR CIを使用しないため、変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカル検証に指定する。workerはローカル検証・pre-commit・規約テストを通してpushし、ready PRの番号・完全なHEAD・検証結果を報告して `state: "done"` を返す。正式レビューとコンフリクト時の自動修復・マージは [レビュー進行](review.md) が担当する。
+- 通常PR・blocker修正では、PR CIを使用しないため、変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカル検証に指定する。workerはローカル検証・pre-commit・規約テストを通してpushし、ready PRの番号・完全なHEAD・検証結果を報告して `state: "done"` を返す。正式レビューとコンフリクト時の自動修復・マージは [レビュー進行](review.md) が担当する。
 - push前の規約テストは、ターン内に終わる見込みがあり共有資源枠を即時取得できる場合に `--no-resource-wait` 付きで実行できる。枠待ち（終了値75）、長時間の見込み、または同オプションが未導入の場合は `tl parent-local-jobs start --name prepush -- .venv/bin/python -m scripts.ci_metrics.prepush` で同じHEAD・選択条件を投入する。規約テストの見積もりに未対応のCLIでは `--cpu-slots 1 --memory-mib 3072` を `--` の前に明示する。workerは `job_id` を `kind: "local"` で宣言し、結果を受け取ったターンで成功を確認してからpushする。
 - 計測の例「条件AとBを共有queueに投入し、両方のjob IDを宣言して終了。結果を受け取ったターンで集計して記録する」
 - 長時間ローカル検証の例「固定入力での再現テストを `tl parent-local-jobs start` で起動し、`job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認する」

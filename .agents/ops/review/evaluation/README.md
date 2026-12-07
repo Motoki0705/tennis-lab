@@ -11,7 +11,7 @@ record the measurements and completed parent adjudication. The result report
 contains the parent's policy decision; formal review acceptance remains pending.
 Normal pytest runs only offline contract tests; it never runs the comparison.
 
-Historical requests, outputs and measurements stay unchanged. Current executions use the broad approve/major output; archived outputs are read with their saved schema. Evaluation observations cannot authorize production merges.
+Historical requests, outputs and measurements stay unchanged. Current executions use the [formal review output](../README.md#正式レビュー結果) with blocker, minor and unchecked items. Archived outputs use their saved schema. Evaluation observations cannot authorize production merges.
 
 
 ## Frozen material
@@ -158,7 +158,7 @@ produces the following distinct views:
   not added to physical usage. Combining additional findings requires the parent's
   joint adjudication; per-run true positives must not be summed as a joint score.
 
-Detection/miss counts use distinct gold IDs, with blocker/major breakdowns. Before
+Detection and miss counts use distinct gold IDs and their historical severity. In current results, a gold finding counts as detected when it matches a blocker. Before
 parent adjudication, counts are pending rather than zero. Runtime failures and
 invalid/missing outputs are excluded from quality counts and finding-rate
 denominators, and keep the comparison incomplete. A recoverable final from a

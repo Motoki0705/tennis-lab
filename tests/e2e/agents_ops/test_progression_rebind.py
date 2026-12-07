@@ -79,7 +79,7 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     conflicted(p)
     initial = request(p, numbers, fake)
     assert initial["status"] == "parent_wait"
-    assert initial["review"]["result"]["verdict"] == "approve"
+    assert initial["review"]["result"]["blockers"] == []
     path = progression_path(p, initial)
     join_controller(path)
     before = path.read_bytes()
@@ -116,16 +116,17 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
         "round": 2,
         "rebind_heads": {str(numbers[0]): spec["prs"][0]["head_sha"]},
     }
-    assert result["review_history"][0]["result"]["verdict"] == "approve"
+    assert result["review_history"][0]["result"]["blockers"] == []
     assert len(calls.read_text().splitlines()) == 1
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps(
             {
-                "verdict": "major",
+                "minors": [],
+                "unchecked": [],
                 "summary": "変更後の受入条件の不具合",
-                "major": [
+                "blockers": [
                     {"prs": numbers, "title": "新条件の修正", "detail": "修正と再検証"}
                 ],
             }
@@ -142,7 +143,7 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
         ).stdout
     )
     assert resumed["review_run_id"] == initial["review_run_id"]
-    assert resumed["review"]["result"]["verdict"] == "major"
+    assert resumed["review"]["result"]["blockers"]
     assert len(calls.read_text().splitlines()) == 2
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
     join_controller(path)
@@ -187,7 +188,7 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     )
     assert rebound["review"]["round"] == 3
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
-        json.dumps({"verdict": "approve", "summary": "新比較を確認", "major": []})
+        json.dumps({"summary": "新比較を確認", "blockers": [], "minors": [], "unchecked": []})
     )
     done = json.loads(
         p.cli(

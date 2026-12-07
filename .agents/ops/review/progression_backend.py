@@ -879,7 +879,7 @@ class LiveBackend:
                 return  # The durable private event remains visible to the new owner.
             row = self.store.parents[self.key]
             autonomous = dispatcher_owned(row)
-            if not autonomous and event["kind"] not in progression_notify.KINDS:
+            if not autonomous and not progression_notify.handles_event(event):
                 return
             delivered = row.setdefault("progression_notifications", {})
             token = f"{state['id']}:{event['id']}"
