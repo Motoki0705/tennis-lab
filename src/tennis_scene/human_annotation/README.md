@@ -25,7 +25,8 @@ tennis_multiview/matches/match_001/
 ├── human_annotation/
 │   ├── sync.json
 │   ├── clips.json
-│   └── score.json
+│   ├── score.json
+│   └── point_outcome_review.json
 └── clips/
     └── clip_000/
         ├── clip.json
@@ -63,6 +64,22 @@ tennis_multiview/matches/match_001/
 | 出力不足 | メタデータまたは動画が欠けている |
 | 不一致 | 編集した区間や時差と既存出力が異なる |
 | 確認失敗 | スキーマや時刻が不正で照合できない |
+
+## ポイント終了原因の確認
+
+試合内の AI 推定と順次適用した人のレビューを、クリップごとの同期映像で確認できます。
+
+```bash
+.venv/bin/python -m src.tennis_scene.human_annotation.point_outcome_review \
+  --match-directory data/tennis_multiview/matches/match_001 \
+  --output outputs/point-outcome-review --clip clip_008
+```
+
+出力の `index.html` をブラウザで開きます。`--clip` は複数指定でき、省略すると全クリップを生成します。
+「レビューJSONを保存」はその回を履歴末尾に追加したファイルを出力します。
+`human_annotation/point_outcome_review.json` はレビューの日付、役割、参照した入力のハッシュ、
+訂正内容を保持します。ハッシュは直前の判定、イベントの証拠、映像のハッシュを含む注釈を結び付けます。
+素材を作る前に映像を照合し、確定した終了原因は読み込み時に適用順に合成します。 [合成の契約](../point_outcomes.py)
 
 ## 編集の流れ
 

@@ -33,7 +33,7 @@ REGISTRATION = {
 }
 
 
-def _test_args(players: Path, terminal: Path) -> list[str]:
+def _test_args(players: Path) -> list[str]:
     return [
         "evaluate",
         "--split",
@@ -42,14 +42,12 @@ def _test_args(players: Path, terminal: Path) -> list[str]:
         "candidate-1",
         "--players",
         str(players),
-        "--terminal-reference",
-        str(terminal),
         "--terminal-reference-sha256",
         REFERENCE_PIN,
     ]
 
 
-ARGS = _test_args(Path("unopened/players.json"), Path("unopened/gt.json"))
+ARGS = _test_args(Path("unopened/players.json"))
 
 
 def test_terminal_reference_reports_whole_match_eligibility_and_only_selected_exclusions() -> None:
@@ -84,7 +82,7 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
         cli.main([*ARGS, "--sequence-rules", "legacy"])
-    assert "--terminal-mode" in capsys.readouterr().err
+    assert "the following arguments are required: --terminal-mode" in capsys.readouterr().err
 
 
 def test_missing_sequence_rules_are_rejected_at_the_cli(
@@ -92,7 +90,7 @@ def test_missing_sequence_rules_are_rejected_at_the_cli(
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
         cli.main([*ARGS, "--terminal-mode", "unconstrained"])
-    assert "--sequence-rules" in capsys.readouterr().err
+    assert "the following arguments are required: --sequence-rules" in capsys.readouterr().err
 
 
 @pytest.fixture
@@ -101,7 +99,7 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
         "root": tmp_path,
         "resolver": cli._resolver(tmp_path),
         "players": tmp_path / "players.json",
-        "terminal_reference": (tmp_path / "terminal.json", REFERENCE_PIN),
+        "terminal_reference_sha256": REFERENCE_PIN,
         "terminal_modes": ("unconstrained", "match_complete"),
         "sequence_rules": "bounded_single_point",
         "requested_splits": ("test",),
@@ -186,9 +184,8 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
 ) -> None:
     path = tmp_path / "registration.json"
     path.write_text(json.dumps(REGISTRATION))
-    players, terminal = tmp_path / "players.json", tmp_path / "terminal.json"
-    for source in (players, terminal):
-        source.touch()
+    players = tmp_path / "players.json"
+    players.touch()
     dataset = tmp_path / "tennis_multiview" / "processed" / "meiji_4cam"
     dataset.mkdir(parents=True)
     calls = []
@@ -199,7 +196,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
         assert inputs["sequence_rules"] == "bounded_single_point"
         assert inputs["root"] == dataset
         assert inputs["players"] == players
-        assert inputs["terminal_reference"] == (terminal, REFERENCE_PIN)
+        assert inputs["terminal_reference_sha256"] == REFERENCE_PIN
         assert inputs["candidate"] == "candidate-1"
         assert inputs["preregistration"] == path
         return {"candidate": inputs["candidate"]}
@@ -208,7 +205,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
     assert (
         cli.main(
             [
-                *_test_args(players, terminal),
+                *_test_args(players),
                 "--data-root",
                 str(tmp_path),
                 "--terminal-mode",

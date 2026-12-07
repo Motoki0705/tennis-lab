@@ -15,8 +15,8 @@ def test_generate_resolves_project_relative_paths_before_dispatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = tmp_path / "project"
-    benchmark = project / "benchmark"
-    benchmark.mkdir(parents=True)
+    match = project / "match"
+    match.mkdir(parents=True)
     manifest = project / "prediction.json"
     manifest.touch()
     monkeypatch.chdir(tmp_path)
@@ -24,7 +24,7 @@ def test_generate_resolves_project_relative_paths_before_dispatch(
     calls = []
 
     def generate(
-        benchmark: Path,
+        match: Path,
         manifest: Path,
         pin: str,
         output: Path,
@@ -32,15 +32,15 @@ def test_generate_resolves_project_relative_paths_before_dispatch(
         workers: int,
         clip_ids: list[str],
     ) -> None:
-        calls.append((benchmark, manifest, pin, output, workers, clip_ids))
+        calls.append((match, manifest, pin, output, workers, clip_ids))
 
     monkeypatch.setattr(cli, "generate_dataset", generate)
     pin = "1" * 64
     cli.main(
         [
             "generate",
-            "--benchmark",
-            "benchmark",
+            "--match",
+            "match",
             "--prediction-manifest",
             str(manifest),
             "--prediction-sha256",
@@ -50,11 +50,11 @@ def test_generate_resolves_project_relative_paths_before_dispatch(
             "--workers",
             "2",
             "--clip-id",
-            "video_000/clip_027",
+            "match_001/clip_027",
         ]
     )
     assert calls == [
-        (benchmark, manifest, pin, project / "release/new", 2, ["video_000/clip_027"])
+        (match, manifest, pin, project / "release/new", 2, ["match_001/clip_027"])
     ]
 
 

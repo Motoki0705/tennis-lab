@@ -49,15 +49,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             required=False,
         ),
         BoundaryPathField(
-            "terminal_reference",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
             "preregistration",
             PathRole.ARTIFACT,
             PathDirection.INPUT,
@@ -115,7 +106,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--split", choices=SPLITS, action="append", required=True)
     evaluate.add_argument("--candidate", required=True)
     evaluate.add_argument("--players", required=True, type=Path)
-    evaluate.add_argument("--terminal-reference", required=True, type=Path)
     evaluate.add_argument("--terminal-reference-sha256", required=True)
     evaluate.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
     evaluate.add_argument("--preregistration", type=Path)
@@ -161,7 +151,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                     / "processed"
                     / "meiji_4cam",
                     "players": args.players.expanduser().resolve(),
-                    "terminal_reference": args.terminal_reference.expanduser().resolve(),
                     **(
                         {"preregistration": preregistration.expanduser().resolve()}
                         if preregistration is not None
@@ -175,7 +164,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 root=paths.declared("dataset").path,
                 resolver=resolver,
                 players=paths.declared("players").path,
-                terminal_reference=(paths.declared("terminal_reference").path, pin),
+                terminal_reference_sha256=pin,
                 terminal_modes=args.terminal_mode,
                 requested_splits=args.split,
                 candidate=args.candidate,

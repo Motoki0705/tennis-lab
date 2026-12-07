@@ -11,6 +11,9 @@ from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import Any
 
+from src.tasks.event_vlm.sources import read_match_events, require_disjoint_splits
+from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import load_json, read_jsonl
 
 from .dedup import HoldoutIndex
@@ -30,10 +33,6 @@ _TEXT_FIELDS = {
 }
 _SENTENCES = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])|\n+")
 _THRESHOLD = 0.80
-_ANNOTATION_HASH_FIELD = {
-    "meiji_event_labels.v1": "source_v1_annotation_sha256",
-    "meiji_event_labels.v2": "annotation_sha256",
-}
 
 
 def file_hash(path: Path) -> str:
@@ -159,63 +158,37 @@ class TrainingExclusion:
 
 
 def load_meiji_evaluation(
-    manifest_path: Path,
-    annotation_dirs: Sequence[Path],
+    match_directory: Path,
     teacher_paths: Sequence[Path] = (),
 ) -> EvaluationIndex:
-    manifest = load_json(manifest_path)
-    if manifest["benchmark_id"] != "meiji_4cam/multiview-v4":
-        raise ValueError("expected the Meiji multiview-v4 benchmark manifest")
-    val, test = (set(manifest["splits"][name]["clip_ids"]) for name in ("val", "test"))
-    clips = val | test
-    if not val or not test or val & test:
-        raise ValueError("Meiji val/test must be nonempty and disjoint")
-    records = {row["clip_id"]: row for row in manifest["clips"]}
-    if not clips <= records.keys() or not annotation_dirs:
-        raise ValueError("Meiji clip inventory or GT annotation paths are incomplete")
-    sums_path = manifest_path.with_name("SHA256SUMS")
-    assets = set()
-    for line in sums_path.read_text().splitlines():
-        digest, name = line.split(maxsplit=1)
-        if any(f"/{clip}/" in "/" + name for clip in clips) or any(
-            f"/{clip.replace('/', '/clips/')}/" in "/" + name for clip in clips
-        ):
-            assets.add(digest)
-    if not assets:
-        raise ValueError("no declared Meiji evaluation asset checksums")
-    inputs = {
-        "meiji_manifest": file_hash(manifest_path),
-        "meiji_sha256sums": file_hash(sums_path),
-    }
+    match, validation = read_match_events(match_directory, split="val")
+    test_match, test = read_match_events(match_directory, split="test")
+    if match.split_asset != test_match.split_asset or not validation or not test:
+        raise ValueError("Meiji evaluation requires intact nonempty val and test splits")
+    clips = (*validation, *test)
+    require_disjoint_splits(span for clip in clips for span in clip.source_spans)
+    clip_ids = {clip.clip_id for clip in clips}
+    asset_hashes = {asset.sha256 for clip in clips for _, asset in clip.assets}
+    inputs = {"match_evaluation_splits": match.split_asset.sha256}
     texts: set[str] = set()
-    for index, directory in enumerate(annotation_dirs):
-        hashes = []
-        for clip in sorted(clips):
-            annotation = records[clip]["ball_events"]
-            name = annotation["annotation_file"]
-            path = directory / name
-            detail = load_json(path)
-            if detail["clip_id"] != clip:
-                raise ValueError(f"Meiji GT annotation does not match clip {clip}")
-            field = _ANNOTATION_HASH_FIELD.get(detail["schema"])
-            digest = file_hash(path)
-            if not field or digest != annotation[field]:
-                raise ValueError(
-                    f"Meiji GT annotation changed: {clip} ({directory.name})"
-                )
-            hashes.append(digest)
-            texts.update(_text_values(detail))
-        inputs[f"meiji_gt_{index + 1}"] = sha256("".join(hashes).encode()).hexdigest()
+    annotation_hashes = []
+    for clip in clips:
+        asset = clip.event_asset
+        annotation = read_pinned_json(match.root / asset.path, asset.sha256)
+        annotation_hashes.append(asset.sha256)
+        asset_hashes.update((asset.sha256, clip.clips_asset.sha256))
+        texts.update(_text_values(annotation))
+    inputs["match_event_annotations"] = sha256("".join(annotation_hashes).encode()).hexdigest()
     for index, path in enumerate(teacher_paths):
         teacher = list(read_jsonl(path)) if path.suffix == ".jsonl" else load_json(path)
         texts.update(_text_values(teacher))
         inputs[f"meiji_teacher_{index + 1}"] = file_hash(path)
     return EvaluationIndex(
-        frozenset(clips),
-        frozenset(assets),
+        frozenset(clip_ids | {published_clip_id(clip) for clip in clip_ids}),
+        frozenset(asset_hashes),
         tuple(sorted(texts)),
         inputs,
-        len(clips) * len(annotation_dirs),
+        len(clips),
         len(teacher_paths),
     )
 
@@ -249,7 +222,10 @@ def _sft_partition_lineage(
                 f"incorrect Meiji media lineage for SFT evaluation: {split}"
             )
         hashes.update(recordings[span["recording"]] for span in spans)
-        hashes.update(clip[key]["sha256"] for key in ("clip", "event_component"))
+        hashes.update(
+            asset["sha256"] for asset in clip.values()
+            if isinstance(asset, Mapping) and "sha256" in asset
+        )
     if any(re.fullmatch(r"[0-9a-f]{64}", digest) is None for digest in hashes):
         raise ValueError(f"invalid SFT evaluation media checksum: {split}")
     return web.keys() | meiji.keys(), hashes, urls

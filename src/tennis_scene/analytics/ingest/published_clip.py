@@ -18,7 +18,11 @@ from src.tennis_scene.generate_dataset.manifest import (
     split_clip_id,
     validate_id_component,
 )
-from src.tennis_scene.match_layout import camera_filename, validate_clip_name
+from src.tennis_scene.match_layout import (
+    camera_filename,
+    split_match_clip_id,
+    validate_clip_name,
+)
 
 CLIP_MANIFEST_FILENAME = "clip.json"
 CLIP_SCHEMA_VERSION = 2
@@ -190,7 +194,8 @@ class PublishedClipManifest:
 
     def digest(self) -> str:
         """Return the canonical raw SHA-256 digest of ``clip.json``."""
-        return file_sha256(self.manifest_path)
+        digest: str = file_sha256(self.manifest_path)
+        return digest
 
 
 # The pinned releases and reviewed GT still use the recording's published IDs.
@@ -211,7 +216,16 @@ def match_clip_key(dataset_id: str, clip_id: str, *, match_id: str) -> str:
         raise ValueError(
             f"No published clip mapping for {dataset_id}/{clip_id} and {match_id}"
         )
-    return validate_clip_name(clip_name)
+    checked_name: str = validate_clip_name(clip_name)
+    return checked_name
+
+
+def published_clip_id(clip_id: str) -> str:
+    """Resolve a match clip for an array saved under the published recording ID."""
+    match_id, name = split_match_clip_id(clip_id)
+    if match_id != MATCH_ID:
+        raise ValueError(f"No published recording mapping for {match_id}")
+    return f"{PUBLISHED_RECORDING[1]}/{name}"
 
 
 def published_raw_suffix(camera_id: str) -> tuple[str, ...]:

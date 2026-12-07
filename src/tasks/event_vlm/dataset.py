@@ -36,12 +36,11 @@ from src.tasks.event_vlm.schema import (
     require_training_split,
 )
 from src.tasks.event_vlm.sources import (
-    V4_FPS,
-    V4_MANIFEST_SHA256,
-    V4_SIZE,
-    V4Clip,
+    MEIJI_FPS,
+    MEIJI_SIZE,
+    MatchEventClip,
     annotation_candidates,
-    read_v4,
+    read_match_events,
     target_views,
     within,
 )
@@ -51,9 +50,10 @@ from src.tasks.event_vlm.upstream import (
     PREDICTION_SCHEMA,
     PREPARED_SHA256,
     RUN_NAME,
+    TRAINING_SOURCE_SHA256,
     read_scores,
 )
-from src.tennis_scene.ball_events.annotation import MEIJI_V3_MANIFEST_SHA256
+from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic, write_jsonl
@@ -67,7 +67,7 @@ WINDOWS_JSONL = "windows.jsonl"
 
 @dataclass(frozen=True, slots=True)
 class ClipWindows:
-    clip: V4Clip
+    clip: MatchEventClip
     candidates: tuple[Candidate, ...]
     windows: tuple[Window, ...]
     missed: tuple[GroundTruth, ...]
@@ -76,18 +76,18 @@ class ClipWindows:
 
 
 def _make_clip(
-    clip: V4Clip,
-    benchmark: Path,
+    clip: MatchEventClip,
+    match_root: Path,
     prediction_root: Path,
     prediction: Asset,
     stage: Path,
 ) -> ClipWindows:
     views = tuple(
-        inspect_view(benchmark, camera, asset, V4_FPS, V4_SIZE, clip.frames)
+        inspect_view(match_root, camera, asset, MEIJI_FPS, MEIJI_SIZE, clip.frames)
         for camera, asset in clip.assets
     )
     oracle = annotation_candidates(
-        clip.clip_id, clip.split, "oracle_gt", V4_FPS, views, clip.events, clip.coverage
+        clip.clip_id, clip.split, "oracle_gt", MEIJI_FPS, views, clip.events, clip.coverage
     )
     staged_prediction = Asset(
         path=f"upstream/{prediction.path}", sha256=prediction.sha256
@@ -98,16 +98,16 @@ def _make_clip(
     probability = read_scores(
         prediction_path,
         prediction.sha256,
-        clip_id=clip.clip_id,
+        clip_id=published_clip_id(clip.clip_id),
         frames=clip.frames,
-        fps=V4_FPS[0] / V4_FPS[1],
+        fps=MEIJI_FPS[0] / MEIJI_FPS[1],
     )
     peaks, missed = match_clip(
         probability,
         clip.events,
         clip.coverage,
         clip.evidence["excluded_events"],
-        fps=V4_FPS[0] / V4_FPS[1],
+        fps=MEIJI_FPS[0] / MEIJI_FPS[1],
     )
     upstream = tuple(
         Candidate(
@@ -116,7 +116,7 @@ def _make_clip(
             split=clip.split,
             source="upstream_pred",
             original_frame=peak.frame,
-            original_fps=V4_FPS,
+            original_fps=MEIJI_FPS,
             camera_views=target_views(views, peak.frame),
             annotation_coverage=bool(clip.coverage[peak.frame]),
             upstream=UpstreamPeak(kind=peak.kind, score=peak.score, coverage=True),
@@ -133,14 +133,14 @@ def _make_clip(
     candidates = oracle + upstream
     spans = [
         bounded_span(
-            c.original_frame, clip.frames, V4_FPS, DEFAULT_BEFORE_S, DEFAULT_AFTER_S
+            c.original_frame, clip.frames, MEIJI_FPS, DEFAULT_BEFORE_S, DEFAULT_AFTER_S
         )
         for c in candidates
     ]
     by_view = (
         [
             materialize_view(
-                benchmark, stage, clip.clip_id, view, V4_FPS, clip.frames, spans
+                match_root, stage, clip.clip_id, view, MEIJI_FPS, clip.frames, spans
             )
             for view in views
         ]
@@ -152,7 +152,7 @@ def _make_clip(
             candidate_id=c.candidate_id,
             clip_id=c.clip_id,
             split=c.split,
-            original_fps=V4_FPS,
+            original_fps=MEIJI_FPS,
             clip_frames=clip.frames,
             source_start=span[0],
             source_stop=span[1],
@@ -283,6 +283,7 @@ def _write_version(
     selected_ids: tuple[str, ...],
     commit: str,
     train_context: dict[str, object],
+    split_asset: Asset,
 ) -> None:
     candidates = [c for item in clips for c in item.candidates]
     windows = [w for item in clips for w in item.windows]
@@ -314,10 +315,10 @@ def _write_version(
             "schema_version": DATASET_SCHEMA,
             "scope": "pilot" if selected_ids else "full",
             "code_commit": commit,
-            "benchmark_manifest_sha256": V4_MANIFEST_SHA256,
+            "match_evaluation_splits": split_asset.model_dump(mode="json"),
             "upstream_prediction_manifest": upstream.model_dump(mode="json"),
-            "original_fps": V4_FPS,
-            "original_size": V4_SIZE,
+            "original_fps": MEIJI_FPS,
+            "original_size": MEIJI_SIZE,
             "max_window": {"before_s": DEFAULT_BEFORE_S, "after_s": DEFAULT_AFTER_S},
             "encoding": {
                 "codec": "libx264",
@@ -339,8 +340,7 @@ def _write_version(
                     "source_frames": item.clip.frames,
                     "source_spans": [asdict(span) for span in item.clip.source_spans],
                     "clip": item.clip.clips_asset.model_dump(mode="json"),
-                    "scene": item.clip.scene_asset.model_dump(mode="json"),
-                    "event_component": item.clip.event_asset.model_dump(mode="json"),
+                    "event_annotation": item.clip.event_asset.model_dump(mode="json"),
                     "predictions": item.prediction.model_dump(mode="json"),
                 }
                 for item in clips
@@ -367,28 +367,37 @@ def _load_upstream_manifest(
     splits: dict[str, list[str]],
 ) -> dict[str, Asset]:
     upstream = read_pinned_json(path, expected_sha256)
-    all_ids = {clip_id for ids in splits.values() for clip_id in ids}
+    match_to_published = {
+        clip_id: published_clip_id(clip_id) for ids in splits.values() for clip_id in ids
+    }
+    published_splits = {
+        role: [match_to_published[clip_id] for clip_id in ids]
+        for role, ids in splits.items()
+    }
     if (
         upstream["schema"] != PREDICTION_SCHEMA
         or upstream["run"] != RUN_NAME
-        or upstream["prepared_manifest_sha256"] != MEIJI_V3_MANIFEST_SHA256
+        or upstream["prepared_manifest_sha256"] != TRAINING_SOURCE_SHA256
         or upstream["prepared_sha256"] != PREPARED_SHA256
         or upstream["base_sha256"] != BASE_SHA256
         or upstream["fusion_sha256"] != FUSION_SHA256
         or upstream["picking"] != asdict(DEFAULT_PICKING)
-        or upstream["splits"] != splits
-        or set(upstream["clips"]) != all_ids
+        or upstream["splits"] != published_splits
+        or set(upstream["clips"]) != set(match_to_published.values())
         or set(upstream["archived_test_peak_replay_max_abs_delta"])
-        != set(splits["test"])
+        != set(published_splits["test"])
     ):
         raise ValueError(
             "Predictions must supply the fixed Coverage R2 Shared replay of all 69 clips"
         )
-    return {clip_id: Asset(**asset) for clip_id, asset in upstream["clips"].items()}
+    return {
+        clip_id: Asset(**upstream["clips"][old_id])
+        for clip_id, old_id in match_to_published.items()
+    }
 
 
 def generate_dataset(
-    benchmark_root: Path,
+    match_root: Path,
     prediction_manifest: Path,
     prediction_sha256: str,
     output: Path,
@@ -400,14 +409,14 @@ def generate_dataset(
         raise FileExistsError(output)
     if workers < 1:
         raise ValueError("Workers must be positive")
-    benchmark, clips = read_v4(benchmark_root)
+    match, clips = read_match_events(match_root)
     train_context = context_report([clip for clip in clips if clip.split == "train"])
     upstream = _load_upstream_manifest(
-        prediction_manifest, prediction_sha256, benchmark.splits
+        prediction_manifest, prediction_sha256, match.splits
     )
     selected = tuple(sorted(set(clip_ids)))
     if not set(selected) <= upstream.keys():
-        raise ValueError("A requested clip does not belong to the pinned V4 split")
+        raise ValueError("A requested clip does not belong to the match evaluation split")
     if selected:
         clips = tuple(clip for clip in clips if clip.clip_id in selected)
     commit = source_commit()
@@ -419,10 +428,10 @@ def generate_dataset(
         copyfile(prediction_manifest, stage / staged_manifest.path)
         verify_file(stage / staged_manifest.path, staged_manifest.sha256)
 
-        def work(clip: V4Clip) -> ClipWindows:
+        def work(clip: MatchEventClip) -> ClipWindows:
             return _make_clip(
                 clip,
-                benchmark.root,
+                match.root,
                 prediction_manifest.parent,
                 upstream[clip.clip_id],
                 stage,
@@ -436,7 +445,7 @@ def generate_dataset(
                     f"{index}/{len(clips)} {result.clip.clip_id} windows={len(result.windows)}",
                     flush=True,
                 )
-        _write_version(stage, results, staged_manifest, selected, commit, train_context)
+        _write_version(stage, results, staged_manifest, selected, commit, train_context, match.split_asset)
         stage.rename(output)
     manifest = output / "manifest.json"
     digest: str = sha256_file(manifest)

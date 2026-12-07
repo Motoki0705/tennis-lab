@@ -2,6 +2,11 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
+試合内の `evaluation/splits.json` はクリップの学習・検証・テスト割当を記録します。
+`evaluation/player_identity.json` は自動連結の採点用に、4視点で確認した選手IDと追跡結果の
+ハッシュを保持します。`evaluation/visual_hitters.json` は、目視した打者を打球と試合内の選手IDで記録し、
+未確定のラベルには理由を残します。3つの文書で試合内のクリップ名を使います。 [保存形式](match.py)
+
 `ball3d/` は保存済みcomponentの固定入力を照合し、標準の球軌道をCPUで再計算する。
 明治V6の被覆・観測劣化・再三角測量は [感度評価の部品](ball3d/README.md) を参照。
 

@@ -46,15 +46,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
-            "positions",
-            PathRole.DATA,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
             "side_store",
             PathRole.ARTIFACT,
             PathDirection.INPUT,
@@ -109,7 +100,6 @@ def _parser() -> argparse.ArgumentParser:
             metavar="NAME",
             help="Select by clip directory name, repeat as needed",
         )
-    publish.add_argument("--positions", type=Path, required=True)
     publish.add_argument("--side-store", type=Path, required=True)
     publish.add_argument("--side-digest", required=True)
     publish.add_argument("--court-store", type=Path, required=True)
@@ -124,7 +114,6 @@ def main(argv: list[str] | None = None) -> int:
     arguments: dict[str, Path] = {"dataset": args.match_directory.expanduser().absolute()}
     if args.command == "publish":
         arguments.update(
-            positions=args.positions.expanduser().absolute(),
             side_store=args.side_store.expanduser().absolute(),
             court_store=args.court_store.expanduser().absolute(),
             report=args.report.expanduser().absolute(),
@@ -133,9 +122,7 @@ def main(argv: list[str] | None = None) -> int:
             arguments["drift_store"] = args.drift_store.expanduser().absolute()
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=arguments["positions"].resolve()
-        if "positions" in arguments
-        else PROJECT_ROOT,
+        data_root=arguments["dataset"].resolve(),
         checkpoint_root=PROJECT_ROOT,
         artifact_root=PROJECT_ROOT,
         output_root=arguments["report"].parent.resolve()
@@ -178,11 +165,11 @@ def main(argv: list[str] | None = None) -> int:
             "The selected match differs from the pinned side clip membership"
         )
     implementation = document_digest(source_digests(PROJECT_ROOT / "src"))
-    positions = paths.declared("positions").path
     outputs: list[dict[str, Any]] = []
     for record in records:
-        path = positions / f"{record.clip_name}_ball_positions.json"
+        path = layout.ball_positions_json(record.clip_name)
         try:
+            layout.relative(path)
             result = update_clip(dataset, record, path, court, implementation)
         except (
             ValueError,

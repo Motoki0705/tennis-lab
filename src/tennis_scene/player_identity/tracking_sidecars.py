@@ -8,14 +8,12 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.player_identity.meiji_benchmark import (
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     GROUND_TRUTH_SHA256,
     IDENTITY_SCOPE,
     LINKS_PATH,
     REGISTRY_IDS,
     REGISTRY_PATH,
-)
-from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     V5_MANIFEST_SHA256,
     separate_identity_output,
 )

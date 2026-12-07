@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS, V4_MANIFEST_SHA256
+from src.tennis_scene.analytics.ingest.v4_reader import MEIJI_V4_MANIFEST_SHA256
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
 from src.tennis_scene.multiview_tracking.storage import read_tracks
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -25,14 +25,12 @@ from src.tennis_scene.player_identity.frozen_release import (
 )
 from src.tennis_scene.player_identity.linking import LinkingResult, link_players
 from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
-from src.tennis_scene.player_identity.meiji_benchmark import (
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
+    AUTO_LINK_INPUTS_FILE,
+    CLIP_IDS,
     GROUND_TRUTH_SHA256,
     IDENTITY_SCOPE,
     REGISTRY_IDS,
-    _ground_truth,
-)
-from src.tennis_scene.player_identity.meiji_tracking_inputs import (
-    AUTO_LINK_INPUTS_FILE,
     SCENE_INPUTS_NODE,
     V5_MANIFEST_SHA256,
     MeijiTrackingClip,
@@ -69,6 +67,8 @@ from src.utils.io import write_json_atomic
 ANNOTATION_METHOD = "source_rows_remap_of_independent_4view_gt"
 ANNOTATION_FILE = "gt_cross_clip.json"
 AUDIT_FILE = "gt_tracking_audit.json"
+_MIXED_GT_CLIP = "video_000/clip_062"
+_MIXED_GT_INTERVALS = {"player_04": [0, 271], "player_02": [271, 430]}
 
 
 @dataclass(frozen=True)
@@ -137,8 +137,67 @@ class TrackingAutoLinks:
         )
 
 
+def _ground_truth(
+    path: Path, clip_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    evidence = read_pinned_json(path, GROUND_TRUTH_SHA256)
+    clips = evidence["clips"]
+    if (
+        evidence["schema_version"] != 1
+        or evidence["identity_scope"] != IDENTITY_SCOPE
+        or evidence["benchmark_version"] != "multiview-v4"
+        or evidence["benchmark_manifest_sha256"] != MEIJI_V4_MANIFEST_SHA256
+        or evidence["reid_model_independence"] is not True
+        or set(evidence["player_definitions"]) != set(REGISTRY_IDS)
+        or set(clips) != {clip.split("/")[1] for clip in clip_ids}
+    ):
+        raise ValueError("Independent player identity GT disagrees with the fixed benchmark")
+    links = {}
+    mixed = []
+    for clip_id in clip_ids:
+        clip = clips[clip_id.split("/")[1]]
+        players = clip["players"]
+        if clip["clip_id"] != clip_id or len(players) != len(REGISTRY_IDS):
+            raise ValueError(f"Invalid GT clip ID or player count: {clip_id}")
+        per_player = []
+        accepted = set()
+        for index, player in enumerate(players):
+            if type(player["local_player_id"]) is not int or player["local_player_id"] != index:
+                raise ValueError(f"GT local player IDs disagree with P-axis order: {clip_id}")
+            gid, purity, intervals = (
+                player["gt_global_player_id"], player["purity"], player["mixed_interval"],
+            )
+            if purity == "mixed" and player["status"] == "uncertain" and gid is None:
+                if intervals != _MIXED_GT_INTERVALS:
+                    raise ValueError(f"Unexpected mixed-track GT intervals: {clip_id}")
+                mixed.append((clip_id, index))
+                status, reason = "mixed_track", "upstream_mixed_track"
+                frame_intervals = [
+                    {"start_frame": start, "end_frame": stop, "global_player_id": identity}
+                    for identity, (start, stop) in sorted(intervals.items(), key=lambda item: item[1])
+                ]
+            elif (
+                purity == "pure" and player["status"] == "confirmed"
+                and gid in REGISTRY_IDS and gid not in accepted and intervals is None
+            ):
+                status, reason = "accepted", "independent_4view_visual_gt"
+                accepted.add(gid)
+                frame_intervals = []
+            else:
+                raise ValueError(f"Unexpected or duplicate player identity GT: {clip_id} P={index}")
+            per_player.append({
+                "local_player_index": index, "player_track_id": player["scene_track_id"],
+                "status": status, "global_player_id": gid, "purity": purity,
+                "frame_intervals": frame_intervals, "reason": reason,
+            })
+        links[clip_id] = per_player
+    if mixed != [(_MIXED_GT_CLIP, 0)]:
+        raise ValueError(f"Expected the single mixed GT node {_MIXED_GT_CLIP}/p0: got {mixed}")
+    return links
+
+
 def _v4_rows(v4: Path) -> dict[str, Any]:
-    manifest = read_pinned_json(v4 / "manifest.json", V4_MANIFEST_SHA256)
+    manifest = read_pinned_json(v4 / "manifest.json", MEIJI_V4_MANIFEST_SHA256)
     rows = {row["clip_id"]: row for row in manifest["clips"]}
     if set(rows) != set(CLIP_IDS):
         raise ValueError("GT source manifest has a different clip inventory")
