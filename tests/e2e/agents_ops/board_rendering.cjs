@@ -102,6 +102,7 @@ const context = vm.createContext({
       assert.equal(request.searchParams.get("cursor"), cursor);
       assert.equal(request.searchParams.get("include_questions"), input.initial && cursor ? "true" : null);
       const data = changes.shift();
+      if (data === null) return { ok: false, status: 503 };
       assert.ok(data, "unexpected poll");
       cursor = data.cursor;
       return response(data);
@@ -164,11 +165,11 @@ const checkView = (view, open, archived) => {
   tabs[view].dispatch("click");
   checkAttentionList(view, open, archived);
 };
-const poll = async () => {
+const poll = async (expectError = false) => {
   document.visibilityState = "visible";
   await context.poll();
   document.visibilityState = "hidden";
-  assert.equal(elements.get("error").hidden, true, elements.get("error").textContent);
+  assert.equal(elements.get("error").hidden, !expectError, elements.get("error").textContent);
 };
 
 function checkCard(card, post) {
@@ -339,6 +340,23 @@ async function checkRecipientPresence() {
   assert.equal(changes.length, 0);
 }
 
+async function checkRosterOutage() {
+  await poll(true);
+  await poll(true);
+  assert.equal(elements.get("roster-count").textContent, "—");
+  assert.equal(elements.get("roster-summary").textContent, "担当セッション 未確認 · human 1");
+  assert.equal(elements.get("roster-observed").textContent, "名簿未取得");
+  checkView("waiting", [input.roster_outage]);
+  checkBadges(1, 1);
+
+  elements.get("refresh-roster").dispatch("click");
+  await poll();
+  assert.equal(elements.get("roster-count").textContent, "1");
+  assert.equal(elements.get("roster-summary").textContent, "担当セッション 0 · human 1");
+  checkAttentionList("waiting", [], [input.roster_outage]);
+  checkBadges(0, 0);
+}
+
 async function checkWriteRace() {
   const { root } = input;
   await poll();
@@ -418,6 +436,7 @@ async function checkSessionRoster() {
 const check = input.writes ? checkWriteRace
   : input.initial ? checkAttention
   : input.presence ? checkRecipientPresence
+  : input.roster_outage ? checkRosterOutage
   : input.sessionRoster ? checkSessionRoster
   : checkHumanPost;
 check().catch((error) => {

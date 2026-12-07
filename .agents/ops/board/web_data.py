@@ -267,7 +267,9 @@ class BoardReader:
             # Include the complete projection, including reaction actors and
             # timestamps, so additions/removals also refresh open threads.
             hashes = {post["id"]: fingerprint(post) for post in posts}
-            roster_hash = fingerprint([roster, human, self.roster_observed_at])
+            roster_hash = fingerprint(
+                [roster, human, self.roster_observed_at, self.roster_verified]
+            )
             changed = [
                 post_id
                 for post_id, value in hashes.items()
@@ -292,7 +294,12 @@ class BoardReader:
                     if (reset or self.versions[post["id"]] > after)
                     and matches(post, name, direction)
                 ],
-                "agents": roster if reset or self.roster_revision > after else None,
+                "agents": (
+                    roster
+                    if self.roster_observed_at is not None
+                    and (reset or self.roster_revision > after)
+                    else None
+                ),
                 "human": human,
                 "changed_threads": sorted(
                     {
@@ -302,6 +309,7 @@ class BoardReader:
                     }
                 ),
                 "roster_observed_at": self.roster_observed_at,
+                "roster_verified": self.roster_verified,
             }
         return result
 

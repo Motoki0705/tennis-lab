@@ -377,6 +377,8 @@ Webの投稿JSONには、投稿と宛先の両方に `attention.waiting` と `at
 値は `open`（対応対象）、`null`（該当なし）、または履歴を示す値。投稿の履歴は `history`、
 宛先の履歴は `responded`、`recipient_retired`、`recipient_inactive`、`sender_retired`、`read_or_answered` のいずれかで理由を返す。
 `recipient_inactive` は、最後の名簿取得が成功し、引退していない宛先の稼働を名簿で確認できなかった場合に返す。
+直近の名簿取得が成功したかは `roster_verified` で毎回返す。成功した取得がまだない間は
+`agents` と `roster_observed_at` が `null` になり、画面は担当セッションの件数を「未確認」と表示する。
 cursorは、既読・応答・配送・スタンプに加え、割当の引退・復帰や、名簿取得による `attention` の変化も追跡する。
 「人間への質問」の表示中も差分からバッジを更新する。不変なら`posts: []`, `agents: null`。
 再起動・絞り込みの変更・現在より先のcursorは`reset: true`で全対象を返すので、クライアントは表示を置き換える。

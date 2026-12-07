@@ -2313,15 +2313,20 @@ def test_herdr_outage_is_explicit_and_keeps_last_observed_roster(
             "issues": expected,
         }
         assert (initial["roster_observed_at"] is None) == fail_at_start
-        assert [row["name"] for row in initial["agents"]] == (
-            [] if fail_at_start else [w.assignments[n].name for n in (1, 3)]
-        )
+        assert initial["roster_verified"] is not fail_at_start
+        if fail_at_start:
+            assert initial["agents"] is None
+        else:
+            assert [row["name"] for row in initial["agents"]] == [
+                w.assignments[n].name for n in (1, 3)
+            ]
         herdr.write_text(unavailable)
         before = w.labels.registry.read_bytes()
         response = client.get("/api/changes", params={"refresh_roster": "true"})
         assert response.status_code == 503
         assert "private runtime details" not in response.text
         delta = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
+        assert delta["roster_verified"] is False
         assert delta["changed_threads"] == ([] if fail_at_start else [post["id"]])
         cached = client.get("/api/changes").json()
         assert cached["agents"] == initial["agents"]
@@ -2337,12 +2342,37 @@ def test_herdr_outage_is_explicit_and_keeps_last_observed_roster(
         assert response.status_code == 200
         recovered = response.json()
         assert recovered["roster_observed_at"] is not None
-        assert recovered["agents"] == initial["agents"]
+        assert recovered["roster_verified"] is True
+        assert recovered["agents"] == ([] if fail_at_start else initial["agents"])
         assert recovered["posts"][0]["attention"] == {
             "waiting": "history",
             "issues": "history",
         }
         assert w.labels.registry.read_bytes() == before
+    if fail_at_start:
+        run_board_rendering(
+            w,
+            {"changes": [None, cached, recovered], "roster_outage": post["id"]},
+        )
+
+
+def test_malformed_herdr_agent_list_keeps_live_recipient_open(
+    world: World, client: TestClient
+) -> None:
+    world.fake.fail_once_for.add(world.assignments[2].id)
+    post = world.post()
+    initial = client.get("/api/changes").json()
+    assert any(row["name"] == world.assignments[2].name for row in initial["agents"])
+    runtime = world.labels.read()
+    runtime["responses"] = {"agent list": {"agents": [None]}}
+    world.labels.write(runtime)
+    assert client.get("/api/changes?refresh_roster=true").status_code == 503
+    cached = client.get("/api/changes").json()
+    assert cached["roster_verified"] is False
+    assert cached["agents"] == initial["agents"]
+    assert cached["roster_observed_at"] == initial["roster_observed_at"]
+    assert cached["posts"][0]["id"] == post["id"]
+    assert cached["posts"][0]["attention"] == {"waiting": "open", "issues": "open"}
 
 
 def test_failed_roster_refresh_is_explicit_and_preserves_last_observation(
