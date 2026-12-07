@@ -986,6 +986,82 @@ def test_annotation_policy_selects_annotation_facts_in_a_reviewed_snapshot(
     assert (output / "train.jsonl").stat().st_size > 0
 
 
+@pytest.mark.parametrize(
+    ("has_v2", "override", "error"),
+    [
+        (True, None, None),
+        (True, _GT_SHA_V1, "GT release differs from the reviewed fact policy"),
+        (False, None, "Expected one outcome GT release with the requested SHA-256"),
+    ],
+    ids=("uses-policy-pin", "rejects-override", "rejects-missing-release"),
+)
+def test_reviewed_qa_cli_requires_the_policy_gt(
+    tmp_path: Path, has_v2: bool, override: str | None, error: str | None
+) -> None:
+    snapshot = _minimal_snapshot()
+    _project(snapshot)
+    snapshot["ingest_runs"][0]["summary_json"]["input_mode"] = "annotated_sequence"
+    label = snapshot["point_outcome_gt_labels"][0]
+    label["evidence_json"] = {"sequence_binding": {"projection_id": None}}
+    if has_v2:
+        snapshot["point_outcome_gt_releases"].append({"id": 2, "gt_sha256": _GT_SHA_V2})
+        snapshot["point_outcome_gt_labels"].append({
+            **label, "release_id": 2, "id": 1299, "terminal_cause": "out_wide",
+        })
+    ingest = project_facts(snapshot, _SCOPE, reviewed=False).input_configuration
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps({
+        "schema_version": SNAPSHOT_VERSION,
+        "scope": asdict(_SCOPE),
+        "tables": snapshot,
+    }))
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({
+        "schema_version": "analytics_fact_policy.v1",
+        "thresholds": {},
+        "training": {
+            "split": "train",
+            "scope": {},
+            "inputs": {
+                "ingest": ingest,
+                "statistics_mode": "reviewed_sequence",
+                "outcome_gt": {
+                    "gt_sha256": _GT_SHA_V2,
+                    "sources": ["human_reviewed", "human_corrected"],
+                    "min_confidence": "high",
+                },
+            },
+        },
+        "groups": [],
+    }))
+    output = tmp_path / "qa"
+    args = [
+        "generate",
+        "--snapshot",
+        str(path),
+        "--policy",
+        str(policy),
+        "--output",
+        str(output),
+    ]
+    if override is not None:
+        args.extend(("--gt-release-sha256", override))
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
+            main(args)
+        assert not output.exists()
+        return
+    assert main(args) == 0
+    manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["gt_release_sha256"] == _GT_SHA_V2
+    causes = [
+        row.answer.value
+        for line in (output / "train.jsonl").read_text().splitlines()
+        if (row := LedgerQaRecord.model_validate_json(line)).question_type == "point_terminal_cause"
+    ]
+    assert causes == ["out_wide"]
+
+
 def _write_color_mp4(
     path: Path, frame_colors: list[tuple[int, int, int]], fps: int = 10
 ) -> None:

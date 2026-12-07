@@ -21,6 +21,13 @@ if docker container inspect "$TENNIS_WEB_DB_CONTAINER" >/dev/null 2>&1 ||
     echo 'Provide a new container and volume name.' >&2
     exit 1
 fi
+if "$complete"; then
+    mkdir -p -- "$(dirname -- "$receipts")"
+    if ! mkdir -- "$receipts"; then
+        printf 'Provide a new output directory for --complete: %s\n' "$receipts" >&2
+        exit 1
+    fi
+fi
 
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
@@ -39,7 +46,9 @@ settings="knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json"
 settings_pin=278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79
 printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status
 
-mkdir -p "$receipts"
+if ! "$complete"; then
+    mkdir -p -- "$receipts"
+fi
 owner_label="org.tennis-lab.tennis-web.v6-owner"
 instance_label="org.tennis-lab.tennis-web.v6-instance"
 instance=$(.venv/bin/python -c 'from secrets import token_hex; print(token_hex(16))')
@@ -175,5 +184,10 @@ for mode in reviewed_sequence annotated_sequence auto; do
 done
 (
     cd "$receipts"
-    find . -type f ! -name outputs.sha256 -print0 | sort -z | xargs -0 sha256sum > outputs.sha256
+    manifest_temp=$(mktemp .outputs.sha256.XXXXXXXX)
+    trap 'rm -- "$manifest_temp"' EXIT
+    find . -type f ! -name outputs.sha256 ! -path "./$manifest_temp" -print0 \
+        | sort -z | xargs -0 sha256sum > "$manifest_temp"
+    mv -- "$manifest_temp" outputs.sha256
+    trap - EXIT
 )
