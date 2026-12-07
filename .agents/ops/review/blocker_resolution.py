@@ -30,6 +30,22 @@ def initialize(state: dict[str, Any], *, archived: bool = False) -> None:
     review = state["review"]
     review["stage"] = "accepted"
     for key, target in state["targets"].items():
+        if target["stage"] == "withdrawn":
+            withdrawal = target["withdrawal"]
+            if not withdrawal["blocker_responses"]:
+                withdrawal["blocker_responses"] = [
+                    {
+                        "pr": target["number"],
+                        "finding": finding,
+                        "response": {
+                            "status": "pr_withdrawn",
+                            "source": "parent",
+                            "reason": withdrawal["reason"],
+                        },
+                    }
+                    for finding in findings(review, target["number"])
+                ]
+            continue
         if target["stage"] in TERMINAL_STAGES or not findings(review, target["number"]):
             continue
         target["blocker_resolution"] = {

@@ -333,11 +333,14 @@ def progression_subject(state: dict[str, Any]) -> tuple[str, int]:
     return repo, parent
 
 
-def review_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
+def review_targets(
+    state: dict[str, Any], *, include_withdrawn: bool = False
+) -> list[dict[str, Any]]:
     prs = [
         pr
         for pr in state["request"]["prs"]
-        if state["targets"][str(pr["number"])]["stage"] != "withdrawn"
+        if include_withdrawn
+        or state["targets"][str(pr["number"])]["stage"] != "withdrawn"
     ]
     bound = state["review"].get("rebind_heads")
     return prs if bound is None else [p for p in prs if str(p["number"]) in bound]
@@ -569,6 +572,7 @@ class Engine:
             self.backend.notification_changes(self.state, pr),
             next_actions=next_actions,
         )
+        self.save()
         self.deliver()
 
     def _record_event(
@@ -607,7 +611,6 @@ class Engine:
                     "repair_usage_at_limit"
                 ]
         self.state["events"].append(event)
-        self.save()
 
     def deliver(self) -> None:
         for event in self.state["events"]:
@@ -677,6 +680,9 @@ class Engine:
             self.state["events"]
         )
         self._record_event("pr_withdrawn", pr, reason, {}, delivered=True)
+        if self.state["status"] == "completed":
+            self._record_event("completed", None, None, {}, delivered=True)
+        self.save()
 
     def _park_active_targets(self, reason: str) -> None:
         for target in self.state["targets"].values():

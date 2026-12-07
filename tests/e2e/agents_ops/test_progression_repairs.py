@@ -175,7 +175,9 @@ def test_live_adapter_resumes_creating_session_and_consumes_strict_report(
     )
 
 
-@pytest.mark.parametrize("failure", ["runtime_failed", "prompt_too_large"])
+@pytest.mark.parametrize(
+    "failure", ["runtime_failed", "prompt_too_large", "startup_failed"]
+)
 def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     reserved: ParentEnv, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -187,6 +189,8 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     details = {"reason": "merge_conflict"}
     if failure == "runtime_failed":
         monkeypatch.setenv("MANUAL_RUNNER_EXIT", "7")
+    elif failure == "startup_failed":
+        monkeypatch.setenv("MANUAL_STARTUP_FAILED", "1")
     else:
         details["log"] = "x" * limit
     attempt = {"id": "repair-1", "details": details}
@@ -197,8 +201,9 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
 
     assert report["outcome"] == "failed"
     saved = task(p).get("repair_attempts", {}).get("repair-1")
-    if failure == "runtime_failed":
-        assert report["reason"] == "repair runtime ended with cli_error"
+    if failure != "prompt_too_large":
+        expected = "startup_failed" if failure == "startup_failed" else "cli_error"
+        assert report["reason"] == f"repair runtime ended with {expected}"
         assert saved["launch_state"] == "ended"
         assert len(calls.read_text().splitlines()) == launched + 1
     else:
@@ -211,8 +216,18 @@ def test_live_adapter_concludes_a_repair_turn_that_did_not_complete(
     # Recovering the same attempt reaches the same conclusion without raising.
     recovered = live.backend.recover_repair(live.state, live.target, attempt)
     assert recovered["outcome"] == "failed"
-    if failure == "runtime_failed":
+    if failure != "prompt_too_large":
         assert recovered == report
+        progression = importlib.import_module("lib.ops_review.progression")
+        for attempt_details in ({}, {"wait_result": {"kind": "local"}}):
+            counts = progression.repair_usage(
+                [{**attempt, "details": attempt_details, "report": report}]
+            )
+            if failure == "startup_failed":
+                assert counts["not_started"] == 1
+                assert counts["repairs"] == counts["verification_resumes"] == 0
+            else:
+                assert counts["not_started"] == 0
     else:
         assert recovered["reason"] == (
             "repair launch failed before its reservation; no runtime started"
@@ -283,6 +298,12 @@ def test_review_continuation_recovers_unclaimed_manual_repair(
         == "cancelled_unstarted"
     )
     assert latest(p) == first
+    assert live.backend.recover_repair(
+        live.state, target, {"id": "legacy-unclaimed"}
+    ) == {
+        "outcome": "reserved",
+        "not_started": True,
+    }
     previous = target["worker"]["source"]["session_id"]
     monkeypatch.setenv(
         "MANUAL_PLANNING_FINAL",

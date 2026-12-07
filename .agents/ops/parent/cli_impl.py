@@ -1100,6 +1100,8 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             emit(value)
             return 0 if value["status"] == "captured" else 2
         capture_source = not read_only(args)
+        if args.command == "merge-abandon" and args.reason_file is not None:
+            args.reason = read_text(args.reason_file)
         if args.command == "release" and args.ended != bool(args.spec):
             raise ValueError(
                 "use release --ended --spec with acceptance-template input"
@@ -1155,9 +1157,7 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                 store,
                 nonempty(identity, "parent identity"),
                 number(args.pr),
-                read_text(args.reason_file)
-                if args.reason_file is not None
-                else args.reason,
+                args.reason,
             )
             emit(continuation.complete(args, view(path, store=store)), indent=2)
             return 0

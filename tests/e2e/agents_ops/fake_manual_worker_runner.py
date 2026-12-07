@@ -116,7 +116,14 @@ def main() -> int:
     capacity_refused = os.environ.get("MANUAL_CAPACITY_RUN") == str(
         len(task["worker_runs"])
     )
-    code = 75 if capacity_refused else int(os.environ.get("MANUAL_RUNNER_EXIT", "0"))
+    startup_failed = os.environ.get("MANUAL_STARTUP_FAILED") == "1"
+    code = (
+        75
+        if capacity_refused
+        else 127
+        if startup_failed
+        else int(os.environ.get("MANUAL_RUNNER_EXIT", "0"))
+    )
     contract = {
         "task_id": opt("--task-id"),
         "cwd": opt("--cwd"),
@@ -141,6 +148,8 @@ def main() -> int:
         "turn_end_reason": (
             "capacity_blocked"
             if capacity_refused
+            else "startup_failed"
+            if startup_failed
             else "cli_error"
             if code
             else "completed"
@@ -162,8 +171,8 @@ def main() -> int:
                 "cleanup_complete": True,
                 "runner": None,
                 "process": None,
-                "agent_spawned": not capacity_refused,
-                "cli_exit_code": None if capacity_refused else code,
+                "agent_spawned": not (capacity_refused or startup_failed),
+                "cli_exit_code": None if capacity_refused or startup_failed else code,
                 "cli_exit_signal": None,
                 "error": "fixture launch capacity unavailable"
                 if capacity_refused

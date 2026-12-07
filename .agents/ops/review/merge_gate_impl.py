@@ -713,7 +713,14 @@ def abandon_progression(
                     report = backend.recover_repair(
                         state, target, target["attempts"][-1]
                     )
-                if report is None or report["outcome"] in {"running", "reserved"}:
+                if (
+                    report is None
+                    or report["outcome"] == "running"
+                    or (
+                        report["outcome"] == "reserved"
+                        and report.get("not_started") is not True
+                    )
+                ):
                     raise ValueError(
                         f"PR #{pr}: repair termination is unconfirmed. "
                         "Use worker-diagnostics and confirm termination before merge-abandon."

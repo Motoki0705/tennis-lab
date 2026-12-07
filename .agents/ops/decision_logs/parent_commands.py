@@ -52,6 +52,7 @@ COMMANDS = {
     "merge-knowledge": "merge",
     "merge-continue": "resume",
     "merge-hold": "stop",
+    "merge-abandon": "stop",
     "merge-confirm": "verify",
     "worker-diagnostics": "fetch",
     "publish-worker-log": "publish",
@@ -213,6 +214,9 @@ def operation_judgement(
     elif command == "merge-hold":
         evaluation = "stop"
         resume_conditions = ["親が保留の理由を再確認し、同じ進行に続行を指示する。"]
+    elif command == "merge-abandon":
+        targets.append(f"https://github.com/{repo}/pull/{args.pr}")
+        evaluation = "stop"
     elif args.command in {"release", "workflow-report"} and getattr(
         args, "submission", None
     ):
@@ -318,6 +322,9 @@ def _begin(
             plan_id = None
     changes = comparison(args.changes_file)
     verifies = list(getattr(args, "verifies", None) or [])
+    explicit_pr = (
+        args.command == "verify-result" and getattr(args, "pr", None) is not None
+    )
     task: dict[str, Any] = {}
     specified_by = "parent_choice" if getattr(args, "model", None) else "settings"
     if args.command in {"review-request"}:
@@ -358,7 +365,11 @@ def _begin(
             selected = predecessors[0]["data"]["auxiliary"]["selected_model"]
             if selected["status"] == "observed":
                 specified_by = selected["value"]["specified_by"]
-        if args.command in {"verify-result", "record-worker-ended"} and not verifies:
+        if (
+            args.command in {"verify-result", "record-worker-ended"}
+            and not verifies
+            and not explicit_pr
+        ):
             verifies = [
                 p["id"] for p in predecessors if p["data"]["status"] != "unknown"
             ]
@@ -376,7 +387,7 @@ def _begin(
     public_turn = len(phase.get("turns", [])) + int(
         operation in {"start_ai", "continue_ai"}
     )
-    if phase.get("public_key") and public_turn:
+    if phase.get("public_key") and public_turn and not explicit_pr:
         scope = {
             "repo": repo,
             "parent": parent,

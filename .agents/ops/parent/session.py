@@ -2060,10 +2060,15 @@ class ParentSession:
             from decision_logs.parent_sources import verification
 
             verification(
-                self, child,
-                heads={
-                    p["number"]: reviewed_heads[p["number"]] for p in prs
-                } if reviewed_heads is not None else None,
+                self,
+                child,
+                heads={p["number"]: reviewed_heads[p["number"]] for p in prs}
+                if reviewed_heads is not None
+                else (
+                    {p["number"]: p["head"]["sha"] for p in prs}
+                    if only_pr is not None
+                    else None
+                ),
             )
             results.append({"child": child, "prs": [p["number"] for p in prs]})
         progress = {} if observed else self.sync_progress()
