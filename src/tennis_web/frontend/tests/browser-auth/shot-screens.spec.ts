@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { ShotAnalysisRow } from "../../src/lib/contract/types";
 
 import { apiOrigin, authorization, matchId, matchUrl, requestAccess } from "./fixture";
 
@@ -11,14 +12,7 @@ const VIEWPORTS = [
   { name: "sp", width: 390, height: 844 },
 ] as const;
 
-type Row = {
-  hitter: { side: "A" | "B" | null };
-  stroke: string | null;
-  practicalZone: string | null;
-  speedKmh: number | null;
-  contact: { heightM: number | null } | null;
-  practicalOutcome: { result: string } | null;
-};
+type Row = Pick<ShotAnalysisRow, "hitter" | "stroke" | "practicalPopulation" | "practicalZone" | "speedKmh" | "contact" | "practicalOutcome">;
 
 /** Every row of `/shots`, read the way the screens read it. */
 async function shotRows(request: APIRequestContext, headers: Record<string, string>): Promise<Row[]> {
@@ -50,8 +44,9 @@ test("the shot screens show the match's stored shot analysis, or say it has none
   const detail = (await response.json()) as { metricDefinitions: { id: string }[] };
   const analysed = detail.metricDefinitions.some((d) => d.id === "shot.miss_rate");
   const rows = analysed ? await shotRows(page.request, headers) : [];
-  const sideA = rows.filter((r) => r.hitter.side === "A");
-  const unattributed = rows.filter((r) => r.hitter.side === null).length;
+  const side = (row: Row) => row.practicalPopulation === undefined ? row.hitter.side : row.practicalPopulation?.side ?? null;
+  const sideA = rows.filter((row) => side(row) === "A");
+  const unattributed = rows.filter((row) => side(row) === null).length;
 
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
@@ -74,7 +69,7 @@ test("the shot screens show the match's stored shot analysis, or say it has none
             await expect(card.getByRole("img", { name: /の着地点$/ })).toHaveCount(1);
           }
           await expect(main.getByRole("img", { name: /フォアの打った場所・通り道・着地点/ })).toBeVisible();
-          const forehands = sideA.filter((r) => r.stroke === "forehand").length;
+          const forehands = sideA.filter((r) => (r.practicalPopulation === undefined ? r.stroke : r.practicalPopulation?.stroke) === "forehand").length;
           await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(forehands, 12));
         } else {
           await expect(main.getByRole("radiogroup", { name: "打った場所のエリア" }).getByRole("radio")).toHaveCount(5);

@@ -3,7 +3,7 @@
 import { useRovingRadios } from "@/components/controls/segmented";
 import { CourtOrientationNotice, CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
-import { CONTACT_ZONES, practicalOutcomeGroup, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
+import { CONTACT_ZONES, practicalOutcomeGroup, practicalShotPopulation, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { ContactZone, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { COURT, facingUp } from "@/lib/court/geometry";
 import { cn } from "@/lib/utils";
@@ -165,7 +165,10 @@ export function ShotCourt({
   if (zones && half !== "full") throw new Error("Contact zones can only be chosen on the full court.");
   const emphasis = (row: ShotAnalysisRow) => (selectedId === null ? "normal" : row.id === selectedId ? "selected" : "dimmed");
   const ordered = selectedId === null ? shots : [...shots.filter((s) => s.id !== selectedId), ...shots.filter((s) => s.id === selectedId)];
-  const placed = ordered.flatMap((row) => row.hitter.side === null ? [] : [{ row, side: row.hitter.side }]);
+  const placed = ordered.flatMap((row) => {
+    const side = practicalShotPopulation(row)?.side;
+    return side ? [{ row, side }] : [];
+  });
   const court = (
     <CourtSvg title={title} half={half}>
       {zones && <ZoneBands selected={zones.selected} onSelect={zones.onSelect} color={color} />}

@@ -47,6 +47,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     pair_key,
     stable_court_spans,
 )
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import read_visual_labels
 
@@ -228,12 +229,23 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
             "Visual hitter reference SHA-256 disagrees with --hitter-reference-sha256"
         )
 
-    qa_ledger = project_facts(tables, scope)
+    qa_ledger = project_facts(
+        tables, scope, reviewed=(
+            args.statistics_mode != ANNOTATED_SEQUENCE
+            if args.statistics_mode is not None else None
+        ),
+        reviewed_gt_sha256=policy.gt_sha256, include_shot_outcomes=True,
+        outcome_gt=policy,
+    )
     if args.score_test is not None:
         assert hold_policy is not None
+        pinned_ledger = hold_policy.training_inputs.get("ledger_sha256")
         ledger, ledger_sha = ledger_for_test_policy(
-            qa_ledger, hold_policy.training_inputs.get("ledger_sha256")
+            qa_ledger, pinned_ledger,
         )
+        if hold_policy.statistics_mode is None and ledger_sha != pinned_ledger:
+            historical = project_facts(tables, scope, reviewed=False, frozen_policy=True)
+            ledger, ledger_sha = ledger_for_test_policy(historical, pinned_ledger)
     else:
         ledger = qa_ledger
         ledger_sha = json_export_sha256(ledger.to_record())
@@ -251,6 +263,8 @@ def run(args: argparse.Namespace, engine: Engine) -> None:
         "visual_hitter_sha256": visual_sha,
         "annotation_identity_sha256": benchmark.sidecars.links_sha256,
     }
+    if args.score_test is None or (hold_policy is not None and hold_policy.statistics_mode is not None):
+        inputs["statistics_mode"] = qa_ledger.statistics_mode
     receipt = None
     scored = DEFAULT_SCORED_SPLITS
     if args.score_test is not None:

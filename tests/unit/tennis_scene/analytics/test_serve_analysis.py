@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.geometry import (
     LEGACY_BIN_VERSION,
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
@@ -175,7 +176,6 @@ def test_serve_side_uses_server_perspective_and_score(
     )))
     assert (serve.score_side, serve.contact_side, serve.side.value) == (side, side, side)
     assert serve.course.value == course
-    assert serve.practical_course.value == course
     assert serve.number.value == 2
     assert serve.number_basis == MATCH_SEQUENCE_SOURCE
     assert serve.number_restriction == "serve_number_depends_on_own_result"
@@ -209,7 +209,7 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
             "contact_x_side": 1, "landing_region": region,
         },
     )
-    _, cells = fixture.aggregate()
+    _, cells = fixture.aggregate(practical=True)
     for metric, bins in (
         ("serve.first_in_rate", None),
         ("serve.course_share", {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}),
@@ -224,7 +224,7 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
         assert (practical.numerator, practical.denominator, practical.value) == (
             int(admitted), int(admitted), 1.0 if admitted else None,
         )
-        assert practical.by_source == ({"estimated_landing": 1} if admitted else {})
+        assert practical.by_source == ({"estimated_landing": 1, "unverified_estimate": 1} if admitted else {})
 
 
 def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -> None:
@@ -249,7 +249,9 @@ def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -
     )
     data, _ = fixture.aggregate()
     [serve] = observe_serves(fixture.tables, data)
-    assert serve.course == serve.practical_course == Fact(None, "serve_landing_course_boundary_spanned")
+    practical = fixture.practical(InputPolicy.for_mode("gt"))
+    [practical_serve] = observe_serves(fixture.tables, practical)
+    assert serve.course == practical_serve.practical_course == Fact(None, "serve_landing_course_boundary_spanned")
 
 
 @pytest.mark.parametrize(

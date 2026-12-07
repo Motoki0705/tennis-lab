@@ -43,6 +43,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.sequence_outcomes import (
     FIRST_SERVER_A,
     REVIEW_CONFLICT,
+    SEQUENCE_BINDING,
     sequence_reference_count,
     sequence_reference_side,
 )
@@ -50,6 +51,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.analytics.visual_labels import VisualLabel
 from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.physics.ball.events import match_event_pairs
+from src.utils.tennis_scoring import other_side
 
 CONTACT = "v4_contact"
 HITTER = "visual_hitter"
@@ -73,6 +75,9 @@ REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.NET_CROSSING_TIME: (),
     FactKind.PLAYER_POSITION_ZONE: (),
     FactKind.CONTACT_ZONE: (),
+    FactKind.CONTACT_HEIGHT: (),
+    FactKind.OUTGOING_SPEED: (),
+    FactKind.SHOT_OUTCOME: (CONTACT, OUTCOME, *LINE_SOURCES),
     FactKind.SERVE_NUMBER: (OUTCOME,),
     FactKind.SERVE_RESULT: (OUTCOME,),
     FactKind.SERVE_REPLAY_INDEX: (OUTCOME,),
@@ -663,8 +668,56 @@ class References:
                 return ReferenceStatus.SAME_SOURCE
         return ReferenceStatus.INDEPENDENT
 
+    def _reviewed_opening(self, record: FactRecord) -> Reference:
+        binding = (record.metadata or {})["reviewed_opening"]
+        label = self.gt_labels[binding["label_id"]]
+        anchor = self.target_events[binding["opening_event_id"]]
+        assignment = self.target_pairs[binding["opening_assignment_id"]]
+        score = label["evidence_json"][SEQUENCE_BINDING]["score"]
+        server = score["server_team"]
+        team = server if anchor["court_side"] == assignment["court_side"] else other_side(server)
+        return Reference(
+            ReferenceStatus.SAME_SOURCE,
+            (Witness(team, SCORE, {
+                "label_id": label["id"], "opening_event_id": anchor["id"],
+                "opening_assignment_id": assignment["id"],
+            }),),
+        )
+
+    def _shot_outcome(self, record: FactRecord) -> Reference:
+        metadata = record.metadata or {}
+        if record.source.kind == SourceKind.CONTINUED_PLAY:
+            event_ids = [record.subject.event_id, *metadata["evidence_event_ids"]]
+            reference = [
+                self.ref_events[event_id] for event_id in event_ids
+                if event_id in self.ref_events and self.target_events[event_id]["event_source"] == "annotation"
+            ]
+            if len(reference) == len(event_ids):
+                return Reference(
+                    ReferenceStatus.SAME_SOURCE,
+                    (Witness("legal", CONTACT, {"event_ids": [row["id"] for row in reference]}),),
+                )
+        if record.source.kind == SourceKind.OUTCOME_GT:
+            return choose_reference(
+                record.kind,
+                [
+                    Witness("legal" if cause == "unreturned" else cause, OUTCOME, witness.evidence)
+                    for key in metadata["outcome_gt_label_ids"]
+                    for evidence, hold in (self._terminal(self.gt_labels[key]),)
+                    if hold is None
+                    for witness in evidence
+                    for cause in (witness.value,)
+                ],
+                same_source=True,
+            )
+        return choose_reference(record.kind, [], same_source=False)
+
     def for_record(self, record: FactRecord) -> Reference:
         kind, subject = record.kind, record.subject
+        if record.source.kind == SourceKind.REVIEWED_OPENING_SERVE:
+            return self._reviewed_opening(record)
+        if kind == FactKind.SHOT_OUTCOME:
+            return self._shot_outcome(record)
         clip = self.reference_clip[subject.clip_id]
         point = self.points.get(subject.clip_db_id)
         unresolved = None

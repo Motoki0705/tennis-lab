@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from src.tennis_scene.analytics.identity.pairs import active_pair_assignments
 from src.utils.tennis_scoring import Side, other_side
@@ -14,6 +14,14 @@ Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
 _T = TypeVar("_T")
 _MISSING_ATTRIBUTION = "s3_shot_attribution_missing"
+
+
+class AttributionReading(Protocol):
+    def identity(self, row: Row) -> Row: ...
+
+    def pair(self, row: Row) -> Row: ...
+
+    def attribution(self, row: Row) -> Row: ...
 
 
 def only_known(values: Iterable[_T | None]) -> _T | None:
@@ -54,22 +62,57 @@ def _covers(row: Row, start: int, end: int) -> bool:
     return bool(row["start_frame"] <= start <= end < row["end_frame"])
 
 
+def opening_pair_assignments(
+    sequence: Row, anchor: Row, server: Side, assignments: Iterable[Row],
+) -> dict[str, tuple[Side, int]]:
+    """Link the reviewed server and receive side to the S3 pairs at the opening."""
+    end = anchor["court_side"]
+    facts = sequence["facts"]
+    if end not in (-1, 1) or facts["server_side"]["confirmed"] not in (None, end):
+        return {}
+    pairs: dict[str, tuple[Side, int]] = {}
+    for court_end, team in ((end, server), (-end, other_side(server))):
+        candidates = [
+            row for row in assignments
+            if row["court_side"] == court_end and row["pair_key"] is not None
+            and row["first_identity_map_id"] is not None
+            and _covers(row, anchor["frame"], anchor["frame"])
+        ]
+        if len(candidates) != 1:
+            continue
+        [pair] = candidates
+        key = pair["pair_key"]
+        if pair["scoring_team"] not in (None, team) or (
+            team == server and facts["server_pair"]["confirmed"] not in (None, key)
+        ):
+            continue
+        if key in pairs:
+            del pairs[key]
+        else:
+            pairs[key] = (team, pair["id"])
+    return pairs
+
+
 class AttributionReader:
-    def __init__(self, tables: Tables):
+    def __init__(self, tables: Tables, reading: AttributionReading | None = None):
         identities = tables["player_identity_maps"]
+        assignments = active_pair_assignments(tables["team_pair_assignments"])
+        attributions = tables.get("shot_attributions", [])
+        if reading is not None:
+            identities = [reading.identity(row) for row in identities]
+            assignments = [reading.pair(row) for row in assignments]
+            attributions = [reading.attribution(row) for row in attributions]
         self.players = {
             row["global_player_id"]
             for row in identities
             if row["resolution_status"] == "resolved" and row["global_player_id"]
         }
         self.identities = group_rows(identities, "clip_id")
-        assignments = active_pair_assignments(tables["team_pair_assignments"])
         self.pairs = group_rows(assignments, "clip_id")
         if (identities or assignments) and "shot_attributions" not in tables:
             raise ValueError(
                 "Persisted identities or pairs require S3 shot_attributions"
             )
-        attributions = tables.get("shot_attributions", [])
         self.attributions = {row["ball_event_id"]: row for row in attributions}
         if len(self.attributions) != len(attributions):
             raise ValueError("Multiple S3 shot_attributions rows for one ball event")
@@ -122,6 +165,7 @@ class AttributionReader:
 
     def reviewed_point(
         self, point: Row, sequence: Row, events: Iterable[Row],
+        pairs: Mapping[str, tuple[Side, int]],
     ) -> ReviewedPointAttribution:
         """Join the ledger server to S3's opening pair and hitter on the same end."""
         anchor = next((event for event in events if event["id"] == sequence["anchor_event_id"]), None)
@@ -132,30 +176,10 @@ class AttributionReader:
         facts = sequence["facts"]
         if facts["server_side"]["confirmed"] not in (None, end):
             return ReviewedPointAttribution({}, {}, None, None, "reviewed_opening_end_conflict")
-        teams: dict[str, Side] = {}
-        evidence: dict[str, tuple[int, ...]] = {}
-        for court_end, team in ((end, server), (-end, other_side(server))):
-            # S3 can resolve the physical pair while holding its scoring team.
-            candidates = [
-                row for row in self.pairs.get(point["clip_id"], ())
-                if row["court_side"] == court_end and row["pair_key"] is not None
-                and row["first_identity_map_id"] is not None
-                and _covers(row, anchor["frame"], anchor["frame"])
-            ]
-            if len(candidates) != 1:
-                continue
-            [pair] = candidates
-            key = pair["pair_key"]
-            if pair["scoring_team"] not in (None, team) or (
-                team == server and facts["server_pair"]["confirmed"] not in (None, key)
-            ):
-                continue
-            if key in teams:
-                del teams[key], evidence[key]
-                continue
-            teams[key] = team
-            evidence[key] = (pair["id"],)
-
+        teams = {key: team for key, (team, _) in pairs.items()}
+        evidence: dict[str, tuple[int, ...]] = {
+            key: (row_id,) for key, (_, row_id) in pairs.items()
+        }
         shot = self.shot(anchor, teams)
         if shot.player is None or not shot.identity_ids:
             hold = shot.player_missing_reason or "reviewed_server_identity_unresolved"

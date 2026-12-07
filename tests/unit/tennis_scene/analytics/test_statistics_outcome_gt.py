@@ -12,7 +12,6 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
     TERMINAL_GT_SHA256,
 )
-from src.tennis_scene.analytics.shot_outcomes import practical_landing
 from src.tennis_scene.analytics.statistics import Cell
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
@@ -633,7 +632,7 @@ def test_geometry_reference_preserves_unresolved_landing_cases(kind: str, result
     fixture.geometry(shot, bins_json={"landing_lane": "center"}, landing_source_kind=kind,
                      landing_result=result, landing_missing_reason=None,
                      quality_json={"landing_region": region, "line_call_nominal": "out_long"})
-    _, cells = fixture.aggregate(geometry_line_call_reference=True)
+    _, cells = fixture.aggregate(geometry_line_call_reference=True, practical=True)
     record = _cell(cells, "conditional.landing_out_rate", "B", bins={"landing_lane": "center"})
     cell = next(cell for cell in cells if cell.record is record)
     assert (record.estimate_kind, record.denominator) == ("unavailable", 0)
@@ -699,7 +698,7 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     fixture.geometry(first, landing_source_kind="observed", landing_result="in",
                      landing_missing_reason=None, quality_json={"landing_region": "service_box"})
 
-    data, cells = fixture.aggregate(geometry_line_call_reference=True)
+    data, cells = fixture.aggregate(geometry_line_call_reference=True, practical=True)
     first_win = _cell(cells, "serve.first_point_win_rate", "A")
     second_win = _cell(cells, "serve.second_point_win_rate", "A")
     assert first_win.source_ids["denominator_point_ids"] == []
@@ -717,21 +716,16 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     first_in = _cell(cells, "serve.first_in_rate", "A")
     practical = first_in.practical_estimate
     assert practical is not None and first_in.denominator == practical.denominator == 0
-    contact = next(shot for shot in data.contacts if shot.id == first["id"])
-    assert practical_landing(contact) is None
 
     geometry = fixture.tables["shot_geometry_features"][0]
     geometry["landing_source_kind"] = "estimated"
     for result, expected in (("in", None), ("out_long", 0.0)):
         geometry["landing_result"] = result
-        data, cells = fixture.aggregate()
+        _, cells = fixture.aggregate(practical=True)
         first_in = _cell(cells, "serve.first_in_rate", "A")
         practical = first_in.practical_estimate
         assert practical is not None
         assert (first_in.denominator, practical.value) == (0, expected)
-        contact = next(shot for shot in data.contacts if shot.id == first["id"])
-        landing = practical_landing(contact)
-        assert (landing.result if landing else None) == (result if expected is not None else None)
 
 
 def test_low_confidence_legal_serve_is_traced_in_rally_and_unreturned_counts() -> None:

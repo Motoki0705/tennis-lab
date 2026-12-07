@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from math import isfinite
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     Candidate,
+    Decision,
     FactKind,
     FactRecord,
     FactSource,
     MissingPrediction,
     SourceKind,
+)
+from src.tennis_scene.analytics.facts.reviewed_teams import (
+    ReviewedTeam,
+    reviewed_team_spans,
+    team_segments,
 )
 from src.tennis_scene.analytics.facts.spatial import (
     project_bounce,
@@ -133,6 +141,15 @@ def project_hitters(projection: Projection, contacts: dict[int, FactRecord]) -> 
         value = (
             row["local_player_id"] if row["resolution_status"] == "resolved" else None
         )
+        # Detection-only populations use the S3 hitter on the clip timeline,
+        # even when the predicted contact has no reconstructed point.
+        clip_local = (
+            not projection.frozen_policy
+            and contact.exclusion_reason == "outside_point"
+            and contact.subject.point_id is None
+            and contact.source.kind in (SourceKind.RULE, SourceKind.MODEL)
+            and (contact.metadata or {}).get("statistical_eligible") is True
+        )
         projection.add(
             FactKind.SHOT_HITTER,
             contact.subject,
@@ -141,7 +158,7 @@ def project_hitters(projection: Projection, contacts: dict[int, FactRecord]) -> 
             prediction=best,
             candidates=candidates,
             reason=row["rejection_reason"] or "hitter_unresolved",
-            excluded=contact.exclusion_reason,
+            excluded=None if clip_local else contact.exclusion_reason,
             dependencies=(contact,),
             metadata={
                 "resolution_status": row["resolution_status"],
@@ -199,8 +216,11 @@ def _project_identities(projection: Projection) -> dict[int, FactRecord]:
     return records
 
 
-def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRecord]]:
+def project_pairs(
+    projection: Projection, *, reviewed_labels: Iterable[Record] = (),
+) -> dict[int, tuple[FactRecord, FactRecord]]:
     identities = _project_identities(projection)
+    reviewed = reviewed_team_spans(projection, reviewed_labels)
     pairs = {}
     for row in projection.tables.get("team_pair_assignments", ()):
         evidence = row["evidence_json"]
@@ -262,19 +282,31 @@ def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRec
         if value is not None and value not in votes:
             candidates = (Candidate(value, source), *candidates)
         reason = evidence.get("scoring_team_missing_reason")
-        team = projection.add(
-            FactKind.SCORING_TEAM,
-            subject,
-            source,
-            value=value
-            if not reason and row["resolution_status"] == "resolved"
-            else None,
-            prediction=candidates[0] if len(candidates) == 1 else None,
-            candidates=candidates,
-            reason=reason or "scoring_team_unresolved",
-            dependencies=(pair,),
-            blocked_by=(pair,),
-            metadata=metadata,
+        spans: Sequence[ReviewedTeam] = reviewed.get((row["clip_id"], row["pair_key"]), ())
+        teams: list[FactRecord] = []
+        for start, stop, binding in team_segments(row, spans):
+            field = "scoring_team" if not teams else f"scoring_team/frames/{start}-{stop}"
+            segment = replace(subject, frame=start, end_frame=stop)
+            if binding is not None:
+                team = projection.add(
+                    FactKind.SCORING_TEAM, segment,
+                    replace(source, field=field, kind=SourceKind.REVIEWED_OPENING_SERVE),
+                    value=binding.team, dependencies=(pair,),
+                    metadata={**metadata, "pair_key": pair.value, "reviewed_opening": binding.evidence()},
+                )
+            else:
+                team = projection.add(
+                    FactKind.SCORING_TEAM, segment, replace(source, field=field),
+                    value=value if not reason and row["resolution_status"] == "resolved" else None,
+                    prediction=candidates[0] if len(candidates) == 1 else None,
+                    candidates=candidates,
+                    reason=reason or "scoring_team_unresolved",
+                    dependencies=(pair,), blocked_by=(pair,), metadata=metadata,
+                )
+            teams.append(team)
+        team = next(
+            (entry for entry in teams if entry.decision == Decision.CONFIRMED),
+            teams[0],
         )
         pairs[row_id] = (pair, team)
     return pairs
@@ -469,4 +501,26 @@ def project_geometry(
         _project_bins(
             projection, row, contact, landing, nominal_landing_bins(row, profiles)
         )
+        if not projection.frozen_policy:
+            _project_measurements(projection, row, contact)
     return result
+
+
+def _project_measurements(projection: Projection, row: Record, contact: FactRecord) -> None:
+    quality = row["quality_json"]
+    for fact, field, observed in (
+        (FactKind.CONTACT_HEIGHT, "contact_height_m", quality.get("contact", {}).get("position_source_kind")),
+        (FactKind.OUTGOING_SPEED, "outgoing_speed_mps", quality.get("speed_source_kind", {}).get("outgoing")),
+    ):
+        value = row.get(field)
+        if value is None or not isfinite(value):
+            continue
+        kind = SourceKind.GEOMETRY_OBSERVED if observed == "observed" else SourceKind.GEOMETRY_ESTIMATED
+        source = FactSource("shot_geometry_features", row["id"], kind, field)
+        prediction = Candidate(value, source) if kind == SourceKind.GEOMETRY_ESTIMATED else None
+        projection.add(
+            fact, contact.subject, source, value=value if prediction is None else None,
+            prediction=prediction, candidates=(prediction,) if prediction is not None else (),
+            reason="measurement_estimated", excluded=contact.exclusion_reason,
+            dependencies=(contact,),
+        )

@@ -126,11 +126,13 @@ class WeightedPaths:
 
 
 def weighted_paths(
-    lattice: Lattice, support: Reachability, *, players: float, repairs: float
+    lattice: Lattice, support: Reachability, *, players: float, repairs: float,
+    frozen_policy: bool = False,
 ) -> WeightedPaths:
     """Run Viterbi and sum-product on the same complete-path support."""
     alpha: list[dict[int, float]] = [{} for _ in lattice.layers]
     best: list[dict[int, float]] = [{} for _ in lattice.layers]
+    back: list[dict[int, tuple[int, Arc]]] = [{} for _ in lattice.layers]
     initial = lattice.initial if len(lattice.layers) > 1 else support.prefix_endpoints[0]
     alpha[0].update(dict.fromkeys(initial, 0.0))
     best[0].update(alpha[0])
@@ -148,6 +150,8 @@ def weighted_paths(
             score = best[start][arc.before] + weight
             if score > best[arc.stop].get(arc.after, -inf):
                 best[arc.stop][arc.after] = score
+                if frozen_policy:
+                    back[arc.stop][arc.after] = start, arc
     peak = max(best[-1].values())
     optimal: list[set[int]] = [set() for _ in lattice.layers]
     optimal[-1].update(
@@ -167,6 +171,15 @@ def weighted_paths(
                 choices.append((start, arc))
     active = tuple(accumulate(crossings))
     agreed = tuple(edge for edge in reversed(choices) if active[edge[0]] == 1)
+    if frozen_policy:
+        end = len(lattice.layers) - 1
+        state = max(best[end], key=best[end].__getitem__)
+        ordered = []
+        while end:
+            start, arc = back[end][state]
+            ordered.append((start, arc))
+            end, state = start, arc.before
+        agreed = tuple(reversed(ordered))
 
     normalizer = -inf
     for score in alpha[-1].values():

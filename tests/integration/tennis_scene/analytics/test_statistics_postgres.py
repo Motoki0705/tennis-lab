@@ -656,6 +656,18 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     assert _find(regenerated, "point.win_rate", ("team", "A"))["id"] != score["id"]
     _cli(capsys, "db", "check")
 
+    legacy = _find(regenerated, "point.win_rate", ("team", "A"))
+    with postgres_db.begin() as connection:
+        tables, policy = statistics_db.read_statistics_tables(
+            connection, ids["match_context_id"], owner, "gt", None, None,
+        )
+        fingerprint = statistics_db._fingerprint(tables, policy, version="analytics_statistics.v18")
+        filters = {**legacy["filters"], "generation": fingerprint}
+        filters["confirmation_evidence"]["practical_estimate"]["version"] = "practical.v1"
+        connection.execute(update(MetricSnapshot).where(MetricSnapshot.id == legacy["id"]).values(filters=filters))
+    assert main(["metrics", "evidence", "--owner-team", str(owner), "--id", str(legacy["id"])]) == 1
+    assert "previous generation" in capsys.readouterr().err
+
 
 def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],

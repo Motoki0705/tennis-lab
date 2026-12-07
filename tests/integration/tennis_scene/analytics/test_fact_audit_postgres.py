@@ -6,6 +6,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -194,8 +195,8 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     if frozen_before_qa:
         project_current = audit_cli.project_facts
 
-        def project_before_qa(tables: Tables, scope: Scope) -> FactLedger:
-            projected = project_current(tables, scope)
+        def project_before_qa(tables: Tables, scope: Scope, **options: Any) -> FactLedger:
+            projected = project_current(tables, scope, **options)
             return replace(
                 projected,
                 records=tuple(
