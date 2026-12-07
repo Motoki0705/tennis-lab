@@ -117,7 +117,13 @@ def exercise(argv: list[str]) -> int | None:
         print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
         return int(code)
     except (ValueError, OSError, KeyError, TypeError) as exc:
-        if not isinstance(exc, capture_types.CaptureInputError):
+        if not isinstance(
+            exc,
+            (
+                capture_types.CaptureInputError,
+                manual_workers.RunnerEnvironmentUnavailable,
+            ),
+        ):
             begin()
         capture.failed(exc)
         print(str(exc), file=sys.stderr)

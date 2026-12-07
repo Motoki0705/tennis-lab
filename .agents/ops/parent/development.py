@@ -359,7 +359,7 @@ def start_worker(
                     handoff_from_astra=handoff_from_astra,
                     continue_existing=continuation is not None,
                     base_ref=base_ref,
-                    deferred=announcements,
+                    deferred=announcements if continuation is not None else None,
                 )
                 delegation = session.worker_task(child)["delegation_id"]
             parent, items = session.work_items()
@@ -404,8 +404,8 @@ def start_worker(
                     "prompt": text,
                     "model": model,
                 }
-            # A retry must see either the previous ended delegation or the
-            # new delegation together with its frozen turn and launch request.
+            # A continuation retry must see either the previous ended delegation
+            # or the new delegation together with its frozen turn and launch request.
             session.store.save()
             for announce in announcements:
                 announce()
