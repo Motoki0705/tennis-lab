@@ -22,6 +22,7 @@ from src.utils.configuration import (
 )
 from src.utils.paths import PROJECT_ROOT
 
+from .bundle import pack_db_qa_media_bundle
 from .generator import (
     DEFAULT_CAMERAS,
     REQUIRED_SNAPSHOT_TABLES,
@@ -287,6 +288,29 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pack_bundle(args: argparse.Namespace) -> int:
+    raw_lines = [
+        line
+        for line in Path(args.records).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    records: list[DbQaRecord] = []
+    for line in raw_lines:
+        obj = json.loads(line)
+        rec = DbQaRecord.model_validate(obj.get("record", obj))
+        records.append(rec)
+    manifest = pack_db_qa_media_bundle(
+        records,
+        Path(args.raw_video_dir),
+        Path(args.output),
+        allowed_splits=(args.split,),
+        jpeg_quality=args.jpeg_quality,
+        verify_media_sha256=not args.skip_media_sha256,
+    )
+    print(json.dumps({k: v for k, v in manifest.items() if k != "entries"}, indent=2))
+    return 0
+
+
 def _cmd_score(args: argparse.Namespace) -> int:
     records = _read_records(Path(args.records))
     preds: dict[str, str] = {}
@@ -340,6 +364,18 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--max-per-question-type", type=int, default=80)
     gen.set_defaults(func=_cmd_generate)
 
+    pack = sub.add_parser(
+        "pack-bundle",
+        help="Pack synchronized, layout-composed DB QA video payloads for GPU training/eval.",
+    )
+    pack.add_argument("--records", required=True, help="JSONL of DbQaRecord (or sampled records).")
+    pack.add_argument("--raw-video-dir", required=True, help="Directory containing cam0..cam3 MP4s.")
+    pack.add_argument("--output", required=True, help="Output directory for packed media bundle.")
+    pack.add_argument("--split", choices=("train", "val"), default="train")
+    pack.add_argument("--jpeg-quality", type=int, default=92)
+    pack.add_argument("--skip-media-sha256", action="store_true")
+    pack.set_defaults(func=_cmd_pack_bundle)
+
     sc = sub.add_parser("score", help="Score predictions JSONL against DbQaRecord JSONL.")
     sc.add_argument("--records", required=True)
     sc.add_argument("--predictions", required=True)
@@ -351,12 +387,28 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    resolver = PathResolver(RuntimePathRoots.from_project_root(PROJECT_ROOT))
     raw_values = {
-        key: getattr(args, key, None)
+        key: Path(val).resolve()
         for key in ("snapshot", "raw_video_dir", "records", "predictions", "output")
+        if (val := getattr(args, key, None)) is not None
     }
-    PATH_BOUNDARY.validate(raw_values, resolver)
+    output_path = raw_values.get("output")
+    artifact_sample = next(
+        (raw_values[k] for k in ("snapshot", "records", "predictions") if k in raw_values),
+        None,
+    )
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=raw_values.get("raw_video_dir", PROJECT_ROOT),
+        checkpoint_root=PROJECT_ROOT,
+        artifact_root=artifact_sample.parent if artifact_sample is not None else PROJECT_ROOT,
+        output_root=output_path.parent if output_path is not None else PROJECT_ROOT,
+        cache_root=PROJECT_ROOT,
+        external_asset_root=PROJECT_ROOT,
+    )
+    PATH_BOUNDARY.validate(
+        raw_values, resolver=PathResolver(roots), independent_artifact_inputs=True
+    )
     return int(args.func(args))
 
 

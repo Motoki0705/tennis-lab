@@ -151,6 +151,23 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "db_qa_jsonl",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+        ),
+        BoundaryPathField(
+            "db_qa_bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -220,6 +237,24 @@ def _parser() -> argparse.ArgumentParser:
     prepare_text = commands.add_parser(
         "prepare-train-text", help="render A1 tool calls from the cached video grids"
     )
+    prepare_mixed = commands.add_parser(
+        "prepare-mixed-train",
+        help="prepare unified mixed cache (Web A1 + 2-4cam Meiji A1 + 2-4cam DB QA)",
+    )
+    prepare_mixed.add_argument("--model", choices=TRAINING_MODELS, default="M2")
+    prepare_mixed.add_argument("--inputs", required=True, type=_project_path)
+    prepare_mixed.add_argument("--manifest-sha256", required=True)
+    prepare_mixed.add_argument("--db-qa-jsonl", required=True, type=_project_path)
+    prepare_mixed.add_argument("--db-qa-bundle", required=True, type=_project_path)
+    prepare_mixed.add_argument("--db-qa-bundle-sha256", required=True)
+    prepare_mixed.add_argument("--cache", required=True, type=_project_path)
+    prepare_mixed.add_argument("--output", required=True, type=_project_path)
+    prepare_mixed.add_argument("--max-length", type=int, default=8192)
+    prepare_mixed.add_argument("--camera-seed", type=int, default=3696)
+    prepare_mixed.add_argument("--min-cameras", type=int, default=2)
+    prepare_mixed.add_argument("--max-cameras", type=int, default=4)
+    prepare_mixed.add_argument("--prepared-inputs", type=_project_path)
+    prepare_mixed.add_argument("--prepared-sha256")
     trainer = commands.add_parser(
         "train", aliases=["train-m4"], help="fine-tune the configured A1 adapter"
     )
@@ -273,6 +308,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     trainer.add_argument("--reference-kernels", action="store_true")
     trainer.add_argument("--data-workers", type=int, default=2)
+    trainer.add_argument(
+        "--mixed",
+        action="store_true",
+        help="Load a unified mixed A1 + DB-QA prepared cache instead of A1-only",
+    )
     merge.add_argument("--model", choices=TRAINING_MODELS, required=True)
     merge.add_argument("--checkpoint", required=True, type=_project_path)
     merge.add_argument("--checkpoint-sha256", required=True)
@@ -391,6 +431,30 @@ def main(argv: list[str] | None = None) -> None:
             model=args.model,
         )
         print(json.dumps(receipt, sort_keys=True))
+    elif args.command == "prepare-mixed-train":
+        from .training.mixed import prepare_mixed_inputs
+
+        reuse_web = (
+            (paths.declared("prepared_inputs").path, args.prepared_sha256)
+            if "prepared_inputs" in paths and args.prepared_sha256
+            else None
+        )
+        receipt = prepare_mixed_inputs(
+            a1_data_root=inputs,
+            a1_manifest_sha256=args.manifest_sha256,
+            db_qa_balanced_jsonl=paths.declared("db_qa_jsonl").path,
+            db_qa_bundle_dir=paths.declared("db_qa_bundle").path,
+            db_qa_bundle_sha256=args.db_qa_bundle_sha256,
+            cache=paths.declared("cache").path,
+            output=paths.declared("output").path,
+            max_length=args.max_length,
+            model=args.model,
+            meiji_camera_seed=args.camera_seed,
+            min_cameras=args.min_cameras,
+            max_cameras=args.max_cameras,
+            reuse_web_prepared=reuse_web,
+        )
+        print(json.dumps(receipt, sort_keys=True))
     elif args.command in ("train", "train-m4"):
         from .training.runner import train
 
@@ -426,6 +490,7 @@ def main(argv: list[str] | None = None) -> None:
             attention=args.attention,
             reference_kernels=args.reference_kernels,
             data_workers=args.data_workers,
+            mixed_mode=bool(getattr(args, "mixed", False)),
         )
     elif args.command == "assemble":
         sources = FrozenInputs.load(inputs, paths.declared("campaign").path)

@@ -1,0 +1,198 @@
+"""Unit tests for DB QA media bundling and mixed SFT prepared inputs."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import av
+import numpy as np
+import pytest
+import torch
+
+from src.tasks.event_vlm.db_qa import generate_db_qa_records, sha256_file_stream
+from src.tasks.event_vlm.db_qa.bundle import (
+    load_bundled_video_payloads,
+    pack_db_qa_media_bundle,
+)
+from src.tasks.event_vlm.sft.training.mixed import MixedPreparedInputs, _write_tensors
+from tests.unit.tasks.event_vlm.test_db_qa import _FAKE_SHA, _minimal_snapshot
+
+
+def _write_color_mp4(path: Path, frame_colors: list[tuple[int, int, int]], fps: int = 10) -> None:
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("mpeg4", rate=fps)
+        stream.width = 16
+        stream.height = 16
+        stream.pix_fmt = "yuv420p"
+        for rgb in frame_colors:
+            arr: np.ndarray[Any, Any] = np.zeros((16, 16, 3), dtype=np.uint8)
+            arr[:, :, 0] = rgb[0]
+            arr[:, :, 1] = rgb[1]
+            arr[:, :, 2] = rgb[2]
+            frame = av.VideoFrame.from_ndarray(arr, format="rgb24")
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+
+
+def test_pack_and_load_db_qa_media_bundle_sync_and_tamper_check(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    red = (210, 30, 30)
+    blue = (30, 30, 210)
+    green = (30, 210, 30)
+    _write_color_mp4(raw_dir / "cam0.mp4", [red] * 12, fps=10)
+    _write_color_mp4(raw_dir / "cam1.mp4", [blue] * 10 + [red] * 12, fps=10)
+    _write_color_mp4(raw_dir / "cam2.mp4", [green] * 20 + [red] * 12, fps=10)
+    _write_color_mp4(raw_dir / "cam3.mp4", [blue] * 30 + [red] * 12, fps=10)
+    media_sha = {f"cam{i}": sha256_file_stream(raw_dir / f"cam{i}.mp4") for i in range(4)}
+
+    snap = _minimal_snapshot()
+    snap["clips"] = [
+        {
+            "id": 10,
+            "clip_id": "video_000/clip_000",
+            "split": "train",
+            "global_start_sec": 0.0,
+            "global_end_sec": 1.0,
+            "fps": 10.0,
+            "num_frames": 10,
+            "metadata_json": {
+                "camera_origins": [
+                    {"camera_id": f"cam{i}", "offset_sec": float(i), "source_fps": 10.0, "source_frame_start": i * 10, "source_frame_end": i * 10 + 9}
+                    for i in range(4)
+                ],
+                "unlabelable_intervals": [],
+            },
+        }
+    ]
+    snap["points"] = [snap["points"][0]]
+    snap["ball_events"] = [
+        {
+            "id": 1001,
+            "clip_id": 10,
+            "source_event_id": "e001",
+            "frame": 5,
+            "time_s": 0.5,
+            "kind": "shot",
+            "subtype": "serve_overhead",
+            "status": "certain",
+            "court_side": 1,
+            "adopted_in_v4": True,
+            "in_point": True,
+        }
+    ]
+    snap["point_outcome_gt_labels"] = []
+    snap["point_outcome_gt_serve_attempts"] = []
+
+    recs, _ = generate_db_qa_records(
+        snap,
+        snapshot_sha256=_FAKE_SHA,
+        camera_seed=3668,
+        min_cameras=2,
+        max_cameras=4,
+        media_sha256_by_camera=media_sha,
+    )
+    assert recs
+
+    bundle_dir = tmp_path / "bundle"
+    manifest = pack_db_qa_media_bundle(recs, raw_dir, bundle_dir, allowed_splits=("train",))
+    assert manifest["unique_variants"] == len({r.variant_id for r in recs})
+
+    for rec in recs:
+        payloads = load_bundled_video_payloads(rec, bundle_dir, manifest)
+        expected_w, expected_h = rec.window.composed_size
+        assert payloads[0].frames.shape[1:] == (expected_h, expected_w, 3)
+        # All synced cameras decode RED (R > 150, B < 80) despite different offsets!
+        assert float(payloads[0].frames[:, :, :, 0].mean()) > 150.0
+        assert float(payloads[0].frames[:, :, :, 2].mean()) < 80.0
+
+    # Tampered file must fail SHA-256 verification.
+    first_entry = next(iter(manifest["entries"].values()))
+    (bundle_dir / first_entry["path"]).write_bytes(b"corrupted")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        load_bundled_video_payloads(recs[0], bundle_dir, manifest)
+
+    # Test split is strictly rejected.
+    with pytest.raises(ValueError, match="test split is strictly forbidden"):
+        pack_db_qa_media_bundle(recs, raw_dir, tmp_path / "bad_bundle", allowed_splits=("test",))
+
+
+def test_mixed_prepared_inputs_loader(tmp_path: Path) -> None:
+    root = tmp_path / "mixed_cache"
+    (root / "vision").mkdir(parents=True)
+    (root / "tool_call").mkdir(parents=True)
+
+    v_tensors = {
+        "pixel_values_videos": torch.zeros((4, 8), dtype=torch.float32),
+        "video_grid_thw": torch.tensor([[1, 2, 2]], dtype=torch.long),
+    }
+    t_tensors = {
+        "input_ids": torch.tensor([[1, 2, 3, 4]], dtype=torch.long),
+        "attention_mask": torch.tensor([[1, 1, 1, 1]], dtype=torch.long),
+        "mm_token_type_ids": torch.tensor([[0, 0, 0, 0]], dtype=torch.long),
+        "labels": torch.tensor([[-100, -100, 3, 4]], dtype=torch.long),
+    }
+    v_sha, v_bytes = _write_tensors(root / "vision", 0, v_tensors)
+    t_sha, t_bytes = _write_tensors(root / "tool_call", 0, t_tensors)
+
+    rev = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    v_manifest_path = root / "vision" / "manifest.json"
+    v_manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "m2_mixed_sft.v1",
+                "model_revision": rev,
+                "examples": [
+                    {
+                        "candidate_id": "dbqa:00000:test",
+                        "sha256": v_sha,
+                        "bytes": v_bytes,
+                        "video_grid_thw": [[1, 2, 2]],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    v_manifest_sha = sha256_file_stream(v_manifest_path)
+
+    t_manifest_path = root / "tool_call" / "manifest.json"
+    t_manifest_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "m2_mixed_sft.v1",
+                "model_revision": rev,
+                "vision_manifest_sha256": v_manifest_sha,
+                "max_length": 8192,
+                "context_length": 262144,
+                "pad_token_id": 0,
+                "examples": [
+                    {
+                        "candidate_id": "dbqa:00000:test",
+                        "sha256": t_sha,
+                        "bytes": t_bytes,
+                        "tokens": {
+                            "total": 4,
+                            "image": 0,
+                            "video": 1,
+                            "text": 1,
+                            "output": 2,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    t_manifest_sha = sha256_file_stream(t_manifest_path)
+
+    ds = MixedPreparedInputs(root, t_manifest_sha, 8192, model="M2")
+    assert len(ds) == 1
+    item = ds[0]
+    assert item.candidate_id == "dbqa:00000:test"
+    assert item.tokens.output == 2
+    assert set(item.batch.keys()) == set(v_tensors.keys()) | set(t_tensors.keys())

@@ -32,6 +32,7 @@ from .checkpoint import (
 )
 from .config import TrainingConfig, training_model_spec
 from .loop import epoch_order, make_optimizer, train_update
+from .mixed import MixedPreparedInputs
 from .model import linear_kernel_bindings, load_model
 from .prepared import PreparedInputs
 from .text import AnswerFormat
@@ -72,6 +73,7 @@ def train(
     attention: str,
     reference_kernels: bool,
     data_workers: int,
+    mixed_mode: bool = False,
 ) -> None:
     started = monotonic()
     spec = training_model_spec(cfg.model)
@@ -85,17 +87,26 @@ def train(
         raise ValueError(
             "Use a positive micro-batch within the effective batch and at least one loader worker"
         )
-    release = load_train_release(data_root, manifest_sha256)
-    rows = training_rows(release)
-    dataset = PreparedInputs(
-        prepared_root,
-        prepared_sha256,
-        manifest_sha256,
-        [row.candidate.candidate_id for row in rows],
-        cfg.max_length,
-        model=cfg.model,
-        answer_format=answer_format,
-    )
+    dataset: PreparedInputs | MixedPreparedInputs
+    if mixed_mode:
+        dataset = MixedPreparedInputs(
+            prepared_root,
+            prepared_sha256,
+            cfg.max_length,
+            model=cfg.model,
+        )
+    else:
+        release = load_train_release(data_root, manifest_sha256)
+        rows = training_rows(release)
+        dataset = PreparedInputs(
+            prepared_root,
+            prepared_sha256,
+            manifest_sha256,
+            [row.candidate.candidate_id for row in rows],
+            cfg.max_length,
+            model=cfg.model,
+            answer_format=answer_format,
+        )
     lengths = [entry.tokens.total for entry in dataset.entries]
     population = list(range(len(dataset)))
     if smoke_examples is not None:
@@ -144,7 +155,7 @@ def train(
         "git_commit": commit,
         "model": spec.repo_id,
         "revision": spec.revision,
-        "variant": "a1",
+        "variant": "mixed_a1_db_qa" if mixed_mode else "a1",
         "answer_format": answer_format,
         "precision": precision,
         "config": cfg.model_dump(exclude={"model"}),
