@@ -200,7 +200,7 @@ def template(path: Path, session: ParentSession) -> dict[str, Any]:
             fill["review_instruction"] = "現行の受入条件でレビューする指示に更新する。"
         knowledge = []
         for old in state["targets"].values():
-            if old["stage"] in FINAL_STAGES:
+            if old["stage"] in blocker_resolution.TERMINAL_STAGES:
                 continue
             stage = old.get("resume_stage", old["stage"])
             if stage == "repair_pending":

@@ -49,7 +49,7 @@ EXAMPLES = {
     "create-child": "create-child --spec -\ncreate-child-template で作った input を渡す。",
     "configure-delegation": "configure-delegation --max-parallel-children 2 --reason-file capacity.md\n枠は担当ごとに数える。親全体の上限を数値またはallで指定し、変更理由を書く。",
     "record-worker-ended": "record-worker-ended --child 1217 --worker quality --delegation-id DELEGATION_ID --evidence-file ended.md\nstatusで対象IDを取得し、runnerと子孫の終了・回収を照合した根拠を書く。",
-    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。",
+    "verify-result": "verify-result --child 1217 --evidence-file verified.md\n統合HEAD、受入条件、対応するテスト結果を書く。検証対象を一つに絞る場合は --pr PR を加える。",
     "review-request": "review-request --prs 1250\nPR本文と対象HEADの受領済みワーカー結果を使う。重点は --instruction、依頼理由は --reason。再送時は既存runを返す。",
     "review-preflight": "review-preflight --issues 1217\n着手時の閉鎖予定Issueを照合する。PR作成後は --prs 1250 を指定する。記録専用は --operation merge-knowledge --evidence-file verified.json を追加する。",
     "merge-knowledge": "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n選択したPR番号・完全HEADの受入確認をversion 1 JSONで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。JSONとPR本文の書式は parent-session の「記録専用PRをマージする」を参照。",

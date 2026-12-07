@@ -563,13 +563,15 @@ def test_abandon_closed_followup_keeps_blockers_and_accepts_the_merged_pr(
         note,
     )
     saved = path.read_bytes()
-    assert "closed without merging" in p.cli(*abandon, ok=False).stderr
+    refused = p.cli(*abandon, ok=False)
+    assert "closed without merging" in refused.stdout + refused.stderr
     assert path.read_bytes() == saved
 
     remote = p.state()
     remote["prs"][-1].update(state="closed", merged=True)
     p.save(remote)
-    assert "closed without merging" in p.cli(*abandon, ok=False).stderr
+    refused = p.cli(*abandon, ok=False)
+    assert "closed without merging" in refused.stdout + refused.stderr
     assert path.read_bytes() == saved
     remote["prs"][-1]["merged"] = False
     p.save(remote)

@@ -455,7 +455,9 @@ def parser() -> argparse.ArgumentParser:
     )
     abandon.add_argument("--run-id", required=True)
     abandon.add_argument("--pr", type=int, required=True)
-    abandon.add_argument("--reason", required=True)
+    withdrawal = abandon.add_mutually_exclusive_group(required=True)
+    withdrawal.add_argument("--reason")
+    withdrawal.add_argument("--reason-file")
     commands.add_parser("merge-parked")
     confirmation = commands.add_parser("merge-confirm")
     confirmation.add_argument("--prs", nargs="+", type=int, required=True)
@@ -1153,7 +1155,9 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                 store,
                 nonempty(identity, "parent identity"),
                 number(args.pr),
-                args.reason,
+                read_text(args.reason_file)
+                if args.reason_file is not None
+                else args.reason,
             )
             emit(continuation.complete(args, view(path, store=store)), indent=2)
             return 0

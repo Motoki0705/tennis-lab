@@ -659,8 +659,9 @@ def abandon_progression(
     path: Path, store: Store, identity: str, pr: int, reason: str
 ) -> None:
     """Retire a closed, unmerged PR within its registered review run."""
-    from lib.ops_review.progression_backend import LiveBackend, ProgressionGitHub
+    from lib.ops_review.progression_backend import LiveBackend
     from lib.ops_review.review_locks import pr_lease
+    from parent.github import GitHub
 
     reason = nonempty(reason, "PR withdrawal reason")
     initial = read_progression_state(path)
@@ -679,7 +680,7 @@ def abandon_progression(
             raise ValueError(f"PR #{pr} is not in the registered review run")
         backend = LiveBackend(state, store)
         with store.locked():
-            gh = ProgressionGitHub(repo, store=store)
+            gh = GitHub(repo, store=store)
             session = ParentSession(gh, store, parent, identity)
             row = session.owner()
             if state["id"] not in progression_ids(row):
@@ -696,7 +697,8 @@ def abandon_progression(
                 or target["stage"] in blocker_resolution.TERMINAL_STAGES
             ):
                 raise ValueError(f"PR #{pr} must be unfinished in a paused review run")
-            observed = object_value(gh.get(f"repos/{repo}/pulls/{pr}"))
+            with gh.fresh_reads():
+                observed = object_value(gh.get(f"repos/{repo}/pulls/{pr}"))
             if (
                 observed.get("number") != pr
                 or observed.get("state") != "closed"

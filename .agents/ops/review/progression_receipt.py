@@ -78,7 +78,7 @@ def available(
             child in t["issues"] for t in state["targets"].values()
         ):
             continue
-        if foreground is None:
+        if foreground is None and state["status"] != "withdrawn":
             foreground = run
         seen_decisions = set()
         for saved in reversed(state["events"]):
@@ -111,6 +111,7 @@ def available(
                     shown["kind"] == "completed"
                     and state["status"] == "completed"
                     and (review_run is not None or run == foreground)
+                    or (shown["kind"] == "pr_withdrawn" and review_run is not None)
                     or (
                         shown["kind"] == "blockers_resolved"
                         and review_run is not None
@@ -238,6 +239,21 @@ def available(
                             },
                         },
                     )
+            if (
+                live_decision
+                and shown.get("reason") == "PR is no longer open"
+                and pr is not None
+            ):
+                actions.insert(
+                    0,
+                    {
+                        **action("merge-abandon", **args, pr=pr),
+                        "required_input": {
+                            "option": "--reason-file",
+                            "fill": "PRをマージせずに閉じたことを確認し、取り下げ理由を記す。",
+                        },
+                    },
+                )
             event = {
                 "kind": kind,
                 "id": identifier,

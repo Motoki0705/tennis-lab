@@ -13,6 +13,7 @@ from lib.identity import PARENT_ENGINES
 from lib.ops_review.progression import (
     BLOCKER_REASON,
     PRIOR_BLOCKER_REASON,
+    TERMINAL_STATUSES,
     display_event,
     notification_acknowledged,
     read_progression_state,
@@ -180,12 +181,12 @@ def requires_parent(state: dict[str, Any], event: dict[str, Any]) -> bool:
     kind, pr = display_event(event)["kind"], event.get("pr")
     if kind not in {"blocker", "blocker_objection", "parent_wait"}:
         return False
-    if state["status"] in {"completed", "transferred"}:
+    if state["status"] in TERMINAL_STATUSES:
         return False
     if kind == "blocker":
         return state["review"]["stage"] == "parent_wait"
     target = state["targets"].get(str(pr), {})
-    if target.get("stage") in {"completed", "transferred"}:
+    if target.get("stage") in blocker_resolution.TERMINAL_STAGES:
         return False
     return target.get("stage") == "parent_wait" or (
         state["status"] == "parent_wait"
