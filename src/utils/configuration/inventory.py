@@ -398,6 +398,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.human_annotation_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.human_annotation.point_outcome_review.__main__": (
+        "tennis_scene.point_outcome_review",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.scripts.tensorrt": (
         "tennis_scene.tensorrt",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -609,10 +613,6 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.rule_ball_events",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    "src.tennis_scene.scripts.build_meiji_event_benchmark": (
-        "tennis_scene.meiji_event_benchmark",
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
     "src.tennis_scene.visualization.player_view.__main__": (
         "tennis_scene.player_view_bundle",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -739,6 +739,10 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="the clip window and sampling default to the pinned site rally",
     ),
     _non_hydra_boundary("src.tennis_scene.human_annotation.__main__", "main", domain="tennis_scene", executable_module=True),
+    _non_hydra_boundary(
+        "src.tennis_scene.human_annotation.point_outcome_review.__main__", "main",
+        domain="tennis_scene", executable_module=True,
+    ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.tensorrt", "main", domain="tennis_scene", executable_module=True,
         optional_policy="build requires the ONNX export manifest in the caller-selected output directory",
@@ -1020,12 +1024,6 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.ball_events.__main__",
-        "main",
-        domain="tennis_scene",
-        executable_module=True,
-    ),
-    _non_hydra_boundary(
-        "src.tennis_scene.scripts.build_meiji_event_benchmark",
         "main",
         domain="tennis_scene",
         executable_module=True,

@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from importlib import import_module
 from pathlib import Path
 
 import torch
 from run import CONDITION, REPO, cpu_only, head, read_json, timed
 
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
-from src.tennis_scene.player_identity.meiji_tracking_identity import (
-    build_tracking_auto_links,
-)
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     load_meiji_tracking_clips,
 )
@@ -72,7 +70,9 @@ def main() -> None:
         auto = timed(
             timing,
             "prepare_descriptors_and_link",
-            build_tracking_auto_links,
+            import_module(
+                "knowledge.runs.run-i3114-meiji-t2-identity-review.tracking_identity",
+            ).build_tracking_auto_links,
             clips,
             tracking,
             refs,

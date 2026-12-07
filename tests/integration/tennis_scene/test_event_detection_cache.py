@@ -15,7 +15,7 @@ import torch
 from src.tasks.ball_refiner_3d.model_io.contracts import RefinerPrediction
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_labels import EventSource
-from src.tennis_scene.ball_events import annotation as meiji_annotation
+from src.tennis_scene.ball_events.annotation import annotation_path
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -70,23 +70,20 @@ def _event_config(
                                     fps_tolerance=0.06)
 
     record = clip.record
-    manifest = tmp_path / "meiji-v2.json"
-    timeline = {"clip_id": record.clip_id, "fps": record.fps, "frames": record.num_frames}
-    manifest.write_text(json.dumps({
-        "benchmark_id": "meiji_4cam/multiview-v2",
-        "clips": [{**timeline, "cameras": [
-            {"camera_id": camera, "sha256": digest} for camera, digest in clip.media_sha256.items()
-        ]}],
+    match_directory = tmp_path / "match_001"
+    path = annotation_path(match_directory, record.clip_id)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({
+        "clip_id": record.clip_id, "fps": record.fps, "num_frames": record.num_frames,
+        "schema_version": 1, "media_sha256": clip.media_sha256,
+        "created_by": "Codex gpt-6.2-sol", "player_hint_camera": None,
+        "excluded_events": [], "unlabelable": [],
+        "events": [{"kind": "bounce", "subtype": "bounce", "id": "one", "frame": 4,
+                    "frame_uncertainty": 1, "status": "certain", "cameras": ["cam0"],
+                    "evidence": "Bounce at frame four."}],
+        "point_outcome": {"created_by": "Codex gpt-6.2-sol", "terminal_cause": "unknown", "serve_attempts": []},
     }))
-    monkeypatch.setattr(meiji_annotation, "MEIJI_V2_MANIFEST_SHA256", sha256(manifest.read_bytes()).hexdigest())
-    (tmp_path / meiji_annotation.ANNOTATION_SCHEMA_FILENAME_V1).write_text("{}")
-    meiji_annotation.annotation_path(tmp_path, record.clip_id).write_text(json.dumps({
-        **timeline, "schema": "meiji_event_labels.v1", "benchmark": "multiview-v2",
-        "labeler": "ChatGPT", "unlabelable": [],
-        "events": [{"kind": "bounce", "id": "one", "frame": 4, "frame_uncertainty": 1,
-                    "status": "certain", "in_point": True}],
-    }))
-    return EventDetectionConfig(method, annotation_directory=tmp_path, annotation_benchmark_manifest=manifest)
+    return EventDetectionConfig(method, match_directory=match_directory)
 
 
 def _changed_event_config(config: EventDetectionConfig, clip_id: str) -> EventDetectionConfig:
@@ -94,8 +91,8 @@ def _changed_event_config(config: EventDetectionConfig, clip_id: str) -> EventDe
         return replace(config, thresholds=replace(config.thresholds, bounce_max_height_m=0.31))
     if config.method == "refiner":
         return replace(config, fps_tolerance=0.12)
-    assert config.annotation_directory is not None
-    path = meiji_annotation.annotation_path(config.annotation_directory, clip_id)
+    assert config.match_directory is not None
+    path = annotation_path(config.match_directory, clip_id)
     annotation = json.loads(path.read_text())
     annotation["events"][0]["frame"] = 6
     path.write_text(json.dumps(annotation))
@@ -120,7 +117,7 @@ def test_event_cache_tracks_sources_and_settings_and_keeps_computation_commit(
     monkeypatch.setattr(source_identity, "subprocess", SimpleNamespace(check_output=lambda *a, **kw: checkout_commit))
 
     fixture, _, overrides = setup_pipeline(tmp_path, monkeypatch)
-    dataset, clip_id = tmp_path / "dataset", "video_000/clip_000"
+    dataset, clip_id = tmp_path / "match_001", "match_001/clip_000"
     add_clip(dataset, clip_id)
     record, = select_dataset_clips(dataset)
     bound = resolve_dataset_clip(dataset, record)
@@ -160,7 +157,7 @@ def test_event_cache_tracks_sources_and_settings_and_keeps_computation_commit(
         assert pipeline.completed_scene_export() == archive
         assert scene.metadata["ball_events"]["provenance"]["code_commit"] == first_commit
     archived = load_scene_result(store_root)
-    assert archived.schema_version == 3
+    assert archived.schema_version == (4 if method == "annotation" else 3)
     assert archived.metadata["ball_events"]["provenance"]["code_commit"] == first_commit
     same_publication = new_pipeline(config).publication_identity()
     assert same_publication == publication

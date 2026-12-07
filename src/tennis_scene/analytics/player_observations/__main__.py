@@ -47,25 +47,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             required=False,
         ),
         BoundaryPathField(
-            "terminal_gt",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
             "match_settings",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
-            "visual_labels",
             PathRole.ARTIFACT,
             PathDirection.INPUT,
             PathKind.FILE,
@@ -110,13 +92,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit.add_argument("--gt-id", required=True, type=Path)
     audit.add_argument("--match-default", required=True, type=Path)
     audit.add_argument("--auto-binding-sha256", required=True)
-    audit.add_argument("--terminal-gt", required=True, type=Path)
     audit.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
     audit.add_argument("--match-directory", required=True, type=Path)
     audit.add_argument("--annotation-sha256", required=True)
-    for name in ("match-settings", "visual-labels"):
-        audit.add_argument(f"--{name}", required=True, type=Path)
-        audit.add_argument(f"--{name}-sha256", required=True)
+    audit.add_argument("--match-settings", required=True, type=Path)
+    audit.add_argument("--match-settings-sha256", required=True)
 
     args = parser.parse_args(argv)
     try:
@@ -129,9 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "gt_id",
                         "match_default",
                         "match_directory",
-                        "terminal_gt",
                         "match_settings",
-                        "visual_labels",
                     )
                 }
             )
@@ -176,12 +154,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 auto_document=paths.declared("match_default").path,
                 match_directory=paths.declared("match_directory").path,
                 annotation_sha256=args.annotation_sha256,
-                terminal_gt=paths.declared("terminal_gt").path,
                 match_settings=FileRef(
                     paths.declared("match_settings").path, args.match_settings_sha256
-                ),
-                visual_labels=FileRef(
-                    paths.declared("visual_labels").path, args.visual_labels_sha256
                 ),
                 resolver=resolver,
             )

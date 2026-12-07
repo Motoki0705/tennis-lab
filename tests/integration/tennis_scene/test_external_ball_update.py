@@ -21,6 +21,7 @@ from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     DatasetClipRecord,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -132,35 +133,29 @@ def _saved_clip(tmp_path, monkeypatch, mode):
     for i, camera in enumerate(cameras):
         pixel, front = camera.project(truth)
         assert front
-        key = f"{record.clip_name}_{camera.camera_id}"
         frames = [
             {
                 "frame": t,
-                "x": float(pixel[0]) if i == 0 or t < record.num_frames - 1 else -1,
-                "y": float(pixel[1]),
-                "status": ("observed", "estimated", "candidate_supported")[i],
-                "visible_in_frame": False,
+                "xy": [float(pixel[0]) if i == 0 or t < record.num_frames - 1 else -1, float(pixel[1])],
+                "state": ("observed", "estimated", "candidate_supported")[i],
+                "reported_visibility": False, "confidence": None, "time_seconds": None,
+                "pts": None, "support_frames": None, "occlusion": None, "break_before": None, "notes": None,
             }
             for t in range(record.num_frames)
         ]
-        streams[key] = {
-            "input_file": f"{key}.mp4",
-            "frame_count": record.num_frames,
-            "fps": record.fps,
-            "width": record.width,
-            "height": record.height,
+        streams[camera.camera_id] = {
+            "input_file": f"{camera.camera_id}.mp4",
+            "source": None, "target": None, "metadata": None,
             "frames": frames,
         }
-    positions = tmp_path / "clip_000_ball_positions.json"
+    positions = MatchLayout(dataset).ball_positions_json(record.clip_name)
     write_json_atomic(
         positions,
         {
-            "cameras": streams,
-            "metadata": {
-                "fps": record.fps,
-                "total_cameras": record.num_cameras,
-                "frames_per_camera": record.num_frames,
-            },
+            "schema_version": 1, "clip_id": record.clip_id, "created_by": "fixture",
+            "coordinate_system": "native_pixels_top_left", "width": record.width,
+            "height": record.height, "fps": record.fps, "num_frames": record.num_frames,
+            "cameras": streams, "metadata": None,
         },
     )
     if mode == "fallback":
@@ -463,8 +458,6 @@ def test_external_ball_cli_validates_paths_before_publishing(
     publish = [
         "publish",
         *selection,
-        "--positions",
-        ".",
         "--side-store",
         "side",
         "--side-digest",

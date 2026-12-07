@@ -39,7 +39,7 @@ The evaluator infers the full 69-clip match for each input and scores the reques
   --sequence-rules bounded_single_point \
   --split train --split val --candidate E012 \
   --players "$c16_candidates" \
-  --terminal-reference "$terminal_reference" --terminal-reference-sha256 "$terminal_sha256" \
+  --terminal-reference-sha256 "$terminal_sha256" \
   > "$report"
 ```
 
@@ -97,7 +97,7 @@ mkdir -p outputs/point-outcome
 
 The first command exports 69 raw automatic event streams with coverage, assembly hashes, settings and a code commit. Evaluation runs the same event detector on the selected clips. Its report includes per-clip input hashes and keeps prediction, reference and A/B chain results in separate fields. Readiness of a point is measured independently of the chain. The CSV contains one row per selected clip, including evidence and error types.
 
-Development scope evaluates train and validation. Omitted test points act as chronological gaps in the score chain. After freezing the rule commit, run once with `--scope full --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json"` and use a new CSV destination. The CLI uses the frozen Meiji digest. An explicit `--terminal-gt-sha256` must match it. Full scope runs each chain over the chronological match and groups those same results by the fixed train/val/test split and overall. `--mode oracle_v4` or `--mode auto_events` selects one mode for diagnosis. The loader validates the digest, manifest/projects pins, one row per clip, score identity, terminal evidence, timebase and review provenance. The report retains the input event streams to support error analysis from the same evaluation.
+Development scope evaluates train and validation. Omitted test points act as chronological gaps in the score chain. After freezing the rule commit, run once with `--scope full` and use a new CSV destination. The CLI composes the match outcomes. An explicit `--terminal-gt-sha256` checks the resulting digest. Full scope runs each chain over the chronological match and groups those same results by the fixed train/val/test split and overall. `--mode oracle_v4` or `--mode auto_events` selects one mode for diagnosis. The loader validates the digest, manifest/projects pins, one row per clip, score identity, terminal evidence, timebase and review provenance. The report retains the input event streams to support error analysis from the same evaluation.
 
 (A) supplies confirmed point winners. (B) uses each mode's predicted court-side winners. Both apply the same anchor policies. For the provisional winner-side metric the confirmed winner and serving team from projects map using the oracle serve annotation. The frozen labels supply the reference winner side, cause and terminal time for the full evaluation. Accuracy reports the decided and full reference denominators. Held predictions count as false negatives for known cause labels. Cause F1 excludes unknown GT causes and its macro mean uses labels with GT support in the group. Terminal time errors report absolute median, 90th percentile and maximum in frames and seconds where both prediction and reference are present. Point outcome metrics are also reported for the high-confidence GT subset. The score report uses the full chronology and includes exact before/after accuracy, boundary precision/recall, runs of wrong emitted or non-exact after states, recovery attempts and their exact-after rate.
 
@@ -108,15 +108,13 @@ Production Auto ingest stores the rule points itself (see [Infer points from the
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome evaluate-stored \
   --benchmark "$benchmark" --match-directory "$data_root/tennis_multiview/matches/match_001" \
-  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
-  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
   --ingest-run <auto run id> --owner-team <id> > outputs/point-outcome/stored.json
 ```
 
 The evaluator reads the GT-free scope with the statistics export and checks it against the Auto input policy. It rebuilds each prediction's outcome from its columns and evidence and checks that the stored serve attempts match it. The references come from the V4 release named by the frozen GT, so the Auto clips must have the same clip IDs, frame counts, rates and splits. Outcome eligibility matches the evaluation above. Every report groups the results by train, val, test and overall.
 
 - Both boundary modes use the same winner, terminal cause and terminal time metrics. Oracle clip evaluation also reports the (A)/(B) score chains for comparison with the original benchmark.
-- Serve attempts are paired with the GT attempts one to one, nearest first. The matching tolerance is 0.425 s. The report gives recall, precision, frame errors, serve number, `in/fault/let` and fault cause. An unmatched reference attempt counts as undecided. Supply the pinned `--serve-observations` file to report per-attempt evidence and split serve-result accuracy by the C1 evidence basis.
+- Serve attempts are paired with the GT attempts one to one, nearest first. The matching tolerance is 0.425 s. The report gives recall, precision, frame errors, serve number, `in/fault/let` and fault cause. An unmatched reference attempt counts as undecided. The saved serve observations supply per-attempt evidence for serve-result accuracy by evidence basis.
 - For boundaries, the report gives the number of points per clip, merged points and the first-serve frame error of the primary point. It also gives whether that point contains the GT terminal frame. The primary point is the clip's only point under oracle boundaries. Under observed boundaries, it is the point that contains the first GT serve, or the GT terminal frame when the GT has no serve.
 - Server and winner teams name the first stage that went wrong: `side_undecided`, `side_wrong`, `team_unresolved:<reason>` or `pair_mapping_wrong`, where the side is right but the A/B pair is not. The reference server side is the court side of the first GT serve.
 

@@ -15,7 +15,6 @@ from typing import Any
 
 from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
@@ -247,7 +246,7 @@ def run_evaluation(
     root: Path,
     resolver: PathResolver,
     players: Path,
-    terminal_reference: tuple[Path, str],
+    terminal_reference_sha256: str,
     terminal_modes: Sequence[TerminalMode],
     requested_splits: Sequence[str],
     candidate: str,
@@ -298,13 +297,11 @@ def run_evaluation(
             original,
             resolver=resolver,
             first_server_is_a=True,
-            terminal_reference=terminal_reference,
+            terminal_reference_sha256=terminal_reference_sha256,
         )
-        reference_v1 = None
-        if references.audit["terminal_gt_sha256"] != TERMINAL_GT_SHA256:
-            reference_v1 = read_meiji_references(
-                root, original, resolver=resolver, first_server_is_a=True,
-            )
+        reference_v1 = read_meiji_references(
+            root, original, resolver=resolver, first_server_is_a=True, through_review=1,
+        )
         reference_load_seconds = perf_counter() - started
         for mode in terminal_modes:
             conditions = {}
@@ -350,11 +347,12 @@ def run_evaluation(
             **original.pins,
             "c16": player_pin,
             "conditions": condition_pins,
-            **({"terminal_gt_v1_sha256": TERMINAL_GT_SHA256} if reference_v1 is not None else {}),
+            "terminal_gt_initial_review_sha256": reference_v1.audit["terminal_gt_sha256"],
             **{
                 name: references.audit[name]
                 for name in (
-                    "v4_manifest_sha256",
+                    "reconstruction_manifest_sha256",
+                    "evaluation_splits_sha256",
                     "projects_sha256",
                     "terminal_gt_sha256",
                     "serve_observations_sha256",

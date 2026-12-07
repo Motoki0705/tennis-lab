@@ -8,6 +8,8 @@ import select
 import subprocess
 from pathlib import Path
 
+from src.tasks.base.annotation.workers.processes import open_pidfd
+
 
 class AnnotationEvents:
     def __init__(self, root: Path) -> None:
@@ -44,7 +46,7 @@ class AnnotationEvents:
                         return
                     continue
                 try:
-                    descriptors.append(os.pidfd_open(child.pid))
+                    descriptors.append(open_pidfd(child.pid))
                 except ProcessLookupError:
                     return
             ready, _, _ = select.select([self.fd, *descriptors], [], [], timeout)

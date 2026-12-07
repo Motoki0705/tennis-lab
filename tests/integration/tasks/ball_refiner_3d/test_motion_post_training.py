@@ -26,8 +26,10 @@ from src.tasks.ball_refiner_3d.post_training.motion import BodySkeleton
 from src.tasks.ball_refiner_3d.scripts.post_train import main
 from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.ball_event_schema import ball_event_metadata
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.schema import SceneResult
 from src.utils.io import write_json_atomic
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 pytestmark = pytest.mark.integration
 
@@ -111,7 +113,7 @@ def test_motion_runner_uses_worktree_links_and_scores_two_label_sources(
     clips = {}
     for role in ("train", "val", "test"):
         clip = prepare_clip(
-            scene, role, skeleton, reference if role == "test" else None
+            scene, role, skeleton, Annotations.from_scene(scene), reference if role == "test" else None
         )
         clips[role] = save_clip(prepared / "clips" / f"{role}.npz", clip)
     manifest_sha256 = "f" * 64
@@ -187,7 +189,7 @@ def test_motion_runner_uses_worktree_links_and_scores_two_label_sources(
         assert prediction["event_logits"].shape == (scene.num_frames, 3)
 
 
-def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) -> None:
+def test_meiji_post_training_reads_match_labels_instead_of_scene_event_columns(tmp_path: Path) -> None:
     from src.tasks.ball_refiner_3d.post_training.dataset import (
         INDEPENDENT_TEST,
         MeijiBenchmark,
@@ -198,12 +200,13 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
     )
     from src.tennis_scene.ball_event_schema import ball_event_metadata
 
-    root = tmp_path / "multiview-v4"
+    root = tmp_path / "scene_archive"
+    match = MatchLayout(tmp_path / "match_001")
     clips_rows = []
     train_ids: list[str] = []
     val_ids: list[str] = []
     test_ids: list[str] = list(sorted(INDEPENDENT_TEST))
-    all_ids = [f"video_000/clip_{i:03d}" for i in range(69)]
+    all_ids = [match.clip_id(f"clip_{i:03d}") for i in range(69)]
     rest = [c for c in all_ids if c not in INDEPENDENT_TEST]
     test_ids.extend(rest[:5])
     val_ids.extend(rest[5:16])
@@ -213,7 +216,16 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
     frame_valid: NDArray[np.bool_] = np.ones(frames, dtype=np.bool_)
     joints_valid: NDArray[np.bool_] = np.zeros((1, frames, 17), dtype=np.bool_)
     ann_sha = "c" * 64
-    for idx, clip_id in enumerate(all_ids):
+    for idx, match_clip_id in enumerate(all_ids):
+        name = f"clip_{idx:03d}"
+        clip_id = "video_000/" + name
+        write_clip_metadata(
+            match.root, match_clip_id, frames=frames, cameras=2, fps=60.0, width=640, height=360
+        )
+        match_clip = match.clip_json(name)
+        timeline = json.loads(match_clip.read_bytes())
+        timeline.update(global_start_sec=float(idx * 10), global_end_sec=float(idx * 10 + frames / 60.0))
+        write_json_atomic(match_clip, timeline)
         clip_dir = root / "videos" / "video_000" / "clips" / f"clip_{idx:03d}"
         clip_dir.mkdir(parents=True)
         clip_json = clip_dir / "clip.json"
@@ -232,7 +244,7 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
         scene_index = clip_dir / "scene" / "scene.json"
         scene_index.parent.mkdir(parents=True)
         scene_index.write_text("{}")
-        archive = clip_dir / "scene" / "exports" / "v4" / "scene.npz"
+        archive = clip_dir / "scene" / "exports" / "scene.npz"
         if idx == 0:
             scene = SceneResult(
                 frames,
@@ -250,6 +262,7 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
                 ball_rejection_code=np.zeros(frames, np.uint8),
                 human_kp_2d=np.zeros((1, 2, frames, 17, 2), np.float32),
                 human_kp_vis=np.ones((1, 2, frames, 17), np.float32),
+                player_track_ids=np.array([12], np.int32),
                 player_kp_3d=np.zeros((1, frames, 17, 3), np.float32),
                 player_kp_3d_vis=joints_valid,
                 player_kp_3d_rejection_code=np.ones((1, frames, 17), np.uint8),
@@ -289,6 +302,11 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
                 "clip_id": clip_id,
                 "fps": 60.0,
                 "frames": frames,
+                "cameras": [
+                    {"camera_id": "cam0", "sha256": "d" * 64},
+                    {"camera_id": "cam1", "sha256": "e" * 64},
+                ],
+                "players": {"track_ids": [12]},
                 "clip_json": {
                     "path": str(clip_json.relative_to(root)),
                     "sha256": sha256_file(clip_json),
@@ -317,29 +335,43 @@ def test_meiji_benchmark_loader_accepts_multiview_v4_manifest(tmp_path: Path) ->
         json.dumps(
             {
                 "schema": "tennis_multiview_benchmark_v1",
-                "benchmark_id": "meiji_4cam/multiview-v4",
                 "scene_schema_version": 4,
                 "base": {
-                    "benchmark_id": "meiji_4cam/multiview-v3",
                     "manifest_sha256": "1" * 64,
                     "v2_manifest_sha256": "2" * 64,
-                },
-                "provenance": {"method": "annotation"},
-                "splits": {
-                    "seed": 42,
-                    "pinned_test_clips": sorted(INDEPENDENT_TEST),
-                    "train": {"clip_ids": sorted(train_ids)},
-                    "val": {"clip_ids": sorted(val_ids)},
-                    "test": {"clip_ids": sorted(test_ids)},
                 },
                 "clips": clips_rows,
             }
         )
     )
-    bench = MeijiBenchmark.load(root, sha256_file(manifest_path))
+    write_json_atomic(match.evaluation_splits_json, {
+        "schema_version": 1, "match_id": match.match_id,
+        "splits": {
+            role: [clip.split("/")[1] for clip in ids]
+            for role, ids in (("train", train_ids), ("val", val_ids), ("test", test_ids))
+        },
+    })
+    annotation = match.ball_events_json("clip_000")
+    write_json_atomic(annotation, {
+        "schema_version": 1, "clip_id": "match_001/clip_000", "created_by": "Codex gpt-6.2-sol",
+        "fps": 60.0, "num_frames": frames,
+        "media_sha256": {"cam0": "d" * 64, "cam1": "e" * 64}, "player_hint_camera": None,
+        "events": [
+            {"id": "bounce", "kind": "bounce", "subtype": "bounce", "frame": 7, "frame_uncertainty": 0,
+             "status": "certain", "cameras": ["cam1"], "evidence": "First bounce."},
+        ],
+        "unlabelable": [{"start": 8, "end": 9, "reason": "Hidden."}], "excluded_events": [],
+        "point_outcome": {"created_by": "Codex gpt-6.2-sol", "terminal_cause": "unknown", "serve_attempts": []},
+    })
+
+    bench = MeijiBenchmark.load(root, sha256_file(manifest_path), match_directory=match.root)
     assert bench.scene_schema_version == 4
     assert bench.base_sha256 == "2" * 64
-    loaded = bench.scene("video_000/clip_000")
+    assert set(bench.splits["test"]) == set(test_ids)
+    loaded = bench.scene("match_001/clip_000")
     assert loaded.schema_version == 4
-    labels = Annotations.from_scene(loaded)
-    assert len(labels.events) == 1 and labels.events[0].subtype == "serve_overhead"
+    assert loaded.ball_event_frame is not None and loaded.ball_event_frame.tolist() == [2]
+    labels, digest = bench.labels("match_001/clip_000")
+    assert labels.events == (Event(7, "bounce", "certain", True, "bounce"),)
+    assert np.flatnonzero(~labels.coverage).tolist() == [8, 9]
+    assert digest == sha256_file(annotation)

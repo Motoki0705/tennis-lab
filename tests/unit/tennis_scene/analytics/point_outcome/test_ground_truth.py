@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -7,12 +8,16 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
-from src.tennis_scene.analytics.point_outcome.__main__ import main
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
+from src.tennis_scene.analytics.point_outcome import __main__ as outcome_cli
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    GroundTruth,
+    MatchGroundTruth,
+)
 from tests.support.tennis_scene.analytics_ingest import (
     digest,
     write_json,
 )
+from tests.support.tennis_scene.analytics_outcome_gt import load_ground_truth
 
 
 def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
@@ -155,34 +160,17 @@ def test_loader_rejects_unfrozen_file_by_default(
         load_ground_truth(file, video)
 
 
-def test_cli_rejects_an_explicit_alternate_gt_pin(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_cli_checks_the_composed_outcome_pin(
+    tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    labels = tmp_path / "synthetic-labels.json"
-    match = tmp_path / "match_001"
-    write_json(labels, {})
-    match.mkdir()
-    assert (
-        main(
-            [
-                "evaluate",
-                "--scope",
-                "full",
-                "--data-root",
-                str(tmp_path),
-                "--benchmark",
-                str(tmp_path),
-                "--match-directory",
-                str(match),
-                "--terminal-gt",
-                str(labels),
-                "--terminal-gt-sha256",
-                digest(labels),
-            ]
-        )
-        == 1
-    )
-    assert "differs from the frozen Meiji pin" in capsys.readouterr().err
+    video, _ = gt_inputs
+    composed = MatchGroundTruth(GroundTruth("a" * 64, "fixture protocol", {}), {}, "c" * 64)
+    monkeypatch.setattr(outcome_cli, "load_match_ground_truth", lambda *args, **kwargs: composed)
+    args = Namespace(match_directory=tmp_path / "match_001", terminal_gt_sha256="b" * 64)
+    with pytest.raises(ValueError, match="differs from the composed match outcomes"):
+        outcome_cli._match_references(args, video)
+    args.terminal_gt_sha256 = "a" * 64
+    assert outcome_cli._match_references(args, video) is composed
 
 
 @pytest.mark.parametrize(

@@ -49,7 +49,7 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 | [configuration/](configuration/) | 用途別の設定検証と実行設定。再構成とvideo batchは [`pipeline`](configuration/pipeline.py)、dataset生成は [`dataset`](configuration/dataset.py)、Human Annotationは [`human_annotation`](configuration/human_annotation.py)、可視化とBlenderは [`visualization`](configuration/visualization.py)・[`blender`](configuration/blender.py) を直接importする。共通の解析関数は [`common`](configuration/common.py) にある |
 | [pipeline/](pipeline/README.md) | `standard`、`fasthmr`、`ecpose` のrecipe、componentのIO宣言と入力組立、runner、clip store、execute/load |
 | [schema.py](schema.py)・[archive.py](archive.py) | `SceneResult` の定義と保存・読み込み。`load_scene_result` は archive、`scene.json`、clip storeを受け付ける |
-| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | v5の選手同一性サイドカー、明治4カメラ派生版の生成・検証、SceneResultの同一性フィールドの検証 |
+| [player_identity/](player_identity/)・[player_identity_schema.py](player_identity_schema.py) | 選手同一性サイドカーの保存と読み込み、SceneResultの同一性フィールドの検証 |
 
 保存済み観測から出発する多視点経路は [候補生成](multiview_pose/README.md) →
 [時間追跡・選手選別](multiview_tracking/README.md) → [身体とSceneResultの生成](multiview_scene/README.md) の順に実行します。
@@ -297,24 +297,7 @@ v3の疎なイベント配列を詳細イベント検出向けに拡張し、ポ
 | `ball_event_subtype` | E / uint8 | 13クラス（`serve_overhead`, `serve_underhand`, `groundstroke_forehand`, `groundstroke_backhand`, `volley_forehand`, `volley_backhand`, `volley_center`, `smash`, `service_let`, `net_in`, `net_fault`, `bounce`, `unknown`） |
 | `ball_event_side` | E / int8 | 打者のコート側（`shot` は -1/+1/0、それ以外は 0） |
 
-v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路および既存 `multiview-v3` は引き続き SceneResult v3（`metadata.ball_events.version=1`）を使います。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
-
-### 明治4カメラのイベント注釈版
-
-[注釈版ごとの固定manifest](pipeline/README.md#ボールイベントの設定)と69クリップの注釈からCPUで派生版を作ります。
-動画、既存のコンポーネント、既存のexportはhard linkで共有し、クリップごとのscene indexで新しいexportを採用します。
-
-```bash
-# multiview-v3（SceneResult v3）の生成・再検証
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v3
-
-# multiview-v4（SceneResult v4・13クラス詳細ラベル）の生成・再検証
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v4
-```
-
-`data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3`（および `multiview-v4`）に、注釈・基準入力・
-ハッシュ・集計・train/val/testのclip IDを記したmanifestと `SHA256SUMS` を保存します。
-同じcommitと入力で既存の派生版を再検証できます。`--output` で新しい同一ファイルシステム上の出力先を指定できます。
+v4 では `ball_event_in_point` および `ball_event_score` を持ちません（`source="annotation"`、`metadata.ball_events.version=2`）。`rule`・`refiner` 経路は SceneResult v3（`metadata.ball_events.version=1`）を使います。利用側は `metadata.ball_events.classes`・`metadata.ball_events.subtypes` に記録された版ごとの列挙順で読み出せます。
 
 ## SceneResult v5
 
@@ -355,26 +338,6 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 混合行と他のトラックは同一フレームに同じ ID を持てます。その他の行の `frame_intervals` は空です。
 打球を選手へ帰属する際は、打者のローカルインデックスと元フレームで `player_frame_global_id_index[p, t]` を引き、
 `-1` の場合は集計を保留します。グローバル ID を照合する範囲は `identity_scope` です。
-
-### 明治4カメラの選手同一性注釈版
-
-リポジトリのルートで実行します。凍結した `multiview-v4` と
-[独立4視点 GT](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/gt_cross_clip.json) を
-[コードで固定した SHA-256](player_identity/meiji_benchmark.py) に照合してから CPU で生成します。
-
-```bash
-.venv/bin/python -m src.tennis_scene.scripts.build_meiji_event_benchmark --version v5
-```
-
-既定の出力は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5` です。
-既存の動画・コンポーネント・export を v4 とハードリンク共有し、各クリップの `scene/scene.json` で v5 を採用します。
-全69クリップで元の NPY メンバーがバイト単位で一致し、v4 の train/val/test 47/11/11 割当を引き継ぎます。
-同じコマンドを再実行すると全ファイルのチェックサム・リンク・シーン内容を検証し、`status="verified"` を返します。
-`--output` で v4 と同一ファイルシステム上の別ディレクトリにも生成できます。
-
-`manifest.json` の `player_identities` に件数とサイドカーのパス・SHA-256 を記録します。
-公開サイドカーは `schema` と `schema_version=1` で識別します。#2746 の実験用
-[`contract.py`](../../knowledge/runs/run-i2746-cross-clip-player-id-ablation/contract.py) の版とは独立に管理します。
 
 ### 明治4カメラの公開済み multiview-v6
 
