@@ -408,13 +408,15 @@ def test_blocker_fixes_reach_gate_without_parent_or_another_review(
     assert done["status"] == "completed"
     assert backend.review_count == 1
     assert not done["decisions"]
-    repaired, completed = done["events"]
+    repaired, *_, completed = done["events"]
     assert repaired["kind"] == "blockers_resolved" and completed["kind"] == "completed"
     table = completed["blocker_responses"]
     assert [item["finding"]["id"] for item in table] == ["B1", "B2"]
-    fixed_head = table[0]["response"]["commit"]
-    assert len(fixed_head) == 40 and all(
-        row["response"]["verification"][0]["status"] == "passed" for row in table
+    fixed_head = repaired["blocker_responses"][0]["response"]["commit"]
+    assert all(
+        row["response"]["verification"][0]["status"] == "passed"
+        and row["response"]["commit"] == backend.heads[11]
+        for row in table
     )
     effects = [c for c in backend.calls if c[0] in {"repair", "merge"}]
     first, *effects = effects
@@ -426,6 +428,10 @@ def test_blocker_fixes_reach_gate_without_parent_or_another_review(
             11,
             "conflict",
             fixed_head,
+        )
+        assert [row["id"] for row in details["blockers"]] == ["B1", "B2"]
+        assert all(
+            row["previous_fix"]["commit"] == fixed_head for row in details["blockers"]
         )
         assert backend.heads[11] != fixed_head
         assert effects[1:] == [("merge", 11, backend.heads[11])]
@@ -510,8 +516,184 @@ def test_shared_blocker_holds_both_prs_until_the_parent_decides(
     assert engine.run()["status"] == "completed"
     last_repair = [call for call in backend.calls if call[0] == "repair"][-1]
     assert last_repair[1] == 12
-    assert [row["id"] for row in last_repair[3]["blockers"]] == ["B2"]
+    assert [row["id"] for row in last_repair[3]["blockers"]] == ["B2", "B1"]
     assert backend.review_count == 1 and backend.merged == {11, 12}
+
+
+@pytest.mark.parametrize("gate", [False, True], ids=["second-blocker", "conflict"])
+def test_older_repair_without_rechecking_previous_fix_cannot_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: bool
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Invalid score", "detail": "Score should be rejected"},
+        {"prs": [11], "title": "Bad range", "detail": "Check the initial range"},
+    ]
+    if gate:
+        backend.gates[11] = ["conflict", None]
+    else:
+        backend.blocker_status["B2"] = "objected"
+    original = backend.repair
+
+    def legacy_report(
+        value: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
+    ) -> dict[str, Any]:
+        report = original(value, target, attempt)
+        if backend.repair_count[11] == 1:
+            return report
+        if gate:
+            # A gate repair requested by the previous controller had no
+            # per-finding requirements.
+            attempt["details"].pop("blockers", None)
+            return {
+                "outcome": "repaired",
+                "head_sha": backend.heads[11],
+                "verification": [],
+            }
+        return {
+            **report,
+            "responses": [row for row in report["responses"] if row["id"] == "B2"],
+        }
+
+    monkeypatch.setattr(backend, "repair", legacy_report)
+    result = run(path, backend, clock)
+    if not gate:
+        engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+        spec = {
+            "schema_version": 1,
+            "decisions": [
+                {
+                    "pr": 11,
+                    "id": "B2",
+                    "action": "request_fix",
+                    "reason": "Reproduced in contract",
+                }
+            ],
+        }
+        selected = module.blocker_resolution.decide(
+            engine.state, spec, lambda n: backend.heads[n]
+        )
+        del backend.blocker_status["B2"]
+        engine.continue_run("Apply B2", prs=selected)
+        result = engine.run()
+    target = result["targets"]["11"]
+    assert result["status"] == "parent_wait"
+    assert target["reason"] == "blocker_reverification_required"
+    assert target["blocker_resolution"]["head"] != backend.heads[11]
+    assert backend.review_count == 1 and not backend.merged
+
+
+@pytest.mark.parametrize(
+    "gate", [True, False], ids=["manual-conflict", "manual-second-blocker"]
+)
+def test_manual_head_change_rechecks_every_fix(tmp_path: Path, gate: bool) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Bad score", "detail": "Reject negative scores"},
+        {"prs": [11], "title": "Bad player", "detail": "Accept exactly two players"},
+    ]
+    if gate:
+        backend.gates[11] = ["conflict", None]
+        backend.reports = ["repaired", "failed"]
+    else:
+        backend.blocker_status["B2"] = "objected"
+    stopped = run(path, backend, clock)
+    assert stopped["targets"]["11"]["resume_stage"] == (
+        "gate_wait" if gate else "blocker_wait"
+    )
+    new_head = backend.heads[11] = "d" * 40
+    spec: dict[str, Any] = {
+        "schema_version": 1,
+        "decisions": [
+            {
+                "pr": 11,
+                "id": "B2",
+                "action": "confirm_fix",
+                "reason": "Conflicts resolved",
+                "head_sha": new_head,
+                "verification": [{"status": "passed", "summary": "Player regression"}],
+            }
+        ],
+    }
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    with pytest.raises(ValueError, match="B1"):
+        module.blocker_resolution.decide(engine.state, spec, lambda n: backend.heads[n])
+    spec["decisions"].append(
+        {
+            **spec["decisions"][0],
+            "id": "B1",
+            "verification": [{"status": "passed", "summary": "Score regression"}],
+        }
+    )
+    selected = module.blocker_resolution.decide(
+        engine.state, spec, lambda n: backend.heads[n]
+    )
+    engine.continue_run("Conflicts resolved and fixes revalidated", prs=selected)
+    result = engine.run()
+    assert result["status"] == "completed"
+    assert result["targets"]["11"]["merge_head"] == new_head
+    assert backend.review_count == 1 and backend.repair_count[11] == (2 if gate else 1)
+
+
+def test_manual_gate_head_can_be_confirmed_when_all_blockers_were_withdrawn(
+    tmp_path: Path,
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Wrong score", "detail": "Only an unrelated format"},
+    ]
+    assert (
+        run(path, backend, clock)["targets"]["11"]["reason"]
+        == "blocker_creator_missing"
+    )
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    selected = module.blocker_resolution.decide(
+        engine.state,
+        {
+            "schema_version": 1,
+            "decisions": [
+                {
+                    "pr": 11,
+                    "id": "B1",
+                    "action": "withdraw",
+                    "reason": "Input out of scope",
+                },
+            ],
+        },
+        lambda n: backend.heads[n],
+    )
+    backend.gates[11] = ["conflict", None]
+    backend.reports = ["failed"]
+    engine.continue_run("Withdraw the finding", prs=selected)
+    assert engine.run()["targets"]["11"]["resume_stage"] == "gate_wait"
+    new_head = backend.heads[11] = "d" * 40
+    selected = module.blocker_resolution.decide(
+        engine.state,
+        {
+            "schema_version": 1,
+            "decisions": [
+                {
+                    "pr": 11,
+                    "action": "confirm_head",
+                    "head_sha": new_head,
+                    "reason": "Resolved the conflict",
+                    "verification": [
+                        {"status": "passed", "summary": "Regression tests"},
+                    ],
+                },
+            ],
+        },
+        lambda n: backend.heads[n],
+    )
+    engine.continue_run("Verified the updated HEAD", prs=selected)
+    assert engine.run()["targets"]["11"]["merge_head"] == new_head
+    assert backend.review_count == 1
 
 
 def test_blocker_repair_can_resume_after_prepush_wait(tmp_path: Path) -> None:
@@ -528,6 +710,51 @@ def test_blocker_repair_can_resume_after_prepush_wait(tmp_path: Path) -> None:
     assert len(repairs) == 2
     assert repairs[1][3]["wait_result"]["jobs"][0]["exit_code"] == 0
     assert repairs[0][2] != repairs[1][2]
+
+
+def test_conflict_reverification_waits_for_its_final_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    state = read(path)
+    state["targets"]["11"]["worker"] = {"kind": "manual"}
+    save(path, state)
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Wrong score", "detail": "Reject out-of-range scores"},
+    ]
+    backend.gates[11] = ["conflict", None]
+    repair = backend.repair
+    observed = []
+
+    def wait_in_conflict(
+        value: dict[str, Any], target: dict[str, Any], attempt: dict[str, Any]
+    ) -> dict[str, Any]:
+        if (
+            attempt["details"]["reason"] == "conflict"
+            and "wait_result" not in attempt["details"]
+        ):
+            backend.wait_once = True
+        return repair(value, target, attempt)
+
+    def observe_wait(target: dict[str, Any], attempt: dict[str, Any]) -> dict[str, Any]:
+        assert not backend.merged
+        observed.append(attempt["id"])
+        return {"kind": "local", "jobs": [{"state": "succeeded", "exit_code": 0}]}
+
+    monkeypatch.setattr(backend, "repair", wait_in_conflict)
+    monkeypatch.setattr(backend, "repair_wait", observe_wait)
+    result = run(path, backend, clock)
+    assert result["status"] == "completed"
+    initial, waiting, resumed = result["targets"]["11"]["attempts"]
+    assert observed == [waiting["id"]]
+    assert (
+        resumed["details"]["blockers"][0]["previous_fix"]["commit"]
+        == initial["report"]["head_sha"]
+    )
+    assert (
+        result["events"][-1]["blocker_responses"][0]["response"]["commit"]
+        == backend.heads[11]
+    )
 
 
 def test_manual_hold_after_review_prevents_the_creating_worker_launch(

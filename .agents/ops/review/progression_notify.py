@@ -15,13 +15,15 @@ from lib.ops_review.progression import (
     PRIOR_BLOCKER_REASON,
     display_event,
     notification_acknowledged,
-    read,
+    read_progression_state,
 )
 from lib.review_settings import run_id
 from parent import notification_owners
 from parent.policy import digest, number
 from parent.session_records import dispatcher_owned
 from parent.state import Store
+
+from . import blocker_resolution
 
 KINDS = {
     "blocker",
@@ -43,6 +45,7 @@ PUBLIC_REASONS = {
     "blocker_repair_failed",
     "blocker_repair_limit",
     "blocker_repair_unavailable",
+    "blocker_reverification_required",
     "blocker_wait_already_consumed",
     "checkout_interrupted",
     "conflict",
@@ -155,8 +158,10 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     ):
         return True
     if kind == "blocker":
-        review_stage: str = state["review"]["stage"]
-        return review_stage != "parent_wait"
+        return status == "completed" or (
+            state["review"]["stage"] != "parent_wait"
+            and not blocker_resolution.active(state)
+        )
     if kind == "completed":
         return status != "completed"
     if kind in {"parent_wait", "blocker_objection"}:
@@ -172,7 +177,7 @@ def _notice_state(
 ) -> dict[str, Any]:
     if identifier not in states:
         try:
-            states[identifier] = read(
+            states[identifier] = read_progression_state(
                 store.directory / "progressions" / run_id(identifier) / "state.json"
             )
         except (OSError, ValueError):

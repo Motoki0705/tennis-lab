@@ -473,6 +473,43 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0
 
 
+def test_merge_hold_refuses_running_legacy_controller(parent_env: ParentEnv) -> None:
+    p = parent_env
+    numbers, fake, _ = prepared(p)
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    run = result["review_run_id"]
+    path = progression_path(p, result)
+    join_controller(path)
+    running = json.loads(path.read_text())
+    running["status"] = "running"
+    running["review"].update(
+        stage="accepted",
+        result={
+            "summary": "No blockers",
+            "blockers": [],
+            "minors": [],
+            "unchecked": [],
+        },
+    )
+    running["targets"][str(numbers[0])].update(stage="dependency_wait")
+    path.write_text(json.dumps(running))
+    instruction = ("merge-hold", "--run-id", run, "--reason", "依存先の結論を確認する")
+
+    # A pinned legacy controller holds only the original progression lock.
+    with path.with_suffix(".lock").open("a") as legacy_lock:
+        fcntl.flock(legacy_lock, fcntl.LOCK_EX)
+        refused = p.cli(*instruction, ok=None)
+        assert refused.returncode == 2, refused.stdout
+        assert "without merge-hold support" in refused.stderr
+        assert "hold" not in json.loads(p.cli("merge-status", "--run-id", run).stdout)
+
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    with gate.running_controller(path):
+        held = json.loads(p.cli(*instruction).stdout)
+        assert held["hold"]["reason"] == "依存先の結論を確認する"
+    assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
+
+
 @pytest.mark.parametrize("lease_order", ["already_waiting", "after_admission"])
 def test_partial_continue_reports_a_sibling_pr_lease_conflict(
     parent_env: ParentEnv, lease_order: str

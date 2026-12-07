@@ -75,6 +75,7 @@ def available(
                 if pr is None
                 else [state["targets"][str(pr)]]
             )
+            retired = all(t["stage"] == "transferred" for t in targets)
             if child is not None and not any(child in t["issues"] for t in targets):
                 continue
             identifier = progression_notify.receipt_id(run, saved["id"])
@@ -82,7 +83,12 @@ def available(
             if result_id is not None:
                 if identifier != result_id:
                     continue
-            elif received or notification_acknowledged(state, saved["id"], pr):
+            elif (
+                received
+                or notification_acknowledged(state, saved["id"], pr)
+                or retired
+                and shown["kind"] in {"blocker", "blocker_objection", "parent_wait"}
+            ):
                 continue
             archived = shown["kind"] == "blocker"
             kind = "parent_wait" if archived else shown["kind"]
@@ -91,14 +97,25 @@ def available(
                 table = blocker_resolution.table(state, pr)
             args = {"parent": parent, "run_id": run}
             actions = [{"command": "merge-status", "arguments": args}]
-            if archived or saved.get("resume_stage") == "blocker_wait":
+            reverify = shown.get("reason") in {
+                "blocker_head_changed",
+                blocker_resolution.REVERIFICATION_REQUIRED,
+            }
+            if not retired and (
+                archived or saved.get("resume_stage") == "blocker_wait" or reverify
+            ):
                 pending = [
                     {"pr": item["pr"], "id": item["finding"]["id"]}
                     for item in table or []
-                    if (item["response"] or {}).get("status")
-                    not in blocker_resolution.RESOLVED
+                    if state["targets"][str(item["pr"])]["stage"] != "transferred"
+                    and (
+                        (item["response"] or {}).get("status")
+                        not in blocker_resolution.RESOLVED
+                        or reverify
+                        and (item["response"] or {}).get("status") == "fixed"
+                    )
                 ]
-                if pending:
+                if pending or reverify:
                     actions.insert(
                         0,
                         {

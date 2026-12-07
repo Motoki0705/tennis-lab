@@ -100,7 +100,8 @@ def refresh(backend: Any, state: dict[str, Any], prs: list[int] | None) -> None:
     selected = [
         t
         for t in state["targets"].values()
-        if t["stage"] != "completed" and (prs is None or t["number"] in prs)
+        if t["stage"] not in blocker_resolution.TERMINAL_STAGES
+        and (prs is None or t["number"] in prs)
     ]
     gh = ProgressionGitHub(backend.repo, store=backend.store)
     with backend.store.locked():
@@ -123,7 +124,8 @@ def refresh(backend: Any, state: dict[str, Any], prs: list[int] | None) -> None:
             if (
                 old == current
                 and "blocker_resolution" in target
-                and target.get("resume_stage") == "blocker_wait"
+                and target.get("resume_stage")
+                in blocker_resolution.GATE_STAGES | {"blocker_wait"}
                 and not blocker_resolution.pending(state["review"], target)
             ):
                 # The parent supplied the remaining dispositions. No worker

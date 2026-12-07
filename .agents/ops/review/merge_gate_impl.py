@@ -63,6 +63,21 @@ def controller_lock(path: Path, *, read_only: bool = False) -> Iterator[None]:
         yield
 
 
+@contextmanager
+def running_controller(path: Path) -> Iterator[None]:
+    from lib.ops_review.review_locks import exclusive_lock
+
+    # This lease advertises support only while this controller owns the
+    # original lock. Legacy controllers know only the original lock.
+    with (
+        controller_lock(path),
+        exclusive_lock(
+            path.with_suffix(".hold-support.lock"), kind="hold-support", read_only=False
+        ),
+    ):
+        yield
+
+
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for identifier in row.get("knowledge_merges", []):
         yield read_progression_state(state_path(store, identifier))
@@ -526,17 +541,36 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
 
 
 def hold_progression(path: Path, store: Store, identity: str, reason: str) -> None:
+    from lib.ops_review.review_locks import exclusive_lock
     from parent.github import GitHub
 
     initial = read_progression_state(path)
     request = initial["request"]
     repo, parent = request["repo"], request["parent_issue"]
     key = f"{repo.casefold()}#{parent}"
-    # A running controller owns state.json. The parent can still fence the
-    # next worker launch or merge submission through the registry.
-    with store.operation(key), store.locked():
+    with store.operation(key), ExitStack() as admitted, store.locked():
         session = ParentSession(GitHub(repo, store=store), store, parent, identity)
         row = session.owner()
+        try:
+            admitted.enter_context(controller_lock(path))
+        except ControllerRunning:
+            try:
+                admitted.enter_context(
+                    exclusive_lock(
+                        path.with_suffix(".hold-support.lock"),
+                        kind="hold-support",
+                        read_only=True,
+                    )
+                )
+            except BlockingIOError:
+                # Only a running controller that checks the registry fence
+                # can hold this capability lease.
+                pass
+            else:
+                raise ValueError(
+                    "automatic progression is running in a controller without merge-hold support; "
+                    "retry after the controller stops"
+                ) from None
         state = read_progression_state(path)
         if state["request"].get("kind") in {KNOWLEDGE_MERGE, "post_merge_confirmation"}:
             raise ValueError("merge-hold requires a formal review progression")
@@ -737,7 +771,7 @@ def main() -> int:
     path = args.state.resolve()
     store = Store(path.parents[2])
     try:
-        with controller_lock(path), ExitStack() as leases:
+        with running_controller(path), ExitStack() as leases:
             state = read_controller_state(path)
             if args.launch_id is not None:
                 from lib.ops_review.controller_service import require_service

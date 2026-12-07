@@ -194,6 +194,31 @@ def test_codex_uses_the_bound_thread_and_sends_one_line_once(
     assert THREAD not in json.dumps(notice)
 
 
+def test_archived_blocker_notice_is_pending_in_both_status_views(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bells.codex()
+    engine = engine_for(bells, monkeypatch, parent=2)
+    engine.state["status"] = "parent_wait"
+    engine.state["review"].update(
+        stage="parent_wait",
+        result={
+            "verdict": "major",
+            "summary": "Review",
+            "major": [{"prs": [11], "title": "Wrong input", "detail": "Needs a fix"}],
+        },
+    )
+    engine.emit("major", reason="major findings require parent instruction")
+    notify = importlib.import_module("lib.ops_review.progression_notify")
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    store = engine.backend.store
+    key = engine.backend.key
+    status = notify.notifications(store, key, store.read_record(key))
+    merge_status = gate.view(engine.path, store=store)["progression_notifications"]
+    assert status == merge_status
+    assert status[0]["acknowledged"] is False
+
+
 def test_worker_result_reconciles_codex_acceptance_after_interruption(
     bells: Bells, monkeypatch: pytest.MonkeyPatch
 ) -> None:

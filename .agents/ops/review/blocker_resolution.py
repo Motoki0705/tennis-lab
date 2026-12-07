@@ -11,6 +11,9 @@ from parent.worker_result import HEAD, validate_successful_verification
 LIMIT = 3
 RESOLVED = {"fixed", "withdrawn"}
 PARENT_REQUIRED = {"objected", "needs_parent"}
+TERMINAL_STAGES = {"completed", "transferred"}
+GATE_STAGES = {"gate_wait", "dependency_wait"}
+REVERIFICATION_REQUIRED = "blocker_reverification_required"
 
 
 def findings(review: dict[str, Any], pr: int) -> list[dict[str, Any]]:
@@ -27,7 +30,7 @@ def initialize(state: dict[str, Any], *, archived: bool = False) -> None:
     review = state["review"]
     review["stage"] = "accepted"
     for key, target in state["targets"].items():
-        if not findings(review, target["number"]):
+        if target["stage"] in TERMINAL_STAGES or not findings(review, target["number"]):
             continue
         target["blocker_resolution"] = {
             "round": review["round"],
@@ -78,8 +81,38 @@ def active(state: dict[str, Any]) -> bool:
     return any(
         pending(state["review"], t)
         for t in state["targets"].values()
-        if "blocker_resolution" in t
+        if t["stage"] not in TERMINAL_STAGES and "blocker_resolution" in t
     )
+
+
+def previous_fixes(
+    review: dict[str, Any], target: dict[str, Any]
+) -> list[dict[str, Any]]:
+    responses = target.get("blocker_resolution", {}).get("responses", {})
+    return [
+        {**finding, "previous_fix": response}
+        for finding in findings(review, target["number"])
+        if (response := responses.get(finding["id"], {})).get("status") == "fixed"
+    ]
+
+
+def stale_fixes(responses: dict[str, Any], observed_head: str) -> list[str]:
+    return sorted(
+        identifier
+        for identifier, response in responses.items()
+        if response["status"] == "fixed" and response["commit"] != observed_head
+    )
+
+
+def head_error(target: dict[str, Any], observed_head: str) -> str | None:
+    resolution = target.get("blocker_resolution")
+    if resolution is None:
+        return None
+    if observed_head != resolution["head"]:
+        return "blocker_head_changed"
+    if stale_fixes(resolution["responses"], observed_head):
+        return REVERIFICATION_REQUIRED
+    return None
 
 
 def head(value: Any) -> str:
@@ -91,6 +124,10 @@ def head(value: Any) -> str:
 def validate(state: dict[str, Any]) -> None:
     review = state["review"]
     for target in state["targets"].values():
+        if target["stage"] in TERMINAL_STAGES:
+            # Manual merge confirmation retains the original findings and
+            # responses as history. They no longer gate the remaining PRs.
+            continue
         ids = {row["id"] for row in findings(review, target["number"])}
         resolution = target.get("blocker_resolution")
         if resolution is None:
@@ -137,32 +174,53 @@ def decide(
         raise ValueError(
             "blocker decisions require a nonempty version 1 decisions array"
         )
-    seen = set()
-    observed = {}
+    seen: set[tuple[int, str | None]] = set()
+    observed: dict[int, str] = {}
+    updates: dict[int, dict[str, Any]] = {}
     for item in value["decisions"]:
         row = object_value(item)
         pr = number(row.get("pr"))
-        identifier = nonempty(row.get("id"), "blocker ID")
         reason = nonempty(row.get("reason"), "blocker decision reason")
         action = row.get("action")
+        identifier = (
+            None if action == "confirm_head" else nonempty(row.get("id"), "blocker ID")
+        )
         target = state["targets"].get(str(pr), {})
+        stage = target.get("resume_stage")
         if (
             target.get("stage") != "parent_wait"
-            or target.get("resume_stage") != "blocker_wait"
+            or stage not in GATE_STAGES | {"blocker_wait"}
             or "blocker_resolution" not in target
-            or identifier not in {f["id"] for f in pending(state["review"], target)}
             or (pr, identifier) in seen
         ):
             raise ValueError(
-                f"PR #{pr} {identifier} is not an unresolved, paused blocker"
+                f"PR #{pr} has no paused blocker or merge gate for this decision"
             )
         seen.add((pr, identifier))
         resolution = target["blocker_resolution"]
-        fields = {"pr", "id", "action", "reason"}
-        if action == "confirm_fix" and set(row) == fields | {
+        proposed = updates.setdefault(
+            pr, {**resolution, "responses": resolution["responses"].copy()}
+        )
+        response = resolution["responses"].get(identifier, {})
+        already_fixed = response.get("status") == "fixed"
+        unresolved = stage == "blocker_wait" and any(
+            f["id"] == identifier for f in pending(state["review"], target)
+        )
+        common = {"pr", "action", "reason"}
+        fields = common if identifier is None else common | {"id"}
+        if action in ("confirm_fix", "confirm_head") and set(row) == fields | {
             "head_sha",
             "verification",
         }:
+            if action == "confirm_fix" and not (unresolved or already_fixed):
+                raise ValueError(f"PR #{pr} {identifier}: no fix to confirm")
+            if action == "confirm_head" and (
+                stage not in GATE_STAGES
+                or any(r["status"] == "fixed" for r in resolution["responses"].values())
+            ):
+                raise ValueError(
+                    f"PR #{pr}: use confirm_fix for each previously fixed blocker"
+                )
             commit = head(row["head_sha"])
             if pr not in observed:
                 observed[pr] = current_head(pr)
@@ -171,11 +229,17 @@ def decide(
                 .get("reviewed_heads", {})
                 .get(str(pr), target["head_sha"])
             )
-            if commit != observed[pr] or commit == baseline:
-                raise ValueError(f"PR #{pr}: manual fix must match a new live PR HEAD")
+            if commit != observed[pr] or (unresolved and commit == baseline):
+                raise ValueError(
+                    f"PR #{pr}: manual verification must match the live PR HEAD"
+                )
             verification = row["verification"]
             validate_successful_verification(verification)
-            resolution["head"] = commit
+            proposed["head"] = commit
+            if identifier is None:
+                # The continuation's decision record retains verification for
+                # a gate with only withdrawn findings.
+                continue
             response = {
                 "status": "fixed",
                 "commit": commit,
@@ -183,7 +247,9 @@ def decide(
                 "reason": reason,
                 "source": "parent",
             }
-        elif action in ("withdraw", "request_fix") and set(row) == fields:
+        elif (
+            unresolved and action in ("withdraw", "request_fix") and set(row) == fields
+        ):
             response = {
                 "status": "withdrawn" if action == "withdraw" else "fix_requested",
                 "reason": reason,
@@ -191,5 +257,14 @@ def decide(
             }
         else:
             raise ValueError("invalid blocker decision fields or action")
-        resolution["responses"][identifier] = response
-    return sorted({pr for pr, _ in seen})
+        proposed["responses"][identifier] = response
+    for pr, proposed in updates.items():
+        if pr in observed and (
+            missing := stale_fixes(proposed["responses"], proposed["head"])
+        ):
+            raise ValueError(
+                f"PR #{pr}: confirm_fix requires verification at the new HEAD for {', '.join(missing)}"
+            )
+    for pr, proposed in updates.items():
+        state["targets"][str(pr)]["blocker_resolution"] = proposed
+    return sorted(updates)

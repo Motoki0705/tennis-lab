@@ -17,7 +17,7 @@ from lib import knowledge_ci
 from lib.agent_settings import session_contract
 from lib.d_capacity import CapacityError
 from lib.git_environment import git_environment
-from lib.ops_review import knowledge_evidence, knowledge_records
+from lib.ops_review import blocker_resolution, knowledge_evidence, knowledge_records
 from lib.ops_review.merge_gate_policy import auto_merge
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
@@ -592,15 +592,21 @@ class LiveBackend:
         if blockers:
             head = self.pr(target["number"])["head"]["sha"]
             base = attempt["details"]["head"]
-            fixed = any(row["status"] == "fixed" for row in report["responses"])
-            if fixed and (head == base or head != report["head_sha"]):
+            if report["wait"] is not None:
+                if head != base:
+                    return failed(
+                        "PR HEAD changed while blocker verification was waiting"
+                    )
+                return {**report, "outcome": "reported"}
+            original = {row["id"] for row in blockers if "previous_fix" in row}
+            new_fix = any(
+                row["status"] == "fixed" and row["id"] not in original
+                for row in report["responses"]
+            )
+            if head != report["head_sha"] or (new_fix and head == base):
                 return failed(
                     "blocker fixes require a new pushed PR HEAD matching the report"
                 )
-            if not fixed and (
-                head != base or (report["wait"] is None and head != report["head_sha"])
-            ):
-                return failed("PR HEAD changed without a reported blocker fix")
             return {**report, "outcome": "reported"}
         if report["outcome"] == "repaired":
             head = self.pr(target["number"])["head"]["sha"]
@@ -649,11 +655,8 @@ class LiveBackend:
         ):
             if reason := self.local(self.state):
                 raise MergeHold(reason)
-            if (
-                target.get("blocker_resolution")
-                and head != target["blocker_resolution"]["head"]
-            ):
-                raise MergeHold("blocker_head_changed")
+            if reason := blocker_resolution.head_error(target, head):
+                raise MergeHold(reason)
             if rebound:
                 self.verify_bound_merge(target, head)
             result = subprocess.run(

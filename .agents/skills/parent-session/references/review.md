@@ -65,7 +65,9 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 
 `confirm_fix` には上の4項目に加え、現在のPRの完全SHAを `head_sha`、確認した検証を `verification`（`status` と `summary` の配列）で渡す。複数PRにまたがる指摘は、同じIDについて該当する各PRの対応を確定する。
 
-`merge-hold --run-id RUN --reason '確認する理由'` で、以降の自動修正起動とマージ送信を保留できる。開始済みの操作は結果が戻った時点で照合する。`merge-status --run-id RUN` に保留理由と対応表が残る。再開には判断JSONまたは中断理由に対応する `--instruction-file` を使う。
+親が競合を解消してpushした場合も、修正済みの全指摘について新HEADで検証し、それぞれの `confirm_fix` を同じ判断JSONに入れる。全指摘を取り下げたPRでは、`id` を省き、`action` を `confirm_head` として、PR・理由・新HEAD・検証を渡す。この操作で元の正式レビューから続行できる。
+
+`merge-hold --run-id RUN --reason '確認する理由'` で、以降の自動修正起動とマージ送信を保留できる。開始済みの操作は結果が戻った時点で照合する。旧世代の稼働中に保留対応を確認できない場合はCLIがエラーを返す。`merge-status --run-id RUN` に保留理由と対応表が残る。再開には判断JSONまたは中断理由に対応する `--instruction-file` を使う。
 
 競合・PR形状の自動修正や障害からの復旧は `parent_wait` の理由に従う。正式レビューの結果自体が出なかった場合は [再試行の条件と上限](../../../ops/review/README.md#正式レビューの障害復旧) を確認する。マージ完了後は親全体の [受入](finish.md) に進む。
 
