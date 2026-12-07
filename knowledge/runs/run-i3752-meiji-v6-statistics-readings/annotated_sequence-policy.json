@@ -1,5 +1,5 @@
 {
-  "audit_sha256": "d906579f38fa8ef11f5727a1e4a77d1f6279b1acdf21929272156a189292f110",
+  "audit_sha256": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
   "groups": [
     {
       "accuracy": null,
@@ -442,32 +442,32 @@
       "wrong": 0
     },
     {
-      "accuracy": 0.4166666666666667,
-      "compared": 12,
-      "correct": 5,
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
       "count": 13,
-      "decision": "reject",
+      "decision": null,
       "hold_reason": "multiple_candidates",
       "kind": "point_winner",
-      "prediction_source_kind": "match_sequence",
-      "wrong": 7
-    },
-    {
-      "accuracy": 0.4,
-      "compared": 10,
-      "correct": 4,
-      "count": 11,
-      "decision": "reject",
-      "hold_reason": "multiple_candidates",
-      "kind": "point_winner_pair",
-      "prediction_source_kind": "match_sequence",
-      "wrong": 6
+      "prediction_source_kind": null,
+      "wrong": 0
     },
     {
       "accuracy": null,
       "compared": 0,
       "correct": 0,
-      "count": 1,
+      "count": 11,
+      "decision": null,
+      "hold_reason": "multiple_candidates",
+      "kind": "point_winner_pair",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 2,
       "decision": null,
       "hold_reason": "point_or_value_unobserved",
       "kind": "point_winner_pair",
@@ -476,9 +476,9 @@
     },
     {
       "accuracy": 1.0,
-      "compared": 2,
-      "correct": 2,
-      "count": 2,
+      "compared": 1,
+      "correct": 1,
+      "count": 1,
       "decision": "estimate",
       "hold_reason": "point_or_value_unobserved",
       "kind": "point_winner_pair",
@@ -486,26 +486,26 @@
       "wrong": 0
     },
     {
-      "accuracy": 0.5625,
-      "compared": 16,
-      "correct": 9,
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
       "count": 17,
-      "decision": "reject",
+      "decision": null,
       "hold_reason": "multiple_candidates",
       "kind": "score_after",
-      "prediction_source_kind": "match_sequence",
-      "wrong": 7
+      "prediction_source_kind": null,
+      "wrong": 0
     },
     {
-      "accuracy": 0.5555555555555556,
-      "compared": 18,
-      "correct": 10,
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
       "count": 18,
-      "decision": "reject",
+      "decision": null,
       "hold_reason": "multiple_candidates",
       "kind": "score_before",
-      "prediction_source_kind": "match_sequence",
-      "wrong": 8
+      "prediction_source_kind": null,
+      "wrong": 0
     },
     {
       "accuracy": null,
@@ -566,7 +566,18 @@
       "accuracy": null,
       "compared": 0,
       "correct": 0,
-      "count": 2,
+      "count": 1,
+      "decision": null,
+      "hold_reason": "prior_serve_result_unresolved",
+      "kind": "serve_number",
+      "prediction_source_kind": null,
+      "wrong": 0
+    },
+    {
+      "accuracy": null,
+      "compared": 0,
+      "correct": 0,
+      "count": 1,
       "decision": null,
       "hold_reason": "prior_serve_result_unresolved",
       "kind": "serve_number",
@@ -759,7 +770,7 @@
         "oracle_clip_boundaries": false,
         "projects_sha256": null
       },
-      "ledger_sha256": "5cf4420ddf6cc13e34b8e0e702811982fc0a5c07a1e4cad2e78dd38223491fb3",
+      "ledger_sha256": "833c7a77bc549f4607b25d7c366b86bcb157dc164a76f541d6b8c8d40e15d8a0",
       "outcome_gt": {
         "gt_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
         "min_confidence": "high",

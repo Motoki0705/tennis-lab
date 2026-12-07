@@ -2,7 +2,32 @@
   "modes": {
     "annotated_sequence": {
       "active_policy_groups_added": [],
-      "active_policy_groups_removed": [],
+      "active_policy_groups_removed": [
+        [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "score_after",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "score_before",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ]
+      ],
       "after_fact_decisions": {
         "confirmed": 6996,
         "held": 1588,
@@ -25,12 +50,12 @@
         "terminal_cause": 3
       },
       "new_sha256": {
-        "audit": "d906579f38fa8ef11f5727a1e4a77d1f6279b1acdf21929272156a189292f110",
-        "facts": "5cf4420ddf6cc13e34b8e0e702811982fc0a5c07a1e4cad2e78dd38223491fb3",
-        "policy": "7a10dad24b22b51374269a37b51d6e6f42d8903df99a568369df039e1b9c18a9",
-        "practical": "f62dd24659e18bb9883de8840615115d6396ee84048f968a1b2a6b53b557ec21",
-        "strict": "585b403e9ae0e1cfbaaf6da7b1f3ddf90f37fc91d042fd6d9070ffe37ba0905c",
-        "teacher": "0943b2d0d2c87b92684e5216e410921a65e5bd8a6bed173e55c3f6a8d8268ec7"
+        "audit": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
+        "facts": "833c7a77bc549f4607b25d7c366b86bcb157dc164a76f541d6b8c8d40e15d8a0",
+        "policy": "63ba103a8c72ee791cf9c37adc25b5d7507a290e341d5a3713561d7de955e1d2",
+        "practical": "683625498ed08e9dd3bfd534f5e5a1386267c3503c0c365d16fcbd30acafc779",
+        "strict": "c75619cef10042b97ca915c5b2120264c0f16ad336ff5ef6334c87eae9c9a4c6",
+        "teacher": "80159d57413829eaa52c33574f84a2000eb583b13fc1c36f1d317cd8cb9504b6"
       },
       "old_sha256": {
         "facts": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
@@ -240,7 +265,32 @@
     },
     "reviewed_sequence": {
       "active_policy_groups_added": [],
-      "active_policy_groups_removed": [],
+      "active_policy_groups_removed": [
+        [
+          "point_winner",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "point_winner_pair",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "score_after",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ],
+        [
+          "score_before",
+          "multiple_candidates",
+          "match_sequence",
+          "reject"
+        ]
+      ],
       "after_fact_decisions": {
         "confirmed": 7171,
         "held": 1681,
@@ -264,12 +314,12 @@
         "terminal_cause": 4
       },
       "new_sha256": {
-        "audit": "47ec0f94a983a0ccba993e56a20dbe2485582303095ea27a957ef356b0c52929",
-        "facts": "23ec7b15097ee9f833f8991750e1b11f1ae74206da6e0334aee506f59c364e8d",
-        "policy": "62f3bb3d547f8904a77cbfe03f8fe69d7d6393e9614f027b7adb662c6fcf5bd5",
-        "practical": "4d49643515749a136d3f10ab8f4fc564d6895eff09549774bdd2288b68fb455d",
-        "strict": "53704cfd49142b2e0eb6cd8ef6b7b40fc258c99cf32e140d99714b31c7d3511b",
-        "teacher": "bea6e1019bd2c12b0ae2f7fac98a94dc7553bb9b15f71b70d8d4fd202cc39b92"
+        "audit": "f4dd223cb0e9ec9d83351c12240ef57477572f62751c5cb6ebcdf95a9cde9870",
+        "facts": "02ccfdb1be412725c59d4e6f13eeaadc9cee31479449c4da3997204d93e78aa9",
+        "policy": "c2de5507e88c34cf8b2184a3dfeb1586a485d887966e77e581cdb383f972251e",
+        "practical": "8357ceae11ce6ebe715a87d486e127fcad66bf7e39621048cc3cdb4d0fd7febd",
+        "strict": "3ff5afcf16b7332602b671533630da060c547376dc41eedf1d9f6de4217d571a",
+        "teacher": "615217b57f431f9d539274cf73366e4805debc1198222dcba06d15b2e43d7a85"
       },
       "old_sha256": {
         "facts": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
@@ -368,18 +418,18 @@
   },
   "strict_verified_cells": 10060,
   "baseline_head": "d547c289eb7d9a5cf352f29532e0629f86fdfacc",
-  "implementation_head": "f830492afd49dafff78f5dd47f70d10314125003",
+  "implementation_head": "8b525692c65b1ea6876b38386db9062ef0e0cfa3",
   "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
   "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
   "terminal_gt_v2_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
   "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
   "comparison_files_sha256": {
-    "annotated_sequence-practical-cells.json": "822f62e2ed5757cb66fb07c0fd634e65bd2452ac460ed457f50b5811af25f9e6",
+    "annotated_sequence-practical-cells.json": "409bed638419a0ceed504204ab26f97a9be078d2c9de0a38cc63429b5aaa7283",
     "auto-practical-cells.json": "f5f065ffbf36458f79f523deee8259daf824b641e58725e085713322c2a11697",
-    "practical-summary.json": "f88ed8f3d0e61d85c2b7a7ee9e3a5b82d93814e7241b2cbee08b717c483b7089",
-    "reviewed_sequence-practical-cells.json": "fdcbed67061ec19e92104fdf0ae9f8a08a6ef3d0e7f069ac033494e2844445c2",
-    "practical-cell-diff.csv": "819310273a46e24ebac9c88ad2ee026571a24b8421269925a87f0d2d7ea35280",
-    "summary.json": "444e5c0f9866385798c2ae00084ab02c5018c998963a65dd8368a9db84860629"
+    "practical-summary.json": "4ab732c060b652d59cac350964b9da720e676443c1a1e27d97db1f027030d7bf",
+    "reviewed_sequence-practical-cells.json": "727ac69cbef8bcb77539cee9a50857c589acd12ef43915ba620908e777f4790d",
+    "practical-cell-diff.csv": "4476b2ac01cd79686be2d938fc8207cf6049816735202c506fc43089dbd701dc",
+    "summary.json": "d69b51a47352f56728675b1d0697c97efb5a8acdc6a4d7c5d572601c45491d3d"
   },
   "measurement_head": "c9400fcc6db349cffeceb1c6dec183e4f7032352",
   "frozen_preflight_sha256": {
