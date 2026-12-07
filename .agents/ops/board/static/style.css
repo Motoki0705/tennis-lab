@@ -565,7 +565,8 @@ kbd {
 .execution-parents,
 .execution-children,
 .execution-sessions,
-.execution-grouped-children {
+.execution-grouped-children,
+.execution-grouped-rows {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -621,13 +622,23 @@ kbd {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.execution-row > .execution-time {
-  color: #626776;
-  font-size: 11px;
+.execution-state-meta,
+.execution-action-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 8px;
   justify-self: end;
 }
+.execution-state-meta > .execution-time,
+.execution-action-meta {
+  color: #626776;
+  font-size: 11px;
+}
+.execution-action-note {
+  color: #79581a;
+  white-space: nowrap;
+}
 .execution-state {
-  justify-self: end;
   padding: 2px 7px;
   border-radius: 4px;
   background: #efedf2;
@@ -656,7 +667,7 @@ kbd {
   padding: 0 8px 4px 20px;
 }
 .execution-children > li,
-.execution-grouped-children > li {
+.execution-grouped-rows > li {
   border-top: 1px solid var(--border);
 }
 .execution-children .execution-title,
@@ -690,6 +701,18 @@ kbd {
 }
 .execution-grouped-children {
   padding: 0 8px 4px;
+}
+.execution-grouped-parent + .execution-grouped-parent {
+  margin-top: 8px;
+}
+.execution-grouped-parent > h3 {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: #f5f4fa;
+  color: #555969;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .execution-drawer {
   display: flex;
@@ -805,6 +828,11 @@ kbd {
   .execution-row {
     column-gap: 8px;
     padding-inline: 10px;
+  }
+  .execution-state-meta,
+  .execution-action-meta {
+    flex-direction: column;
+    align-items: flex-end;
   }
   .execution-children {
     padding-inline: 10px 5px;

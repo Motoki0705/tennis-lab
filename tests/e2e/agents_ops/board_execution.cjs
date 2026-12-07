@@ -126,9 +126,12 @@ const completeRefresh = () => {
   if (!fail) {
     // The next local poll sees the updated GitHub cache with live local state.
     local.github = input.refreshed.github;
-    local.parents.forEach((parent, index) => {
-      parent.children.forEach((child, childIndex) => {
-        child.github = input.refreshed.parents[index]?.children[childIndex]?.github ?? child.github;
+    local.parents.forEach((parent) => {
+      const published = input.refreshed.parents.find((row) =>
+        row.repo === parent.repo && row.parent === parent.parent,
+      );
+      parent.children.forEach((child) => {
+        child.github = published?.children.find((row) => row.child === child.child)?.github ?? child.github;
       });
     });
   }
@@ -236,25 +239,72 @@ const groups = element("execution-groups");
 const entries = (root) => descendants(root).filter((node) => node.dataset.entry);
 const row = (key) => entries(list).find((node) => node.dataset.entry === key);
 const keys = (root) => entries(root).map((node) => node.dataset.entry);
-const child = (number) => `child:o/r#1/${number}`;
-const shortMessage = (text, kind = "action") => ({
-  text, kind, status: text ? "visible" : "hidden",
-  received_at: text ? input.local.observed_at : null,
+const child = (number, parent = 1) => `child:o/r#${parent}/${number}`;
+const shortMessage = (text, {
+  kind = "action",
+  receivedAt = text ? input.local.observed_at : null,
+  status = text ? "visible" : "hidden",
+} = {}) => ({
+  text, kind, status, received_at: receivedAt,
 });
+const withClass = (node, name) => descendants(node).find((part) => part.className === name);
+const actionTime = (node) => withClass(node, "execution-action-meta").querySelectorAll("time")[0]?.dateTime;
 
 async function testRows() {
   const [first, second, third] = local.parents;
   const session = local.sessions[1];
   const sessionKey = `session:${session.key}`;
+  const earlier = "2026-10-30T11:56:00+00:00";
+  const later = "2026-10-30T11:58:00+00:00";
+  const rawAction = [
+    "## 作業メモ", "", "> - 子の**進捗**を `pytest` で確認しています。",
+    "次の結果も確認します。", "## 次の予定", "| 次 | 項目 |",
+  ].join("\n");
   first.roster.identifier = "運用の確認";
   first.summary.messages = [
     shortMessage("準備を確認します"),
-    shortMessage("子の進捗を調べています"),
-    shortMessage("この思考は詳細で読む", "reasoning"),
+    shortMessage(rawAction, { receivedAt: earlier }),
+    shortMessage(null, { receivedAt: later }),
+    shortMessage(null, { status: "unavailable" }),
+    shortMessage("この思考は詳細で読む", { kind: "reasoning" }),
   ];
-  second.summary.messages = [shortMessage("連携の動作を確認しています")];
+  second.summary.messages = [shortMessage("連携の動作を確認 | 対応中\n--- | ---\n次のセル | 省略")];
   third.summary.messages = [shortMessage(null)];
-  session.summary.messages = [shortMessage("ブラウザを確認しています")];
+  session.summary.messages = [
+    shortMessage("> 1. __ブラウザ__を確認しています。\n\n別の段落", { receivedAt: earlier }),
+    shortMessage(null, { receivedAt: later }),
+  ];
+  const attach = (number, children) => {
+    const parent = structuredClone(third);
+    parent.parent = number;
+    parent.children = children;
+    parent.roster.name = `親${number}`;
+    parent.herdr.session.state = "idle";
+    parent.summary.messages = [];
+    local.parents.push(parent);
+    return parent;
+  };
+  const moveChild = (number) => first.children.splice(
+    first.children.findIndex((entry) => entry.child === number), 1,
+  )[0];
+  second.children.push(moveChild(19));
+  const stalled = moveChild(20);
+  attach(4, [stalled]);
+  attach(5, []);
+
+  const failed = first.children.find((entry) => entry.child === 13);
+  const failedAction = { ...failed.summary.message, text: "- **学習ログを確認しました。**", received_at: earlier };
+  const hidden = { ...failedAction, text: null, status: "hidden", received_at: later };
+  failed.summary.message = hidden;
+  failed.summary.messages = [
+    failedAction,
+    { ...hidden, received_at: "2026-10-30T11:57:00+00:00" },
+    hidden,
+    { ...failedAction, text: "発言後の記録を行の説明にしない", received_at: input.local.observed_at },
+  ];
+  const stopped = first.children.find((entry) => entry.child === 14);
+  stopped.summary.messages = [{ ...stopped.summary.message, text: "依存PRの確認を待ちます。" }];
+  stopped.summary.message = { ...stopped.summary.message, text: null, status: "unavailable", received_at: null };
   assert.deepEqual(requests, [], "hidden pages do not request data");
   document.visibilityState = "visible";
 
@@ -280,55 +330,72 @@ async function testRows() {
   assert.equal(element("execution-panel").hidden, false);
   assert.equal(tabs[1]["aria-pressed"], "true");
   assert.deepEqual(parents.children.map((node) => node.dataset.row),
-    ["parent:o/r#2", "parent:o/r#3", "parent:o/r#1"]);
+    [1, 2, 3, 4, 5].map((number) => `parent:o/r#${number}`));
   assert.deepEqual(sessions.children.map((node) => node.dataset.row),
     local.sessions.map((session) => `session:${session.key}`));
   const parent = row("parent:o/r#1");
   assert.ok(parent.textContent.includes(`${first.roster.name}　#1　運用の確認`));
-  assert.match(parent.textContent, /待機中.*子の進捗を調べています/);
-  assert.doesNotMatch(parent.textContent, /子の進行管理|この思考|準備を確認/);
-  assert.equal(parent.querySelectorAll("time")[0].dateTime, input.local.observed_at);
-  assert.match(row("parent:o/r#2").textContent, /作業中.*連携の動作を確認/);
+  assert.match(parent.textContent, /待機中.*子の進捗を pytest で確認しています。 次の結果も確認します。/);
+  assert.doesNotMatch(parent.textContent, /子の進行管理|この思考|準備を確認|作業メモ|次の予定|\*|\|/);
+  assert.match(parent.textContent, /以降1件非表示・1件未取得/);
+  assert.equal(actionTime(parent), earlier);
+  assert.equal(withClass(row("parent:o/r#2"), "execution-action").textContent, "連携の動作を確認 対応中");
   assert.match(row("parent:o/r#3").textContent, /確認待ち.*行動非表示.*時刻未取得/);
-  assert.match(row(sessionKey).textContent, /CI確認.*ブラウザを確認/);
+  assert.match(row("parent:o/r#5").textContent, /待機中.*行動未取得.*時刻未取得/);
+  assert.match(row(sessionKey).textContent, /CI確認.*ブラウザを確認しています。.*以降1件非表示/);
+  assert.doesNotMatch(row(sessionKey).textContent, /__|別の段落/);
+  assert.equal(actionTime(row(sessionKey)), earlier);
 
   const active = keys(parents).filter((key) => key.startsWith("child:"));
-  assert.deepEqual(active, [11, 13, 14, 20].map(child));
+  assert.deepEqual(active, [child(11), child(13), child(14), child(20, 4)]);
   for (const [number, label] of [[11, "実行中"], [13, "失敗"], [14, "停止中"], [20, "更新途絶"]]) {
-    const node = row(child(number));
+    const node = row(child(number, number === 20 ? 4 : 1));
     assert.ok(node.textContent.includes(`#${number}　子${number === 20 ? 11 : number}の作業`));
     assert.ok(node.textContent.includes(label));
-    assert.ok(node.textContent.includes("<img src=x onerror=alert(1)>"));
     assert.doesNotMatch(node.textContent, /gpt-6/);
   }
   assert.match(row(child(11)).textContent, /開始 12分前/);
-  assert.ok(row(child(20)).querySelectorAll("time")[0].dateTime);
+  assert.ok(row(child(11)).textContent.includes("<img src=x onerror=alert(1)>"));
+  assert.match(row(child(13)).textContent, /学習ログを確認しました。.*以降2件非表示/);
+  assert.doesNotMatch(row(child(13)).textContent, /発言後の記録/);
+  assert.equal(actionTime(row(child(13))), earlier);
+  assert.equal(withClass(row(child(13)), "execution-state-meta").querySelectorAll("time")[0].dateTime,
+    failed.last_activity_at);
+  assert.match(row(child(14)).textContent, /依存PRの確認を待ちます。.*以降1件未取得/);
+  assert.equal(row(child(14)).querySelectorAll("time").length, 1);
   const grouped = keys(element("execution-grouped-children"));
-  assert.deepEqual(grouped, [12, 15, 16, 17, 19, 18].map(child));
-  assert.equal(new Set([...active, ...grouped]).size, first.children.length);
+  assert.deepEqual(grouped, [child(12), child(15), child(16), child(17), child(18), child(19, 2)]);
+  assert.equal(new Set([...active, ...grouped]).size, local.parents.reduce(
+    (total, parent) => total + parent.children.length, 0,
+  ));
   assert.deepEqual(element("execution-counts").children.map((node) => node.textContent), [
     "ターン終了 1", "依存待ち 1", "委任予約済み・未起動 1", "未委任 2", "状態不明 1",
   ]);
   assert.ok(!groups.open);
   groups.open = true;
+  const [firstGroup, secondGroup] = element("execution-grouped-children").children;
+  assert.match(firstGroup.children[0].textContent, new RegExp(`${first.roster.name}.*#1`));
+  assert.match(secondGroup.children[0].textContent, new RegExp(`${second.roster.name}.*#2`));
+  assert.deepEqual(keys(secondGroup), [child(19, 2)]);
 
   assert.equal(element("execution-drawer").hidden, true);
   parent.events.click();
   assert.equal(element("execution-drawer").hidden, false);
   assert.match(drawer.textContent, /子の進行管理.*照合/);
-  assert.match(drawer.textContent, /行動説明・思考サマリー.*準備を確認.*この思考/);
+  assert.match(drawer.textContent, /行動説明・思考サマリー.*準備を確認.*この思考/s);
+  assert.ok(drawer.textContent.includes(rawAction));
   assert.equal(drawer.querySelectorAll("a")[0].href, "https://github.com/o/r/issues/1");
   element("close-execution-drawer").events.click();
   assert.equal(document.activeElement, parent);
 
   row(sessionKey).events.click();
-  assert.match(drawer.textContent, /作業ディレクトリを確認したHerdrの会話.*ブラウザを確認/);
+  assert.match(drawer.textContent, /作業ディレクトリを確認したHerdrの会話.*__ブラウザ__を確認/);
   element("execution-panel").events.keydown({ key: "Escape" });
   assert.equal(element("execution-drawer").hidden, true);
 
   row(child(14)).events.click();
   assert.match(drawer.textContent, /停止記録.*依存PRを待っています.*親が差分を確認/);
-  row(child(20)).events.click();
+  row(child(20, 4)).events.click();
   assert.match(drawer.textContent, /更新途絶.*300秒.*判定根拠/);
   assert.match(drawer.textContent, /gpt-6.1-sol · max.*runner.result/);
   assert.match(drawer.textContent, /先に入力を確認.*時刻未取得.*非表示（秘匿検査）.*<img src=x onerror=alert\(1\)>/);
@@ -336,16 +403,16 @@ async function testRows() {
 
   drawer.scrollTop = 27;
   list.scrollTop = 48;
-  const changed = first.children.find((child) => child.child === 20);
-  changed.summary.messages.push(shortMessage("更新を待ちながらログを確認"));
+  stalled.summary.messages.push(shortMessage("更新を待ちながらログを確認"));
+  stalled.updates_stalled = false;
   first.herdr.session.state = "working";
   second.herdr.session.state = "idle";
   first.summary.messages.push(shortMessage("回帰テストを実行しています"));
   await poll();
   assert.deepEqual(parents.children.map((node) => node.dataset.row),
-    ["parent:o/r#1", "parent:o/r#3", "parent:o/r#2"]);
+    [1, 4, 3, 2, 5].map((number) => `parent:o/r#${number}`));
   assert.match(row("parent:o/r#1").textContent, /作業中.*回帰テストを実行/);
-  assert.equal(row(child(20))["aria-expanded"], "true");
+  assert.equal(row(child(20, 4))["aria-expanded"], "true");
   assert.equal(groups.open, true);
   assert.equal(list.scrollTop, 48);
   assert.equal(drawer.scrollTop, 27);
@@ -374,7 +441,8 @@ async function testRefreshAndFailures() {
   assert.match(list.textContent, /GitHub取得中も新しいローカル観測/);
   assert.ok(element("execution-counts").textContent.includes("完了 2"));
   assert.ok(element("execution-counts").textContent.includes("未委任 1"));
-  assert.deepEqual(keys(parents).filter((key) => key.startsWith("child:")), [11, 13, 14, 20].map(child));
+  assert.deepEqual(keys(parents).filter((key) => key.startsWith("child:")),
+    [child(11), child(13), child(14), child(20, 4)]);
   row(child(12)).events.click();
   assert.match(drawer.textContent, /PR #88.*gpt-6.1-sol（指定値）/);
   assert.equal(drawer.querySelectorAll("a")[1].href, "https://github.com/o/r/pull/88");

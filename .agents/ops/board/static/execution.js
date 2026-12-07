@@ -5,7 +5,6 @@ const EXECUTION_TIMEOUT_MS = 15_000;
 const EXECUTION_SLOW_MS = 3_000;
 const EXECUTION_STALE_MS = 30_000;
 
-const SESSION_ORDER = { working: 0, blocked: 1, idle: 2, done: 3 };
 const HERDR_MATCH = {
   owner: "Herdrの担当表示を照合",
   native: "Herdrの会話参照を照合",
@@ -29,6 +28,84 @@ const EVIDENCE_LABELS = {
   reserved: "現在の委任に実行記録なし",
   not_delegated: "委任予約なし",
 };
+const ACTION_HEADING = /^#{1,6}(?:\s+|$)/;
+const ACTION_PREFIX = /^(?:>\s*|(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)+/;
+const TABLE_SEPARATOR = /^\|?\s*:?-+:?(?:\s*\|\s*:?-+:?)+\s*\|?$/;
+const INLINE_MARKUP = /(`+)(.*?)\1|(\*{1,3})(?!\s)(.+?)(?<!\s)\3|(?<!\w)(_{1,3})(?!\s)(.+?)(?<!\s)\5(?!\w)/g;
+
+function actionLead(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const paragraph = [];
+  let heading = "";
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim().replace(ACTION_PREFIX, "");
+    if (!line || TABLE_SEPARATOR.test(line) || /^(?:`{3,}|~{3,})/.test(line)) {
+      if (paragraph.length) break;
+      continue;
+    }
+    if (ACTION_HEADING.test(line)) {
+      if (paragraph.length) break;
+      heading ||= line.replace(ACTION_HEADING, "").replace(/\s+#+$/, "");
+      continue;
+    }
+    const table = line.startsWith("|") || line.endsWith("|") ||
+      TABLE_SEPARATOR.test(lines[index + 1]?.trim() ?? "");
+    paragraph.push(table ? line.replace(/(?<!\\)\|/g, " ") : line);
+  }
+  return (paragraph.join(" ") || heading)
+    .replace(INLINE_MARKUP, (_, _ticks, code, _stars, emphasis, _underscores, italic) =>
+      code ?? emphasis ?? italic,
+    )
+    .replace(/`+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function actionPreview(messages) {
+  let hidden = 0;
+  let unavailable = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.status === "hidden") {
+      hidden += 1;
+      continue;
+    }
+    const text = message.status === "visible" ? actionLead(message.text) : "";
+    if (text) {
+      const omitted = [];
+      if (hidden) omitted.push(`${hidden}件非表示`);
+      if (unavailable) omitted.push(`${unavailable}件未取得`);
+      return {
+        text,
+        receivedAt: message.received_at,
+        notice: omitted.length ? `以降${omitted.join("・")}` : "",
+      };
+    }
+    unavailable += 1;
+  }
+  return {
+    text: hidden ? "行動非表示" : "行動未取得",
+    receivedAt: messages.at(-1)?.received_at,
+  };
+}
+
+function workerActions({ message, messages }) {
+  if (message.status === "visible" && actionLead(message.text)) return [message];
+
+  // The worker history mixes speech and summaries. Use its recorded order
+  // up to the last known speech, with the separate latest message counted once.
+  const latest = messages.findLastIndex((entry) =>
+    entry.received_at === message.received_at &&
+    entry.status === message.status &&
+    entry.text === message.text,
+  );
+  if (latest !== -1) return [...messages.slice(0, latest), message];
+  const before = Date.parse(message.received_at);
+  const earlier = Number.isFinite(before)
+    ? messages.filter((entry) => !entry.received_at || Date.parse(entry.received_at) <= before)
+    : messages;
+  return [...earlier, message];
+}
 
 class ExecutionView {
   constructor() {
@@ -254,36 +331,36 @@ class ExecutionView {
     return session.title || "端末題名未取得";
   }
 
-  latestAction(summary) {
-    return summary?.messages.findLast((message) => message.kind === "action");
-  }
-
-  childTime(child, status) {
+  childTime(child, status, actionTime) {
     if (status === "running" && child.run?.started_at) {
       const seconds = Math.max(0, Math.floor(
         (Date.parse(this.data.observed_at) - Date.parse(child.run.started_at)) / 1000,
       ));
       return element("span", `開始 ${elapsedTime(seconds)}`, "execution-time");
     }
-    return this.timeNode(child.last_activity_at);
+    if (!child.last_activity_at || child.last_activity_at === actionTime) return null;
+    const activity = element("span", "", "execution-time");
+    activity.append(document.createTextNode("最終活動 "), this.timeNode(child.last_activity_at));
+    return activity;
   }
 
-  row(item, title, status, label, activity) {
+  row(item, title, status, label, activity = null, workerTime = null) {
     const node = button("", "execution-row", () => this.select(
       this.selected === item.key ? null : item.key,
     ));
     node.dataset.entry = item.key;
     node.setAttribute("aria-controls", "execution-drawer");
     node.setAttribute("aria-expanded", String(this.selected === item.key));
-    node.append(
-      element("strong", title, "execution-title"),
-      element("span", label, `execution-state state-${status}`),
-    );
+    const state = element("span", label, `execution-state state-${status}`);
+    const stateMeta = element("span", "", "execution-state-meta");
+    stateMeta.append(state);
+    if (workerTime) stateMeta.append(workerTime);
+    node.append(element("strong", title, "execution-title"), stateMeta);
     if (activity) {
-      const [message, when] = activity;
-      const text = message?.status === "hidden"
-        ? "行動非表示" : message?.status === "visible" ? this.text(message) : "行動未取得";
-      node.append(element("span", text, "execution-action"), when);
+      const meta = element("span", "", "execution-action-meta");
+      meta.append(this.timeNode(activity.receivedAt));
+      if (activity.notice) meta.append(element("span", activity.notice, "execution-action-note"));
+      node.append(element("span", activity.text, "execution-action"), meta);
     }
     this.items.set(item.key, item);
     this.rows.set(item.key, node);
@@ -294,30 +371,24 @@ class ExecutionView {
     const key = `child:${parent.repo}#${parent.parent}/${child.child}`;
     const item = { key, kind: "child", parent, child, status };
     const label = status === "stalled" ? "更新途絶" : GROUPED_CHILDREN.get(status) ?? child.label;
+    const activity = grouped ? null : actionPreview(workerActions(child.summary));
     const row = element("li");
     row.append(this.row(
       item, `#${child.child}　${this.childTitle(child)}`, status, label,
-      grouped ? null : [child.summary.message, this.childTime(child, status)],
+      activity, activity ? this.childTime(child, status, activity.receivedAt) : null,
     ));
     return row;
   }
 
-  parentRow(parent, groups) {
+  parentRow(parent, children) {
     const state = parent.herdr.session.state;
     const key = `parent:${parent.repo}#${parent.parent}`;
     const row = element("li", "", "execution-parent");
     row.dataset.row = key;
-    const action = this.latestAction(parent.summary);
     row.append(this.row(
       { key, kind: "parent", parent }, this.parentTitle(parent), state, labels[state],
-      [action, this.timeNode(action?.received_at)],
+      actionPreview(parent.summary.messages.filter((message) => message.kind === "action")),
     ));
-    const children = element("ul", "", "execution-children");
-    for (const child of parent.children) {
-      const status = this.childStatus(child);
-      if (ACTIVE_CHILDREN.has(status)) children.append(this.childRow(parent, child, status));
-      else groups.get(status).push({ parent, child });
-    }
     if (children.children.length) row.append(children);
     return row;
   }
@@ -326,12 +397,19 @@ class ExecutionView {
     const key = `session:${session.key}`;
     const row = element("li");
     row.dataset.row = key;
-    const action = this.latestAction(session.summary);
     row.append(this.row(
       { key, kind: "session", session }, this.sessionTitle(session), session.state,
-      labels[session.state], [action, this.timeNode(action?.received_at)],
+      labels[session.state],
+      actionPreview(session.summary.messages.filter((message) => message.kind === "action")),
     ));
     return row;
+  }
+
+  parentPriority(parent, children) {
+    const state = parent.herdr.session.state;
+    if (state === "working" || children.some(({ status }) => status === "running")) return 0;
+    if (state === "blocked" || children.some(({ status }) => ACTIVE_CHILDREN.has(status))) return 1;
+    return 2;
   }
 
   render() {
@@ -346,29 +424,43 @@ class ExecutionView {
     const focused = document.activeElement?.dataset.entry;
     this.items.clear();
     this.rows.clear();
-    const groups = new Map([...GROUPED_CHILDREN.keys()].map((status) => [status, []]));
-    const parents = [...data.parents].sort((a, b) =>
-      SESSION_ORDER[a.herdr.session.state] - SESSION_ORDER[b.herdr.session.state],
-    );
-    byId("execution-parents").replaceChildren(...parents.map((parent) =>
-      this.parentRow(parent, groups),
-    ));
+    const parents = data.parents.map((parent) => {
+      const children = parent.children.map((child) => ({ child, status: this.childStatus(child) }));
+      return { parent, children, priority: this.parentPriority(parent, children) };
+    }).sort((a, b) => a.priority - b.priority);
+    const counts = new Map([...GROUPED_CHILDREN.keys()].map((status) => [status, 0]));
+    const parentRows = [];
+    const grouped = [];
+    for (const { parent, children } of parents) {
+      const active = element("ul", "", "execution-children");
+      const remaining = element("ul", "", "execution-grouped-rows");
+      for (const { child, status } of children) {
+        if (ACTIVE_CHILDREN.has(status)) {
+          active.append(this.childRow(parent, child, status));
+        } else {
+          counts.set(status, counts.get(status) + 1);
+          remaining.append(this.childRow(parent, child, status, true));
+        }
+      }
+      parentRows.push(this.parentRow(parent, active));
+      if (remaining.children.length) {
+        const group = element("li", "", "execution-grouped-parent");
+        group.append(element("h3", this.parentTitle(parent)), remaining);
+        grouped.push(group);
+      }
+    }
+    byId("execution-parents").replaceChildren(...parentRows);
     byId("execution-empty").hidden = Boolean(parents.length);
     byId("execution-unregistered").hidden = !data.sessions.length;
     byId("execution-sessions").replaceChildren(...data.sessions.map((session) =>
       this.sessionRow(session),
     ));
 
-    const counts = [];
-    const grouped = [];
-    for (const [status, entries] of groups) {
-      if (!entries.length) continue;
-      counts.push(element("span", `${GROUPED_CHILDREN.get(status)} ${entries.length}`));
-      for (const { parent, child } of entries)
-        grouped.push(this.childRow(parent, child, status, true));
-    }
+    const labels = [...counts].filter(([, count]) => count > 0).map(([status, count]) =>
+      element("span", `${GROUPED_CHILDREN.get(status)} ${count}`),
+    );
     byId("execution-groups").hidden = !grouped.length;
-    byId("execution-counts").replaceChildren(...counts);
+    byId("execution-counts").replaceChildren(...labels);
     byId("execution-grouped-children").replaceChildren(...grouped);
 
     this.renderDrawer();

@@ -32,6 +32,7 @@ async function executionWorkflow(page) {
   const list = page.locator("#execution-list");
   const parent = list.locator('[data-entry="parent:o/r#1"]');
   const running = list.locator('[data-entry="child:o/r#1/11"]');
+  const failed = list.locator('[data-entry="child:o/r#2/13"]');
   const drawer = page.locator("#execution-drawer");
   const content = page.locator("#execution-drawer-content");
   const groups = page.locator("#execution-groups");
@@ -39,6 +40,12 @@ async function executionWorkflow(page) {
   await parent.waitFor();
   assert.match(await parent.textContent(), /#1.*掲示板の実況表示.*作業中.*一覧の表示と子の状態判定/);
   assert.equal(await parent.locator("time").getAttribute("datetime"), initial.parents[0].summary.messages[0].received_at);
+  assert.equal(await parent.locator(".execution-action-note").textContent(), "以降1件非表示");
+  assert.doesNotMatch(await parent.locator(".execution-action").textContent(), /##|\*|\|/);
+  assert.equal(await failed.locator(".execution-action").textContent(), "学習ジョブの終了理由をログで確認しました。");
+  assert.equal(await failed.locator(".execution-action-note").textContent(), "以降1件非表示");
+  assert.equal(await failed.locator(".execution-action-meta time").getAttribute("datetime"),
+    initial.parents[1].children[0].summary.messages[0].received_at);
   assert.equal(await parent.locator(".execution-action").evaluate((node) =>
     node.scrollWidth > node.clientWidth && getComputedStyle(node).whiteSpace === "nowrap"), true);
   assert.deepEqual(await list.locator(".execution-children button").evaluateAll((nodes) =>
@@ -57,6 +64,12 @@ async function executionWorkflow(page) {
   // Keep both the native disclosure state and the selected detail over a poll.
   await counts.press("Space");
   assert.equal(await page.locator("#execution-grouped-children").isVisible(), true);
+  const parentGroups = page.locator(".execution-grouped-parent");
+  const groupHeadings = await parentGroups.locator("h3").allTextContents();
+  assert.equal(groupHeadings.length, 2);
+  assert.ok(groupHeadings[0].includes(`${initial.parents[0].roster.name}　#1`));
+  assert.ok(groupHeadings[1].includes(`${initial.parents[1].roster.name}　#2`));
+  assert.equal(await parentGroups.nth(1).locator('[data-entry="child:o/r#2/18"]').count(), 1);
   await running.press("Enter");
   await drawer.waitFor();
   assert.equal(await drawer.evaluate((node) => getComputedStyle(node).position), "absolute");
@@ -94,6 +107,7 @@ async function executionWorkflow(page) {
   await page.clock.runFor(10_000);
   await drawer.getByText("更新後の子の実行記録", { exact: true }).waitFor({ state: "attached" });
   assert.match(await parent.textContent(), /待機中.*更新後はテスト結果を確認/);
+  assert.equal(await list.locator("#execution-parents > li").first().getAttribute("data-row"), "parent:o/r#1");
   assert.equal(await running.getAttribute("aria-expanded"), "true");
   assert.equal(await groups.evaluate((node) => node.open), true);
   assert.equal(await list.evaluate((node) => node.scrollTop), listScroll);
@@ -106,6 +120,7 @@ async function executionWorkflow(page) {
   await page.setViewportSize({ width: 1150, height: 844 });
   const listWidth = await list.evaluate((node) => node.clientWidth);
   await parent.press("Enter");
+  assert.ok((await drawer.textContent()).includes(initial.parents[0].summary.messages[0].text));
   assert.equal(await list.evaluate((node) => node.clientWidth), listWidth);
   assert.equal(await drawer.evaluate((node) => getComputedStyle(node).position), "absolute");
   await page.locator("#close-execution-drawer").click();

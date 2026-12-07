@@ -3520,18 +3520,37 @@ def test_browser_human_conversation_workflow(
     stalled = deepcopy(running)
     stalled.update(child=20, updates_stalled=True)
     stalled["title"]["text"] = "結果の受信を確認"
-    stalled["summary"]["message"]["text"] = "取得結果の確認を始めます。"
     stalled["last_activity_at"] = (now - timedelta(minutes=7)).isoformat()
+    stalled["summary"]["message"]["text"] = "取得結果の確認を始めます。"
+    stalled["summary"]["message"]["received_at"] = stalled["last_activity_at"]
+    stalled["summary"]["messages"] = [stalled["summary"]["message"]]
     failed = parent["children"].pop(2)
+    failed_action = {
+        **failed["summary"]["message"],
+        "text": "- 学習ジョブの**終了理由**をログで確認しました。",
+    }
+    failed["summary"]["message"] = {
+        **failed_action,
+        "status": "hidden",
+        "text": None,
+        "received_at": when,
+    }
+    failed["summary"]["messages"] = [failed_action, failed["summary"]["message"]]
+    failed["last_activity_at"] = when
+    archived = parent["children"].pop()
     parent["children"].append(stalled)
     execution.snapshot["parents"].extend(
-        [{**parent, "parent": 2, "children": [failed]}, {**parent, "parent": 3, "children": []}]
+        [
+            {**parent, "parent": 2, "children": [failed, archived]},
+            {**parent, "parent": 3, "children": []},
+        ]
     )
     transcripts = {
         "board-owner-1": (
             "claude",
-            "一覧の表示と子の状態判定を確認しています。詳細を開いた際のスクロールと"
-            "キーボード操作を確認し、更新後の表示をテストしています。再取得の間も前回の一覧を表示します。",
+            "## 確認状況\n\n> - 一覧の**表示**と子の状態判定を確認しています。"
+            "詳細を開いた際のスクロールとキーボード操作を確認し、更新後の表示をテストしています。"
+            "\n\n| 確認項目 | 状況 |",
         ),
         "board-owner-2": ("codex", "学習結果の確認を依頼しました。"),
         "board-owner-3": ("claude", "次のレビュー依頼を待っています。"),
@@ -3558,8 +3577,19 @@ def test_browser_human_conversation_workflow(
                 },
             }
         )
+        records = [{**event, "timestamp": when}]
+        if session_id == "board-owner-1":
+            records.append(
+                {
+                    "type": "assistant",
+                    "timestamp": (now + timedelta(seconds=1)).isoformat(),
+                    "message": {
+                        "content": [{"type": "text", "text": f"最新のメモ {tmp_path}"}]
+                    },
+                }
+            )
         (tmp_path / f"{session_id}.jsonl").write_text(
-            json.dumps({**event, "timestamp": when}) + "\n"
+            "".join(json.dumps(record) + "\n" for record in records)
         )
     monkeypatch.setattr(
         execution.api.runtime,
