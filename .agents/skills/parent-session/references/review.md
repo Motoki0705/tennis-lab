@@ -50,6 +50,7 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 | `blockers_resolved`・`completed` | `event.blocker_responses` に指摘、修正commit、検証結果、親が判断した理由が残る。`completed` はマージと関連Issueの終了を確認した結果。同じワーカーに続きがある場合は [自動修正後の再開](../../../ops/parent/README.md#ワーカーの起動と受領) を使う。 |
 | `blocker_objection` | PRと指摘IDごとに理由を読み、`withdraw` で取り下げるか、`request_fix` で修正を求める。受入条件・範囲・合意の変更は人間に確認する。 |
 | `parent_wait` | 理由と `next_actions` を読む。作成ワーカー不在・再開不能・報告欠落でも未解決の指摘が残る。親が修正を取りまとめた場合は、確認したHEADと検証を `confirm_fix` で渡す。再合意やbaseの付替えは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) を使う。 |
+| `pr_withdrawn` | 閉じた未マージPRの進行を取り下げた記録。未解決の指摘には `pr_withdrawn` と取り下げ理由が残る。 |
 
 判断は `merge-continue --run-id RUN --blocker-decisions decisions.json` で渡す。CLIが指摘ごとの判断と理由を判断ログにも保存する。PRを絞る場合は判断の対象PRをJSONに記す。
 
@@ -68,6 +69,10 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 親が競合を解消してpushした場合も、修正済みの全指摘について新HEADで検証し、それぞれの `confirm_fix` を同じ判断JSONに入れる。全指摘を取り下げたPRでは、`id` を省き、`action` を `confirm_head` として、PR・理由・新HEAD・検証を渡す。この操作で元の正式レビューから続行できる。
 
 `merge-hold --run-id RUN --reason '確認する理由'` で、以降の自動修正起動とマージ送信を保留できる。開始済みの操作は結果が戻った時点で照合する。旧世代の稼働中に保留対応を確認できない場合はCLIがエラーを返す。`merge-status --run-id RUN` に保留理由と対応表が残る。再開には判断JSONまたは中断理由に対応する `--instruction-file` を使う。
+
+修正回数の上限では `repair_usage` を読み、指摘の修正を続ける判断を `request_fix` で渡す。検証再開の上限では `--instruction-file` で同じ作成ワーカーに待機結果を渡す判断を記す。続行で新しい回数枠が始まる。
+
+PRをGitHubでマージせずに閉じ、controllerの停止を確認した後、`merge-abandon --run-id RUN --pr 1250 --reason '取り下げ理由'` を実行する。`merge-status` で対象の `stage: withdrawn` と指摘を確認する。ほかのPRの進行は続けられる。受入証拠が取り下げたPRに付いていた場合は、マージ済み成果を確認して `verify-result --child CHILD --pr MERGED_PR --evidence-file FILE` にその検証を登録する。
 
 競合・PR形状の自動修正や障害からの復旧は `parent_wait` の理由に従う。正式レビューの結果自体が出なかった場合は [再試行の条件と上限](../../../ops/review/README.md#正式レビューの障害復旧) を確認する。マージ完了後は親全体の [受入](finish.md) に進む。
 

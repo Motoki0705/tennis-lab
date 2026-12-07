@@ -30,6 +30,7 @@ KINDS = {
     "blocker_objection",
     "parent_wait",
     "completed",
+    "pr_withdrawn",
     "publication_warning",
 }
 # Controller reasons can include local exceptions or agent-written text. Only
@@ -68,6 +69,7 @@ PUBLIC_REASONS = {
     "repair_failed",
     "repair_limit",
     "repair_registry_busy",
+    "repair_verification_resume_limit",
     "review result is saved; display publication failed",
     "review_capacity_deferred",
     "review_failed",
@@ -159,7 +161,7 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     ):
         return True
     if kind == "blocker":
-        return status == "completed" or (
+        return status in {"completed", "withdrawn"} or (
             state["review"]["stage"] != "parent_wait"
             and not blocker_resolution.active(state)
         )
@@ -167,7 +169,7 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
         return status != "completed"
     if kind in {"parent_wait", "blocker_objection"}:
         stage: str | None = state["targets"].get(str(pr), {}).get("stage")
-        return stage == "transferred" or (
+        return stage in {"transferred", "withdrawn"} or (
             stage != "parent_wait" and status != "parent_wait"
         )
     return False

@@ -18,6 +18,7 @@ from lib.ops_review.progression import (
     read,
     read_progression_state,
     save,
+    terminal_status,
 )
 from lib.ops_review.review_locks import pr_lease
 from parent.execution import authorization
@@ -252,7 +253,7 @@ def parked_claims(
                 continue
             if (
                 prior["status"] != "parent_wait"
-                or target["stage"] == "transferred"
+                or target["stage"] in {"transferred", "withdrawn"}
                 or prior["request"]["parent_issue"] != session.parent
                 or prior["request"]["repo"].casefold() != repo.casefold()
             ):
@@ -280,11 +281,8 @@ def parked_claims(
                         reason="transferred_to_post_merge_confirmation",
                         transferred_to=identifier,
                     )
-                if all(
-                    t["stage"] in {"completed", "transferred"}
-                    for t in prior["targets"].values()
-                ):
-                    prior["status"] = "completed"
+                if final := terminal_status(prior["targets"].values()):
+                    prior["status"] = final
                 save(path, prior)
 
         yield retire, companion_targets

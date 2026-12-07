@@ -78,6 +78,7 @@ MUTATIONS = {
     "merge-knowledge",
     "merge-continue",
     "merge-hold",
+    "merge-abandon",
     "merge-rebind",
     "retry-decision-capture",
     "release",

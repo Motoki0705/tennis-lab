@@ -11,7 +11,7 @@ from parent.worker_result import HEAD, validate_successful_verification
 LIMIT = 3
 RESOLVED = {"fixed", "withdrawn"}
 PARENT_REQUIRED = {"objected", "needs_parent"}
-TERMINAL_STAGES = {"completed", "transferred"}
+TERMINAL_STAGES = {"completed", "transferred", "withdrawn"}
 GATE_STAGES = {"gate_wait", "dependency_wait"}
 REVERIFICATION_REQUIRED = "blocker_reverification_required"
 
@@ -54,6 +54,9 @@ def table(state: dict[str, Any], pr: int | None = None) -> list[dict[str, Any]]:
     for target in state["targets"].values():
         n = target["number"]
         if pr is not None and n != pr:
+            continue
+        if target["stage"] == "withdrawn":
+            result.extend(target["withdrawal"]["blocker_responses"])
             continue
         resolution = target.get("blocker_resolution", {})
         responses = resolution.get("responses", {})

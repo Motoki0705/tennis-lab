@@ -75,7 +75,7 @@ def available(
                 if pr is None
                 else [state["targets"][str(pr)]]
             )
-            retired = all(t["stage"] == "transferred" for t in targets)
+            retired = all(t["stage"] in {"transferred", "withdrawn"} for t in targets)
             if child is not None and not any(child in t["issues"] for t in targets):
                 continue
             identifier = progression_notify.receipt_id(run, saved["id"])
@@ -107,7 +107,8 @@ def available(
                 pending = [
                     {"pr": item["pr"], "id": item["finding"]["id"]}
                     for item in table or []
-                    if state["targets"][str(item["pr"])]["stage"] != "transferred"
+                    if state["targets"][str(item["pr"])]["stage"]
+                    not in {"transferred", "withdrawn"}
                     and (
                         (item["response"] or {}).get("status")
                         not in blocker_resolution.RESOLVED
@@ -136,6 +137,8 @@ def available(
                 "reason": shown.get("reason"),
                 "blocker_responses": table or [],
             }
+            if "repair_usage" in saved:
+                event["repair_usage"] = saved["repair_usage"]
             if kind == "completed":
                 event["merges"] = [
                     {

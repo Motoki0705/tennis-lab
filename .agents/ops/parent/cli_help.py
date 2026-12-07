@@ -23,7 +23,7 @@ TOPICS = {
     ),
     "review": (
         "正式レビューとマージ",
-        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-continue merge-rebind merge-confirm",
+        "review-request review-preflight review-inspect merge-knowledge merge-status merge-parked merge-hold merge-abandon merge-continue merge-rebind merge-confirm",
     ),
     "finish": (
         "記録と終了",
@@ -55,6 +55,7 @@ EXAMPLES = {
     "merge-knowledge": "merge-knowledge --prs 1250 --evidence-file verified.json --wait\n選択したPR番号・完全HEADの受入確認をversion 1 JSONで渡す。保存済みnoteは --evidence-ref SHA（またはURL）。JSONとPR本文の書式は parent-session の「記録専用PRをマージする」を参照。",
     "merge-continue": 'merge-continue --run-id RUN --blocker-decisions decisions.json\n{"schema_version":1,"decisions":[{"pr":1250,"id":"B1","action":"withdraw","reason":"合意した契約では再現条件をサポートしないため。"}]}\n修正を求める場合は request_fix。障害復旧は --instruction-file FILE。レビュー再試行では --retry-review ROUND を加える。記録専用runのマージ送信前は merge-knowledge と同じ受入確認JSONを渡す。結果は receive-worker で受け取る。',
     "merge-hold": "merge-hold --run-id RUN --reason 確認する理由\n以降の自動修正起動とマージ送信を保留する。稼働中の旧controllerが保留に未対応の場合はエラーを返す。",
+    "merge-abandon": "merge-abandon --run-id RUN --pr 1250 --reason 取り下げた理由\nGitHubで閉じた未マージPRのレビュー進行を終了し、未解決の指摘をPR取り下げとして記録する。",
     "merge-status": "merge-status --run-id RUN\nPRの段階・停止理由・review_usageを確認する。RUN省略時はこの親の最新run。",
     "merge-parked": "merge-parked\n親待ちのPR、停止理由、次に照合できる操作を保存stateから読む。--parent を省くとリポジトリ全体を読む。",
     "merge-rebind": "merge-rebind --run-id RUN --spec rebind.json\n現在の実行根拠・HEAD・base・閉鎖対象を照合して親待ちのrunを更新する。確認後に merge-continue を実行する。",

@@ -482,6 +482,115 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0
 
 
+def test_abandon_closed_followup_keeps_blockers_and_accepts_the_merged_pr(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    (first,), fake, calls = prepared(p)
+    p.env["PARENT_MERGE_ADVANCE_BASE"] = "1"
+    shipped = request(p, [first], fake)
+    assert shipped["status"] == "completed"
+    join_controller(progression_path(p, shipped))
+    remote = p.state()
+    branch = remote["prs"][0]["head"]["ref"]
+    tree = p.repo / ".claude/worktrees/pr-0"
+    run_git(tree, "merge", "--ff-only", "main")
+    (tree / "change-0.txt").write_text("Unshipped follow-up\n")
+    run_git(tree, "commit", "-am", "Add a follow-up")
+    followup = first + 1
+    remote["prs"].append(p.pr(followup, 10, run_git(tree, "rev-parse", "HEAD"), branch))
+    remote["prs"][-1].update(mergeable=True, labels=[], merged=False)
+    p.save(remote)
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps(
+            {
+                "summary": "Unresolved follow-up finding",
+                "blockers": [
+                    {"prs": [followup], "title": "Defect", "detail": "Test fails."}
+                ],
+                "minors": [],
+                "unchecked": [],
+            }
+        )
+    )
+    parked = request(p, [followup], fake)
+    path = progression_path(p, parked)
+    join_controller(path)
+    assert parked["status"] == "parent_wait"
+    run = parked["review_run_id"]
+    note = "The follow-up is withdrawn. The merged implementation remains in scope."
+    abandon = (
+        "merge-abandon",
+        "--run-id",
+        run,
+        "--pr",
+        str(followup),
+        "--reason",
+        note,
+    )
+    saved = path.read_bytes()
+    assert "closed without merging" in p.cli(*abandon, ok=False).stderr
+    assert path.read_bytes() == saved
+
+    remote = p.state()
+    remote["prs"][-1].update(state="closed", merged=True)
+    p.save(remote)
+    assert "closed without merging" in p.cli(*abandon, ok=False).stderr
+    assert path.read_bytes() == saved
+    remote["prs"][-1]["merged"] = False
+    p.save(remote)
+    withdrawn = json.loads(p.cli(*abandon).stdout)
+    assert withdrawn["status"] == withdrawn["prs"][0]["stage"] == "withdrawn"
+    assert withdrawn["prs"][0]["withdrawal"]["head"] == remote["prs"][-1]["head"]["sha"]
+    (finding,) = withdrawn["blocker_responses"]
+    assert finding["finding"]["id"] == "B1"
+    assert finding["response"] == {
+        "status": "pr_withdrawn",
+        "reason": note,
+        "source": "parent",
+    }
+    saved = path.read_bytes()
+    p.cli(*abandon)
+    assert path.read_bytes() == saved
+    assert json.loads(p.cli("merge-parked").stdout)["runs"] == []
+    received = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "0").stdout
+    )
+    assert received["event"]["kind"] == "pr_withdrawn"
+    assert received["event"]["blocker_responses"] == withdrawn["blocker_responses"]
+
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert "verify-result --child 10 --pr" in template["facts"]["blocked"]
+    assert template["facts"]["verified_prs"] == []
+    p.cli(
+        "verify-result",
+        "--child",
+        "10",
+        "--pr",
+        str(first),
+        "--evidence-file",
+        p.note("Verified the shipped implementation and its regression tests."),
+    )
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert template["facts"]["verified_prs"] == [first]
+    spec = template["input"]
+    for criterion in spec["acceptance"]:
+        criterion.update(
+            state="met",
+            evidence="The verified merged implementation satisfies this requirement.",
+        )
+    assert (
+        json.loads(p.cli("release", "--ended", "--spec", p.spec(spec)).stdout)[
+            "assignment"
+        ]
+        == "ended"
+    )
+    assert len(calls.read_text().splitlines()) == 2
+    assert [call[2] for call in p.calls() if call[:2] == ["pr", "merge"]] == [
+        str(first)
+    ]
+
+
 def test_merge_hold_refuses_running_legacy_controller(parent_env: ParentEnv) -> None:
     p = parent_env
     numbers, fake, _ = prepared(p)
