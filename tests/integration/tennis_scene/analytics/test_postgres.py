@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from psycopg import Error
 from sqlalchemy import Connection, Engine, Table, inspect, select, update
 from sqlalchemy.exc import IntegrityError
@@ -504,6 +505,8 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     postgres_db: Engine, capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = Config(ALEMBIC_INI)
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert head is not None
     command.upgrade(config, "0012")
     assert "player_position_samples" not in inspect(postgres_db).get_table_names()
     with postgres_db.begin() as connection:
@@ -519,7 +522,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert "player_position_samples" in inspect(postgres_db).get_table_names()
     positions = TABLES["player_position_samples"]
     with postgres_db.begin() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0015_fact_test_score_receipts"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == head
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
         position_id = _unresolved_position(connection, team, graph["match_contexts"], graph["clips"], graph["points"])
         position = _row(connection, positions, position_id)
@@ -527,7 +530,7 @@ def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
     assert main(["db", "downgrade", "0012"]) == 1
     assert "require analytics revision 0013_positioning" in capsys.readouterr().err
     with postgres_db.connect() as connection:
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0015_fact_test_score_receipts"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == head
         assert _row(connection, positions, position_id) == position
 
 
