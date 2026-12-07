@@ -35,7 +35,7 @@
 
 CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、すべてが担当範囲内であることを確認する。PRタイトルやコミットメッセージから閉じるIssueも本文に明記する。別リポジトリへの閉鎖、未解決の指定、本文にない閉鎖対象、実装付随PRの閉鎖指定があれば保留する。PR CIは使用せず、controllerが対象比較に対してローカルで `kg_validate.py --check-summary --base-ref <base>` と `kg_repro_paths.py` を実行し、検証済みの比較元が `main` の祖先であればマージする。マージ直前に、実行根拠、`AGENT_AUTO_MERGE`、`needs-human`、停止指定、閉鎖対象とPR本文、比較元の祖先関係を再照合する。
 
-待機と続行には同じrun IDで `merge-status`、`wait-merge`、`merge-continue` を使う。コンフリクトがある場合、ローカル検証が失敗した場合、または比較元が `main` の祖先だと確認できない場合は `parent_wait` になる。マージ送信前なら、PRブランチを修正または `main` を取り込み、新HEADでPR本文の実行証拠と親の受入確認を更新する。同じ形式のJSONを `merge-continue --run-id RUN --instruction-file verified.json --wait` に渡す。マージ応答喪失の再照合だけを続けるときは、同じrunに続行理由を渡す。
+次の結果は `receive-worker --run-id RUN` で受け取る。コンフリクトがある場合、ローカル検証が失敗した場合、または比較元が `main` の祖先だと確認できない場合は `parent_wait` になる。マージ送信前なら、PRブランチを修正または `main` を取り込み、新HEADでPR本文の実行証拠と親の受入確認を更新する。同じ形式のJSONを `merge-continue --run-id RUN --instruction-file verified.json` に渡す。マージ応答喪失の再照合だけを続けるときは、同じrunに続行理由を渡す。
 
 保留中のPRが実装混在に変わったら、`review-inspect` で候補になったことを確認し、通常どおり `review-request` を行う。CLIはPRがopenで未マージ、専用controllerが停止済み、マージ送信の記録がないことを確認したうえで、そのPRの専用予約を `transferred` として終え、正式レビューに渡す。送信済みの場合は専用runでマージ結果を照合する。
 
@@ -43,21 +43,32 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 
 ## 通知を受けたら
 
-手動親には、登録済みのClaude socketまたはCodex queueへ自動進行の呼び鈴が届く。Claudeとagyではhookにも未確認件数が出る。通知のrun IDを使い `merge-status --run-id RUN` でイベントと配送状態を確認する。 [手動親への通知](../../../ops/review/README.md#手動親への通知)
+結果は `receive-worker` で受け取る。通知に記載された `--result-id` で特定の出来事を受け取れる。CLIは作成ワーカーの同じsessionへblockerを渡し、全件の対応が確定すると新HEADのマージ前検証へ進む。修正後も元の正式レビューを使う。 [手動親への通知](../../../ops/review/README.md#手動親への通知)
 
 | 観測 | 次の操作 |
 |---|---|
-| blocker 0件、`gate_wait`、`dependency_wait` | CLIがPR形状・人間制御・先行Issue/PRを確認してマージへ進む。PRのminorは任意の改善提案として読める。待ちの間は独立作業を進め、次の通知を `wait-merge --run-id RUN --after 通知ID` で受ける。 |
-| `blocker` | `merge-status --run-id RUN` の `review.result.blockers` を確認し、採用した指摘を統合担当へ渡す。`receive-worker` で終了結果を受け取り、修正commitとローカルの回帰テストまたは再現結果を元の指摘と照合する。対象外と判断した指摘には理由を記す。受入条件の変更が必要なら人間に確認する。blockerの対応をまとめ、同じrunに `merge-continue --run-id RUN --instruction-file fixes.md --wait` を出す。 |
-| 競合・PR形状エラー | CLIは登録された作成ワーカーの同じsessionを修正ターンのhighで再開し、push後は新HEADのマージ前検証へ戻る。自動修正はPR単位で上限3回。修正ターンが報告なしに終わった回も数え、`repair_failed` で親へ返る。親が修正をpushしたら `merge-continue` で現HEADの確認から再開する。作成ワーカーがない場合や上限に達した場合は、親が失敗箇所と残作業を判断する。 |
-| `parent_wait` | `merge-status --run-id RUN` のイベントと理由を読む。再合意、base 付替え、作成 worker の紐付けは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) へ進む。停止中の run は `merge-parked` で一覧できる。 |
+| `blockers_resolved`・`completed` | `event.blocker_responses` に指摘、修正commit、検証結果、親が判断した理由が残る。`completed` はマージと関連Issueの終了を確認した結果。 |
+| `blocker_objection` | PRと指摘IDごとに理由を読み、`withdraw` で取り下げるか、`request_fix` で修正を求める。受入条件・範囲・合意の変更は人間に確認する。 |
+| `parent_wait` | 理由と `next_actions` を読む。作成ワーカー不在・再開不能・報告欠落でも未解決の指摘が残る。親が修正を取りまとめた場合は、確認したHEADと検証を `confirm_fix` で渡す。再合意やbaseの付替えは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) を使う。 |
 
-一時障害で正式レビューの結果が出なかった場合、`merge-continue --retry-review ROUND` を同じrunに明示して再試行できる。[終了・回収の照合と再試行上限](../../../ops/review/README.md#正式レビューの障害復旧)を参照する。
+判断は `merge-continue --run-id RUN --blocker-decisions decisions.json` で渡す。PRを絞る場合は判断の対象PRをJSONに記す。
 
-`merge-continue --prs` で一部のPRを再開するときも、controllerは同じレビューrunに含まれる全PRのリースを取る。手動ワーカーの監視と競合したら、表示されたPRの `receive-worker` の結果を照合してから続行する。起動後の競合は `parent_wait` の通知に対象PRと理由が残る。
+```json
+{
+  "schema_version": 1,
+  "decisions": [
+    {"pr": 1250, "id": "B1", "action": "withdraw", "reason": "合意した入力では再現しない。"},
+    {"pr": 1250, "id": "B2", "action": "request_fix", "reason": "受入条件にある再現例で失敗する。"}
+  ]
+}
+```
 
-`merge-status` の `review.result` で `blockers`・`minors`・`unchecked` の内容を読める。通知の `review_counts` にはそれぞれの件数が載る。指摘の基準は [正式レビュー結果](../../../ops/review/README.md#正式レビュー結果) を参照する。
+`confirm_fix` には上の4項目に加え、現在のPRの完全SHAを `head_sha`、確認した検証を `verification`（`status` と `summary` の配列）で渡す。複数PRにまたがる指摘は、同じIDについて該当する各PRの対応を確定する。
 
-正式レビューの承認またはblockerへの明示続行後、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存が揃えばそのHEADを指定してそのままマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。マージ後はmerge commitと対象Issueの `closed/completed` を確認する。この後確認と、親全体の [受入](finish.md) は別の記録になる。
+親が競合を解消してpushした場合も、修正済みの全指摘について新HEADで検証し、それぞれの `confirm_fix` を同じ判断JSONに入れる。全指摘を取り下げたPRでは、`id` を省き、`action` を `confirm_head` として、PR・理由・新HEAD・検証を渡す。この操作で元の正式レビューから続行できる。
+
+`merge-hold --run-id RUN --reason '確認する理由'` で、以降の自動修正起動とマージ送信を保留できる。開始済みの操作は結果が戻った時点で照合する。旧世代の稼働中に保留対応を確認できない場合はCLIがエラーを返す。`merge-status --run-id RUN` に保留理由と対応表が残る。再開には判断JSONまたは中断理由に対応する `--instruction-file` を使う。
+
+競合・PR形状の自動修正や障害からの復旧は `parent_wait` の理由に従う。正式レビューの結果自体が出なかった場合は [再試行の条件と上限](../../../ops/review/README.md#正式レビューの障害復旧) を確認する。マージ完了後は親全体の [受入](finish.md) に進む。
 
 回数・時間・コストを調べるときは `merge-status.review_usage` を読む。各回の起動、延べ実行時間、入力・キャッシュ済み入力・出力と、PRごとのマージ観測までの経過時間を区別する。

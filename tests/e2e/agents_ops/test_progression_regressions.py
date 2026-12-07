@@ -23,7 +23,6 @@ from tests.e2e.agents_ops.test_parent_session import (
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
     join_controller,
-    pending_python,
     prepared,
     progression_path,
     request,
@@ -682,8 +681,20 @@ def test_dispatcher_blocker_continuation_rebinds_same_worker_then_merges(
             "merge-continue",
             "--run-id",
             path.parent.name,
-            "--instruction-file",
-            p.note("修正を確認。"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": 50,
+                            "id": "B1",
+                            "action": "withdraw",
+                            "reason": "旧指摘の適用条件を確認。",
+                        }
+                    ],
+                }
+            ),
             "--wait",
             ok=None,
         )
@@ -700,23 +711,19 @@ def test_dispatcher_blocker_continuation_rebinds_same_worker_then_merges(
         d.control.reconcile(stop=True)
 
 
-@pytest.mark.parametrize("changed_session", [False, True])
-def test_manual_blocker_continuation_checks_ended_creator_session(
+@pytest.mark.parametrize(
+    "outcome", ["fixed", "objected", "missing_report", "changed_session", "stale_head"]
+)
+def test_blocker_routes_to_creating_session_and_receipts_explain_outcome(
     reserved: ParentEnv,
     monkeypatch: pytest.MonkeyPatch,
-    changed_session: bool,
+    outcome: str,
 ) -> None:
-    from tests.e2e.agents_ops.test_manual_worker_runs import (
-        latest,
-        manual,
-        run,
-        store,
-        task,
-    )
+    from tests.e2e.agents_ops.test_manual_worker_runs import latest, state_dir, store
     from tests.e2e.agents_ops.test_repair_workers import creating_worker
 
     p = reserved
-    creating_worker(p)
+    first = creating_worker(p)
     remote = p.state()
     remote["prs"][0].update(
         mergeable=True,
@@ -734,6 +741,8 @@ def test_manual_blocker_continuation_checks_ended_creator_session(
         monkeypatch.setenv(k, v)
     use_repository(monkeypatch, p.repo)
     monkeypatch.setenv("AGENT_AUTO_MERGE", "1")
+    monkeypatch.setenv("MANUAL_STATE_DIR", str(state_dir(p)))
+    monkeypatch.setenv("MANUAL_RUNNER_CALLS", str(p.root / "runner-calls.jsonl"))
     api = importlib.import_module("parent.manual_workers")
     monkeypatch.setattr(api, "RUNNER", p.root / "fake-runner")
     gh = importlib.import_module("parent.github").GitHub("o/r", store=store(p))
@@ -743,59 +752,128 @@ def test_manual_blocker_continuation_checks_ended_creator_session(
             gh, gh._store, 1, "claude:" + p.env["CLAUDE_CODE_SESSION_ID"]
         )
     path = archived_blocker_progression(session, 42, {})
+    state = json.loads(path.read_text())
+    finding = state["review"]["result"]["major"][0]
+    state.update(status="requested", review={"stage": "requested", "round": 1})
+    path.write_text(json.dumps(state))
     worktree = p.repo / ".claude/worktrees/worker"
     (worktree / "fix.txt").write_text("Corrected behavior\n")
     run_git(worktree, "add", "fix.txt")
     run_git(worktree, "commit", "-m", "Fix reviewed behavior")
     fixed_head = run_git(worktree, "rev-parse", "HEAD")
-    turn = json.loads(
-        run(
-            p,
-            "--resume",
-            MANUAL_PR_UPDATES_SEQUENCE=json.dumps(
+    if outcome == "fixed":
+        monkeypatch.setenv(
+            "MANUAL_PR_UPDATES_SEQUENCE",
+            json.dumps(
                 {
                     "2": {
                         "number": 42,
                         "head": {**remote["prs"][0]["head"], "sha": fixed_head},
-                        "statusCheckRollup": [pending_python()],
-                    }
+                    },
                 }
             ),
-        ).stdout
-    )
-    parse_report = importlib.import_module("parent.worker_result").parse_report
-    assert parse_report(Path(turn["final_file"]).read_text())["state"] == "done"
-    if changed_session:
-        record_path = latest(p) / "result.json"
+        )
+    if outcome == "changed_session":
+        record_path = first / "result.json"
         record = json.loads(record_path.read_text())
         record["runtime"]["session_id"] = "different-worker"
         record_path.write_text(json.dumps(record))
-    response = manual(
-        p,
-        "merge-continue",
-        "--run-id",
-        path.parent.name,
-        "--instruction-file",
-        p.note("同じworkerのblocker修正を確認した。"),
-        "--wait",
-        AGENT_AUTO_MERGE="1",
-        ok=not changed_session,
-        runner=None,
-    )
-    if changed_session:
-        assert "session" in response.stderr
-        assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
-    else:
-        result = json.loads(response.stdout)
-        assert result["status"] == "completed", result
-        saved = json.loads(path.read_text())
-        assert saved["review"]["result"]["blockers"][0]["title"] == "Incorrect behavior"
-        assert saved["review"]["blocker_continuation"]
-        assert result["prs"][0]["merge_head"] == fixed_head
-        assert (
-            task(p)["preflight"]["accepted_turn_id"]
-            == task(p)["preflight"]["turns"][-1]["snapshot"]["turn_id"]
+    if outcome in {"fixed", "objected", "stale_head"}:
+        response = (
+            {
+                "id": "B1",
+                "status": "fixed",
+                "verification": [{"status": "passed", "summary": "Reran regression"}],
+            }
+            if outcome in {"fixed", "stale_head"}
+            else {
+                "id": "B1",
+                "status": "objected",
+                "reason": "Scope excludes this feature",
+            }
         )
+        monkeypatch.setenv(
+            "MANUAL_BLOCKER_REPORT",
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "pr": 42,
+                    "responses": [response],
+                    "wait": None,
+                    "head_sha": fixed_head
+                    if outcome in {"fixed", "stale_head"}
+                    else remote["prs"][0]["head"]["sha"],
+                }
+            ),
+        )
+    elif outcome == "missing_report":
+        monkeypatch.setenv("MANUAL_PLANNING_FINAL", "")
+
+    backend_type = importlib.import_module(
+        "lib.ops_review.progression_backend"
+    ).LiveBackend
+    engine_type = importlib.import_module("lib.ops_review.progression").Engine
+    backend = backend_type(state, store(p))
+    reviews = []
+
+    def review(value: dict[str, Any], directory: Path) -> dict[str, Any]:
+        reviews.append(directory)
+        return {
+            "summary": "Test review",
+            "blockers": [finding],
+            "minors": [],
+            "unchecked": [],
+        }
+
+    monkeypatch.setattr(backend, "review", review)
+    result = engine_type(path, backend, state=state).run()
+    assert len(reviews) == 1
+    if outcome != "changed_session":
+        repair = latest(p)
+        assert repair != first
+        second_record = json.loads((repair / "result.json").read_text())
+        assert second_record["previous_run"] == str(first)
+        assert (
+            second_record["runtime"]["session_id"]
+            == json.loads((first / "result.json").read_text())["runtime"]["session_id"]
+        )
+        prompt = (repair / "prompt.md").read_text()
+        assert "Incorrect behavior" in prompt and '"id": "B1"' in prompt
+    else:
+        assert latest(p) == first
+
+    recorded = result["events"][-1]
+    expected_kind = {"fixed": "completed", "objected": "blocker_objection"}.get(
+        outcome, "parent_wait"
+    )
+    assert recorded["kind"] == expected_kind, result
+    inbox = importlib.import_module("lib.ops_review.progression_receipt")
+    identifier = inbox.progression_notify.receipt_id(state["id"], recorded["id"])
+    received = json.loads(p.cli("receive-worker", "--result-id", identifier).stdout)
+    assert received["event"]["kind"] == expected_kind
+    assert received["event"]["blocker_responses"] == recorded["blocker_responses"]
+    if outcome == "fixed":
+        assert result["targets"]["42"]["merge_head"] == fixed_head
+        assert received["event"]["merges"][0]["head"] == fixed_head
+    else:
+        assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
+        if outcome == "missing_report":
+            assert "final report is unusable" in recorded["reason"]
+        if outcome == "changed_session":
+            assert "session" in recorded["reason"]
+        if outcome == "stale_head":
+            assert "new pushed PR HEAD" in recorded["reason"]
+        if outcome == "objected":
+            refused = p.cli(
+                "merge-continue",
+                "--run-id",
+                state["id"],
+                "--instruction-file",
+                p.note("Proceed without a disposition."),
+                extra={"AGENT_AUTO_MERGE": "1"},
+                ok=False,
+            )
+            assert "require --blocker-decisions" in refused.stderr
 
 
 def test_revoked_adoption_holds_only_the_affected_reviewed_pr(

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from dispatcher.runtime import INSPECT_TIMEOUT
+from lib.ops_review import progression_receipt
 from lib.state_files import read_state_text
 
 from . import (
@@ -378,6 +379,7 @@ def receive(
     child: int | None = None,
     worker: str | None = None,
     result_id: str | None = None,
+    review_run: str | None = None,
     timeout: float | None = None,
     park: Callable[[], dict[str, Any]] | None = None,
     clock: Callable[[], float] = time.monotonic,
@@ -386,15 +388,40 @@ def receive(
     if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
         raise ValueError("--timeout must be finite and nonnegative")
     if result_id is not None and not re.fullmatch(r"[0-9a-f]{64}", result_id):
-        raise ValueError("invalid worker result ID")
+        raise ValueError("invalid parent event ID")
     key = f"{repo.casefold()}#{parent}"
     generation = _owner(store, key, identity)["generation"]
     if park is not None and timeout is None:
         timeout = 0
     deadline = None if timeout is None else clock() + timeout
+
+    def ready_results(
+        row: dict[str, Any],
+    ) -> list[Result | progression_receipt.Receipt]:
+        workers = (
+            []
+            if review_run is not None
+            else results(
+                store, row, identity, child=child, worker=worker, result_id=result_id
+            )
+        )
+        events: list[Result | progression_receipt.Receipt] = [
+            *workers,
+            *progression_receipt.available(
+                store,
+                key,
+                row,
+                child=child,
+                worker=worker,
+                result_id=result_id,
+                review_run=review_run,
+            ),
+        ]
+        return sorted(events, key=lambda result: (result.finished_at, result.id))
+
     while True:
         row = _owner(store, key, identity, generation)
-        if not row.get("dispatch"):
+        if review_run is None and not row.get("dispatch"):
             for n, name, _ in worker_slots.workers(row["tasks"]):
                 if (child is not None and n != child) or (
                     worker is not None and worker != name
@@ -415,18 +442,19 @@ def receive(
                     is None
                 ):
                     _recover_registered(store, key, row, n, name, timeout=probe_timeout)
-        kwargs = {"child": child, "worker": worker, "result_id": result_id}
-        if results(store, _owner(store, key, identity, generation), identity, **kwargs):
+        if ready_results(_owner(store, key, identity, generation)):
             with store.operation(key):
-                ready = results(
-                    store, _owner(store, key, identity, generation), identity, **kwargs
-                )
+                ready = ready_results(_owner(store, key, identity, generation))
                 if not ready:
                     continue
                 result = ready[0]
                 # Serialize which receiver may output this result. A pipe
                 # failure leaves it unreceived and hence safe to read again.
-                emit(_event(parent, result))
+                emit(
+                    result.payload()
+                    if isinstance(result, progression_receipt.Receipt)
+                    else _event(parent, result)
+                )
                 if result.received:
                     return 0
                 with store.locked():
@@ -435,18 +463,22 @@ def receive(
                         raise ValueError(
                             "parent assignment changed during worker receipt"
                         )
-                    if result.job_id is None:
+                    if isinstance(result, progression_receipt.Receipt):
+                        row.setdefault(progression_receipt.FIELD, {})[result.id] = True
+                    elif result.job_id is None:
                         worker_notifications.mark_handled(row, identity, result.id)
                     else:
                         row["dispatch"]["jobs"][result.job_id]["result_received"] = True
                     store.save()
-            if result.job_id is None:
+            if isinstance(result, Result) and result.job_id is None:
                 worker_notifications.project_display(
                     os.environ, store, repo, parent, identity, generation
                 )
             return 0
         if result_id is not None:
-            raise ValueError("worker result is unavailable in this parent assignment")
+            raise ValueError(
+                "parent event or worker result is unavailable in this parent assignment"
+            )
         remaining = None if deadline is None else deadline - clock()
         if remaining is not None and remaining <= 0:
             if park is not None:

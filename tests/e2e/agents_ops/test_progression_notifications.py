@@ -110,7 +110,19 @@ def test_claude_bells_are_durable_private_and_idempotent(
             "minors": [{"prs": [11], "title": "Naming", "detail": "Clarify the variable"}],
             "unchecked": [],
         }
-        engine.emit("blocker", reason="blocker findings require parent instruction")
+        # A previous controller may have saved a severity notification before
+        # delivery. It must still project safe counts and a receipt address.
+        engine.state["events"].append(
+            {
+                "id": 1,
+                "kind": "blocker",
+                "pr": None,
+                "delivered": False,
+                "reason": "blocker findings require parent instruction",
+                "review_counts": {"blockers": 1, "minors": 1, "unchecked": 0},
+            }
+        )
+        engine.deliver()
         engine.pause(
             engine.state["targets"]["11"], f"observation_failed: {path} {credential}"
         )
@@ -138,9 +150,12 @@ def test_claude_bells_are_durable_private_and_idempotent(
         run = engine.state["id"]
         assert records[0]["review_counts"] == {"blockers": 1, "minors": 1, "unchecked": 0}
         assert "blocker 1 / minor 1 / 未確認 0" in messages[0]
+        identifier = importlib.import_module(
+            "lib.ops_review.progression_notify"
+        ).receipt_id(run, 2)
         assert messages[1] == (
-            f"[merge-progression:{run}#2] parent #3 PR #11 parent_wait (observation_failed): "
-            f"parent --parent 3 merge-status --run-id {run}"
+            f"[merge-progression:{run}#2] parent #3 PR #11 parent_wait (observation_failed)。"
+            f"tl parent --parent 3 receive-worker --result-id {identifier}"
         )
         assert " PR #" not in messages[-1]
         public = json.dumps(records + messages)
@@ -163,16 +178,45 @@ def test_codex_uses_the_bound_thread_and_sends_one_line_once(
     replay_saved_events(engine)
     (call,) = [json.loads(line) for line in calls.read_text().splitlines()]
     run = engine.state["id"]
+    identifier = importlib.import_module(
+        "lib.ops_review.progression_notify"
+    ).receipt_id(run, 1)
     assert call["args"][4:] == [
         THREAD,
         "--message",
-        f"[merge-progression:{run}#1] parent #2 completed: parent --parent 2 merge-status --run-id {run}",
+        f"[merge-progression:{run}#1] parent #2 completed。"
+        f"tl parent --parent 2 receive-worker --result-id {identifier}",
     ]
     assert call["cwd"] == str(bells.home / "original cwd")
     assert call["phases"] == ["uncertain"]
     (notice,) = saved_notices(engine)
     assert notice["delivery"]["state"] == "notified"
     assert THREAD not in json.dumps(notice)
+
+
+def test_archived_blocker_notice_is_pending_in_both_status_views(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bells.codex()
+    engine = engine_for(bells, monkeypatch, parent=2)
+    engine.state["status"] = "parent_wait"
+    engine.state["review"].update(
+        stage="parent_wait",
+        result={
+            "verdict": "major",
+            "summary": "Review",
+            "major": [{"prs": [11], "title": "Wrong input", "detail": "Needs a fix"}],
+        },
+    )
+    engine.emit("major", reason="major findings require parent instruction")
+    notify = importlib.import_module("lib.ops_review.progression_notify")
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    store = engine.backend.store
+    key = engine.backend.key
+    status = notify.notifications(store, key, store.read_record(key))
+    merge_status = gate.view(engine.path, store=store)["progression_notifications"]
+    assert status == merge_status
+    assert status[0]["acknowledged"] is False
 
 
 def test_worker_result_reconciles_codex_acceptance_after_interruption(

@@ -1725,6 +1725,73 @@ def test_saved_target_stages_remain_readable(
 
 
 @pytest.mark.parametrize(
+    "archived", [True, False], ids=["before-routing", "with-responses"]
+)
+@pytest.mark.parametrize(
+    "remaining", [False, True], ids=["all-transferred", "one-left"]
+)
+def test_transferred_blockers_are_readable_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archived: bool, remaining: bool
+) -> None:
+    state = _saved_review_progression(tmp_path)
+    target = state["targets"]["12"]
+    if remaining:
+        state["request"]["prs"].append({**state["request"]["prs"][0], "number": 13})
+        state["targets"]["13"] = {**target, "number": 13}
+    target.update(stage="transferred", transferred_to="parent-1-" + "3" * 32)
+    finding = {
+        "prs": [12],
+        "title": "Unresolved review finding",
+        "detail": "Stored for audit",
+    }
+    state["status"] = "parent_wait" if remaining else "completed"
+    if archived:
+        state["review"].update(
+            stage="parent_wait",
+            result={
+                "verdict": "major",
+                "summary": "Review",
+                "major": [finding],
+            },
+        )
+    else:
+        state["review"].update(
+            stage="accepted",
+            result={
+                "summary": "Review",
+                "blockers": [finding],
+                "minors": [],
+                "unchecked": [],
+            },
+        )
+        target["blocker_resolution"] = {
+            "round": 1,
+            "head": target["head_sha"],
+            "responses": {
+                "B1": {"status": "objected", "reason": "Manual confirmation used"},
+            },
+        }
+    path = tmp_path / "progressions" / state["id"] / "state.json"
+    path.parent.mkdir(parents=True)
+    content = json.dumps(state)
+    path.write_text(content)
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    contract = importlib.import_module("runtime.state_contract")
+    progression = importlib.import_module("lib.ops_review.progression")
+
+    contract._progressions(tmp_path)
+    restored = progression.read_controller_state(path)
+    assert restored["targets"]["12"] == target
+    assert not progression.blocker_resolution.active(restored)
+    if remaining:
+        assert restored["targets"]["13"]["stage"] == "gate_wait"
+    else:
+        assert restored["status"] == "completed"
+    assert progression.blocker_resolution.table(restored)[0]["finding"]["id"] == "B1"
+    assert path.read_text() == content
+
+
+@pytest.mark.parametrize(
     ("saved_case", "diagnostic"),
     [
         ("gate_wait", None),

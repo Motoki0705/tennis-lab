@@ -76,7 +76,14 @@ def parse_report(text: str) -> dict[str, Any]:
     state, wait = report["state"], report["wait"]
     if isinstance(state, str) and state in REPORTED_TERMINALS and wait is None:
         return report
-    if state != "waiting" or not isinstance(wait, dict):
+    if state != "waiting":
+        raise ValueError(f"{PREFIX}: invalid state or wait")
+    validate_wait(wait, legacy=report["schema_version"] == 1)
+    return report
+
+
+def validate_wait(wait: Any, *, legacy: bool = False) -> None:
+    if not isinstance(wait, dict):
         raise ValueError(f"{PREFIX}: invalid state or wait")
     if wait.get("kind") == "queue":
         _validate_job_ids(
@@ -90,11 +97,10 @@ def parse_report(text: str) -> dict[str, Any]:
             is_valid_local_job_id,
             "local requires unique local job_ids",
         )
-    elif wait.get("kind") == "ci" and report["schema_version"] == 1:
+    elif wait.get("kind") == "ci" and legacy:
         _validate_legacy_ci(wait)
     else:
         raise ValueError(f"{PREFIX}: unknown wait kind")
-    return report
 
 
 def _validate_evidence(report: dict[str, Any]) -> None:
@@ -103,7 +109,10 @@ def _validate_evidence(report: dict[str, Any]) -> None:
         raise ValueError(f"{PREFIX}: head must be a full commit SHA or null")
     if pr is not None and (type(pr) is not int or pr < 1 or head is None):
         raise ValueError(f"{PREFIX}: pr requires a positive number and full head")
-    checks = report["verification"]
+    validate_verification(report["verification"])
+
+
+def validate_verification(checks: Any) -> None:
     if not isinstance(checks, list) or any(
         not isinstance(check, dict)
         or set(check) != {"status", "summary"}
@@ -113,6 +122,13 @@ def _validate_evidence(report: dict[str, Any]) -> None:
         for check in checks
     ):
         raise ValueError(f"{PREFIX}: invalid verification")
+
+
+def validate_successful_verification(checks: Any) -> None:
+    validate_verification(checks)
+    statuses = {check["status"] for check in checks}
+    if "passed" not in statuses or "failed" in statuses:
+        raise ValueError("blocker fix requires successful verification")
 
 
 def _validate_legacy_ci(wait: dict[str, Any]) -> None:

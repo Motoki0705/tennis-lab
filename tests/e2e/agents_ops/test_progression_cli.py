@@ -348,9 +348,8 @@ def test_review_request_refuses_invalid_saved_peer_review(
     assert (index.read_bytes(), path.read_bytes()) == before
 
 
-@pytest.mark.parametrize("saved_stage", ["gate_wait", "ci_wait"])
-def test_public_blocker_continue_and_history_display(
-    parent_env: ParentEnv, saved_stage: str
+def test_public_blocker_receipt_handoff_hold_and_withdraw(
+    parent_env: ParentEnv,
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
@@ -376,32 +375,18 @@ def test_public_blocker_continue_and_history_display(
     assert result["status"] == "parent_wait"
     path = progression_path(p, result)
     join_controller(path)
-    migration = None
-    if saved_stage == "ci_wait":
-        state = json.loads(path.read_bytes())
-        state["targets"][str(numbers[0])].update(
-            stage="ci_wait", ci_head=None, ci_since=None
-        )
-        path.write_text(json.dumps(state))
-        migration = {"field": "stage", "from": "ci_wait", "to": "gate_wait"}
     run = result["review_run_id"]
     registry = path.parents[2] / "registry.json"
     before = registry.read_bytes(), path.read_bytes()
     status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     (target,) = status["prs"]
-    assert target["stage"] == "gate_wait"
-    assert target.get("stage_migration") == migration
+    assert target["stage"] == "parent_wait"
+    assert target["resume_stage"] == "blocker_wait"
     (notice,) = status["progression_notifications"]
-    assert notice["kind"] == "blocker" and notice["acknowledged"] is False
-    assert notice["review_counts"] == {"blockers": 1, "minors": 1, "unchecked": 1}
+    assert notice["kind"] == "parent_wait" and notice["acknowledged"] is False
+    assert notice["reason"] == "blocker_creator_missing"
     assert notice["delivery"]["state"] == "route_unavailable"
     assert json.loads(p.cli("status").stdout)["progression_notifications"] == [notice]
-    assert (
-        json.loads(p.cli("wait-merge", "--run-id", run, "--after", "0").stdout)[
-            "events"
-        ][0]["kind"]
-        == "blocker"
-    )
     assert (registry.read_bytes(), path.read_bytes()) == before
     (finding,) = status["review"]["result"]["blockers"]
     assert [entry["title"] for entry in status["review"]["result"]["minors"]] == ["整理候補"]
@@ -424,6 +409,19 @@ def test_public_blocker_continue_and_history_display(
     assert json.loads(p.cli("status").stdout)["progression_notifications"] == [
         {**notice, "generation": notice["generation"] + 1}
     ]
+    inbox = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "0").stdout
+    )
+    received = inbox["event"]
+    assert received["kind"] == "parent_wait" and received["run_id"] == run
+    assert received["blocker_responses"] == status["blocker_responses"]
+    assert inbox["next_actions"][0]["required_input"]["option"] == "--blocker-decisions"
+    replay = json.loads(p.cli("receive-worker", "--result-id", received["id"]).stdout)
+    assert replay["status"] == "already_received" and replay["event"] == received
+    held = json.loads(
+        p.cli("merge-hold", "--run-id", run, "--reason", "親の判断に切り替える").stdout
+    )
+    assert held["hold"]["reason"] == "親の判断に切り替える"
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps({"summary": "修正確認済み", "blockers": [], "minors": [], "unchecked": []})
     )
@@ -434,8 +432,20 @@ def test_public_blocker_continue_and_history_display(
     result = json.loads(
         p.cli(
             "merge-continue",
-            "--instruction-file",
-            p.note("blocker修正とテストを確認した。"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "B1",
+                            "action": "withdraw",
+                            "reason": "対象仕様と再現条件を確認し、指摘を取り下げる。",
+                        }
+                    ],
+                }
+            ),
             "--wait",
         ).stdout
     )
@@ -443,21 +453,61 @@ def test_public_blocker_continue_and_history_display(
     join_controller(path)
     (target,) = result["prs"]
     assert target["stage"] == "completed"
-    assert target.get("stage_migration") == migration
-    notices = json.loads(p.cli("merge-status", "--run-id", run).stdout)[
-        "progression_notifications"
-    ]
+    status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    assert "hold" not in status
+    notices = status["progression_notifications"]
     assert [(record["kind"], record["acknowledged"]) for record in notices] == [
-        ("blocker", True),
+        ("parent_wait", True),
         ("completed", False),
     ]
     assert (
         json.loads(p.cli("status").stdout)["progression_notifications"] == notices[1:]
     )
     assert len(calls.read_text().splitlines()) == 1
+    completed = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert completed["kind"] == "completed"
+    assert completed["merges"][0]["pr"] == numbers[0]
+    assert completed["blocker_responses"][0]["response"]["status"] == "withdrawn"
     inspected = json.loads(p.cli("review-inspect", "--prs", "100").stdout)
     assert inspected["prs"][0]["excluded_reason"] == "not_open"
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0
+
+
+def test_merge_hold_refuses_running_legacy_controller(parent_env: ParentEnv) -> None:
+    p = parent_env
+    numbers, fake, _ = prepared(p)
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    run = result["review_run_id"]
+    path = progression_path(p, result)
+    join_controller(path)
+    running = json.loads(path.read_text())
+    running["status"] = "running"
+    running["review"].update(
+        stage="accepted",
+        result={
+            "summary": "No blockers",
+            "blockers": [],
+            "minors": [],
+            "unchecked": [],
+        },
+    )
+    running["targets"][str(numbers[0])].update(stage="dependency_wait")
+    path.write_text(json.dumps(running))
+    instruction = ("merge-hold", "--run-id", run, "--reason", "依存先の結論を確認する")
+
+    # A pinned legacy controller holds only the original progression lock.
+    with path.with_suffix(".lock").open("a") as legacy_lock:
+        fcntl.flock(legacy_lock, fcntl.LOCK_EX)
+        refused = p.cli(*instruction, ok=None)
+        assert refused.returncode == 2, refused.stdout
+        assert "without merge-hold support" in refused.stderr
+        assert "hold" not in json.loads(p.cli("merge-status", "--run-id", run).stdout)
+
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    with gate.running_controller(path):
+        held = json.loads(p.cli(*instruction).stdout)
+        assert held["hold"]["reason"] == "依存先の結論を確認する"
+    assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
 
 @pytest.mark.parametrize("lease_order", ["already_waiting", "after_admission"])
@@ -474,9 +524,20 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
     requested = request(p, numbers, fake)
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     state_file = directory / "progressions" / requested["review_run_id"] / "state.json"
-    paused = json.loads(p.cli("wait-merge", "--after", "1", "--timeout", "10").stdout)
+    for _ in numbers:
+        event = json.loads(
+            p.cli(
+                "receive-worker",
+                "--run-id",
+                requested["review_run_id"],
+                "--timeout",
+                "10",
+            ).stdout
+        )["event"]
+        assert event["kind"] == "parent_wait"
     with state_file.with_suffix(".lock").open("a") as controller:
         fcntl.flock(controller, fcntl.LOCK_EX)  # join the controller
+    paused = json.loads(p.cli("merge-status").stdout)
     assert {pr["stage"] for pr in paused["prs"]} == {"parent_wait"}
     args = (
         "merge-continue",
@@ -934,15 +995,15 @@ def test_private_review_text_is_not_published_or_rereviewed(
     )
     result = request(p, numbers, fake)
     if result["status"] != "completed":
-        result = json.loads(
-            p.cli(
-                "wait-merge",
-                "--after",
-                str(result["events"][-1]["id"]),
-                "--timeout",
-                "30",
-            ).stdout
-        )
+        run = result["review_run_id"]
+        kinds = [
+            json.loads(
+                p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
+            )["event"]["kind"]
+            for _ in range(2)
+        ]
+        assert kinds == ["publication_warning", "completed"]
+        result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert result["status"] == "completed", result
     assert result["review"]["result"]["publication_errors"]
     assert not p.comments(100)
@@ -1054,6 +1115,10 @@ def test_saved_terminal_review_recovers_after_controller_error(
     adopted_state = state_file.read_bytes()
     before_adoption = json.loads(adopted_state)
     before_adoption["review"] = {"round": 1, "stage": "running"}
+    target = before_adoption["targets"][str(numbers[0])]
+    target.pop("blocker_resolution")
+    target.update(stage="gate_wait")
+    target.pop("resume_stage")
     state_file.write_text(json.dumps(before_adoption))
     rejected = p.cli(
         "merge-continue",
@@ -1070,8 +1135,20 @@ def test_saved_terminal_review_recovers_after_controller_error(
     final = json.loads(
         p.cli(
             "merge-continue",
-            "--instruction-file",
-            p.note("fixed and verified"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "B1",
+                            "action": "withdraw",
+                            "reason": "Agreed expected behavior",
+                        }
+                    ],
+                }
+            ),
             "--wait",
         ).stdout
     )

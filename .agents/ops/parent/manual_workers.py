@@ -1528,6 +1528,7 @@ def run_worker(
     expected_generation: int | None = None,
     prepare_decision: Callable[[ParentSession], None] | None = None,
     on_reservation: Callable[[dict[str, Any]], None] | None = None,
+    launch_guard: Callable[[dict[str, Any]], bool] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if automatic is not None and (not resume or repair or replace_session):
         raise ValueError("automatic follow-up requires a normal session resume")
@@ -1642,6 +1643,8 @@ def run_worker(
     missing = object()
 
     def apply_reservation() -> None:
+        if launch_guard is not None and not launch_guard(session.owner()):
+            raise ValueError("progression_held")
         if prepared.log is None:
             return
         store.focus(session.key)

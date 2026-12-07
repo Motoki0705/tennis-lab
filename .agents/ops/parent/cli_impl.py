@@ -270,6 +270,9 @@ def parser() -> argparse.ArgumentParser:
     receive_worker.add_argument("--worker")
     receive_worker.add_argument("--result-id")
     receive_worker.add_argument(
+        "--run-id", help="指定したレビュー・マージ進行の出来事を受領する"
+    )
+    receive_worker.add_argument(
         "--timeout", type=float, help="待ち時間の秒数。0は即時確認"
     )
     receive_worker.add_argument(
@@ -404,16 +407,22 @@ def parser() -> argparse.ArgumentParser:
     knowledge.add_argument("--wait", action="store_true")
     status = commands.add_parser("merge-status")
     status.add_argument("--run-id")
+    hold = commands.add_parser("merge-hold", help="自動進行を親の判断まで保留する")
+    hold.add_argument("--run-id", required=True)
+    hold.add_argument("--reason", required=True)
     commands.add_parser("merge-parked")
     confirmation = commands.add_parser("merge-confirm")
     confirmation.add_argument("--prs", nargs="+", type=int, required=True)
     confirmation.add_argument("--wait", action="store_true")
     resume = commands.add_parser("merge-continue")
     resume.add_argument("--run-id")
-    resume.add_argument(
+    continuation_input = resume.add_mutually_exclusive_group(required=True)
+    continuation_input.add_argument(
         "--instruction-file",
-        required=True,
-        help="blockerの対処・検証または続行理由。記録専用のマージ送信前は受入確認JSON",
+        help="中断後の続行理由。記録専用のマージ送信前は受入確認JSON",
+    )
+    continuation_input.add_argument(
+        "--blocker-decisions", help="PR・指摘IDごとの判断を記したversion 1 JSON"
     )
     resume_scope = resume.add_mutually_exclusive_group()
     resume_scope.add_argument("--prs", nargs="+", type=int)
@@ -429,10 +438,6 @@ def parser() -> argparse.ArgumentParser:
     rebind.add_argument(
         "--spec", required=True, help="実行根拠・HEAD・base・閉鎖対象のversion 1 JSON"
     )
-    waiting = commands.add_parser("wait-merge")
-    waiting.add_argument("--run-id")
-    waiting.add_argument("--after", type=int, default=0)
-    waiting.add_argument("--timeout", type=float)
     for name in (
         "delegate",
         "cancel-worker-launch",
@@ -603,7 +608,6 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "basis-record",
                 "basis-check",
                 "wait-supplement",
-                "wait-merge",
                 "merge-status",
                 "merge-parked",
                 "worker-log-status",
@@ -823,9 +827,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                         {
                             "schema_version": 1,
                             "state": "waiting",
-                            "reason": "委任したワーカーの結果を待つ。",
-                            "resume_condition": "ワーカーの判断が必要な終端結果が確定したら受領する。",
-                            "evidence": "担当中のワーカー結果を確認した。",
+                            "reason": "担当中のワーカーとレビュー進行の結果を待つ。",
+                            "resume_condition": "判断が必要な結果または完了が確定したら受領する。",
+                            "evidence": "担当中の結果を確認した。",
                         },
                     )
 
@@ -838,6 +842,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 child=args.child,
                 worker=args.worker,
                 result_id=args.result_id,
+                review_run=args.run_id,
                 timeout=args.timeout,
                 park=park if args.park else None,
             )
@@ -856,16 +861,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             emit(result, indent=2)
             return code
 
-        if args.command in {"merge-status", "wait-merge"}:
-            from lib.ops_review.merge_gate_impl import latest, view, wait
+        if args.command == "merge-status":
+            from lib.ops_review.merge_gate_impl import latest, view
 
             path = latest(store, gh.repo, parent, args.run_id)
-            value = (
-                wait(path, after=args.after, timeout=args.timeout)
-                if args.command == "wait-merge"
-                else view(path, store=store)
-            )
-            emit(value, indent=2)
+            emit(view(path, store=store), indent=2)
             return 0
         continuation = Continuation(args, store, gh.repo, parent, identity)
         if args.command == "publish-worker-log" and (
@@ -1048,6 +1048,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             )
             emit(continuation.complete(args, view(path)), indent=2)
             return 0
+        if args.command == "merge-hold":
+            from lib.ops_review.merge_gate_impl import hold_progression, latest, view
+
+            path = latest(store, gh.repo, parent, args.run_id)
+            hold_progression(
+                path, store, nonempty(identity, "parent identity"), args.reason
+            )
+            emit(continuation.complete(args, view(path, store=store)), indent=2)
+            return 0
         if args.command == "merge-continue":
             from lib.ops_review.merge_gate_impl import (
                 continue_progression,
@@ -1064,9 +1073,14 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 path,
                 store,
                 nonempty(identity, "parent identity"),
-                read_text(args.instruction_file),
+                read_text(args.instruction_file) if args.instruction_file else "",
                 prs=args.prs,
                 retry_review=args.retry_review,
+                blocker_decisions=(
+                    read_object(args.blocker_decisions)
+                    if args.blocker_decisions
+                    else None
+                ),
             )
             value = wait(path, after=after) if args.wait else view(path)
             value = continuation.complete(args, value)

@@ -41,12 +41,12 @@ tl parent --parent 1216 receive-worker
 先に予約した専用worktreeも照合して使える。子Issueにない文脈は `--instruction-file FILE` で渡す。
 調査だけを任せる場合は `--planning` を指定する。
 
-`receive-worker` は親Issueの全担当から次の未受領結果を返す。返る内容には `event.kind`、結果ID、最終報告本文、報告されたPR・完全HEAD・検証結果、次に取れる操作がある。通知から受け取る場合も `--result-id ID` に同じIDを指定する。時間満了は終了値124で、同じ指定で再度待てる。自律親が作業枠を返して待つ場合は `--park` を付け、返った `workflow_report` を親ターンの最終文にする。
+`receive-worker` は親Issueの全担当とレビュー進行から次の未受領結果を返す。`event.kind` が `worker_result` の場合は、最終報告本文、PR・完全HEAD・検証結果を確認する。[レビュー進行の結果](review.md#通知を受けたら) も同じ操作で受け取る。通知から受け取る場合は `--result-id ID` を指定する。時間満了は終了値124で、同じ指定で再度待てる。自律親が作業枠を返して待つ場合は `--park` を付け、返った `workflow_report` を親ターンの最終文にする。
 
 続きや質問への回答は `delegate --child 1217 --resume --result-id ID --instruction-file FILE` で同じ担当に渡す。調査への判断を結び付ける場合は `--plan-action approve`、`investigate` または `reject` を加える。同じIssueに複数担当がいる場合は担当名も指定する。
 起動応答を失ったときは結果IDと入力をそのまま使い、同じ依頼の起動記録を確認する。
 
-補助担当のcommitや測定結果は統合担当が取り込み、統合HEADを検証する。親は実装やblocker修正の報告と受入条件を照合し、[レビューとマージ](review.md) に進む。稼働状況は `tl worker-status` で確認でき、担当を停止するときは `stop-worker` を使う。実行証拠が不足している場合は [復旧](recovery.md) の手順で元のrunを照合する。
+補助担当のcommitや測定結果は統合担当が取り込み、統合HEADを検証する。親は実装の報告と受入条件を照合し、[レビューとマージ](review.md) に進む。稼働状況は `tl worker-status` で確認でき、担当を停止するときは `stop-worker` を使う。実行証拠が不足している場合は [復旧](recovery.md) の手順で元のrunを照合する。
 
 **未マージの依存PRを土台にする場合**は、`stacked_on` の全headを取り込み、実際に積んだ境界commitを保存する。依存先が一つなら先行branchを後続PRのbaseにする。先行PRのマージ後、cleanな後続worktreeでその境界から後続のcommitだけをmainへ載せ替え、PRのbase・差分・ローカル検証を新HEADで確認する。先行がsquash mergeされても、保存した境界を使える。
 
@@ -86,7 +86,7 @@ tl parent --parent 1216 receive-worker
 
 [共通のワーカー指示](../../../ops/parent/worker_prompt.md) が、最終メッセージ末尾の `PARENT_RESULT` の形式を定める。親が書く具体指示も、投入／push／長時間ローカルコマンド起動までの作業と、結果を受け取ってからの作業に区切る。
 
-- 通常PR・blocker修正では、PR CIを使用しないため、変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカル検証に指定する。workerはローカル検証・pre-commit・規約テストを通してpushし、ready PRの番号・完全なHEAD・検証結果を報告して `state: "done"` を返す。正式レビューとコンフリクト時の自動修復・マージは [レビュー進行](review.md) が担当する。
+- 通常PR・blocker修正では、変更箇所と影響範囲の回帰・再現・受入条件に対応するローカル検証とpre-commit・規約テストを通してpushする。通常ターンではready PRの番号・完全HEAD・検証結果と `state: "done"` を返す。[レビュー進行](review.md) から直接届く修正ターンでは、添付された専用JSONを使う。
 - push前の規約テストは、ターン内に終わる見込みがあり共有資源枠を即時取得できる場合に `--no-resource-wait` 付きで実行できる。枠待ち（終了値75）、長時間の見込み、または同オプションが未導入の場合は `tl parent-local-jobs start --name prepush -- .venv/bin/python -m scripts.ci_metrics.prepush` で同じHEAD・選択条件を投入する。規約テストの見積もりに未対応のCLIでは `--cpu-slots 1 --memory-mib 3072` を `--` の前に明示する。workerは `job_id` を `kind: "local"` で宣言し、結果を受け取ったターンで成功を確認してからpushする。
 - 計測の例「条件AとBを共有queueに投入し、両方のjob IDを宣言して終了。結果を受け取ったターンで集計して記録する」
 - 長時間ローカル検証の例「固定入力での再現テストを `tl parent-local-jobs start` で起動し、`job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認する」
@@ -97,7 +97,6 @@ tl parent --parent 1216 receive-worker
 
 実行内容と予算が合意済みなら、GPUが混雑していても子はその場でFIFOの末尾に登録し、返った `.job` IDを `wait.kind: "queue"` で宣言する。委任する本番学習と全件計測には `--estimate-seconds` を付ける。短いsmoke、既存の自動呼出し、人の手動投入では任意。前段の結果に依存する計測の投入条件は具体指示に記す。開始・終了の見込みは [training-queue の予定表示](../../training-queue/SKILL.md#estimating-and-observing-the-schedule) で確認する。
 
-自律親も `receive-worker` で系列の結果を受け取る。コンフリクト等の自動gate修正は専用JSONを受ける [レビュー進行](review.md) が扱う。
 
 ## Colabの長時間ジョブ
 

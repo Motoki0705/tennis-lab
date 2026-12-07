@@ -38,7 +38,6 @@ READ_ONLY = {
     "basis-input",
     "basis-check",
     "wait-supplement",
-    "wait-merge",
     "merge-status",
     "merge-parked",
     "state-migrate",

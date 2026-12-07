@@ -31,11 +31,15 @@ PRには変更内容、受入条件に対する証拠、テストの増分と実
 最終報告は成果・branch/commit/PR・検証した事実・未確認事項・必要な判断を、案件に合う形で伝える。
 runtimeの終了は作業の成功ではない。失敗や不足を成功として報告しない。
 
+## 正式レビューのblocker対応
+
+レビュー進行CLIから指摘ID付きの修正ターンが同じsessionに届く。受入条件と指摘の根拠を照合し、指摘ごとに修正・検証、異議の理由、または受入条件・範囲・合意の変更が必要な理由を返す。修正方法はワーカーが決める。回答とローカル検証待ちの書式は、ターンに添付された専用JSONの指示を使う。
+
 ## ローカル検証・queue・長時間コマンドの受け渡し
 
 PR CIは使用せず、レビューと修正の完了後にそのままマージする。変更箇所と影響範囲の回帰・再現・受入条件に対応するテストをローカルで十分に検証する。
 
-ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、blocker修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、`state: "done"` を返す。正式レビューとコンフリクト時の修正・マージ進行は親のレビュー進行CLIが扱う。
+ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、blocker修正は同じready PRへpushする。通常ターンの後続作業がなければ、PR番号・完全なHEAD・検証結果と `state: "done"` を返す。正式レビューからマージまではレビュー進行CLIが扱う。
 
 通常PRとblocker修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
 `scripts/ci_metrics/prepush.py` がない場合は、`git fetch origin main` で最新の `origin/main` を取得し、取り込んでから実行する。取り込めない場合や更新後も入口がない場合は、検証報告に「未導入のため未実行」と理由を明示する。
@@ -62,4 +66,4 @@ tl parent-local-jobs start --name <label> -- <cmd...>
 - 親の判断が必要なときは `state: "needs_parent"` と `wait: null` を指定し、理由と依頼を本文に書く。
 - 後続作業のために待つときは `state: "waiting"` とし、`wait` に `{"kind":"local","job_ids":["20261124T000000Z_0123456789ab_pytest"]}` または `{"kind":"queue","job_ids":["0-8204867199999999999_2026-11-20T00-00-00-000000000Z_12345_eval.job"]}` を指定する。複数jobのIDは同じ配列にまとめる。
 
-自動gate修正ターン（コンフリクト解消等）は具体指示にある専用JSONを最終出力とする。push後のマージ前検証は呼出側のレビュー進行CLIが扱う。
+レビュー進行CLIによる修正ターンでは、具体指示の専用JSONで結果を返す。blocker対応で待機を宣言する場合も同じ書式を使う。push後のマージ前検証はレビュー進行CLIが扱う。
