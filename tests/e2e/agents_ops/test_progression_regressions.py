@@ -504,7 +504,7 @@ def test_review_context_and_mcp_include_bound_evidence_and_dependency_pr(
     )
 
 
-def major_progression(session: Any, pr: int, options: dict[str, Any]) -> Path:
+def archived_blocker_progression(session: Any, pr: int, options: dict[str, Any]) -> Path:
     gate = importlib.import_module("lib.ops_review.merge_gate_impl")
     settings = importlib.import_module("lib.review_settings")
     choice = settings.choose(
@@ -536,7 +536,7 @@ def major_progression(session: Any, pr: int, options: dict[str, Any]) -> Path:
     return Path(path)
 
 
-def test_dispatcher_major_continuation_rebinds_same_worker_then_merges(
+def test_dispatcher_blocker_continuation_rebinds_same_worker_then_merges(
     d: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -612,7 +612,7 @@ def test_dispatcher_major_continuation_rebinds_same_worker_then_merges(
                 ],
             }
         ]
-        path = major_progression(
+        path = archived_blocker_progression(
             session, 50, {"dispatcher_state_dir": str(d.schedule.directory)}
         )
         second = mod.start_worker(
@@ -620,7 +620,7 @@ def test_dispatcher_major_continuation_rebinds_same_worker_then_merges(
             d.schedule.directory,
             env,
             child=10,
-            prompt="Fix major",
+            prompt="Fix blocker",
             model=None,
             continuation="Major fix on the same session",
         )
@@ -701,7 +701,7 @@ def test_dispatcher_major_continuation_rebinds_same_worker_then_merges(
 
 
 @pytest.mark.parametrize("changed_session", [False, True])
-def test_manual_major_continuation_checks_ended_creator_session(
+def test_manual_blocker_continuation_checks_ended_creator_session(
     reserved: ParentEnv,
     monkeypatch: pytest.MonkeyPatch,
     changed_session: bool,
@@ -742,7 +742,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         session = session_type(
             gh, gh._store, 1, "claude:" + p.env["CLAUDE_CODE_SESSION_ID"]
         )
-    path = major_progression(session, 42, {})
+    path = archived_blocker_progression(session, 42, {})
     worktree = p.repo / ".claude/worktrees/worker"
     (worktree / "fix.txt").write_text("Corrected behavior\n")
     run_git(worktree, "add", "fix.txt")
@@ -776,7 +776,7 @@ def test_manual_major_continuation_checks_ended_creator_session(
         "--run-id",
         path.parent.name,
         "--instruction-file",
-        p.note("同じworkerのmajor修正を確認した。"),
+        p.note("同じworkerのblocker修正を確認した。"),
         "--wait",
         AGENT_AUTO_MERGE="1",
         ok=not changed_session,
@@ -789,8 +789,8 @@ def test_manual_major_continuation_checks_ended_creator_session(
         result = json.loads(response.stdout)
         assert result["status"] == "completed", result
         saved = json.loads(path.read_text())
-        assert saved["review"]["result"]["verdict"] == "major"
-        assert saved["review"]["major_repaired"]
+        assert saved["review"]["result"]["blockers"][0]["title"] == "Incorrect behavior"
+        assert saved["review"]["blocker_continuation"]
         assert result["prs"][0]["merge_head"] == fixed_head
         assert (
             task(p)["preflight"]["accepted_turn_id"]

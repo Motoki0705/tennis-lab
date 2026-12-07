@@ -47,8 +47,8 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 
 | 観測 | 次の操作 |
 |---|---|
-| approve、`gate_wait`、`dependency_wait` | CLIがPR形状・人間制御・先行Issue/PRを確認してマージへ進む。待ちの間は独立作業を進め、次の通知を `wait-merge --run-id RUN --after 通知ID` で受ける。 |
-| major | 採用した指摘を統合担当へ渡す。親は `receive-worker` の終了後、修正commitとローカルの回帰テストまたは再現結果を元の指摘と照合する。対象外の指摘には理由を記す。受入条件の変更が必要なら人間に確認する。全件を処理したら、同じrunに `merge-continue --run-id RUN --instruction-file fixes.md --wait` を出す。controllerはCIを待たず、新HEADのマージ条件を確認してマージへ進む。 |
+| blocker 0件、`gate_wait`、`dependency_wait` | CLIがPR形状・人間制御・先行Issue/PRを確認してマージへ進む。PRのminorは任意の改善提案として読める。待ちの間は独立作業を進め、次の通知を `wait-merge --run-id RUN --after 通知ID` で受ける。 |
+| `blocker` | `merge-status --run-id RUN` の `review.result.blockers` を確認し、採用した指摘を統合担当へ渡す。`receive-worker` で終了結果を受け取り、修正commitとローカルの回帰テストまたは再現結果を元の指摘と照合する。対象外と判断した指摘には理由を記す。受入条件の変更が必要なら人間に確認する。blockerの対応をまとめ、同じrunに `merge-continue --run-id RUN --instruction-file fixes.md --wait` を出す。 |
 | 競合・PR形状エラー | CLIは登録された作成ワーカーの同じsessionを修正ターンのhighで再開し、push後は新HEADのマージ前検証へ戻る。自動修正はPR単位で上限3回。修正ターンが報告なしに終わった回も数え、`repair_failed` で親へ返る。親が修正をpushしたら `merge-continue` で現HEADの確認から再開する。作成ワーカーがない場合や上限に達した場合は、親が失敗箇所と残作業を判断する。 |
 | `parent_wait` | `merge-status --run-id RUN` のイベントと理由を読む。再合意、base 付替え、作成 worker の紐付けは [同じ run の結び直し](recovery.md#同じ-run-を結び直す) へ進む。停止中の run は `merge-parked` で一覧できる。 |
 
@@ -56,6 +56,8 @@ CLIは本文の閉鎖指定とGitHubが認識する閉鎖対象を照合し、�
 
 `merge-continue --prs` で一部のPRを再開するときも、controllerは同じレビューrunに含まれる全PRのリースを取る。手動ワーカーの監視と競合したら、表示されたPRの `receive-worker` の結果を照合してから続行する。起動後の競合は `parent_wait` の通知に対象PRと理由が残る。
 
-approveまたはmajor処理後、PR CIは待たずに、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存が揃えばそのHEADを指定してそのままマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。マージ後はmerge commitと対象Issueの `closed/completed` を確認する。この後確認と、親全体の [受入](finish.md) は別の記録になる。
+`merge-status` の `review.result` で `blockers`・`minors`・`unchecked` の内容を読める。通知の `review_counts` にはそれぞれの件数が載る。指摘の基準は [正式レビュー結果](../../../ops/review/README.md#正式レビュー結果) を参照する。
+
+正式レビューの承認またはblockerへの明示続行後、PR形状（open・ready・競合なし・branch/base/closing一致）・人間制御・先行依存が揃えばそのHEADを指定してそのままマージする。コンフリクトがなければ `main` の前進で取り込みをやり直さない。マージ後はmerge commitと対象Issueの `closed/completed` を確認する。この後確認と、親全体の [受入](finish.md) は別の記録になる。
 
 回数・時間・コストを調べるときは `merge-status.review_usage` を読む。各回の起動、延べ実行時間、入力・キャッシュ済み入力・出力と、PRごとのマージ観測までの経過時間を区別する。

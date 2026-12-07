@@ -23,6 +23,7 @@ from lib.ops_review.parent_review_impl import (
     review_runner,
     saved_request,
 )
+from lib.ops_review.parent_review_policy import saved_result
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     read,
@@ -115,7 +116,8 @@ def review_materials(
     context = read(launch / "context.json")
     result_path = directory / "result.json"
     if "result" in review and (
-        not result_path.is_file() or read(result_path) != review["result"]
+        not result_path.is_file()
+        or saved_result(read(result_path)) != review["result"]
     ):
         raise ValueError("saved review result differs from the launch result")
     requirements = {
@@ -297,7 +299,7 @@ def needs_review(
     review = state["review"].get("result", {})
     request = state["request"]
     if (
-        review.get("verdict") not in {"approve", "major"}
+        not review
         or instruction != request["instruction"]
         or {**request["authorization"], "generation": current["generation"]} != current
     ):
@@ -382,9 +384,9 @@ def apply(path: Path, store: Store, identity: str, spec: dict[str, Any]) -> None
 def verify_continuation(
     backend: LiveBackend, state: dict[str, Any], prs: list[int] | None
 ) -> None:
-    """Keep rebound inputs pinned through continuation, with explicit major fixes."""
+    """Keep rebound inputs pinned through continuation, with explicit blocker fixes."""
     review = state["review"]
-    findings = review.get("result", {}).get("major", [])
+    findings = review.get("result", {}).get("blockers", [])
     fixes = (
         {n for finding in findings for n in finding["prs"]}
         if review["stage"] == "parent_wait"

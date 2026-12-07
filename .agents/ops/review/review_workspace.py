@@ -139,4 +139,7 @@ def build_prompt(
             "instruction", "親・子の要件と対象PRの正しさを確認してください。"
         ),
         targets=json.dumps(targets, ensure_ascii=False, separators=(",", ":")),
+        findings=Path(__file__).with_name("finding_instructions.md").read_text(
+            encoding="utf-8"
+        ).rstrip(),
     )

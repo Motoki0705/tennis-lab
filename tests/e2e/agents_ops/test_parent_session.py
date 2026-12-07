@@ -395,12 +395,19 @@ if tail == "sub_issues":
 if tail == "comments":
     if method == "GET":
         response(paged(state["comments"].get(n, [])))
+    faults = state.get("review_comment_faults", {}).get(n, [])
+    fault = faults.pop(0) if faults else None
+    if fault == "unavailable":
+        save()
+        response({"message": "injected temporary comment rejection"}, 503)
     if os.environ.get("PARENT_REJECT_COMMENT") == n:
         print("HTTP/1.1 403 Forbidden\n")
         response({"message": "injected comment rejection"}, 403)
     comment = {"id": 1 + max((c["id"] for rows in state["comments"].values() for c in rows), default=0), "user": {"login": "operator"}, "body": payload["body"]}
     state["comments"].setdefault(n, []).append(comment)
     save()
+    if fault == "response_lost":
+        fail()
     if os.environ.get("PARENT_FAIL_AFTER_COMMENT") in (n, "any"):
         fail()
     if os.environ.get("PARENT_FAIL_AFTER_COMMENT_CONTAINING") and os.environ["PARENT_FAIL_AFTER_COMMENT_CONTAINING"] in payload["body"]:
@@ -2604,7 +2611,7 @@ def make_review_env(
     fake.chmod(0o755)
     output = p.root / "review-output.json"
     output.write_text(
-        json.dumps({"verdict": "approve", "summary": "Reviewed fixture", "major": []})
+        json.dumps({"summary": "Reviewed fixture", "blockers": [], "minors": [], "unchecked": []})
     )
     calls = p.root / "review-calls.jsonl"
     calls.touch()

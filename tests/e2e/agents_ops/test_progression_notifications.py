@@ -104,7 +104,13 @@ def test_claude_bells_are_durable_private_and_idempotent(
     with inbox_socket() as (path, received, condition):
         env = bells.claude(3, path)
         credential = env["CLAUDE_CODE_MESSAGING_TOKEN"]
-        engine.emit("major", reason="major findings require parent instruction")
+        engine.state["review"]["result"] = {
+            "summary": "Review",
+            "blockers": [{"prs": [11], "title": "Failed conversion", "detail": credential}],
+            "minors": [{"prs": [11], "title": "Naming", "detail": "Clarify the variable"}],
+            "unchecked": [],
+        }
+        engine.emit("blocker", reason="blocker findings require parent instruction")
         engine.pause(
             engine.state["targets"]["11"], f"observation_failed: {path} {credential}"
         )
@@ -115,7 +121,7 @@ def test_claude_bells_are_durable_private_and_idempotent(
         replay_saved_events(engine)
         records = saved_notices(engine)
         assert [record["kind"] for record in records] == [
-            "major",
+            "blocker",
             "parent_wait",
             "publication_warning",
             "completed",
@@ -130,6 +136,8 @@ def test_claude_bells_are_durable_private_and_idempotent(
         )
         messages = [message[1]["message"]["content"] for message in received]
         run = engine.state["id"]
+        assert records[0]["review_counts"] == {"blockers": 1, "minors": 1, "unchecked": 0}
+        assert "blocker 1 / minor 1 / 未確認 0" in messages[0]
         assert messages[1] == (
             f"[merge-progression:{run}#2] parent #3 PR #11 parent_wait (observation_failed): "
             f"parent --parent 3 merge-status --run-id {run}"

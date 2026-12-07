@@ -8,6 +8,7 @@
 - [Colabで複数条件を学習するときは、1セッションで逐次に実行し、VMの消失から再開できるようにする](colab-single-session-sequential.md)
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)
 - [GPU の評価と学習は最速化を標準で入れ、GPU を空けない](gpu-eval-and-training-run-fastest.md)
+- [保留・除外を決める前に、保留側にも予測を出させて実例と正解率で基準を見直す](holds-get-predictions-before-discarding.md)
 - [人間が確定した試合の得点記録は絶対的な正解として扱う](manual-score-record-is-authoritative.md)
 - [PR CI・main push CIを使わず、レビューと修正の完了後にそのままマージする](merge-on-existing-pr-ci.md)
 - [非商用研究ライセンスの外部手法コードは、Motoki0705配下の公開forkで改変を管理する](noncommercial-method-code-via-public-forks.md)

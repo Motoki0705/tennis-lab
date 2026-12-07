@@ -50,7 +50,12 @@ class Backend:
         self.stops: set[int] = set()
         self.merged: set[int] = set()
         self.reports: list[str] = ["repaired"]
-        self.reviews: list[str] = ["approve"]
+        self.review_output: dict[str, Any] = {
+            "summary": "Reviewed",
+            "blockers": [],
+            "minors": [],
+            "unchecked": [],
+        }
         self.dependencies: list[bool] = [True]
         self.mergeable: dict[int, bool | None] = dict.fromkeys(numbers, True)
         self.closed = True
@@ -77,13 +82,7 @@ class Backend:
     def review(self, state: dict[str, Any], directory: Path) -> dict[str, Any]:
         self.calls.append(("review",))
         self.review_count += 1
-        verdict = self.next(self.reviews)
-        return {
-            "verdict": verdict,
-            "major": []
-            if verdict == "approve"
-            else [{"prs": [11], "description": "incorrect result"}],
-        }
+        return copy.deepcopy(self.review_output)
 
     def pr(self, number: int) -> dict[str, Any]:
         self.calls.append(("pr", number))
@@ -345,12 +344,16 @@ def test_worker_can_return_parent_request(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("gate_outcome", [None, "conflict"])
-def test_major_requires_explicit_continue_without_restarting_review(
+def test_blocker_requires_explicit_continue_without_restarting_review(
     tmp_path: Path, gate_outcome: str | None
 ) -> None:
     path, backend, clock = setup(tmp_path)
-    backend.reviews = ["major", "approve"]
-    assert run(path, backend, clock)["status"] == "parent_wait"
+    backend.review_output["blockers"] = [
+        {"prs": [11], "title": "Incorrect result", "detail": "The saved score is reversed."}
+    ]
+    stopped = run(path, backend, clock)
+    assert stopped["status"] == "parent_wait"
+    assert stopped["events"][-1]["kind"] == "blocker"
     assert not backend.merged
     assert run(path, backend, clock)["status"] == "parent_wait"
     assert not any(c[0] == "shape" for c in backend.calls)
@@ -358,7 +361,7 @@ def test_major_requires_explicit_continue_without_restarting_review(
     backend.heads[11] = fixed_head
     backend.gates[11] = [gate_outcome, None]
     engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
-    engine.continue_run("major repaired")
+    engine.continue_run("Blocker repaired")
     assert engine.run()["status"] == "completed"
     assert backend.review_count == 1
     effects = [c for c in backend.calls if c[0] in {"repair", "merge"}]
@@ -375,6 +378,51 @@ def test_major_requires_explicit_continue_without_restarting_review(
     else:
         assert effects == [("merge", 11, fixed_head)]
     assert read(path)["decisions"][-1]["changes"]["11"]["files"] == 2
+
+
+@pytest.mark.parametrize("completed", [False, True])
+def test_archived_blocking_review_preserves_gate_and_continuation(
+    tmp_path: Path, completed: bool
+) -> None:
+    path, backend, clock = setup(tmp_path)
+    findings = [{"prs": [11], "title": "Old defect", "detail": "Observed the wrong player."}]
+    state = read(path)
+    state.update(
+        status="completed" if completed else "parent_wait",
+        review={
+            "stage": "accepted" if completed else "parent_wait",
+            "round": 1,
+            "result": {"verdict": "major", "summary": "Old review", "major": findings},
+        },
+        review_history=[
+            {
+                "stage": "accepted",
+                "round": 1,
+                "result": {"verdict": "approve", "summary": "Old clean review", "major": []},
+            },
+        ],
+    )
+    if completed:
+        state["review"]["major_repaired"] = "Prior continuation"
+        state["targets"]["11"]["stage"] = "completed"
+    save(path, state)
+    before = path.read_bytes()
+    engine = Engine(path, backend, clock=clock, sleep=clock.sleep)
+    assert engine.state["review"]["result"] == {
+        "summary": "Old review", "blockers": findings, "minors": [], "unchecked": [],
+    }
+    assert engine.state["review_history"][0]["result"]["blockers"] == []
+    assert path.read_bytes() == before
+
+    assert engine.run()["status"] == state["status"]
+    assert not backend.merged
+    if completed:
+        assert engine.state["review"]["blocker_continuation"] == "Prior continuation"
+    else:
+        engine.continue_run("Verified the fix")
+        assert engine.run()["status"] == "completed"
+        assert backend.merged == {11}
+    assert backend.review_count == 0
 
 
 def test_open_issue_after_merge_notifies_parent(tmp_path: Path) -> None:
@@ -678,9 +726,7 @@ def test_human_control_pauses_saved_stages_before_further_effects(
     path, backend, clock = setup(tmp_path)
     saved = read(path)
     if stage != "requested":
-        saved["review"].update(
-            stage="accepted", result={"verdict": "approve", "major": []}
-        )
+        saved["review"].update(stage="accepted", result=backend.review_output)
         target = saved["targets"]["11"]
         target["stage"] = stage
         if stage == "repair_pending":

@@ -18,6 +18,7 @@ from typing import Any, Protocol
 
 from issues.cli import GitHubHTTPError, GitHubTransportError, repo_name
 from lib.d_capacity import CapacityError
+from lib.ops_review.parent_review_policy import saved_result
 from lib.review_settings import run_id, validate_selection
 from lib.state_files import read_observed_text
 from parent.execution import validate_authorization
@@ -29,7 +30,7 @@ POLL_SECONDS = 60
 REPAIR_LIMIT = 3
 MERGEABILITY_UNKNOWN = "mergeability_unknown"
 MERGEABILITY_DELAYS = (5, 10, 15, 30, 30, 60)
-TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
+GITHUB_RETRY_DELAYS = (10, 20, 40, 60, 60)
 # Knowledge PRs observe GitHub closing their issues after the merge.
 ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
@@ -37,6 +38,8 @@ REBOUND_HEAD_CHANGED = "PR HEAD changed after rebind; use merge-rebind"
 REBOUND_COMPARISON_CHANGED = (
     "PR comparison changed or is unavailable after rebind; use merge-rebind"
 )
+BLOCKER_REASON = "blocker findings require parent instruction"
+PRIOR_BLOCKER_REASON = "previous blocker findings require explicit continuation"
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
 ACTIVE_STAGES = {
     "gate_wait",
@@ -51,6 +54,10 @@ class RateWait(Exception):
     def __init__(self, resume_at: float, reason: str) -> None:
         super().__init__(reason)
         self.resume_at = resume_at
+
+
+class RetryReviewPublication(Exception):
+    """The saved review is ready and its GitHub display can be retried."""
 
 
 class MergeHold(ValueError):
@@ -112,7 +119,7 @@ def read(path: Path) -> dict[str, Any]:
 
 
 def read_progression_state(path: Path) -> dict[str, Any]:
-    """Load v1 progression state with the retired pre-merge stage translated."""
+    """Load v1 progression state and normalize archived stages and review results."""
     state = read(path)
     version = state.get("schema_version")
     request = state.get("request")
@@ -139,11 +146,29 @@ def read_progression_state(path: Path) -> dict[str, Any]:
                 "from": "ci_wait",
                 "to": "gate_wait",
             }
+    _decode_review(_object(state, "review"))
+    if "review_history" in state:
+        for previous in _list(state, "review_history"):
+            _decode_review(object_value(previous))
     return state
 
 
 def save(path: Path, value: dict[str, Any]) -> None:
     Store.write_json(path, value)
+
+
+def display_event(event: dict[str, Any]) -> dict[str, Any]:
+    # Keep archived event identities intact for matching notification receipts.
+    if event["kind"] != "major":
+        return event
+    return {
+        **event,
+        "kind": "blocker",
+        "reason": {
+            "major findings require parent instruction": BLOCKER_REASON,
+            "previous major findings require explicit continuation": PRIOR_BLOCKER_REASON,
+        }.get(event.get("reason"), event.get("reason")),
+    }
 
 
 def notification_acknowledged(
@@ -224,6 +249,15 @@ def review_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
     return prs if bound is None else [p for p in prs if str(p["number"]) in bound]
 
 
+def _decode_review(review: dict[str, Any]) -> None:
+    if "result" in review:
+        review["result"] = saved_result(_object(review, "result"))
+    if "major_repaired" in review:
+        if "blocker_continuation" in review:
+            raise ValueError("duplicate review continuation evidence")
+        review["blocker_continuation"] = review.pop("major_repaired")
+
+
 def _validate_review(review: dict[str, Any]) -> None:
     if review.get("stage") not in (
         "requested", "running", "accepted", "parent_wait", "not_required",
@@ -236,16 +270,13 @@ def _validate_review(review: dict[str, Any]) -> None:
         or not math.isfinite(review["next_poll"])
     ):
         raise ValueError("invalid review next_poll")
-    if "result" in review or review["stage"] == "accepted":
-        result = _object(review, "result")
-        if result.get("verdict") not in ("approve", "major"):
-            raise ValueError("invalid review verdict")
-        if "major" in result:
-            for finding in _list(result, "major"):
-                for pr in _list(object_value(finding), "prs"):
-                    number(pr)
-        if "reviewed_heads" in result:
-            _object(result, "reviewed_heads")
+    retries = review.get("publication_retries", 0)
+    if type(retries) is not int or retries < 0:
+        raise ValueError("invalid review publication retries")
+    if review["stage"] == "accepted":
+        _object(review, "result")
+    if "blocker_continuation" in review:
+        nonempty(review["blocker_continuation"], "blocker continuation")
     if "changes" in review:
         _object(review, "changes")
     if "rebind_heads" in review:
@@ -434,6 +465,12 @@ class Engine:
             "delivered": False,
             "changes": changes,
         }
+        if kind == "blocker":
+            result = self.state["review"]["result"]
+            event["review_counts"] = {
+                field: len(result[field])
+                for field in ("blockers", "minors", "unchecked")
+            }
         self.state["events"].append(event)
         self.save()
 
@@ -499,11 +536,11 @@ class Engine:
                 )
             ):
                 raise ValueError("--prs must select unique PRs awaiting the parent")
-            findings = self.state["review"].get("result", {}).get("major", [])
+            findings = self.state["review"].get("result", {}).get("blockers", [])
             if any(
                 str(n) not in selected for finding in findings for n in finding["prs"]
             ):
-                raise ValueError("major continuation must cover all affected PRs")
+                raise ValueError("blocker continuation must cover all affected PRs")
         reason = self.backend.local(self.state)
         if reason:
             raise ValueError(reason)
@@ -519,13 +556,14 @@ class Engine:
         review = self.state["review"]
         if (
             review["stage"] == "parent_wait"
-            and review.get("result", {}).get("verdict") == "major"
+            and review.get("result", {}).get("blockers")
         ):
-            review.update(stage="accepted", major_repaired=evidence)
+            review.update(stage="accepted", blocker_continuation=evidence)
         elif review["stage"] == "parent_wait":
             # A normal continuation re-enters the same round. A retry has
             # already reserved a new round in prepare().
             review.update(stage="running")
+            review.pop("publication_retries", None)
         # Advance the notice cursors in the same write as the continuation.
         # A partial continuation leaves other PRs' notices unacknowledged.
         events = self.state["events"]
@@ -567,13 +605,10 @@ class Engine:
                 prior = self.state["review_history"][-1]
                 if prior["round"] >= self.state.get(
                     "review_basis_round", 1
-                ) and prior.get("result", {}).get("verdict") == "major":
+                ) and prior.get("result", {}).get("blockers"):
                     review = self.state["review"] = copy.deepcopy(prior)
                     self.state["status"] = "parent_wait"
-                    self.emit(
-                        "major",
-                        reason="previous major findings require explicit continuation",
-                    )
+                    self.emit("blocker", reason=PRIOR_BLOCKER_REASON)
                     return self.state
         while review["stage"] in {"requested", "running"}:
             if (delay := review.get("next_poll", 0) - self.clock()) > 0:
@@ -599,27 +634,31 @@ class Engine:
                 self.save()
                 # Re-entry can launch again only after a proven pre-CLI refusal.
                 result = self.backend.review(self.state, self.path.parent)
+                blocked = bool(result["blockers"])
                 review.pop("error", None)
+                review.pop("publication_retries", None)
                 review["result"] = result
-                if result["verdict"] == "major":
+                if blocked:
                     review["changes"] = self.backend.changes(self.state)
-                review["stage"] = (
-                    "accepted" if result["verdict"] == "approve" else "parent_wait"
-                )
-                if review["stage"] == "parent_wait":
+                review["stage"] = "parent_wait" if blocked else "accepted"
+                if blocked:
                     self.state["status"] = "parent_wait"
-                    self.emit(
-                        "major", reason="major findings require parent instruction"
-                    )
-                    return self.state
-                self.save()
+                    self.emit("blocker", reason=BLOCKER_REASON)
+                else:
+                    self.save()
                 if result.get("publication_errors"):
                     self.emit(
                         "publication_warning",
                         reason="review result is saved; display publication failed",
                     )
+                if blocked:
+                    return self.state
             except RateWait as exc:
                 self.wait_rate(exc, review)
+            except RetryReviewPublication:
+                retries = review.get("publication_retries", 0)
+                review["publication_retries"] = retries + 1
+                self.later(review, GITHUB_RETRY_DELAYS[retries])
             except Exception as exc:
                 if review["stage"] == "requested" and self.retry_transient_read(
                     review, exc
@@ -636,13 +675,12 @@ class Engine:
                 return self.state
         if review["stage"] == "parent_wait":
             return self.state
-        result = review.get("result", {})
         if (
             review["stage"] != "not_required"
-            and result.get("verdict") != "approve"
-            and not (result.get("verdict") == "major" and review.get("major_repaired"))
+            and review["result"]["blockers"]
+            and not review.get("blocker_continuation")
         ):
-            raise ValueError("review has no approval or explicit major continuation")
+            raise ValueError("review has no approval or explicit blocker continuation")
         self.state["status"] = "running"
         self.save()
         while True:
@@ -721,10 +759,10 @@ class Engine:
         if not is_transient_read(error):
             return False
         retries = observation.get("transient_error", {}).get("retries", 0)
-        if retries >= len(TRANSIENT_READ_DELAYS):
+        if retries >= len(GITHUB_RETRY_DELAYS):
             return False
         observation["transient_error"] = {"retries": retries + 1, "reason": str(error)}
-        self.later(observation, TRANSIENT_READ_DELAYS[retries])
+        self.later(observation, GITHUB_RETRY_DELAYS[retries])
         return True
 
     def wait_mergeability(self, target: dict[str, Any], retries: int) -> None:

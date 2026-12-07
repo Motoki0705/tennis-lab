@@ -70,7 +70,7 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
     channel.connect(os.environ["MERGE_GATE_TEST_REVIEW"])
     channel.sendall(b"reviewing")
     assert channel.recv(1) == b"C"
-result = {"verdict": "approve", "summary": "Passed", "major": []}
+result = {"summary": "Passed", "blockers": [], "minors": [], "unchecked": []}
 session = "review-fixture"
 """
 # Both fakes report 6 input tokens, 3 of them cached, and 4 output tokens.
