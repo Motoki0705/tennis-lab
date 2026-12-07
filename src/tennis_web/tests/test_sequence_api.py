@@ -69,7 +69,10 @@ from tests.support.tennis_scene.analytics_ingest import (
     write_fixture_annotation,
     write_json,
 )
-from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
+from tests.support.tennis_scene.analytics_outcome_gt import (
+    outcome_gt_document,
+    write_match_outcome_fixture,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -99,6 +102,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     assert main(["db", "upgrade"]) == 0
     monkeypatch.setattr(published_clip, "PUBLISHED_RECORDING", ("fixture", "video_000"))
     observed = _observations(tmp_path, clip_name="clip_009")
+    manifest = tmp_path / "manifest.json"
+    write_json(manifest, {"benchmark_id": observed.release.benchmark_id})
+    benchmark_pin = digest(manifest)
+    observed = replace(
+        observed,
+        release=replace(observed.release, manifest_sha256=benchmark_pin),
+        pins={**observed.pins, "v6_manifest_sha256": benchmark_pin},
+    )
     [view] = observed.match.clips
     [clip] = observed.release.clips
     serve = clip.events[0]
@@ -153,7 +164,6 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             "facts": {**facts, "server_player": {**facts["server_player"], "confirmed": "a2"}},
         },))
     monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
-    monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     receipt = persist_annotated_sequence(
@@ -161,12 +171,11 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         identity_condition="match_default", source_head="f" * 40, opening=opening,
     )
     match_id = receipt["match_context_id"]
-    benchmark_pin = release.manifest_sha256
     with postgres_db.begin() as connection:
         raw = export_records(connection, owner_team_id=owner, match_context_id=match_id)
         clip_id = raw["clips"][0]["id"]
         if ambiguous:
-            _scoped_identity(connection, owner, clip_id)
+            _scoped_identity(connection, owner, clip_id, manifest_sha256=benchmark_pin)
         else:
             [event_row] = raw["ball_events"]
             lineage = {
@@ -200,8 +209,8 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
         manifest_sha256=benchmark_pin, identity_manifest_sha256=benchmark_pin,
     )
     before = generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)
-    document = outcome_gt_document(read_scores(release, fixture.match_directory, fixture.resolver()))
-    document["version"] = 2
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
+    document = outcome_gt_document(video)
     [label] = document["points"]
     label.update(
         terminal_cause="other", cause_detail="body_hit", undetermined_reason=None,
@@ -212,17 +221,16 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             "result": "unknown", "fault_cause": None,
         }],
     )
-    gt_path = tmp_path / "gt-v2.json"
-    write_json(gt_path, document)
+    write_match_outcome_fixture(fixture.layout, video, document)
     with postgres_db.begin() as connection:
         stored = outcome_gt.store_outcome_gt(
-            connection, gt_path, gt_sha256=digest(gt_path), benchmark=tmp_path,
+            connection, fixture.match_directory, benchmark=tmp_path,
             manifest_sha256=benchmark_pin, ingest_run_id=receipt["ingest_run_id"], owner_team_id=owner,
-            match_directory=fixture.match_directory, annotation_sha256=fixture.annotation_sha256, data_root=fixture.data_root,
+            annotation_sha256=fixture.annotation_sha256, data_root=fixture.data_root,
         )
     assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
     assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
-    policy = OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high")
+    policy = OutcomeGtPolicy(stored["gt_sha256"], ("human_reviewed",), "high")
     report = generate_statistics(postgres_db, mode=REVIEWED_SEQUENCE, outcome_gt=policy, **source_args)
     [reviewed] = report["point_outcomes"]
     match_url = f"/v0/matches/m-{match_id}"
