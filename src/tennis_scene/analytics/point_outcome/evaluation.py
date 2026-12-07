@@ -24,7 +24,6 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     rule_contacts,
     rule_stream,
 )
-from src.tennis_scene.analytics.point_outcome.evidence import LINE_GUARD_M
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruth
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
@@ -102,7 +101,7 @@ def infer_mode(
             "profile": profile.to_record(),
             "match_format": match_format,
             "estimator_version": RULE_VERSION,
-            "line_guard_m": LINE_GUARD_M,
+            "landing_evidence": "fitted_position_interval",
             "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
             "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
             "serve_lead_in_s": SERVE_LEAD_IN_S,

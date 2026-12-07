@@ -26,7 +26,6 @@ from src.tennis_scene.analytics.geometry import (
     MatchFormat,
 )
 from src.tennis_scene.analytics.hitter import HitterScene
-from src.tennis_scene.analytics.point_outcome.evidence import LINE_GUARD_M
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     ball_out_of_player_reach,
 )
@@ -165,7 +164,7 @@ def point_inference_settings(boundaries: BoundaryKind) -> dict[str, Any]:
         "opening_gap_s": POINT_OPENING_GAP_S if boundaries == "observed" else None,
         "continuation": CONTINUATION_RULE if boundaries == "observed" else None,
         "point_event_settings": auto_point_settings(),
-        "line_guard_m": LINE_GUARD_M,
+        "landing_evidence": "fitted_position_interval",
         "contact_time_guard_frames": CONTACT_TIME_GUARD_FRAMES,
         "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
         "serve_lead_in_s": SERVE_LEAD_IN_S,

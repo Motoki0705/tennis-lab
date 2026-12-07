@@ -15,8 +15,10 @@ from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     BallTrajectory,
     GeometryEvent,
+    GeometryResult,
     MatchFormat,
     ShotGeometry,
+    extract_geometry,
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
@@ -28,12 +30,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     FLIGHT_GAP_HOLDS,
     GAP_BOUNDARY_UNCERTAIN,
 )
-from src.tennis_scene.analytics.point_outcome.geometry import (
-    TimingShot,
-    timing_geometry,
-)
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
-    DETAILED_SERVICE_LINE_ERROR_M,
     FLIGHT_MEASUREMENT_ERROR_M,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
@@ -41,7 +38,7 @@ from src.utils.tennis_rules import standard_rule_profile
 from src.utils.tennis_scoring import CourtEnd
 from src.utils.tennis_service import ServiceState
 
-RULE_VERSION = f"point-outcome-v4/{DEFINITION_VERSION}"
+RULE_VERSION = f"point-outcome-v5/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
@@ -201,14 +198,11 @@ def _net_support(flight: _Flight, net: GeometryEvent) -> tuple[GeometryEvent, ..
 
 
 def _landing_call(
-    evidence: FlightEvidence, geo: TimingShot | ShotGeometry, flight: _Flight
+    evidence: FlightEvidence, geo: ShotGeometry, flight: _Flight
 ) -> tuple[set[str], str | None]:
     if not flight.bounces:
         return set(), flight.interruption or geo.landing.missing_reason or "no_landing"
-    calls, reason = evidence.landing(geo, flight.bounces[0])
-    if "in" in calls and calls != {"in"}:
-        return set(), "uncertain_landing"
-    return calls, reason
+    return evidence.landing(geo, flight.bounces[0])
 
 
 def _fault_direction(calls: set[str]) -> FaultCause | None:
@@ -223,10 +217,8 @@ def _fault_direction(calls: set[str]) -> FaultCause | None:
 
 def _serve_result(
     evidence: FlightEvidence,
-    geo: TimingShot | ShotGeometry,
+    geo: ShotGeometry,
     flight: _Flight,
-    *,
-    use_detailed_service_line: bool,
 ) -> tuple[AttemptResult, FaultCause | None, GeometryEvent | None, str | None]:
     shot = geo.shot_event
     first = flight.contacts[0] if flight.contacts else None
@@ -252,24 +244,6 @@ def _serve_result(
         and bounce.source_event_id not in evidence.matches
     ):
         return "unknown", None, bounce, "service_contacts_uncorroborated"
-    reply = flight.next_shot
-    if (
-        use_detailed_service_line
-        and evidence.profile.sport_type == "soft_tennis"
-        and reason == "near_line"
-        and bounce is not None
-        and flight.contacts == (bounce,)
-        and bounce.source_event_id in evidence.matches
-        and "line_call_bounds_m" in geo.quality
-        and reply is not None
-        and evidence.covers(*evidence.flight_span(shot, reply))
-        and _returned_after_bounce(evidence, shot, flight)
-    ):
-        calibrated, _ = evidence.landing(
-            geo, bounce, guard_m=DETAILED_SERVICE_LINE_ERROR_M
-        )
-        if calibrated == {"in"}:
-            return "in", None, bounce, None
     if calls and calls <= OUT_CALLS:
         return "fault", _fault_direction(calls), bounce, None
     if bounce is not None and reason == "self_court_bounce":
@@ -392,9 +366,13 @@ def predict_point(
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
     if bounded_contacts and mode != DETAILED_ANNOTATIONS:
         raise ValueError("Bounded contact rules require detailed annotations")
+    geometry = extract_geometry(
+        trajectory, events, profile=profile, match_format=match_format
+    )
     original = _predict_ordered(
         trajectory,
         events,
+        geometry,
         mode=mode,
         profile=profile,
         match_format=match_format,
@@ -410,6 +388,7 @@ def predict_point(
     return explain_clip(
         trajectory,
         events,
+        geometry,
         original=original,
         mode=mode,
         profile=profile,
@@ -429,6 +408,7 @@ def predict_point(
 def _predict_ordered(
     trajectory: BallTrajectory,
     events: Sequence[GeometryEvent],
+    geometry: GeometryResult,
     *,
     mode: EvidenceMode,
     profile: CourtNetProfile,
@@ -454,9 +434,6 @@ def _predict_ordered(
         use_uncovered_motion=full_clip,
         ball_out_of_reach=ball_out_of_reach,
         unadopted_shot_frames=unadopted_shot_frames,
-    )
-    geometry = timing_geometry(
-        trajectory, events, profile=profile, match_format=match_format
     )
     shots = {shot.shot_event.source_event_id: shot for shot in geometry.shots}
     attempts: list[ServeAttempt] = []
@@ -555,12 +532,7 @@ def _predict_ordered(
                 ):
                     service = None
 
-            result, fault, outcome, reason = _serve_result(
-                evidence,
-                geo,
-                flight,
-                use_detailed_service_line=bounded_contacts,
-            )
+            result, fault, outcome, reason = _serve_result(evidence, geo, flight)
             uncovered_serve = mode == DETAILED_ANNOTATIONS and not evidence.covers(
                 ceil(shot.lower), floor(shot.upper)
             )
@@ -577,7 +549,7 @@ def _predict_ordered(
                 and next_serve
                 and reply is not None
             ):
-                corroborating_bounce = evidence.service_let_bounce(shot, outcome, reply)
+                corroborating_bounce = evidence.service_let_bounce(geo, outcome, reply)
                 if corroborating_bounce is not None:
                     result, reason = "let", None
 
@@ -668,7 +640,7 @@ def _predict_ordered(
                 observed_events[retry] = replace(
                     observed_events[retry], subtype=SERVE_SUBTYPES[0]
                 )
-                geometry = timing_geometry(
+                geometry = extract_geometry(
                     trajectory,
                     observed_events,
                     profile=profile,

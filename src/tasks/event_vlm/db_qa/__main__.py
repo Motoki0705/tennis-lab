@@ -136,13 +136,18 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     from src.tennis_scene.analytics.facts.policy import FactPolicy
     from src.tennis_scene.analytics.facts.reader import project_facts
     from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+    from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE
 
     tables, scope, snapshot_sha256 = load_snapshot(args.snapshot)
     if args.snapshot_sha256 is not None and args.snapshot_sha256 != snapshot_sha256:
         raise ValueError("Snapshot SHA-256 differs from --snapshot-sha256")
     _, selected_gt_sha = select_gt_release(tables, args.gt_release_sha256)
-    ledger = project_facts(tables, scope, reviewed_gt_sha256=selected_gt_sha)
     policy = FactPolicy.load(args.policy.read_bytes())
+    reviewed = {
+        ANNOTATED_SEQUENCE: False,
+        REVIEWED_SEQUENCE: True,
+    }.get(policy.statistics_mode or "")
+    ledger = project_facts(tables, scope, reviewed=reviewed, reviewed_gt_sha256=selected_gt_sha)
     reading = read_view(ledger, ReadingMode.TEACHER, policy)
     cameras = tuple(args.cameras.split(","))
     media_sha256_by_camera: dict[str, str] | None = None

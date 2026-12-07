@@ -14,15 +14,16 @@ from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     BallTrajectory,
     GeometryEvent,
+    GeometryResult,
     MatchFormat,
     ShotGeometry,
     extract_geometry,
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
-    LINE_GUARD_M,
     OUT_CALLS,
     FlightEvidence,
+    landing_error_m,
 )
 from src.tennis_scene.analytics.point_outcome.rules import (
     EvidenceMode,
@@ -211,9 +212,7 @@ def _serve_attempt(
     states: set[ServiceState],
 ) -> tuple[ServeAttempt, GeometryEvent | None]:
     flight = _flight(events, index)
-    result, fault, outcome, reason = _serve_result(
-        evidence, geo, flight, use_detailed_service_line=evidence.interval_timing
-    )
+    result, fault, outcome, reason = _serve_result(evidence, geo, flight)
     event = geo.shot_event
     if not evidence.contact_is_supported(event) or not evidence.covers(
         *evidence.flight_span(event, event)
@@ -296,6 +295,7 @@ def _terminal_hint(
 def explain_clip(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
+    initial_geometry: GeometryResult,
     *,
     original: PointOutcome,
     mode: EvidenceMode,
@@ -348,13 +348,12 @@ def explain_clip(
     restarts: list[RestartEvidence] = []
     attempts: list[ServeAttempt] = []
 
-    def contact_geometry() -> dict[str, ShotGeometry]:
-        geometry = extract_geometry(
+    fitted = initial_geometry
+    if contacts != list(events):
+        fitted = extract_geometry(
             track, contacts, profile=profile, match_format=match_format
         )
-        return {shot.shot_event.source_event_id: shot for shot in geometry.shots}
-
-    geometry = contact_geometry()
+    geometry = {shot.shot_event.source_event_id: shot for shot in fitted.shots}
     continuation_only = (
         mode == "auto_events"
         and original.serve_attempts
@@ -408,6 +407,7 @@ def explain_clip(
         *,
         hypotheses: tuple[PointHypothesis, ...] = (),
         margin: float | None = None,
+        error_m: float | None = None,
         final_id: str | None = None,
     ) -> PointOutcome:
         return PointOutcome(
@@ -420,7 +420,7 @@ def explain_clip(
                 hypotheses or ((hint,) if hint is not None else ()),
                 tuple(restarts),
                 margin,
-                LINE_GUARD_M if margin is not None else None,
+                error_m,
                 reason,
             ),
         )
@@ -461,7 +461,11 @@ def explain_clip(
         contacts[following], support = restart
         restarts.append(support)
         if contacts[following] != reply:
-            evidence, geometry = flight_evidence(), contact_geometry()
+            evidence = flight_evidence()
+            fitted = extract_geometry(
+                track, contacts, profile=profile, match_format=match_format
+            )
+            geometry = {shot.shot_event.source_event_id: shot for shot in fitted.shots}
         if attempt.result == "in":
             attempt = replace(
                 attempt, result="unknown", hold_reason="replay_call_unobserved"
@@ -505,6 +509,7 @@ def explain_clip(
     if side is None:
         return held("contact_side_unknown", final_id=final_id)
     margin = geo.landing.line_margin_m
+    error_m = landing_error_m(geo)
     close_call = (
         attempt.result == "unknown"
         and attempt.hold_reason in _LINE_HOLDS
@@ -516,6 +521,7 @@ def explain_clip(
     live = _predict_ordered(
         track,
         contacts[index:],
+        fitted,
         mode=mode,
         profile=profile,
         match_format=match_format,
@@ -545,11 +551,11 @@ def explain_clip(
 
     hypotheses: list[PointHypothesis] = []
     condition = "service_and_terminal_observed"
+    strength = min(abs(margin or 0.0) / error_m, 1.0) if error_m else 0.0
     if close_call:
         live_side = live.winner_side
         if live_side is None and hint is not None:
             live_side = hint.winner_side
-        strength = min(abs(margin or 0.0) / LINE_GUARD_M, 1.0)
         hypotheses.append(
             PointHypothesis(
                 live_side,
@@ -575,9 +581,7 @@ def explain_clip(
                     court_side(-side),
                     "double_fault",
                     call,
-                    min(abs(margin or 0.0) / LINE_GUARD_M, 1.0)
-                    if (margin or 0) < 0
-                    else 0.0,
+                    strength if (margin or 0) < 0 else 0.0,
                     ("second_serve_fault_possible",),
                 )
             )
@@ -600,6 +604,7 @@ def explain_clip(
                 attempt.hold_reason,
                 hypotheses=tuple(hypotheses),
                 margin=margin,
+                error_m=error_m,
                 final_id=final_id,
             )
         if live.winner_side is not None and possible_double:
@@ -645,6 +650,7 @@ def explain_clip(
             else live.hold_reason or original.hold_reason,
             hypotheses=tuple(hypotheses),
             margin=margin if close_call else None,
+            error_m=error_m if close_call else None,
             final_id=final_id,
         )
     observed_through_frame = None
@@ -691,7 +697,7 @@ def explain_clip(
             tuple(hypotheses),
             tuple(restarts),
             margin if close_call else None,
-            LINE_GUARD_M if close_call else None,
+            error_m if close_call else None,
             condition,
             observed_through_frame,
         ),

@@ -291,7 +291,7 @@ def test_flight_envelope_keeps_possible_contacts_outside_its_local_segment() -> 
     assert evidence.tracking_hold(43, 43) == GAP_CONTACT_POSSIBLE
 
 
-def test_an_interior_frame_changes_the_service_call_even_when_endpoints_agree() -> None:
+def test_an_unselected_window_sample_does_not_replace_the_fitted_service_call() -> None:
     bounce = replace(BOUNCE, frame_uncertainty=3)
     second = replace(BOUNCE, source_event_id="second", frame=44)
     clip = _clip(0, (OPENING, bounce, second), {20: ORIGIN, 29: LEGAL, 44: LEGAL})
@@ -314,8 +314,8 @@ def test_an_interior_frame_changes_the_service_call_even_when_endpoints_agree() 
         match_format="doubles",
         bounded_contacts=True,
     )
-    assert perturbed.serve_attempts[0].result == "unknown"
-    assert perturbed.serve_attempts[0].hold_reason == "uncertain_landing"
+    assert perturbed.serve_attempts[0].result == "in"
+    assert perturbed.serve_attempts[0].hold_reason is None
 
 
 def test_probable_tape_contact_needs_one_measured_interaction_in_window() -> None:
@@ -340,7 +340,7 @@ def test_probable_tape_contact_needs_one_measured_interaction_in_window() -> Non
     assert not evidence._touches_tape(serve, contact)
 
 
-def test_service_line_call_holds_without_a_measured_serve_or_bounce() -> None:
+def test_service_line_call_holds_if_the_ball_never_reaches_the_ground() -> None:
     frames = np.arange(60)
     trajectory = BallTrajectory(
         np.column_stack((12 - 0.46 * frames, 28 - frames, np.full(60, 0.25))),
@@ -356,7 +356,7 @@ def test_service_line_call_holds_without_a_measured_serve_or_bounce() -> None:
         bounded_contacts=True,
     )
     assert prediction.serve_attempts[0].result == "unknown"
-    assert prediction.serve_attempts[0].hold_reason == "service_contacts_uncorroborated"
+    assert prediction.serve_attempts[0].hold_reason == "trajectory_ground_contact_unresolved"
 
 
 def test_research_opening_holds_when_contact_intervals_can_change_the_order() -> None:

@@ -253,6 +253,7 @@ class PointOrigins:
                     "one_point_per_clip",
                     "opening_gap_s",
                     "line_guard_m",
+                    "landing_evidence",
                     "coverage",
                     "contact_time_guard_frames",
                     "net_plane_guard_m",

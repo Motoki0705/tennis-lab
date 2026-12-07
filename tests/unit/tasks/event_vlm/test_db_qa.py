@@ -463,6 +463,7 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
     for event in events.values():
         event.update(
             event_source="annotation",
+            event_stream_id=event["clip_id"],
             statistical_eligible=True,
             point_id=points[event["clip_id"]]["id"],
         )
@@ -504,7 +505,12 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
     snapshot.setdefault(
         "event_streams",
         [
-            {"clip_id": clip["id"], "coverage": [[0, clip["num_frames"]]]}
+            {
+                "id": clip["id"],
+                "clip_id": clip["id"],
+                "producer": "v4_annotation",
+                "coverage": [[0, clip["num_frames"]]],
+            }
             for clip in clips.values()
         ],
     )
@@ -568,7 +574,12 @@ def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
 
     # Major 5: unlabelable_intervals overlapping the rally suppresses interval_shot_count.
     snap_gap = _minimal_snapshot()
-    snap_gap["event_streams"] = [{"clip_id": 10, "coverage": [[0, 100], [101, 360]]}]
+    snap_gap["event_streams"] = [{
+        "id": 10,
+        "clip_id": 10,
+        "producer": "v4_annotation",
+        "coverage": [[0, 100], [101, 360]],
+    }]
     recs_gap, _ = _generate(snap_gap, snapshot_sha256=_FAKE_SHA)
     assert not any(r.question_type == "interval_shot_count" for r in recs_gap)
 
@@ -842,6 +853,7 @@ def test_each_question_uses_only_admitted_facts(
         prediction=predicted,
         candidates=(predicted,),
         hold_reason="review_pending",
+        hold_origin_missing_reason="source_evidence_unavailable",
         chain=Chain.ROOT,
     )
     [relaxed] = matching(held, PolicyDecision.RELAX)
@@ -934,6 +946,44 @@ def test_cli_reads_scoped_snapshot_and_policy(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="--gt-release-sha256"):
         main([*args[:-1], str(tmp_path / "ambiguous")])
     assert main([*args[:-1], str(tmp_path / "selected"), "--gt-release-sha256", _GT_SHA_V1]) == 0
+
+
+def test_annotation_policy_selects_annotation_facts_in_a_reviewed_snapshot(
+    tmp_path: Path,
+) -> None:
+    snapshot = _minimal_snapshot()
+    _project(snapshot)
+    snapshot["ingest_runs"][0]["summary_json"]["input_mode"] = "annotated_sequence"
+    snapshot["point_outcome_gt_labels"][0]["evidence_json"] = {
+        "sequence_binding": {"projection_id": None},
+    }
+    annotation = project_facts(snapshot, _SCOPE, reviewed=False)
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps({
+        "schema_version": SNAPSHOT_VERSION,
+        "scope": asdict(_SCOPE),
+        "tables": snapshot,
+    }))
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps({
+        "schema_version": "analytics_fact_policy.v1",
+        "thresholds": {},
+        "training": {
+            "split": "train",
+            "scope": {},
+            "inputs": {
+                "ingest": annotation.input_configuration,
+                "statistics_mode": "annotated_sequence",
+            },
+        },
+        "groups": [],
+    }))
+    output = tmp_path / "qa"
+    assert main([
+        "generate", "--snapshot", str(path), "--policy", str(policy),
+        "--output", str(output),
+    ]) == 0
+    assert (output / "train.jsonl").stat().st_size > 0
 
 
 def _write_color_mp4(

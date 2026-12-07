@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
-from src.tennis_scene.analytics.point_outcome import whole_clip
-from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
-from src.tennis_scene.analytics.point_outcome.flight_bounds import (
-    GAP_BOUNDARY_UNCERTAIN,
-    GAP_CONTACT_POSSIBLE,
+from src.tennis_scene.analytics.geometry import (
+    BallTrajectory,
+    GeometryEvent,
+    extract_geometry,
 )
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
+from src.tennis_scene.analytics.point_outcome.flight_bounds import GAP_CONTACT_POSSIBLE
 from src.tennis_scene.analytics.point_outcome.rules import (
     DETAILED_ANNOTATIONS,
     EvidenceMode,
@@ -81,6 +81,15 @@ _START = [_SERVE, _SERVE_LANDING, _RETURN]
 _START_POS = {20: (2.0, 11.0, 2.0), 36: (-2.0, -4.0, 0.04), 42: (-2.0, -5.0, 1.0)}
 
 
+def bounce_flight(frame: int, landing: XYZ) -> dict[int, XYZ]:
+    x, y, z = landing
+    return {
+        frame - 6: (x - 0.3, y - 1.2, z + 1.1),
+        frame: landing,
+        frame + 6: (x + 0.3, y + 0.75, z + 0.8),
+    }
+
+
 @pytest.mark.parametrize(
     ("position", "reason"),
     [((0.0, 8.0, 0.03), "no_decisive_contact"), ((5.46, 8.0, 0.03), "near_line")],
@@ -125,7 +134,7 @@ def test_bounded_clip_uses_observed_terminal_landing(
     knots = {**_START_POS, 139: (0.0, 9.5, 0.7)}
     if landing is not None:
         events.append(event(72, "bounce"))
-        knots[72] = landing
+        knots.update(bounce_flight(72, landing))
     result = predict_point(
         track(knots, gap=trajectory_gap),
         events,
@@ -276,6 +285,27 @@ def test_near_line_second_serve_does_not_use_a_return_as_a_line_call(
         assert result.decision.ranking_penalty(
             1, "in"
         ) < result.decision.ranking_penalty(-1, "fault")
+
+
+def test_fitted_service_fault_with_unknown_attempt_number_stays_held() -> None:
+    ball = track({
+        12: (2.0, 11.0, 2.0),
+        30: (-1.7, -7.0, 1.2),
+        36: (-2.0, -8.0, 0.04),
+        42: (-2.3, -8.9, 0.9),
+    })
+    result = predict_point(
+        ball, [replace(_SERVE, frame=12), _SERVE_LANDING],
+        mode="auto_events", profile=SOFT_TENNIS_STANDARD, match_format="doubles",
+        one_point_per_clip=True,
+    )
+    [serve] = result.serve_attempts
+    assert serve.result == "fault"
+    assert serve.serve_number is result.winner_side is None
+    assert result.decision is not None
+    assert {item.terminal_cause for item in result.decision.hypotheses} == {
+        "double_fault", "unknown",
+    }
 
 
 @pytest.mark.parametrize(
@@ -449,24 +479,13 @@ def test_first_serve_fault_explanation_needs_room_for_a_scored_retry(
 
 @pytest.mark.parametrize("two_bounces", [False, True])
 def test_bounded_rule_does_not_restore_an_in_call_when_the_service_box_is_uncertain(
-    monkeypatch: pytest.MonkeyPatch, two_bounces: bool,
+    two_bounces: bool,
 ) -> None:
-    original = whole_clip.extract_geometry
-
-    def ambiguous_service_box(*args, **kwargs):
-        geometry = original(*args, **kwargs)
-        [serve] = geometry.shots
-        quality = dict(serve.quality)
-        del quality["line_call_bounds_m"]
-        quality["landing_context_reason"] = "service_box_side_unknown"
-        return replace(geometry, shots=(replace(serve, quality=quality),))
-
-    monkeypatch.setattr(whole_clip, "extract_geometry", ambiguous_service_box)
     events = [_SERVE, _SERVE_LANDING]
     if two_bounces:
         events.append(event(77, "bounce"))
     result = predict_point(
-        track({20: _START_POS[20], 36: _START_POS[36], 139: (-2, -6, 0.04)}),
+        track({20: (0.0, 11.0, 2.0), 36: _START_POS[36], 139: (-2, -6, 0.04)}),
         events,
         mode="oracle_v4",
         profile=SOFT_TENNIS_STANDARD,
@@ -528,7 +547,8 @@ def test_dead_ball_after_a_known_let_does_not_advance_service_number(
 )
 def test_out_comes_from_the_first_bounce_geometry(position: XYZ, cause: str) -> None:
     result = predict(
-        [*_START, event(72, "bounce", "bounce")], {**_START_POS, 72: position}
+        [*_START, event(72, "bounce", "bounce")],
+        {**_START_POS, **bounce_flight(72, position)},
     )
     assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
         cause,
@@ -540,21 +560,76 @@ def test_out_comes_from_the_first_bounce_geometry(position: XYZ, cause: str) -> 
     assert "e72" in result.evidence_event_ids
 
 
+@pytest.mark.parametrize("serve", [True, False], ids=["service-box", "baseline"])
 @pytest.mark.parametrize(
-    ("gap_at", "landing", "expected_hold"),
+    ("inside_m", "call"), [(0.30, "in"), (0.07, "uncertain")],
+    ids=["interval-inside", "interval-crosses-line"],
+)
+def test_point_uses_the_fitted_landing_and_its_error_even_when_nominal_is_out(
+    serve: bool, inside_m: float, call: str,
+) -> None:
+    profile = SOFT_TENNIS_STANDARD
+    frame = 37 if serve else 73
+    far_line = profile.service_line_m if serve else profile.half_length
+    t = np.arange(140) - (frame - 1.2)
+    local = (t >= -8) & (t <= 9)
+    x = np.full_like(t, -2.0 if serve else 0.0)
+    y = (far_line - inside_m + 0.45 * t) * (-1 if serve else 1)
+    z = profile.ball_radius_m + np.where(t < 0, -0.30, 0.23) * t - 0.003 * t**2
+    xyz = np.stack((x, y, z), axis=-1)
+    first, last = np.flatnonzero(local)[[0, -1]]
+    knots = {
+        key: value for key, value in _START_POS.items()
+        if key < first and (not serve or key == _SERVE.frame)
+    }
+    knots[int(first)] = tuple(xyz[first])
+    knots[int(last)] = tuple(xyz[last])
+    ball = track(knots)
+    ball.positions[local] = xyz[local]
+    events = [_SERVE] if serve else list(_START)
+    events.append(replace(event(frame, "bounce"), frame_uncertainty=2))
+
+    assert abs(ball.xyz(frame)[1]) > far_line + profile.ball_radius_m + 0.15
+    geometry = extract_geometry(ball, events, profile=profile, match_format="doubles")
+    assert geometry.shots[-1].landing.result == call
+    point = predict_point(
+        ball, events, profile=profile, match_format="doubles", mode="oracle_v4",
+        one_point_per_clip=True,
+    )
+    if call == "in":
+        assert point.terminal_cause == "unreturned"
+        assert point.winner_side == (1 if serve else -1)
+    else:
+        assert point.hold_reason == "near_line"
+        assert point.winner_side is None
+    if serve:
+        assert point.serve_attempts[0].result == ("in" if call == "in" else "unknown")
+
+
+def test_missing_rebound_fit_keeps_a_nominally_out_terminal_landing_held() -> None:
+    original = track({**_START_POS, **bounce_flight(72, (0.0, 13.0, 0.04))})
+    ball = BallTrajectory(original.positions[:73], original.valid[:73], original.fps)
+    result = predict_point(
+        ball, [*_START, event(72, "bounce")], mode="oracle_v4",
+        profile=SOFT_TENNIS_STANDARD, match_format="doubles", one_point_per_clip=True,
+    )
+    assert result.hold_reason == "trajectory_insufficient_samples"
+    assert result.winner_side is None
+
+
+@pytest.mark.parametrize(
+    ("gap_at", "expected_hold"),
     [
-        (59, (0.0, 13.0, 0.04), None),
-        (72, (0.0, 13.0, 0.04), GAP_CONTACT_POSSIBLE),
-        (59, (0.0, 12.10, 0.04), GAP_BOUNDARY_UNCERTAIN),
+        (59, "tracking_gap"),
+        (72, GAP_CONTACT_POSSIBLE),
     ],
 )
-def test_flight_bounds_recover_a_measured_landing_with_line_margin(
+def test_flight_bounds_cannot_supply_a_missing_landing_fit(
     gap_at: int,
-    landing: XYZ,
-    expected_hold: str | None,
+    expected_hold: str,
 ) -> None:
     ball = track(
-        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: landing},
+        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: (0.0, 13.0, 0.04)},
         gap=slice(gap_at, gap_at + 1),
     )
     events = [*_START, event(72, "bounce", "bounce")]
@@ -575,18 +650,7 @@ def test_flight_bounds_recover_a_measured_landing_with_line_margin(
     )
     assert original.hold_reason == "tracking_gap"
     assert bounded.hold_reason == expected_hold
-    if expected_hold is None:
-        assert (
-            bounded.terminal_cause,
-            bounded.winner_side,
-            bounded.terminal_frame,
-        ) == (
-            "out_long",
-            1,
-            72,
-        )
-    else:
-        assert bounded.winner_side is None
+    assert bounded.winner_side is None
 
 
 def test_flight_bounds_link_two_measured_bounces_without_a_return() -> None:
@@ -632,22 +696,21 @@ def test_excluded_contact_window_at_anchor_blocks_recovered_landing() -> None:
         bounded_contacts=True,
         excluded_contact_windows=((55, 58),),
     )
-    assert allowed.terminal_cause == "out_long"
+    assert allowed.hold_reason == "tracking_gap"
     assert held.hold_reason == GAP_CONTACT_POSSIBLE
     assert held.winner_side is None
 
 
 @pytest.mark.parametrize(
-    ("near_net", "expected"), [(False, None), (True, GAP_BOUNDARY_UNCERTAIN)]
+    ("near_net", "expected"), [(False, None), (True, "self_court_bounce")]
 )
 def test_bounded_own_half_flight_stays_away_from_the_net(
     near_net: bool,
     expected: str | None,
 ) -> None:
-    y = -0.65 if near_net else -2.0
+    y = -0.15 if near_net else -2.0
     ball = track(
-        {**_START_POS, 56: (0.0, y, 2.0), 64: (0.0, y, 2.0), 72: (0.0, -2.0, 0.04)},
-        gap=slice(60, 61),
+        {**_START_POS, 60: (0.0, y, 2.0), **bounce_flight(72, (0.0, -2.0, 0.04))},
     )
     result = predict_point(
         ball,
@@ -705,7 +768,7 @@ def test_rally_cannot_advance_past_terminal_landing_or_gap(
     later_bounce = event(126, "bounce", "bounce")
     knots = {
         **_START_POS,
-        72: (0.0, 13.0, 0.03),
+        **bounce_flight(72, (0.0, 13.0, 0.03)),
         98: (0.0, 13.0, 1.0),
         113: (0.0, 0.02, 0.8),
         126: (0.0, 1.8, 0.03),
@@ -978,7 +1041,7 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
     )
     assert predict(events, knots, gap=slice(69, 70)).winner_side is None
     knots[69] = (1.0, 11.98, 0.12)
-    assert predict(events, knots).hold_reason == "near_line"
+    assert predict(events, knots).terminal_cause == "out_long"
 
 
 @pytest.mark.parametrize(
@@ -988,22 +1051,21 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
         "has_reply",
         "gap",
         "mode",
-        "serve_in",
         "bounded_gap",
         "bounded_contacts",
     ),
     [
-        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, True, False, True),
-        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, False, True),
-        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, False, True),
-        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, False, True),
-        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, False, True),
-        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, True, True),
-        (-6.30, 0.16, True, None, "oracle_v4", False, False, False),
-        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, False, False),
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, True),
+        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, True),
+        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, True),
+        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, True),
+        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, True),
+        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, True, True),
+        (-6.30, 0.16, True, None, "oracle_v4", False, False),
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, False),
     ],
     ids=[
-        "all-samples-clear",
+        "covered-return",
         "edge-sample-within-error",
         "bounce-not-corroborated",
         "missing-reply",
@@ -1013,13 +1075,12 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
         "detailed-service-line-disabled",
     ],
 )
-def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
+def test_fitted_service_line_hold_is_independent_of_a_return(
     last_y: float,
     rebound_z: float,
     has_reply: bool,
     gap: slice | None,
     mode: EvidenceMode,
-    serve_in: bool,
     bounded_gap: bool,
     bounded_contacts: bool,
 ) -> None:
@@ -1062,31 +1123,17 @@ def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
         bounded_contacts=bounded_contacts,
     )
     [serve] = result.serve_attempts
-    if serve_in:
-        assert (serve.result, serve.outcome_event_id) == ("in", bounce.source_event_id)
-        assert (
-            result.winner_side,
-            result.terminal_cause,
-            result.terminal_event_id,
-        ) == (
-            1,
-            "net_error",
-            "e54",
-        )
-    else:
-        assert (serve.result, serve.hold_reason) == ("unknown", "near_line")
-        if mode == DETAILED_ANNOTATIONS:
-            assert result.hold_reason == "near_line"
-            assert result.winner_side is None
+    assert (serve.result, serve.hold_reason) == ("unknown", "near_line")
+    if mode == DETAILED_ANNOTATIONS:
+        assert result.hold_reason == "near_line"
+        assert result.winner_side is None
 
 
 def test_resolved_out_winner_can_keep_out_direction_uncertain() -> None:
     event_window = replace(event(72, "bounce", "bounce"), frame_uncertainty=1)
     knots = {
         **_START_POS,
-        71: (5.35, 12.8, 0.12),
-        72: (5.49, 13.0, 0.04),
-        73: (5.63, 13.2, 0.15),
+        **bounce_flight(72, (5.49, 13.0, 0.04)),
     }
     outcome = predict([*_START, event_window], knots)
     assert (outcome.terminal_cause, outcome.winner_side, outcome.hold_reason) == (

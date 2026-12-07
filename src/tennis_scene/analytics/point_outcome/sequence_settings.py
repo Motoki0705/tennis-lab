@@ -14,8 +14,6 @@ FLIGHT_MEASUREMENT_ERROR_M = 0.12
 # E002/E006: round up ½ρAv²(Cd + |Cl|)/m using 1.3 kg/m³, a 37 mm radius,
 # 70 m/s, drag and lift coefficients 1.0 and 0.6, and a 30 g ball.
 SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2 = 800.0
-# E008: use the E002 train residual estimate as a distinct service-line clearance.
-DETAILED_SERVICE_LINE_ERROR_M = 0.12
 # E003/E009: round the V6 train clip-bootstrap 95% upper bound of the p95
 # absolute contact timing residual up to a whole frame.
 CONTACT_SEARCH_RADIUS_FRAMES = 3
@@ -34,10 +32,9 @@ def sequence_rule_settings(sequence_rules: SequenceRules) -> dict[str, str | flo
     if bounded_contacts_enabled(sequence_rules):
         return {
             "clip_policy": "one_point_per_clip",
-            "point_evidence": "whole_clip.v1",
+            "point_evidence": "whole_clip.v2",
             "flight_measurement_error_m": FLIGHT_MEASUREMENT_ERROR_M,
             "flight_residual_acceleration_mps2": SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2,
-            "detailed_service_line_error_m": DETAILED_SERVICE_LINE_ERROR_M,
             "contact_time_radius_frames": CONTACT_SEARCH_RADIUS_FRAMES,
             "post_bounce_max_vertical_deceleration_mps2": MAX_VERTICAL_DECELERATION_MPS2,
         }
