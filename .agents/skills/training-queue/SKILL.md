@@ -78,11 +78,13 @@ the watchdog's published verdict.
 ## Reserving a place in the queue
 
 Once the command and budget are agreed, append the job to the shared FIFO even
-when the GPU is busy. The parent checks worker availability before delegation.
+when the GPU is busy. The parent checks worker availability before delegation and
+starts the queue service independently if needed. Delegated workers submit jobs
+to that queue.
 Give delegated production training and full measurement jobs an
 `--estimate-seconds` value. Short smoke runs, existing automated callers, and
 manual submissions may omit it. For a delegated job, use a stable idempotency
-key and return the `.job` ID from `queued:` in the [queue wait declaration](../parent-session/references/workers.md#ciローカルqueueの待機).
+key and return the `.job` ID from `queued:` in the [queue wait declaration](../../ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し).
 
 Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
 add concurrently; a single worker consumes them in registration order. History

@@ -27,6 +27,8 @@ memory_checks = importlib.import_module("shared_memory.validate")
 AGENTS_MD = ROOT / "AGENTS.md"
 AGENTS_README = ROOT / ".agents/README.md"
 WORKER_PROMPT = ROOT / ".agents/ops/parent/worker_prompt.md"
+PARENT_README = WORKER_PROMPT.with_name("README.md")
+REVIEW_README = ROOT / ".agents/ops/review/README.md"
 MEMORY_DIR = ROOT / memory_schema.MEMORY_DIR
 MEMORY_SUMMARY = ROOT / memory_schema.SUMMARY_PATH
 MEMORY_SKILL = ROOT / ".agents/skills/memory/SKILL.md"
@@ -52,7 +54,7 @@ DOCS = [
     MEMORY_SKILL,
     DSH_SKILL,
     DSH_SKILL.with_name("task-template.md"),
-    ROOT / ".agents/ops/parent/README.md",
+    PARENT_README,
     WORKER_PROMPT,
     ROOT / ".agents/ops/worker_logs/README.md",
     ROOT / ".agents/ops/shared_memory/README.md",
@@ -60,7 +62,8 @@ DOCS = [
     ROOT / ".agents/ops/decision_logs/README.ja.md",
     ROOT / ".agents/ops/decision_logs/README.zh-CN.md",
     ROOT / ".agents/ops/lib/README.md",
-    ROOT / ".agents/ops/review/README.md",
+    REVIEW_README,
+    *sorted(REVIEW_README.parent.glob("evaluation/README*.md")),
     ROOT / ".agents/ops/storage_tier/README.md",
     ROOT / ".agents/ops/storage_tier/README.ja.md",
     ROOT / ".agents/ops/storage_tier/README.zh-CN.md",
@@ -68,6 +71,11 @@ DOCS = [
     ROOT / ".agents/ops/storage_tier/wsl-vhdx.ja.md",
     ROOT / ".agents/ops/storage_tier/wsl-vhdx.zh-CN.md",
     ROOT / ".agents/ops/dispatcher/parent_bootstrap.md",
+    ROOT / ".agents/ops/dispatcher/README.md",
+    ROOT / ".agents/ops/issue_supplement/README.md",
+    ROOT / ".agents/ops/issues/README.md",
+    ROOT / ".agents/ops/ops-report/README.md",
+    ROOT / ".agents/ops/worker_status/README.md",
     *sorted((ROOT / ".agents/skills/parent-session/references").glob("*.md")),
     ROOT / ".agents/ops/board/README.md",
     ROOT / ".agents/ops/native/README.md",
@@ -75,6 +83,9 @@ DOCS = [
     ROOT / ".agents/ops/herdr_labels/README.md",
     PARENT_SKILL,
     ROOT / ".agents/skills/parent-feedback/SKILL.md",
+    *sorted((ROOT / ".agents/skills/research-session/references").glob("*.md")),
+    ROOT / ".agents/skills/tennis-colab/SKILL.md",
+    ROOT / ".agents/skills/training-queue/SKILL.md",
     ROOT / ".agents/skills/explain-html/SKILL.md",
     ROOT / ".agents/skills/explain-html/references/authoring.md",
     ROOT / ".agents/skills/explain-html/references/claim-review.md",
@@ -185,71 +196,62 @@ def test_relative_links_resolve(doc: Path) -> None:
     assert not broken, f"{doc.relative_to(ROOT)}: broken links: {broken}"
 
 
-def test_worker_prepush_guidance_handles_undeployed_worktrees() -> None:
-    module_path = "`scripts/ci_metrics/prepush.py`"
-    guidance = next(
-        (
-            block
-            for block in WORKER_PROMPT.read_text().split("\n\n")
-            if module_path in block
-        ),
-        "",
-    )
-    assert re.search(
-        rf"{re.escape(module_path)}[^。]*(?:ない|なければ)[^。]*"
-        r"`git fetch origin main`[^。]*`origin/main`[^。]*取り込",
-        guidance,
-    )
-    assert re.search(
-        r"未導入のため未実行[^。]*理由|理由[^。]*未導入のため未実行", guidance
-    )
-    assert 'kind: "local"' in guidance
+def test_worker_prepush_guidance_uses_the_local_gate(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    prepush = importlib.import_module("scripts.ci_metrics.prepush")
+    with pytest.raises(SystemExit) as exit_info:
+        prepush.main(["--help"])
+    assert exit_info.value.code == 0
+    assert "--no-resource-wait" in capsys.readouterr().out
+    guidance = WORKER_PROMPT.read_text(encoding="utf-8")
+    for entry in (
+        ".venv/bin/python -m scripts.ci_metrics.prepush",
+        "git fetch origin main",
+        "--no-resource-wait",
+        'kind: "local"',
+    ):
+        assert entry in guidance
 
 
 def test_worker_wait_is_reachable_from_the_operational_entry_points() -> None:
-    workers = ROOT / ".agents/skills/parent-session/references/workers.md"
     assert {"開発ルール", "学習の実行"} <= _anchors(AGENTS_MD)
-    for doc in (AGENTS_MD, AGENTS_README):
+    for doc in (AGENTS_MD, AGENTS_README, PARENT_README):
         assert any(
-            (doc.parent / target.partition("#")[0]).resolve() == workers
-            and target.endswith("#ローカルqueue長時間コマンドの待機")
+            (doc.parent / target.partition("#")[0]).resolve() == WORKER_PROMPT
+            and target.endswith("#長時間の作業と結果の受け渡し")
             for _, target, _ in _links(doc)
         )
     gotcha = "queue-worker-reaped-with-agent-exec-child.md"
     assert not (MEMORY_DIR / "gotcha" / gotcha).exists()
     assert gotcha not in (MEMORY_DIR / "gotcha/index.md").read_text(encoding="utf-8")
-
-
-def test_local_queue_policy_has_one_operational_source_and_preserves_colab() -> None:
     legacy = "workers-do-not-wait-on-queue-jobs.md"
     assert not (MEMORY_DIR / "decision" / legacy).exists()
     assert legacy not in {
         target for _, target, _ in _links(MEMORY_DIR / "decision/index.md")
     }
     assert "親が完了イベントで再開" not in MEMORY_SUMMARY.read_text(encoding="utf-8")
-    workers = ROOT / ".agents/skills/parent-session/references/workers.md"
-    assert {"ローカルqueue長時間コマンドの待機", "colabの長時間ジョブ"} <= _anchors(
-        workers
+    assert ROOT / ".agents/skills/tennis-colab/SKILL.md" in _resolved_links(AGENTS_MD)
+
+
+def test_worker_report_example_matches_the_parser() -> None:
+    parser = importlib.import_module("parent.worker_result")
+    example = next(
+        line
+        for line in WORKER_PROMPT.read_text(encoding="utf-8").splitlines()
+        if line.startswith("PARENT_RESULT ")
     )
-    assert (
-        ".agents/skills/parent-session/references/workers.md#colabの長時間ジョブ"
-        in {target for _, target, _ in _links(AGENTS_MD)}
-    )
-    assert "../../tennis-colab/SKILL.md" in {target for _, target, _ in _links(workers)}
+    assert parser.parse_report(example)["schema_version"] == 2
 
 
 def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
     issue_format = importlib.import_module("issues.format")
     evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
-    workers = PARENT_SKILL.parent / "references/workers.md"
     guidance = issue_format.raw_section(
-        workers.read_text(encoding="utf-8"), "ナレッジ記録PRの作成"
+        REVIEW_README.read_text(encoding="utf-8"), "記録専用PRの実行証拠"
     )
-    assert "`## 実行証拠` の節に `json` のコードブロック1つだけ" in guidance
-    assert "補足は別の `##` 見出し" in guidance
     example = re.search(r"^````markdown\n(.*?)^````$", guidance, re.M | re.S)
     assert example is not None
-    assert "## 実行の補足\n" in example[1]
     proof = evidence._execution_body(
         example[1], "0123456789abcdef0123456789abcdef01234567"
     )
@@ -257,16 +259,8 @@ def test_knowledge_pr_execution_evidence_guidance_matches_parser() -> None:
 
 
 def test_common_worker_workflow_is_reachable_from_parent_readme() -> None:
-    parent_readme = ROOT / ".agents/ops/parent/README.md"
-    workers = ROOT / ".agents/skills/parent-session/references/workers.md"
-    anchor = "委任と受領"
-    assert "agyの手動親" in _anchors(parent_readme)
-    assert anchor in _anchors(workers)
-    assert any(
-        (parent_readme.parent / target.partition("#")[0]).resolve() == workers
-        and target.partition("#")[2] == anchor
-        for _, target, _ in _links(parent_readme)
-    )
+    assert "agyの手動親" in _anchors(PARENT_README)
+    assert {PARENT_SKILL, WORKER_PROMPT} <= _resolved_links(PARENT_README)
 
 
 def test_parent_cli_help_examples_match_the_parser(
@@ -285,6 +279,11 @@ def test_parent_cli_help_examples_match_the_parser(
             assert service.validate_summary(args.summary) == args.summary
         if name == "review-request":
             assert args.review_model is None and args.model_reason_file is None
+        if name == "merge-knowledge":
+            evidence = importlib.import_module("lib.ops_review.knowledge_evidence")
+            assert set(
+                evidence.read_evidence(example.splitlines()[1], args.prs)
+            ) == set(args.prs)
 
 
 def test_parent_cli_completion_examples_direct_parents_to_the_generated_input(
@@ -299,20 +298,72 @@ def test_parent_cli_completion_examples_direct_parents_to_the_generated_input(
     assert "acceptance-template" in examples["workflow-report"]
 
 
-def test_skill_routes_each_cli_topic_to_a_reference(
+def test_parent_cli_help_routes_the_standard_workflow_to_one_skill_page(
+    capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     topics = importlib.import_module("parent.cli_help").TOPICS
-    skill = ROOT / ".agents/skills/parent-session/SKILL.md"
-    references = {
-        path for _, path, _ in _links(skill) if path.startswith("references/")
+    cli = importlib.import_module("parent.cli_impl")
+    parser = cli.parser()
+    routes = {}
+    for _, _, commands in topics:
+        for command in commands.split():
+            if command in {"board", "display"}:
+                continue  # These commands forward help to their own CLI.
+            with pytest.raises(SystemExit) as exit_info:
+                parser.parse_args([command, "--help"])
+            assert exit_info.value.code == 0
+            help_text = capsys.readouterr().out
+            match = re.search(r"(?m)^判断の要点\s+(\S+)$", help_text)
+            assert match is not None, command
+            target, _, anchor = match[1].partition("#")
+            path = ROOT / target
+            assert path.is_file(), command
+            if anchor:
+                assert anchor in _anchors(path), command
+            routes[command] = path
+    standard = {
+        "inbox",
+        "register",
+        "agreement-template",
+        "agree",
+        "create-child-template",
+        "create-child",
+        "delegate",
+        "receive-worker",
+        "review-request",
+        "acceptance-template",
+        "release",
     }
-    assert references == {"references/" + name + ".md" for name in topics}
-    assert references == {
-        str(p.relative_to(skill.parent))
-        for p in (skill.parent / "references").glob("*.md")
-    }
+    assert {routes[name] for name in standard} == {PARENT_SKILL}
+
+
+def test_retired_parent_references_are_absent_from_current_guidance() -> None:
+    names = "finish", "ownership", "recovery", "review", "workers"
+    for name in names:
+        assert not (PARENT_SKILL.parent / "references" / f"{name}.md").exists()
+    pattern = r"parent-session/references/(" + "|".join(names) + r")\.md"
+    result = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-nIE",
+            pattern,
+            "--",
+            "AGENTS.md",
+            ".agents",
+            ".github",
+            *HISTORY_PATHSPECS,
+            ":!.agents/ops/review/evaluation/cases",
+            ":!.agents/memory/ops-report",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout or result.stderr
 
 
 def test_entry_chain_from_agents_md_to_memory_summary() -> None:
@@ -335,7 +386,6 @@ def test_entry_chain_from_agents_md_to_memory_summary() -> None:
 def test_decision_record_entry_is_reachable_from_operational_docs() -> None:
     specification = ROOT / ".agents/ops/decision_logs/README.ja.md"
     for name in (
-        ".agents/skills/parent-session/references/finish.md",
         ".agents/ops/parent/README.md",
         ".agents/ops/worker_logs/README.md",
         ".agents/ops/lib/README.md",

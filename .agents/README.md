@@ -28,7 +28,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [AGENTS.md](../AGENTS.md) | プロジェクト概要、全作業に効く開発ルール | 手順の詳細、観察、実験結果 |
 | `.agents/README.md`（このファイル） | AI運用の原則、置き場所の地図、GitHub運用、研究ループの概要 | 各自動運用の実装詳細 |
 | [.agents/skills/](skills/) | 繰り返し使う作業手順（`SKILL.md` + scripts） | 一度きりの経緯 |
-| [parent-session skill](skills/parent-session/SKILL.md) | 親の担当から終了までの場面別の判断。親同士の連絡（[掲示板](skills/parent-session/references/board.md)）とHerdrの[担当表示](skills/parent-session/references/display.md)を含む | CLIの引数・状態・配送仕様（parent・board・herdr_labelsの各README） |
+| [parent-session skill](skills/parent-session/SKILL.md) | 担当から受入までに親が判断すること。必要時の参照に [掲示板](skills/parent-session/references/board.md) と [Herdrの担当表示](skills/parent-session/references/display.md) がある | 操作・入力の案内はCLIの応答とヘルプ。保存状態と配送の仕様は各ops README |
 | [parent-feedback skill](skills/parent-feedback/SKILL.md) | 人間が選んだ親運用フィードバックの項目を親Issueにまとめて取り組む手順 | 集約IssueのCLI仕様（parent README） |
 | [.agents/memory/](memory/SUMMARY.md) | まだ規則でも仕様でもない再利用できる観察。共有4層と、全体調査が必要時に読む独立した [ops-report専用領域](memory/ops-report/SUMMARY.md)（境界はmemory skill） | コードやREADMEで確認できる事実、作業の進捗 |
 | [.agents/ops/](#自動運用) | 自動運用（systemd --user timer、headless agent）と共通の決定的ツール | 対話作業の手順 |
@@ -64,7 +64,7 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 | [ops/issues/](ops/issues/README.md) | 親子issueの書式の正本、生成・整合検査の共通APIと読み取りCLI |
 | [ops/issue_supplement/](ops/issue_supplement/README.md) | 作成直後の親issueにGeminiで背景を補足するworkflow。不変条件・独立した意味検査・照合付きの書き込みを行う |
 | [ops/explain_html/](ops/explain_html/README.md) | 説明HTMLの共通契約・版store、指定Geminiの候補生成/意味検査、ローカルHTTP/job runtime |
-| [ops/parent/](ops/parent/README.md) | 親セッションの担当・実行根拠・子の進捗・明示レビュー要求を管理するCLI。[開発workflow](skills/parent-session/references/dispatch.md) がCodex workerの起動・継続・停止・結果照合とレビューからmerge後確認までの自動進行を接続する。会話からの手順は [parent-session](skills/parent-session/SKILL.md) |
+| [ops/parent/](ops/parent/README.md) | 親セッションの担当、実行根拠、委任、受入を保存するCLI。ワーカーの報告契約は [共通のワーカー指示](ops/parent/worker_prompt.md) |
 | [ops/worker_status/](ops/worker_status/README.md) | 親registry・共通ランナー記録から子の実行状況・根拠・鮮度・秘匿済み要約を返す読み取り専用Python API/JSON CLI。GitHub取得は明示指定時のみ |
 | [ops/worker_logs/](ops/worker_logs/README.md) | workerの具体指示・最終報告・来歴を無害化し、委任の節目にログ専用PRへまとめて追記する。公開検査・追加専用merge・CI除外の限定例外と復旧の正本 |
 | [ops/decision_logs/](ops/decision_logs/README.ja.md) | 結果・判断・行動の非公開捕捉と復旧、親ごとのGit公開、階層READMEの決定的生成。新形式の限定例外と公開復旧の正本 |
@@ -79,11 +79,9 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **issue起票**: AIは、作業中に見つけたバグ・負債・派生課題を自由に起票してよい。作業中の起票には `ai-proposed` を付けず、運用レポートの採用提案からtriageが起票するときに付ける。ラベルの軸・付与主体は [親子issue規約](ops/issues/README.md#ラベル) に従う。
 - **放置PR**: N日動きのないPRは、運用レポートに「継続 / rebaseして仕上げ / close」の選択肢付きで載せる。
 - **親子issueの書式**: タイトル・ラベル・本文・正式なsub-issue関係・進捗更新と段階移行は [親子issue規約](ops/issues/README.md) に従う。手動起票・親からの分割・レポートtriageで同じ規約を使う。
-- **親セッションの担当**: 担当登録の規則は [AGENTS.md](../AGENTS.md#開発ルール)、手順は [parent-session](skills/parent-session/SKILL.md) を参照する。担当指定と要件合意を区別する。担当の排他・解除・引継ぎの正本は [parent CLIのローカルstate](ops/parent/README.md#責務と状態の正本)。
-- **自律割当された親**: dispatcherのbootstrapで予約と実行根拠を受理し、[開発workflow](skills/parent-session/references/dispatch.md) で実装子から実merge/closeまで照合する。自律根拠を人間合意に読み替えない。委任先の既定とdshの明示指定は [AGENTS.md](../AGENTS.md#開発ルール) に従う。
-- **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しと手動委任の自動再開は [parent-session](skills/parent-session/references/workers.md#ローカルqueue長時間コマンドの待機) に従う。
+- **ワーカーのローカルqueue・長時間コマンド**: 結果の受け渡しは [共通のワーカー指示](ops/parent/worker_prompt.md#長時間の作業と結果の受け渡し) を参照する。
 - **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
-- **merge**: PR CI・main push CIは使用せず（`.github/workflows/ci.yml`・`knowledge.yml`・`tennis-web.yml` は手動 `workflow_dispatch` のみ）、親がレビュー依頼を1回出し、大局レビュー、作成ワーカーへのblockerの引き渡し、軽いgate（PR形状・競合修正・人間制御・先行依存）、merge後確認をCLIが自動進行する。記録専用PRはローカルで `kg_validate.py` / `kg_repro_paths.py` を検証してマージする。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
+- **merge**: 通常PRも記録専用PRもローカル検証を使う。GitHub ActionsのCIは手動実行。マージの権限・検証・停止の条件は [正式レビューとマージの自動進行](ops/review/README.md) を参照する。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
 
 ## 研究ループ（概要）
 
