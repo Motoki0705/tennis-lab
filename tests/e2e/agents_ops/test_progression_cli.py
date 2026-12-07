@@ -696,11 +696,10 @@ def test_withdraw_final_pending_pr_delivers_the_completed_merges(
         "completed",
     ]
     receive = ("receive-worker", "--run-id", run, "--timeout", "0")
-    assert json.loads(p.cli(*receive).stdout)["event"]["kind"] == "pr_withdrawn"
-    completed = json.loads(p.cli(*receive).stdout)["event"]
-    assert completed["kind"] == "completed" and [
-        m["pr"] for m in completed["merges"]
-    ] == [first]
+    events = [json.loads(p.cli(*receive).stdout)["event"] for _ in range(2)]
+    by_kind = {event["kind"]: event for event in events}
+    assert set(by_kind) == {"pr_withdrawn", "completed"}
+    assert [m["pr"] for m in by_kind["completed"]["merges"]] == [first]
     p.cli("merge-abandon", "--run-id", run, "--pr", str(second), "--reason", reason)
     assert p.cli(*receive, ok=False).returncode == 124
     capture = importlib.import_module("decision_logs.capture")

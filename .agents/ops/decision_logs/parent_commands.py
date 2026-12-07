@@ -216,7 +216,7 @@ def operation_judgement(
         resume_conditions = ["親が保留の理由を再確認し、同じ進行に続行を指示する。"]
     elif command == "merge-abandon":
         targets.append(f"https://github.com/{repo}/pull/{args.pr}")
-        evaluation = "stop"
+        evaluation = "reject"
     elif args.command in {"release", "workflow-report"} and getattr(
         args, "submission", None
     ):

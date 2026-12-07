@@ -678,7 +678,9 @@ def abandon_progression(
         target = state["targets"].get(str(pr))
         if target is None:
             raise ValueError(f"PR #{pr} is not in the registered review run")
-        backend = LiveBackend(state, store)
+        # Repair observation takes its own read snapshot while the caller's
+        # write transaction is suspended and retains the parent operation lock.
+        backend = LiveBackend(state, Store(store.directory))
         with store.locked():
             gh = GitHub(repo, store=store)
             session = ParentSession(gh, store, parent, identity)
