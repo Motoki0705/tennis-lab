@@ -1,0 +1,1454 @@
+{
+  "reviewed_sequence": {
+    "before": {
+      "strict": {
+        "reference": 1151,
+        "exact": 57,
+        "bounds": 741,
+        "unavailable": 1463
+      },
+      "practical": {
+        "reference": 2295,
+        "exact": 39,
+        "unavailable": 1078
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 1151,
+        "exact": 57,
+        "bounds": 741,
+        "unavailable": 1463
+      },
+      "practical": {
+        "reference": 2326,
+        "exact": 39,
+        "bounds": 28,
+        "unavailable": 1019
+      }
+    },
+    "changes": {
+      "same": 2725,
+      "changed_value": 656,
+      "missing_to_value": 31
+    },
+    "changes_without_measured_policy_cause": {
+      "changed_value": 54,
+      "missing_to_value": 4
+    },
+    "population_changes": [
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 6,
+        "samples": 10
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:geometry_line_call_uncertain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 15,
+        "samples": 27
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:reviewed_shot_pair_team_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 6,
+        "samples": 10
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:landing_line_call_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 15,
+        "samples": 27
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:reviewed_shot_pair_team_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 2
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:landing_course_unassigned"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:reviewed_shot_pair_team_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.course_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:practical_serve_landing_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 7,
+        "samples": 10
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_in_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "excluded:serve_number_depends_on_own_result"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 28
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_in_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "excluded:serve_number_depends_on_own_result"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 7,
+        "samples": 94
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "excluded:serve_number_depends_on_own_result"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 3
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:serve_number_or_result_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.mean_speed",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 2
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:shot_role_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "missing_to_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "excluded:serve_number_depends_on_own_result"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 9
+      },
+      {
+        "change": "missing_to_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:serve_number_or_result_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 12
+      }
+    ],
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 405
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_uncertain",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 140
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_uncertain",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 38
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 18
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 153
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 53
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "rejected_service_observation",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 3
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 43
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "uncertain_landing",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 93
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 34
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 43
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "outcome_gt",
+          "unmeasured"
+        ],
+        "cells": 19
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 26
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 17
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 3
+      }
+    ],
+    "value_to_missing_from_reject": 0,
+    "point_rate_interval_count": 294,
+    "value_to_missing_without_measured_policy_cause": []
+  },
+  "annotated_sequence": {
+    "before": {
+      "strict": {
+        "reference": 529,
+        "bounds": 676,
+        "unavailable": 2099
+      },
+      "practical": {
+        "reference": 1465,
+        "unavailable": 1839
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 529,
+        "bounds": 676,
+        "unavailable": 2099
+      },
+      "practical": {
+        "reference": 2112,
+        "unavailable": 1149,
+        "bounds": 43
+      }
+    },
+    "changes": {
+      "same": 2243,
+      "changed_value": 406,
+      "missing_to_value": 651,
+      "value_to_missing": 4
+    },
+    "changes_without_measured_policy_cause": {
+      "changed_value": 59,
+      "missing_to_value": 1,
+      "value_to_missing": 4
+    },
+    "population_changes": [
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:boundary_spanned"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 2
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:geometry_line_call_uncertain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 9,
+        "samples": 9
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_geometry_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:boundary_spanned"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 2
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 4,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.landing_out_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:landing_line_call_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 9,
+        "samples": 9
+      },
+      {
+        "change": "changed_value",
+        "metric": "conditional.shot_error_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:shot_role_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 3
+      },
+      {
+        "change": "changed_value",
+        "metric": "game.return_win_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_unresolved"
+        ],
+        "cells": 2,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "game.service_win_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_unresolved"
+        ],
+        "cells": 2,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "return.point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 7,
+        "samples": 30
+      },
+      {
+        "change": "changed_value",
+        "metric": "score.game_point_conversion_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "excluded:outside_selected_path_population"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "score.game_point_conversion_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_or_score_unavailable"
+        ],
+        "cells": 2,
+        "samples": 6
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_in_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 9
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.first_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 5,
+        "samples": 13
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 8,
+        "samples": 34
+      },
+      {
+        "change": "changed_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.mean_speed",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:hitter_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 4
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:contact_not_certain"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 12
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:global_identity_unresolved"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "changed_value",
+        "metric": "shot.type_share",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:shot_role_unknown"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 2,
+        "samples": 21
+      },
+      {
+        "change": "missing_to_value",
+        "metric": "serve.second_point_win_rate",
+        "operation": "denominator_added",
+        "before_eligibility": [
+          "held:sequence_transitions_unavailable"
+        ],
+        "after_eligibility": [
+          "adopted"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "value_to_missing",
+        "metric": "game.return_win_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_unresolved"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "value_to_missing",
+        "metric": "game.service_win_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_unresolved"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "value_to_missing",
+        "metric": "score.break_point_saved_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_or_score_unavailable"
+        ],
+        "cells": 1,
+        "samples": 2
+      },
+      {
+        "change": "value_to_missing",
+        "metric": "score.game_point_conversion_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "excluded:not_a_played_opportunity"
+        ],
+        "cells": 1,
+        "samples": 1
+      },
+      {
+        "change": "value_to_missing",
+        "metric": "score.game_point_conversion_rate",
+        "operation": "denominator_removed",
+        "before_eligibility": [
+          "adopted"
+        ],
+        "after_eligibility": [
+          "held:game_boundaries_or_score_unavailable"
+        ],
+        "cells": 1,
+        "samples": 3
+      }
+    ],
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 259
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 73
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 15
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_course",
+          "landing_bin_unresolved",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 10
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_depth",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 14
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "boundary_spanned",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 21
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_lane",
+          "opponent_half_ambiguous",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 45
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 53
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "rejected_service_observation",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 63
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "serve_result",
+          "uncertain_landing",
+          "geometry_observed",
+          "unmeasured"
+        ],
+        "cells": 4
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 63
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 36
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 26
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 6
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 27
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_subtype",
+          "contact_probable",
+          "annotation",
+          "unmeasured"
+        ],
+        "cells": 18
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_zone",
+          "contact_zone_boundary_spanned",
+          "geometry",
+          "unmeasured"
+        ],
+        "cells": 59
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "scoring_team",
+          "no_confirmed_scoring_anchor",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 628
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "near_line",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "serve_result",
+          "serve_result_unobserved",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 1
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "continued_play",
+          "unmeasured"
+        ],
+        "cells": 23
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_outcome",
+          "outcome_dependent_confirmation",
+          "match_sequence",
+          "unmeasured"
+        ],
+        "cells": 5
+      }
+    ],
+    "value_to_missing_from_reject": 0,
+    "point_rate_interval_count": 296,
+    "value_to_missing_without_measured_policy_cause": [
+      {
+        "cell": [
+          "game.service_win_rate",
+          "pair",
+          "[\"player_02\",\"player_04\"]"
+        ],
+        "before_numerator": 1,
+        "before_denominator": 1,
+        "after_numerator": 0,
+        "after_denominator": 0,
+        "removed_samples": [
+          51
+        ]
+      },
+      {
+        "cell": [
+          "game.return_win_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]"
+        ],
+        "before_numerator": 0,
+        "before_denominator": 1,
+        "after_numerator": 0,
+        "after_denominator": 0,
+        "removed_samples": [
+          51
+        ]
+      },
+      {
+        "cell": [
+          "score.break_point_saved_rate",
+          "player",
+          "player_01"
+        ],
+        "before_numerator": 0,
+        "before_denominator": 2,
+        "after_numerator": 0,
+        "after_denominator": 0,
+        "removed_samples": [
+          13,
+          35
+        ]
+      },
+      {
+        "cell": [
+          "score.game_point_conversion_rate",
+          "pair",
+          "[\"player_01\",\"player_03\"]"
+        ],
+        "before_numerator": 1,
+        "before_denominator": 4,
+        "after_numerator": 0,
+        "after_denominator": 0,
+        "removed_samples": [
+          27,
+          29,
+          33,
+          39
+        ]
+      }
+    ]
+  },
+  "auto": {
+    "before": {
+      "strict": {
+        "reference": 84,
+        "bounds": 78,
+        "unavailable": 3182
+      },
+      "practical": {
+        "reference": 158,
+        "unavailable": 3186
+      }
+    },
+    "after": {
+      "strict": {
+        "reference": 84,
+        "bounds": 78,
+        "unavailable": 3182
+      },
+      "practical": {
+        "reference": 1179,
+        "unavailable": 2056,
+        "bounds": 109
+      }
+    },
+    "changes": {
+      "same": 2278,
+      "changed_value": 9,
+      "missing_to_value": 1039,
+      "value_to_missing": 18
+    },
+    "changes_without_measured_policy_cause": {},
+    "population_changes": [],
+    "causes": [
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "same_side_competing_players",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 7
+      },
+      {
+        "change": "changed_value",
+        "group": [
+          "shot_hitter",
+          "too_far",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "contact_kind",
+          "contact_probable",
+          "rule",
+          "relax"
+        ],
+        "cells": 1039
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "landing_result",
+          "landing_uncertain",
+          "geometry_observed",
+          "estimate"
+        ],
+        "cells": 8
+      },
+      {
+        "change": "missing_to_value",
+        "group": [
+          "shot_hitter",
+          "root_only_low_confidence",
+          "rule",
+          "unmeasured"
+        ],
+        "cells": 2
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "point_winner",
+          "court_side_undecided",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 18
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_after",
+          "score_after_unresolved",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 15
+      },
+      {
+        "change": "value_to_missing",
+        "group": [
+          "score_before",
+          "score_before_unresolved",
+          "auto_score",
+          "reject"
+        ],
+        "cells": 15
+      }
+    ],
+    "value_to_missing_from_reject": 18,
+    "point_rate_interval_count": 304,
+    "value_to_missing_without_measured_policy_cause": []
+  }
+}

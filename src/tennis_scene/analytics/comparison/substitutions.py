@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.comparison.inputs import (
     FrozenRelease,
@@ -15,6 +16,8 @@ from src.tennis_scene.analytics.comparison.inputs import (
     clip_translation,
     rekey_clip_rows,
 )
+from src.tennis_scene.analytics.facts.contracts import Scope
+from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.geometry import GeometryEvent
 from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.ingest.auto import AutoSettings
@@ -213,7 +216,7 @@ def replay_annotation(
             and row["kind"] != "unknown"
             and row["provenance_json"]["event_evidence"]["old_in_point"] is False
         )
-        coverage = np.zeros(clip["num_frames"], dtype=np.bool_)
+        coverage: NDArray[np.bool_] = np.zeros(clip["num_frames"], dtype=np.bool_)
         for start, end in stream["coverage"]:
             coverage[start:end] = True
         outcome = predict_point(
@@ -658,9 +661,15 @@ class Substitutions:
         if policy.score == "auto_score":
             _replay_scores(tables, self.settings, reference_results=reference_results)
         tables["shot_attributions"] = derive_shot_attributions(tables)
+        [match] = tables["match_contexts"]
+        input_policy = self.gt_policy if reference_results else None
+        ledger = project_facts(
+            tables, Scope(match["owner_team_id"], match["ingest_run_id"], match["id"]),
+            reviewed=False, statistics_policy=input_policy,
+        )
         data = statistics_input(
             tables,
-            input_policy=self.gt_policy if reference_results else None,
+            input_policy=input_policy, ledger=ledger,
             confirmed_outcomes=frozenset(row["id"] for row in tables["points"])
             if reference_results
             else frozenset(),

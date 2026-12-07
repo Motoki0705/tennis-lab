@@ -7,13 +7,26 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
+from src.tennis_scene.analytics.facts.context import Projection
+from src.tennis_scene.analytics.facts.contracts import Decision, FactKind, FactLedger
+from src.tennis_scene.analytics.facts.observations import project_pairs
+from src.tennis_scene.analytics.facts.policy import FactPolicy
+from src.tennis_scene.analytics.facts.readings import (
+    ReadingMode,
+    confirmed_facts,
+    read_view,
+)
+from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
     SERVE_SUBTYPES,
     nominal_landing_bins,
     readable_geometry_by_event,
 )
+from src.tennis_scene.analytics.identity.attribution import derive_shot_attributions
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
     MATCH_SEQUENCE_SOURCE,
     REVIEWED_SEQUENCE,
     MatchPointId,
@@ -22,16 +35,15 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
+    events_for_point,
     reviewed_score_row,
 )
 from src.tennis_scene.analytics.shot_analysis import (
     ANALYSIS_STROKES,
     CONTACT_ZONES,
-    ContactZone,
     ContactZoneEvidence,
     StrokeType,
     merged_contact_zone,
-    nearest_contact_zone,
     stroke_type,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -100,14 +112,7 @@ class Contact:
     shot_analysis_line_call: GeometryLineCall | None = None
     shot_analysis_line_hold: str | None = None
     nominal_landing_bins: dict[str, str] = field(default_factory=dict)
-    practical_line_hold: str | None = None
     first_serve_has_second_opportunity: bool = False
-
-    @property
-    def practical_zone(self) -> ContactZone | None:
-        return nearest_contact_zone(
-            self.zone, self.geometry.get("contact_y_m") if self.geometry is not None else None
-        )
 
     @property
     def id(self) -> int:
@@ -401,6 +406,7 @@ class StatisticsInput:
     players: tuple[str, ...]
     outcome_gt_policy: OutcomeGtPolicy | None = None
     outcome_gt_diagnostics: tuple[dict[str, Any], ...] = ()
+    reading: StatisticsReading | None = None
 
 
 def _clip_key(clip: Row) -> tuple[float, float, str]:
@@ -409,37 +415,8 @@ def _clip_key(clip: Row) -> tuple[float, float, str]:
 
 def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
     """Read a single supported S4 geometry row per event."""
-    return readable_geometry_by_event(tables["shot_geometry_features"])
-
-
-def _belongs(event: Row, point: Row, clip_point_count: int) -> bool:
-    start, end = point["start_frame"], point["end_frame"]
-    if (start is not None and event["frame"] < start) or (
-        end is not None and event["frame"] > end
-    ):
-        return False
-    if event["point_id"] == point["id"]:
-        return True
-    if event["point_id"] is not None:
-        return False
-    return (clip_point_count == 1 or (start is not None and end is not None)) and (
-        not event["adopted_in_v4"]
-        or event["kind"] == "unknown"
-        or (
-            event["kind"] == "shot"
-            and event["provenance_json"].get("v4_point_eligibility") is True
-        )
-    )
-
-
-def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
-    relevant = []
-    for event in ordered:
-        if _belongs(event, point, clip_point_count):
-            if event["kind"] == "shot" and event["point_id"] is None:
-                event = {**event, "in_point": False}
-            relevant.append(event)
-    return relevant
+    by_event: dict[int, Row] = readable_geometry_by_event(tables["shot_geometry_features"])
+    return by_event
 
 
 def _source_order(shot: ShotFacts, clips: dict[int, Row]) -> tuple[float, int]:
@@ -563,7 +540,6 @@ def _contact(
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
         nominal_landing_bins=nominal_landing_bins(representative, profiles),
-        practical_line_hold=line_hold,
     )
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
@@ -742,16 +718,28 @@ def statistics_input(
     tables: Tables, *, input_policy: InputPolicy | None = None,
     confirmed_outcomes: frozenset[int] = frozenset(),
     line_sources: tuple[str, ...] | None = None,
+    ledger: FactLedger | None = None,
+    reading: StatisticsReading | None = None,
 ) -> StatisticsInput:
     """Bind points and contacts to the selected observations and outcome GT."""
+    if ledger is not None:
+        if reading is not None:
+            raise ValueError("Supply a fact ledger or an existing statistics reading")
+        reading = StatisticsReading(read_view(ledger, ReadingMode.STRICT), ledger.records)
     clips = {row["id"]: row for row in tables["clips"]}
-    reader = AttributionReader(tables)
     geometry = shot_geometry_by_event(tables)
+    if reading is not None:
+        geometry = {key: reading.landing(row) for key, row in geometry.items()}
     profiles = {
         row["id"]: CourtNetProfile.from_record(row)
         for row in tables.get("court_net_profiles", ())
     }
-    events = group_rows(tables["ball_events"], "clip_id")
+    event_rows = tables["ball_events"]
+    if reading is not None:
+        event_rows = [reading.contact(event) for event in event_rows]
+    attribution_inputs = _practical_attributions(tables, event_rows, reading)
+    reader = AttributionReader(attribution_inputs, reading)
+    events = group_rows(event_rows, "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:
         line_sources = input_policy.sources["line_call"]
@@ -765,18 +753,40 @@ def statistics_input(
     reviewed = input_policy is not None and input_policy.mode == REVIEWED_SEQUENCE
     reviewed_by_clip: dict[int, Row] = {}
     reviewed_release: Row = {}
+    reviewed_pairs = {}
     if reviewed:
         [reviewed_release] = tables["point_outcome_gt_releases"]
         reviewed_by_clip = {label["clip_id"]: label for label in tables["point_outcome_gt_labels"]}
+        if reading is None:
+            projection = Projection(tables)
+            project_pairs(projection, reviewed_labels=reviewed_by_clip.values())
+            reviewed_pairs = opening_team_reading(confirmed_facts(projection.records.values()))
+        else:
+            reviewed_pairs = opening_team_reading(reading.adopted.values())
         for point_id, picked in gt_points.items():
             binding = picked.label["evidence_json"][SEQUENCE_BINDING]
             if binding["hold_reason"] is not None:
                 serve_gt.pop(point_id, None)
             if (hold := binding["hold_reason"] or binding["terminal_hold_reason"]) is not None:
                 terminal_gt[point_id] = replace(terminal_gt[point_id], hold=hold)
+    if reading is not None:
+        terminal_gt = {
+            point_id: replace(
+                picked,
+                label={
+                    **picked.label,
+                    "terminal_cause": reading.value(
+                        FactKind.TERMINAL_CAUSE, "point_outcome_gt_labels", picked.label["id"],
+                    ) or "unknown",
+                },
+            )
+            for point_id, picked in terminal_gt.items()
+        }
     overlaid, gt_diagnostics = overlay_serve_attempts(
         tables["serve_attempts"], serve_gt
     )
+    if reading is not None:
+        overlaid = [reading.serve(row) for row in overlaid]
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
     sequence_rows = tables.get("match_sequence_points", [])
     sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
@@ -804,6 +814,9 @@ def statistics_input(
         for point in in_clip:
             if reviewed:
                 point = reviewed_score_row(point, reviewed_by_clip[point["clip_id"]], reviewed_release)
+            if reading is not None:
+                label_id = reviewed_by_clip[point["clip_id"]]["id"] if reviewed else None
+                point = reading.point(point, label_id)
             bound = bind_point(
                 point,
                 clip,
@@ -815,6 +828,7 @@ def statistics_input(
                 terminal_gt.get(point["id"]),
                 confirmed_outcome=point["id"] in confirmed_outcomes,
                 sequence=sequence_by_point.get(point["id"]),
+                reviewed_pairs=reviewed_pairs.get(point["id"]),
             )
             if reviewed and (hold := point["evidence_json"][SEQUENCE_BINDING]["hold_reason"]) is not None:
                 bound = replace(bound, cause_unknown_reason=hold)
@@ -887,7 +901,7 @@ def statistics_input(
         for source_id in option["evidence"]["source_event_ids"]
     }
     orphans: dict[int, list[Contact]] = {}
-    for event in tables["ball_events"]:
+    for event in event_rows:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
             if event["point_id"] is not None:
@@ -929,4 +943,51 @@ def statistics_input(
         tuple(sorted(reader.players)),
         outcome_gt,
         tuple(gt_diagnostics),
+        reading,
     )
+
+
+def practical_input(
+    tables: Tables, ledger: FactLedger, input_policy: InputPolicy | None,
+    policy: FactPolicy | None,
+) -> StatisticsInput:
+    """Bind the practical view once for all the statistics and row projections."""
+    if (
+        policy is not None and input_policy is not None
+        and input_policy.mode in (ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE)
+        and policy.statistics_mode != input_policy.mode
+    ):
+        raise ValueError(f"Use a fact policy audited in statistics mode {input_policy.mode}")
+    mode = ReadingMode.PRACTICAL if policy is not None else ReadingMode.STRICT
+    reading = StatisticsReading(read_view(ledger, mode, policy), ledger.records, practical=True, policy=policy)
+    return statistics_input(tables, input_policy=input_policy, reading=reading)
+
+
+def _practical_attributions(
+    tables: Tables, events: list[Row], reading: StatisticsReading | None,
+) -> Tables:
+    if reading is None or not reading.practical or not any(
+        entry.original.decision == Decision.HELD and entry.original.kind in (
+            FactKind.SHOT_HITTER, FactKind.PLAYER_IDENTITY, FactKind.COURT_PAIR,
+        ) for entry in reading.adopted.values()
+    ):
+        return tables
+    hitters = []
+    for row in tables["shot_hitter_estimates"]:
+        entry = reading.admission(FactKind.SHOT_HITTER, "shot_hitter_estimates", row["id"])
+        prediction = entry.original.prediction if entry is not None else None
+        if prediction is None:
+            hitters.append(row)
+            continue
+        index = int(prediction.source.field.removeprefix("candidates_json/"))
+        candidate = row["candidates_json"][index]
+        hitters.append({
+            **row, "resolution_status": "resolved", "local_player_id": candidate["local_player_id"],
+            "local_player_index": candidate["local_player_index"],
+        })
+    derived = derive_shot_attributions({
+        **tables, "ball_events": events, "shot_hitter_estimates": hitters,
+        "player_identity_maps": [reading.identity(row) for row in tables["player_identity_maps"]],
+        "team_pair_assignments": [reading.pair(row) for row in tables["team_pair_assignments"]],
+    })
+    return {**tables, "shot_attributions": derived}

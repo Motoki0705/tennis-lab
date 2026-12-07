@@ -120,3 +120,5 @@ def test_equally_supported_paths_only_predict_where_they_agree(reverse: bool) ->
     if reverse:
         rows.reverse()
     assert [row["option_id"] for row in most_likely_transitions(rows)] == [4]
+    frozen = most_likely_transitions(rows, frozen_policy=True)
+    assert [row["option_id"] for row in frozen] == ([1, 3, 4] if reverse else [0, 2, 4])

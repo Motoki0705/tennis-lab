@@ -9,9 +9,14 @@ from math import isfinite
 from typing import Generic, Literal, TypeVar, cast
 
 from src.tennis_scene.analytics.events import statistically_eligible
+from src.tennis_scene.analytics.facts.contracts import FactKind
+from src.tennis_scene.analytics.facts.metric_evidence import PracticalSource
+from src.tennis_scene.analytics.facts.statistics_reading import (
+    StatisticsReading,
+    practical_sources,
+)
 from src.tennis_scene.analytics.geometry import DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import match_scoring_rules
-from src.tennis_scene.analytics.practical_estimates import PracticalSource
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 from src.tennis_scene.analytics.serve_conditions import (
@@ -24,7 +29,7 @@ from src.tennis_scene.analytics.serve_conditions import (
 )
 from src.tennis_scene.analytics.shot_outcomes import (
     ShotOutcomeKind,
-    practical_serve_landing,
+    practical_landing,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
@@ -104,6 +109,12 @@ class Serve:
     practical_course: Fact[ServeCourse]
     practical_course_sources: tuple[PracticalSource, ...]
     speed_kmh: Fact[float]
+    practical_speed_sources: tuple[PracticalSource, ...] = ()
+
+    @property
+    def practical_result_sources(self) -> tuple[PracticalSource, ...]:
+        attempt = self.attempt
+        return tuple(attempt.get("practical_result_sources", ())) if attempt is not None else ()
 
     @property
     def attempt(self) -> Row | None:
@@ -342,7 +353,7 @@ def _attempt_result(
 def _serve(
     point: CanonicalPoint | None, shot: Contact | None, attempts: tuple[Row, ...],
     score: ServeScore, rules: ScoringRules | None, profiles: dict[int, CourtNetProfile],
-    geometry_by_event: dict[int, Row],
+    geometry_by_event: dict[int, Row], reading: StatisticsReading | None,
 ) -> Serve:
     attempt = attempts[0] if len(attempts) == 1 else None
     conflicts: tuple[str, ...] = ()
@@ -406,22 +417,36 @@ def _serve(
     )
     side = _reconciled_side(expected, measured, hold)
     course = _course(geometry, end, side, profile)
-    observed_course = course.value is not None and result.value in ("in", "fault")
     landing = (
-        practical_serve_landing(shot, attempt, require_independent_number=not observed_course)
-        if shot is not None and attempt is not None and not conflicts and result.value != "let" else None
+        practical_landing(shot, reading)
+        if shot is not None and attempt is not None and not conflicts and result.value != "let"
+        and hold is None else None
     )
+    if number.value is None and (
+        result.value is None or (attempt is not None and attempt.get("practical_result_sources"))
+    ):
+        landing = None
+    if landing is not None and result.value is not None and (result.value == "in") != (landing.result == "in"):
+        landing = None
     practical_course = (
         _course(geometry, end, side, profile, representative=True)
         if landing is not None else Fact[ServeCourse](None, "practical_serve_landing_unresolved")
     )
-    course_sources = landing.sources if landing is not None and practical_course.value is not None and (
-        not observed_course or "nominal_line_call" in landing.sources
-    ) else ()
+    course_sources = landing.sources if landing is not None and practical_course.value is not None else ()
+    if course.value is not None and course.value == practical_course.value and (
+        result.value in ("in", "fault") and course_sources == ("observed_landing",)
+    ):
+        course_sources = ()
+    speed = _speed(geometry)
+    speed_sources: tuple[PracticalSource, ...] = ()
+    if reading is not None and reading.practical and geometry is not None:
+        speed_fact = reading.admission(FactKind.OUTGOING_SPEED, "shot_geometry_features", geometry["id"])
+        speed = Fact(float(speed_fact.value) * 3.6) if speed_fact is not None else Fact(None, "outgoing_speed_unavailable")
+        speed_sources = practical_sources(speed_fact) if speed_fact is not None else ()
     return Serve(
         point, shot, attempts, conflicts, score, expected.value, measured.value, end, side,
         number, basis, restriction, serve_type, result, let_events, _point_outcome(score, context_hold),
-        course, practical_course, course_sources, _speed(geometry),
+        course, practical_course, course_sources, speed, speed_sources,
     )
 
 
@@ -469,9 +494,9 @@ def observe_serves(tables: Tables, data: StatisticsInput) -> Iterable[Serve]:
     for point in data.points:
         score = _score(point, ingest)
         for shot, attempts in _point_serves(point, geometry_by_event):
-            yield _serve(point, shot, attempts, score, rules, profiles, geometry_by_event)
+            yield _serve(point, shot, attempts, score, rules, profiles, geometry_by_event, data.reading)
     for group in data.orphan_shot_groups:
         score = _score(None, ingest)
         for shot in group.shots:
             if _observed_serve(shot):
-                yield _serve(None, shot, (), score, rules, profiles, geometry_by_event)
+                yield _serve(None, shot, (), score, rules, profiles, geometry_by_event, data.reading)

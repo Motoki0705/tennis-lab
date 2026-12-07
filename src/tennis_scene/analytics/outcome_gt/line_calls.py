@@ -20,10 +20,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from src.tennis_scene.analytics.sequence_outcomes import events_for_point
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import (
     Contact,
-    events_for_point,
     statistics_input,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import (

@@ -24,7 +24,7 @@ from src.tennis_scene.analytics.facts.policy import (
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.export import Record
 
-READING_VERSION = "analytics_fact_reading.v1"
+READING_VERSION = "analytics_fact_reading.v2"
 
 
 class ReadingMode(StrEnum):
@@ -37,6 +37,7 @@ class AdoptionBasis(StrEnum):
     CONFIRMED = "confirmed"
     POLICY_RELAX = "policy_relax"
     ESTIMATE = "estimate"
+    UNVERIFIED_ESTIMATE = "unverified_estimate"
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,9 @@ class Admission:
                 and mode != ReadingMode.STRICT
             )
             or (
-                self.adoption_basis == AdoptionBasis.ESTIMATE
+                self.adoption_basis in (
+                    AdoptionBasis.ESTIMATE, AdoptionBasis.UNVERIFIED_ESTIMATE
+                )
                 and mode == ReadingMode.PRACTICAL
             )
         )
@@ -69,6 +72,8 @@ class Admission:
 def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admission]:
     if policy is not None and policy.training_inputs["ingest"] != ledger.input_configuration:
         raise ValueError("Policy input configuration differs from the ledger's ingest provenance")
+    if policy is not None and policy.statistics_mode is not None and policy.statistics_mode != ledger.statistics_mode:
+        raise ValueError("Fact policy statistics mode differs from the ledger's statistics mode")
     digest = policy.sha256 if policy is not None else None
     result = {}
     for record in ledger.records:
@@ -91,6 +96,7 @@ def admissions(ledger: FactLedger, policy: FactPolicy | None) -> dict[str, Admis
             elif decision == PolicyDecision.ESTIMATE:
                 basis = AdoptionBasis.ESTIMATE
             elif decision is None:
+                basis = AdoptionBasis.UNVERIFIED_ESTIMATE
                 reason = "unmeasured_group"
             admission = Admission(digest, decision, basis, reason)
         result[record.id] = admission
@@ -134,6 +140,16 @@ class AdoptedFact:
         }
 
 
+def confirmed_facts(records: Iterable[FactRecord]) -> tuple[AdoptedFact, ...]:
+    """Read confirmed observations independently of the available scope metadata."""
+    confirmed = Admission(None, adoption_basis=AdoptionBasis.CONFIRMED)
+    return tuple(
+        AdoptedFact(row, confirmed)
+        for row in sorted(records, key=lambda row: row.id)
+        if row.decision == Decision.CONFIRMED
+    )
+
+
 @dataclass(frozen=True)
 class FactReading:
     scope: Scope
@@ -157,6 +173,8 @@ def read_view(
     ledger: FactLedger, mode: ReadingMode, policy: FactPolicy | None = None
 ) -> FactReading:
     mode = ReadingMode(mode)
+    if mode == ReadingMode.STRICT and policy is None:
+        return FactReading(ledger.scope, mode, None, confirmed_facts(ledger.records), [])
     if mode != ReadingMode.STRICT and policy is None:
         raise ValueError(f"The {mode} reading requires a fact policy")
     assessed = admissions(ledger, policy)

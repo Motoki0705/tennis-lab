@@ -2,7 +2,7 @@
 id: run-i3806-meiji-v6-flight-partition
 type: run
 task: tennis_scene
-sequence: 211
+sequence: 212
 recorded_at: '2026-12-08'
 title: 明治 V6 の飛行区間による Auto 接触列の置き換え評価
 issue: 3806

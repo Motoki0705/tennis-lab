@@ -64,7 +64,7 @@ def _group(
 
 
 def _audit(*groups: Record) -> bytes:
-    return json_export_bytes(
+    payload: bytes = json_export_bytes(
         {
             "scope": SCOPE,
             "scored_splits": ["train", "val"],
@@ -72,6 +72,7 @@ def _audit(*groups: Record) -> bytes:
             "held_prediction_groups": groups,
         }
     )
+    return payload
 
 
 def test_policy_uses_only_train_and_separates_source_kinds_at_thresholds() -> None:
@@ -203,8 +204,21 @@ def test_readings_keep_original_decisions_and_only_adopt_each_held_fact_on_its_o
         strict,
         relaxed,
         estimated,
+        unmeasured,
     )
-    assert practical.records[-1].admission.adoption_basis == "estimate"
+    assert tuple(row.admission.adoption_basis for row in practical.records) == (
+        "confirmed",
+        "policy_relax",
+        "estimate",
+        "unverified_estimate",
+    )
+    assert practical.records[-1].to_record()["policy"] == {
+        "policy_sha256": policy.sha256,
+        "policy_decision": None,
+        "adoption_basis": "unverified_estimate",
+        "reason": "unmeasured_group",
+        "readings": ["practical"],
+    }
     assert all(
         row.admission.policy_sha256 == policy.sha256 for row in practical.records
     )
@@ -237,13 +251,13 @@ def test_readings_keep_original_decisions_and_only_adopt_each_held_fact_on_its_o
     )
     assert [
         (row["adopted"], row["evaluated"], row["wrong"]) for row in comparison["groups"]
-    ] == [(1, 1, 1), (2, 2, 1), (3, 2, 1)]
+    ] == [(1, 1, 1), (2, 2, 1), (4, 2, 1)]
     assert {
         row["mode"]: row["record_ids"]
         for row in comparison["downstream_with_adopted_blockers"]
     } == {
         "teacher": [estimated.id, downstream.id],
-        "practical": [downstream.id],
+        "practical": [downstream.id, still_blocked.id],
     }
 
 
@@ -300,3 +314,13 @@ def test_policy_rejects_another_identity_configuration_with_the_same_ingest_mode
             ReadingMode.TEACHER,
             policy,
         )
+
+
+def test_policy_rejects_another_statistics_view_of_the_same_ingest() -> None:
+    raw = json.loads(_audit(_group("rule", 9, 1)))
+    raw["inputs"]["statistics_mode"] = "reviewed_sequence"
+    policy = FactPolicy.load(derive_policy(json_export_bytes(raw)))
+    ledger = FactLedger(Scope(1, 1, 1), (_record(1, SourceKind.RULE),), raw["inputs"]["ingest"], "reviewed_sequence")
+    assert read_view(ledger, ReadingMode.PRACTICAL, policy).records
+    with pytest.raises(ValueError, match="statistics mode"):
+        read_view(replace(ledger, statistics_mode="annotated_sequence"), ReadingMode.PRACTICAL, policy)

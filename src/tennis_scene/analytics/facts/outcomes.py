@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.facts.sequence_path import (
     select_candidate,
     selected_points,
 )
+from src.tennis_scene.analytics.metrics import counted_terminal_cause
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
 
@@ -224,7 +225,8 @@ def _raw_point(
                 support.get("candidates", ()), candidate_source
             )
         elif (
-            kind == FactKind.TERMINAL_CAUSE
+            not projection.frozen_policy
+            and kind == FactKind.TERMINAL_CAUSE
             and point is not None
             and (decision := evidence.get("point_decision")) is not None
         ):
@@ -242,7 +244,17 @@ def _raw_point(
             )
             if value is None and field.startswith("score_"):
                 reason = reason or auto_score.get("hold_reason")
-        if value in ("unknown", "other"):
+        counted_other = (
+            not projection.frozen_policy
+            and kind == FactKind.TERMINAL_CAUSE and value == "other" and point is not None
+            and counted_terminal_cause(point["terminal_cause"], point["terminal_cause_source"]) is not None
+            and (
+                point["score_status"] == "confirmed"
+                or point["outcome_prediction_id"] is not None
+                or sequence is not None
+            )
+        )
+        if value == "unknown" or (value == "other" and not counted_other):
             reason = reason or f"{field}_{value}"
             if value == "other" and not candidates:
                 candidates = (Candidate(value, source),)
@@ -357,7 +369,7 @@ def project_points(
     pairs: dict[int, tuple[FactRecord, FactRecord]],
 ) -> dict[int, tuple[FactRecord, SelectedPoint | None]]:
     tables = projection.tables
-    paths = selected_points(tables)
+    paths = selected_points(tables, frozen_policy=projection.frozen_policy)
     auto_paths = selected_auto_points(projection)
     bound_ids = set()
     sequence_records = {}
@@ -387,6 +399,8 @@ def project_points(
 def project_gt_labels(
     projection: Projection,
     seq: dict[int, tuple[FactRecord, SelectedPoint | None]],
+    *,
+    statistics_labels: frozenset[int] = frozenset(),
 ) -> dict[int, FactSubject]:
     releases = {
         row["id"]: row["gt_sha256"]
@@ -466,7 +480,7 @@ def project_gt_labels(
             )
             or (
                 "terminal_cause_other"
-                if cause == "other"
+                if cause == "other" and row_id not in statistics_labels
                 else "terminal_cause_unknown"
                 if cause == "unknown"
                 else None
