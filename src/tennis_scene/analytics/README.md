@@ -546,25 +546,24 @@ Analytics revision `0012` registers the two serve share metrics with the snapsho
 
 ## Point outcome GT for development and evaluation
 
-The frozen point outcome GT (`tennis_point_outcome_gt` v1) labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
+The composed match outcome reference labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics outcome-gt store \
-  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
-  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
-  --benchmark "$meiji/benchmarks/multiview-v5" --manifest-sha256 "$v5_manifest_sha256" \
+  --match-directory "$match_directory" \
+  --benchmark "$release" --manifest-sha256 "$manifest_sha256" \
   --ingest-run 1 --owner-team 1
 gt_policy=(--terminal-gt-sha256 "$terminal_gt_sha256" \
   --terminal-gt-sources ai_draft,human_reviewed,human_corrected --terminal-gt-min-confidence high)
 .venv/bin/python -m src.tennis_scene.analytics metrics generate \
-  --owner-team 1 --match-context 1 --manifest-sha256 "$v5_manifest_sha256" "${gt_policy[@]}" > statistics_gt.json
+  --owner-team 1 --match-context 1 --manifest-sha256 "$manifest_sha256" "${gt_policy[@]}" > statistics_gt.json
 .venv/bin/python -m src.tennis_scene.analytics outcome-gt line-calls \
   --owner-team 1 --match-context 1 "${gt_policy[@]}" > line_calls.json
 ```
 
-`outcome-gt store` checks the file SHA-256 (by default the frozen Meiji pin) and the ingest run's manifest and `projects.json` pins. The GT's annotation pin can match the ingested release or its declared `base.manifest_sha256`. The v5 release declares v4 there. The published Meiji multiview-v6 release declares v5 as its reconstruction base and v4 as its annotation base in `base.v4_manifest_sha256`. One release row is stored per ingest run and GT version, with one label per point and its serve attempts. [`vocabulary.py`](outcome_gt/vocabulary.py) maps the GT and analytics values. Identical inputs reuse the same rows. Changed inputs under the same version, and stored rows that differ from the input evidence, are rejected. Labels preserve their `ai_draft`, `human_reviewed` or `human_corrected` source kind.
+Provide `--match-directory` to compose `ai_annotation/ball_events/` with `human_annotation/point_outcome_review.json`. The store checks the ingest manifest and the clip inventory, original frame grids and cited contacts. Use the returned `gt_sha256` as `terminal_gt_sha256` in the policy. Supply the human score digest and DATA root for a bounded sequence. Identical inputs reuse the database rows.
 
-Pass the [v1 visual service observations](../../../knowledge/runs/run-i2753-terminal-cause-gt/README.md) to recover the source of each recorded serve result. The store checks the TSV against the frozen Meiji pin or the supplied `--serve-observations-sha256` for a custom GT. Each attempt stores its raw result and a `result_basis`. The v1 builder gives the TSV precedence, then uses a V4 bounce followed by an opponent shot or a visually confirmed ace. V4-derived results keep the bounce and reply IDs in `result_evidence_json`. Missing or unclassified evidence leaves the GT attempt unavailable to statistics and records the reason. The original S3 evidence remains available.
+Serve observations are read from each point estimate and associated with the same contact ID. The store records explicit observations, returns after bounces and visually confirmed aces as separate evidence bases. Missing or unclassified evidence records the hold reason.
 
 Supply all three flags to select outcome GT. GT mode allows the selected label source kinds. Hybrid grants each selected kind through `terminal_cause` or `serve_attempt`, and authorizes derived line calls through `line_call`. The common input policy checks these permissions before reading the GT tables. Auto rejects the selection. The recommended starting selection is all three source kinds at minimum confidence `high`. The minimum applies to the whole label, including its serve attempts. An unselected source or low confidence leaves the cause unknown with `terminal_gt_source_not_selected` or `terminal_gt_below_min_confidence`. A GT cause of `unknown` gives `terminal_gt_cause_unknown`, and a point without a label gives `terminal_gt_label_missing`. The snapshot stores the selection at `filters.input_policy.outcome_gt`. The generation fingerprint includes the GT rows when a selection is active.
 

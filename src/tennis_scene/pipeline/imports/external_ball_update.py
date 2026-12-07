@@ -13,6 +13,12 @@ from src.tennis_scene.ball_event_schema import (
     BALL_EVENT_FIELDS,
     validate_scene_ball_events,
 )
+from src.tennis_scene.ball_positions import (
+    REPORTED_VISIBILITY,
+    STATES,
+    BallPositionObservations,
+    read_ball_positions,
+)
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, DatasetClipRecord
 from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
@@ -33,14 +39,7 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
 )
 from src.tennis_scene.pipeline.components.scene.assembly import assemble_automatic_scene
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.imports import external_ball_positions
 from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
-from src.tennis_scene.pipeline.imports.external_ball_positions import (
-    REPORTED_VISIBILITY,
-    STATUSES,
-    ExternalBallPositions,
-    read_external_ball_positions,
-)
 from src.tennis_scene.pipeline.imports.external_ball_publication import (
     ScenePointers,
     current_publication,
@@ -159,18 +158,20 @@ def _attach_event_annotations(
 
 
 def _statistics(
-    positions: ExternalBallPositions, ball: BallReconstructionResult
+    positions: BallPositionObservations, ball: BallReconstructionResult
 ) -> dict[str, Any]:
     trajectory = ball.trajectory
     views, frames = ball.visibility.shape
     view_count = ball.visibility.sum(0)
     error = trajectory.reprojection_px[trajectory.inliers]
     point_status = {}
-    for code, label in enumerate(STATUSES):
+    rejection = positions.rejection
+    for code, label in enumerate(STATES):
         mask = positions.status == code
         point_status[label] = {
             "total": int(mask.sum()),
-            "out_of_frame": int((mask & ~ball.visibility).sum()),
+            "out_of_frame": int((mask & (rejection == 1)).sum()),
+            "missing_position": int((mask & (rejection == 2)).sum()),
             "used_in_3d": int((mask & trajectory.inliers).sum()),
         }
     return {
@@ -257,7 +258,7 @@ def update_clip(
         raise ValueError(
             "Saved clip source does not match the dataset manifest or media"
         )
-    positions = read_external_ball_positions(positions_path, manifest)
+    positions = read_ball_positions(positions_path, manifest, media_sha256=clip.media_sha256)
     inputs[positions_path] = positions.sha256
     store = ClipStore(root, json_value(source), memory_entries=0)
     refs = index["artifacts"]
@@ -356,7 +357,7 @@ def update_clip(
         index, root, {"court_calibration": json_value(calibration_ref)}
     )
     usable = positions.usable
-    uv = np.where(usable[..., None], positions.uv_px, 0).astype(np.float32)
+    uv = positions.triangulation_uv
     ball = triangulate_annotation_positions(uv, usable, geometry.cameras)
     triangulation_done = time.perf_counter()
     nodes: dict[str, ArtifactRef] = {}
@@ -403,8 +404,8 @@ def update_clip(
     points_ref = stage(
         POSITIONS_NODE,
         positions,
-        ExternalBallPositions,
-        external_ball_positions.SCHEMA,
+        BallPositionObservations,
+        "match_ball_positions",
         {},
         origin="import",
     )
@@ -421,7 +422,7 @@ def update_clip(
             "positions": json_value(points_ref),
             "camera_geometry": json_value(alignment_ref),
             "geometry_provenance": geometry_source,
-            "status_labels": list(STATUSES),
+            "status_labels": list(STATES),
             "status_codes": positions.status.tolist(),
             "reported_visibility_labels": list(REPORTED_VISIBILITY),
             "ball_rejection_codes": REJECTION_CODES,

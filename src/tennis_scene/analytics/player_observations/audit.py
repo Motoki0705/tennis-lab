@@ -30,11 +30,15 @@ from src.tennis_scene.analytics.player_observations.reference import (
     build_references,
     visual_player_references,
 )
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    load_match_ground_truth,
+    scored_clip_timeline,
+)
 from src.tennis_scene.human_annotation.project import (
     count_from_dict,
     score_rules_from_dict,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathResolver
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_scoring import CourtEnd, require_side
@@ -505,7 +509,6 @@ def audit_release(
     auto_document: Path,
     match_directory: Path,
     annotation_sha256: str,
-    terminal_gt: Path,
     match_settings: FileRef,
     visual_labels: FileRef,
     resolver: PathResolver,
@@ -518,7 +521,10 @@ def audit_release(
     v4 = read_v4(v4_root, verify_scene_exports=False)
     scored = read_scores(v4, match_directory, resolver, annotation_sha256=annotation_sha256)
     _check_frozen_timeline(frozen, scored)
-    terminal = load_ground_truth(terminal_gt, scored)
+    terminal = load_match_ground_truth(
+        MatchLayout(match_directory), (scored_clip_timeline(clip) for clip in scored.clips),
+        release_dataset_id=v4.dataset_id,
+    ).reference
     settings = match_settings.read_json()
     setup = _audit_setup(settings, scored)
     v5 = IdentityBenchmark.load(v5_root, frozen.manifest["base"]["manifest_sha256"])

@@ -69,6 +69,18 @@ class PointOutcomeDraft(EvidenceRow):
     created_by: _Text
     terminal_cause: _Text
     serve_attempts: list[dict[str, Any]]
+    serve_observations: list[ServeObservation] = Field(default_factory=list)
+    protocol: _Text | None = None
+
+
+class ServeObservation(Document):
+    source_event_id: _Text
+    result: Literal["in", "fault", "let", "unknown"]
+    fault_cause: Literal["net", "long", "wide", "long_wide", "other"] | None
+
+    def model_post_init(self, context: Any) -> None:
+        if self.fault_cause is not None and self.result != "fault":
+            raise ValueError("Only a fault can have an observed fault cause")
 
 
 class BallEventAnnotation(Document):

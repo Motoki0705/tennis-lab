@@ -1,0 +1,163 @@
+"""Replay the human review decisions against match-local AI point estimates."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from hashlib import sha256
+from itertools import pairwise
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, JsonValue
+
+from src.tasks.base.annotation.contracts import Digest, Document, canonical_bytes
+from src.tennis_scene.ball_events.annotation import (
+    BallEventAnnotation,
+    read_event_annotation,
+)
+from src.tennis_scene.match_layout import (
+    HUMAN_AUTHOR,
+    MatchLayout,
+    validate_clip_name,
+    validate_match_id,
+)
+
+_REVIEW_FIELDS = frozenset({
+    "terminal_cause", "cause_detail", "undetermined_reason", "deciding_contact_event_id",
+    "deciding_contact_side", "terminal_event_id", "terminal_frame", "terminal_time_s",
+    "confidence", "rationale", "evidence", "winner_consistency", "serve_attempts",
+    "review_resolution", "review_conflict",
+})
+
+
+class Reviewer(Document):
+    kind: Literal["human"]
+    role: Literal["owner", "human"]
+
+
+class PointReview(Document):
+    clip_name: str
+    input_sha256: Digest
+    provenance: Literal["human_reviewed", "human_corrected"]
+    changes: dict[str, JsonValue]
+    reviewed: dict[str, JsonValue] | None
+    note: str | None
+
+    def model_post_init(self, context: Any) -> None:
+        validate_clip_name(self.clip_name)
+        if not self.changes.keys() <= _REVIEW_FIELDS:
+            raise ValueError("Point review can only change point-outcome fields")
+        if self.provenance == "human_reviewed" and self.changes.keys() - {"review_conflict"}:
+            raise ValueError("A confirmation cannot replace the point label")
+
+
+class ReviewRound(Document):
+    date: date
+    reviewer: Reviewer
+    points: Annotated[list[PointReview], Field(min_length=1)]
+
+    def model_post_init(self, context: Any) -> None:
+        if len({review.clip_name for review in self.points}) != len(self.points):
+            raise ValueError("Repeated clip within a point review round")
+
+
+class PointOutcomeReview(Document):
+    schema_version: Literal[1]
+    match_id: str
+    created_by: Literal["human"]
+    rounds: list[ReviewRound]
+
+    def model_post_init(self, context: Any) -> None:
+        validate_match_id(self.match_id)
+        if any(a.date > b.date for a, b in pairwise(self.rounds)):
+            raise ValueError("Point review rounds must follow the review dates")
+
+
+def point_sha256(row: dict[str, Any]) -> str:
+    return sha256(canonical_bytes(row)).hexdigest()
+
+
+def draft_point(annotation: BallEventAnnotation) -> dict[str, Any]:
+    estimate = annotation.point_outcome.model_dump(
+        mode="json", exclude={"protocol", "serve_observations", "created_by", "reviewer", "provenance"},
+    )
+    return {
+        **estimate, "clip_id": annotation.clip_id, "provenance": "ai_draft",
+        "reviewer": f"ai:{annotation.point_outcome.created_by}",
+    }
+
+
+def apply_point_reviews(
+    drafts: dict[str, dict[str, Any]], review: PointOutcomeReview,
+) -> dict[str, dict[str, Any]]:
+    """Apply only explicit human edits in order, checking the reviewed input."""
+    points = dict(drafts)
+    for review_round in review.rounds:
+        for entry in review_round.points:
+            clip_id = f"{review.match_id}/{entry.clip_name}"
+            if clip_id not in points:
+                raise ValueError(f"Review refers to a missing clip: {clip_id}")
+            before = points[clip_id]
+            if point_sha256(before) != entry.input_sha256:
+                raise ValueError(f"Point review refers to different input: {clip_id}")
+            points[clip_id] = {
+                **before, **entry.changes, "provenance": entry.provenance,
+                "reviewer": f"{review_round.reviewer.kind}:{review_round.reviewer.role}",
+            }
+    return points
+
+
+@dataclass(frozen=True)
+class MatchPointOutcomes:
+    review: PointOutcomeReview
+    annotations: dict[str, BallEventAnnotation]
+    drafts: dict[str, dict[str, Any]]
+    points: dict[str, dict[str, Any]]
+
+    @property
+    def protocol(self) -> str:
+        protocols = {annotation.point_outcome.protocol for annotation in self.annotations.values()}
+        if len(protocols) != 1 or None in protocols:
+            raise ValueError("Match point estimates must identify one outcome protocol")
+        protocol = protocols.pop()
+        assert protocol is not None
+        return protocol
+
+    @property
+    def sha256(self) -> str:
+        return sha256(canonical_bytes({
+            "match_id": self.review.match_id, "protocol": self.protocol, "points": self.points,
+        })).hexdigest()
+
+    def serve_observations(self) -> dict[str, dict[str, tuple[str, str | None]]]:
+        observed: dict[str, dict[str, tuple[str, str | None]]] = {}
+        for clip_id, annotation in self.annotations.items():
+            rows = annotation.point_outcome.serve_observations
+            by_contact: dict[str, tuple[str, str | None]] = {
+                row.source_event_id: (row.result, row.fault_cause) for row in rows
+            }
+            if len(by_contact) != len(rows):
+                raise ValueError(f"Repeated serve observation for {clip_id}")
+            if by_contact:
+                observed[clip_id] = by_contact
+        return observed
+
+
+def read_match_point_outcomes(layout: MatchLayout) -> MatchPointOutcomes:
+    path = layout.point_outcome_review_json
+    layout.relative(path)
+    review: PointOutcomeReview = PointOutcomeReview.model_validate_json(path.read_bytes())
+    if (review.match_id, review.created_by) != (layout.match_id, HUMAN_AUTHOR):
+        raise ValueError("Review does not belong to the match")
+    annotations = {}
+    for name in layout.clip_names():
+        path = layout.ball_events_json(name)
+        layout.relative(path)
+        annotation = read_event_annotation(path)
+        if annotation.clip_id != layout.clip_id(name):
+            raise ValueError(f"Point estimate does not belong to the clip {name}")
+        annotations[annotation.clip_id] = annotation
+    if not annotations:
+        raise ValueError("The match has no point estimates")
+    drafts = {clip_id: draft_point(annotation) for clip_id, annotation in annotations.items()}
+    return MatchPointOutcomes(review, annotations, drafts, apply_point_reviews(drafts, review))

@@ -5,33 +5,33 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from hashlib import sha256
 from math import isclose, isfinite
-from pathlib import Path
 from typing import Any, Protocol, cast, get_args
 
-from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
 from src.tennis_scene.analytics.ingest.published_clip import (
-    annotation_digest_for_review,
+    match_clip_key,
 )
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
-    ScoredVideo,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_CONFIDENCES,
-    GT_SCHEMA,
     GT_SERVE_RESULTS,
     GT_SOURCE_KINDS,
     GT_VERSION,
-    TERMINAL_GT_SHA256,
     GroundTruthConfidence,
     GroundTruthSource,
     GtFaultCause,
     ServeResult,
+)
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.point_outcomes import (
+    apply_point_reviews,
+    point_sha256,
+    read_match_point_outcomes,
 )
 from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
 from src.utils.tennis_scoring import CourtEnd
@@ -117,14 +117,84 @@ class GroundTruth:
 
 
 @dataclass(frozen=True, slots=True)
-class GroundTruthFile:
-    """A parsed reference whose input pins are checked by the caller's release rule."""
-
+class MatchGroundTruth:
     reference: GroundTruth
-    dataset_id: str
-    video_id: str
-    annotation_manifest_sha256: str
-    projects_sha256: str
+    serve_observations: dict[str, dict[str, tuple[str, str | None]]]
+    serve_observations_sha256: str
+
+
+def load_match_ground_truth(
+    layout: MatchLayout,
+    clips: Iterable[ClipTimeline],
+    *,
+    release_dataset_id: str,
+    check_score_binding: bool = True,
+    through_review: int | None = None,
+) -> MatchGroundTruth:
+    """Compose the point labels and bind them to the selected reconstruction timeline."""
+    outcome = read_match_point_outcomes(layout)
+    rows = outcome.points
+    version = 2
+    if through_review is not None:
+        if not 0 <= through_review <= len(outcome.review.rounds):
+            raise ValueError("Point review count is outside the saved history")
+        rows = apply_point_reviews(
+            outcome.drafts, outcome.review.model_copy(update={"rounds": outcome.review.rounds[:through_review]}),
+        )
+        version = 1
+    observations = outcome.serve_observations()
+    published_observations = {}
+    points = {}
+    conflicts = {}
+    checked = set()
+    for timeline in clips:
+        clip_id = timeline.clip_id
+        native = clip_id if clip_id in rows else layout.clip_id(
+            match_clip_key(release_dataset_id, clip_id, match_id=layout.match_id)
+        )
+        annotation = outcome.annotations[native]
+        if (annotation.num_frames, annotation.fps, set(annotation.media_sha256)) != (
+            timeline.num_frames, timeline.fps, set(timeline.camera_ids),
+        ):
+            raise ValueError(f"Point estimates disagree with the clip grid: {clip_id}")
+        contacts = {
+            event.model_extra.get("source_event_id", event.id) if event.model_extra else event.id:
+            (event.frame, event.kind, event.subtype) for event in annotation.events
+        }
+        if len(contacts) != len(annotation.events) or contacts != {
+            event.source_event_id: (event.frame, event.kind, event.subtype)
+            for event in timeline.adopted_events
+        }:
+            raise ValueError(f"Point estimates and ingested contacts differ: {clip_id}")
+        if native in checked:
+            raise ValueError(f"Duplicate outcome timeline: {clip_id}")
+        checked.add(native)
+        row = rows[native]
+        try:
+            point = _read_point(row, timeline, reviewed_v2=version == 2, check_score_binding=check_score_binding)
+            if (conflict := row.get("review_conflict")) is not None:
+                if (
+                    point.terminal_cause != "unknown" or point.provenance != "human_reviewed"
+                    or not isinstance(conflict, dict) or conflict.get("status") != "pending_human_review"
+                ):
+                    raise ValueError("Review conflict requires an unresolved human review")
+                conflicts[clip_id] = _text(conflict.get("reason"), "review conflict reason")
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"Invalid match point {clip_id}: {error}") from error
+        points[clip_id] = point
+        if native in observations:
+            if not observations[native].keys() <= contacts.keys():
+                raise ValueError(f"Serve observations cite an unknown contact: {clip_id}")
+            published_observations[clip_id] = observations[native]
+    if checked != rows.keys():
+        raise ValueError("Require exactly one point estimate per ingested clip")
+    digest = outcome.sha256 if through_review is None else point_sha256({
+        "match_id": layout.match_id, "protocol": outcome.protocol, "points": rows,
+    })
+    return MatchGroundTruth(
+        GroundTruth(digest, outcome.protocol, points, version, conflicts),
+        published_observations, point_sha256(observations),
+    )
 
 
 def scored_clip_timeline(clip: ScoredClip) -> ClipTimeline:
@@ -362,81 +432,3 @@ def _read_point(
         evidence_cameras=tuple(cameras),
         evidence_frames=tuple(evidence_frames),
     )
-
-
-def parse_ground_truth(
-    raw: bytes, label: str, clips: Iterable[ClipTimeline], *,
-    accepted_versions: tuple[int, ...] = (GT_VERSION,),
-    check_score_binding: bool = True,
-) -> GroundTruthFile:
-    """Validate a reference against clip timelines, leaving input pins to the caller."""
-    digest = sha256(raw).hexdigest()
-    data = json_object(raw, label)
-    inputs = data.get("inputs")
-    if (
-        data.get("schema") != GT_SCHEMA
-        or type(data.get("version")) is not int
-        or data["version"] not in accepted_versions
-        or not isinstance(inputs, dict)
-        or inputs.keys() != {"v4_manifest_sha256", "projects_sha256"}
-        or not isinstance(data.get("points"), list)
-    ):
-        raise ValueError("Terminal GT schema, version, or input pins differ")
-    protocol = _text(data.get("protocol"), "protocol")
-    timelines = {clip.clip_id: clip for clip in clips}
-    points: dict[str, GroundTruthPoint] = {}
-    review_conflicts: dict[str, str] = {}
-    for row in data["points"]:
-        clip_id = "<invalid>"
-        try:
-            clip_id = _text(row["clip_id"], "clip_id")
-            if clip_id in points:
-                raise ValueError("Duplicate GT point")
-            point = _read_point(
-                row, timelines[clip_id], reviewed_v2=data["version"] == 2,
-                check_score_binding=check_score_binding,
-            )
-            if (conflict := row.get("review_conflict")) is not None:
-                if (
-                    data["version"] != 2
-                    or point.terminal_cause != "unknown"
-                    or point.provenance != "human_reviewed"
-                    or not isinstance(conflict, dict)
-                    or conflict.get("status") != "pending_human_review"
-                ):
-                    raise ValueError("Review conflict requires an unresolved v2 label")
-                review_conflicts[clip_id] = _text(conflict.get("reason"), "review conflict reason")
-            points[clip_id] = point
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"Invalid terminal GT row {clip_id}: {error}") from error
-    if points.keys() != timelines.keys():
-        raise ValueError("Require exactly one terminal GT row per clip")
-    return GroundTruthFile(
-        GroundTruth(digest, protocol, points, data["version"], review_conflicts),
-        _text(data.get("dataset_id"), "dataset_id"),
-        _text(data.get("video_id"), "video_id"),
-        sha256_value(inputs["v4_manifest_sha256"], "inputs.v4_manifest_sha256"),
-        sha256_value(inputs["projects_sha256"], "inputs.projects_sha256"),
-    )
-
-
-def load_ground_truth(
-    path: Path, video: ScoredVideo, *, expected_sha256: str = TERMINAL_GT_SHA256,
-    accepted_versions: tuple[int, ...] = (GT_VERSION,),
-) -> GroundTruth:
-    """Read a pinned reference with one row for every clip and validate against V4."""
-    raw = path.read_bytes()
-    if sha256(raw).hexdigest() != sha256_value(expected_sha256, "terminal GT SHA-256"):
-        raise ValueError("Terminal GT SHA-256 mismatch")
-    parsed = parse_ground_truth(
-        raw, str(path), (scored_clip_timeline(clip) for clip in video.clips),
-        accepted_versions=accepted_versions,
-    )
-    if (
-        parsed.dataset_id != video.release.dataset_id
-        or parsed.video_id != video.release.video_id
-        or parsed.annotation_manifest_sha256 != video.release.manifest_sha256
-        or annotation_digest_for_review(parsed.dataset_id, parsed.video_id, parsed.projects_sha256) != video.projects_sha256
-    ):
-        raise ValueError("Terminal GT schema, version, or input pins differ")
-    return parsed.reference

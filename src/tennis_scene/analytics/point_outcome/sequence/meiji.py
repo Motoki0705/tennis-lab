@@ -28,17 +28,12 @@ from src.tennis_scene.analytics.ingest.v4_reader import (
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     ServeObservations,
     classify_serve_attempts,
-    read_serve_observations,
-)
-from src.tennis_scene.analytics.outcome_gt.vocabulary import (
-    GT_VERSION,
-    TERMINAL_GT_SHA256,
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
-    load_ground_truth,
+    load_match_ground_truth,
     scored_clip_timeline,
 )
 from src.tennis_scene.analytics.point_outcome.inputs import read_observations
@@ -348,7 +343,8 @@ def read_meiji_references(
     loaded: MeijiObservations,
     *,
     resolver: PathResolver,
-    terminal_reference: tuple[Path, str] | None = None,
+    terminal_reference_sha256: str | None = None,
+    through_review: int | None = None,
     first_server_is_a: bool = False,
 ) -> References:
     v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
@@ -357,50 +353,31 @@ def read_meiji_references(
         v4, MatchLayout.under(resolver.roots.data_root, MATCH_ID).root, resolver,
         annotation_sha256=MATCH_ANNOTATION_SHA256,
     )
-    gt_root = root / "point_outcome_gt"
-    original_path = gt_root / "terminal_cause_gt.v1.json"
-    path, expected_sha256 = terminal_reference or (original_path, TERMINAL_GT_SHA256)
-    cause_reference = load_ground_truth(
-        path, video, expected_sha256=expected_sha256, accepted_versions=(GT_VERSION, 2)
+    layout = MatchLayout.under(resolver.roots.data_root, MATCH_ID)
+    timelines = tuple(scored_clip_timeline(clip) for clip in video.clips)
+    native = load_match_ground_truth(
+        layout, timelines, release_dataset_id=v4.dataset_id, through_review=through_review,
     )
-    gt = (
-        cause_reference if cause_reference.sha256 == TERMINAL_GT_SHA256
-        else load_ground_truth(original_path, video)
-    )
-    serves, serve_pin = read_serve_observations(
-        gt_root / "observations_v1" / "serves.tsv",
-        None,
-        gt_sha256=gt.sha256,
-        video_id=v4.video_id,
-    )
-    assert serves is not None and serve_pin is not None
-    reviewed = cause_reference.version == 2
-    if reviewed:
-        # Only reviewed changes replace the C1 visual observations of service.
+    cause_reference = native.reference
+    if terminal_reference_sha256 is not None and cause_reference.sha256 != terminal_reference_sha256:
+        raise ValueError("Composed point outcome SHA-256 differs from the requested reference")
+    serves, serve_pin = dict(native.serve_observations), native.serve_observations_sha256
+    if through_review is None:
+        earlier = load_match_ground_truth(
+            layout, timelines, release_dataset_id=v4.dataset_id, through_review=1,
+        ).reference
         serves.update({
             clip_id: {
                 attempt.source_event_id: (attempt.result, attempt.fault_cause)
-                for attempt in label.serve_attempts
-                if attempt.source_event_id is not None
+                for attempt in label.serve_attempts if attempt.source_event_id is not None
             }
             for clip_id, label in cause_reference.points.items()
-            if label.serve_attempts != gt.points[clip_id].serve_attempts
+            if label.serve_attempts != earlier.points[clip_id].serve_attempts
         })
     points = _reference_points(
-        video, cause_reference if reviewed else gt, serves, loaded.match.setup,
+        video, cause_reference, serves, loaded.match.setup,
         first_server_is_a=first_server_is_a,
     )
-    if cause_reference is not gt and not reviewed:
-        updated = []
-        for point in points:
-            label = cause_reference.points[point.clip_id]
-            updated.append(replace(
-                point,
-                terminal_cause=None if label.terminal_cause == "unknown" else label.terminal_cause,
-                provenance=label.provenance,
-                confidence=label.confidence,
-            ))
-        points = tuple(updated)
     attempts = [attempt for point in points for attempt in point.attempts]
     return References(
         points,
@@ -437,7 +414,7 @@ def read_meiji_references(
                     for clip_id, label in cause_reference.points.items()
                     if label.terminal_cause == "unknown"
                 }
-            } if terminal_reference is not None else {}),
+            } if through_review is None else {}),
             "serve_attempts": len(attempts),
             "known_serve_numbers": sum(
                 attempt.number is not None for attempt in attempts

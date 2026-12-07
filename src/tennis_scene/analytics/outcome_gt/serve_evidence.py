@@ -2,22 +2,12 @@
 
 from __future__ import annotations
 
-import csv
-import io
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
-    GT_FAULT_CAUSES,
-    GT_SERVE_RESULTS,
-    MEIJI_SERVE_OBSERVATIONS_SHA256,
-    TERMINAL_GT_SHA256,
     ServeEvidenceBasis,
 )
 
@@ -30,47 +20,6 @@ if TYPE_CHECKING:
 
 ServeObservation = tuple[str, str | None]
 ServeObservations = dict[str, dict[str, ServeObservation]]
-
-
-def read_serve_observations(
-    path: Path | None, expected_sha256: str | None, *, gt_sha256: str, video_id: str
-) -> tuple[ServeObservations | None, str | None]:
-    """Read the explicit visual overrides that accompanied the v1 protocol."""
-    if path is None:
-        if expected_sha256 is not None:
-            raise ValueError("Specify --serve-observations with its SHA-256")
-        return None, None
-    if gt_sha256 == TERMINAL_GT_SHA256:
-        if expected_sha256 not in (None, MEIJI_SERVE_OBSERVATIONS_SHA256):
-            raise ValueError("Serve observations pin differs from the frozen Meiji pin")
-        pin = MEIJI_SERVE_OBSERVATIONS_SHA256
-    else:
-        pin = sha256_value(expected_sha256, "serve-observations-sha256")
-    raw = path.read_bytes()
-    if sha256(raw).hexdigest() != pin:
-        raise ValueError("Serve observations SHA-256 differs from the expected pin")
-
-    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")), delimiter="\t")
-    if reader.fieldnames != ["clip", "event", "result", "fault_cause"]:
-        raise ValueError("Invalid serve observations TSV header")
-    observed: ServeObservations = {}
-    for row in reader:
-        if None in row or any(value is None for value in row.values()):
-            raise ValueError(f"Invalid serve observation on line {reader.line_num}")
-        clip, event, result, fault = (row[key] for key in reader.fieldnames)
-        if (
-            re.fullmatch(r"[0-9]+", clip) is None
-            or re.fullmatch(r"[0-9]+", event) is None
-            or result not in GT_SERVE_RESULTS
-            or (fault != "-" and (result != "fault" or fault not in GT_FAULT_CAUSES))
-        ):
-            raise ValueError(f"Invalid serve observation on line {reader.line_num}")
-        by_event = observed.setdefault(f"{video_id}/clip_{clip}", {})
-        event_id = f"e{event}"
-        if event_id in by_event:
-            raise ValueError(f"Duplicate serve observation on line {reader.line_num}")
-        by_event[event_id] = (result, None if fault == "-" else fault)
-    return observed, pin
 
 
 @dataclass(frozen=True)

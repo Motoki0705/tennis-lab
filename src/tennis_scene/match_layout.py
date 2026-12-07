@@ -104,6 +104,10 @@ class MatchLayout:
         return self.annotation_dir / "score.json"
 
     @property
+    def point_outcome_review_json(self) -> Path:
+        return self.annotation_dir / "point_outcome_review.json"
+
+    @property
     def annotation_files(self) -> tuple[Path, ...]:
         return self.match_json, self.sync_json, self.clips_json, self.score_json
 
@@ -113,6 +117,9 @@ class MatchLayout:
 
     def ball_events_json(self, name: str) -> Path:
         return self.ball_events_dir / f"{validate_clip_name(name)}.json"
+
+    def ball_positions_json(self, name: str) -> Path:
+        return self.root / "ai_annotation" / "ball_positions" / f"{validate_clip_name(name)}.json"
 
     @property
     def evaluation_dir(self) -> Path:

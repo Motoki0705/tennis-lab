@@ -152,9 +152,11 @@ in frame, and `ball_rejection_code` distinguishes insufficient views (1) from
 a failed geometric solve (7). The immutable `external_ball_positions` component
 also records original pixels and the normalized source visibility.
 
+The command reads match-local `ai_annotation/ball_positions/clip_NNN.json`. Coordinates use half-open image bounds at their saved precision. The document retains reported visibility and confidence. [Format and writer](../../ball_positions.py)
+
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
+  --match-directory "$MATCH_DIRECTORY" \
   --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
   --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
   --report "$REPORT" --clip clip_000 --clip clip_020
@@ -175,7 +177,7 @@ same source revision to finish the switch, or run `restore` as shown below.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
+  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
 ```
 
 Restore writes the exact previous pointer bytes and removes the new marker

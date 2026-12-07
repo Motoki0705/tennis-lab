@@ -86,9 +86,9 @@ def test_training_admission_rejects_short_gt_and_misattributed_holdout(
         split_path = match_directory / "evaluation/splits.json"
         annotations = match_directory / "ai_annotation/ball_events"
         teachers = [root / path for path in plan["meiji_teacher_files"]]
-        if not all(path.exists() for path in (split_path, annotations, *teachers)):
+        if not all(path.exists() for path in (split_path, annotations)):
             pytest.skip("local match evaluation assets are unavailable")
-        evaluation = load_meiji_evaluation(match_directory, teachers)
+        evaluation = load_meiji_evaluation(match_directory, [path for path in teachers if path.is_file()])
         shorts = [phrase for phrase in evaluation.texts if 8 <= len(phrase) < 32]
         assert shorts
         assert len(evaluation.text_matches(shorts)) == len(shorts)
