@@ -1,0 +1,7 @@
+#3806 の評価版 `56ed83f94abc96552df7d6267e79c0fde1ecf05e` を固定し、明治 V6 の train・val 58点の比較を登録しました。test 11点は件数のみです。 [評価記録と再現手順](https://github.com/Motoki0705/tennis-lab/blob/56ed83f94abc96552df7d6267e79c0fde1ecf05e/outputs/issue-3806/implementation-report.md)
+
+train 47点では、勝者が決まった点は初回の12点から14点に増えました。新規2点は得点台帳と一致しましたが、現行の既決25点のうち13点が保留に戻りました。`certain` は物理バウンド66件すべて一致し、重複候補は3件残りました。 [点ごとの比較](https://github.com/Motoki0705/tennis-lab/blob/56ed83f94abc96552df7d6267e79c0fde1ecf05e/outputs/issue-3806/implementation-train-revision/point-comparison.csv)
+
+単体・回帰349件、PostgreSQL 回帰8件、Ruff・mypy が通過しました。検証用コンテナ `tennis-lab-3714-3806-tests` は停止済みです。再開後は val の種類別指標、取りこぼした接触ごとの原因、新規に決まった勝者の台帳照合を確認します。 [PostgreSQL 回帰ログ](https://github.com/Motoki0705/tennis-lab/blob/56ed83f94abc96552df7d6267e79c0fde1ecf05e/outputs/issue-3806/implementation-postgres-full.log)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T185615Z_693afc898e8c_i3806-trajectory-development"]},"pr":null,"head":"56ed83f94abc96552df7d6267e79c0fde1ecf05e","verification":[{"status":"passed","summary":"単体・回帰349件、PostgreSQL回帰8件、Ruff、mypyに合格。trainの物理バウンドcertainは66/66一致"},{"status":"failed","summary":"trainでは現行の既決25点のうち13点が保留に戻り、物理接触の重複候補が3件残った"},{"status":"not_run","summary":"条件を固定した同一HEADでtrain・val 58点の比較を独立ジョブに登録済み"}]}
