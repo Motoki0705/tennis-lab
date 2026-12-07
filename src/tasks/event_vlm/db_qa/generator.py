@@ -71,8 +71,86 @@ def _is_serve_event(ev: Mapping[str, Any]) -> bool:
     return ev.get("kind") == "shot" and ev.get("subtype") in SERVE_SUBTYPES
 
 
-def _is_shot_event(ev: Mapping[str, Any]) -> bool:
+def is_shot_event(ev: Mapping[str, Any]) -> bool:
     return ev.get("kind") == "shot"
+
+
+def contact_exclusions(event: Mapping[str, Any]) -> tuple[str, ...]:
+    reasons = []
+    if event.get("adopted_in_v4") is not True:
+        reasons.append("contact_not_adopted_in_v4")
+    if event.get("in_point") is not True:
+        reasons.append("contact_outside_point")
+    if event.get("status") not in ("certain", "probable", "uncertain") or (
+        event.get("kind") is None or event.get("subtype") is None
+    ):
+        reasons.append("contact_label_missing")
+    return tuple(reasons)
+
+
+def shot_course_exclusions(geometry: Mapping[str, Any]) -> tuple[str, ...]:
+    return (
+        ()
+        if geometry.get("landing_course") in ("crosscourt", "down_the_line")
+        else ("shot_course_unavailable",)
+    )
+
+
+def landing_line_call_exclusions(
+    geometry: Mapping[str, Any],
+    bounce_frame: int | None,
+    num_frames: int,
+) -> tuple[str, ...]:
+    if geometry.get("landing_source_kind") != "observed":
+        return ("landing_not_observed",)
+    if bounce_frame is None or bounce_frame >= num_frames:
+        return ("landing_bounce_frame_unavailable",)
+    result = geometry.get("landing_result")
+    if result in ("in", "out_long", "out_wide"):
+        return ()
+    return (
+        "landing_result_uncertain"
+        if result == "uncertain"
+        else "landing_result_not_in_qa_vocabulary",
+    )
+
+
+def gt_serve_result_exclusions(
+    attempt: Mapping[str, Any],
+    events: Mapping[int, Mapping[str, Any]],
+) -> tuple[str, ...]:
+    if (
+        attempt.get("result") not in ("in", "fault", "let")
+        or not attempt.get("result_basis")
+        or attempt["result_basis"] == "unknown"
+    ):
+        return ("gt_serve_result_unknown",)
+    event_id = attempt.get("ball_event_id")
+    return (
+        ()
+        if event_id is not None and int(event_id) in events
+        else ("gt_serve_event_unbound",)
+    )
+
+
+def gt_terminal_held(label: Mapping[str, Any]) -> bool:
+    undetermined = label.get("undetermined_reason")
+    return label.get("winner_consistency") == "conflict" or (
+        isinstance(undetermined, str) and bool(undetermined.strip())
+    )
+
+
+def gt_terminal_cause_exclusions(label: Mapping[str, Any]) -> tuple[str, ...]:
+    reasons = ("gt_terminal_cause_held",) if gt_terminal_held(label) else ()
+    cause = label.get("terminal_cause")
+    if cause in ("net_error", "out_long", "out_wide", "unreturned", "double_fault"):
+        return reasons
+    reason = (
+        "gt_terminal_cause_unknown_or_other"
+        if cause in ("unknown", "other")
+        else "gt_terminal_cause_not_in_qa_vocabulary"
+    )
+    return (*reasons, reason)
 
 
 def _question_id(
@@ -423,13 +501,9 @@ def generate_db_qa_records(
         adopted_in_point = [
             ev
             for ev in clip_events
-            if ev.get("adopted_in_v4") is True
-            and ev.get("in_point") is True
-            and ev.get("status") in ("certain", "probable", "uncertain")
-            and ev.get("kind") is not None
-            and ev.get("subtype") is not None
+            if not contact_exclusions(ev)
         ]
-        shots_in_point = [ev for ev in adopted_in_point if _is_shot_event(ev)]
+        shots_in_point = [ev for ev in adopted_in_point if is_shot_event(ev)]
 
         def _emit(
             *,
@@ -737,7 +811,7 @@ def generate_db_qa_records(
 
             # 4. shot_course
             course = geom.get("landing_course")
-            if course in ("crosscourt", "down_the_line"):
+            if not shot_course_exclusions(geom):
                 end_ref = bounce_f if bounce_f is not None else frame + int(round(1.5 * fps))
                 start_f = max(0, frame - int(round(0.3 * fps)))
                 stop_f = min(num_frames, max(frame + 1, end_ref + int(round(0.3 * fps)) + 1))
@@ -778,12 +852,8 @@ def generate_db_qa_records(
 
             # 5. landing_line_call
             landing_result = geom.get("landing_result")
-            if (
-                landing_observed
-                and bounce_f is not None
-                and bounce_f < num_frames
-                and landing_result in ("in", "out_long", "out_wide")
-            ):
+            if not landing_line_call_exclusions(geom, bounce_f, num_frames):
+                assert bounce_f is not None
                 start_f = max(0, frame - int(round(0.2 * fps)))
                 stop_f = min(num_frames, bounce_f + int(round(0.5 * fps)) + 1)
                 rel_s = (frame - start_f) / fps
@@ -1043,29 +1113,21 @@ def generate_db_qa_records(
             gt_id = int(gt_label["id"])
             gt_source = str(gt_label.get("label_source_kind") or "unknown")
             gt_conf = str(gt_label.get("confidence") or "unknown")
-            winner_consistency = str(gt_label.get("winner_consistency") or "")
-            undetermined_reason = gt_label.get("undetermined_reason")
-            has_gt_hold = (
-                winner_consistency == "conflict"
-                or (isinstance(undetermined_reason, str) and bool(undetermined_reason.strip()))
-            )
 
             # 10. serve_result (joined via label_id; inherits parent GT provenance)
             for sa in gt_serves_by_label.get(gt_id, []):
                 result = sa.get("result")
                 result_basis = str(sa.get("result_basis") or "unknown")
-                if result not in ("in", "fault", "let") or result_basis == "unknown":
+                if gt_serve_result_exclusions(sa, event_by_id):
                     continue
-                serve_ev_id = sa.get("ball_event_id")
-                if serve_ev_id is None or int(serve_ev_id) not in event_by_id:
-                    continue
+                serve_ev_id = sa["ball_event_id"]
                 serve_ev = event_by_id[int(serve_ev_id)]
                 serve_f = int(serve_ev["frame"])
                 evidence_end_f = serve_f + int(round(2.0 * fps))
                 for ev in adopted_in_point:
                     if int(ev["frame"]) > serve_f:
                         evidence_end_f = max(evidence_end_f, int(ev["frame"]))
-                        if _is_shot_event(ev):
+                        if is_shot_event(ev):
                             break
                 start_f = max(0, serve_f - int(round(0.5 * fps)))
                 stop_f = min(num_frames, evidence_end_f + int(round(1.0 * fps)) + 1)
@@ -1117,7 +1179,7 @@ def generate_db_qa_records(
                     ),
                 )
 
-            if not has_gt_hold:
+            if not gt_terminal_held(gt_label):
                 term_frame = (
                     int(gt_label["terminal_frame"])
                     if gt_label.get("terminal_frame") is not None
@@ -1134,13 +1196,7 @@ def generate_db_qa_records(
 
                 # 11. point_terminal_cause
                 term_cause = gt_label.get("terminal_cause")
-                if term_cause in (
-                    "net_error",
-                    "out_long",
-                    "out_wide",
-                    "unreturned",
-                    "double_fault",
-                ):
+                if not gt_terminal_cause_exclusions(gt_label):
                     design_11 = VIDEO_DESIGN_BY_QUESTION_TYPE["point_terminal_cause"]
                     start_f = max(0, deciding_f - int(round(1.5 * fps)))
                     stop_f = (

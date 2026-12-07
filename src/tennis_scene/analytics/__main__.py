@@ -235,10 +235,23 @@ def _parser() -> argparse.ArgumentParser:
     facts = commands.add_parser("facts", help="read the analytics fact ledger")
     fact_commands = facts.add_subparsers(dest="facts_command", required=True)
     fact_export = fact_commands.add_parser("export", help="export JSON and its SHA-256")
-    fact_scope = fact_export.add_mutually_exclusive_group(required=True)
-    fact_scope.add_argument("--ingest-run", type=_positive_int)
-    fact_scope.add_argument("--match-context", type=_positive_int)
-    fact_export.add_argument("--owner-team", type=_positive_int)
+    fact_audit = fact_commands.add_parser("audit", help="compare facts against a pinned reference")
+    for fact_command in (fact_export, fact_audit):
+        fact_scope = fact_command.add_mutually_exclusive_group(required=True)
+        fact_scope.add_argument("--ingest-run", type=_positive_int)
+        fact_scope.add_argument("--match-context", type=_positive_int)
+        fact_command.add_argument("--owner-team", type=_positive_int)
+    fact_audit.add_argument("--reference-match-context", type=_positive_int)
+    fact_audit.add_argument("--benchmark", type=Path, required=True)
+    fact_audit.add_argument("--manifest-sha256", required=True)
+    fact_audit.add_argument("--data-root", type=Path, required=True)
+    fact_audit.add_argument("--terminal-gt-sha256", required=True)
+    fact_audit.add_argument("--terminal-gt-sources", default="human_reviewed,human_corrected")
+    fact_audit.add_argument("--terminal-gt-min-confidence", choices=("high", "medium", "low"), default="high")
+    fact_audit.add_argument("--hitter-reference", type=Path, required=True)
+    fact_audit.add_argument("--hitter-reference-sha256", required=True)
+    fact_audit.add_argument("--scenes-output", type=Path)
+    fact_audit.add_argument("--score-test", action="store_true", help="explicitly opt into scoring test")
 
     attributions = commands.add_parser(
         "attributions", help="read shot attribution for an ingest run or match"
@@ -402,6 +415,11 @@ def _run(args: argparse.Namespace) -> None:
     engine = analytics_engine()
     try:
         if args.command == "facts":
+            if args.facts_command == "audit":
+                from src.tennis_scene.analytics.facts import audit_cli
+
+                audit_cli.run(args, engine)
+                return
             from src.tennis_scene.analytics.facts.reader import read_facts
 
             with engine.connect() as connection:

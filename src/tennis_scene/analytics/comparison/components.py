@@ -122,7 +122,7 @@ def _interval_pairs(
         yield split[ref["clip_id"]], ref[field], length, overlap
 
 
-def _training_assignment(overlaps: Counter[tuple[str, str]]) -> dict[str, str]:
+def training_identity_assignment(overlaps: Counter[tuple[str, str]]) -> dict[str, str]:
     """Align anonymous IDs on train. Leave tied assignments unresolved."""
     if not overlaps:
         return {}
@@ -153,7 +153,7 @@ def identity_accuracy(gt: Tables, predicted: Tables) -> tuple[dict[str, str], Ro
         if split == "train":
             for name, weight in intervals:
                 train[name, truth] += weight
-    mapping = _training_assignment(train)
+    mapping = training_identity_assignment(train)
     teams = list(
         _interval_pairs(
             gt, predicted, "team_pair_assignments", "court_side", "scoring_team"

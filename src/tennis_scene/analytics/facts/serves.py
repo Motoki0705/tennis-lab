@@ -18,6 +18,10 @@ from src.tennis_scene.analytics.facts.contracts import (
 )
 from src.tennis_scene.analytics.facts.observations import LINE_RESULTS
 from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS, candidate_values
+from src.tennis_scene.analytics.facts.sequence_path import (
+    SelectedPoint,
+    select_candidate,
+)
 from src.tennis_scene.analytics.metrics import MatchPointId
 
 SERVE_ATTEMPTS = "serve_attempts"
@@ -117,7 +121,7 @@ def _project_attempt(
     contacts: dict[int, FactRecord],
     landings: dict[int, list[FactRecord]],
     correspondence: FactRecord | None,
-    path_available: bool,
+    path: SelectedPoint | None,
     prior: PreviousAttempt,
     prior_conflicts: tuple[FactRecord, ...] = (),
 ) -> tuple[FactRecord, FactRecord]:
@@ -198,9 +202,10 @@ def _project_attempt(
                 candidates = _landing_candidates(land)
                 if candidates:
                     deps = (*deps, *land)
-        # Ranked alternatives are absent from the sequence projection. A sole
-        # known value can be retained even if a supporting path leaves it blank.
         first = _unanimous_candidate(candidates)
+        path_evidence: Record = {}
+        if first is None and value is None and seq_source and subject.source_event_id:
+            first, candidates, path_evidence = select_candidate(path, candidates, column, event=subject.source_event_id)
         records.append(
             projection.add(
                 kind,
@@ -210,13 +215,10 @@ def _project_attempt(
                 prediction=first,
                 candidates=candidates,
                 reason=reason,
-                runtime=path_available
-                and len(candidates) > 1
-                and seq_source is not None,
                 excluded=excluded,
                 dependencies=deps,
                 blocked_by=blocked,
-                metadata=metadata,
+                metadata={**metadata, **path_evidence},
             )
         )
     return records[0], records[1]
@@ -270,7 +272,7 @@ def _attempt_group(
 
 def project_serves(
     projection: Projection,
-    sequence: dict[int, tuple[FactRecord, bool]],
+    sequence: dict[int, tuple[FactRecord, SelectedPoint | None]],
     contacts: dict[int, FactRecord],
     landings: dict[int, list[FactRecord]],
 ) -> None:
@@ -352,14 +354,14 @@ def project_serves(
         for attempt in attempts:
             point_id = attempt.subject.point_id
             assert point_id is not None
-            point_correspondence, has_path = seq_for_point.get(point_id, (None, False))
+            point_correspondence, chosen_path = seq_for_point.get(point_id, (None, None))
             number, result = _project_attempt(
                 projection,
                 attempt,
                 contacts,
                 landings,
                 point_correspondence,
-                has_path,
+                chosen_path,
                 previous.get(point_id),
                 conflicts,
             )

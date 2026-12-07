@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
+    select_score_transition,
 )
 from src.tennis_scene.analytics.statistics_attribution import only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
@@ -261,14 +262,7 @@ def score_candidate_population(
         if stop is not None:
             raise ValueError("Candidate score transitions resume after a hold")
         if select_path:
-            # Auto stores feasible, unweighted edges pruned to the full prefix.
-            # Break equal-support ties in the persisted transition order.
-            edge = next(
-                (edge for edge in transitions if path_state is None or edge.before == path_state),
-                None,
-            )
-            if edge is None:
-                raise ValueError("Candidate score transitions do not extend the selected path")
+            _, edge = select_score_transition(transitions, path_state)
             transitions = (edge,)
             path_state = edge.after
         if opening_count is None:
