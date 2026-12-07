@@ -9,18 +9,18 @@ from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection
 from src.tennis_scene.analytics.facts.contracts import (
     Candidate,
-    Decision,
     FactKind,
     FactRecord,
     FactSource,
     SourceKind,
 )
-from src.tennis_scene.analytics.geometry import representative_landing_bins
+from src.tennis_scene.analytics.geometry import nominal_landing_bins
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
     ContactZoneEvidence,
     nearest_contact_zone,
 )
+from src.utils.tennis_scoring import other_side
 
 LINE_RESULTS = frozenset(("in", "out_long", "out_wide", "out_both"))
 LANDING_OUTSIDE = frozenset(
@@ -146,11 +146,19 @@ def _project_identities(projection: Projection) -> dict[int, FactRecord]:
     records = {}
     for row in projection.tables.get("player_identity_maps", ()):
         evidence = row["evidence_json"]
-        kind = {
-            "auto_link": SourceKind.AUTO_LINK,
-            "annotation": SourceKind.ANNOTATION_IDENTITY,
-        }.get(evidence.get("source"), SourceKind.UNKNOWN)
         row_id = row["id"]
+        producer = evidence.get("source")
+        match producer:
+            case "auto_link":
+                kind = SourceKind.AUTO_LINK
+            case "annotation":
+                kind = SourceKind.ANNOTATION_IDENTITY
+            case None:
+                kind = SourceKind.UNKNOWN
+            case _:
+                raise ValueError(
+                    f"player_identity_maps/{row_id}: unsupported identity source {producer!r}"
+                )
         source = FactSource("player_identity_maps", row_id, kind, "global_player_id")
         subject = projection.subject(
             row["clip_id"],
@@ -184,11 +192,6 @@ def _project_identities(projection: Projection) -> dict[int, FactRecord]:
 
 def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRecord]]:
     identities = _project_identities(projection)
-    held_by_clip: dict[int, list[FactRecord]] = defaultdict(list)
-    for record in identities.values():
-        if record.decision == Decision.HELD:
-            held_by_clip[record.subject.clip_db_id].append(record)
-
     pairs = {}
     for row in projection.tables.get("team_pair_assignments", ()):
         evidence = row["evidence_json"]
@@ -205,16 +208,6 @@ def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRec
             if (value := row[key]) is not None
         )
         pair_reason = evidence.get("pair_missing_reason")
-        blockers = members
-        if not members and pair_reason == "global_identity_unresolved":
-            blockers = tuple(
-                item
-                for item in held_by_clip[row["clip_id"]]
-                if item.subject.frame is not None
-                and item.subject.end_frame is not None
-                and item.subject.frame < row["end_frame"]
-                and row["start_frame"] < item.subject.end_frame
-            )
         metadata = {
             "court_side": row["court_side"],
             "assignment_version": row["assignment_version"],
@@ -236,19 +229,21 @@ def project_pairs(projection: Projection) -> dict[int, tuple[FactRecord, FactRec
             candidates=(pair_candidate,) if pair_candidate else (),
             reason=pair_reason or "pair_unresolved",
             dependencies=members,
-            blocked_by=blockers,
+            blocked_by=members,
             metadata=metadata,
         )
         source = FactSource(table, row_id, SourceKind.COURT_PAIR, "scoring_team")
         value = row["scoring_team"]
-        votes = {
-            anchor["server_team"]
-            for anchor in evidence.get("anchors", ())
-            if anchor.get("server_team") in ("A", "B")
-            and sorted(anchor.get("serving_members", ()))
-            == sorted(evidence.get("global_player_ids") or ())
-            and evidence.get("global_player_ids")
-        }
+        # TeamResolution.evidence_for stores only anchors related to this
+        # roster. An anchor with the other serving roster casts the opposite vote.
+        roster = sorted(evidence.get("global_player_ids") or ())
+        votes = set()
+        if roster:
+            for anchor in evidence.get("anchors", ()):
+                serving = anchor.get("serving_members")
+                team = anchor.get("server_team")
+                if serving and team in ("A", "B"):
+                    votes.add(team if sorted(serving) == roster else other_side(team))
         candidates = tuple(
             Candidate(vote, replace(source, field="evidence_json/anchors"))
             for vote in sorted(votes)
@@ -324,7 +319,7 @@ def _landing(
             else "landing_unresolved"
         )
     )
-    return projection.add(
+    record: FactRecord = projection.add(
         FactKind.LANDING_RESULT,
         contact.subject,
         source,
@@ -349,35 +344,7 @@ def _landing(
             "profile_id": row["profile_id"],
         },
     )
-
-
-def _nominal_bins(row: Record, profile: CourtNetProfile | None) -> dict[str, str]:
-    quality = row["quality_json"]
-    landing, contact = (
-        quality.get("landing_analysis_xyz_m"),
-        quality.get("contact_analysis_xyz_m"),
-    )
-    match_format = quality.get("match_format")
-    if (
-        profile is None
-        or landing is None
-        or row["landing_depth_m"] is None
-        or match_format not in ("singles", "doubles")
-    ):
-        return {}
-    width = (
-        profile.singles_width_m
-        if match_format == "singles"
-        else profile.doubles_width_m
-    )
-    bins: dict[str, str] = representative_landing_bins(
-        landing[0],
-        row["landing_depth_m"],
-        half_width=width / 2,
-        contact_x=contact[0] if contact is not None else None,
-        radius=profile.ball_radius_m,
-    )
-    return bins
+    return record
 
 
 def _project_bins(
@@ -385,7 +352,7 @@ def _project_bins(
     row: Record,
     contact: FactRecord,
     landing: FactRecord,
-    profile: CourtNetProfile | None,
+    nominal: dict[str, str],
 ) -> None:
     quality = row["quality_json"]
     zone = quality.get("contact_zone") or {}
@@ -413,7 +380,6 @@ def _project_bins(
         excluded=contact.exclusion_reason,
         dependencies=(contact,),
     )
-    nominal = _nominal_bins(row, profile)
     for kind in (
         FactKind.LANDING_LANE,
         FactKind.LANDING_DEPTH,
@@ -480,6 +446,6 @@ def project_geometry(
         landing = _landing(projection, row, contact)
         result[row["ball_event_id"]].append(landing)
         _project_bins(
-            projection, row, contact, landing, profiles.get(row["profile_id"])
+            projection, row, contact, landing, nominal_landing_bins(row, profiles)
         )
     return result

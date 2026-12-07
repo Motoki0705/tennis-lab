@@ -18,10 +18,12 @@ from src.tennis_scene.analytics.facts.contracts import (
 )
 from src.tennis_scene.analytics.facts.observations import LINE_RESULTS
 from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS, candidate_values
+from src.tennis_scene.analytics.metrics import MatchPointId
 
 SERVE_ATTEMPTS = "serve_attempts"
 GT_ATTEMPTS = "point_outcome_gt_serve_attempts"
 SERVE_RESULTS = frozenset(("in", "fault", "let"))
+PRIOR_CONFLICT = "conflicting_prior_serve_evidence"
 CONTINUATION_REASONS = frozenset(
     (
         "multiple_candidates",
@@ -44,8 +46,50 @@ class _Attempt:
     sequence: Record | None = None
     sequence_source: FactSource | None = None
 
+    @property
+    def evidence(self) -> Record:
+        return self.row["evidence_json"] if self.row is not None else {}
+
+    @property
+    def canonical_index(self) -> int | None:
+        index = self.evidence.get("canonical_attempt_index")
+        return index if type(index) is int else None
+
     def support(self, field: str) -> Record:
         return self.sequence.get("facts", {}).get(field, {}) if self.sequence else {}
+
+
+def _overlap_candidates(
+    evidence: Record,
+    source: FactSource,
+    column: str,
+) -> tuple[Candidate, ...]:
+    candidates = []
+    seen = set()
+    for index, observation in enumerate(evidence.get("overlapping_observations", ())):
+        value = observation[column]
+        if value is None or value == "unknown" or value in seen:
+            continue
+        seen.add(value)
+        candidates.append(
+            Candidate(
+                value,
+                replace(
+                    source,
+                    kind=SourceKind(observation["source_kind"]),
+                    field=f"evidence_json/overlapping_observations/{index}/{column}",
+                ),
+            )
+        )
+    return tuple(candidates)
+
+
+def _unanimous_candidate(candidates: tuple[Candidate, ...]) -> Candidate | None:
+    if candidates and all(
+        candidate.value == candidates[0].value for candidate in candidates
+    ):
+        return candidates[0]
+    return None
 
 
 def _landing_candidates(landings: list[FactRecord]) -> tuple[Candidate, ...]:
@@ -75,10 +119,11 @@ def _project_attempt(
     correspondence: FactRecord | None,
     path_available: bool,
     prior: PreviousAttempt,
+    prior_conflicts: tuple[FactRecord, ...] = (),
 ) -> tuple[FactRecord, FactRecord]:
     row, sequence = attempt.row, attempt.sequence
     subject = attempt.subject
-    evidence = row["evidence_json"] if row is not None else {}
+    evidence = attempt.evidence
     holds = tuple(sequence.get("hold_reasons", ())) if sequence is not None else ()
     contact = contacts.get(subject.event_id) if subject.event_id is not None else None
     dependencies = tuple(
@@ -111,6 +156,11 @@ def _project_attempt(
             if seq_source
             else source,
         )
+        candidates += tuple(
+            candidate
+            for candidate in _overlap_candidates(evidence, source, column)
+            if all(existing.value != candidate.value for existing in candidates)
+        )
         value = row[column] if row is not None else support.get("confirmed")
         if value == "unknown":
             value = None
@@ -121,19 +171,21 @@ def _project_attempt(
             or f"{column}_unresolved"
         )
         if value is not None and evidence.get("point_context_reason"):
-            candidates = candidate_values(
-                (value, *(candidate.value for candidate in candidates)), source
-            )
+            if all(candidate.value != value for candidate in candidates):
+                candidates = (Candidate(value, source), *candidates)
             value = None
         deps, blocked = dependencies, blockers
-        if kind == FactKind.SERVE_NUMBER and prior:
-            deps = (*deps, *prior)
-            if reason in CONTINUATION_REASONS:
-                blocked = (*blocked, *prior)
-                if prior[1].decision == Decision.HELD:
-                    reason = "prior_serve_result_unresolved"
-                elif prior[0].decision == Decision.HELD:
-                    reason = "prior_serve_number_unresolved"
+        if kind == FactKind.SERVE_NUMBER:
+            if reason == PRIOR_CONFLICT:
+                blocked = (*blocked, *prior_conflicts)
+            elif prior:
+                deps = (*deps, *prior)
+                if reason in CONTINUATION_REASONS:
+                    blocked = (*blocked, *prior)
+                    if prior[1].decision == Decision.HELD:
+                        reason = "prior_serve_result_unresolved"
+                    elif prior[0].decision == Decision.HELD:
+                        reason = "prior_serve_number_unresolved"
         if kind == FactKind.SERVE_RESULT and value is None and not candidates:
             if holds and len(holds) == 1 and not evidence.get("result_reason"):
                 reason = holds[0]
@@ -148,11 +200,7 @@ def _project_attempt(
                     deps = (*deps, *land)
         # Ranked alternatives are absent from the sequence projection. A sole
         # known value can be retained even if a supporting path leaves it blank.
-        first = (
-            candidates[0]
-            if candidates and all(c.value == candidates[0].value for c in candidates)
-            else None
-        )
+        first = _unanimous_candidate(candidates)
         records.append(
             projection.add(
                 kind,
@@ -174,6 +222,52 @@ def _project_attempt(
     return records[0], records[1]
 
 
+def _conflicting_attempt_facts(
+    projection: Projection,
+    attempt: _Attempt,
+    number: FactRecord,
+    result: FactRecord,
+    contacts: dict[int, FactRecord],
+) -> tuple[FactRecord, ...]:
+    conflicts = attempt.evidence.get("overlapping_conflicts", ())
+    if not conflicts or attempt.source.kind == SourceKind.MANUAL_CONFIRMED:
+        return ()
+    blockers = tuple(
+        fact
+        for field, fact in (("serve_number", number), ("result", result))
+        if (field in conflicts or "source_time" in conflicts)
+        and fact.decision == Decision.HELD
+    )
+    if "replay_index" not in conflicts or number.decision == Decision.NOT_APPLICABLE:
+        return blockers
+    # The stored replay dispute can invalidate numbering even when the
+    # attempt's own number and result agree across views.
+    source = replace(attempt.source, field="replay_index")
+    candidates = _overlap_candidates(attempt.evidence, source, "replay_index")
+    event_id = attempt.subject.event_id
+    replay = projection.add(
+        FactKind.SERVE_REPLAY_INDEX,
+        attempt.subject,
+        source,
+        prediction=_unanimous_candidate(candidates),
+        candidates=candidates,
+        reason="overlapping_serve_evidence_conflict",
+        dependencies=(contacts[event_id],) if event_id is not None else (),
+    )
+    return (*blockers, replay)
+
+
+def _attempt_group(
+    projection: Projection, attempt: _Attempt, point_id: int
+) -> MatchPointId | int:
+    # S3 assigns canonical indexes before distributing rows to the clip that
+    # supplied each observation. Sequence and unlinked rows retain local order.
+    key = projection.points[point_id]["match_point_key"]
+    if attempt.canonical_index is not None and key is not None:
+        return MatchPointId(attempt.subject.match_context_id, key)
+    return point_id
+
+
 def project_serves(
     projection: Projection,
     sequence: dict[int, tuple[FactRecord, bool]],
@@ -187,7 +281,7 @@ def project_serves(
         if row["source_kind"] == SourceKind.MATCH_SEQUENCE
     }
     consumed = set()
-    by_point: dict[int, list[_Attempt]] = defaultdict(list)
+    by_point: dict[MatchPointId | int, list[_Attempt]] = defaultdict(list)
     seq_for_point = {}
     for row in projection.tables.get(SEQUENCE_POINTS, ()):
         correspondence, path = sequence[row["id"]]
@@ -235,27 +329,47 @@ def project_serves(
                 by_point[point_id].append(_from_row(projection, merged, detail, source))
     for row in raw:
         if row["id"] not in consumed:
-            by_point[row["point_id"]].append(_from_row(projection, row))
-    for point_id, attempts in by_point.items():
-        point_correspondence, has_path = seq_for_point.get(point_id, (None, False))
-        prior = None
-        for attempt in sorted(
-            attempts,
-            key=lambda item: (
-                item.subject.frame is None,
-                item.subject.frame or 0,
-                item.index,
-                item.source.row_id,
-            ),
-        ):
-            prior = _project_attempt(
+            attempt = _from_row(projection, row)
+            by_point[_attempt_group(projection, attempt, row["point_id"])].append(
+                attempt
+            )
+    for key, attempts in by_point.items():
+        if isinstance(key, MatchPointId):
+            attempts.sort(
+                key=lambda item: (item.canonical_index or 0, item.source.row_id)
+            )
+        else:
+            attempts.sort(
+                key=lambda item: (
+                    item.subject.frame is None,
+                    item.subject.frame or 0,
+                    item.index,
+                    item.source.row_id,
+                )
+            )
+        previous: dict[int, tuple[FactRecord, FactRecord]] = {}
+        conflicts: tuple[FactRecord, ...] = ()
+        for attempt in attempts:
+            point_id = attempt.subject.point_id
+            assert point_id is not None
+            point_correspondence, has_path = seq_for_point.get(point_id, (None, False))
+            number, result = _project_attempt(
                 projection,
                 attempt,
                 contacts,
                 landings,
                 point_correspondence,
                 has_path,
-                prior,
+                previous.get(point_id),
+                conflicts,
+            )
+            previous[point_id] = (number, result)
+            conflicts += _conflicting_attempt_facts(
+                projection,
+                attempt,
+                number,
+                result,
+                contacts,
             )
 
 

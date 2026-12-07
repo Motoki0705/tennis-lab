@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
@@ -674,6 +674,29 @@ def representative_landing_bins(
     if contact_side and landing_side:
         bins["landing_course"] = "crosscourt" if contact_side != landing_side else "down_the_line"
     return bins
+
+
+def nominal_landing_bins(
+    row: Mapping[str, Any] | None, profiles: Mapping[int, CourtNetProfile],
+) -> dict[str, str]:
+    """Read representative bins from the stored landing, contact and court profile."""
+    if row is None or row.get("landing_depth_m") is None:
+        return {}
+    quality = row["quality_json"]
+    landing = quality.get("landing_analysis_xyz_m")
+    profile = profiles.get(row["profile_id"]) if "profile_id" in row else None
+    match_format = quality.get("match_format")
+    if landing is None or profile is None or match_format not in ("singles", "doubles"):
+        return {}
+    contact = quality.get("contact_analysis_xyz_m")
+    width = profile.singles_width_m if match_format == "singles" else profile.doubles_width_m
+    return representative_landing_bins(
+        landing[0],
+        row["landing_depth_m"],
+        half_width=width / 2,
+        contact_x=contact[0] if contact is not None else None,
+        radius=profile.ball_radius_m,
+    )
 
 
 def _resolve_landing_bin(

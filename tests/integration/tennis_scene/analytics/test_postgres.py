@@ -1091,13 +1091,15 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     output = capsys.readouterr()
     assert output.out == "" and "No ingest_runs record" in output.err
 
-    match_facts = ["facts", *match_export]
-    assert main(match_facts) == 0
-    first_facts = capsys.readouterr()
-    assert main(match_facts) == 0
-    assert capsys.readouterr() == first_facts
-    assert first_facts.err == f"sha256={sha256(first_facts.out.encode('utf-8')).hexdigest()}\n"
-    ledger = json.loads(first_facts.out)
+    match_facts = [*command_prefix, "facts", *match_export]
+    first_facts, second_facts = [
+        subprocess.run(match_facts, capture_output=True, check=True, timeout=15)
+        for _ in range(2)
+    ]
+    assert first_facts.stdout == second_facts.stdout
+    assert first_facts.stderr == second_facts.stderr
+    assert first_facts.stderr == f"sha256={sha256(first_facts.stdout).hexdigest()}\n".encode("ascii")
+    ledger = json.loads(first_facts.stdout)
     assert ledger["schema_version"] == "analytics_facts.v1"
     assert ledger["scope"]["match_context_id"] == own["match_contexts"]
     assert {fact["subject"]["clip_db_id"] for fact in ledger["records"]} == {own["clips"]}

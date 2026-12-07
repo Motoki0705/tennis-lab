@@ -25,6 +25,7 @@ class FactKind(StrEnum):
     CONTACT_ZONE = "contact_zone"
     SERVE_NUMBER = "serve_number"
     SERVE_RESULT = "serve_result"
+    SERVE_REPLAY_INDEX = "serve_replay_index"
     POINT_CORRESPONDENCE = "point_correspondence"
     POINT_SERVER_TEAM = "point_server_team"
     POINT_SERVER_PAIR = "point_server_pair"
@@ -149,6 +150,16 @@ class FactRecord:
         return self.source.fact_id(self.kind)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.kind, FactKind):
+            raise ValueError(f"{self.id}: unknown fact kind")
+        if not isinstance(self.decision, Decision):
+            raise ValueError(f"{self.id}: unknown decision")
+        if self.chain is not None and not isinstance(self.chain, Chain):
+            raise ValueError(f"{self.id}: unknown hold chain")
+        if self.prediction_missing_reason is not None and not isinstance(
+            self.prediction_missing_reason, MissingPrediction
+        ):
+            raise ValueError(f"{self.id}: unknown prediction missing reason")
         if self.decision == Decision.CONFIRMED:
             if self.value is None or any(
                 (
@@ -174,7 +185,7 @@ class FactRecord:
                 Chain.INHERITED if self.blocking_dependencies else Chain.ROOT
             ):
                 raise ValueError(f"{self.id}: invalid hold chain")
-        elif self.decision == Decision.NOT_APPLICABLE:
+        else:
             if (
                 not self.exclusion_reason
                 or self.value is not None
@@ -192,8 +203,6 @@ class FactRecord:
                 raise ValueError(
                     f"{self.id}: an out-of-scope fact requires an exclusion reason"
                 )
-        else:
-            raise ValueError(f"{self.id}: unknown decision")
         if not set(self.blocking_dependencies) <= set(self.dependencies):
             raise ValueError(f"{self.id}: blockers must be listed among dependencies")
 

@@ -58,6 +58,37 @@ def _auto_values(evidence: Record, field: str) -> Iterable[Any]:
             yield edge[field.removesuffix("_team")]
 
 
+def _terminal_subject(
+    projection: Projection,
+    subject: FactSubject,
+    point: Record | None,
+    sequence_facts: Record,
+) -> FactSubject:
+    evidence = point["evidence_json"] if point is not None else {}
+    event_id = evidence.get("terminal_ball_event_id")
+    if event_id is None:
+        source_id = evidence.get("terminal_source_event_id") or sequence_facts.get(
+            "terminal_event_id",
+            {},
+        ).get("confirmed")
+        if source_id is not None:
+            event_id = projection.event_ids.get((subject.clip_db_id, source_id))
+    event = projection.events[event_id] if event_id is not None else None
+    if event is not None:
+        frame = event["frame"]
+    elif point is not None:
+        frame = point["end_frame"]
+    else:
+        frame = sequence_facts.get("point_end", {}).get("confirmed")
+    return replace(
+        subject,
+        frame=frame,
+        end_frame=None,
+        event_id=event_id,
+        source_event_id=event["source_event_id"] if event is not None else None,
+    )
+
+
 def _raw_point(
     projection: Projection,
     subject: FactSubject,
@@ -123,11 +154,19 @@ def _raw_point(
                     and court.subject.end_frame is not None
                     and court.subject.frame <= frame < court.subject.end_frame
                 )
-        cause_reason = (
-            evidence.get("point_outcome_hold_reason")
-            if kind == FactKind.TERMINAL_CAUSE
-            else None
-        )
+        cause_reason = None
+        if kind == FactKind.TERMINAL_CAUSE:
+            cause_reason = evidence.get("point_outcome_hold_reason")
+            if (
+                value == "unknown"
+                and point is not None
+                and point["outcome_prediction_id"] is not None
+            ):
+                cause_reason = (
+                    cause_reason
+                    or evidence.get("cause_hold_reason")
+                    or evidence.get("hold_reason")
+                )
         no_point = point is not None and point["score_status"] == "not_point"
         reason = role_reason or cause_reason or support.get("hold_reason")
         if point is not None and point["score_status"] == "multiple_points":
@@ -164,9 +203,11 @@ def _raw_point(
             if all(candidate.value != value for candidate in candidates):
                 candidates = (Candidate(value, source), *candidates)
             value = None
-        target = subject
-        if point is not None and kind == FactKind.TERMINAL_CAUSE:
-            target = replace(subject, frame=point["end_frame"], end_frame=None)
+        target = (
+            _terminal_subject(projection, subject, point, sequence_facts)
+            if kind == FactKind.TERMINAL_CAUSE
+            else subject
+        )
         prediction = candidates[0] if len(candidates) == 1 else None
         projection.add(
             kind,

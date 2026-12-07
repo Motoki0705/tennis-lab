@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.facts.contracts import (
     FactKind,
@@ -12,6 +14,13 @@ from src.tennis_scene.analytics.facts.contracts import (
     Scope,
 )
 from src.tennis_scene.analytics.facts.reader import project_facts
+from src.tennis_scene.analytics.identity.pairs import (
+    IdentitySpan,
+    TeamAnchor,
+    resolve_teams,
+    stable_roster_spans,
+)
+from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
 
 Row = dict[str, Any]
 
@@ -67,8 +76,42 @@ def _point(row_id: int = 1, **fields: Any) -> Row:
     }
 
 
+def _identity(row_id: int, **fields: Any) -> Row:
+    return {
+        "clip_id": 1,
+        "id": row_id,
+        "local_player_id": 10 + row_id,
+        "start_frame": 0,
+        "end_frame": 90,
+        "resolution_status": "unresolved",
+        "global_player_id": None,
+        "mapping_version": "identity.v1",
+        "evidence_json": {"source": "auto_link", "reason": "low_margin"},
+        **fields,
+    }
+
+
+def _pair(row_id: int, **fields: Any) -> Row:
+    return {
+        "clip_id": 1,
+        "id": row_id,
+        "court_side": None,
+        "start_frame": 10,
+        "end_frame": 90,
+        "first_identity_map_id": None,
+        "second_identity_map_id": None,
+        "pair_key": None,
+        "scoring_team": None,
+        "resolution_status": "unresolved",
+        "assignment_version": "pair.v1",
+        "evidence_json": {},
+        **fields,
+    }
+
+
 def _ledger(**tables: list[Row]) -> FactLedger:
-    return project_facts({"clips": [_clip()], **tables}, Scope(1, 1, 2))
+    ledger: FactLedger = project_facts({"clips": [_clip()], **tables}, Scope(1, 1, 2))
+    return ledger
 
 
 def _record(
@@ -185,56 +228,27 @@ def test_hitter_uses_the_ranked_saved_candidate_even_when_the_rule_abstains() ->
 
 
 def test_held_scoring_team_and_rule_server_trace_to_the_unresolved_identity() -> None:
-    identity = {
-        "clip_id": 1,
-        "id": 1,
-        "local_player_id": 11,
-        "start_frame": 10,
-        "end_frame": 90,
-        "resolution_status": "unresolved",
-        "global_player_id": None,
-        "mapping_version": "identity.v1",
-        "evidence_json": {"source": "auto_link", "reason": "low_margin"},
-    }
-    pair = {
-        "clip_id": 1,
-        "id": 1,
-        "court_side": None,
-        "start_frame": 10,
-        "end_frame": 90,
-        "first_identity_map_id": None,
-        "second_identity_map_id": None,
-        "pair_key": None,
-        "scoring_team": None,
-        "resolution_status": "unresolved",
-        "assignment_version": "pair.v1",
-        "evidence_json": {
-            "pair_missing_reason": "global_identity_unresolved",
-            "scoring_team_missing_reason": "court_pair_unresolved",
-        },
-    }
     ledger = _ledger(
         player_identity_maps=[
-            identity,
-            {
-                **identity,
-                "id": 2,
-                "local_player_id": 13,
-                "global_player_id": "p3",
-                "resolution_status": "resolved",
-            },
+            _identity(1),
+            _identity(2, global_player_id="p3", resolution_status="resolved"),
         ],
         team_pair_assignments=[
-            pair,
-            {
-                **pair,
-                "id": 2,
-                "first_identity_map_id": 2,
-                "pair_key": "p3",
-                "scoring_team": "A",
-                "resolution_status": "resolved",
-                "evidence_json": {},
-            },
+            _pair(
+                1,
+                first_identity_map_id=1,
+                evidence_json={
+                    "pair_missing_reason": "global_identity_unresolved",
+                    "scoring_team_missing_reason": "court_pair_unresolved",
+                },
+            ),
+            _pair(
+                2,
+                first_identity_map_id=2,
+                pair_key="p3",
+                scoring_team="A",
+                resolution_status="resolved",
+            ),
         ],
         points=[
             _point(
@@ -258,6 +272,110 @@ def test_held_scoring_team_and_rule_server_trace_to_the_unresolved_identity() ->
     assert _record(ledger, "player_identity", 2).value == "p3"
     assert _record(ledger, "court_pair", 2).value == "p3"
     assert _record(ledger, "scoring_team", 2).value == "A"
+
+
+def test_scoring_team_keeps_the_opposing_anchor_vote() -> None:
+    left, right = ("p1",), ("p2",)
+    resolution = resolve_teams(
+        {(left, right)},
+        (
+            TeamAnchor(
+                left, right, "A", {"serving_members": ["p1"], "server_team": "A"}
+            ),
+            TeamAnchor(
+                right, left, "A", {"serving_members": ["p2"], "server_team": "A"}
+            ),
+        ),
+    )
+    ledger = _ledger(
+        team_pair_assignments=[
+            _pair(
+                row_id,
+                pair_key=members[0],
+                evidence_json={
+                    "global_player_ids": list(members),
+                    "scoring_team_missing_reason": resolution.reason,
+                    **resolution.evidence_for(members),
+                },
+            )
+            for row_id, members in enumerate((left, right), 1)
+        ]
+    )
+    for row_id in (1, 2):
+        held = _record(ledger, "scoring_team", row_id)
+        assert held.hold_reason == "conflicting_scoring_anchors"
+        assert {candidate.value for candidate in held.candidates} == {"A", "B"}
+        assert (
+            held.prediction is None and held.prediction_missing_reason == "no_candidate"
+        )
+
+
+def test_pair_hold_without_participant_evidence_does_not_cite_overlapping_tracks() -> (
+    None
+):
+    frames = 12
+    starts = (-3.0, 0.1, 4.0, 1.5)
+    roots: NDArray[np.float32] = np.zeros((4, frames, 3), dtype=np.float32)
+    roots[:, :, 1] = np.asarray(starts)[:, None]
+    valid: NDArray[np.bool_] = np.ones((4, frames), dtype=bool)
+    valid[2] = False
+    ids = [None, None, None, "p4"]
+    identities = [
+        IdentitySpan(index, 11 + index, 0, frames, player, {})
+        for index, player in enumerate(ids)
+    ]
+    [span] = stable_roster_spans(roots, valid, identities, fps=30.0, size=1)
+    assert span.reason == "global_identity_unresolved"
+    # S3 drops participant links in this stored row. The overlapping ID rows
+    # include both the net-deadband track and the invalid track.
+    ledger = _ledger(
+        player_identity_maps=[
+            _identity(1, end_frame=frames),
+            _identity(2, end_frame=frames),
+            _identity(3, end_frame=frames),
+        ],
+        team_pair_assignments=[
+            _pair(
+                1,
+                start_frame=span.start,
+                end_frame=span.end,
+                evidence_json={"pair_missing_reason": span.reason},
+            )
+        ],
+    )
+    held = _record(ledger, "court_pair", 1)
+    assert held.hold_reason == "global_identity_unresolved"
+    assert held.chain == "root"
+    assert held.blocking_dependencies == ()
+
+
+def test_unknown_identity_source_is_rejected() -> None:
+    with pytest.raises(ValueError, match="identity source.*unknown_model"):
+        _ledger(
+            player_identity_maps=[
+                _identity(1, evidence_json={"source": "unknown_model"})
+            ]
+        )
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"kind": "shot_whatever"}, "unknown fact kind"),
+        (
+            {"prediction": None, "prediction_missing_reason": "typo"},
+            "unknown prediction missing reason",
+        ),
+    ],
+)
+def test_closed_fact_vocabularies_reject_unknown_values(
+    fields: Row, error: str
+) -> None:
+    original = _record(
+        _ledger(ball_events=[_event(status="uncertain")]), "contact_kind", 1
+    )
+    with pytest.raises(ValueError, match=error):
+        replace(original, **fields)
 
 
 def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() -> None:
@@ -341,6 +459,121 @@ def _fact(value: Any = None, *candidates: Any, hold: str | None = None) -> Row:
     return {"confirmed": value, "candidates": list(candidates), "hold_reason": hold}
 
 
+def _serve_view(
+    event: int,
+    clip: int,
+    time: float,
+    number: int,
+    result: str,
+    replay: int = 0,
+) -> ServeView:
+    return ServeView(
+        {
+            "clip_id": clip,
+            "point_id": clip,
+            "ball_event_id": event,
+            "serve_number": number,
+            "replay_index": replay,
+            "result": result,
+            "source_kind": "derived_v4_score",
+            "fault_cause": "net_fault" if result == "fault" else None,
+            "evidence_json": {
+                "number_reason": "confirmed_start_and_transitions",
+                "replay_reason": None,
+                "result_reason": result,
+            },
+        },
+        time,
+        0.0,
+        5.0,
+        30.0,
+    )
+
+
+def _merged_serve_ledger(*views: ServeView) -> FactLedger:
+    merged, _ = merge_serve_views(list(views))
+    local_indexes: dict[int, int] = {}
+    for row_id, row in enumerate(merged, 1):
+        local = row["point_id"]
+        row["id"] = row_id
+        row["attempt_index"] = local_indexes.get(local, 0)
+        local_indexes[local] = row["attempt_index"] + 1
+    return _ledger(
+        clips=[_clip(), _clip(2)],
+        points=[_point(), _point(2, clip_id=2)],
+        ball_events=[
+            _event(
+                view.row["ball_event_id"],
+                round(view.source_time_s * 30),
+                clip_id=view.row["clip_id"],
+                point_id=view.row["point_id"],
+            )
+            for view in views
+            if view.source_time_s is not None
+        ],
+        serve_attempts=merged,
+    )
+
+
+@pytest.mark.parametrize("later_clip", [1, 2], ids=["same_clip", "other_clip"])
+def test_serve_number_follows_the_original_conflict_across_attempts_and_clips(
+    later_clip: int,
+) -> None:
+    ledger = _merged_serve_ledger(
+        _serve_view(5, 1, 0.5, 1, "fault"),
+        _serve_view(10, 2, 0.51, 2, "let"),
+        _serve_view(17, 1, 1.2, 2, "let"),
+        _serve_view(21, later_clip, 1.8, 2, "in"),
+    )
+    original_number = _record(ledger, "serve_number", 1)
+    original_result = _record(ledger, "serve_result", 1)
+    assert original_number.chain == original_result.chain == "root"
+    for row_id in (2, 3):
+        later = _record(ledger, "serve_number", row_id)
+        assert later.chain == "inherited"
+        assert later.hold_reason == "conflicting_prior_serve_evidence"
+        assert set(later.blocking_dependencies) == {
+            original_number.id,
+            original_result.id,
+        }
+
+
+def test_serve_keeps_conflicting_saved_overlap_candidates() -> None:
+    ledger = _merged_serve_ledger(
+        _serve_view(5, 1, 0.5, 1, "fault"),
+        _serve_view(10, 2, 0.51, 2, "let"),
+    )
+    for kind, values in (("serve_number", {1, 2}), ("serve_result", {"fault", "let"})):
+        held = _record(ledger, kind, 1)
+        assert held.hold_reason == "overlapping_serve_evidence_conflict"
+        assert {candidate.value for candidate in held.candidates} == values
+        assert all(
+            candidate.source.table == "serve_attempts"
+            and candidate.source.row_id == 1
+            and "overlapping_observations" in candidate.source.field
+            for candidate in held.candidates
+        )
+        assert (
+            held.prediction is None and held.prediction_missing_reason == "no_candidate"
+        )
+
+
+def test_serve_number_can_trace_a_replay_only_conflict() -> None:
+    ledger = _merged_serve_ledger(
+        _serve_view(5, 1, 0.5, 1, "let", replay=0),
+        _serve_view(10, 2, 0.51, 1, "let", replay=1),
+        _serve_view(17, 2, 1.2, 1, "in", replay=2),
+    )
+    assert _record(ledger, "serve_number", 1).value == 1
+    assert _record(ledger, "serve_result", 1).value == "let"
+    later = _record(ledger, "serve_number", 2)
+    assert later.chain == "inherited"
+    replay = _record(ledger, "serve_replay_index", 1)
+    assert replay.chain == "root"
+    assert {candidate.value for candidate in replay.candidates} == {0, 1}
+    assert later.blocking_dependencies == (replay.id,)
+
+
 def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
     first, second = _event(point_id=1), _event(2, 50, point_id=1)
     sequence = {
@@ -416,6 +649,79 @@ def test_sequence_keeps_unranked_alternatives_and_a_prior_serve_hold() -> None:
         _record(ledger, "point_server_pair", 7).id,
     )
     assert _record(ledger, "score_before", 1).value == {"points": [0, 1]}
+
+
+@pytest.mark.parametrize(
+    "terminal_event_id", [2, None], ids=["terminal_event", "end_frame_only"]
+)
+def test_terminal_cause_cites_terminal_contact_instead_of_the_opening_serve(
+    terminal_event_id: int | None,
+) -> None:
+    ledger = _ledger(
+        points=[_point(evidence_json={"terminal_ball_event_id": terminal_event_id})],
+        ball_events=[
+            _event(1, 20, point_id=1),
+            _event(2, 64, point_id=1, kind="net", subtype="net_fault"),
+        ],
+        match_sequence_points=[
+            {
+                "id": 7,
+                "sequence_run_id": 3,
+                "clip_id": 1,
+                "point_id": 1,
+                "anchor_event_id": 1,
+                "anchor_frame": 20,
+                "evidence": {"same_point": True},
+                "facts": {},
+                "attempts": {},
+            }
+        ],
+    )
+    cause = _record(ledger, "terminal_cause", 1)
+    assert cause.value == "net_error" and cause.subject.point_id == 1
+    expected = (2, "e2", 64) if terminal_event_id is not None else (None, None, 70)
+    assert (
+        cause.subject.event_id,
+        cause.subject.source_event_id,
+        cause.subject.frame,
+    ) == expected
+    assert _record(ledger, "point_winner", 1).subject.event_id == 1
+
+
+@pytest.mark.parametrize(
+    ("evidence", "expected"),
+    [
+        (
+            {
+                "cause_hold_reason": "out_direction_uncertain",
+                "hold_reason": "less_specific",
+            },
+            "out_direction_uncertain",
+        ),
+        (
+            {"hold_reason": "serve_not_observed", "cause_hold_reason": None},
+            "serve_not_observed",
+        ),
+    ],
+)
+def test_auto_terminal_cause_preserves_the_saved_rule_hold(
+    evidence: Row, expected: str
+) -> None:
+    ledger = _ledger(
+        points=[
+            _point(
+                outcome_prediction_id=22,
+                terminal_cause="unknown",
+                terminal_cause_source="unknown",
+                evidence_json=evidence,
+            )
+        ]
+    )
+    held = _record(ledger, "terminal_cause", 1)
+    assert (
+        held.hold_reason == expected
+        and held.prediction_missing_reason == "no_candidate"
+    )
 
 
 def test_gt_and_reviewed_score_cite_separate_sources_and_keep_the_raw_hold() -> None:

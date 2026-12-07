@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     READABLE_DEFINITION_VERSIONS,
     SERVE_SUBTYPES,
-    representative_landing_bins,
+    nominal_landing_bins,
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -574,30 +574,9 @@ def _contact(
         zone=merged_contact_zone(measured),
         shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
         shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
-        nominal_landing_bins=_nominal_landing_bins(representative, profiles),
+        nominal_landing_bins=nominal_landing_bins(representative, profiles),
         practical_line_hold=line_hold,
     )
-
-
-def _nominal_landing_bins(row: Row | None, profiles: dict[int, CourtNetProfile]) -> dict[str, str]:
-    if row is None or row.get("landing_depth_m") is None:
-        return {}
-    quality = row["quality_json"]
-    landing = quality.get("landing_analysis_xyz_m")
-    profile = profiles.get(row["profile_id"]) if "profile_id" in row else None
-    match_format = quality.get("match_format")
-    if landing is None or profile is None or match_format not in ("singles", "doubles"):
-        return {}
-    contact = quality.get("contact_analysis_xyz_m")
-    width = profile.singles_width_m if match_format == "singles" else profile.doubles_width_m
-    bins: dict[str, str] = representative_landing_bins(
-        landing[0],
-        row["landing_depth_m"],
-        half_width=width / 2,
-        contact_x=contact[0] if contact is not None else None,
-        radius=profile.ball_radius_m,
-    )
-    return bins
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
     if (hold := local[0].row.get("evidence_json", {}).get(SEQUENCE_BINDING, {}).get("hold_reason")) is not None:
