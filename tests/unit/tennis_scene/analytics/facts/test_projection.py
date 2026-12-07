@@ -508,7 +508,7 @@ def test_reviewed_opening_replaces_the_team_hold_only_within_the_point() -> None
     assert [(row.subject.frame, row.subject.end_frame, row.decision, row.value) for row in teams] == [
         (10, 20, "held", None), (20, 71, "confirmed", "A"), (71, 90, "held", None),
     ]
-    assert opening_team_reading(ledger) == {1: {"home": ("A", 1)}}
+    assert opening_team_reading(read_view(ledger, ReadingMode.STRICT).records) == {1: {"home": ("A", 1)}}
     assert teams[1].source.kind == "reviewed_opening_serve"
 
 

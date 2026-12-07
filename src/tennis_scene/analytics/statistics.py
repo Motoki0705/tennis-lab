@@ -1424,7 +1424,9 @@ def _shot_sample(
             or metric_id == "conditional.landing_geometry_out_rate"
         ):
             sample = _practical_shot_result(metric_id, shot, filters, sample)
-    if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and sample.numerator_ids is not None:
+    if metric_id in SHOT_ANALYSIS_METRICS and "zone" in filters["bins"] and (
+        sample.numerator_ids is not None or sample.reason == OUTCOME_DEPENDENT_CONFIRMATION
+    ):
         sample = replace(sample, geometry_ids=shot.geometry_ids)
     if practical and sample.numerator_ids is not None:
         sources = _practical_bin_sources(shot, filters)

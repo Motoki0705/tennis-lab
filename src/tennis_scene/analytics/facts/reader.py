@@ -72,7 +72,19 @@ def project_facts(
     landings = project_geometry(projection, contacts)
     sequence = project_points(projection, pairs)
     project_serves(projection, sequence, contacts, landings)
-    labels = project_gt_labels(projection, sequence)
+    statistics_labels = {row["id"] for row in reviewed_labels if row["point_id"] is not None}
+    if statistics_policy is not None and statistics_policy.outcome_gt is not None:
+        gt = statistics_policy.outcome_gt
+        release_ids = {
+            row["id"] for row in tables.get("point_outcome_gt_releases", ())
+            if row["gt_sha256"] == gt.gt_sha256
+        }
+        statistics_labels.update(
+            row["id"] for row in tables.get("point_outcome_gt_labels", ())
+            if row["release_id"] in release_ids and row["point_id"] is not None
+            and gt.hold(row) is None
+        )
+    labels = project_gt_labels(projection, sequence, statistics_labels=frozenset(statistics_labels))
     project_gt_serves(projection, labels, contacts)
     add_saved_predictions(projection, landings)
     runs = tables.get("ingest_runs", ())

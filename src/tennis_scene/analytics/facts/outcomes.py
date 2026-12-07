@@ -356,6 +356,8 @@ def project_points(
 def project_gt_labels(
     projection: Projection,
     seq: dict[int, tuple[FactRecord, SelectedPoint | None]],
+    *,
+    statistics_labels: frozenset[int] = frozenset(),
 ) -> dict[int, FactSubject]:
     releases = {
         row["id"]: row["gt_sha256"]
@@ -435,7 +437,7 @@ def project_gt_labels(
             )
             or (
                 "terminal_cause_other"
-                if cause == "other"
+                if cause == "other" and row_id not in statistics_labels
                 else "terminal_cause_unknown"
                 if cause == "unknown"
                 else None

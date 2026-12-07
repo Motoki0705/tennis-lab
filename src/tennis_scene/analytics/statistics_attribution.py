@@ -5,17 +5,22 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from src.utils.tennis_scoring import Side, other_side
-
-if TYPE_CHECKING:
-    from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 
 Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
 _T = TypeVar("_T")
 _MISSING_ATTRIBUTION = "s3_shot_attribution_missing"
+
+
+class AttributionReading(Protocol):
+    def identity(self, row: Row) -> Row: ...
+
+    def pair(self, row: Row) -> Row: ...
+
+    def attribution(self, row: Row) -> Row: ...
 
 
 def only_known(values: Iterable[_T | None]) -> _T | None:
@@ -88,7 +93,7 @@ def opening_pair_assignments(
 
 
 class AttributionReader:
-    def __init__(self, tables: Tables, reading: StatisticsReading | None = None):
+    def __init__(self, tables: Tables, reading: AttributionReading | None = None):
         identities = tables["player_identity_maps"]
         assignments = tables["team_pair_assignments"]
         attributions = tables.get("shot_attributions", [])

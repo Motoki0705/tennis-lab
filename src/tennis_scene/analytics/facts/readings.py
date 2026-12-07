@@ -136,6 +136,16 @@ class AdoptedFact:
         }
 
 
+def confirmed_facts(records: Iterable[FactRecord]) -> tuple[AdoptedFact, ...]:
+    """Read confirmed observations independently of the available scope metadata."""
+    confirmed = Admission(None, adoption_basis=AdoptionBasis.CONFIRMED)
+    return tuple(
+        AdoptedFact(row, confirmed)
+        for row in sorted(records, key=lambda row: row.id)
+        if row.decision == Decision.CONFIRMED
+    )
+
+
 @dataclass(frozen=True)
 class FactReading:
     scope: Scope
@@ -159,6 +169,8 @@ def read_view(
     ledger: FactLedger, mode: ReadingMode, policy: FactPolicy | None = None
 ) -> FactReading:
     mode = ReadingMode(mode)
+    if mode == ReadingMode.STRICT and policy is None:
+        return FactReading(ledger.scope, mode, None, confirmed_facts(ledger.records), [])
     if mode != ReadingMode.STRICT and policy is None:
         raise ValueError(f"The {mode} reading requires a fact policy")
     assessed = admissions(ledger, policy)

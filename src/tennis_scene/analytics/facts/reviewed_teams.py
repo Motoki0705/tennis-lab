@@ -8,8 +8,8 @@ from dataclasses import asdict, dataclass
 
 from src.tennis_scene.analytics.export import Record
 from src.tennis_scene.analytics.facts.context import Projection, Tables
-from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
-from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.contracts import FactKind
+from src.tennis_scene.analytics.facts.readings import AdoptedFact
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     point_contains_event,
@@ -40,7 +40,8 @@ def bound_reviewed_labels(
     projection_ids = {row["id"] for row in tables.get("match_sequence_points", ())}
     candidates = [
         row for row in tables.get("point_outcome_gt_labels", ())
-        if row["evidence_json"].get(SEQUENCE_BINDING, {}).get("projection_id") in projection_ids
+        if "projection_id" in (binding := row["evidence_json"].get(SEQUENCE_BINDING, {}))
+        and (binding["projection_id"] is None or binding["projection_id"] in projection_ids)
     ]
     if gt_sha256 is not None:
         release_ids = {
@@ -106,9 +107,9 @@ def team_segments(
         yield left, right, matches[0] if len(matches) == 1 else None
 
 
-def opening_team_reading(ledger: FactLedger) -> dict[int, dict[str, tuple[Side, int]]]:
+def opening_team_reading(reading: Iterable[AdoptedFact]) -> dict[int, dict[str, tuple[Side, int]]]:
     assignments: dict[int, dict[str, tuple[Side, int]]] = defaultdict(dict)
-    for row in read_view(ledger, ReadingMode.STRICT).records:
+    for row in reading:
         original = row.original
         metadata = original.metadata or {}
         if original.kind != FactKind.SCORING_TEAM or "reviewed_opening" not in metadata:

@@ -131,6 +131,14 @@ def project_hitters(projection: Projection, contacts: dict[int, FactRecord]) -> 
         value = (
             row["local_player_id"] if row["resolution_status"] == "resolved" else None
         )
+        # Detection-only populations use the S3 hitter on the clip timeline,
+        # even when the predicted contact has no reconstructed point.
+        clip_local = (
+            contact.exclusion_reason == "outside_point"
+            and contact.subject.point_id is None
+            and contact.source.kind in (SourceKind.RULE, SourceKind.MODEL)
+            and (contact.metadata or {}).get("statistical_eligible") is True
+        )
         projection.add(
             FactKind.SHOT_HITTER,
             contact.subject,
@@ -139,7 +147,7 @@ def project_hitters(projection: Projection, contacts: dict[int, FactRecord]) -> 
             prediction=best,
             candidates=candidates,
             reason=row["rejection_reason"] or "hitter_unresolved",
-            excluded=contact.exclusion_reason,
+            excluded=None if clip_local else contact.exclusion_reason,
             dependencies=(contact,),
             metadata={
                 "resolution_status": row["resolution_status"],

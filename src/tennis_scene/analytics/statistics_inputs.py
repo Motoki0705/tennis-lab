@@ -8,9 +8,13 @@ from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.facts.context import Projection
-from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger, Scope
+from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger
 from src.tennis_scene.analytics.facts.observations import project_pairs
-from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.readings import (
+    ReadingMode,
+    confirmed_facts,
+    read_view,
+)
 from src.tennis_scene.analytics.facts.reviewed_teams import opening_team_reading
 from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.geometry import (
@@ -773,12 +777,9 @@ def statistics_input(
         if ledger is None:
             projection = Projection(tables)
             project_pairs(projection, reviewed_labels=reviewed_by_clip.values())
-            [match] = tables["match_contexts"]
-            ledger = FactLedger(
-                Scope(match["owner_team_id"], match["ingest_run_id"], match["id"]),
-                tuple(projection.records.values()),
-            )
-        reviewed_pairs = opening_team_reading(ledger)
+            reviewed_pairs = opening_team_reading(confirmed_facts(projection.records.values()))
+        else:
+            reviewed_pairs = opening_team_reading(read_view(ledger, ReadingMode.STRICT).records)
         for point_id, picked in gt_points.items():
             binding = picked.label["evidence_json"][SEQUENCE_BINDING]
             if binding["hold_reason"] is not None:
