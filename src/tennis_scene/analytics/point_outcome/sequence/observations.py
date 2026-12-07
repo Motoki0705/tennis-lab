@@ -71,6 +71,7 @@ class ClipObservation:
     ambiguous_order: frozenset[str] = frozenset()
     dead_ball_windows: tuple[tuple[int, int], ...] = ()
     restart_blockers: tuple[int, ...] = ()
+    unadopted_shot_frames: tuple[int, ...] = ()
     ball_out_of_reach: NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
@@ -103,6 +104,11 @@ class ClipObservation:
             raise ValueError(
                 f"{self.clip_id}: excluded contact window outside the clip"
             )
+        if any(
+            not 0 <= frame < len(self.track.valid)
+            for frame in (*self.restart_blockers, *self.unadopted_shot_frames)
+        ):
+            raise ValueError(f"{self.clip_id}: excluded shot outside the clip")
 
     def roster(self, frame: int) -> CourtRoster | None:
         return next(

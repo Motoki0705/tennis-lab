@@ -109,6 +109,7 @@ def infer_local_point(
             serving_players=serving_players,
             dead_ball_windows=clip.dead_ball_windows,
             restart_blockers=clip.restart_blockers,
+            unadopted_shot_frames=clip.unadopted_shot_frames,
             ball_out_of_reach=clip.ball_out_of_reach,
         )
     by_id = {event.source_event_id: event for event in events}

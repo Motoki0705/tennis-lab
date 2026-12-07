@@ -381,8 +381,9 @@ def predict_point(
     one_point_per_clip: bool = False,
     serving_players: Mapping[str, str | int] | None = None,
     dead_ball_windows: Sequence[tuple[int, int]] = (),
-    restart_blockers: Sequence[int] = (),
+    restart_blockers: Sequence[int] | None = None,
     ball_out_of_reach: NDArray[np.bool_] | None = None,
+    unadopted_shot_frames: Sequence[int] | None = None,
 ) -> PointOutcome:
     if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
@@ -399,13 +400,7 @@ def predict_point(
         bounded_contacts=bounded_contacts,
         excluded_contact_windows=excluded_contact_windows,
     )
-    continuation_only = (
-        mode == "auto_events"
-        and original.serve_attempts
-        and original.serve_attempts[-1].result == "unknown"
-        and original.cause_detail != "serve_volleyed_before_bounce"
-    )
-    if not one_point_per_clip or (original.winner_side is not None and not continuation_only):
+    if not one_point_per_clip:
         return original
     from src.tennis_scene.analytics.point_outcome.whole_clip import explain_clip
 
@@ -424,6 +419,7 @@ def predict_point(
         dead_ball_windows=dead_ball_windows,
         restart_blockers=restart_blockers,
         ball_out_of_reach=ball_out_of_reach,
+        unadopted_shot_frames=unadopted_shot_frames,
     )
 
 
@@ -441,6 +437,7 @@ def _predict_ordered(
     full_clip: bool = False,
     play_serve_id: str | None = None,
     ball_out_of_reach: NDArray[np.bool_] | None = None,
+    unadopted_shot_frames: Sequence[int] | None = None,
 ) -> PointOutcome:
     annotated = mode != "auto_events"
     evidence = FlightEvidence(
@@ -453,6 +450,7 @@ def _predict_ordered(
         interval_timing=bounded_contacts,
         use_uncovered_motion=full_clip,
         ball_out_of_reach=ball_out_of_reach,
+        unadopted_shot_frames=unadopted_shot_frames,
     )
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format

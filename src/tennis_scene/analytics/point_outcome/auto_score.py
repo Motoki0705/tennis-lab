@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
@@ -213,12 +213,12 @@ class AutoScoreLedger:
     empty_clips: dict[int, CandidateScoreState]
 
 
-def _rank_point_predictions(
-    step: CandidateStep[ScoreTransition], evidence: Mapping[str, Any]
-) -> CandidateStep[ScoreTransition]:
+def _point_prediction_weights(
+    transitions: Sequence[ScoreTransition], evidence: Mapping[str, Any]
+) -> list[float] | None:
     decision = evidence.get("point_prediction")
     if decision is None:
-        return step
+        return None
     scores: dict[int, float] = {}
     for row in decision["hypotheses"]:
         if (side := row["winner_side"]) is not None:
@@ -228,7 +228,7 @@ def _rank_point_predictions(
         side = side_for_team(edge.winner, edge.before.team_a_court_side)
         return scores.get(side, 0.0)
 
-    return replace(step, transitions=tuple(sorted(step.transitions, key=preference, reverse=True)))
+    return [preference(edge) for edge in transitions]
 
 
 def reconstruct_auto_ledger(
@@ -308,7 +308,7 @@ def reconstruct_auto_ledger(
         observation_policy=config["observation_policy"], limit=config["candidate_limit"],
     )
     states = [
-        CandidateScoreState(_rank_point_predictions(step, evidence), evidence)
+        CandidateScoreState(step, evidence)
         for step, evidence in zip(steps, observations, strict=True)
     ]
     return AutoScoreLedger(
@@ -351,6 +351,7 @@ def _game_count_estimate(counts: set[CountPair]) -> dict[str, Any]:
 
 def score_evidence(state: CandidateScoreState) -> dict[str, Any]:
     step = state.step
+    weights = _point_prediction_weights(step.transitions, state.observations)
     return {
         "source": AUTO_SCORE_SOURCE,
         "hold_reason": step.hold_reason,
@@ -367,4 +368,5 @@ def score_evidence(state: CandidateScoreState) -> dict[str, Any]:
             ),
         },
         "transitions": [edge.to_record() for edge in step.transitions],
+        **({"transition_weights": weights} if weights is not None else {}),
     }

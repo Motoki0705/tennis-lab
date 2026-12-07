@@ -95,3 +95,28 @@ def test_held_outcome_evidence_changes_the_saved_path_without_rejecting_an_edge(
         for i, arc in enumerate(branch, start=1)
     ]
     assert most_likely_transitions(rows) == [rows[1]]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_equally_supported_paths_only_predict_where_they_agree(reverse: bool) -> None:
+    layers = (
+        (Arc(0, 1, 1, 0, EvidenceCost()), Arc(0, 2, 1, 1, EvidenceCost())),
+        (Arc(1, 3, 2, 2, EvidenceCost()), Arc(2, 3, 2, 3, EvidenceCost())),
+        (Arc(3, 4, 3, 4, EvidenceCost()),),
+    )
+    rows = [
+        {
+            "id": (10 - arc.choice) if reverse else arc.choice + 1,
+            "start_layer": layer,
+            "stop_layer": arc.stop,
+            "before_state": arc.before,
+            "after_state": arc.after,
+            "option_id": arc.choice,
+            "evidence": {"cost": asdict(arc.cost)},
+        }
+        for layer, transitions in enumerate(layers)
+        for arc in transitions
+    ]
+    if reverse:
+        rows.reverse()
+    assert [row["option_id"] for row in most_likely_transitions(rows)] == [4]

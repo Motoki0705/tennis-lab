@@ -56,6 +56,7 @@ class FlightEvidence:
         interval_timing: bool = False,
         use_uncovered_motion: bool = False,
         ball_out_of_reach: NDArray[np.bool_] | None = None,
+        unadopted_shot_frames: Sequence[int] | None = None,
     ) -> None:
         self.track = track
         self.profile = profile
@@ -65,6 +66,7 @@ class FlightEvidence:
         self.measured = measured_frames(track)
         self.positions_observed = observed_positions(track)
         self.contact_windows = excluded_contact_windows
+        self.unadopted_shot_frames = unadopted_shot_frames
         self.ball_out_of_reach = ball_out_of_reach
         self.gaps = (
             FlightGaps(
@@ -111,12 +113,28 @@ class FlightEvidence:
     def contact_gap_reason(self) -> str:
         return GAP_CONTACT_POSSIBLE if self.gaps is not None else "tracking_gap"
 
-    def observed_until_last_possible_serve(self, serve: GeometryEvent) -> bool:
+    def _unadopted_shot_in(
+        self, first: float, last: float, frames: Sequence[int] | None
+    ) -> bool:
+        if frames is not None:
+            return any(first <= frame <= last for frame in frames)
+        # Callers with only interval evidence cannot tell where in it an
+        # unclassified contact occurred.
+        return any(low <= last and first <= high for low, high in self.contact_windows)
+
+    def observed_until_last_possible_serve(
+        self, serve: GeometryEvent, possible_restarts: Sequence[int] | None
+    ) -> bool:
         """Exclude a hidden retry with an observed outcome on the same frame grid."""
         last_frame = len(self.measured) - 1
         # A new shot on the final frame cannot have a later deciding contact.
-        return bool(self.positions_observed[last_frame]) and self.covers(
-            ceil(serve.lower), last_frame - 1
+        frames = (
+            self.unadopted_shot_frames if possible_restarts is None else possible_restarts
+        )
+        return (
+            not self._unadopted_shot_in(serve.upper, last_frame - 1, frames)
+            and bool(self.positions_observed[last_frame])
+            and self.covers(ceil(serve.lower), last_frame - 1)
         )
 
     def gap_error(self, first: int, last: int) -> float | None:
@@ -153,11 +171,7 @@ class FlightEvidence:
         first, last = floor(bounce.upper) + 1, len(self.measured) - 1
         if first > last:
             return "no_decisive_contact"
-        if any(
-            low <= last and first <= high
-            for low, high in self.contact_windows
-            if low > bounce.upper + CONTACT_TIME_GUARD_FRAMES
-        ):
+        if self._unadopted_shot_in(bounce.lower, last, self.unadopted_shot_frames):
             return GAP_CONTACT_POSSIBLE
         if not self.positions_observed[first : last + 1].all():
             return GAP_MISSING_ANCHORS

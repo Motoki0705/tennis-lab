@@ -93,17 +93,24 @@ def continuous_motion(
     uncertainty. Ground motion can change vertical speed at a low bounce, but
     a horizontal direction or speed break still requires an explanation.
     """
-    centers = np.arange(max(window, first), min(last + 1, len(track.valid) - window))
+    centers = np.arange(max(1, first), min(last + 1, len(track.valid) - 1))
     if not len(centers):
         return False
+    spans = np.minimum(window, np.minimum(centers, len(track.valid) - 1 - centers))
     positions = track.positions.astype(np.float64, copy=False)
     before, middle, after = (
-        positions[centers - window],
+        positions[centers - spans],
         positions[centers],
-        positions[centers + window],
+        positions[centers + spans],
     )
+    # Direction reversal is independent evidence of a possible impulse.
+    # In a short window, displacement from the chord can be within position
+    # error even when the incoming and outgoing horizontal velocities oppose.
+    incoming, outgoing = middle[:, :2] - before[:, :2], after[:, :2] - middle[:, :2]
+    if (np.sum(incoming * outgoing, axis=1) < 0).any():
+        return False
     offset = middle - (before + after) / 2
-    offset[:, 2] -= GRAVITY_MPS2 * (window / track.fps) ** 2 / 2
+    offset[:, 2] -= GRAVITY_MPS2 * (spans / track.fps) ** 2 / 2
     if allow_ground:
         near_ground = np.minimum.reduce((before[:, 2], middle[:, 2], after[:, 2]))
         offset[near_ground <= ball_radius_m + measurement_error_m, 2] = 0

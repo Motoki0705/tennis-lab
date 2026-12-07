@@ -32,6 +32,7 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     RestartEvidence,
     ServeAttempt,
     _automatic_retry,
+    _Flight,
     _flight,
     _landing_call,
     _net_stop,
@@ -98,8 +99,8 @@ def _restart(
     serving_players: Mapping[str, str | int],
     dead_ball_ids: Collection[str],
     dead_ball_windows: Sequence[tuple[int, int]],
-    restart_blockers: Sequence[int],
-    had_return: bool,
+    restart_blockers: Sequence[int] | None,
+    flight: _Flight,
 ) -> tuple[GeometryEvent, RestartEvidence] | str:
     previous_player, next_player = (
         serving_players.get(event.source_event_id) for event in (shot, next_serve)
@@ -117,8 +118,20 @@ def _restart(
         next_serve
     ):
         return "serve_restart_unknown_contact"
-    if attempt.result == "in" and had_return:
-        return "legal_serve_followed_by_serve"
+    if attempt.result == "in":
+        reply = flight.next_shot
+        if (
+            reply is not None
+            and reply.subtype not in SERVE_SUBTYPES
+            and reply.court_side == -shot.court_side
+        ):
+            # A labeled return still competes with the replay explanation
+            # when a gap in the flight prevents confirming the return.
+            return "legal_serve_followed_by_serve"
+        if len(flight.bounces) >= 2:
+            first, second = flight.bounces[:2]
+            if evidence.lands_across_net(shot, second) and evidence.link_hold(first, second) is None:
+                return "multiple_points_or_server_conflict"
     if attempt.result not in ("fault", "let") or outcome is None:
         return next_serve, RestartEvidence(
             shot.source_event_id, next_serve.source_event_id, "same_side_replay"
@@ -134,7 +147,7 @@ def _restart(
     if reason != "serve_restart_tracking_gap":
         return reason
     if any(
-        outcome.upper < frame < next_serve.upper for frame in restart_blockers
+        outcome.upper < frame < next_serve.upper for frame in (restart_blockers or ())
     ) or any(
         outcome.upper < event.center < next_serve.center
         and event.source_event_id not in dead_ball_ids
@@ -205,7 +218,11 @@ def _serve_attempt(
         result, fault, reason = "unknown", None, evidence.contact_gap_reason()
     number = {state.number for state in states}
     replay = {state.replay_index for state in states}
-    if previous is not None and previous.result != "unknown":
+    if (
+        previous is not None
+        and previous.result != "unknown"
+        and reason != "service_box_side_unknown"
+    ):
         # This includes the measured tape-and-replay let from the shared rules.
         return replace(
             previous,
@@ -287,8 +304,9 @@ def explain_clip(
     excluded_contact_windows: Sequence[tuple[float, float]],
     serving_players: Mapping[str, str | int],
     dead_ball_windows: Sequence[tuple[int, int]],
-    restart_blockers: Sequence[int],
+    restart_blockers: Sequence[int] | None,
     ball_out_of_reach: NDArray[np.bool_] | None,
+    unadopted_shot_frames: Sequence[int] | None,
 ) -> PointOutcome:
     contacts = list(events)
     saved = {attempt.source_event_id: attempt for attempt in original.serve_attempts}
@@ -327,8 +345,29 @@ def explain_clip(
     restarts: list[RestartEvidence] = []
     attempts: list[ServeAttempt] = []
 
-    def observations() -> tuple[FlightEvidence, dict[str, ShotGeometry]]:
-        flight = FlightEvidence(
+    def contact_geometry() -> dict[str, ShotGeometry]:
+        geometry = extract_geometry(
+            track, contacts, profile=profile, match_format=match_format
+        )
+        return {shot.shot_event.source_event_id: shot for shot in geometry.shots}
+
+    geometry = contact_geometry()
+    continuation_only = (
+        mode == "auto_events"
+        and original.serve_attempts
+        and original.serve_attempts[-1].result == "unknown"
+        and original.cause_detail != "serve_volleyed_before_bounce"
+    )
+    if original.winner_side is not None and not continuation_only and not any(
+        attempt.result == "in"
+        and (service := geometry.get(attempt.source_event_id)) is not None
+        and service.quality.get("landing_context_reason") == "service_box_side_unknown"
+        for attempt in original.serve_attempts
+    ):
+        return original
+
+    def flight_evidence() -> FlightEvidence:
+        return FlightEvidence(
             track,
             contacts,
             profile,
@@ -337,16 +376,29 @@ def explain_clip(
             excluded_contact_windows=excluded_contact_windows,
             interval_timing=bounded_contacts,
             use_uncovered_motion=True,
+            unadopted_shot_frames=unadopted_shot_frames,
         )
-        geometry = extract_geometry(
-            track, contacts, profile=profile, match_format=match_format
-        )
-        return flight, {
-            shot.shot_event.source_event_id: shot for shot in geometry.shots
-        }
-
-    evidence, geometry = observations()
+    evidence = flight_evidence()
     hint = _terminal_hint(evidence, contacts, geometry)
+
+    def published_attempts() -> tuple[ServeAttempt, ...]:
+        # A replay can establish which delivery began the scored rally.
+        # Keep line calls that first appear on that recovered annotated path
+        # open as separate facts. The landing remains available as evidence.
+        return tuple(
+            replace(attempt, result="unknown", hold_reason="replay_service_line_unconfirmed")
+            if (
+                mode == "detailed_annotations"
+                and restarts
+                and attempt.result == "in"
+                and (
+                    (prior := saved.get(attempt.source_event_id)) is None
+                    or prior.result != "in"
+                )
+            )
+            else attempt
+            for attempt in attempts
+        )
 
     def held(
         reason: str | None,
@@ -359,7 +411,7 @@ def explain_clip(
             server_side=original.server_side,
             hold_reason=reason,
             evidence_event_ids=original.evidence_event_ids,
-            serve_attempts=tuple(attempts) or original.serve_attempts,
+            serve_attempts=published_attempts() or original.serve_attempts,
             decision=PointDecision(
                 final_id,
                 hypotheses or ((hint,) if hint is not None else ()),
@@ -399,14 +451,14 @@ def explain_clip(
             dead_ball_ids,
             dead_ball_windows,
             restart_blockers,
-            _returned_after_bounce(evidence, shot, _flight(contacts, index)),
+            _flight(contacts, index),
         )
         if isinstance(restart, str):
             return held(restart)
         contacts[following], support = restart
         restarts.append(support)
         if contacts[following] != reply:
-            evidence, geometry = observations()
+            evidence, geometry = flight_evidence(), contact_geometry()
         if attempt.result == "in":
             attempt = replace(
                 attempt, result="unknown", hold_reason="replay_call_unobserved"
@@ -469,8 +521,14 @@ def explain_clip(
         full_clip=True,
         play_serve_id=final_id if close_call else None,
         ball_out_of_reach=ball_out_of_reach,
+        unadopted_shot_frames=unadopted_shot_frames,
     )
-    if not close_call and attempt.result == "unknown" and live.serve_attempts:
+    if (
+        not close_call
+        and attempt.result == "unknown"
+        and attempt.hold_reason != "service_box_side_unknown"
+        and live.serve_attempts
+    ):
         measured = live.serve_attempts[0]
         if measured.result != "unknown":
             attempt = replace(
@@ -524,7 +582,7 @@ def explain_clip(
             if (
                 close_call
                 and live.winner_side is not None
-                and evidence.observed_until_last_possible_serve(shot)
+                and evidence.observed_until_last_possible_serve(shot, restart_blockers)
             ):
                 condition = "bounded_point_excludes_unfinished_first_fault"
             else:
@@ -579,7 +637,9 @@ def explain_clip(
         and live.cause_detail != "serve_volleyed_before_bounce"
     ):
         return held(
-            live.hold_reason or original.hold_reason,
+            attempt.hold_reason
+            if attempt.hold_reason == "service_box_side_unknown"
+            else live.hold_reason or original.hold_reason,
             hypotheses=tuple(hypotheses),
             margin=margin if close_call else None,
             final_id=final_id,
@@ -609,7 +669,7 @@ def explain_clip(
     return replace(
         live,
         server_side=side,
-        serve_attempts=tuple(attempts),
+        serve_attempts=published_attempts(),
         evidence_event_ids=tuple(
             dict.fromkeys(
                 (

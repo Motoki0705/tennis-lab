@@ -183,7 +183,6 @@ def read_meiji_observations(
                     event.frame
                     for event in clip.events
                     if not event.adopted_in_v4
-                    and event.evidence["old_in_point"]
                     and (
                         event.kind == "unknown"
                         or event.kind == "shot"
@@ -191,6 +190,11 @@ def read_meiji_observations(
                             None, "serve", "serve_overhead", "serve_underhand"
                         )
                     )
+                ),
+                unadopted_shot_frames=tuple(
+                    event.frame
+                    for event in clip.events
+                    if not event.adopted_in_v4 and event.kind in ("shot", "unknown")
                 ),
                 ball_out_of_reach=ball_out_of_player_reach(
                     track, session.arrays["player_position"], session.arrays["player_valid"], 4
