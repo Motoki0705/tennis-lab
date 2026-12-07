@@ -18,6 +18,10 @@
 
 train の `clip_026` の100フレーム目のサーブでは、返球から導く参照が `in`、S4 の当てはめが `out_long`、同じ試行の GT v2 が `unknown`。着弾誤差の手前端とサービスライン判定の境界には約3 cmの差がある。該当試行の映像で接地と試行を照合してから教師への採用を決める。 [確定の不一致全件](measured/mismatches.json)
 
+[#3798 の記録](../run-i3798-meiji-v6-whole-clip-outcomes/README.md) では、注釈付き構成のクリップ内勝者確定が44点だった。今回の43点との差は train の `clip_026` の1点。2本目のサーブ（852フレーム目）は打点位置が求まらず、#3802 で追加した得点用の幾何（`point_outcome/geometry.py` の `_service_side`）がサービスコートの左右を定めない。#3798 の規則は、左右が定まらないサーブの `in` を勝者の確定に使わず、この点は `service_box_side_unknown` で保留になる。着弾は左のサービスコートなら `in`、右なら `out_wide`。この理由を持つサーブは69クリップ中2本（`clip_026` と test の `clip_028`）。 [点ごとの比較](measured/point-comparison.csv)
+
+main に入った版は `afffd2e157fe3cccf0b3b9a19b97ccff9479209e`。計測版との差は、`--complete` が新規の出力先だけを受け付ける検査と、QA がレビュー済み方針の GT 版を照合する検査。この版で3構成の QA を保存済みのスナップショットと方針から再生成し、5ファイルずつの SHA-256 が計測版の出力と一致した。
+
 ## 採用しなかった構成
 
 `5521b96c8a2a838f25a2d9a83a57890be0fb61db` では、得点判定の着弾に S4 の当てはめと水平誤差を使った。train・val のクリップ内勝者確定は `reviewed_sequence` が39点、Auto が30点。main の点判定ではそれぞれ43点と31点で、照合できた勝者の誤りは両方式とも0件。接続により、注釈付き構成の `clip_010`・`clip_032`・`clip_044`・`clip_055` と Auto の `clip_029`・`clip_032` が保留に移り、Auto の `clip_044` が新たに確定した。各点の保留理由は3方式の比較表にある。 [接続ありの比較表](measured/fitted-point-landings/report.md) · [接続ありの実行記録](measured/fitted-point-landings/receipts.json)
