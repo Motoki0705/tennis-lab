@@ -29,6 +29,7 @@ children = refreshed["parents"][0]["children"]
 | 引数（CLIはハイフン表記） | 意味・既定値 |
 |---|---|
 | `parent` / `repo` | 親番号 / `owner/repo`の絞り込み。未指定は全repoの対象親。repo特定のためにghを呼ばない |
+| `assignments` | Python APIだけ。`owner/repo#番号`をキー、現在の`session`・`status`・`generation`を値とする所有情報で絞り込む。空のマップは対象なし |
 | `state_dir` | 親stateのディレクトリ。未指定は`parent.state.state_directory()`のXDG state |
 | `dispatcher_state_dir` | dispatcher state。未指定は親stateと同じ親ディレクトリの`dispatcher` |
 | `include_inactive` | 既定false。通常はactive・handoff_pendingのみ。trueならended・releasedも含む |
@@ -43,12 +44,14 @@ children = refreshed["parents"][0]["children"]
 
 ## 入力と読み取り境界
 
-- 親registryは`parent.state.Store.read_data()`を使う。version 1/2を読み、後者は親別JSONと
+- 親registryは`parent.state.Store.snapshot()`を使う。version 1/2を読み、後者は親別JSONと
   所有索引を照合する。operation・registry・session lockを取らず、作成・初期化・saveを呼ばない。
-  照合対象は出力に含める各親の行だけ。repo・parent・担当状態のフィルタで対象外となる親の
-  更新は取得を失敗させない。破損・未知schemaなどregistryそのものの検証失敗は従来どおりエラー。
+  取得前後の照合では、各親の行を比較する。repo・parent・担当状態・`assignments`で対象外となる親の
+  更新自体は取得を失敗させない。破損・未知schemaなどregistryそのものの検証失敗は従来どおりエラー。
   対象候補は呼出し開始時に選び、各親の取得直前にその行を読み直す。直前に担当終了した親は
-  `include_inactive=False`なら除外し、新たに追加された親は次の呼出しから対象にする。
+  `include_inactive=False`なら除外する。`assignments`の所有情報から外れた親も除外する。
+  新たに追加された親は次の呼出しから収集対象にする。秘匿検査へは収集開始時の全行と、取得前後および公開直前に
+  観測した追加・変更行を加える。取得中に見つかった秘匿値は終了まで保持する。v2 の行の再取得は差分を使う。
 - GitHubは各親の取得直後にその親の行を取得前と比較する。変更があれば、その親だけ最新行を
   読み直して**1回だけ**GitHubを取り直し、旧結果は捨てる。取り直しも変化した場合や対象行が
   消失した場合は`registry_changed_retry`で全体を失敗させ、部分成功を返さない。
