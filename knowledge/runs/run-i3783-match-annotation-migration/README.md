@@ -11,7 +11,7 @@
 | Web用DB | 終了原因69点、統計3,412セル、主要14表。保存形式の移行で変わった参照ダイジェストと専用DBの再構築時に生成されるメタデータを補正し、行・項目の不一致0。 |
 | レビュー画面 | Chromiumでclip_008の4視点動画（960×540、224フレーム）、イベント位置へのシーク、確認の追加、3回分の履歴を含むJSONのダウンロードを確認。 |
 
-集計と差分は [注釈の変換結果](annotation-comparison.jsonl)、[イベント配列比較](event-comparison.jsonl)、[分割と選手ID](evaluation-comparison.json)、[初回のWeb用DB比較](web-comparison.json) に残した。Web用DBの基準は [#3796 のハッシュ一覧](../run-match-input-migration/web-baseline-sha256.txt) を使った。DBの行データと動画はローカルの実行出力に保存した。
+集計と差分は [注釈の変換結果](annotation-comparison.jsonl)、[イベント配列比較](event-comparison.jsonl)、[分割と選手ID](evaluation-comparison.json)、[Web用DB比較](web-comparison.json) に残した。Web用DBの基準は [#3796 のハッシュ一覧](../run-match-input-migration/web-baseline-sha256.txt) を使った。DBの行データと動画はローカルの実行出力に保存した。
 
 `rg -n 'multiview-v[0-9]|ball_events_v2|meiji_event_labels|terminal_cause_gt' src tests scripts` の結果は [参照一覧](legacy-references.txt) に記録した。残る参照は既存公開再構成の読み取りと過去の検証入力に属する。公開再構成の読み替えは #3784 が扱う。
 
@@ -28,7 +28,7 @@
 | `player_identity_maps`、`team_pair_assignments`、`serve_attempts`、派生した `shot_attributions` | バイト一致。 |
 | `point_outcome_gt_releases`、`point_outcome_gt_labels`、`point_outcome_gt_serve_attempts` | バイト一致。 |
 
-検証は実装側の関数が生成した入力を専用DBから取得する。その中の `match_sequence_runs.source_head` だけを各コミットに置き換え、双方の観測済みSHA-256を再計算する。再計算で使った各入力の行数とSHA-256は `positioning-inputs.json` に出力する。移行前のCSVと比較する際は、現行DBの位置推定行が監査済みの入力ハッシュを参照することを確認し、位置・採否・証拠の内容を比較する。 [入力ハッシュの検証コード](positioning_inputs.py) · [Web用DBの比較コード](compare_web.py)
+専用DBで実装側の関数が生成した23入力のうち、`match_sequence_runs.source_head` だけを各コミットに置き換えると、過去2回の観測済みSHA-256を再現できた。残る22入力はバイト一致した。現行DBの1,580位置行が実際に参照するダイジェストを別途検証し、移行前のCSVと位置・採否・証拠の内容を照合した。 [入力ごとの行数とSHA-256](positioning-inputs.json) · [入力ハッシュの検証コード](positioning_inputs.py) · [Web用DBの比較コード](compare_web.py)
 
 ## 実データでの再確認
 
@@ -41,6 +41,8 @@ bash knowledge/runs/run-i3783-match-annotation-migration/repro.sh ../parent-3780
 移行先を新規作成する場合は、同梱の `migrate_annotations.py` と `migrate_evaluation.py` を実装側のPythonで実行し、試合ディレクトリと同じファイルシステム上でデータ外の作業場所を `--staging-directory` に、書き出しを `--publish` に指定する。検証済みのファイルを新規配置に作成する。
 
 Web用DBも比較するにはDocker・PostgreSQL 17とanalyticsの依存を用意し、`ANNOTATION_WEB_BASELINE` に #3796 が記録した既存エクスポートのディレクトリを指定する。専用コンテナとボリュームは実行ごとに作成し、結果を実装側の `outputs/tennis_scene/annotation_migration/issue-3783/` に保存する。
+
+実データのC16選手観測は、基準との比較用DBを公開するときに渡す。後段のpytestでは実データのC16レジストリと管理用DSNの環境変数を取り除き、テストが用意した試合とC16入力で確認する。
 
 ~~~bash
 bash knowledge/runs/run-i3783-match-annotation-migration/repro.sh ../parent-3780-issue-3783-primary web

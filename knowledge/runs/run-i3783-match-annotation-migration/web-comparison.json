@@ -1,6 +1,22 @@
 {
   "changed_statistics_sections_after_normalization": [],
   "points": 69,
+  "positioning_input": {
+    "baseline_sha256": "b22127a9947d0d8396d9e541431e802903435bae3ef8e31285e32956b23b566d",
+    "current_sha256": "6ffe1ac1b7091f8bd0e43d4186421afc9c4fc43a49a9d0cfaa6bd023f553a440",
+    "verified_historical_digests": {
+      "a00d8fbfbe2e17401d19716933912056106aa126": {
+        "observed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+        "recomputed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+        "sequence_table_sha256": "a53bce50bf74f2291c1fb005a73218f0529fb8f7ef1f9822a677b73907f8398e"
+      },
+      "c42183e2ff2ba05252255431180e2531573b8149": {
+        "observed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+        "recomputed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+        "sequence_table_sha256": "32ab6724e090f81ac8afa5219cc75b48de3177ca3aa5b564dd51220352ded87e"
+      }
+    }
+  },
   "raw_changed_statistics_sections": [
     "generation",
     "input_policy",

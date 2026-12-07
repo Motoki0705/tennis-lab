@@ -42,12 +42,13 @@ if ! bash src/tennis_web/deployment/build-v6.sh > "$OUT/build.stdout" 2> "$OUT/b
 fi
 cat "$OUT/build.stdout"
 export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_web_dev"
-export TENNIS_WEB_ADMIN_DATABASE_URL="$DATABASE_URL"
-export TENNIS_WEB_C16_DIR="$OUT/c16"
-mkdir "$TENNIS_WEB_C16_DIR" "$OUT/tables"
-ln -s "$C16_PLAYER" "$TENNIS_WEB_C16_DIR/$c16_sha.json"
-.venv/bin/python -m src.tennis_web.backend.admin db upgrade > "$OUT/web-schema.json"
-.venv/bin/python -m src.tennis_web.backend.admin publish-match-list > "$OUT/publish-match-list.json"
+c16_registry="$OUT/c16"
+mkdir "$c16_registry" "$OUT/tables"
+ln -s "$C16_PLAYER" "$c16_registry/$c16_sha.json"
+TENNIS_WEB_ADMIN_DATABASE_URL="$DATABASE_URL" \
+  .venv/bin/python -m src.tennis_web.backend.admin db upgrade > "$OUT/web-schema.json"
+TENNIS_WEB_ADMIN_DATABASE_URL="$DATABASE_URL" TENNIS_WEB_C16_DIR="$c16_registry" \
+  .venv/bin/python -m src.tennis_web.backend.admin publish-match-list > "$OUT/publish-match-list.json"
 psql=(docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)
 tables=(
   match_contexts published_match_summaries clips points ball_events serve_attempts
@@ -64,7 +65,9 @@ if [[ $comparison == 0 ]]; then
   jq '{only_changed_field, position_inputs:(.inputs | length), historical}' "$OUT/positioning-inputs.json"
   .venv/bin/python -B "$SCRIPT_DIR/compare_web.py" "$baseline" "$OUT" | tee "$OUT/comparison.json" || comparison=$?
 fi
-CI_REQUIRE_POSTGRES=1 .venv/bin/python -m pytest -q -n 0 --durations=10 \
+# The Web API fixtures configure their own C16 registry and admin database scope.
+env -u TENNIS_WEB_C16_DIR -u TENNIS_WEB_ADMIN_DATABASE_URL CI_REQUIRE_POSTGRES=1 \
+  .venv/bin/python -m pytest -q -n 0 --durations=10 \
   tests/integration/tennis_scene/analytics/test_outcome_gt_postgres.py \
   src/tennis_web/tests/test_sequence_api.py > "$OUT/pytest.log" 2>&1 || {
     tail -20 "$OUT/pytest.log"
