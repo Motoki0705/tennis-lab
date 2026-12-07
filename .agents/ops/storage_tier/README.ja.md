@@ -86,7 +86,7 @@ Git repositoryの同一性は照会成功後、runtime checkoutごとにプロ�
 同じ論理DATA名と正規E:入力を返す。alignmentのscene-root境界とClipSourceの保存もこの契約に従う。
 E:側の参照subtreeからの脱出、宣言外の外部link、不一致、未mount、親pathからの脱出は拒否する。
 解決結果は従来どおりE:の正規pathとし、`PathResolver.relative` で検証済み参照を論理DATA相対名へ戻す。
-Clip Studioの発見・project保存・review CLIはこのAPIを使う。保存名を維持し、合成pipelineの物理workspaceも変えない。通常の実dir/custom DATA rootと他のroleの包含規則は変えない。
+Human Annotationの発見・project保存・review CLIはこのAPIを使う。保存名を維持し、合成pipelineの物理workspaceも変えない。通常の実dir/custom DATA rootと他のroleの包含規則は変えない。
 切替後にconsumerを再開する前に、このレビュー済みruntimeと設定を使う。
 
 Linuxでは `O_PATH|O_NOFOLLOW` のfdからの `readlinkat(fd, "")` でも古いlinkのatimeが動き得る。
@@ -103,7 +103,7 @@ Linuxでは `O_PATH|O_NOFOLLOW` のfdからの `readlinkat(fd, "")` でも古い
 全体scanでtarget検証を省くと不正配置を隠すため、この読取りは省けない。
 
 初回の移行では過去outputsをE:だけに保持し、D:のoutputs rootは空から始める。
-常駐入力をhash照合して取得し、許可したE:参照を作る。Clip Studio利用者と切替中の停止・再開時刻を調整し、
+常駐入力をhash照合して取得し、許可したE:参照を作る。Human Annotation利用者と切替中の停止・再開時刻を調整し、
 D:の元のdata相対pathからraw動画とprocessedの `projects.json` を開けることを確認する。
 移行の容量受入はLinux側の空きを使う。新規起動の可否は
 [物理D:の容量watchdog](../d_capacity/README.md)がWindows側の空きを使って判定する。

@@ -23,10 +23,9 @@
 court_kp.mode=video_shared \
 court_kp.video_shared.action=load \
 court_kp.video_shared.directory=tennis_scene/court_shared/match \
-court_kp.video_shared.dataset_id=match \
-court_kp.video_shared.video_id=video_000 \
+court_kp.video_shared.match_id=match_001 \
 court_kp.video_shared.artifact_digest="$ARTIFACT_DIGEST" \
-clip_id=video_000/clip_000
+clip_id=match_001/clip_000
 ```
 
 requestのJSONと候補のfield一覧は[英語版の入力契約](README.md)を正本とする。camera全件の候補manifest `{path, sha256}` を指定する。clip選択がnullなら同じvideoの全clip、空・重複・別video・不明IDはエラー。frameは `floor(numerator*(N-1)/denominator)` で選び、重複を拒否する。bootstrapがnullならfit対象の先頭・中央・末尾clipを使う。候補のRGB hashと動画hashを実入力に照合し、有限な不採用モデルHも初期値には使える。

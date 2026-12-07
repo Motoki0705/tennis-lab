@@ -19,6 +19,16 @@ def branch(parent: int, key: str, repairs: int = 0) -> str:
     return f"decision-log/parent-{parent}/{key}{suffix}"
 
 
+def automatic_merge_retry(batch: dict[str, Any]) -> bool:
+    return (
+        batch["error"] == "merge_conflict"
+        and batch["merge_attempted"] is False
+        and (
+            batch["stage"] != "merge_rejected" or batch.get("merge_http_status") == 405
+        )
+    )
+
+
 @contextmanager
 def publication_lock(path: Path) -> Iterator[None]:
     """Do not expose a private storage path when lock or persistence fails."""
@@ -74,7 +84,8 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
                 "superseded_prs",
             }
             | ({"merge_http_status"} if "merge_http_status" in batch else set())
-            | ({"publication_actor"} if "publication_actor" in batch else set()),
+            | ({"publication_actor"} if "publication_actor" in batch else set())
+            | ({"navigation_only"} if "navigation_only" in batch else set()),
         )
         if batch.get("publication_actor") is not None:
             actor = batch["publication_actor"]
@@ -111,7 +122,14 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
                 "journal_pr",
             )
         require(
-            isinstance(batch["payloads"], list) and bool(batch["payloads"]),
+            isinstance(batch["payloads"], list)
+            and (
+                batch["navigation_only"] is True
+                and not batch["payloads"]
+                and batch.get("publication_actor") is None
+                if "navigation_only" in batch
+                else bool(batch["payloads"])
+            ),
             "journal_invalid",
         )
         payloads = [validate_public(p) for p in batch["payloads"]]
@@ -152,10 +170,20 @@ def read(path: Path, repo: str, parent: int) -> dict[str, Any]:
         )
         require(isinstance(batch["revisions"], list), "journal_invalid")
         for revision in batch["revisions"]:
-            fields(revision, {"base", "head"})
+            fields(
+                revision,
+                {"base", "head"}
+                | ({"navigation"} if "navigation" in revision else set()),
+            )
             require(
                 digest(revision["base"], 40)
-                and (revision["head"] is None or digest(revision["head"], 40)),
+                and (revision["head"] is None or digest(revision["head"], 40))
+                and revision.get("navigation", "legacy")
+                in {"legacy", "parent", "parents"}
+                and (
+                    not batch.get("navigation_only")
+                    or revision.get("navigation") == "parents"
+                ),
                 "journal_invalid",
             )
         if batch["state"] == "merged":

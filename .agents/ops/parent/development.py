@@ -715,7 +715,7 @@ def verify_completion(session: ParentSession) -> list[int]:
                     ended(job)
     check_task_adoptions(session.gh, parent.body)
     from lib.ops_review.merge_gate_impl import completion as merge_completion
-    from lib.ops_review.merge_gate_impl import knowledge_states
+    from lib.ops_review.merge_gate_impl import knowledge_states, withdrawn_prs
 
     merged: set[int] = set()
     pulls = session.gh.pulls()
@@ -754,7 +754,21 @@ def verify_completion(session: ParentSession) -> list[int]:
             if n in closing_issues(p.get("body") or "", session.gh.repo)
         ]
         repair_pr = (latest_turn or {}).get("repair", {}).get("pr")
-        if repair_pr is not None and repair_pr not in verification["prs"]:
+        recorded_prs = set(verification["prs"])
+        referenced_prs = (
+            recorded_prs if repair_pr is None else recorded_prs | {repair_pr}
+        )
+        closed_unmerged = {
+            p["number"]
+            for p in related
+            if p["state"] == "closed" and not p.get("merged_at")
+        }
+        withdrawn = withdrawn_prs(
+            session.store, session.row, n, closed_unmerged & referenced_prs
+        )
+        if repair_pr in withdrawn:
+            repair_pr = None
+        if repair_pr is not None and repair_pr not in recorded_prs:
             raise ValueError(
                 f"#{n}: verification evidence for current repair PR #{repair_pr} is missing. "
                 f"Record its verification with verify-result --child {n} --evidence-file <file>."
@@ -763,9 +777,15 @@ def verify_completion(session: ParentSession) -> list[int]:
             p
             for p in related
             if p.get("merged_at")
-            and p["number"] in verification["prs"]
+            and p["number"] in recorded_prs
             and (repair_pr is None or p["number"] == repair_pr)
         ]
+        if not candidates and recorded_prs.intersection(withdrawn):
+            raise ValueError(
+                f"#{n}: saved verification refers to a withdrawn PR. "
+                f"Use verify-result --child {n} --pr <merged-PR> --evidence-file <file> "
+                "to record the verification of the merged implementation."
+            )
         if len(candidates) != 1 or any(p["state"] == "open" for p in related):
             raise ValueError(f"#{n}: merged PR is not unique or an open PR remains")
         pr = object_value(

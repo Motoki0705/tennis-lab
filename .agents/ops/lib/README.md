@@ -30,15 +30,13 @@ Linux（`/proc`、flock、child subreaper）を前提に、Claude/Codexの1タ�
 PRのHEAD、現在のマージ先、GitHubのテスト用マージコミット（`refs/pull/<number>/merge`）の完全SHAを渡す。
 全履歴の取得済みリポジトリで、両親を照合し、分岐点からHEADまでとマージ先からテスト用マージコミットまでの
 全差分を調べる。renameの両端と削除を含む。`Scope.records_only` と `Scope.reason` を返し、範囲外の変更や
-比較を確定できない場合は理由付きで通常CIを選ぶ。対象は `knowledge/nodes/`、`runs/`、`Papers/`、
+比較を確定できない場合は理由を返す。対象は `knowledge/nodes/`、`runs/`、`Papers/`、
 `citation_map/`、`reports/`、`research/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
 
-記録専用の `pull_request` では、`Knowledge library` の `knowledge` がテスト用マージコミットを検査する。
-`kg_validate.py --check-summary --base-ref <base_sha>` は構造・連番・履歴・保存規則を、`kg_repro_paths.py` は
-再現パスの参照を調べる。通常のPRはCPU結果を `Python` に集約し、`main` へのpushは通常のCPUテストと変更に応じた
-ナレッジ検査を実行する。
+現在の記録専用PRは [マージ進行](../review/README.md#実行と保存) がローカルで検証する。CIを自動実行していた時期の
+`Knowledge library` は、テスト用マージコミットを検査して結果をartifactに保存した。
 
-照合には以下を使う。
+過去のartifactの照合には以下を使う。
 
 1. 対象リポジトリの `GET /repos/{repo}/actions/workflows/knowledge.yml/runs` を `event=pull_request` と `head_sha` で絞る。
 2. 対象runの `GET /repos/{repo}/actions/runs/{id}/artifacts` から、その最新attemptの
@@ -417,7 +415,7 @@ timer・systemd操作やagent起動は含まない。
 
 `--role parent` は `--agent claude`、`--role implementation` は `--agent codex` と同じ。
 両方の指定は拒否する。既定値の正本は [`agents.conf`](agents.conf)。
-親はOpus / xhigh、実装子はSol / max。[自動CI・gate修正](../../skills/parent-session/references/review.md)にはhighを使う。親effortは設定または `--effort` で変更できる。
+親はOpus / xhigh、実装子はSol / max。[自動修正](../review/README.md#自動修正の入力と失敗)にはhighを使う。親effortは設定または `--effort` で変更できる。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
@@ -448,7 +446,7 @@ reviewは保存済みの選択と方針を復元する。継続専用の許可�
 版1はreviewerをCodexに限る旧形式で、`REVIEW_AGENT`を使わず`REVIEW_CODEX_*`を読む。保存済みの依頼と[比較harness](../review/evaluation/README.ja.md)のために受理する。
 固定値自身も許可された組であることを必須とする。
 select時の実行model/effortは明示選択を使い、`REVIEW_<AGENT>_MODEL`を省略時の振替先にしない。
-現行のモデル指定と使用量確認は[モデル選択手順](../../skills/parent-session/references/review.md)を参照。
+使用量は `tl parent merge-status` の `review_usage` で確認できる。
 同名の環境変数を読まず、設定欠落・未知の版・不正な組・重複を拒否する。
 
 正式レビューは親CLIが固定した選択を`--review-selection-file FILE`で渡す。

@@ -205,7 +205,7 @@ _BOUNDARY_VALIDATOR_KEYS: Mapping[str, str] = {
     "src.tasks.slcs.scripts.precompute_dino_tokens": "slcs.precompute_dino_tokens",
     "src.tasks.slcs.scripts.predict_clip": "slcs.predict_clip",
     "src.tasks.slcs.scripts.train": "slcs.train",
-    "src.tennis_scene.scripts.clip_studio": "tennis_scene.clip_studio",
+    "src.tennis_scene.scripts.human_annotation": "tennis_scene.human_annotation",
     "src.tennis_scene.scripts.export_blender": "tennis_scene.blender_export",
     "src.tennis_scene.scripts.generate_dataset": "tennis_scene.generate_dataset",
     "src.tennis_scene.scripts.run_video_batch": "tennis_scene.run_video_batch",
@@ -265,7 +265,7 @@ _BOUNDARY_VALIDATOR_CALLABLES: Mapping[str, str] = {
     "src.tasks.slcs.scripts.precompute_dino_tokens": "src.tasks.slcs.configuration.validate_precompute_boundary",
     "src.tasks.slcs.scripts.predict_clip": "src.tasks.slcs.configuration.validate_prediction_boundary",
     "src.tasks.slcs.scripts.train": "src.tasks.slcs.configuration.validate_training_boundary",
-    "src.tennis_scene.scripts.clip_studio": "src.tennis_scene.configuration.clip_studio.validate_clip_studio_boundary",
+    "src.tennis_scene.scripts.human_annotation": "src.tennis_scene.configuration.human_annotation.validate_human_annotation_boundary",
     "src.tennis_scene.scripts.export_blender": "src.tennis_scene.configuration.blender.validate_blender_export_boundary",
     "src.tennis_scene.scripts.generate_dataset": "src.tennis_scene.configuration.dataset.validate_generate_dataset_boundary",
     "src.tennis_scene.scripts.run_video_batch": "src.tennis_scene.configuration.pipeline.validate_video_batch_boundary",
@@ -394,8 +394,8 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_web.export_site_scene",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    "src.tennis_scene.clip_studio.__main__": (
-        "tennis_scene.clip_studio_review",
+    "src.tennis_scene.human_annotation.__main__": (
+        "tennis_scene.human_annotation_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.scripts.tensorrt": (
@@ -738,7 +738,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
         optional_policy="the clip window and sampling default to the pinned site rally",
     ),
-    _non_hydra_boundary("src.tennis_scene.clip_studio.__main__", "main", domain="tennis_scene", executable_module=True),
+    _non_hydra_boundary("src.tennis_scene.human_annotation.__main__", "main", domain="tennis_scene", executable_module=True),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.tensorrt", "main", domain="tennis_scene", executable_module=True,
         optional_policy="build requires the ONNX export manifest in the caller-selected output directory",
@@ -1162,7 +1162,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _runtime_boundary("slcs", "src.tasks.slcs.scripts.precompute_dino_tokens"),
     _runtime_boundary("slcs", "src.tasks.slcs.scripts.predict_clip"),
     _runtime_boundary("slcs", "src.tasks.slcs.scripts.train"),
-    _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.clip_studio"),
+    _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.human_annotation"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.export_blender"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.generate_dataset"),
     _runtime_boundary("tennis_scene", "src.tennis_scene.scripts.run_video_batch"),

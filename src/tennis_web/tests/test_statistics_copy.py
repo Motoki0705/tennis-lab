@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import GT_POLICY_REASONS
-from src.tennis_scene.clip_studio.project import ScoreStatus
+from src.tennis_scene.human_annotation.project import ScoreStatus
 from src.tennis_web.backend.snapshots import SavedGeneration, metric_cells
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
@@ -193,12 +193,12 @@ def _unavailable_win_rate_reasons(
 
 
 def test_generated_clip_score_reasons_have_japanese_copy() -> None:
-    # Clips without a saved point project their Clip Studio score status into the API.
+    # Clips without a saved point project their Human Annotation score status into the API.
     fixture = MatchFixture()
     statuses = get_args(ScoreStatus)
     for status in statuses:
         fixture.clip(status=status)
-    fixture.clip()["metadata_json"]["clip_studio_score"] = None
+    fixture.clip()["metadata_json"]["human_annotation_score"] = None
 
     codes = _unavailable_win_rate_reasons(fixture, InputPolicy.for_mode("gt"))
     assert len(codes) == len(statuses) + 1
@@ -215,10 +215,10 @@ def test_projected_point_inference_reasons_have_japanese_copy() -> None:
         None,
     ):
         metadata = fixture.clip()["metadata_json"]
-        del metadata["clip_studio_score"]
+        del metadata["human_annotation_score"]
         metadata.update(scene_assembly={}, point_inference={"missing_reason": reason})
     metadata = fixture.clip()["metadata_json"]
-    del metadata["clip_studio_score"]
+    del metadata["human_annotation_score"]
     metadata["scene_assembly"] = {}
 
     codes = _unavailable_win_rate_reasons(

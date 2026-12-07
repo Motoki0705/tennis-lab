@@ -86,8 +86,8 @@ def read_stored_sequence(
     ingest_run: int,
     benchmark: Path,
     manifest_sha256: str,
-    projects: Path,
-    projects_sha256: str,
+    match_directory: Path,
+    annotation_sha256: str,
     data_root: Path,
 ) -> StoredSequence:
     tables = export_records(
@@ -118,7 +118,7 @@ def read_stored_sequence(
         )
     )
     ledger = read_scores(
-        release, projects.resolve(), provider, projects_sha256=projects_sha256
+        release, match_directory.resolve(), provider, annotation_sha256=annotation_sha256
     )
     [match] = tables["match_contexts"]
     if ledger.match.rules != match_scoring_rules(match):

@@ -16,7 +16,7 @@ from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
-from src.tennis_scene.clip_studio.project import MatchSettings
+from src.tennis_scene.human_annotation.project import MatchSettings
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.physics.ball.events import match_event_pairs
 

@@ -78,7 +78,7 @@ def available(
             child in t["issues"] for t in state["targets"].values()
         ):
             continue
-        if foreground is None:
+        if foreground is None and state["status"] != "withdrawn":
             foreground = run
         seen_decisions = set()
         for saved in reversed(state["events"]):
@@ -91,7 +91,7 @@ def available(
                 if pr is None
                 else [state["targets"][str(pr)]]
             )
-            retired = all(t["stage"] == "transferred" for t in targets)
+            retired = all(t["stage"] in {"transferred", "withdrawn"} for t in targets)
             if child is not None and not any(child in t["issues"] for t in targets):
                 continue
             identifier = progression_notify.receipt_id(run, saved["id"])
@@ -111,6 +111,7 @@ def available(
                     shown["kind"] == "completed"
                     and state["status"] == "completed"
                     and (review_run is not None or run == foreground)
+                    or (shown["kind"] == "pr_withdrawn" and review_run is not None)
                     or (
                         shown["kind"] == "blockers_resolved"
                         and review_run is not None
@@ -145,7 +146,8 @@ def available(
                 pending = [
                     {"pr": item["pr"], "id": item["finding"]["id"]}
                     for item in table or []
-                    if state["targets"][str(item["pr"])]["stage"] != "transferred"
+                    if state["targets"][str(item["pr"])]["stage"]
+                    not in {"transferred", "withdrawn"}
                     and (
                         (item["response"] or {}).get("status")
                         not in blocker_resolution.RESOLVED
@@ -237,6 +239,21 @@ def available(
                             },
                         },
                     )
+            if (
+                live_decision
+                and shown.get("reason") == "PR is no longer open"
+                and pr is not None
+            ):
+                actions.insert(
+                    0,
+                    {
+                        **action("merge-abandon", **args, pr=pr),
+                        "required_input": {
+                            "option": "--reason-file",
+                            "fill": "PRをマージせずに閉じたことを確認し、取り下げ理由を記す。",
+                        },
+                    },
+                )
             event = {
                 "kind": kind,
                 "id": identifier,
@@ -246,6 +263,8 @@ def available(
                 "reason": shown.get("reason"),
                 "blocker_responses": table or [],
             }
+            if "repair_usage" in saved:
+                event["repair_usage"] = saved["repair_usage"]
             if kind == "completed":
                 event["merges"] = [
                     {

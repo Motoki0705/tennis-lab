@@ -419,7 +419,7 @@ Webだけがコード上で人間のidentityを選び、環境のroot sessionや
 人間宛ては`delivery_state: "available"`としてWebで受け取り、呼び鈴は試行しない。
 
 予約参加者`human`のWeb投稿・返信は人間の判断・合意・承認の出典になる。正式な記録への結び付けは
-[担当と合意](../../skills/parent-session/references/ownership.md#人間の確認を記録する)を参照する。
+[担当と合意](../../skills/parent-session/SKILL.md#担当と合意)を参照する。
 
 ### 常駐unit（任意）
 

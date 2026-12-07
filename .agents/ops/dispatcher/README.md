@@ -91,7 +91,7 @@ GitHub GETの接続断は[共有readerの有限再試行](../issues/README.md#gi
   gitlinkの先にある未固定ファイルやuntrackedファイルを着手根拠にしない。
 - `input_sha256`、`execution_inputs`（報告容器以外について `parent.execution.execution_input()` で生成した実行根拠用の入力）。
 - `improvement_extractions`（共有receiptから読む取り出し先parent番号と候補・承認群の索引）。本文の出典目印と照合し、
-  対象の索引もdigestへ固定する。索引がない旧snapshotは再収集する。承認の正本と復旧は[改善手順](../../skills/parent-session/references/finish.md#次回改善)を参照。
+  対象の索引もdigestへ固定する。索引がない旧snapshotは再収集する。承認の正本と復旧は[改善手順](../parent/README.md#終了時の改善提案)を参照。
 
 ページは100件ずつ末尾まで読み、重複・欠落した型・正式関係の不一致・親循環・HTTP失敗を拒否する。
 `/parent` の「親なし」以外の404を成功や空配列に変換しない。
@@ -163,7 +163,7 @@ agentがstartableを返し、機械的阻害条件がある場合はrun全体を
 最新の判定と同内容なら書かず、変わった場合はrevisionを増やして追記する。過去の判断をPATCHで消さない。
 旧revisionなし記録もそのまま読み、欠けた値を補わない。他publisherの同形マーカーを自分の記録として扱わない。
 判断の保存と、人間への質問や全体影響の通知は別の操作。通知基準と入口は
-[parent-session](../../skills/parent-session/references/finish.md)と[親CLI](../../skills/parent-session/references/finish.md)を参照する。
+[parent-session](../../skills/parent-session/SKILL.md)を参照する。
 
 形式・識別は `parent/judgement_comments.py` が正本。共通readerを通し、人間合意後のコメント検査・
 自律根拠の指示射影・判定digestから同じ条件で除外する。先頭行のマーカー、publisher、repo・issue、
@@ -371,7 +371,7 @@ agyの親担当は[人間が起動する対話TUI](../parent/README.md#agyの手
 
 初期の開発親上限は1、各親の実装runtime上限は2。これは手動親の `launch_policy` の既定nullとは別である。
 自律親だけ予約上限も2に揃え、実runtimeの上限はさらに `start-child` で検査する。
-子の選択・依存・予約上限は [parentのlaunch_plan](../../skills/parent-session/references/workers.md) を使う。
+子の選択・依存・予約上限は [parentのlaunch_plan](../parent/README.md#ワーカーの起動と受領) を使う。
 dispatcherは起動選択を再実装せず、既存の委任予約を受け取って実runtimeと終了証拠を照合する。
 子の予約/停止/closeや親の待機だけでは枠を解放しない。taskの終了証拠と、過去の全runtime jobsを両方数える。
 再委任でdelegation_idやworker_endedを変えても、生存/終了未確認の旧jobを消せない。
@@ -379,7 +379,7 @@ dispatcherは起動選択を再実装せず、既存の委任予約を受け取�
 確認後に現在のdelegation_idへだけparentの `worker_ended` 形式の証拠を記録する。
 子の結果は親へ終了イベントとして戻す。exit 0や子の最終文を成果物の合格に読み替えない。
 
-子taskの任意の調査とターン来歴は [parentの契約](../../skills/parent-session/references/workers.md) を使う。
+子taskの任意の調査とターン来歴は [parentの契約](../parent/README.md#ワーカーの起動と受領) を使う。
 jobの `phase` はruntimeの状態、jobの `preflight.phase` は起動時のplanning/implementingである。
 start-childとworkerのclaimは予約したターン・実行対象・現在の操作権限を照合する。本文や依存の意味は親が判断する。
 未起動取消は履歴を保持し、そのターンに割り当てた回答を次の同session継続へ戻す。

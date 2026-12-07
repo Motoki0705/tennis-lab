@@ -374,11 +374,16 @@
   "terminal_gt_v2_sha256": "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654",
   "hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
   "comparison_files_sha256": {
-    "annotated_sequence-practical-cells.json": "61210b4d8f393d638f7118fcd08a407e02a137c28c5b8ac3ee883cc23a8f9c7c",
-    "auto-practical-cells.json": "a944f4a8e68ee3af666248959c0a20d7f73f8ed03cef7126261fba90ff6e2926",
-    "practical-summary.json": "41a424256b28dba6f941006b999706cdb728f6e91879931317cbd40d7007a406",
-    "reviewed_sequence-practical-cells.json": "eb4b7c5619634bdab0fb31cd915ba0fcc1ed3cd559de310f028f3cde0333852a",
-    "practical-cell-diff.csv": "55df84403ee03fd0c3760cb69e33ab21c6c0bb6e586f2a281d9d4797a206271b"
+    "annotated_sequence-practical-cells.json": "822f62e2ed5757cb66fb07c0fd634e65bd2452ac460ed457f50b5811af25f9e6",
+    "auto-practical-cells.json": "f5f065ffbf36458f79f523deee8259daf824b641e58725e085713322c2a11697",
+    "practical-summary.json": "f88ed8f3d0e61d85c2b7a7ee9e3a5b82d93814e7241b2cbee08b717c483b7089",
+    "reviewed_sequence-practical-cells.json": "fdcbed67061ec19e92104fdf0ae9f8a08a6ef3d0e7f069ac033494e2844445c2",
+    "practical-cell-diff.csv": "819310273a46e24ebac9c88ad2ee026571a24b8421269925a87f0d2d7ea35280",
+    "summary.json": "444e5c0f9866385798c2ae00084ab02c5018c998963a65dd8368a9db84860629"
   },
-  "measurement_head": "c9400fcc6db349cffeceb1c6dec183e4f7032352"
+  "measurement_head": "c9400fcc6db349cffeceb1c6dec183e4f7032352",
+  "frozen_preflight_sha256": {
+    "reviewed_sequence": "6a437854aaa6347dafe9a338d9db01516acee95ef1fd81aeebb2175af4baf67a",
+    "auto": "507febb90fec0b5119f879dba219d37f6190027598a3cab5a1aa87546a104537"
+  }
 }

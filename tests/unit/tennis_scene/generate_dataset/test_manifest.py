@@ -1,68 +1,53 @@
-"""Tests for the append-only structured dataset index."""
-
-from __future__ import annotations
+"""Synchronized clip inventory from the canonical match export layout."""
 
 from pathlib import Path
 
 import pytest
 
 from src.tennis_scene.generate_dataset.manifest import (
-    load_dataset_manifest,
-    register_exported_clip,
+    ClipManifest,
+    DatasetManifestError,
+    UnsupportedDatasetVersionError,
+    load_match_clips,
 )
 from src.utils.io import load_json, save_json_atomic
+from tests.support.tennis_scene.video_dataset import add_clip
 
 
-def test_registered_clip_round_trips(structured_dataset: Path) -> None:
-    dataset = load_dataset_manifest(structured_dataset)
-    record = dataset.clips["video_000/clip_000"]
-    assert record.path == "videos/video_000/clips/clip_000"
-    assert record.num_cameras == 1
-    assert record.num_frames == 3
+def test_inventory_is_derived_from_each_clip(structured_dataset: Path) -> None:
+    added = add_clip(structured_dataset, "match_001/clip_007", frames=5, cameras=1)
+    (structured_dataset / "clips" / ".partial").mkdir()
+    records = load_match_clips(structured_dataset)
+    assert tuple(records) == ("match_001/clip_000", "match_001/clip_007")
+    assert records["match_001/clip_000"].path == "clips/clip_000"
+    assert records["match_001/clip_007"].num_frames == 5
+    assert ClipManifest.load(added).media_path("cam0") == added / "media/cam0.mp4"
+    assert not (structured_dataset / "dataset.json").exists()
 
 
-def test_same_clip_name_from_later_video_can_be_appended(
-    structured_dataset: Path,
-) -> None:
-    first = load_json(
-        structured_dataset / "videos" / "video_000" / "clips" / "clip_000" / "clip.json"
-    )
-    second = {**first, "clip_id": "video_001/clip_000", "video_id": "video_001"}
-    path = (
-        structured_dataset / "videos" / "video_001" / "clips" / "clip_000" / "clip.json"
-    )
-    save_json_atomic(second, path)
-    (path.parent / "media").mkdir()
-    (path.parent / "media" / "cam0.mp4").write_bytes(b"video")
-
-    dataset = register_exported_clip(structured_dataset, path)
-    assert sorted(dataset.clips) == [
-        "video_000/clip_000",
-        "video_001/clip_000",
-    ]
+@pytest.mark.parametrize("bad_path", ["/capture/cam0.mp4", "../clip_000/media/cam0.mp4", "raw/cam0.mp4"])
+def test_clip_media_must_be_match_relative(structured_dataset: Path, bad_path: str) -> None:
+    path = structured_dataset / "clips/clip_000/clip.json"
+    payload = load_json(path)
+    payload["video_paths"][0] = payload["cameras"][0]["video"] = bad_path
+    save_json_atomic(payload, path)
+    with pytest.raises(DatasetManifestError, match="invalid paths"):
+        load_match_clips(structured_dataset)
 
 
-def test_changed_contract_for_existing_clip_id_is_rejected(
-    structured_dataset: Path,
-) -> None:
-    path = (
-        structured_dataset / "videos" / "video_000" / "clips" / "clip_000" / "clip.json"
-    )
-    changed = load_json(path)
-    changed["num_frames"] = 4
-    save_json_atomic(changed, path)
-    with pytest.raises(ValueError, match="clip_id collision"):
-        register_exported_clip(structured_dataset, path)
+def test_directory_and_clip_id_agree(structured_dataset: Path) -> None:
+    path = structured_dataset / "clips/clip_000/clip.json"
+    payload = load_json(path)
+    payload["clip_id"] = "match_002/clip_000"
+    save_json_atomic(payload, path)
+    with pytest.raises(DatasetManifestError, match="disagrees with directory"):
+        load_match_clips(structured_dataset)
 
 
-def test_explicit_replace_updates_existing_clip_contract(
-    structured_dataset: Path,
-) -> None:
-    path = (
-        structured_dataset / "videos" / "video_000" / "clips" / "clip_000" / "clip.json"
-    )
-    changed = load_json(path)
-    changed["num_frames"] = 4
-    save_json_atomic(changed, path)
-    dataset = register_exported_clip(structured_dataset, path, allow_replace=True)
-    assert dataset.clips["video_000/clip_000"].num_frames == 4
+def test_unsupported_clip_schema_stops_discovery(structured_dataset: Path) -> None:
+    path = structured_dataset / "clips/clip_000/clip.json"
+    payload = load_json(path)
+    payload["schema_version"] = 99
+    save_json_atomic(payload, path)
+    with pytest.raises(UnsupportedDatasetVersionError):
+        load_match_clips(structured_dataset)

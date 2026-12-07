@@ -23,6 +23,7 @@ baseline_source="$(mktemp -d "$OUT/baseline-source.XXXXXXXX")"
 git archive "${pins[1]}" src | tar -x -C "$baseline_source"
 
 export PGOPTIONS='-c default_transaction_read_only=on'
+export PYTHONDONTWRITEBYTECODE=1
 export CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 manifest="${pins[2]}"
@@ -32,6 +33,9 @@ hitter=knowledge/runs/run-i3276-meiji-v6-analytics/hitter-reference-v6.csv
 release="$DATA_ROOT/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6"
 cli=(.venv/bin/python -m src.tennis_scene.analytics facts)
 mkdir "$OUT/audit"
+for mode in reviewed_sequence auto; do
+    .venv/bin/python "$SCRIPT_DIR/check-frozen-audit.py" "$mode" > "$OUT/audit/$mode-frozen-preflight.json"
+done
 for mode in reviewed_sequence annotated_sequence auto; do
     export DATABASE_URL="$DATABASE_URL_REVIEWED_V6" FACTS_REFERENCE_DATABASE_URL="$DATABASE_URL_AUTO_V6"
     config=(--statistics-mode "$mode")
@@ -56,6 +60,7 @@ for mode in reviewed_sequence annotated_sequence auto; do
     .venv/bin/python "$SCRIPT_DIR/measure.py" "$mode" "$OUT/after" --fact-policy "$stem-policy.json" --baseline "$OUT/before/$mode-statistics.json"
 done
 .venv/bin/python "$SCRIPT_DIR/compare.py" "$OUT/before" "$OUT/after" "$OUT/comparison"
+cmp "$SCRIPT_DIR/summary.json" "$OUT/comparison/summary.json"
 .venv/bin/python - "$SCRIPT_DIR/receipts.json" "$OUT" <<'PY'
 import json
 import sys
@@ -75,5 +80,7 @@ for mode, run in receipt["modes"].items():
         verify(out / "audit" / f"{mode}-{name}.json", digest)
 for name, digest in receipt["comparison_files_sha256"].items():
     verify(out / "comparison" / name, digest)
-print("10,060 strict cells, three audits and practical comparisons match the recorded digests")
+for mode, digest in receipt["frozen_preflight_sha256"].items():
+    verify(out / "audit" / f"{mode}-frozen-preflight.json", digest)
+print("10,060 strict cells, three audits, two reservation preflights and practical comparisons match the recorded digests")
 PY

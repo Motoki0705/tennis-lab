@@ -60,8 +60,8 @@ from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     MatchPointId,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
 
@@ -666,7 +666,7 @@ def _clip_report(
         "clip_id": clip.row["clip_id"],
         "split": clip.row["split"],
         "frames": clip.row["num_frames"],
-        "score_status": (clip.row["metadata_json"].get("clip_studio_score") or {}).get(
+        "score_status": (clip.row["metadata_json"].get("human_annotation_score") or {}).get(
             "status"
         ),
         "identity_maps": len(clip.identities),

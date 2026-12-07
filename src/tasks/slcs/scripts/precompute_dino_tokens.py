@@ -3,7 +3,7 @@ Precompute DINOv3 patch tokens for every clip of an issue #634 dataset.
 
 Usage:
     python -m src.tasks.slcs.scripts.precompute_dino_tokens
-    python -m src.tasks.slcs.scripts.precompute_dino_tokens data.dataset_root=tennis_scene_dataset
+    python -m src.tasks.slcs.scripts.precompute_dino_tokens data.dataset_root=tennis_multiview/matches
     python -m src.tasks.slcs.scripts.precompute_dino_tokens precompute.overwrite=true precompute.device=cuda
 
 Notes:

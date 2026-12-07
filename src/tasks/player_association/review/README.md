@@ -1,38 +1,34 @@
 # Player Association dataset review
 
-保存済みのcross-cameraデータを読取専用で確認する。3cameraの同期全景とcrop、
+保存済みのcross-cameraデータを読取専用で確認する。全カメラの同期全景とcrop、
 camera-local raw ID → 匿名人物ID、ラベル推移、足元、参照boxの被覆を同じframeで辿れる。
 全景のbox上には小さいraw IDだけを表示し、人物・cameraの対応はcropと選択パネルで読む。
 新規推論・学習・注釈編集・player自動処理の再開は行わない。
 
 ## 起動
 
-専用worktreeのカレントディレクトリから、共有venvのPythonで実行する。
-`--dataset-root`と`--artifact-root`は絶対パス。`--sides`と繰返し可能な
-`--score-report`はartifact root相対で指定する。後者は省略可能で、欠測を明示する。
+専用worktreeから実行します。`--dataset-root` は `match.json` と切り出しクリップがある試合ディレクトリです。比較する観測の出力先を `--artifact-root` に指定します。コート向きの `--sides` と保存評価の `--score-report` は任意のartifact root相対パスです。
 
 ```bash
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  /home/kamimura/projects/tennis-lab/.venv/bin/python \
-  -m src.tasks.player_association.scripts.review_dataset \
-  --dataset-root /home/kamimura/projects/tennis-lab/data/tennis_multiview/processed/meiji_3cam/dataset \
-  --artifact-root /home/kamimura/projects/tennis-lab/outputs \
-  --sides court_side/evaluate/meiji_clips/i932-detector-v1-20260927/decisions_v2.json \
-  --score-report player_association/evaluate/meiji_association/i933-evaluate-full-v4-20260927/evaluate.json \
-  --score-report player_association/evaluate/meiji_association/i933-evaluate-geometry-v3-20260927/evaluate.json \
+  .venv/bin/python -m src.tasks.player_association.scripts.review_dataset \
+  --dataset-root "$PWD/data/tennis_multiview/matches/match_001" \
+  --artifact-root "$PWD/outputs" \
   --port 8897
 ```
+
+閲覧対象の `clips/clip_NNN/annotations/player_association/` に `labels.json` と `review.yaml` を用意します。ラベル内のクリップIDも試合IDを含む形にそろえます。
 
 `http://127.0.0.1:8897`でclip・frame・raw trackを選択する。全景/cropをクリックすると
 同じ匿名**選手**がcameraを跨いで強調される。raw timelineの色付き区間と選択パネルの
 切替frameからシークできる。URLの`clip/frame/camera/track/report`で表示条件を再現できる。
 画像取得は指定frameをCPU decodeするため、大きくシークした際は待ち時間がある。
 
-## 現物と現行reader（2026-10-04調査）
+## 移行前の参照データ（2026-10-04調査）
 
 | family / schema | 用途・入力 → 参照 | 出自・単位 | split / size・現物 | 現在の位置付け |
 |---|---|---|---|---|
-| Meiji dataset/clip manifest v2・labels v1 | 同期3cam RGB、観測box → 選手/除外対象/曖昧box | 既検出boxを目視した部分参照。boxはsource px、匿名IDはclip内 | 57clips・29,624 source clip frames。7 labelled clips・7,205frames・63,279boxesがローカルに存在 | 現行のdataset注釈reader。50clipsには対応ラベルがなく負例にしない |
+| Meiji dataset/clip manifest v2・labels v1 | 同期3cam RGB、観測box → 選手/除外対象/曖昧box | 既検出boxを目視した部分参照。boxはsource px、匿名IDはclip内 | 57clips・29,624 source clip frames。7 labelled clips・7,205frames・63,279boxesがローカルに存在 | 調査時は50クリップで対応ラベルが欠測 |
 | 初期dev参照4clips / person_tracks v3 | 旧観測runのraw tracks、mask → boxラベル | `i933-observe-v1-20260927`・目視review。tracker/model出力 | `000/000`, `000/007`, `001/001`, `002/013`。設計・評価に使用済み、未見testではない | 歴史的なraw入力として読める。main標準trackingの現行出力はv5 |
 | 追加raw参照3clips / person_tracks v5 | 全raw実観測 → 部分box参照 | `i964-unseen-r16-20261001`のrun18 Codex目視。`blind_to_association=true`、第2注釈者なし | `000/002`, `001/003`, `002/003`。事前予約clip、参照作成にassociation出力は使わず | 現行schemaの保存raw store。独立した人手の全人物GTではない |
 | classical保存評価 / evaluate v1 | CLIP-ReIDと足元 → 保存pair証拠・MILP診断 | 距離m、geometry/appearanceはLLR、cosineは外観類似度 | 旧full-v4 / geometry-v3各4clipsのreportが存在。採用尺度Aのrun14 dev証拠も存在 | **mainの現在の方式はclassical＋採用尺度A**。UIが比較する旧reportは歴史的尺度であり現在設定の再推論結果ではない |
@@ -44,8 +40,7 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 [配列codec](../../../tennis_scene/pipeline/storage/codec.py)。main標準のschemaとraw/group IDの関係は
 [pipeline README](../../../tennis_scene/pipeline/README.md)に従う。
 
-現物は`data/tennis_multiview/processed/meiji_3cam/dataset/{dataset.json,videos/*/clips/*/clip.json}`、
-clipごとの`annotations/player_association/{labels.json,review.yaml}`。
+当時の参照は明治3カメラの切り出し映像とクリップごとの `labels.json`・`review.yaml` です。
 各reviewの`observe_run`が指定する観測runだけを開き、候補directoryを探索して代替しない。
 初期runの`observe.json`は`stores/<clip>/scene.json`、追加参照の`person-execute.json`は
 `<clip>/store/scene.json`を指定する明示的なlayoutで読む。後者はラベルのreceipt checksumも照合する。

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -22,6 +23,23 @@ def strict_record(row):
     evidence.pop("practical_estimate")
     filters["confirmation_evidence"] = evidence
     return {**row, "filters": filters}
+
+
+def sample_record(sample):
+    """Keep the reducer's membership, contribution and evidence for each unit."""
+    return {
+        "id": sample.id,
+        "numerator_ids": sample.numerator_ids,
+        "measurement": sample.measurement,
+        "reason": sample.reason,
+        "excluded": sample.excluded,
+        "route": sample.route,
+        "number_basis": sample.number_basis,
+        "sources": sorted(set(sample.practical_sources)),
+        "shots": sample.shots,
+        "points": sample.points,
+        "attempts": sample.attempts,
+    }
 
 
 def run_mode(mode, output, policy_path, baseline, match, owner):
@@ -57,17 +75,45 @@ def run_mode(mode, output, policy_path, baseline, match, owner):
     db.dispose()
     generation = expected["baseline_generation"]
 
-    _, cells = statistics.aggregate_statistics(
-        tables, generation=generation, input_policy=policy, **options
-    )
+    output.mkdir(parents=True, exist_ok=True)
+    estimate = statistics._practical_estimate
+    trace_path = output / f"{mode}-samples.jsonl.gz"
+    sample_rows = 0
+    with (
+        trace_path.open("wb") as raw,
+        gzip.GzipFile(
+            filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=3
+        ) as trace,
+    ):
+
+        def capture(definition, samples, *args):
+            nonlocal sample_rows
+            samples = tuple(samples)
+            result = estimate(definition, samples, *args)
+            line = json.dumps(
+                [sample_record(sample) for sample in samples],
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            )
+            trace.write((line + "\n").encode("utf-8"))
+            sample_rows += 1
+            return result
+
+        statistics._practical_estimate = capture
+        try:
+            _, cells = statistics.aggregate_statistics(
+                tables, generation=generation, input_policy=policy, **options
+            )
+        finally:
+            statistics._practical_estimate = estimate
     results = [cell.record.to_record() for cell in cells]
-    assert len(results) == expected["strict_cells"]["cells"]
+    assert len(results) == sample_rows == expected["strict_cells"]["cells"]
     serialized = json_export_bytes(results)
     if policy_path is None:
         assert sha256(serialized).hexdigest() == expected["old_sha256"]["statistics"]
     strict = json_export_bytes([strict_record(row) for row in results])
     assert sha256(strict).hexdigest() == expected["strict_cells"]["sha_before"]
-    output.mkdir(parents=True, exist_ok=True)
     (output / f"{mode}-statistics.json").write_bytes(serialized)
     if baseline is not None:
         from interventions import measure_interventions

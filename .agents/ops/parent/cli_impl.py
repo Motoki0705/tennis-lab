@@ -327,6 +327,7 @@ def parser() -> argparse.ArgumentParser:
     result = commands.add_parser("verify-result")
     result.add_argument("--child", type=int, required=True, help=WORK_ITEM_HELP)
     result.add_argument("--evidence-file", required=True)
+    result.add_argument("--pr", type=int, help="検証証拠に対応するPRを指定する")
     policy = commands.add_parser("configure-delegation")
     policy.add_argument(
         "--max-parallel-children", required=True, help="all or a positive integer"
@@ -449,6 +450,14 @@ def parser() -> argparse.ArgumentParser:
     hold = commands.add_parser("merge-hold", help="自動進行を親の判断まで保留する")
     hold.add_argument("--run-id", required=True)
     hold.add_argument("--reason", required=True)
+    abandon = commands.add_parser(
+        "merge-abandon", help="未マージで閉じたPRの進行を終了する"
+    )
+    abandon.add_argument("--run-id", required=True)
+    abandon.add_argument("--pr", type=int, required=True)
+    withdrawal = abandon.add_mutually_exclusive_group(required=True)
+    withdrawal.add_argument("--reason")
+    withdrawal.add_argument("--reason-file")
     commands.add_parser("merge-parked")
     confirmation = commands.add_parser("merge-confirm")
     confirmation.add_argument("--prs", nargs="+", type=int, required=True)
@@ -500,6 +509,9 @@ def parser() -> argparse.ArgumentParser:
         "--handoff-from-astra",
         metavar="DELEGATION_ID",
         help="終了確認済みの旧Astra担当と同じPR・branch・worktreeを引き継ぐ",
+    )
+    commands.choices["maintain-publications"].add_argument(
+        "--service-exit", action="store_true", help="record the systemd service result"
     )
     decision_capture.add_parsers(commands)
     for name in forwarding.OWNERS:
@@ -838,14 +850,26 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             emit(value, indent=2)
             return 2 if value["errors"] else 0
         if args.command == "maintain-publications":
-            from .publication_maintenance import maintain
+            from .publication_maintenance import maintain, record_service_exit
 
-            value = maintain(
-                gh.repo, store, repo_root(),
-                issue_number(args.parent, gh.repo) if args.parent is not None else None,
+            if args.service_exit:
+                if args.parent is not None:
+                    raise ValueError("--service-exit applies to the repository sweep")
+                result = record_service_exit(
+                    gh.repo,
+                    store.directory,
+                    os.environ.get("INVOCATION_ID", ""),
+                    os.environ.get("SERVICE_RESULT", ""),
+                )
+                if result is not None:
+                    emit({"maintenance": result}, indent=2)
+                return 0
+            target = (
+                issue_number(args.parent, gh.repo) if args.parent is not None else None
             )
+            value = maintain(gh.repo, store, repo_root(), target)
             emit(value, indent=2)
-            return 2 if any(item["error"] for item in value["remaining"]) else 0
+            return 0 if value["maintenance"]["status"] == "completed" else 2
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
@@ -1091,6 +1115,8 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             emit(value)
             return 0 if value["status"] == "captured" else 2
         capture_source = not read_only(args)
+        if args.command == "merge-abandon" and args.reason_file is not None:
+            args.reason = read_text(args.reason_file)
         if args.command == "release" and args.ended != bool(args.spec):
             raise ValueError(
                 "use release --ended --spec with acceptance-template input"
@@ -1134,6 +1160,19 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
             path = latest(store, gh.repo, parent, args.run_id)
             hold_progression(
                 path, store, nonempty(identity, "parent identity"), args.reason
+            )
+            emit(continuation.complete(args, view(path, store=store)), indent=2)
+            return 0
+        if args.command == "merge-abandon":
+            from lib.ops_review.merge_gate_impl import abandon_progression, latest, view
+
+            path = latest(store, gh.repo, parent, args.run_id)
+            abandon_progression(
+                path,
+                store,
+                nonempty(identity, "parent identity"),
+                number(args.pr),
+                args.reason,
             )
             emit(continuation.complete(args, view(path, store=store)), indent=2)
             return 0
@@ -1562,7 +1601,9 @@ def _main(args: argparse.Namespace, scope: guidance.Scope, attempt: command_atte
                 )
             elif command == "verify-result":
                 result = session.record_result(
-                    number(args.child), read_text(args.evidence_file)
+                    number(args.child),
+                    read_text(args.evidence_file),
+                    pr=number(args.pr) if args.pr is not None else None,
                 )
             elif command == "review-request":
                 from .review_choice import selection as review_choice

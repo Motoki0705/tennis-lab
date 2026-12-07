@@ -12,7 +12,6 @@ import cv2
 import numpy as np
 import pytest
 
-from src.tennis_scene.generate_dataset.manifest import register_exported_clip
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
@@ -50,8 +49,9 @@ from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.inference_recording import InferenceRecorder
-from src.utils.io import json_value, save_json_atomic
+from src.utils.io import json_value
 from src.utils.video.reader import OpenCVVideoFrameReader, probe_video_decoder
+from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
     runtime,
@@ -72,27 +72,20 @@ class FailingScene:
 
 
 def _register_clip(tmp_path: Path, paths: tuple[Path, ...]) -> tuple[Path, Path, tuple[Path, ...]]:
-    clip_id = "video_000/clip_000"
-    dataset = tmp_path / "dataset"
-    clip = dataset / "videos/video_000/clips/clip_000"
-    clip.mkdir(parents=True)
-    # The fake predictors use real per-clip stores; only media probing and model
-    # predictions are replaced by the existing deterministic fixture.
+    clip_id = "match_001/clip_000"
+    dataset = tmp_path / "match_001"
+    clip = add_clip(dataset, clip_id)
+    media = clip / "media"
     for path in paths:
-        (clip / path.name).write_bytes(path.read_bytes())
-    paths = tuple(clip / path.name for path in paths)
-    save_json_atomic(dict(version=2, dataset_id="shared-plan", clip_id=clip_id, video_id="video_000", clip_name="clip_000",
-        fps=30., num_frames=24, width=1280, height=720, global_start_sec=0., global_end_sec=.8,
-        camera_ids=["cam0", "cam1", "cam2"], video_paths=[p.name for p in paths], cameras=[],
-        sync_source="clip_studio", exported_at="2026-11-16T00:00:00Z"), clip / "clip.json")
-    register_exported_clip(dataset, clip / "clip.json")
+        (media / path.name).write_bytes(path.read_bytes())
+    paths = tuple(media / path.name for path in paths)
     return dataset, clip, paths
 
 
 def test_existing_entries_and_multi_clip_plan_publish_the_same_scene(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     dataset, clip, paths = _register_clip(tmp_path, paths)
-    clip_id = "video_000/clip_000"
+    clip_id = "match_001/clip_000"
     root = clip / "annotations/tennis_scene"
     expected = pipeline.run(paths, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"), store_root=root, clip_id=clip_id)
     assert pipeline.last_runner is not None and pipeline.last_store is not None
@@ -205,7 +198,7 @@ def test_alternative_people_publication_preserves_legacy_scene(
     alternate = TennisSceneOrchestrator(alternate_config, components=overrides)
     alternate_identity = alternate.publication_identity()
     if entry == "batch":
-        batch = run_video_batch(dataset, "video_000", alternate, pipeline_config_yaml="fixture: true\n",
+        batch = run_video_batch(dataset, alternate, pipeline_config_yaml="fixture: true\n",
                                 continue_on_error=False, synchronize_cuda=False)
         assert batch.exit_code == 0
         alternate_marker = scoped / "annotation.json"
@@ -233,7 +226,7 @@ def test_recording_preserves_dataset_publication_identity_and_scene_bytes(
     pipeline, paths, stages = setup_pipeline(tmp_path, monkeypatch)
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path, court=pipeline.config.court_kp)
     dataset, clip, _ = _register_clip(tmp_path, paths)
-    clip_id = "video_000/clip_000"
+    clip_id = "match_001/clip_000"
     store = clip / "annotations/tennis_scene"
 
     def run(videos: Sequence[Path], cameras: Sequence[str], directory: Path) -> SceneResult:

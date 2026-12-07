@@ -13,6 +13,7 @@ from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
+from src.tennis_scene.match_layout import split_match_clip_id
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_RELATIVE_DIR,
 )
@@ -73,11 +74,18 @@ def publish_dataset_annotations(dataset_root: Path, scenes: Mapping[str, SceneRe
         publish_scene_to_clip_store(clip_dir, clip_id, scenes[clip_id])
         return scenes[clip_id]
 
-    outcomes = generate_pseudo_annotations(
-        dataset_root.resolve(), runner, pipeline_config_yaml=FIXTURE_PIPELINE_CONFIG_YAML,
-        publication_identity=FIXTURE_PUBLICATION_IDENTITY, clip_ids=sorted(scenes), overwrite=overwrite,
-        continue_on_error=False,
-    )
+    outcomes = []
+    by_match: dict[str, list[str]] = {}
+    for clip_id in sorted(scenes):
+        match_id, _ = split_match_clip_id(clip_id)
+        by_match.setdefault(match_id, []).append(clip_id)
+    for match_id, clips in by_match.items():
+        match_root = dataset_root if dataset_root.name == match_id else dataset_root / match_id
+        outcomes.extend(generate_pseudo_annotations(
+            match_root.resolve(), runner, pipeline_config_yaml=FIXTURE_PIPELINE_CONFIG_YAML,
+            publication_identity=FIXTURE_PUBLICATION_IDENTITY, clip_ids=clips, overwrite=overwrite,
+            continue_on_error=False,
+        ))
     failed = [outcome for outcome in outcomes if outcome.status != "generated"]
     if failed:
         raise ValueError(f"Fixture publication failed: {failed}")

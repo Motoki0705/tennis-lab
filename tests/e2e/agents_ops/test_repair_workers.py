@@ -41,6 +41,8 @@ def test_same_repair_reservation_before_during_and_after_launch(
 ) -> None:
     p = reserved
     first = creating_worker(p)
+    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert source["run_dir"] == str(first)
     for key, value in p.env.items():
         monkeypatch.setenv(key, value)
     use_repository(monkeypatch, p.repo)
@@ -75,8 +77,6 @@ def test_same_repair_reservation_before_during_and_after_launch(
     )
     socket_path = p.root / "repair.sock"
     # A socket handshake holds the repair before it creates a runtime receipt.
-    source = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
-    assert source["run_dir"] == str(first)
     with listening(socket_path) as listener, ThreadPoolExecutor() as executor:
         launched = executor.submit(
             manual,
@@ -153,17 +153,27 @@ def test_same_repair_reservation_before_during_and_after_launch(
     )
 
 
-def test_repair_popen_rejection_reuses_reservation(reserved: ParentEnv) -> None:
+@pytest.mark.parametrize("cancel", [False, True])
+def test_repair_popen_rejection_reuses_reservation(
+    reserved: ParentEnv, cancel: bool
+) -> None:
     p = reserved
-    creating_worker(p)
+    first = creating_worker(p)
     before = len(p.calls())
     args = ("--resume", "--repair-id", "ci-2", "--repair-pr", "42")
     failed = run(p, *args, ok=False, MANUAL_ADMISSION_FAILURE="1")
     assert json.loads(failed.stdout)["launch_state"] == "rejected_before_start"
     directory = latest(p)
     assert not directory.exists()
+    if cancel:
+        diagnostic = json.loads(p.cli("worker-diagnostics", "--child", "10").stdout)
+        (action,) = diagnostic["next_actions"]
+        assert action["command"] == "cancel-worker-launch"
+        assert action["arguments"]["run_dir"] == str(directory)
+        p.cli("cancel-worker-launch", "--child", "10", "--run-dir", str(directory))
+        assert latest(p) == first
     run(p, *args, MANUAL_PLANNING_FINAL=json.dumps({**report(), "repair_id": "ci-2"}))
-    assert latest(p) == directory
+    assert (latest(p) == directory) is not cancel
     assert len(task(p)["worker_runs"]) == 2
     assert len((p.root / "runner-calls.jsonl").read_text().splitlines()) == 2
     assert not any(

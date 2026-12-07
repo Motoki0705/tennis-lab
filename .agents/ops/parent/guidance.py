@@ -19,11 +19,13 @@ PURPOSES = {
     "agree": "人間が確認した要件を実行根拠として記録する。",
     "agreement-template": "現在のIssueから合意の入力を組み立てる。",
     "assignments": "このセッションの担当一覧を確認する。",
+    "cancel-worker-launch": "起動していないワーカー予約を取り消す。",
     "create-child": "合意した作業を正式な子Issueとして作成する。",
     "create-child-template": "親と選べる先行子を照合し、子Issueの入力を組み立てる。",
     "delegate": "対象Issueをワーカーへ委任する。",
     "evidence": "この親の機械記録の保存先を確認する。",
     "inbox": "親の判断待ちと残件を一覧する。",
+    "merge-abandon": "未マージで閉じたPRのレビュー進行を取り下げる。",
     "merge-confirm": "既にマージ済みのPRと終了したIssueを照合する。",
     "merge-continue": "保存済みのレビュー・マージ進行を続ける。",
     "merge-rebind": "現在の合意とPRを停止中のレビューrunに再結合する。",
@@ -159,7 +161,7 @@ class Scope:
 
 
 def review_actions(run: Any, status: str | None) -> list[dict[str, Any]]:
-    if status == "completed":
+    if status in {"completed", "withdrawn"}:
         return [action("acceptance-template")]
     if status in {"transferred", "parent_wait"}:
         return [action("merge-status", run_id=run), action("inbox")]
@@ -213,6 +215,7 @@ def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, A
         ]
     if command in {
         "review-request",
+        "merge-abandon",
         "merge-continue",
         "merge-confirm",
         "merge-knowledge",
@@ -376,6 +379,7 @@ def refusal(
         "merge-continue",
         "merge-rebind",
         "merge-hold",
+        "merge-abandon",
         "merge-knowledge",
         "merge-confirm",
     }:

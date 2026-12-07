@@ -53,7 +53,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     StatisticsInput,
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 
 
 @dataclass(frozen=True)
@@ -561,7 +561,7 @@ def _replay_scores(
                 **{
                     key: value
                     for key, value in row["metadata_json"].items()
-                    if key not in ("clip_studio_score", SCORE_EVIDENCE)
+                    if key not in ("human_annotation_score", SCORE_EVIDENCE)
                 },
                 "point_inference": {
                     **row["metadata_json"].get("point_inference", {}),

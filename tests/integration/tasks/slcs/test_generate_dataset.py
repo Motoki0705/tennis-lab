@@ -115,7 +115,7 @@ def test_generation_reads_published_scenes_and_reuses_complete_results(
     split_file = runtime.precompute.data.split_file
     split_bytes = split_file.read_bytes()
     assignments = load_split_assignments(split_file, index)
-    assert set(assignments) == set(index.video_ids())
+    assert set(assignments) == set(index.match_ids())
     for split in ("train", "val", "test"):
         dataset = SLCSWindowDataset(
             dataset_root=index.root,

@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
     reconstruct_scores,
 )
-from src.tennis_scene.clip_studio.project import MatchSettings
+from src.tennis_scene.human_annotation.project import MatchSettings
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 
