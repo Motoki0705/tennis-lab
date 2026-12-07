@@ -354,7 +354,7 @@ def completion_workflow(
     assert control.claim("o/r#1", parent["id"]) is not None
     flow.accept(parent)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",
@@ -665,13 +665,13 @@ def test_legacy_result_migration_preserves_review_and_completion(
     unclean["cleanup_complete"] = False
     result_path.write_text(json.dumps(unclean))
     rejected = p.cli(
-        "record-result", "--child", "1", "--evidence-file", p.note(), ok=False
+        "verify-result", "--child", "1", "--evidence-file", p.note(), ok=False
     )
     assert "termination" in rejected.stderr
     assert flow.row() == before
     result_path.write_bytes(old_result)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "1",
         "--evidence-file",

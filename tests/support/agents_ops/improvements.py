@@ -3,7 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 def extraction_receipt(
@@ -93,3 +93,13 @@ def finish_for(
         "improvements": {"reviewed": True, "candidates": candidates or []},
         "summary": "全体受入を照合した。",
     }
+
+
+def acceptance_for(p: Any, *, parent: int = 1) -> dict[str, Any]:
+    spec = json.loads(p.cli("acceptance-template", parent=str(parent)).stdout)["input"]
+    for criterion in spec["acceptance"]:
+        criterion.update(
+            state="met",
+            evidence="親がこの条件を差分・回帰試験・保存済みの受入根拠で確認した。",
+        )
+    return cast(dict[str, Any], spec)

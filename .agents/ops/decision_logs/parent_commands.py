@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,7 @@ COMMANDS = {
     "record-worker-run": "record",
     "record-worker-ended": "verify",
     "cancel-worker-launch": "stop",
-    "record-result": "verify",
+    "verify-result": "verify",
     "note": "record",
     "delegate": "record",
     "stop": "stop",
@@ -74,7 +75,7 @@ def add_parsers(commands: Any) -> None:
             type=Path,
             help="explicit code/requirements/instruction/conditions/verified_scope comparison",
         )
-        if name == "record-result":
+        if name == "verify-result":
             sub.add_argument(
                 "--verifies",
                 nargs="+",
@@ -99,7 +100,11 @@ def capture_for_runtime(
 
 
 def begin(
-    args: argparse.Namespace, store: Any, repo: str, parent: int
+    args: argparse.Namespace,
+    store: Any,
+    repo: str,
+    parent: int,
+    issue: Callable[[int], dict[str, Any]] | None = None,
 ) -> Operation | None:
     try:
         if args.command == "improvement-propose":
@@ -108,8 +113,8 @@ def begin(
             # Serialize receipt selection as well as the business POST. Concurrent
             # retries must not both claim the same explicit publication plan.
             with store.operation(lock_key(repo)):
-                return _begin(args, store, repo, parent)
-        return _begin(args, store, repo, parent)
+                return _begin(args, store, repo, parent, issue)
+        return _begin(args, store, repo, parent, issue)
     except CaptureInputError:
         raise
     except Exception:
@@ -154,8 +159,118 @@ def publication_retry(journal: Journal, request: dict[str, Any]) -> str | None:
         return str(previous.records("result")[-1]["id"])
 
 
+def operation_judgement(
+    args: argparse.Namespace,
+    repo: str,
+    parent: int,
+    operation: str,
+    issue: Callable[[int], dict[str, Any]],
+) -> dict[str, Any] | None:
+    command = args.command
+    child = getattr(args, "child", None)
+    targets = [f"https://github.com/{repo}/issues/{child or parent}"]
+    targets.extend(
+        f"https://github.com/{repo}/pull/{n}"
+        for n in (getattr(args, "prs", None) or [])
+    )
+    reason = getattr(args, "reason", None)
+    evaluation = "continue"
+    resume_conditions: list[str] = []
+    if command == "delegate":
+        reason = reason or "担当Issueの要件と現在の委任条件に沿って作業を委任する。"
+        match args.plan_action:
+            case "approve":
+                evaluation = "adopt"
+            case "investigate":
+                evaluation = "investigate"
+            case "reject":
+                evaluation = "reject"
+        if not getattr(args, "reason", None) and args.instruction_file:
+            reason = Path(args.instruction_file).read_text(encoding="utf-8")
+    elif command == "review-request":
+        if not reason and args.reason_file:
+            reason = Path(args.reason_file).read_text(encoding="utf-8")
+        reason = reason or "対象PRを正式レビューとマージ条件の照合に進める。"
+    elif command == "merge-continue":
+        if args.blocker_decisions:
+            decisions = decode(Path(args.blocker_decisions).read_bytes())["decisions"]
+            reason = "\n".join(
+                f"PR #{item['pr']} {item['id']} ({item['action']}) — {item['reason']}"
+                for item in decisions
+            )
+            targets.extend(
+                f"https://github.com/{repo}/pull/{n}"
+                for n in sorted({i["pr"] for i in decisions})
+            )
+            evaluation = (
+                "request_changes"
+                if any(i["action"] == "request_fix" for i in decisions)
+                else "adopt"
+            )
+        elif args.instruction_file:
+            reason = Path(args.instruction_file).read_text(encoding="utf-8")
+    elif command == "merge-hold":
+        evaluation = "stop"
+        resume_conditions = ["親が保留の理由を再確認し、同じ進行に続行を指示する。"]
+    elif args.command in {"release", "workflow-report"} and getattr(args, "spec", None):
+        spec = decode(Path(args.spec).read_bytes())
+        if spec.get("schema_version") != 3:
+            return None
+        outcomes = spec.get("acceptance", [])
+        evaluation = (
+            "complete"
+            if outcomes and all(item["state"] == "met" for item in outcomes)
+            else "investigate"
+        )
+        reason = "\n".join(
+            f"{item['id']}: {item['state']} — {item['evidence']}" for item in outcomes
+        )
+    if not reason or not reason.strip():
+        return None
+    entrypoint = f"parent.{command}"
+    body = issue(child or parent).get("body") or ""
+    return {
+        "inputs": [],
+        "basis": [
+            {
+                "kind": "public",
+                "url": targets[0],
+                "revision": None,
+                "content_sha256": sha(body.encode()),
+            }
+        ],
+        "reason": reason.strip(),
+        "evaluation": evaluation,
+        "next_actions": [
+            {
+                "id": new_id(),
+                "operation": operation,
+                "summary": entrypoint,
+                "actor": "parent",
+                "target": ", ".join(targets),
+                "instruction": f"Execute {entrypoint}",
+                "conditions": "Current assignment and operation checks",
+                "expected_result": "Record the operation outcome",
+            }
+        ],
+        "reuse_scope": [],
+        "recheck_scope": [],
+        "unresolved": [],
+        "resume_conditions": resume_conditions,
+        "source": {
+            "kind": "parent_choice",
+            "actor_key": new_id(),
+            "evidence": [source(entrypoint, "operation judgement", reason)],
+        },
+    }
+
+
 def _begin(
-    args: argparse.Namespace, store: Any, repo: str, parent: int
+    args: argparse.Namespace,
+    store: Any,
+    repo: str,
+    parent: int,
+    issue: Callable[[int], dict[str, Any]] | None,
 ) -> Operation | None:
     if args.command not in COMMANDS:
         return None
@@ -233,7 +348,7 @@ def _begin(
             selected = predecessors[0]["data"]["auxiliary"]["selected_model"]
             if selected["status"] == "observed":
                 specified_by = selected["value"]["specified_by"]
-        if args.command in {"record-result", "record-worker-ended"} and not verifies:
+        if args.command in {"verify-result", "record-worker-ended"} and not verifies:
             verifies = [
                 p["id"] for p in predecessors if p["data"]["status"] != "unknown"
             ]
@@ -323,6 +438,9 @@ def _begin(
         previous_result_id=previous,
         changes=changes,
         scope=scope,
+        judgement=operation_judgement(args, repo, parent, operation, issue)
+        if decision_id is None and request_context is None and issue is not None
+        else None,
         **({"request_context": request_context} if request_context is not None else {}),
     )
     try:
@@ -427,7 +545,7 @@ def _complete(args: argparse.Namespace, value: Any, *, exit_code: int = 0) -> An
     verification = (
         args.command
         in {
-            "record-result",
+            "verify-result",
             "record-worker-ended",
         }
         or (args.command == "release" and bool(getattr(args, "spec", None)))

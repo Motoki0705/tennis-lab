@@ -281,6 +281,38 @@ def test_scoped_worker_resume_refreshes_ended_checkpoint(
     ]
 
 
+def test_maintenance_replays_worker_and_decision_journals_after_owner_ends(
+    env: DecisionEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = importlib.import_module("worker_logs.service")
+    maintenance = importlib.import_module("parent.publication_maintenance")
+    monkeypatch.setattr(service, "Publisher", lambda root, path: env.publisher(path))
+    path = env.ready(legacy=True)
+    canonical_comment(env, "ended", number=905)
+    checkpoint = end(env)
+    assert {r["kind"] for r in checkpoint["remaining"]} == {"worker_log", "decision_log"}
+    store = store_module.Store(env.state)
+    before = store.read_record("o/r#1")
+    env.github.pause_reads = True
+    failed = maintenance.maintain("o/r", store, env.root, None)
+    assert failed["remaining"][0]["error"]
+    assert {r["kind"] for r in failed["remaining"][0]["remaining"]} == {
+        "worker_log", "decision_log"
+    }
+    env.github.pause_reads = False
+    assert maintenance.maintain("o/r", store, env.root, None)["remaining"] == []
+    assert journal.read(path)["state"] == "merged"
+    log = lifecycle.decision_journal("o/r", 1, state_dir=env.state)
+    assert all(r["publication_status"] == "published" for r in log.status())
+    exit_path = env.state / "publication-exits" / worker_schema.sha(b"o/r") / "1/1-ended.json"
+    assert json.loads(exit_path.read_text())["remaining"] == []
+    assert store.read_record("o/r#1") == before
+    calls = list(env.github.calls)
+    assert maintenance.maintain("o/r", store, env.root, None)["remaining"] == []
+    assert env.github.calls == calls
+
+
 def test_supervisor_exit_publishes_typed_checkpoint_and_explicit_acceptance(
     env: DecisionEnv,
 ) -> None:

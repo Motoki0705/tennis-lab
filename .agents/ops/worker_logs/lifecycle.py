@@ -14,6 +14,7 @@ from lib.git_environment import git_environment
 from .journal import PublicationError, atomic, decode, locked, require
 from .ownership import require_owner
 from .reconciliation import (
+    AUTOMATIC_RECOVERY,
     continue_workers,
     decision_journal,
     decision_resume_command,
@@ -42,6 +43,7 @@ def unavailable_exit(
         "remaining": [],
         "remaining_complete": False,
         "publication_actor": publication_actor,
+        "recovery": dict(AUTOMATIC_RECOVERY),
         "resume_command": f"parent --repo {repo} --parent {parent} publish-worker-log --all-parents --source-parent {parent}",
         "decision_resume_command": decision_resume_command(
             repo,
@@ -256,6 +258,7 @@ def capture_exit(
     # The public termination record represents missing inventory with its
     # existing completeness flag. Keep the diagnostic rows in the private receipt.
     checkpoint.pop("unavailable_namespaces", None)
+    checkpoint.pop("recovery", None)
     return capture_checkpoint(checkpoint, state_dir=state_dir)
 
 

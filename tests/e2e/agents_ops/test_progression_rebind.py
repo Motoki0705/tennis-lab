@@ -553,7 +553,9 @@ def test_preflight_and_request_refuse_another_open_branch(
         else ()
     )
     actual = manual(
-        p, operation, "--prs", "42", *evidence_args, *review_options, ok=False
+        p, operation, "--prs", "42",
+        *(evidence_args if operation == "merge-knowledge" else review_options),
+        ok=False,
     )
     reason = "result PR branch differs from delegated branch"
     assert reason in json.loads(preview.stdout)["errors"]

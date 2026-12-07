@@ -116,7 +116,7 @@ the complete response and error details remain private evidence.
 | `delegate --resume` | Parent CLI request/refusal/reservation; dispatcher job binding, durable cancellation/runner return, bound runner writes. Reservation is not observed startup |
 | Dispatcher direct child starts | The same saved job binding and runner callbacks, including bootstrap children; no fabricated parent decision |
 | `record-worker-run` / `record-worker-ended` | Explicit registration of existing runner evidence / the parent's explicit termination confirmation |
-| `record-result` | Saved verification and its PR/evidence fields; explicit verification references captured results. Combined `review-request --prs` uses this same method |
+| `review-request` / `verify-result` | Formal review captures verification for the target HEAD. Explicit verification during recovery can reference captured results |
 | `note` / `delegate --plan-action` | Canonical comment reference / saved planning-answer outcome. They do not invent a common decision; `decide` can reference the original reason |
 | `improvement` / `improvement-propose` / `improvement-decide` / `improvement-extract` | Observations and explicit splitting decisions reference the canonical candidate, then link to proposal publication, conversation decisions and grouped extraction requests/results. Capture only while the source parent owns the work |
 | `agree` / `basis-record` / `create-child` / `workflow-report` | Existing basis, creation and acceptance results. A successor's agree observes human approval through its source comment; approval does not imply execution |
@@ -149,13 +149,12 @@ No polling, agent restart or Git publication is added by capture.
 
 ## Review causal links
 
-Use `decide` to name the observed progression result and the parent's next action. Pass the returned decision ID to `review-request` or `merge-continue`; optional retry/comparison metadata keeps the causal link explicit.
-The CLI's automatic review, CI, repair, merge and post-merge observations are recorded as `machine`, never as parent verification. `merge-continue` records the parent's instruction; `--rereview` is the explicit request for an additional broad review.
+Pass `--reason` when delegating or requesting a review. The CLI links the reason to the action. Acceptance captures the judgement and evidence for each criterion. Automatic review, repair, merge and post-merge observations are recorded as `machine`.
 State, recovery and model choices follow the [automatic progression contract](../review/README.md). Capture does not launch work or publish Git artifacts. The [private comparison harness](../review/evaluation/README.md) retains historical output separately.
 
 ## Explicit parent decisions
 
-Run from the same configured parent state and assigned session:
+Use `decide` for standalone judgements, such as research decisions without a parent CLI operation. Run from the assigned session:
 
 ```bash
 tl parent --repo OWNER/REPO --parent N decision-log-status
@@ -282,8 +281,7 @@ and intermediate failures remain available; durations and usage are not invented
 
 ## Git publication and navigation
 
-From the assigned parent session, after recording a decision or receiving a group
-of results, explicitly run:
+The [scheduled publication service](../worker_logs/README.md#通常操作と自動回収) retries saved decision records. Use the following operations from the assigned session to recover a specific publication:
 
 ```bash
 tl parent --repo OWNER/REPO --parent N publish-decision-log --dry-run
@@ -292,9 +290,8 @@ tl parent --repo OWNER/REPO --parent N publish-decision-log
 tl parent --repo OWNER/REPO --parent N publish-decision-log --retry
 ```
 
-There is no timer, polling or implicit publication on each capture. The command
-uses the configured parent state and checks the original assigned session, which
-can also continue publication after assignment end. It grants no implementation authority.
+The recovery command checks the configured parent state and original assigned session.
+The original session can also continue publication after assignment end.
 It prepares a fixed set of captured records through `Journal.prepare_many()`, then
 freezes ready unpublished `Journal.public_payloads()` in one parent batch. Blocked captures
 stay visible in status; independently safe records can still be published.
@@ -404,8 +401,7 @@ A failed turn can have a README without pretending that a final was published.
 Private pending work is visible only through published typed observations;
 otherwise **公開待ち** directs readers to `decision-log-status` for reconciliation.
 An open PR remains labelled as observed at that snapshot. Later main arrival is
-recognized from validated files in the input tree. Refresh uses the existing
-explicit `publish-decision-log --retry` late-file repair, without timers or polling.
+recognized from validated files in the input tree. The publication service reconciles late files. Operators can use `publish-decision-log --retry` for a specific repair.
 
 ### Typed turn and termination observations
 

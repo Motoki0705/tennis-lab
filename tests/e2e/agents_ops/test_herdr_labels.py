@@ -851,7 +851,7 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
         notifiers={engine: fake},
     )["post"]
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_inbox_label"] == "未読:1"
-    p.cli("sync", extra=extra)
+    p.cli("reconcile", "--repair-progress", extra=extra)
     assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_inbox_label"] == "未読:1"
     p.cli("handoff", "--note-file", p.note(), extra=extra)
     assert labels.read()["panes"]["w1:p1"]["tokens"] == {"other": "keep"}

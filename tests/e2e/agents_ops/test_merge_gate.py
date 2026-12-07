@@ -294,7 +294,7 @@ def make_gate_env(
                 state["prs"] = prs
                 p.save(state)
             p.cli(
-                "record-result",
+                "verify-result",
                 "--child",
                 "1",
                 "--evidence-file",
@@ -327,7 +327,7 @@ def make_gate_env(
             for child in (10, 11):
                 completed_implementation(p, child)
                 p.cli(
-                    "record-result", "--child", str(child), "--evidence-file", p.note()
+                    "verify-result", "--child", str(child), "--evidence-file", p.note()
                 )
 
     # Only scenarios that exercise interactions between PRs need three targets.

@@ -1032,7 +1032,7 @@ def test_sync_cannot_patch_parent_during_supplement_even_without_agreement(
         state["issues"]["1"]["labels"].append({"name": state_label})
     p.save(state)
     offset = len(p.calls())
-    result = p.cli("sync", ok=state_label is not None)
+    result = p.cli("reconcile", "--repair-progress", ok=state_label is not None)
     if state_label is None:
         assert "pending" in result.stderr and "wait-supplement" in result.stderr
         assert not any("PATCH" in call for call in p.calls()[offset:])
@@ -2071,7 +2071,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     assert state["issues"]["11"]["title"].endswith("] b")
     state["issues"]["11"]["title"] += "改名"
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     assert titles() == ("a", "b改名")
     assert "- [ ] #11 b改名" in p.state()["issues"]["1"]["body"]
     result = json.loads(p.cli("reconcile").stdout)
@@ -2081,7 +2081,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     p.save(state)
     completed_implementation(p)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
@@ -2107,7 +2107,7 @@ def test_delegation_reconcile_and_completed_tasks_do_not_relaunch(
     state = p.state()
     state["issues"]["10"].update(state="closed", state_reason="completed")
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     result = json.loads(p.cli("reconcile").stdout)
     assert result["tasks"][0]["state"] == "completed"
     assert result["tasks"][0]["prs"][0]["number"] == 100
@@ -2317,7 +2317,7 @@ def test_nested_manual_parent_keeps_status_reconcile_and_result_commands(
     tasks = json.loads(p.cli("reconcile", parent="10", extra=identity).stdout)["tasks"]
     assert len(tasks) == 1 and tasks[0]["child"] == 20
     result = p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "20",
         "--evidence-file",
@@ -2344,16 +2344,16 @@ def test_cancelled_is_not_success_and_missing_pr_verification_is_rejected(
     p.agreed()
     p.child("a")
     p.child("b", deps=[10])
-    p.cli("record-result", "--child", "10", "--evidence-file", p.note(), ok=False)
+    p.cli("verify-result", "--child", "10", "--evidence-file", p.note(), ok=False)
     state = p.state()
     state["issues"]["10"].update(state="closed", state_reason="not_planned")
     p.save(state)
-    statuses = json.loads(p.cli("sync").stdout)["progress"]
+    statuses = json.loads(p.cli("reconcile", "--repair-progress").stdout)["progress"]
     assert statuses == {"10": "cancelled", "11": "held"}
     assert "- [ ] #10 a（取消）" in p.state()["issues"]["1"]["body"]
     state["issues"]["10"]["state_reason"] = None
     p.save(state)
-    p.cli("sync", ok=False)
+    p.cli("reconcile", "--repair-progress", ok=False)
 
 
 def test_fake_or_quoted_agreement_cannot_unlock_split(parent_env: ParentEnv) -> None:
@@ -2627,8 +2627,6 @@ def make_review_env(
         *p.review_flags(),
         "--instruction-file",
         p.note("Review this fixture"),
-        "--evidence-file",
-        p.note("Accepted implementation fixture"),
         "--agent-exec",
         str(fake),
         "--wait",

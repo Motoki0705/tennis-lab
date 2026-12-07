@@ -100,7 +100,7 @@ def test_valid_autonomous_basis_allows_split_delegation_and_result(
     state["prs"] = [p.pr(100, 10, branch="codex/worker")]
     p.save(state)
     completed_implementation(p)
-    p.cli("record-result", "--child", "10", "--evidence-file", p.note())
+    p.cli("verify-result", "--child", "10", "--evidence-file", p.note())
     row = json.loads(registry(p).read_text())["parents"]["o/r#1"]
     assert row["tasks"]["10"]["verification"]["authorization"] == auth
 
@@ -433,12 +433,12 @@ def test_stale_delegation_needs_explicit_parent_result_verification(
     assert (
         "no recorded run"
         in p.cli(
-            "record-result", "--child", "10", "--evidence-file", p.note(), ok=False
+            "verify-result", "--child", "10", "--evidence-file", p.note(), ok=False
         ).stderr
     )
     completed_implementation(p)
     p.cli(
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",

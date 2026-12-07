@@ -284,7 +284,10 @@ sys.exit(worker_monitor.main())
 
 @pytest.fixture
 def service(reserved: ParentEnv) -> ParentEnv:
-    p = reserved
+    return prepare_service(reserved)
+
+
+def prepare_service(p: ParentEnv) -> ParentEnv:
     (p.repo / ".venv").symlink_to(sys.prefix, target_is_directory=True)
     shutil.copytree(
         SOURCE / ".agents/ops",
@@ -651,7 +654,7 @@ def test_auto_resume_retries_after_another_worker_releases_the_only_slot(
                                 assert saved["observation"]["jobs"][0]["job_id"] == job
                                 assert not saved["resumptions"]
                                 assert_same_worker(p, 1)
-                                pending = p.cli(
+                                receipt = p.cli(
                                     "receive-worker",
                                     "--child",
                                     "10",
@@ -659,8 +662,8 @@ def test_auto_resume_retries_after_another_worker_releases_the_only_slot(
                                     "0",
                                     ok=False,
                                 )
-                                assert pending.returncode == 124
-                                assert json.loads(pending.stdout)["event"] is None
+                                assert receipt.returncode == 124
+                                assert json.loads(receipt.stdout)["event"] is None
                                 worker.sendall(b"C")
                                 out, err = other.communicate(timeout=10)
                                 assert other.returncode == 0, out + err
@@ -1435,8 +1438,6 @@ def test_worker_operations_acknowledge_only_the_bound_series(
             "--prs",
             "100",
             "--instruction-file",
-            p.note(),
-            "--evidence-file",
             p.note(),
         )
         assert json.loads(reviewed.stdout)["acknowledged_worker_results"] == [

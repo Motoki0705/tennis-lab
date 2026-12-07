@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -19,6 +18,7 @@ from worker_logs.lifecycle import (
 )
 from worker_logs.ownership import publication_owner
 from worker_logs.reconciliation import (
+    AUTOMATIC_RECOVERY,
     continue_workers,
     decision_journal,
     require_batch_captures,
@@ -29,6 +29,7 @@ from . import metrics
 from .state import Store
 
 READ_ONLY = {
+    "acceptance-template",
     "status",
     "worker-log-status",
     "worker-diagnostics",
@@ -42,7 +43,6 @@ READ_ONLY = {
     "merge-parked",
     "state-migrate",
 }
-BEFORE_WORKER = {"delegate"}
 EXPLICIT_PUBLICATION = {"publish-worker-log", "publish-decision-log"}
 MUTATIONS = {
     "register",
@@ -62,11 +62,10 @@ MUTATIONS = {
     "record-worker-run",
     "record-worker-ended",
     "cancel-worker-launch",
-    "record-result",
+    "verify-result",
     "record-cancellation",
     "refresh-worker-plan",
     "workflow-report",
-    "sync",
     "reconcile",
     "stop",
     "resume",
@@ -78,13 +77,14 @@ MUTATIONS = {
     "review-request",
     "merge-knowledge",
     "merge-continue",
+    "merge-hold",
     "merge-rebind",
     "retry-decision-capture",
     "release",
     "handoff",
     "publish-worker-log",
     "publish-decision-log",
-} | BEFORE_WORKER
+}
 
 
 def read_only(args: Any) -> bool:
@@ -520,18 +520,15 @@ class Continuation:
             self.error = (
                 str(exc) if isinstance(exc, PublicationError) else "publication_failed"
             )
-        if self.error:
-            print(
-                "parent-session: log publication remains incomplete; inspect worker-log-status",
-                file=sys.stderr,
-            )
-
     def complete(self, args: Any, value: Any, *, exit_code: int = 0) -> Any:
         from decision_logs import parent_commands as capture
 
-        self.sweep()
         with metrics.timed("decision.capture"):
             value = capture.complete(args, value, exit_code=exit_code)
+        self.sweep()
+        if self.error and isinstance(value, dict):
+            value = {**value, "publication_error": self.error,
+                     "publication_recovery": dict(AUTOMATIC_RECOVERY)}
         return self.finish_exit(args, value)
 
     def failed(self) -> Any:
@@ -593,6 +590,8 @@ class Continuation:
 
     def finish_exit(self, args: Any, value: Any) -> Any:
         if args.command not in {"release", "handoff"} or not isinstance(value, dict):
+            return value
+        if self.deferred_end and self.generation is None:
             return value
         owner: dict[str, Any] = {}
         event = (

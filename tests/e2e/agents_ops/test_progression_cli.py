@@ -67,17 +67,15 @@ def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
 
 
 def request(
-    p: ParentEnv, numbers: list[int], fake: Path, *, parent: int | str = 1, **extra: str
+    p: ParentEnv, numbers: list[int], fake: Path, *, parent: int | str = 1,
+    instruction: str | None = None, **extra: str
 ) -> dict[str, Any]:
     result = p.cli(
         "review-request",
         "--prs",
         *map(str, numbers),
         *p.review_flags(),
-        "--instruction-file",
-        p.note("全体の要件を確認する。"),
-        "--evidence-file",
-        p.note("差分と受入テストを確認した。"),
+        *(("--instruction", instruction) if instruction else ()),
         "--agent-exec",
         str(fake),
         "--wait",
@@ -176,13 +174,18 @@ def test_public_request_detached_review_merge_completion(
             pr["base"]["repo"]["default_branch"] = base
         p.save(remote)
         run_git(p.repo, "branch", "-m", "main", base)
-    result = request(p, numbers, fake)
+    focus = "移行時の既存データを重点確認する。" if base == "trunk" else None
+    result = request(p, numbers, fake, instruction=focus)
     assert result["status"] == "completed", result
     # No additional parent operation was needed between request and notification.
     assert result["prs"][0]["stage"] == "completed"
     assert len(calls.read_text().splitlines()) == 1
     # The controller launches the reviewer of the frozen policy (agents.conf).
-    launch = json.loads(calls.read_text())["args"]
+    review = json.loads(calls.read_text())
+    launch = review["args"]
+    assert review["context"]["instruction"] == (
+        focus or "親・子の要件、PRの差分と検証結果を確認してください。"
+    )
     assert launch[launch.index("--agent") + 1] == REVIEW_AGENT
     assert launch[launch.index("--profile") + 1] == "review"
     merged = [c for c in p.calls() if c[:2] == ["pr", "merge"]]
@@ -278,8 +281,6 @@ def test_review_inspect_and_request_explain_draft_exclusion(
         *p.review_flags(),
         "--instruction",
         "受入条件を確認する。",
-        "--evidence-file",
-        p.note(),
         "--agent-exec",
         str(fake),
         ok=False,
@@ -334,8 +335,6 @@ def test_review_request_refuses_invalid_saved_peer_review(
         *p.review_flags(),
         "--instruction",
         "受入条件を確認する。",
-        "--evidence-file",
-        p.note(),
         "--agent-exec",
         str(fake),
         "--wait",
@@ -468,6 +467,16 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
     assert completed["kind"] == "completed"
     assert completed["merges"][0]["pr"] == numbers[0]
     assert completed["blocker_responses"][0]["response"]["status"] == "withdrawn"
+    capture = importlib.import_module("decision_logs.capture")
+    records = capture.status(path.parents[2], "o/r", 1)["records"]
+    decisions = [
+        row["record"]["data"] for row in records if row["record"]["kind"] == "decision"
+    ]
+    reasons = {row["next_actions"][0]["summary"]: row["reason"] for row in decisions}
+    assert reasons["parent.merge-hold"] == "親の判断に切り替える"
+    assert reasons["parent.merge-continue"] == (
+        "PR #100 B1 (withdraw) — 対象仕様と再現条件を確認し、指摘を取り下げる。"
+    )
     inspected = json.loads(p.cli("review-inspect", "--prs", "100").stdout)
     assert inspected["prs"][0]["excluded_reason"] == "not_open"
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0

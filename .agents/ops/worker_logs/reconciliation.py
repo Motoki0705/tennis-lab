@@ -14,6 +14,11 @@ from . import journal, schema
 from .journal import PublicationError, require
 from .ownership import publication_owner, require_owner
 
+AUTOMATIC_RECOVERY = {
+    "actor": "tennis-lab-parent-publications.service",
+    "schedule": "every 5 minutes while the timer is enabled",
+}
+
 
 class RemainingPublication(TypedDict):
     kind: Literal["worker_log", "decision_log"]

@@ -260,6 +260,7 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "cleanup",
         "proposal-expiry",
         "parent-feedback",
+        "parent-publications",
         "memory-autodream",
         "git-sync",
         "worktree-cleanup",
@@ -550,6 +551,7 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
         "cleanup",
         "proposal-expiry",
         "parent-feedback",
+        "parent-publications",
         "memory-autodream",
         "git-sync",
         "worktree-cleanup",
@@ -566,6 +568,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
         "cleanup": "tennis-lab-cleanup",
         "proposal-expiry": "tennis-lab-improvement-expire",
         "parent-feedback": "tennis-lab-parent-feedback",
+        "parent-publications": "tennis-lab-parent-publications",
         "memory-autodream": "tennis-lab-memory-autodream",
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
@@ -807,6 +810,12 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
             "improvement-expire",
         ),
         ("parent-feedback", "tennis-lab-parent-feedback", "hourly", "feedback-rotate"),
+        (
+            "parent-publications",
+            "tennis-lab-parent-publications",
+            "*:0/5",
+            "maintain-publications",
+        ),
     ],
 )
 def test_issue_maintenance_timer_installs_without_starting(

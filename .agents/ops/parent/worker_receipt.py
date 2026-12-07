@@ -283,6 +283,7 @@ def results(
     child: int | None = None,
     worker: str | None = None,
     result_id: str | None = None,
+    include_handled: bool = False,
 ) -> list[Result]:
     def select(n: int, name: str, identifier: str) -> bool:
         return (
@@ -291,15 +292,16 @@ def results(
             and (result_id is None or result_id == identifier)
         )
 
+    include_handled = include_handled or result_id is not None
     source = (
-        _managed(row, select, result_id is not None)
+        _managed(row, select, include_handled)
         if row.get("dispatch")
-        else _manual(store, row, identity, select, result_id is not None)
+        else _manual(store, row, identity, select, include_handled)
     )
     return sorted(source, key=lambda r: (r.finished_at, r.id))
 
 
-def _event(parent: int, result: Result) -> dict[str, Any]:
+def _report(result: Result) -> tuple[str | None, dict[str, Any]]:
     final = None
     report: dict[str, Any] = {}
     try:
@@ -309,6 +311,34 @@ def _event(parent: int, result: Result) -> dict[str, Any]:
         # A failed runner may have no report. Older reports also lacked
         # structured evidence, which must remain explicitly unconfirmed.
         pass
+    return final, report
+
+
+def received_verification(
+    store: Store, row: dict[str, Any], identity: str, child: int, pr: int, head: str
+) -> list[dict[str, Any]] | None:
+    """Use the latest result from the creating slot, pinned to the reviewed HEAD."""
+    received = [
+        item
+        for item in results(
+            store, row, identity, child=child, worker=worker_slots.PRIMARY,
+            include_handled=True,
+        )
+        if item.delegation_id == worker_slots.record(
+            row, child, worker_slots.PRIMARY
+        ).get("delegation_id")
+    ]
+    if received:
+        latest = received[-1]
+        if latest.received and latest.state == "done":
+            _, report = _report(latest)
+            if report.get("pr") == pr and report.get("head") == head:
+                return report["verification"]
+    return None
+
+
+def _event(parent: int, result: Result) -> dict[str, Any]:
+    final, report = _report(result)
     args = {
         "parent": parent,
         "child": result.child,

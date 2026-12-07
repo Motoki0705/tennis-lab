@@ -510,6 +510,7 @@ class ParentSession:
     def status(self) -> dict[str, Any]:
         from lib.ops_review.progression_notify import notifications
         from worker_logs.reconciliation import (
+            AUTOMATIC_RECOVERY,
             decision_resume_command,
             remaining_publications,
         )
@@ -547,6 +548,8 @@ class ParentSession:
             "parent": self.parent,
             "remaining_publications": publications,
             "publication_inventory_error": inventory_error,
+            "publication_recovery": dict(AUTOMATIC_RECOVERY)
+            if publications or inventory_error else None,
             "decision_resume_command": decision_resume_command(
                 self.gh.repo,
                 self.parent,
@@ -1919,11 +1922,11 @@ class ParentSession:
         return by_issue
 
     def record_results(
-        self, selected: list[int], evidence: str
+        self, selected: list[int], evidence: str | dict[int, str],
+        *, reviewed_heads: dict[int, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Accept a group with one family/PR observation and one progress update."""
         self.owner()
-        nonempty(evidence, "verification evidence")
         parent, children = self.work_items()
         if not selected or not set(selected) <= set(children):
             raise ValueError("result requires a direct child or the standalone issue")
@@ -1945,27 +1948,38 @@ class ParentSession:
                     "work targets changed before result registration"
                 )
         results = []
+        observed = isinstance(evidence, dict)
         for child in selected:
-            prs = by_issue[child]
-            refs = ", ".join(
-                f"#{p['number']} ({p['state']})"
-                for p in sorted(prs, key=lambda p: p["number"])
+            proof = nonempty(
+                evidence[child] if isinstance(evidence, dict) else evidence,
+                "verification evidence",
             )
-            quoted = "\n".join("> " + line for line in evidence.splitlines())
-            text = f"成果PR: {refs}\n\n検証結果:\n{quoted}"
+            prs = [
+                p for p in by_issue[child]
+                if reviewed_heads is None or p["number"] in reviewed_heads
+            ]
+            if not prs:
+                raise ValueError(f"#{child}: result no longer matches any selected PR")
             body = children[child].body
-            current = raw_section(body, "成果物・関連PR")
-            if not current.endswith(text):
-                self.update_body(
-                    child,
-                    replace_section(
-                        body, "成果物・関連PR", (current + "\n\n" + text).strip()
-                    ),
-                    body,
+            if not observed:
+                refs = ", ".join(
+                    f"#{p['number']} ({p['state']})"
+                    for p in sorted(prs, key=lambda p: p["number"])
                 )
+                quoted = "\n".join("> " + line for line in proof.splitlines())
+                text = f"成果PR: {refs}\n\n検証結果:\n{quoted}"
+                current = raw_section(body, "成果物・関連PR")
+                if not current.endswith(text):
+                    self.update_body(
+                        child,
+                        replace_section(
+                            body, "成果物・関連PR", (current + "\n\n" + text).strip()
+                        ),
+                        body,
+                    )
             self.row["tasks"].setdefault(str(child), {})["verification"] = {
                 "prs": [p["number"] for p in prs],
-                "evidence": evidence,
+                "evidence": proof,
                 "authorization": auth,
                 "requirements_sha256": digest(execution.requirement_body(body)),
             }
@@ -1975,7 +1989,12 @@ class ParentSession:
             self.store.save()
             from decision_logs.parent_sources import verification
 
-            verification(self, child)
+            verification(
+                self, child,
+                heads={
+                    p["number"]: reviewed_heads[p["number"]] for p in prs
+                } if reviewed_heads is not None else None,
+            )
             results.append({"child": child, "prs": [p["number"] for p in prs]})
-        progress = self.sync_progress()
+        progress = {} if observed else self.sync_progress()
         return [{**result, "progress": progress} for result in results]

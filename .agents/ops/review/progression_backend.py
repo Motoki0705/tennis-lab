@@ -6,9 +6,10 @@ import fcntl
 import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -958,6 +959,17 @@ class LiveBackend:
         progression_event(self.store.directory, state, event)
         if not progression_notify.handles_event(event):
             return
+        if event["kind"] == "completed":
+            try:
+                with self.store.operation(self.key), self.store.locked():
+                    if self._owns(state):
+                        with closing(GitHub(self.repo, store=self.store)) as gh:
+                            session = ParentSession(gh, self.store, self.parent, state["owner"])
+                            session.sync_progress()
+            except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
+                # The merge and its confirmation are already durable. Later
+                # parent operations can refresh the projected issue body.
+                print("parent progress projection could not be refreshed", file=sys.stderr)
         with self.store.locked():
             if not self._owns(state):
                 return  # The durable private event remains visible to the new owner.

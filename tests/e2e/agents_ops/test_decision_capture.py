@@ -170,14 +170,14 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     p.save(state)
     manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
         p.note("PRと回帰テストを確認した。"),
     )
     rows = captured(state_dir(p))
-    checked = sourced(rows, "parent.record-result")[-1]
+    checked = sourced(rows, "parent.verify-result")[-1]
     assert (
         checked["data"]["observer"] == "parent_verification"
         and checked["data"]["verifies"]

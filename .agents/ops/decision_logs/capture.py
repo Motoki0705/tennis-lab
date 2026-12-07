@@ -153,6 +153,7 @@ class Operation:
         changes: dict[str, str] | None = None,
         scope: dict[str, Any] | None = None,
         request_context: dict[str, Any] | None = None,
+        judgement: dict[str, Any] | None = None,
     ) -> Operation:
         directory = Path(directory).absolute()
         journal = Journal(directory, repo, parent)
@@ -214,7 +215,13 @@ class Operation:
             ),
         }
         op = cls(journal.path.parent / "captures" / (new_id() + ".json"), row)
-        op.action("requested", f"{entrypoint}: requested")
+        with op.transaction():
+            if judgement is not None:
+                judgement_record = validate_record(record("decision", scope, judgement))
+                row["decision_id"] = judgement_record["id"]
+                row["plan_id"] = judgement["next_actions"][0]["id"]
+                op.emit(judgement_record, "decision")
+            op.action("requested", f"{entrypoint}: requested")
         return op
 
     @classmethod

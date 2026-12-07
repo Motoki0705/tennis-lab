@@ -1052,7 +1052,7 @@ def test_renamed_assignment_survives_parent_sync_and_handoff(
     assert renamed["old_name"] == first
     assert renamed["new_name"][0] != first[0]
     assert renamed["display_sync"]["status"] == "not_configured"
-    assert json.loads(p.cli("sync").stdout)["board_sync"]["name"] == renamed["new_name"]
+    assert json.loads(p.cli("reconcile", "--repair-progress").stdout)["board_sync"]["name"] == renamed["new_name"]
     p.cli("handoff", "--note-file", p.note())
     accepted = p.cli(
         "handoff",
@@ -1209,7 +1209,7 @@ def add_unnamed_parents(p: ParentEnv) -> Path:
 
 
 @pytest.mark.parametrize(
-    "action", ["register", "reconcile", "sync", "release", "ended", "handoff", "accept"]
+    "action", ["register", "reconcile", "repair-progress", "release", "ended", "handoff", "accept"]
 )
 def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership(
     board: SimpleNamespace, parent_env: ParentEnv, action: str
@@ -1222,6 +1222,7 @@ def test_parent_actions_name_all_unnamed_active_peers_without_changing_ownership
     peers_before = json.loads(path.read_text())["parents"]
     github_before = p.state()
     args = {
+        "repair-progress": ["reconcile", "--repair-progress"],
         "release": ["release", "--note-file", p.note()],
         "ended": ["release", "--ended", "--note-file", p.note()],
         "handoff": ["handoff", "--note-file", p.note()],

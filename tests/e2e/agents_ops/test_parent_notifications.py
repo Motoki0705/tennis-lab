@@ -694,8 +694,8 @@ def test_progress_preserves_human_notes_and_unchanged_sync_does_not_patch(
         assert issue["body"].startswith("Original human description.")
         assert issue["labels"] == [{"name": "bug"}] and p.state()["parents"] == {}
     offset = len(p.calls())
-    p.cli("sync")
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
+    p.cli("reconcile", "--repair-progress")
     assert not any("PATCH" in c for c in p.calls()[offset:])
 
 
@@ -726,18 +726,18 @@ def test_progress_does_not_apply_an_outcome_before_the_current_agreement(
 def test_current_incomplete_acceptance_overrides_a_notice_with_no_remaining_work(
     parent_env: ParentEnv,
 ) -> None:
-    from tests.e2e.agents_ops.test_parent_completion_records import agree, finish_spec
+    from tests.e2e.agents_ops.test_parent_completion_records import agree
+    from tests.support.agents_ops.improvements import acceptance_for
 
     p = parent_env
     agree(p)
     spec = notification(p, "completion", "completion")
     spec["details"]["remaining"] = []
     result = json.loads(notify(p, spec).stdout)
-    finish = finish_spec(p)
-    finish["state"] = "incomplete"
-    finish["acceptance"][-1]["state"] = "unverified"
-    finish["remaining_required"] = ["失敗の表示が未確認。"]
-    p.cli("release", "--ended", "--spec", p.spec(finish))
+    finish = acceptance_for(p)
+    finish["acceptance"][-1].update(state="unverified", evidence="失敗の表示が未確認。")
+    outcome = json.loads(p.cli("release", "--ended", "--spec", p.spec(finish)).stdout)
+    assert outcome["assignment"] == "active"
     body = p.state()["issues"]["1"]["body"]
     assert "現在の受入: 未完了" in body
     assert "現在の未達・残件: 未完了" in body
@@ -767,7 +767,7 @@ def test_unagreed_acceptance_change_does_not_inherit_reported_no_remaining_work(
         policy.raw_section(body, "全体の完了条件") + "\n- [ ] 新しい形式にも対応する。",
     )
     p.save(state)
-    p.cli("sync")
+    p.cli("reconcile", "--repair-progress")
     current = json.loads(p.cli("status").stdout)["completion"]
     assert current["acceptance"] == "unverified" and current["record"] is None
     assert current["requirements"]["available"] is False

@@ -20,7 +20,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     progression_path,
     request,
 )
-from tests.support.agents_ops.improvements import finish_for
+from tests.support.agents_ops.improvements import acceptance_for
 
 RECORD = "knowledge/nodes/task/000001-result.md"
 SCRIPT = "knowledge/runs/trial/repro.sh"
@@ -196,8 +196,6 @@ def test_knowledge_records_are_excluded_at_both_review_entry_points(
             *p.review_flags(),
             "--instruction",
             "現HEADを確認",
-            "--evidence-file",
-            p.note(),
             "--agent-exec",
             str(fake),
             ok=False,
@@ -360,7 +358,7 @@ def test_public_knowledge_merge_and_acceptance(
     assert calls.read_text() == ""
     parent_status = json.loads(p.cli("status").stdout)
     assert parent_status["completion"]["knowledge_merges"][0]["status"] == "completed"
-    finish = finish_for(p)
+    finish = acceptance_for(p)
     if companion:
         incomplete = p.cli("release", "--ended", "--spec", p.spec(finish), ok=False)
         assert "close, acceptance evidence" in incomplete.stderr
@@ -664,8 +662,6 @@ def test_knowledge_transfer_preserves_an_unsafe_reservation(
             *p.review_flags(),
             "--instruction",
             "現在の実装差分を確認する。",
-            "--evidence-file",
-            p.note(),
             "--agent-exec",
             str(fake),
             ok=False,

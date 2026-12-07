@@ -9,13 +9,16 @@ from pathlib import Path
 from typing import Any
 
 from issues import Issue
+from issues.format import raw_section
 from runtime.context import repo_root
+from worker_logs.safety import Guard
 
-from . import worker_followup, worker_notifications
+from . import worker_followup, worker_notifications, worker_receipt
 from .policy import (
     child_stopped,
     closing_issues,
     closing_references,
+    digest,
     number,
     object_value,
 )
@@ -190,6 +193,47 @@ def control_errors(
 INSPECTION_ERRORS = (ValueError, OSError, subprocess.SubprocessError)
 
 
+def verification_evidence(
+    session: ParentSession, pr: dict[str, Any], issues: set[int]
+) -> dict[str, str]:
+    n, head, body = pr["number"], pr["head"]["sha"], pr.get("body") or ""
+    checks = None
+    for child, _ in creating_workers(session.row, issues, n, pr["head"]["ref"]):
+        checks = worker_receipt.received_verification(
+            session.store, session.row, session.owner()["session"], child, n, head
+        )
+    guard = Guard()
+
+    def safe_text(value: str) -> str:
+        try:
+            text = guard.sanitize(value).text
+            session.public(text)
+            return text
+        except ValueError:
+            return "公開用テキストの検査で詳細を省略。元の受領結果またはPR本文を参照。"
+
+    report = (
+        "\n".join(f"- {check['status']} — {safe_text(check['summary'])}" for check in checks)
+        if checks
+        else "対象HEADの構造化された検証結果は未確認。"
+    )
+    sections = [
+        f"### {heading}\n{safe_text(content)}"
+        for heading in (
+            "実行証拠", "検証", "検証結果", "テスト", "Verification", "Testing",
+            "Tests", "未確認事項", "未実施", "残課題",
+        )
+        if (content := raw_section(body, heading))
+    ]
+    pr_body = "\n\n".join(sections) or "検証の節なし。レビュー資料のPR本文を参照。"
+    evidence = (
+        f"PR #{n} / HEAD {head}\n\n"
+        f"受領済みワーカー結果\n{report}\n\n"
+        f"PR本文の記載\n{pr_body}"
+    )
+    return {"head": head, "body_sha256": digest(body), "text": evidence}
+
+
 def preflight(
     session: ParentSession,
     operation: str,
@@ -348,8 +392,7 @@ def preflight(
 def request(
     session: ParentSession,
     prs: list[int],
-    instruction: str,
-    evidence: str,
+    instruction: str | None,
     reason: str | None,
     *,
     review_selection: dict[str, Any],
@@ -366,6 +409,7 @@ def request(
     parent, children = session.work_items()
     targets = set(children)
     linked: set[int] = set()
+    proofs: dict[int, dict[str, str]] = {}
     entries = []
     for n in prs:
         pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
@@ -374,7 +418,7 @@ def request(
         issues, errors = formal_pr_checks(session, parent, targets, pr)
         if errors:
             raise ValueError("\n".join(errors))
-        creating_workers(session.row, issues, n, pr["head"]["ref"])
+        proofs[n] = verification_evidence(session, pr, issues)
         linked.update(issues)
         entries.append(
             {"number": n, "issues": sorted(issues), "head_sha": pr["head"]["sha"]}
@@ -383,13 +427,12 @@ def request(
         raise ValueError("\n".join(errors))
     for child in sorted(linked):
         require_followup_ended(session.row, child)
-    session.record_results(sorted(linked), evidence)
-    for child in sorted(linked):
         runner_ended(session, child)
     from lib.ops_review.merge_gate_impl import register
 
     result = register(
-        session, prs, instruction, reason, review_selection, options or {}
+        session, prs, instruction, reason, review_selection, options or {},
+        verification=proofs,
     )
     return _acknowledge_reviewed_worker_results(session, result)
 

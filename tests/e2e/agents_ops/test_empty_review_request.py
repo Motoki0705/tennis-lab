@@ -18,8 +18,6 @@ def test_empty_review_request_is_rejected() -> None:
                 "1",
                 "review-request",
                 "--prs",
-                "--evidence-file",
-                "e",
                 "--instruction-file",
                 "i",
             ]

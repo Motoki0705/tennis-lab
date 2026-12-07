@@ -50,7 +50,7 @@ issueタイトルの親子書式を検査して取得し、repo・親番号の�
 Herdrで稼働を確認できたセッションのうち、名前があれば`"name_status": "assigned"`、未割当なら
 `"name": null`・`"name_status": "unassigned"`を返す。
 DBが未作成でも未割当行を表示し、未割当行の未読数は0、最終投稿時刻はnull。
-既存の親は、いずれかの親の次の`register` / `reconcile` / `sync`などの担当操作で名前が付く。
+既存の親は、いずれかの親の次の`register` / `reconcile`などの担当操作で名前が付く。
 名前のないactiveな親全員が同期対象になり、担当本人の操作やセッションの再開は必要ない。
 `whoami`は自分に有効な名前がなければエラーにし、担当親自身による`parent register`の再実行を求める。
 名簿と自己名の取得はregistryも名前表も書き換えない。
@@ -681,7 +681,7 @@ ASCII英字・先頭大文字・大文字小文字を無視した一意性・予
 集合外・予約語・未割当・引退した名前の個別解決はエラー。
 枯渇時は明示的に失敗し、人間による集合の拡張を求める。
 
-parentの`register` / `reconcile` / `sync` / `handoff` / `release`が成功した後、
+parentの`register` / `reconcile` / `handoff` / `release`が成功した後、
 registryのロックを離し、名前を同期してからHerdrの`display_sync`へ進む。
 名前の割当と識別名の保存に必要なGitHubのタイトル・ラベルは、その書き込みトランザクションを始める前に取得する。
 registryの担当・状態・世代を再確認し、取得中に変わっていれば割当と識別名の保存を拒否する。保存中はregistryを固定する。

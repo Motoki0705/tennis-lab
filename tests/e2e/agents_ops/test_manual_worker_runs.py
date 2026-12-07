@@ -388,8 +388,8 @@ def test_launch_is_durable_private_and_preserves_registry(
     assert summary["exit_code"] == 0
     assert summary["followup"]["state"] == "done"
     assert store(p).read_data()["version"] == version
-    for command in ("status", "reconcile", "sync"):
-        output = p.cli(command).stdout
+    for cli_args in (("status",), ("reconcile",), ("reconcile", "--repair-progress")):
+        output = p.cli(*cli_args).stdout
         assert "worker_runs" not in output and record["run_dir"] not in output
         assert reason not in output
     assert record["run_dir"] not in json.dumps(p.state())
@@ -1155,7 +1155,7 @@ def test_record_result_rejects_cancelled_only_history(reserved: ParentEnv) -> No
     body = issue_body(p, 10)
     rejected = manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
@@ -1203,8 +1203,6 @@ def test_review_request_uses_current_registry_run(
         "100",
         "--instruction-file",
         p.note(),
-        "--evidence-file",
-        p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",
         ok=mode == "completed",
@@ -1230,8 +1228,6 @@ def test_removed_or_unsupported_overrides_are_not_cli_options(
             "--prs",
             "100",
             "--instruction-file",
-            parent_env.note(),
-            "--evidence-file",
             parent_env.note(),
         )
         if command == "review-request"
@@ -1340,7 +1336,7 @@ def test_parent_can_verify_artifacts_independent_of_planning_phase(
     assert not item["artifacts_accepted"]
     manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
@@ -1354,8 +1350,6 @@ def test_parent_can_verify_artifacts_independent_of_planning_phase(
         "--prs",
         "100",
         "--instruction-file",
-        p.note(),
-        "--evidence-file",
         p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",
