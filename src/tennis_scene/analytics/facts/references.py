@@ -60,6 +60,7 @@ LINE_SOURCES = ("gt_terminal_out", "gt_terminal_in", "returned_in", "gt_serve")
 REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.CONTACT_KIND: (CONTACT,),
     FactKind.CONTACT_SUBTYPE: (CONTACT,),
+    FactKind.CONTACT_COURT_SIDE: (CONTACT,),
     FactKind.SHOT_HITTER: (HITTER,),
     FactKind.PLAYER_IDENTITY: (IDENTITY,),
     FactKind.COURT_PAIR: (IDENTITY,),
@@ -68,6 +69,9 @@ REFERENCE_BY_KIND: dict[FactKind, tuple[str, ...]] = {
     FactKind.LANDING_LANE: (),
     FactKind.LANDING_DEPTH: (),
     FactKind.LANDING_COURSE: (),
+    FactKind.FIRST_BOUNCE: (),
+    FactKind.NET_CROSSING_TIME: (),
+    FactKind.PLAYER_POSITION_ZONE: (),
     FactKind.CONTACT_ZONE: (),
     FactKind.SERVE_NUMBER: (OUTCOME,),
     FactKind.SERVE_RESULT: (OUTCOME,),
@@ -490,8 +494,15 @@ class References:
         )
         if event is None:
             return []
-        if kind in (FactKind.CONTACT_KIND, FactKind.CONTACT_SUBTYPE):
-            value = event["kind" if kind == FactKind.CONTACT_KIND else "subtype"]
+        contact_field = {
+            FactKind.CONTACT_KIND: "kind",
+            FactKind.CONTACT_SUBTYPE: "subtype",
+            FactKind.CONTACT_COURT_SIDE: "court_side",
+        }.get(kind)
+        if contact_field is not None:
+            value = event.get(contact_field)
+            if kind == FactKind.CONTACT_COURT_SIDE and value not in (-1, 1):
+                return []
             return (
                 [
                     Witness(

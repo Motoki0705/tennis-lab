@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,12 +17,14 @@ from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import FactTestScoreReceipt
 from src.tennis_scene.analytics.export import DOMAIN_TABLES, Record
 from src.tennis_scene.analytics.facts import audit_cli
-from src.tennis_scene.analytics.facts.contracts import Scope
+from src.tennis_scene.analytics.facts.context import Tables
+from src.tennis_scene.analytics.facts.contracts import FactKind, FactLedger, Scope
 from src.tennis_scene.analytics.facts.policy import (
     FactPolicy,
     Thresholds,
     derive_policy,
 )
+from src.tennis_scene.analytics.facts.readings import ReadingMode
 from src.tennis_scene.analytics.facts.test_scoring import (
     TestScoringReceipt as ScoringReceipt,
 )
@@ -29,11 +32,13 @@ from src.tennis_scene.analytics.facts.test_scoring import (
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
+@pytest.mark.parametrize("frozen_before_qa", [False, True], ids=["current", "pre-qa"])
 def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     postgres_db: Engine,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    frozen_before_qa: bool,
 ) -> None:
     command.upgrade(migration_config(), "head")
     table = FactTestScoreReceipt.__table__
@@ -94,6 +99,7 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
             "point_id": None,
             "event_source": "rule",
             "status": "probable",
+            "court_side": 0,
             "in_point": True,
             "adopted_in_v4": None,
             "statistical_eligible": True,
@@ -182,8 +188,31 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     assert main(args) == 0
     raw = capsys.readouterr().out.encode()
+    classifications = {FactKind.CONTACT_KIND, FactKind.CONTACT_SUBTYPE}
+    kinds = classifications | {FactKind.CONTACT_COURT_SIDE}
+    training_audit = raw
+    if frozen_before_qa:
+        project_current = audit_cli.project_facts
+
+        def project_before_qa(tables: Tables, scope: Scope) -> FactLedger:
+            projected = project_current(tables, scope)
+            return replace(
+                projected,
+                records=tuple(
+                    row for row in projected.records if row.kind in classifications
+                ),
+            )
+
+        with monkeypatch.context() as patch:
+            patch.setattr(audit_cli, "project_facts", project_before_qa)
+            assert main(args) == 0
+            training_audit = capsys.readouterr().out.encode()
+        assert (
+            json.loads(training_audit)["inputs"]["ledger_sha256"]
+            != (json.loads(raw)["inputs"]["ledger_sha256"])
+        )
     audit_path = tmp_path / "audit.json"
-    audit_path.write_bytes(raw)
+    audit_path.write_bytes(training_audit)
     policy = tmp_path / "policy.json"
     second = tmp_path / "same-policy.json"
     for path in (policy, second):
@@ -212,6 +241,15 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         "--comparison-output",
         str(comparison),
     ]
+    wrong_ledger = json.loads(training_audit)
+    wrong_ledger["inputs"]["ledger_sha256"] = "f" * 64
+    wrong_policy = derive_policy(json.dumps(wrong_ledger).encode())
+    policy.write_bytes(wrong_policy)
+    assert main([*policy_args, "--score-test", sha256(wrong_policy).hexdigest()]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "scope and inputs pinned" in captured.err
+    policy.write_bytes(second.read_bytes())
     for invalid in (
         [*args, "--score-test", digest],
         [*policy_args, "--score-test", "0" * 64],
@@ -228,33 +266,50 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         expected = {"train", "val"} | ({"test"} if score else set())
         assert set(report["scored_splits"]) == expected
         assert report["clips_by_split"] == {"train": 1, "test": 1}
+        expected_kinds = classifications if score and frozen_before_qa else kinds
+        split_kinds = {
+            (split, kind) for split in ("train", "test") for kind in expected_kinds
+        }
         records = json.loads(scene_path.read_text(encoding="utf-8"))["records"]
-        assert len(report["groups"]) == len(records) == 4
+        assert len(report["groups"]) == len(records) == len(split_kinds)
+        assert {(group["split"], group["kind"]) for group in report["groups"]} == (
+            split_kinds
+        )
+        assert {(row["split"], row["kind"]) for row in records.values()} == split_kinds
         for group in report["groups"]:
-            if group["split"] in expected:
+            assert group["count"] == 1
+            if group["split"] not in expected:
+                assert (
+                    "reference_available" not in group
+                    and "held_prediction_correct" not in group
+                )
+            elif group["kind"] in classifications:
                 assert (
                     group["held_prediction_correct"]
                     == group["reference_available"]
                     == 1
                 )
             else:
-                assert group["count"] == 1
-                assert (
-                    "reference_available" not in group
-                    and "held_prediction_correct" not in group
-                )
+                assert group["reason"] == "contact_court_side_unresolved"
+                assert group["reference_missing"] == 1
+                assert group["held_prediction_evaluated"] == 0
         for row in records.values():
             assert row["policy"]["policy_sha256"] == digest
-            if row["split"] in expected:
+            if row["split"] not in expected:
+                assert {"correct", "reference"}.isdisjoint(row)
+            elif row["kind"] in classifications:
                 assert row["correct"] is True
                 assert row["reference"]["status"] == "independent"
             else:
-                assert {"correct", "reference"}.isdisjoint(row)
+                assert row["correct"] is None
+                assert row["reference"]["status"] == "reference_missing"
         adoption = json.loads(comparison.read_bytes())
         test_groups = [
             entry for entry in adoption["groups"] if entry["split"] == "test"
         ]
-        assert len(test_groups) == 6
+        kind_modes = {(kind, mode) for kind in expected_kinds for mode in ReadingMode}
+        assert len(test_groups) == len(kind_modes)
+        assert {(group["kind"], group["mode"]) for group in test_groups} == kind_modes
         assert all(("wrong" in group) == score for group in test_groups)
         if not score:
             assert captured.out.encode() == raw
@@ -265,9 +320,10 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         record = connection.execute(select(table.c.receipt)).scalar_one()
     assert record["policy_sha256"] == digest
     assert record["status"] == "completed"
+    assert record["inputs"] == json.loads(training_audit)["inputs"]
     assert record["inputs"] == report["inputs"]
     assert record["results"]["readings"] == test_groups
-    alternate = derive_policy(raw, Thresholds(min_comparisons=1))
+    alternate = derive_policy(training_audit, Thresholds(min_comparisons=1))
     for index, policy_bytes in enumerate((policy.read_bytes(), alternate), start=1):
         monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / f"state-{index}"))
         policy.write_bytes(policy_bytes)

@@ -387,6 +387,7 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
         "landing_source_kind": "observed",
         "landing_missing_reason": None,
         "first_bounce_frame": 40,
+        "first_bounce_time_s": 1.321,
         "profile_id": 5,
         "line_margin_m": 0.013,
         "landing_depth_m": 2.4,
@@ -450,6 +451,9 @@ def test_geometry_distinguishes_observed_estimated_uncertain_and_no_landing() ->
     )
     assert _record(ledger, "landing_depth", 4).blocking_dependencies == (missing.id,)
     assert _record(ledger, "landing_result", 5).exclusion_reason == "net_stopped"
+    assert _record(ledger, "first_bounce", 3).value == {"frame": 40, "time_s": 1.321}
+    assert _record(ledger, "first_bounce", 2).hold_reason == "landing_estimated"
+    assert _record(ledger, "first_bounce", 5).exclusion_reason == "net_stopped"
     assert _record(ledger, "landing_lane", 1).value == "left"
     assert _record(ledger, "contact_zone", 1).prediction is not None
     zone = _record(ledger, "contact_zone", 1).prediction
