@@ -1,0 +1,360 @@
+{
+  "certain": [
+    {
+      "count": 66,
+      "kind": "bounce",
+      "result": "matched",
+      "split": "train",
+      "stage": "physical"
+    },
+    {
+      "count": 50,
+      "kind": "bounce",
+      "result": "matched",
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "count": 2,
+      "kind": "bounce",
+      "result": "no_matching_reference",
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "count": 18,
+      "kind": "bounce",
+      "result": "matched",
+      "split": "val",
+      "stage": "physical"
+    },
+    {
+      "count": 12,
+      "kind": "bounce",
+      "result": "matched",
+      "split": "val",
+      "stage": "role"
+    },
+    {
+      "count": 4,
+      "kind": "bounce",
+      "result": "no_matching_reference",
+      "split": "val",
+      "stage": "role"
+    }
+  ],
+  "contacts": [
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "bounce",
+      "newly_lost": 26,
+      "newly_matched": 19,
+      "split": "train",
+      "stage": "physical"
+    },
+    {
+      "decreased": [],
+      "kind": "net",
+      "newly_lost": 0,
+      "newly_matched": 2,
+      "split": "train",
+      "stage": "physical"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "shot",
+      "newly_lost": 33,
+      "newly_matched": 0,
+      "split": "train",
+      "stage": "physical"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "bounce",
+      "newly_lost": 18,
+      "newly_matched": 11,
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "decreased": [],
+      "kind": "net",
+      "newly_lost": 0,
+      "newly_matched": 2,
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "decreased": [
+        "recall",
+        "precision"
+      ],
+      "kind": "serve",
+      "newly_lost": 6,
+      "newly_matched": 2,
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "shot",
+      "newly_lost": 26,
+      "newly_matched": 0,
+      "split": "train",
+      "stage": "role"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "bounce",
+      "newly_lost": 12,
+      "newly_matched": 4,
+      "split": "val",
+      "stage": "physical"
+    },
+    {
+      "decreased": [],
+      "kind": "net",
+      "newly_lost": 0,
+      "newly_matched": 1,
+      "split": "val",
+      "stage": "physical"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "shot",
+      "newly_lost": 5,
+      "newly_matched": 1,
+      "split": "val",
+      "stage": "physical"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "bounce",
+      "newly_lost": 8,
+      "newly_matched": 0,
+      "split": "val",
+      "stage": "role"
+    },
+    {
+      "decreased": [],
+      "kind": "net",
+      "newly_lost": 0,
+      "newly_matched": 1,
+      "split": "val",
+      "stage": "role"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "serve",
+      "newly_lost": 2,
+      "newly_matched": 1,
+      "split": "val",
+      "stage": "role"
+    },
+    {
+      "decreased": [
+        "recall"
+      ],
+      "kind": "shot",
+      "newly_lost": 4,
+      "newly_matched": 1,
+      "split": "val",
+      "stage": "role"
+    }
+  ],
+  "git_head": "56ed83f94abc96552df7d6267e79c0fde1ecf05e",
+  "points": {
+    "development": {
+      "decided_after_3798": 31,
+      "decided_before_3798": 30,
+      "decided_trajectory": 14,
+      "gt_v2_causes": {
+        "rule": {
+          "correct": 9,
+          "held": 12,
+          "reference_unresolved": 37
+        },
+        "trajectory": {
+          "correct": 2,
+          "held": 19,
+          "reference_unresolved": 37
+        }
+      },
+      "newly_decided": [
+        {
+          "clip": "video_000/clip_001",
+          "ledger_team": "B",
+          "side": "-1",
+          "side_match": "correct",
+          "team": "B"
+        },
+        {
+          "clip": "video_000/clip_059",
+          "ledger_team": "B",
+          "side": "1",
+          "side_match": "correct",
+          "team": "B"
+        }
+      ],
+      "points": 58,
+      "rule_loss_holds": {
+        "flight_gap_contact_possible": 6,
+        "intercepted_before_bounce": 4,
+        "near_line": 4,
+        "no_live_contact": 1,
+        "same_side_or_unresolved_consecutive_contacts": 1,
+        "tracking_gap": 3
+      },
+      "winners": {
+        "rule": {
+          "correct": 31,
+          "held": 27
+        },
+        "trajectory": {
+          "correct": 14,
+          "held": 44
+        }
+      }
+    },
+    "train": {
+      "decided_after_3798": 25,
+      "decided_before_3798": 24,
+      "decided_trajectory": 14,
+      "gt_v2_causes": {
+        "rule": {
+          "correct": 6,
+          "held": 8,
+          "reference_unresolved": 33
+        },
+        "trajectory": {
+          "correct": 2,
+          "held": 12,
+          "reference_unresolved": 33
+        }
+      },
+      "newly_decided": [
+        {
+          "clip": "video_000/clip_001",
+          "ledger_team": "B",
+          "side": "-1",
+          "side_match": "correct",
+          "team": "B"
+        },
+        {
+          "clip": "video_000/clip_059",
+          "ledger_team": "B",
+          "side": "1",
+          "side_match": "correct",
+          "team": "B"
+        }
+      ],
+      "points": 47,
+      "rule_loss_holds": {
+        "flight_gap_contact_possible": 5,
+        "intercepted_before_bounce": 1,
+        "near_line": 3,
+        "no_live_contact": 1,
+        "same_side_or_unresolved_consecutive_contacts": 1,
+        "tracking_gap": 2
+      },
+      "winners": {
+        "rule": {
+          "correct": 25,
+          "held": 22
+        },
+        "trajectory": {
+          "correct": 14,
+          "held": 33
+        }
+      }
+    },
+    "val": {
+      "decided_after_3798": 6,
+      "decided_before_3798": 6,
+      "decided_trajectory": 0,
+      "gt_v2_causes": {
+        "rule": {
+          "correct": 3,
+          "held": 4,
+          "reference_unresolved": 4
+        },
+        "trajectory": {
+          "held": 7,
+          "reference_unresolved": 4
+        }
+      },
+      "newly_decided": [],
+      "points": 11,
+      "rule_loss_holds": {
+        "flight_gap_contact_possible": 1,
+        "intercepted_before_bounce": 3,
+        "near_line": 1,
+        "tracking_gap": 1
+      },
+      "winners": {
+        "rule": {
+          "correct": 6,
+          "held": 5
+        },
+        "trajectory": {
+          "held": 11
+        }
+      }
+    }
+  },
+  "score_series": {
+    "rule": {
+      "confirmed_score_pairs": 1,
+      "score_holds": {
+        "": 3,
+        "excluded_split_gap": 1,
+        "score_chain_interrupted": 53
+      },
+      "score_pairs_matching_ledger": 1
+    },
+    "trajectory": {
+      "confirmed_score_pairs": 2,
+      "score_holds": {
+        "": 2,
+        "excluded_split_gap": 1,
+        "score_chain_interrupted": 53
+      },
+      "score_pairs_matching_ledger": 2
+    }
+  },
+  "scoring_gap_before_clip": "video_000/clip_005",
+  "split_inventory": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "val_recall_regression_causes": {
+    "physical": {
+      "local_fit_or_kind_rejected": 6,
+      "no_kinematic_peak_short_clip_tail": 1,
+      "short_fit_not_selected_in_partition": 9,
+      "wrong_physical_kind": 1
+    },
+    "role": {
+      "c3_role_or_terminal_context": 2,
+      "local_fit_or_kind_rejected": 5,
+      "short_fit_not_selected_in_partition": 7
+    }
+  }
+}
