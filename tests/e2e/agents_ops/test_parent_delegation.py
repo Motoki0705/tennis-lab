@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.agents_ops.test_human_agreement import delegation_args
 from tests.e2e.agents_ops.test_manual_worker_runs import (  # noqa: F401
     latest,
     reserved,
@@ -19,9 +20,9 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (  # noqa: F401
 )
 from tests.e2e.agents_ops.test_parent_session import (  # noqa: F401
     ParentEnv,
-    parent_env,
     run_git,
 )
+from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
     fake_reviewer,
     join_controller,
@@ -29,6 +30,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     request,
     run_review_controller,
 )
+from tests.e2e.agents_ops.test_worker_followup import prepare_service
 from tests.e2e.agents_ops.test_worker_followup import service as service
 from tests.e2e.agents_ops.test_worker_receipt import connected, listening, message
 from tests.support.agents_ops.runtime_dev import INJECTED
@@ -161,9 +163,19 @@ def test_delegate_returns_on_start_and_receive_delivers_once(
 
 
 def test_delegate_resumes_creating_session_after_automatic_blocker_repair(
-    service: ParentEnv,
+    parent_env: ParentEnv,
 ) -> None:
-    p = service
+    p = parent_env
+    remote = p.state()
+    sections = p.formats.parse_sections(remote["issues"]["1"]["body"])
+    sections.pop(p.formats.TASKS_HEADING)
+    sections["全体の完了条件"] = "- [ ] Verify and merge the current implementation."
+    remote["issues"]["1"]["body"] = p.formats.render_parent_body(sections, [])
+    p.save(remote)
+    p.agreed()
+    p.child("worker")
+    p.cli(*delegation_args(p.worktree("worker")))
+    prepare_service(p)
     install_runner(p)
     # Both the public command and its detached review controller use the same
     # fake runner. The launch service already installs it for delegate.
