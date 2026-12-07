@@ -519,6 +519,14 @@ S3's `overlapping_observations` associate one persisted attempt with its clip-lo
 
 The source of truth for GT populations, confirmation routes and their symmetry is [`CONFIRMATION_POLICIES`](statistics_confirmation.py). Snapshots store `filters.confirmation_evidence` with the population, unit, counts by confirmation route and any applicable S3 numbering basis. Outcome-dependent exclusions retain the unit ID, reason and route. The generation JSON, normalized JSON/CSV export and evidence queries expose the same fields.
 
+Strict statistics read the adopted contact, hitter, player identity, court pair, scoring team, landing, serve, point result and score fields from the fact ledger. The metric code still decides which adopted observations answer the metric's question:
+
+- Point and contact populations use the canonical boundaries and collapse overlapping observations before forming denominators. The contact-count and subtype-share references may use clip-local eligible detections without an established point boundary.
+- Point roles and conditional cells select their own service, return, receiver, shot, category and court-bin populations. They preserve missing membership when the selected observations cannot assign a subject or a condition.
+- Confirmation routes describe whether the evidence supplies both possible results for that metric. The route can put a unit in a bounds calculation while its underlying facts remain available for other metrics.
+- Game and score-opportunity populations require a complete game or consider the allowed score transitions when an opportunity is uncertain. An individual point's score alone does not establish either population.
+- Reviewed forced-error assessments, full rally-coverage checks and player position samples have separate inputs. Their populations follow the respective metric definitions.
+
 Predicted shot counts and subtype shares use [`PREDICTED_CONTACT_POLICIES`](statistics_confirmation.py) and carry the producer kind, stream IDs and coverage in the cell evidence. Their unit is one eligible predicted contact on a clip timeline. If two clips overlap, each predicted contact retains its own clip ID, frame and stream in the evidence query.
 
 Alembic revision `0005` adds `estimate_kind`, `lower_bound` and `upper_bound`. A scalar has kind `exact` for resolved evidence or `reference` when derived from predicted contacts, IDs or geometric line candidates. A biased rate with independent numerator `n`, independent denominator `d` and `m` outcome-dependent exclusions has kind `bounds` and a NULL `value`. Its endpoints are `n/(d+m)` and `(n+m)/(d+m)`. Only those excluded units enter the interval. Unknown coverage and other excluded units retain their own counts. A cell without a scalar or a range has kind `unavailable`. The `status` field describes independent observation coverage. The report gives a separate count for each estimate kind.

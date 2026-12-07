@@ -35,11 +35,14 @@ from src.tennis_scene.analytics.point_outcome.sequence.selection import (
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import (
     Cell,
+    Sample,
+    Subject,
     _score_identity_holds,
     _score_path_sample,
     aggregate_cells,
     aggregate_statistics,
 )
+from src.tennis_scene.analytics.statistics import _cell as evaluate_cell
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
     shot_analysis_coverage,
@@ -105,6 +108,34 @@ def test_strict_point_rate_consumes_the_ledger_winner() -> None:
     _, after = aggregate_statistics(fixture.tables, generation="fixture", ledger=held)
     assert _metric(before, "point.win_rate", "A").value == 1.0
     assert _metric(after, "point.win_rate", "A").value is None
+
+
+@pytest.mark.parametrize(
+    ("resolved", "value", "lower", "upper"),
+    [
+        ([Sample(1, (1,)), Sample(2, ())], 0.5, 0.25, 0.75),
+        ([], None, 0.0, 1.0),
+    ],
+)
+def test_practical_point_rate_bounds_count_unresolved_points(
+    resolved: list[Sample], value: float | None, lower: float, upper: float,
+) -> None:
+    samples = [
+        *resolved,
+        Sample(3, reason="winner_unknown"),
+        Sample(4, reason="outcome_dependent_confirmation", excluded=True),
+        Sample(5, reason="other_point_role", excluded=True),
+    ]
+    cell = evaluate_cell(
+        METRIC_DEFINITIONS["point.win_rate"], Subject("team", "A"),
+        samples, {"generation": "fixture"},
+    )
+    practical = cell.record.practical_estimate
+    assert practical is not None
+    assert practical.value == value
+    assert (practical.lower_bound, practical.upper_bound, practical.unresolved_point_count) == (
+        lower, upper, 2,
+    )
 
 
 @pytest.mark.parametrize(

@@ -354,11 +354,20 @@ def _practical_estimate(
 ) -> PracticalEstimate:
     resolved = []
     candidates = unknown = estimated = 0
+    point_rate = definition.unit == "point" and definition.value_kind == "rate"
+    unknown_point_ids: set[int] = set()
+    unknown_without_id = 0
     counts: Counter[PracticalSource] = Counter()
     for sample in samples:
         candidates += 1
         if sample.numerator_ids is None:
-            unknown += not sample.excluded or sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS
+            if not sample.excluded or sample.reason in OUTCOME_DEPENDENT_EXCLUSIONS:
+                unknown += 1
+                if point_rate:
+                    if sample.id is None:
+                        unknown_without_id += 1
+                    else:
+                        unknown_point_ids.add(sample.id)
             continue
         resolved.append(sample)
         sources = set(sample.practical_sources)
@@ -380,9 +389,17 @@ def _practical_estimate(
         if len(measurements) != d:
             raise ValueError(f"Missing measurement in practical {definition.metric_id} samples")
         total = fsum(measurements)
+    low = high = None
+    unresolved_point_count = None
+    if point_rate:
+        unresolved = len(unknown_point_ids.difference(sample.id for sample in resolved)) + unknown_without_id
+        if d + unresolved:
+            low, high = rate_bounds(n, d, unresolved)
+            unresolved_point_count = unresolved
     return PracticalEstimate(
         PRACTICAL_VERSION, practical_value(definition.value_kind, n, d, total),
         n, d, candidates, unknown, estimated, dict(sorted(counts.items())), total,
+        lower_bound=low, upper_bound=high, unresolved_point_count=unresolved_point_count,
     )
 
 
