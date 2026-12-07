@@ -1,9 +1,8 @@
-"""Capture the practical samples that contributed to each comparison cell."""
+"""Measure strict compatibility and practical policy changes."""
 
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -25,7 +24,7 @@ def strict_record(row):
     return {**row, "filters": filters}
 
 
-def run_mode(mode, output, policy_path, match, owner):
+def run_mode(mode, output, policy_path, baseline, match, owner):
     receipt = json.loads(Path(__file__).with_name("receipts.json").read_bytes())
     expected = receipt["modes"][mode]
     options = {}
@@ -58,46 +57,11 @@ def run_mode(mode, output, policy_path, match, owner):
     db.dispose()
     generation = expected["baseline_generation"]
 
-    original_cell = statistics._cell
-    original_estimate = statistics._practical_estimate
-    traces = []
-
-    def capture_estimate(definition, samples, *args):
-        "Record the exact samples delivered to the practical evidence reducer."
-        samples = tuple(samples)
-        result = original_estimate(definition, samples, *args)
-        traces[-1].extend(
-            [
-                sample.id,
-                list(sample.numerator_ids),
-                sample.measurement,
-                list(sample.shots),
-                list(sample.points),
-                list(sample.attempts),
-                list(sample.practical_sources),
-                sample.route,
-                sample.geometry_line_call is not None,
-            ]
-            for sample in samples
-            if sample.numerator_ids is not None
-        )
-        return result
-
-    def capture_cell(*args, **kwargs):
-        traces.append([])
-        return original_cell(*args, **kwargs)
-
-    try:
-        statistics._cell = capture_cell
-        statistics._practical_estimate = capture_estimate
-        _, cells = statistics.aggregate_statistics(
-            tables, generation=generation, input_policy=policy, **options
-        )
-    finally:
-        statistics._cell = original_cell
-        statistics._practical_estimate = original_estimate
+    _, cells = statistics.aggregate_statistics(
+        tables, generation=generation, input_policy=policy, **options
+    )
     results = [cell.record.to_record() for cell in cells]
-    assert len(traces) == len(results) == expected["strict_cells"]["cells"]
+    assert len(results) == expected["strict_cells"]["cells"]
     serialized = json_export_bytes(results)
     if policy_path is None:
         assert sha256(serialized).hexdigest() == expected["old_sha256"]["statistics"]
@@ -105,22 +69,21 @@ def run_mode(mode, output, policy_path, match, owner):
     assert sha256(strict).hexdigest() == expected["strict_cells"]["sha_before"]
     output.mkdir(parents=True, exist_ok=True)
     (output / f"{mode}-statistics.json").write_bytes(serialized)
-    with gzip.GzipFile(
-        str(output / f"{mode}-samples.jsonl.gz"), "wb", mtime=0
-    ) as stream:
-        for values in traces:
-            stream.write(
-                json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode()
-                + b"\n"
-            )
-    print(
-        mode,
-        len(results),
-        "cells",
-        sum(map(len, traces)),
-        "resolved practical samples",
-        flush=True,
-    )
+    if baseline is not None:
+        from interventions import measure_interventions
+
+        counterfactuals = measure_interventions(
+            tables,
+            options["ledger"],
+            policy,
+            options["fact_policy"],
+            json.loads(baseline.read_bytes()),
+            results,
+        )
+        (output / f"{mode}-interventions.json").write_text(
+            json.dumps(counterfactuals, ensure_ascii=False, indent=2) + "\n"
+        )
+    print(mode, len(results), "strict cells match", flush=True)
 
 
 if __name__ == "__main__":
@@ -130,9 +93,17 @@ if __name__ == "__main__":
     )
     parser.add_argument("output", type=Path)
     parser.add_argument("--fact-policy", type=Path)
+    parser.add_argument("--baseline", type=Path)
     parser.add_argument("--match-context", type=int, default=1)
     parser.add_argument("--owner-team", type=int, default=1)
     args = parser.parse_args()
+    if (args.fact_policy is None) != (args.baseline is None):
+        parser.error("--fact-policy and --baseline must be supplied together")
     run_mode(
-        args.mode, args.output, args.fact_policy, args.match_context, args.owner_team
+        args.mode,
+        args.output,
+        args.fact_policy,
+        args.baseline,
+        args.match_context,
+        args.owner_team,
     )

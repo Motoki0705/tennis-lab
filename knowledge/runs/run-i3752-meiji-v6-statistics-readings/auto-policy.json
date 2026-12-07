@@ -1,5 +1,5 @@
 {
-  "audit_sha256": "5093d2a5d75c3e34f5c9d6c733a6879b1486eb75f25bf8072cd584d92de4057b",
+  "audit_sha256": "54be972cb58596f3cb601a0d00d324296d685f874438018a432ec46c4415a5c4",
   "groups": [
     {
       "accuracy": null,
@@ -508,6 +508,7 @@
       "reference_ingest_run_id": 2,
       "reference_match_context_id": 2,
       "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "statistics_mode": "auto",
       "visual_hitter_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2"
     },
     "scope": {

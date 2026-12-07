@@ -29,7 +29,7 @@ artifacts:
   receipts: knowledge/runs/run-i3752-meiji-v6-statistics-readings/receipts.json
   comparison: knowledge/runs/run-i3752-meiji-v6-statistics-readings/summary.json
 repro:
-  commit: 4057ef0cd8d23c021d67a302e4cf71e52fe953c2
+  commit: c9400fcc6db349cffeceb1c6dec183e4f7032352
   command: 'bash "$RUN_DIR/repro.sh"'
 parents:
 - run-i3718-meiji-v6-fact-hold-audit
@@ -44,4 +44,4 @@ tags:
 
 ## 考察 / Findings
 
-明治 V6 の3構成で、台帳から生成した厳格統計の全10,060セルが保存済みの基準とバイト一致した。実用の値が消えた26セルは、方針の `reject` で勝者または得点前後のスコアを採用できなかった。採用した実用分子・分母に加え、主要な率894セルに区間と未確定の点数を保存した。先行研究の統計方針の課題に対し、台帳から一貫して値と区間を書き出せることを確認した。標準パイプラインの全試合 DP の採用根拠は先行研究にある。 [比較方法・差分・再現手順](../../runs/run-i3752-meiji-v6-statistics-readings/README.md)
+明治 V6 の3構成で、台帳から生成した厳格統計の全10,060セルが保存済みの基準とバイト一致した。採否を変える再集計で、実用値が消えた26セルのうち24セルでは `reject` 群を採用すると値が復帰した。全差分2,847セルのうち112セルの原因群は未特定で、残る消失2セルを含む。採用した実用分子・分母に加え、主要な率894セルに区間と未確定の点数を保存した。先行研究の統計方針の課題に対し、台帳から一貫して値と区間を書き出せることを確認した。標準パイプラインの全試合 DP の採用根拠は先行研究にある。 [比較方法・差分・再現手順](../../runs/run-i3752-meiji-v6-statistics-readings/README.md)

@@ -53,9 +53,9 @@ for mode in reviewed_sequence annotated_sequence auto; do
     done
 
     env PYTHONPATH="$baseline_source:$PYTHONPATH" .venv/bin/python "$SCRIPT_DIR/measure.py" "$mode" "$OUT/before"
-    .venv/bin/python "$SCRIPT_DIR/measure.py" "$mode" "$OUT/after" --fact-policy "$stem-policy.json"
+    .venv/bin/python "$SCRIPT_DIR/measure.py" "$mode" "$OUT/after" --fact-policy "$stem-policy.json" --baseline "$OUT/before/$mode-statistics.json"
 done
-.venv/bin/python "$SCRIPT_DIR/compare.py" "$OUT/before" "$OUT/after" "$OUT/audit" "$OUT/comparison"
+.venv/bin/python "$SCRIPT_DIR/compare.py" "$OUT/before" "$OUT/after" "$OUT/comparison"
 .venv/bin/python - "$SCRIPT_DIR/receipts.json" "$OUT" <<'PY'
 import json
 import sys
