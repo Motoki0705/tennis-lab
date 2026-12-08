@@ -76,7 +76,7 @@ def _camera_origins(
 
 
 def _minimal_snapshot() -> dict[str, Any]:
-    """Synthetic snapshot using canonical V4 vocabulary (kind='shot', subtype='serve_overhead')."""
+    """Synthetic snapshot using detailed event vocabulary (kind='shot', subtype='serve_overhead')."""
     fps = 60.0
     return {
         "ingest_runs": [
@@ -84,7 +84,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "id": 1,
                 "dataset_id": "meiji_4cam",
                 "video_id": "video_000",
-                "v4_manifest_sha256": "b" * 64,
+                "match_manifest_sha256": "b" * 64,
             }
         ],
         "clips": [
@@ -163,7 +163,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -176,7 +176,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -189,7 +189,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "bounce",
                 "status": "certain",
                 "court_side": -1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -202,7 +202,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "groundstroke_forehand",
                 "status": "certain",
                 "court_side": -1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             {
@@ -215,7 +215,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "groundstroke_backhand",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             # Excluded event: must never be emitted
@@ -229,7 +229,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "smash",
                 "status": None,
                 "court_side": 1,
-                "adopted_in_v4": False,
+                "adopted": False,
                 "in_point": False,
             },
             # Clip 20 (val): one serve
@@ -243,7 +243,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
             # Clip 30 (test): must never be emitted
@@ -257,7 +257,7 @@ def _minimal_snapshot() -> dict[str, Any]:
                 "subtype": "serve_overhead",
                 "status": "certain",
                 "court_side": 1,
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
             },
         ],
@@ -508,13 +508,14 @@ def _project(snapshot: dict[str, Any]) -> FactLedger:
             {
                 "id": clip["id"],
                 "clip_id": clip["id"],
-                "producer": "v4_annotation",
+                "producer": "annotation",
                 "coverage": [[0, clip["num_frames"]]],
             }
             for clip in clips.values()
         ],
     )
-    return project_facts(snapshot, _SCOPE)
+    ledger: FactLedger = project_facts(snapshot, _SCOPE)
+    return ledger
 
 
 def _policy(
@@ -544,7 +545,7 @@ def _generate(
     return result
 
 
-def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
+def test_generate_all_12_types_annotated_serve_reset_and_unlabelable_guard() -> None:
     snap = _minimal_snapshot()
     recs_a, gt_sha = _generate(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
     recs_b, _ = _generate(snap, snapshot_sha256=_FAKE_SHA, camera_seed=3668)
@@ -577,7 +578,7 @@ def test_generate_all_12_types_v4_serve_reset_and_unlabelable_guard() -> None:
     snap_gap["event_streams"] = [{
         "id": 10,
         "clip_id": 10,
-        "producer": "v4_annotation",
+        "producer": "annotation",
         "coverage": [[0, 100], [101, 360]],
     }]
     recs_gap, _ = _generate(snap_gap, snapshot_sha256=_FAKE_SHA)
@@ -660,7 +661,7 @@ def test_major3_guard_only_caps_extension_never_trims_normal_window() -> None:
             "subtype": "groundstroke_forehand",
             "status": "certain",
             "court_side": 1,
-            "adopted_in_v4": True,
+            "adopted": True,
             "in_point": True,
         }
     )
@@ -930,10 +931,9 @@ def test_cli_reads_scoped_snapshot_and_policy(tmp_path: Path) -> None:
     ]
     assert main(args) == 0
     assert not (output / "test.jsonl").exists()
-    records = [
-        LedgerQaRecord.model_validate_json(row)
-        for row in (output / "train.jsonl").read_text().splitlines()
-    ]
+    rows = (output / "train.jsonl").read_text().splitlines()
+    assert {json.loads(row)["v4_manifest_sha256"] for row in rows} == {"b" * 64}
+    records = [LedgerQaRecord.model_validate_json(row) for row in rows]
     assert {row.question_type for row in records} == set(ALL_QUESTION_TYPES)
     with pytest.raises(FileExistsError):
         main(args)
@@ -946,6 +946,88 @@ def test_cli_reads_scoped_snapshot_and_policy(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="--gt-release-sha256"):
         main([*args[:-1], str(tmp_path / "ambiguous")])
     assert main([*args[:-1], str(tmp_path / "selected"), "--gt-release-sha256", _GT_SHA_V1]) == 0
+
+
+def test_score_cli_reads_saved_v2_and_v3_records(tmp_path: Path) -> None:
+    # Spell the saved fields independently of the generator and current models.
+    record = {
+        "variant_id": "variant",
+        "question_type": "interval_shot_count",
+        "split": "val",
+        "dataset_id": "example",
+        "video_id": "video_000",
+        "clip_id": "clip_000",
+        "match_point_key": "p000",
+        "target_frames": [0],
+        "question": "How many shots are in this rally?",
+        "answer": {"answer_type": "integer", "value": 3, "answer_bucket": "3"},
+        "window": {
+            "clip_id": "clip_000",
+            "start_frame": 0,
+            "stop_frame": 2,
+            "start_global_sec": 0.0,
+            "stop_global_sec": 0.5,
+            "extends_beyond_clip_end": False,
+            "fps": 4.0,
+            "sampling_mode": "uniform",
+            "sample_frames": [0, 1],
+            "sample_relative_sec": [0.0, 0.25],
+            "camera_ids": ["cam0"],
+            "camera_origins": {"cam0": _camera_origins(0, 2, 4.0)[0]},
+            "camera_physical_frame_spans": {"cam0": [0, 1]},
+            "layout": "separate",
+            "cell_size": [32, 32],
+            "composed_size": [32, 32],
+            "estimated_video_tokens": 1,
+        },
+        "snapshot_sha256": "a" * 64,
+        "v4_manifest_sha256": "b" * 64,
+    }
+    source = {"table": "ball_events", "row_id": 1}
+    saved_rows = [
+        {
+            **record,
+            "question_id": "saved-v2",
+            "schema_version": "event_vlm.db_qa_record.v2",
+            "evidence": [{**source, "role": "shot", "provenance": "annotation"}],
+            "provenance_tier": "tier2_derived",
+            "provenance_tags": ["annotation"],
+        },
+        {
+            **record,
+            "question_id": "saved-v3",
+            "schema_version": "event_vlm.db_qa_record.v3",
+            "anchor_events": ["event-1"],
+            "evidence": [{
+                "record_id": "contact-1",
+                "kind": "contact_kind",
+                "adoption_basis": "confirmed",
+                "source": {**source, "field": "kind", "kind": "annotation"},
+            }],
+        },
+    ]
+    records_path = tmp_path / "saved.jsonl"
+    records_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in saved_rows), encoding="utf-8",
+    )
+    predictions_path = tmp_path / "predictions.jsonl"
+    predictions_path.write_text(
+        '{"question_id":"saved-v2","prediction":"3"}\n'
+        '{"question_id":"saved-v3","prediction":"4"}\n',
+        encoding="utf-8",
+    )
+    output = tmp_path / "scores.json"
+
+    assert main([
+        "score", "--records", str(records_path),
+        "--predictions", str(predictions_path), "--output", str(output),
+    ]) == 0
+
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["overall"]["count"] == 2
+    assert report["overall"]["parse_errors"] == 0
+    assert report["by_provenance_tier"]["tier2_derived"]["accuracy"] == 1.0
+    assert report["by_adoption_basis"]["confirmed"]["accuracy"] == 0.0
 
 
 def test_annotation_policy_selects_annotation_facts_in_a_reviewed_snapshot(
@@ -1136,7 +1218,7 @@ def test_major2_camera_sync_offset_media_hash_and_eof_rejection(tmp_path: Path) 
             "subtype": "serve_overhead",
             "status": "certain",
             "court_side": 1,
-            "adopted_in_v4": True,
+            "adopted": True,
             "in_point": True,
         }
     ]

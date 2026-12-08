@@ -11,7 +11,7 @@ from src.tennis_scene.analytics.comparison.contact_alignment import AlignedConta
 from src.tennis_scene.analytics.comparison.contact_edits import EditedContacts
 from src.tennis_scene.analytics.events import StreamEvent
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedEvent
 from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     CONTACT_TIME_ORDER_UNRESOLVED,
@@ -186,13 +186,13 @@ def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(
 ) -> None:
     track = _bounce_track()
     session = ObservationClip("video/clip", 60, 30, "1" * 64, {})
-    original = V4Event(
+    original = AnnotatedEvent(
         "bounce", 33, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
     )
     manifest = ClipManifest(
         Path("clip"), "match_001/clip_000", "match_001", "clip_000", 30, 60, 1, 1, (), (), ()
     )
-    clip = V4Clip(manifest, "train", 0, 2, (original,), track.valid, {})
+    clip = AnnotatedClip(manifest, "train", 0, 2, (original,), track.valid, {})
     case = perturbations.Condition("E4", 1, 42)
 
     def reject_at_exact_time(

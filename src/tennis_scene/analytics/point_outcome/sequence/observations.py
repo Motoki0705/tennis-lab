@@ -19,7 +19,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
     stable_court_spans,
 )
-from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Event
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedEvent
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     ContactProposal,
     ContactTiming,
@@ -150,7 +150,7 @@ _CONFIRMED_RESTART = re.compile(
 def residual_ball_windows(
     intervals: Iterable[dict[str, Any]],
 ) -> tuple[tuple[int, int], ...]:
-    """Read V6 annotation notes that identify the old ball and confirm the retry."""
+    """Read annotation notes that identify the old ball and confirm the retry."""
     return tuple(
         (row["start"], row["end"])
         for row in intervals
@@ -197,12 +197,12 @@ def resolve_clip_timing(clip: ClipObservation) -> ClipObservation:
     )
 
 
-def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
+def annotation_events(events: Iterable[AnnotatedEvent]) -> tuple[GeometryEvent, ...]:
     """Use adopted contact labels, ignoring exclusion text and old point membership."""
     result = []
     after_let = False
     for event in events:
-        if not event.adopted_in_v4:
+        if not event.adopted:
             continue
         if event.subtype in SERVE_SUBTYPES:
             after_let = False
@@ -224,7 +224,7 @@ def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
 
 
 def excluded_contact_windows(
-    events: Iterable[V4Event],
+    events: Iterable[AnnotatedEvent],
     *,
     num_frames: int,
 ) -> tuple[tuple[int, int], ...]:
@@ -232,7 +232,7 @@ def excluded_contact_windows(
     boundaries = {0, num_frames - 1}
     excluded = []
     for event in events:
-        if event.adopted_in_v4:
+        if event.adopted:
             boundaries.add(event.frame)
         else:
             excluded.append(event.frame)

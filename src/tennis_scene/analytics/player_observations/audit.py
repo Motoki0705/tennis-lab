@@ -61,12 +61,12 @@ REFERENCE_SOURCES = {
 def _audit_setup(scores: ScoredVideo, terminal: GroundTruth) -> tuple[MatchSetup, CourtEnd]:
     first = scores.clips[0]
     score = first.confirmed
-    opening = terminal.points[first.v4.clip_id].serve_attempts
+    opening = terminal.points[first.annotated_clip.clip_id].serve_attempts
     serve_id = opening[0].source_event_id if opening else None
     measured = next(
         (
             court_side(event.court_side or 0)
-            for event in first.v4.events
+            for event in first.annotated_clip.events
             if event.source_event_id == serve_id and event.status == "certain"
         ),
         None,

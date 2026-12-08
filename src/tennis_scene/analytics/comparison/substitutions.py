@@ -166,7 +166,7 @@ class AnnotatedReplay:
 def replay_annotation(
     release: FrozenRelease, gt: Tables, auto: Tables, settings: AutoSettings
 ) -> dict[str, AnnotatedReplay]:
-    """Run the existing oracle_v4 state machine with the exact selected annotation rows."""
+    """Run the existing annotation_oracle state machine with the exact selected annotation rows."""
     auto_clips = {clip["clip_id"]: clip for clip in auto["clips"]}
     events = group_rows(gt["ball_events"], "clip_id")
     streams = {row["clip_id"]: row for row in gt["event_streams"]}
@@ -212,7 +212,7 @@ def replay_annotation(
         dead_ball = frozenset(
             row["source_event_id"]
             for row in events[clip["id"]]
-            if not row["adopted_in_v4"]
+            if not row["adopted"]
             and row["kind"] != "unknown"
             and row["provenance_json"]["event_evidence"]["old_in_point"] is False
         )
@@ -222,7 +222,7 @@ def replay_annotation(
         outcome = predict_point(
             observed.trajectory(coverage),
             contacts,
-            mode="oracle_v4",
+            mode="annotation_oracle",
             profile=profile,
             match_format=settings.match_format,
             dead_ball_ids=dead_ball,
@@ -653,7 +653,7 @@ class Substitutions:
                     "metadata_json": {
                         key: value
                         for key, value in row["metadata_json"].items()
-                        if key != "terminal_v4_evidence"
+                        if key != "terminal_annotation_evidence"
                     },
                 }
                 for row in tables["clips"]

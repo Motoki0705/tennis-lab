@@ -161,7 +161,7 @@ def _score_condition(
     match: MatchInput,
     references: References,
     splits: frozenset[str],
-    reference_v1: References | None,
+    review_baseline: References | None,
 ) -> None:
     with path.open("rb") as stream:
         graph = pickle.load(stream)
@@ -173,9 +173,9 @@ def _score_condition(
             row["holds"] = [reason]
     receipt["splits"] = scores
     receipt["point_status"] = point_status
-    if reference_v1 is not None:
-        prior, _ = score_match(graph, layers, match, reference_v1, splits=splits)
-        receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
+    if review_baseline is not None:
+        prior, _ = score_match(graph, layers, match, review_baseline, splits=splits)
+        receipt["M3_review_baseline"] = {split: prior[split]["M3"] for split in splits}
     resources = receipt["resources"]
     resources["peak_rss_kib"] = max(
         resources["peak_rss_kib"], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -305,7 +305,7 @@ def run_evaluation(
             first_server_is_a=True,
             terminal_reference_sha256=terminal_reference_sha256,
         )
-        reference_v1 = read_match_references(
+        review_baseline = read_match_references(
             root, original, resolver=resolver, first_server_is_a=True, through_review=1,
         )
         reference_load_seconds = perf_counter() - started
@@ -316,7 +316,7 @@ def run_evaluation(
                 scoring_seconds = _run_isolated(
                     _score_condition, f"Scoring for {mode}/{case.label}",
                     path, original.match, references, splits,
-                    reference_v1 if case == CONTROL else None,
+                    review_baseline if case == CONTROL else None,
                 )
                 with path.open("rb") as stream:
                     receipt = pickle.load(stream)
@@ -353,7 +353,7 @@ def run_evaluation(
             **original.pins,
             "c16": player_pin,
             "conditions": condition_pins,
-            "terminal_gt_initial_review_sha256": reference_v1.audit["terminal_gt_sha256"],
+            "terminal_gt_initial_review_sha256": review_baseline.audit["terminal_gt_sha256"],
             **{
                 name: references.audit[name]
                 for name in (

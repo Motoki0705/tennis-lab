@@ -744,7 +744,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
             {
                 "input_policy": generation.policy.mode,
                 "release": ingest["dataset_id"],
-                "manifest_sha256": ingest["v4_manifest_sha256"],
+                "manifest_sha256": ingest["match_manifest_sha256"],
                 "generation": generation.id,
                 "definition_version": only_known(
                     row["definition_version"] for row in generation.snapshots

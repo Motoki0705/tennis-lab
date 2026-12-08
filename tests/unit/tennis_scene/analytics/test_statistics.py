@@ -81,7 +81,7 @@ def _metric(
     kind: str = "team",
     **filters: Any,
 ) -> MetricRecord:
-    return next(
+    record: MetricRecord = next(
         cell.record
         for cell in cells
         if (cell.record.metric_id, cell.record.subject_type, cell.record.subject_id)
@@ -99,6 +99,7 @@ def _metric(
         }
         == {"generation": "fixture", **filters}
     )
+    return record
 
 
 @pytest.mark.parametrize("entry", ["aggregate", "comparison"])
@@ -731,7 +732,7 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
         server="B",
         winner="B",
         cause="net_error",
-        cause_source="derived_v4_score",
+        cause_source="derived_annotation_score",
     )
     net, _ = _return_contact(fixture, point)
     stop = fixture.event(point, 45, "net_fault", kind="net")
@@ -847,7 +848,7 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
 def test_terminal_cause_counts_exclude_annotation_only_net() -> None:
     fixture = MatchFixture()
     net = fixture.point(
-        fixture.clip(), winner="B", cause="net_error", cause_source="derived_v4_score"
+        fixture.clip(), winner="B", cause="net_error", cause_source="derived_annotation_score"
     )
     out_clip = fixture.clip()
     fixture.mappings(out_clip)
@@ -889,7 +890,7 @@ def test_service_rates_distinguish_return_established_serve_from_reviewed_result
     None
 ):
     fixture = MatchFixture()
-    for source in ("derived_v4_score", "manual_confirmed"):
+    for source in ("derived_annotation_score", "manual_confirmed"):
         point = fixture.point(
             fixture.clip(),
             cause="out_long",
@@ -897,7 +898,7 @@ def test_service_rates_distinguish_return_established_serve_from_reviewed_result
         )
         _, attempt = _return_contact(fixture, point, serve_team="A")
         attempt["source_kind"] = source
-        if source == "derived_v4_score":
+        if source == "derived_annotation_score":
             attempt["evidence_json"].update(
                 number_reason="confirmed_start_and_transitions",
                 result_reason="certain_in_point_return",
@@ -924,7 +925,7 @@ def test_first_serve_denominator_requires_numbering_independent_of_its_result() 
         serve = fixture.event(point, 8, "serve_overhead", -1)
         fixture.attempt(point, serve, 1, "in").update(
             serve_number=None,
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={"number_reason": "initial_or_transition_unconfirmed"},
         )
     point = fixture.point(fixture.clip(), start_frame=None)
@@ -934,7 +935,7 @@ def test_first_serve_denominator_requires_numbering_independent_of_its_result() 
         fixture.attribute_to(event, "A")
         fixture.geometry(event)
         fixture.attempt(point, event, number, result).update(
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={"number_reason": "observed_fault_transition"},
         )
     _, cells = fixture.aggregate()
@@ -1024,7 +1025,7 @@ def test_context_held_serve_is_an_unknown_contact() -> None:
     for serve in (first, second):
         fixture.attribute_to(serve, "A")
     attempt = fixture.attempt(point, second, 2, "unknown")
-    attempt.update(serve_number=None, source_kind="derived_v4_score")
+    attempt.update(serve_number=None, source_kind="derived_annotation_score")
     attempt["evidence_json"]["point_context_reason"] = "serve_after_live_play"
     _, cells = fixture.aggregate()
     record = _metric(cells, "shot.count", "A")
@@ -1166,7 +1167,7 @@ def test_coverage_gap_truncation_and_unconfirmed_scores_hold_only_affected_popul
     assert _metric(cells, "point.unforced_error_count", "B").value is None
 
 
-def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() -> None:
+def test_confirmed_annotated_terminal_event_can_close_the_rally_before_the_clip_tail() -> None:
     fixture = MatchFixture()
     clip = fixture.clip(gaps=((70, 88),))
     point = fixture.point(
@@ -1174,7 +1175,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
         end_frame=None,
         completeness="unknown",
         cause="net_error",
-        cause_source="derived_v4_score",
+        cause_source="derived_annotation_score",
     )
     serve = fixture.event(point, 7, "serve_overhead", -1)
     fixture.attempt(point, serve, 1, "in")
@@ -1187,13 +1188,13 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
             None,
             kind=kind,
             point_id=None,
-            adopted_in_v4=False,
+            adopted=False,
             statistical_eligible=False,
             in_point=False,
             status=None,
             excluded_reason="after_terminal_net",
         )
-    clip["metadata_json"]["terminal_v4_evidence"] = {
+    clip["metadata_json"]["terminal_annotation_evidence"] = {
         "cause": "net_error",
         "clip_id": clip["clip_id"],
         "source_event_ids": [
@@ -1676,7 +1677,7 @@ def _inferred_point(
             None,
             kind=kind,
             status="probable",
-            adopted_in_v4=None,
+            adopted=None,
             statistical_eligible=True,
             event_source="rule",
         )

@@ -41,7 +41,7 @@ def outcome_gt_document(video: ScoredVideo) -> dict[str, Any]:
         assert score is not None
         rows.append(
             {
-                "clip_id": clip.v4.clip_id,
+                "clip_id": clip.annotated_clip.clip_id,
                 "point_key": "point",
                 "match_point_key": clip.match_point_key,
                 "terminal_cause": "unknown",
@@ -94,7 +94,7 @@ def outcome_gt_document(video: ScoredVideo) -> dict[str, Any]:
         "dataset_id": video.release.dataset_id,
         "video_id": video.release.video_id,
         "inputs": {
-            "v4_manifest_sha256": video.release.manifest_sha256,
+            "match_manifest_sha256": video.release.manifest_sha256,
             "projects_sha256": video.projects_sha256,
         },
         "protocol": "knowledge/runs/fixture/README.md",
@@ -109,7 +109,7 @@ def write_match_outcome_fixture(
     """Materialize the scored fixture as match-local estimates and human decisions."""
     reviewed = []
     for index, (row, scored) in enumerate(zip(document["points"], video.clips, strict=True)):
-        clip = scored.v4.clip
+        clip = scored.annotated_clip.clip
         name = clip.clip_name
         if not layout.clip_json(name).is_file():
             write_clip_metadata(
@@ -130,7 +130,7 @@ def write_match_outcome_fixture(
             {"id": event.source_event_id, "kind": event.kind, "subtype": event.subtype,
              "frame": event.frame, "frame_uncertainty": 1, "status": event.status,
              "cameras": [], "evidence": "Fixture contact."}
-            for event in scored.v4.events if event.adopted_in_v4
+            for event in scored.annotated_clip.events if event.adopted
         ]
         path = layout.ball_events_json(name)
         write_json(path, {
@@ -182,7 +182,7 @@ def parse_ground_truth(
         or type(data.get("version")) is not int
         or data["version"] not in accepted_versions
         or not isinstance(inputs, dict)
-        or inputs.keys() != {"v4_manifest_sha256", "projects_sha256"}
+        or inputs.keys() != {"match_manifest_sha256", "projects_sha256"}
         or not isinstance(data.get("points"), list)
     ):
         raise ValueError("Terminal GT schema, version, or input pins differ")
@@ -197,7 +197,7 @@ def parse_ground_truth(
             if clip_id in points:
                 raise ValueError("Duplicate GT point")
             point = _read_point(
-                row, timelines[clip_id], reviewed_v2=data["version"] == 2,
+                row, timelines[clip_id], allow_human_corrected_contact=data["version"] == 2,
                 check_score_binding=check_score_binding,
             )
             if (conflict := row.get("review_conflict")) is not None:
@@ -219,7 +219,7 @@ def parse_ground_truth(
         GroundTruth(digest, protocol, points, data["version"], review_conflicts),
         _text(data.get("dataset_id"), "dataset_id"),
         _text(data.get("video_id"), "video_id"),
-        sha256_value(inputs["v4_manifest_sha256"], "inputs.v4_manifest_sha256"),
+        sha256_value(inputs["match_manifest_sha256"], "inputs.match_manifest_sha256"),
         sha256_value(inputs["projects_sha256"], "inputs.projects_sha256"),
     )
 
@@ -228,7 +228,7 @@ def load_ground_truth(
     path: Path, video: ScoredVideo, *, expected_sha256: str = "a" * 64,
     accepted_versions: tuple[int, ...] = (GT_VERSION,),
 ) -> GroundTruth:
-    """Read a pinned reference with one row for every clip and validate against V4."""
+    """Read a pinned reference with one row for every clip and validate against the annotated timeline."""
     raw = path.read_bytes()
     if sha256(raw).hexdigest() != sha256_value(expected_sha256, "terminal GT SHA-256"):
         raise ValueError("Terminal GT SHA-256 mismatch")

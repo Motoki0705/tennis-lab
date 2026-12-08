@@ -13,7 +13,11 @@ from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
 )
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Event, V4Release
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedClip,
+    AnnotatedEvent,
+    AnnotatedMatch,
+)
 from src.tennis_scene.analytics.player_observations.__main__ import main
 from src.tennis_scene.analytics.player_observations.audit import (
     _field_metrics,
@@ -63,8 +67,8 @@ FPS = 20.0
 
 def _event(
     key: str, frame: int, kind: str, subtype: str, *, in_point: bool = True
-) -> V4Event:
-    return V4Event(
+) -> AnnotatedEvent:
+    return AnnotatedEvent(
         key,
         frame,
         kind,
@@ -124,7 +128,7 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
         (),
         (),
     )
-    timeline = V4Clip(
+    timeline = AnnotatedClip(
         clip, "test", 4.5, 6.05, events, np.ones(FRAMES, dtype=np.bool_), {}
     )
     spans = [
@@ -145,7 +149,7 @@ def _window(*, end: CourtEnd = 1, server_x: float = -3) -> FrozenWindow:
 
 def test_visual_hitter_join_uses_match_player_ids_and_validates_the_shot() -> None:
     timeline = _window().timeline
-    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, (timeline,))
+    release = AnnotatedMatch("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, (timeline,))
     reference = VisualHitterReference(
         schema_version=1, match_id="match_001", source_labels_sha256="d" * 64,
         labels=[

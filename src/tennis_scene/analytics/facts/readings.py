@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.tennis_scene.analytics.facts.contracts import (
     Decision,
@@ -38,6 +38,9 @@ class AdoptionBasis(StrEnum):
     POLICY_RELAX = "policy_relax"
     ESTIMATE = "estimate"
     UNVERIFIED_ESTIMATE = "unverified_estimate"
+
+
+TeacherAdoptionBasis = Literal[AdoptionBasis.CONFIRMED, AdoptionBasis.POLICY_RELAX]
 
 
 @dataclass(frozen=True)

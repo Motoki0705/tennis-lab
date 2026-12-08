@@ -131,7 +131,7 @@ def bind_sequence_outcome(
     cause_hold = None
     inference = facts["terminal_cause"]["confirmed"]
     opening_end = next(
-        (event.court_side for event in clip.v4.events if event.source_event_id == anchor),
+        (event.court_side for event in clip.annotated_clip.events if event.source_event_id == anchor),
         None,
     )
     ledger_winner_end = (
@@ -193,11 +193,11 @@ def point_contains_event(event: Row, point: Row, clip_point_count: int) -> bool:
     if event["point_id"] is not None:
         return False
     return (clip_point_count == 1 or (start is not None and end is not None)) and (
-        not event["adopted_in_v4"]
+        not event["adopted"]
         or event["kind"] == "unknown"
         or (
             event["kind"] == "shot"
-            and event["provenance_json"].get("v4_point_eligibility") is True
+            and event["provenance_json"].get("annotation_in_point") is True
         )
     )
 

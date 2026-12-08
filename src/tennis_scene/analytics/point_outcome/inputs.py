@@ -1,4 +1,4 @@
-"""Read frozen clip observations, keeping V4 labels out of event detection."""
+"""Read frozen clip observations, keeping detailed annotations out of event detection."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from src.tennis_scene.analytics.hitter import (
     estimate_hitter,
     fitted_court_side,
 )
-from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Clip
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedClip
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
 )
@@ -68,7 +68,7 @@ def digest_json(value: Any) -> str:
     return sha256(encoded.encode()).hexdigest()
 
 
-def reconstruction_row(clip: V4Clip) -> dict[str, Any]:
+def reconstruction_row(clip: AnnotatedClip) -> dict[str, Any]:
     """Select the scene index, event component and frame grid for an observation."""
     sources = clip.provenance
     index = sources["scene_index"]
@@ -235,14 +235,14 @@ def read_observations(
     source = index["source_sha256"]
     if index["artifacts"]["event_detection"] != event_ref:
         raise ValueError(f"{row['clip_id']}: scene component identity mismatch")
-    v4 = read_component_descriptor(
+    annotation_component = read_component_descriptor(
         directory, event_ref, node="event_detection", source_sha256=source
     )
     names = (*_BALL_COLUMNS, *(_PLAYER_COLUMNS if with_players else ()), *extra_columns)
     payload = base["payload"]
-    if v4["dependencies"].get("scene") != base_ref or any(
+    if annotation_component["dependencies"].get("scene") != base_ref or any(
         base["arrays"][payload[name]["array"]]["sha256"]
-        != v4["arrays"][v4["payload"][name]["array"]]["sha256"]
+        != annotation_component["arrays"][annotation_component["payload"][name]["array"]]["sha256"]
         for name in names
     ):
         raise ValueError(
@@ -251,7 +251,7 @@ def read_observations(
     return _decode_observations(directory, index, base, row, names)
 
 
-def oracle_events(clip: V4Clip) -> tuple[GeometryEvent, ...]:
+def oracle_events(clip: AnnotatedClip) -> tuple[GeometryEvent, ...]:
     return tuple(
         GeometryEvent(
             event.source_event_id,

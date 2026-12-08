@@ -41,11 +41,11 @@ class StoredSequence:
 
     @property
     def scored_clips(self) -> dict[str, ScoredClip]:
-        return {clip.v4.clip_id: clip for clip in self.ledger.clips}
+        return {clip.annotated_clip.clip_id: clip for clip in self.ledger.clips}
 
     def bindings(self, gt: GroundTruth) -> dict[str, SequenceOutcomeBinding]:
         first = self.ledger.clips[0]
-        anchor = opening_event(gt.points[first.v4.clip_id])
+        anchor = opening_event(gt.points[first.annotated_clip.clip_id])
         opening = self.run["settings"].get("opening_evidence", {})
         opening_verified = (
             self.run["settings"].get("opening") == FIRST_SERVER_A
@@ -57,7 +57,7 @@ class StoredSequence:
             and opening.get("source_event_id") == anchor
             and any(
                 event.source_event_id == anchor and event.court_side == opening["end"]
-                for event in first.v4.events
+                for event in first.annotated_clip.events
             )
         )
         clips = {row["clip_id"]: row["id"] for row in self.tables["clips"]}

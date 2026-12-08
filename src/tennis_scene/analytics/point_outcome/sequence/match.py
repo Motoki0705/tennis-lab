@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
-from src.tennis_scene.analytics.ingest.annotation import V4Release
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredVideo,
     read_evaluation_scores,
@@ -80,7 +80,7 @@ _ROSTER_SCENE_COLUMNS = (
 @dataclass(frozen=True, slots=True)
 class MatchObservations:
     match: MatchInput
-    release: V4Release
+    release: AnnotatedMatch
     pins: dict[str, str]
 
 
@@ -165,7 +165,7 @@ def observe_match(
                 restart_blockers=tuple(
                     event.frame
                     for event in clip.events
-                    if not event.adopted_in_v4
+                    if not event.adopted
                     and (
                         event.kind == "unknown"
                         or event.kind == "shot"
@@ -177,7 +177,7 @@ def observe_match(
                 unadopted_shot_frames=tuple(
                     event.frame
                     for event in clip.events
-                    if not event.adopted_in_v4 and event.kind in ("shot", "unknown")
+                    if not event.adopted and event.kind in ("shot", "unknown")
                 ),
                 ball_out_of_reach=ball_out_of_player_reach(
                     track, session.arrays["player_position"], session.arrays["player_valid"], player_count
@@ -218,12 +218,12 @@ def _reference_points(
             "Require a complete confirmed match ledger with matching rules"
         )
     first = video.clips[0]
-    attempts_at_open = ground_truth.points[first.v4.clip_id].serve_attempts
+    attempts_at_open = ground_truth.points[first.annotated_clip.clip_id].serve_attempts
     first_id = attempts_at_open[0].source_event_id if attempts_at_open else None
     first_end = next(
         (
             court_side(event.court_side or 0)
-            for event in first.v4.events
+            for event in first.annotated_clip.events
             if event.source_event_id == first_id
         ),
         None,
@@ -248,7 +248,7 @@ def _reference_points(
     for clip in video.clips:
         score, after = clip.confirmed, clip.score_after
         if score is None or score.before is None or after is None:
-            raise ValueError(f"{clip.v4.clip_id}: missing confirmed score")
+            raise ValueError(f"{clip.annotated_clip.clip_id}: missing confirmed score")
         before = score.before
         winner = require_side(score.winner, "confirmed winner")
         server = require_side(score.server, "confirmed server")
@@ -256,18 +256,18 @@ def _reference_points(
             winner, server = other_side(winner), other_side(server)
             before, after = (_swap_score_teams(count) for count in (before, after))
         if any(state.count != before for state in states):
-            raise ValueError(f"{clip.v4.clip_id}: reference scores disagree with C12")
+            raise ValueError(f"{clip.annotated_clip.clip_id}: reference scores disagree with C12")
         contexts = [point_context(reference_setup, state) for state in states]
         if any(context.server.team != server for context in contexts):
-            raise ValueError(f"{clip.v4.clip_id}: recorded server disagrees with C12")
+            raise ValueError(f"{clip.annotated_clip.clip_id}: recorded server disagrees with C12")
         courts = {context.service_court for context in contexts}
-        reference = ground_truth.points[clip.v4.clip_id]
+        reference = ground_truth.points[clip.annotated_clip.clip_id]
         evidence = classify_serve_attempts(
             reference,
             scored_clip_timeline(clip),
-            serves.get(clip.v4.clip_id, {}),
+            serves.get(clip.annotated_clip.clip_id, {}),
         )
-        events = {event.source_event_id: event for event in clip.v4.events}
+        events = {event.source_event_id: event for event in clip.annotated_clip.events}
         attempts = []
         for attempt, basis in zip(reference.serve_attempts, evidence, strict=True):
             event = (
@@ -288,8 +288,8 @@ def _reference_points(
             )
         records.append(
             ReferencePoint(
-                clip.v4.clip_id,
-                clip.v4.split,
+                clip.annotated_clip.clip_id,
+                clip.annotated_clip.split,
                 attempts[0].frame if attempts else None,
                 reference.terminal_frame,
                 attempts[0].end if attempts else None,
@@ -320,7 +320,7 @@ def _reference_points(
             )
         )
         if any(state.count != after for state in states):
-            raise ValueError(f"{clip.v4.clip_id}: after score disagrees with C12")
+            raise ValueError(f"{clip.annotated_clip.clip_id}: after score disagrees with C12")
     return tuple(records)
 
 

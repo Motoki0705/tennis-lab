@@ -27,7 +27,7 @@ def validate_contact_refinement_scope(editions: Iterable[tuple[object, object]])
 class StreamEvent:
     contact: GeometryEvent
     statistical_eligible: bool
-    adopted_in_v4: bool | None = None
+    adopted: bool | None = None
     confidence: float | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
 
@@ -67,14 +67,14 @@ class EventStream:
             ids.add(contact.source_event_id)
             if type(event.statistical_eligible) is not bool or (
                 (self.source_kind == "annotation")
-                != (type(event.adopted_in_v4) is bool)
+                != (type(event.adopted) is bool)
             ):
-                raise ValueError("V4 adoption belongs to annotation streams")
-            if self.source_kind != "annotation" and event.adopted_in_v4 is not None:
-                raise ValueError("Predicted events cannot have a V4 adoption flag")
+                raise ValueError("The adoption flag is required for annotation streams")
+            if self.source_kind != "annotation" and event.adopted is not None:
+                raise ValueError("Predicted events cannot have an adoption flag")
             if self.source_kind != "annotation" and contact.status is None:
                 raise ValueError("Predicted contacts require a status")
-            # A V4 completeness gap can still contain individually annotated events.
+            # An annotation coverage gap can still contain individually annotated events.
             if (
                 self.source_kind != "annotation"
                 and event.statistical_eligible

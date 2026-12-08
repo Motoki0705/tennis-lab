@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from src.tennis_scene.analytics.ingest.annotation import (
-    V4Clip,
-    V4Release,
+    AnnotatedClip,
+    AnnotatedMatch,
     decode_annotation_events,
     validate_annotation_coverage,
 )
@@ -41,7 +41,7 @@ def _indexed_file(
 
 def _read_clip(
     inventory: MatchInventory, clip_id: str, split: str, *, verify_export: bool
-) -> tuple[V4Clip, int]:
+) -> tuple[AnnotatedClip, int]:
     layout = inventory.layout
     clip = inventory.clip_manifest(clip_id)
     raw = inventory.read_json(clip.manifest_path)
@@ -119,7 +119,7 @@ def _read_clip(
         "unlabelable_intervals": evidence["unlabelable"],
         "player_hint_reference": evidence["player_hint_reference"],
     }
-    return V4Clip(
+    return AnnotatedClip(
         clip, split, raw["global_start_sec"], raw["global_end_sec"], events, coverage, sources
     ), scene_version
 
@@ -140,7 +140,7 @@ def _media_records(
 
 def read_annotated_match(
     directory: Path, *, manifest_sha256: str | None = None, verify_exports: bool = False
-) -> V4Release:
+) -> AnnotatedMatch:
     inventory = read_match_inventory(directory, manifest_sha256=manifest_sha256)
     availability, split_sha = read_match_splits(inventory.layout)
     if inventory.reference(inventory.layout.evaluation_splits_json)["sha256"] != split_sha:
@@ -156,7 +156,7 @@ def read_annotated_match(
     if len(versions) != 1:
         raise ValueError("Match analytics requires one adopted scene schema")
     match_id = inventory.layout.match_id
-    return V4Release(
+    return AnnotatedMatch(
         match_id, match_id, match_id, inventory.manifest_sha256, inventory.checksums_sha256,
         0, len(inventory.checksums), tuple(clips), versions.pop(),
     )

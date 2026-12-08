@@ -135,8 +135,8 @@ def summarize(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row:
             }
         result[split] = {
             **{name: clean[name] for name in METRIC_FIELDS},
-            **({"M3_v1": conditions[CONTROL.label]["M3_v1"][split]}
-               if "M3_v1" in conditions[CONTROL.label] else {}),
+            **({"M3_review_baseline": conditions[CONTROL.label]["M3_review_baseline"][split]}
+               if "M3_review_baseline" in conditions[CONTROL.label] else {}),
             "M4": studies,
             "conditions": {
                 name: {

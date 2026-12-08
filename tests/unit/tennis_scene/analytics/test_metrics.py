@@ -246,17 +246,17 @@ def test_landing_bins_are_used_only_for_observed_landing_metrics() -> None:
 
 
 def test_terminal_cause_and_manual_error_assessment_keep_their_provenance() -> None:
-    point_cause = counted_terminal_cause("double_fault", "derived_v4_score")
+    point_cause = counted_terminal_cause("double_fault", "derived_annotation_score")
     counts = {
         cause: int(point_cause == cause) for cause in ("double_fault", "net_error")
     }
     assert counts == {"double_fault": 1, "net_error": 0}
     assert counted_terminal_cause("net_error", "manual_confirmed") == "net_error"
-    assert counted_terminal_cause("net_error", "derived_v4_score") == "net_error"
+    assert counted_terminal_cause("net_error", "derived_annotation_score") == "net_error"
     assert counted_terminal_cause("net_error", "unknown") is None
     assert counted_terminal_cause("unknown", "manual_confirmed") is None
     assert counted_error_assessment("undetermined", "manual_confirmed") is None
-    assert counted_error_assessment("unforced", "derived_v4_score") is None
+    assert counted_error_assessment("unforced", "derived_annotation_score") is None
     assert counted_error_assessment("forced", "manual_confirmed") == "forced"
 
 
@@ -266,7 +266,7 @@ def test_terminal_cause_and_manual_error_assessment_keep_their_provenance() -> N
 def test_unconfirmed_terminal_causes_cannot_be_counted_as_derived(
     cause: TerminalCause,
 ) -> None:
-    assert counted_terminal_cause(cause, "derived_v4_score") is None
+    assert counted_terminal_cause(cause, "derived_annotation_score") is None
     assert counted_terminal_cause(cause, "manual_confirmed") == cause
 
 

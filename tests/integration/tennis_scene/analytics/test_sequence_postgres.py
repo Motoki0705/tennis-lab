@@ -39,7 +39,11 @@ from src.tennis_scene.analytics.identity.pairs import (
     MAPPING_VERSION,
 )
 from src.tennis_scene.analytics.ingest import sequence_store
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Event, V4Release
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedClip,
+    AnnotatedEvent,
+    AnnotatedMatch,
+)
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
@@ -123,12 +127,12 @@ def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MatchObservat
     )
     coverage: NDArray[np.bool_] = np.ones(frames, dtype=np.bool_)
     events = tuple(
-        V4Event(
+        AnnotatedEvent(
             key, frame, "shot", "serve_overhead", "certain", 0, 1, True, True, None, {}
         )
         for key, frame in (("opening", 20), ("second", 40))
     )
-    clip = V4Clip(
+    clip = AnnotatedClip(
         manifest,
         "train",
         4.0,
@@ -155,7 +159,7 @@ def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MatchObservat
     )
     return MatchObservations(
         match,
-        V4Release(
+        AnnotatedMatch(
             "match_001",
             "match_001",
             "match_001",
@@ -205,7 +209,7 @@ def _scoped_identity(
 def test_terminal_modes_store_separate_idempotent_runs(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -252,7 +256,7 @@ def test_terminal_modes_store_separate_idempotent_runs(
 def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -297,7 +301,7 @@ def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
 def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -388,7 +392,7 @@ def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
 def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -474,7 +478,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
     clip = replace(clip, track=replace(clip.track, positions=positions))
     observed = replace(original, match=replace(original.match, clips=(clip,)))
     observation_sha256 = digest_json(positions.tolist())
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     tables = Base.metadata.tables
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
@@ -534,7 +538,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
 def test_c15_rejects_incomplete_window_contacts_before_insert(
     postgres_db: Engine, tmp_path: Path, sql_statements: list[str], supplied: list[str],
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
@@ -563,7 +567,7 @@ def test_c15_rejects_incomplete_window_contacts_before_insert(
 def test_statistics_generation_rejects_changed_db_transition(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
@@ -613,7 +617,7 @@ def test_statistics_generation_rejects_changed_db_transition(
 def test_c15_held_window_contacts_survive_statistics_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     original = _observations(tmp_path)
@@ -692,14 +696,16 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
     tmp_path: Path,
 ) -> None:
     config = Config(str(PROJECT_ROOT / "alembic.ini"))
-    command.upgrade(config, "0008")
+    command.upgrade(config, "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
         gt = _graph(connection, team)
         before = export_records(
             connection, owner_team_id=team, match_context_id=gt["match_contexts"]
         )
+    command.downgrade(config, "0008")
     command.upgrade(config, "0009")
+    command.upgrade(config, "head")
     with postgres_db.connect() as connection:
         unchanged = export_records(
             connection, owner_team_id=team, match_context_id=gt["match_contexts"]
@@ -864,12 +870,12 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         )
 
 
-_FIRST_OBSERVED_RETURN = V4Event(
+_FIRST_OBSERVED_RETURN = AnnotatedEvent(
     "return", 32, "shot", "groundstroke_forehand", "certain", 0, -1, True, True, None, {}
 )
 
 
-def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MatchObservations:
+def _missing_opening_observations(tmp_path: Path, first: AnnotatedEvent) -> MatchObservations:
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
     [local] = observed.match.clips
@@ -888,16 +894,16 @@ def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MatchObserv
     ("first_contact", "hold_reason"),
     [
         (
-            V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
+            AnnotatedEvent("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
             "point_start_unresolved",
         ),
         (_FIRST_OBSERVED_RETURN, "serve_not_observed"),
     ],
 )
 def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
-    postgres_db: Engine, tmp_path: Path, first_contact: V4Event, hold_reason: str
+    postgres_db: Engine, tmp_path: Path, first_contact: AnnotatedEvent, hold_reason: str
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _missing_opening_observations(tmp_path, first_contact)
     projection = project_sequence(
         observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy"
@@ -950,7 +956,7 @@ def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
 def test_reingest_preserves_the_previous_start_projection_generation(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _missing_opening_observations(tmp_path, _FIRST_OBSERVED_RETURN)
     evidence = PlayerEvidence({}, {}, {})
     with postgres_db.begin() as connection:
@@ -1022,10 +1028,10 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
-    terminal = V4Event(
+    terminal = AnnotatedEvent(
         "terminal", 54, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
     )
     events = (*clip.events, terminal)

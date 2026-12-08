@@ -191,7 +191,7 @@ class MatchFixture:
                 "kind": kind,
                 "court_side": side,
                 "status": "certain",
-                "adopted_in_v4": True,
+                "adopted": True,
                 "statistical_eligible": True,
                 "in_point": True,
                 "excluded_reason": None,

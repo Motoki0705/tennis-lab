@@ -62,15 +62,15 @@ def project_contacts(projection: Projection) -> dict[int, FactRecord]:
             name: event.get(name)
             for name in (
                 "status",
-                "adopted_in_v4",
+                "adopted",
                 "in_point",
                 "statistical_eligible",
                 "excluded_reason",
             )
         }
         excluded = (
-            "v4_not_adopted"
-            if event["adopted_in_v4"] is False
+            "unadopted_annotation"
+            if event["adopted"] is False
             else "outside_point"
             if not event["in_point"]
             else None

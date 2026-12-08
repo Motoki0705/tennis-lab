@@ -66,7 +66,7 @@ def _bind_geometry_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clip
     monkeypatch.setattr(geometry_inputs, "read_native_geometry", lambda source: source)
 
 
-def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
+def _insert_annotation_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
     fps, shot_frame, bounce_frame = 120.0, 20.25, 96.4
     events = (
         GeometryEvent(
@@ -125,7 +125,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
                 owner_team_id=owner,
                 dataset_id="match_001",
                 video_id="match_001",
-                v4_manifest_sha256=MATCH_MANIFEST,
+                match_manifest_sha256=MATCH_MANIFEST,
                 projects_json_sha256="d" * 64,
                 schema_version=1,
                 definition_version="s1_test",
@@ -173,7 +173,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
         stream = add(
             EventStream(
                 owner_team_id=owner, clip_id=clip_id, source_kind="annotation",
-                producer="v4", producer_version="2", input_sha256=clip.annotation_sha256,
+                producer="detailed_annotation", producer_version="2", input_sha256=clip.annotation_sha256,
                 status="complete", coverage=[[0, len(track)]], provenance_json={},
             )
         )
@@ -195,7 +195,7 @@ def _insert_v4_evidence(db: Engine) -> tuple[int, int, int, GeometryClip]:
                     court_side=event.court_side if event.in_point else None,
                     event_source="annotation",
                     event_stream_id=stream,
-                    adopted_in_v4=event.excluded_reason is None,
+                    adopted=event.excluded_reason is None,
                     statistical_eligible=event.excluded_reason is None,
                     in_point=event.in_point,
                     excluded_reason=event.excluded_reason,
@@ -211,7 +211,7 @@ def test_geometry_cli_persists_and_exports_crossing_and_missing_landing_evidence
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
-    owner, run, match_id, clip = _insert_v4_evidence(postgres_db)
+    owner, run, match_id, clip = _insert_annotation_evidence(postgres_db)
     with Session(postgres_db) as session, session.begin():
         profile = CourtNetProfile(
             owner_team_id=owner,
@@ -387,7 +387,7 @@ def test_measured_override_replaces_default_rows_atomically(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
-    owner, run, _, clip = _insert_v4_evidence(postgres_db)
+    owner, run, _, clip = _insert_annotation_evidence(postgres_db)
     _bind_geometry_fixture(tmp_path, monkeypatch, clip)
     scope = ["--ingest-run", str(run), "--owner-team", str(owner)]
     extract = ["geometry", "--match-directory", str(tmp_path / "match_001"), *scope]
@@ -496,7 +496,7 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     prior_version: str,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
-    owner, run, _, clip = _insert_v4_evidence(postgres_db)
+    owner, run, _, clip = _insert_annotation_evidence(postgres_db)
     with postgres_db.begin() as connection:
 
         def reextract() -> None:
@@ -551,7 +551,7 @@ def test_reextraction_adds_timing_comparison_to_legacy_rows_in_place(
     postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert main(["db", "upgrade"]) == 0
-    owner, run, _, clip = _insert_v4_evidence(postgres_db)
+    owner, run, _, clip = _insert_annotation_evidence(postgres_db)
     original_fit = geometry._fit_event
     timing: EventTimingComparison | None = None
 
