@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.export import (
     MATCH_SEQUENCE_TABLES,
     json_export_bytes,
 )
+from src.tennis_scene.analytics.facts.policy import FactPolicy, derive_policy
 from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
@@ -521,14 +522,14 @@ def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
                 "terminal_annotation_evidence": {"source": "derived_annotation_score"},
             }},
             "ball_events": {"provenance_json": {
-                "annotation_in_point": True, "reason": "excluded_annotation",
+                "annotation_in_point": True, "reason": "excluded_by_annotation",
             }},
             "serve_attempts": {"source_kind": "derived_annotation_score"},
             "shot_hitter_estimates": {"evidence_json": {
                 "source": "rule", "match_manifest_sha256": "c" * 64,
             }},
             "metric_snapshots": {
-                "excluded_by_reason": {"excluded_annotation": 1},
+                "excluded_by_reason": {"excluded_by_annotation": 1, "excluded_annotation": 2},
                 "filters": {
                     "mode": "gt",
                     "input_policy": InputPolicy.for_mode("gt").to_record(),
@@ -555,6 +556,9 @@ def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
     assert "match_manifest_sha256" not in predecessor_rows["ingest_runs"]
     assert predecessor_rows["points"]["terminal_cause_source"] != "derived_annotation_score"
     assert predecessor_rows["point_outcome_predictions"]["input_mode"] != "annotation_oracle"
+    assert predecessor_rows["metric_snapshots"]["excluded_by_reason"] == {
+        "excluded_in_v4": 1, "excluded_annotation": 2,
+    }
 
     command.upgrade(config, "head")
     assert main(["db", "check"]) == 0
@@ -589,6 +593,111 @@ def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
             name: _row(connection, predecessor_metadata.tables[name], key)
             for name, key in graph.items()
         } == predecessor_rows
+
+
+def test_annotation_rename_preserves_events_without_backfill_evidence(postgres_db: Engine) -> None:
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "0004")
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+        profile = _profile(connection, team, "soft_tennis_standard")
+        legacy = MetaData()
+        runs = Table("ingest_runs", legacy, autoload_with=connection)
+        run = connection.execute(runs.insert().values(
+            owner_team_id=team, dataset_id="meiji_4cam", video_id="video-1",
+            v4_manifest_sha256="c" * 64, projects_json_sha256="d" * 64,
+            schema_version=1, definition_version="1", status="complete",
+        ).returning(runs.c.id)).scalar_one()
+        clip = _clip(connection, team, _match(connection, team, run, profile, "match-1"))
+        events = Table("ball_events", legacy, autoload_with=connection)
+        event = connection.execute(events.insert().values(
+            owner_team_id=team, clip_id=clip, source_event_id="historical-contact",
+            frame=3, time_s=0.1, kind="shot", subtype="serve_overhead",
+            status="certain", court_side=1, frame_uncertainty=0,
+            event_source="annotation", adopted_in_v4=True, in_point=True,
+            provenance_json={"v4_point_eligibility": True},
+        ).returning(events.c.id)).scalar_one()
+        hitters = Table("shot_hitter_estimates", legacy, autoload_with=connection)
+        hitter = connection.execute(hitters.insert().values(
+            owner_team_id=team, ball_event_id=event, rule_version="court-hitter-v2.fixture",
+            resolution_status="unresolved", evidence_json={"v4_manifest_sha256": "c" * 64},
+        ).returning(hitters.c.id)).scalar_one()
+
+    command.upgrade(config, "0016_outcome_gt_generations")
+    command.upgrade(config, "head")
+    with postgres_db.connect() as connection:
+        row = _row(connection, TABLES["ball_events"], event)
+        assert row["provenance_json"] == {"annotation_in_point": True}
+        assert row["event_stream_id"] is row["statistical_eligible"] is None
+        assert _row(connection, TABLES["shot_hitter_estimates"], hitter)["evidence_json"] == {
+            "match_manifest_sha256": "c" * 64,
+        }
+        for name, key, constraint in (
+            ("ball_events", event, "ck_ball_events_stream_eligibility"),
+            ("shot_hitter_estimates", hitter, "ck_shot_hitter_estimates_source"),
+        ):
+            invalid = {field: value for field, value in _row(connection, TABLES[name], key).items() if field != "id"}
+            invalid["source_event_id" if name == "ball_events" else "rule_version"] = "new-unproven-row"
+            with pytest.raises(IntegrityError) as error, connection.begin_nested():
+                connection.execute(TABLES[name].insert().values(**invalid))
+            assert isinstance(error.value.orig, Error)
+            assert error.value.orig.diag.constraint_name == constraint
+
+    command.downgrade(config, "0016_outcome_gt_generations")
+    with postgres_db.connect() as connection:
+        assert _row(connection, events, event)["provenance_json"] == {"v4_point_eligibility": True}
+        assert _row(connection, hitters, hitter)["evidence_json"] == {"v4_manifest_sha256": "c" * 64}
+
+
+def test_annotation_rename_roundtrips_exact_fact_policy_bytes(migrated_db: Engine) -> None:
+    config = Config(ALEMBIC_INI)
+    snapshots = TABLES["metric_snapshots"]
+    with migrated_db.begin() as connection:
+        graph = _graph(connection, _access_rows(connection)["teams"])
+    command.downgrade(config, "0016_outcome_gt_generations")
+    canonical = derive_policy(json_export_bytes({
+        "scored_splits": ["train"], "scope": {}, "inputs": {"ingest": {"input_mode": "gt"}},
+        "held_prediction_groups": [{
+            "split": "train", "kind": "point_terminal_cause", "hold_reason": "not_confirmed",
+            "prediction_source_kind": "derived_v4_score", "count": 10,
+            "held_prediction_correct": 10, "held_prediction_wrong": 0, "held_prediction_evaluated": 10,
+        }],
+    }))
+    compact = json.dumps(json.loads(canonical), separators=(",", ":")).encode().replace(
+        b"derived_v4_score", rb"derived_\u00764_score",
+    )
+    predecessor_filters = {}
+    with migrated_db.begin() as connection:
+        snapshot = _row(connection, snapshots, graph["metric_snapshots"])
+        fields = {key: value for key, value in snapshot.items() if key not in ("id", "filters")}
+        for document in (canonical, compact):
+            digest = FactPolicy.load(document).sha256
+            for envelope in (
+                {"fact_policy": document.decode(), "fact_policy_sha256": digest},
+                {"fact_policy_sha256": digest},
+            ):
+                filters = {**snapshot["filters"], **envelope}
+                row_id = connection.execute(
+                    snapshots.insert().values(**fields, filters=filters).returning(snapshots.c.id)
+                ).scalar_one()
+                predecessor_filters[row_id] = filters
+
+    command.upgrade(config, "head")
+    with migrated_db.connect() as connection:
+        upgraded = [_row(connection, snapshots, row_id)["filters"] for row_id in predecessor_filters]
+        [digest] = {filters["fact_policy_sha256"] for filters in upgraded}
+        for filters in (upgraded[0], upgraded[2]):
+            policy = FactPolicy.load(filters["fact_policy"].encode())
+            assert policy.sha256 == digest
+            assert set(policy.decisions) == {
+                ("point_terminal_cause", "not_confirmed", "derived_annotation_score"),
+            }
+    command.downgrade(config, "0016_outcome_gt_generations")
+    with migrated_db.connect() as connection:
+        assert {
+            row_id: _row(connection, snapshots, row_id)["filters"]
+            for row_id in predecessor_filters
+        } == predecessor_filters
 
 
 def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(

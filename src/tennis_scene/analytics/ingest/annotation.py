@@ -151,7 +151,7 @@ def _event_rows(
                 False,
                 reason,
                 item,
-                "excluded_annotation",
+                "excluded_by_annotation",
             )
         )
 

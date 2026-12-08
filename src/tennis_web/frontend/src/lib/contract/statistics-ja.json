@@ -109,7 +109,7 @@
     "event_not_statistically_eligible": "このプレーは集計の対象条件に合わなかった",
     "event_timing_uncertainty_missing": "プレーが起きた時刻の誤差が分からなかった",
     "excluded_annotation": "映像の確認作業で集計対象から外れた",
-    "excluded_annotation": "確認作業で集計対象から外れた",
+    "excluded_by_annotation": "確認作業で集計対象から外れた",
     "excluded_split_gap": "集計対象外の映像区間が間にあり、スコアのつながりを確認できなかった",
     "final_game_or_tiebreak": "ファイナルゲームまたはタイブレークだった",
     "first_fault_without_second_serve": "第1サーブのフォルト後に第2サーブを確認できなかった",

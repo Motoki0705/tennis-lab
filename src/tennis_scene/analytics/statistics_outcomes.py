@@ -212,7 +212,7 @@ def _initial_shot(
 ) -> ShotFacts:
     role = "serve" if attempt or event["subtype"] in SERVE_SUBTYPES else None
     exclusion = (
-        "excluded_annotation"
+        "excluded_by_annotation"
         if event["adopted"] is False
         else event["provenance_json"].get("outside_point_reason") or "outside_point"
     )

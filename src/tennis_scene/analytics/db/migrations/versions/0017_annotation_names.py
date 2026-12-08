@@ -19,7 +19,7 @@ _NAMES = {
     "v4_manifest_sha256": "match_manifest_sha256",
     "v4_sha256sums_sha256": "match_sha256sums_sha256",
     "adopted_in_v4": "adopted",
-    "excluded_in_v4": "excluded_annotation",
+    "excluded_in_v4": "excluded_by_annotation",
     "v4_not_adopted": "unadopted_annotation",
     "v4_point_eligibility": "annotation_in_point",
     "v4_subtype": "annotation_subtype",
@@ -44,6 +44,24 @@ _VALUES = (
 _CHECKS = (
     ("points", "ck_points_terminal_cause_provenance", "derived_v4_score"),
     ("point_outcome_predictions", "ck_point_outcome_predictions_input_mode", "oracle_v4"),
+)
+_HISTORICAL_CHECKS = (
+    (
+        "ball_events",
+        "ck_ball_events_stream_eligibility",
+        "event_stream_id IS NOT NULL AND statistical_eligible IS NOT NULL",
+    ),
+    (
+        "shot_hitter_estimates",
+        "ck_shot_hitter_estimates_source",
+        "coalesce(evidence_json->>'source' IN ('rule', 'model'), false)",
+    ),
+    ("metric_snapshots", "ck_metric_snapshots_new_snapshots_active", "NOT archived"),
+)
+_SNAPSHOTS = sa.table("metric_snapshots", sa.column("id"), sa.column("filters", JSONB))
+_POLICY_HISTORY = "annotation_policy_history"
+_VERSION_TABLE = sa.table(
+    "alembic_version", sa.column("version_num"), sa.column(_POLICY_HISTORY, JSONB)
 )
 _PAYLOADS = (
     ("ingest_runs", ("id",), ("summary_json",)),
@@ -109,10 +127,12 @@ def _rename_payloads(bind: sa.Connection, names: dict[str, str], subtype_prefix:
                 )
 
 
-def _rename_fact_policies(bind: sa.Connection, names: dict[str, str], subtype_prefix: str) -> None:
-    snapshots = sa.table("metric_snapshots", sa.column("id"), sa.column("filters", JSONB))
-    filters = snapshots.c.filters
+def _rename_fact_policies(
+    bind: sa.Connection, names: dict[str, str], subtype_prefix: str,
+) -> dict[str, Any]:
+    filters = _SNAPSHOTS.c.filters
     payload = filters["fact_policy"].astext
+    history = {}
     for original in bind.scalars(sa.select(payload).where(payload.is_not(None)).distinct()):
         previous = json.loads(original)
         renamed = _rename_json(previous, names, subtype_prefix)
@@ -121,17 +141,35 @@ def _rename_fact_policies(bind: sa.Connection, names: dict[str, str], subtype_pr
         old_sha = sha256(original.encode()).hexdigest()
         encoded = json.dumps(renamed, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
         new_sha = sha256(encoded.encode()).hexdigest()
-        bind.execute(
-            snapshots.update()
+        digest_rows = bind.scalars(
+            _SNAPSHOTS.update()
             .where(filters["fact_policy_sha256"].astext == old_sha)
             .values(filters=filters.op("||")(
                 sa.cast({"fact_policy_sha256": new_sha}, JSONB)
-            ))
-        )
-        bind.execute(
-            snapshots.update().where(payload == original)
+            )).returning(_SNAPSHOTS.c.id)
+        ).all()
+        document_rows = bind.scalars(
+            _SNAPSHOTS.update().where(payload == original)
             .values(filters=filters.op("||")(sa.cast({"fact_policy": encoded}, JSONB)))
-        )
+            .returning(_SNAPSHOTS.c.id)
+        ).all()
+        history[old_sha] = {
+            "document": original, "digest_rows": digest_rows, "document_rows": document_rows,
+        }
+    return history
+
+
+def _restore_fact_policies(bind: sa.Connection, history: dict[str, Any]) -> None:
+    filters = _SNAPSHOTS.c.filters
+    for original_digest, entry in history.items():
+        for ids, values in (
+            (entry["digest_rows"], {"fact_policy_sha256": original_digest}),
+            (entry["document_rows"], {"fact_policy": entry["document"]}),
+        ):
+            bind.execute(
+                _SNAPSHOTS.update().where(_SNAPSHOTS.c.id.in_(ids))
+                .values(filters=filters.op("||")(sa.cast(values, JSONB)))
+            )
 
 
 def _rename(*, upgrade: bool) -> None:
@@ -161,16 +199,30 @@ def _rename(*, upgrade: bool) -> None:
     for table_name, name, condition in checks:
         op.create_check_constraint(op.f(name), table_name, condition)
 
-    # This check blocks writes to archived rows as well as inserts. The
-    # controlled vocabulary change preserves archived snapshots.
-    archive_check = op.f("ck_metric_snapshots_new_snapshots_active")
-    op.drop_constraint(archive_check, "metric_snapshots", type_="check")
+    # These checks also reject updates to historical rows. Keep the rows and
+    # restore the checks for subsequent writes in the same transaction.
+    for table_name, check, _ in _HISTORICAL_CHECKS:
+        op.drop_constraint(op.f(check), table_name, type_="check")
     subtype_prefix = "v4_subtype" if upgrade else _NAMES["v4_subtype"]
     _rename_payloads(bind, names, subtype_prefix)
-    _rename_fact_policies(bind, names, subtype_prefix)
-    op.create_check_constraint(
-        archive_check, "metric_snapshots", "NOT archived", postgresql_not_valid=True
-    )
+    history = _rename_fact_policies(bind, names, subtype_prefix)
+    if upgrade:
+        # Migration metadata keeps the exact prior strings and row associations
+        # even when different original documents produce the same renamed digest.
+        op.add_column("alembic_version", sa.Column(_POLICY_HISTORY, JSONB))
+        bind.execute(
+            _VERSION_TABLE.update().where(_VERSION_TABLE.c.version_num == down_revision)
+            .values({_POLICY_HISTORY: history})
+        )
+    else:
+        previous = bind.execute(
+            sa.select(_VERSION_TABLE.c[_POLICY_HISTORY])
+            .where(_VERSION_TABLE.c.version_num == revision)
+        ).scalar_one()
+        _restore_fact_policies(bind, previous)
+        op.drop_column("alembic_version", _POLICY_HISTORY)
+    for table_name, check, condition in _HISTORICAL_CHECKS:
+        op.create_check_constraint(op.f(check), table_name, condition, postgresql_not_valid=True)
 
 
 def upgrade() -> None:
