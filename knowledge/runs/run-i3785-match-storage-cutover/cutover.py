@@ -14,8 +14,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from storage_tier.filesystem import fd_mount_id, real_directory, rename, snapshot
+from storage_tier.filesystem import (
+    fd_mount_id,
+    real_directory,
+    real_directory_handle,
+    rename,
+    snapshot,
+    stamp,
+)
 
 MULTIVIEW = Path("data/tennis_multiview")
 MATCH = MULTIVIEW / "matches/match_001"
@@ -138,33 +146,25 @@ def file_stat(volume: Volume, path: Path) -> os.stat_result:
         os.close(fd)
 
 
-def file_entries(
-    volume: Volume, path: Path
-) -> Iterator[tuple[int, int, int, int, int]]:
-    """Yield device, inode, link count, logical bytes and allocated bytes."""
+def target_entries(volume: Volume, path: Path) -> dict[str, dict[str, Any]]:
+    """Read the fixed target without following links or crossing mounts."""
     state = file_stat(volume, path)
     if stat.S_ISREG(state.st_mode):
-        yield (
-            state.st_dev,
-            state.st_ino,
-            state.st_nlink,
-            state.st_size,
-            state.st_blocks * 512,
-        )
-    elif stat.S_ISDIR(state.st_mode):
-        # snapshot pins directory mounts and rejects unresolved links and special files.
-        tree = snapshot(volume.root / path)
-        for entry in tree.entries.values():
-            if entry["kind"] == "file":
-                yield (
-                    entry["dev"],
-                    entry["ino"],
-                    entry["nlink"],
-                    entry["size"],
-                    entry["blocks"] * 512,
-                )
-    else:
+        return {".": stamp(state)}
+    if not stat.S_ISDIR(state.st_mode):
         raise ValueError(f"通常ファイルまたはディレクトリを指定してください: {path}")
+    tree = snapshot(volume.root / path)
+    root = tree.entries["."]
+    if (root["dev"], root["ino"]) != (state.st_dev, state.st_ino):
+        raise ValueError(f"{volume.name} の対象のinodeが変化しました: {path}")
+    return tree.entries
+
+
+def require_file_count(volume: Volume, path: Path, count: int, expected: int) -> None:
+    if count != expected:
+        raise ValueError(
+            f"{volume.name} {path} のファイル数が変化しました ({count} != {expected})"
+        )
 
 
 def volume_plan(
@@ -175,20 +175,25 @@ def volume_plan(
     logical = 0
     for path, expected in targets.items():
         count = 0
-        for device, inode, nlink, size, blocks in file_entries(volume, path):
-            key = device, inode
-            identity = nlink, blocks
+        readonly_dirs = 0
+        for entry in target_entries(volume, path).values():
+            if entry["kind"] == "dir":
+                readonly_dirs += int((entry["mode"] & stat.S_IWUSR) == 0)
+                continue
+            key = entry["dev"], entry["ino"]
+            identity = entry["nlink"], entry["blocks"] * 512
             if inodes.setdefault(key, identity) != identity:
                 raise ValueError(f"計測中にファイルが変化しました: {path}")
             names[key] += 1
-            logical += size
+            logical += entry["size"]
             count += 1
-        if count != expected:
-            raise ValueError(
-                f"{volume.name} {path} のファイル数が変化しました ({count} != {expected})"
-            )
+        require_file_count(volume, path, count, expected)
         if announce:
-            print(f"DELETE {volume.name}: {path} [{count} files]", flush=True)
+            print(
+                f"DELETE {volume.name}: {path} "
+                f"[{count} files, dirs_without_owner_write={readonly_dirs}]",
+                flush=True,
+            )
     if any(names[key] > nlink for key, (nlink, _) in inodes.items()):
         raise ValueError("対象の列挙が重複したか、計測中にリンク数が変化しました")
     if announce:
@@ -241,13 +246,33 @@ def retained_aliases(e: Volume) -> tuple[list[Path], list[Path]]:
     return directories, links
 
 
+def add_owner_write(volume: Volume, path: Path, identity: tuple[int, int]) -> None:
+    with real_directory_handle(volume.root / old_path(path), volume.mount) as (fd, _):
+        info = os.fstat(fd)
+        if (info.st_dev, info.st_ino) != identity:
+            raise ValueError(f"{volume.name} のディレクトリのinodeが変化しました: {path}")
+        if not (info.st_mode & stat.S_IWUSR):
+            os.fchmod(fd, stat.S_IMODE(info.st_mode) | stat.S_IWUSR)
+
+
 def delete_files(volume: Volume, targets: dict[Path, int]) -> None:
-    for path in targets:
+    for path, expected in targets.items():
         target = volume.root / old_path(path)
-        if stat.S_ISDIR(file_stat(volume, path).st_mode):
-            shutil.rmtree(target)
-        else:
-            target.unlink()
+        entries = target_entries(volume, path)
+        count = sum(entry["kind"] == "file" for entry in entries.values())
+        require_file_count(volume, path, count, expected)
+        for name, entry in entries.items():
+            if entry["kind"] == "dir" and not (entry["mode"] & stat.S_IWUSR):
+                add_owner_write(volume, path / name, (entry["dev"], entry["ino"]))
+        root = entries["."]
+        with real_directory_handle(target.parent, volume.mount) as (parent_fd, _):
+            current = os.stat(target.name, dir_fd=parent_fd, follow_symlinks=False)
+            if (current.st_dev, current.st_ino) != (root["dev"], root["ino"]):
+                raise ValueError(f"{volume.name} の対象のinodeが変化しました: {path}")
+            if root["kind"] == "dir":
+                shutil.rmtree(target.name, dir_fd=parent_fd)
+            else:
+                os.unlink(target.name, dir_fd=parent_fd)
 
 
 def stage1(d: Volume, e: Volume, apply: bool) -> None:
@@ -258,7 +283,9 @@ def stage1(d: Volume, e: Volume, apply: bool) -> None:
     for path, expected in RECORDINGS.items():
         dest = archive_destination(e, path)
         check_link(d, path, e.root / path)
-        if os.path.lexists(dest) or sum(1 for _ in file_entries(e, path)) != expected:
+        if os.path.lexists(dest) or sum(
+            entry["kind"] == "file" for entry in target_entries(e, path).values()
+        ) != expected:
             raise ValueError(
                 f"保管先に既存物があるか移設元の件数が変化しました: {path}"
             )
@@ -444,11 +471,22 @@ def stage2(
     print(f"UNLINK D: {BENCHMARKS}")
     volume_plan(d, STAGE2_D_FILES)
     volume_plan(e, STAGE2_E_FILES)
+    readonly_containers: list[tuple[Volume, Path, tuple[int, int]]] = []
     for volume, empty in (d, STAGE2_D_EMPTY), (e, STAGE2_E_EMPTY):
         for path in empty:
-            print(f"RMDIR {volume.name}: {path}")
+            info = file_stat(volume, path)
+            if not stat.S_ISDIR(info.st_mode):
+                raise ValueError(f"{volume.name} の空ディレクトリの予定パスが異なります: {path}")
+            readonly = (info.st_mode & stat.S_IWUSR) == 0
+            if readonly:
+                readonly_containers.append((volume, path, (info.st_dev, info.st_ino)))
+            print(
+                f"RMDIR {volume.name}: {path} [dirs_without_owner_write={int(readonly)}]"
+            )
     if apply:
         with verified_mirror(d, e):
+            for volume, path, identity in readonly_containers:
+                add_owner_write(volume, path, identity)
             (d.root / old_path(BENCHMARKS)).unlink()
             for volume, paths, empty in (
                 (d, STAGE2_D_FILES, STAGE2_D_EMPTY),
