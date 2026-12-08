@@ -1,0 +1,5 @@
+最新公開版と試合側の準備結果を全69本で照合しました。5配列のSHA-256、FPS、選手枠ID、イベント教師、採点範囲が全件一致しました。所要238.317秒、新規出力108,926バイトです。#2600 との差が注釈の版更新に由来することも記録し、記録PRを更新しました。 [記録PR #3938](https://github.com/Motoki0705/tennis-lab/pull/3938)
+
+再開中にmainへ入った #3932 を両ブランチに取り込み、実装側の競合2件を解消しました。テスト素材のSHA-256と4フレームのデコードを確認し、pre-commitが合格しました。実装の最終HEAD `e571db6fce3d50a47fb42d995f9e6b0479c2a098` はpush前規約テストを実行中です。 [実装PR #3936](https://github.com/Motoki0705/tennis-lab/pull/3936)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T070025Z_fed6a66bcbd0_issue3927-storage-merge-prepush"]},"pr":3936,"head":"0ce28bfd39196829ffa72fbdd6567587607c68ea","verification":[{"status":"passed","summary":"最新公開版と試合側の5配列のSHA-256、選手枠ID、イベント教師、採点範囲が全69本で一致"},{"status":"passed","summary":"記録PR #3938のe436044e60d31d793e0c78f7bb3ccdbcfc11b0e2で独立採点6本の再現とKnowledge 928ノードの検査に合格"},{"status":"passed","summary":"直前の実装HEAD f1160aa12ab6d324057020f122eb94266f40315bで規約テスト272件に合格"},{"status":"passed","summary":"#3932取り込み後の実装HEAD e571db6fce3d50a47fb42d995f9e6b0479c2a098で競合2件を解消し、素材デコードとpre-commitに合格"}]}
