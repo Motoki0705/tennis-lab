@@ -1,0 +1,55 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "adopt",
+      "inputs": [
+        "f554c40931504988be65b470e9f4cc8b",
+        "bb05123e912d4af9bff0c0a2a6bb7a82"
+      ],
+      "next_actions": [],
+      "reason": "See existing worker_plan reason in referenced evidence",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "633867fb15e144a1b696d21279c48f90",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide-worker-plan; artifact=saved planning answer; content_sha256=64b84a08f8448734bbc4816f7a5ca9ffbfe992a03d783cd355fc61f8137c1048; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9c4244830b3b40889ca6a9101855919e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "eba0ff65f26a40c89ec75a743d4e17df",
+      "delegation": null,
+      "issue": null,
+      "parent": 3101,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T18:47:06.092359+00:00"
+      },
+      "recorded_at": "2026-12-01T18:47:06.092393+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
