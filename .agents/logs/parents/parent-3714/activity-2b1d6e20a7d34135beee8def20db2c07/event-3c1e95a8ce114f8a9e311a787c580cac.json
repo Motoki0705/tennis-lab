@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "1d0c05ca2419d955e2bf878b84c13c344a758cd0bdb066fd02e3d5f07d7a18f5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "investigate",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "7a1d0d8233034d24ae849f74c20230aa",
+          "instruction": "Execute parent.release",
+          "operation": "handoff",
+          "summary": "parent.release",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "reason": "agreement: unmet — 15条件のうち13条件を達成、ac-11 と ac-12 が未達。人間が未達のまま終了してよいと回答した（2026-12-08、https://github.com/Motoki0705/tennis-lab/issues/3714#issuecomment-7505972589）。\nac-1: met — #3716（PR #3719）で台帳 analytics_facts.v1 を実装。#3808 の再計測（PR #3833、記録 PR #3834）で3構成を固定の DB スコープから再生成し、台帳の SHA-256 を記録した。\nac-2: met — #3718（PR #3726）の監査と knowledge の run-i3718。改善後の値は run-i3808-meiji-v6-remeasurement に記録した。\nac-3: met — アーティファクト「保留の監査 明治V6」（https://claude.ai/artifact/SXHuf9NSVhGMPzySpC6rVb）。改善後の台帳と由来で更新済み。保留4,261件の全件に由来がある。\nac-4: met — train・val は #3737 と #3808 の記録。test は run-i3714-meiji-v6-test-scoring（PR #3921）で reviewed_sequence と auto を1回だけ採点し、種類・split 別に厳格と教師の採用数と誤りを by-kind.csv に収めた。annotated_sequence は reviewed_sequence と同じ取り込みの予約を共有するため採点していない。\nac-5: met — #3752（PR #3799、記録 PR #3800）の置き換え時に、厳格統計の10,060セルが置き換え前と一致した。その後の判定規則の変更（#3798・#3801・#3802・#3806）で厳格統計の値は変わっており、前後は run-i3808 に記録した。\nac-6: met — #3752（PR #3799）で practical.v1 を実用の読み出しに置き換え、主要な率を値・区間・未確定の点の数で出した。\nac-7: met — #3754（PR #3769）で db_qa を台帳の教師の読み出しから生成。改善後の設問数は run-i3808 に種類別・split 別で記録した。\nac-8: met — #3737（PR #3749）で #3694 の4項目の扱いを決め、台帳と QA に反映した。\nac-9: met — アーティファクト「判定の改善 前後 明治V6」（https://claude.ai/artifact/7gvqMq8U8yhbu6gjqszaai）。\nac-10: met — 各子の PR（#3719、#3749、#3799、#3769、#3828、#3833）で analytics と db_qa の README を更新した。\nac-11: unmet — 通しの再計測で 29 → 43点（目標は44点以上）。新しく決まった14点は得点台帳と全件一致し、既存の29点は変わらない。差の1点は train の clip_026 で、サーブのサービスコートの左右が定まらないための保留（run-i3808 の README）。人間が未達のまま終了してよいと回答した。\nac-12: unmet — 打点の区域の保留は 49.7% → 14.5% で達成。着弾の深さの保留は 31.0% → 13.3%（目標は12%以下）で未達。ライン判定の確定は 162 → 161件（誤り0件）で、確定数が減らないという条件も1件未達。人間が未達のまま終了してよいと回答した。\nac-13: met — #3801（PR #3809）。保留区間 165 → 93。従来の参照202件と、つないだ区間の358件が全件一致（run-i3801-meiji-v6-court-pair-gaps）。通しの再計測でも照合できた確定の誤りは0件。\nac-14: met — #3806（PR #3826）。クリップ内で勝者が決まる点は 30 → 31、得点台帳との不一致は0件。確定の区分のバウンドは人手の種類と全件一致（run-i3806 の記録）。増加は1点。\nac-15: met — #3808（PR #3833、記録 PR #3834）の run-i3808-meiji-v6-remeasurement。確定と参照の不一致は reviewed_sequence で 2 → 3件、auto で 6 → 6件。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "3306d98017aa46f3993a2e9e578c3784",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.release; artifact=operation judgement; content_sha256=4c1abdcb2587ee8d24650935cde4ab3a21f083f7e21a635523c36436eed29780; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3c1e95a8ce114f8a9e311a787c580cac",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2b1d6e20a7d34135beee8def20db2c07",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T04:33:54.614950+00:00"
+      },
+      "recorded_at": "2026-12-08T04:33:54.614979+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
