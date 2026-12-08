@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "9ab6578f9445499397781dfc49b1f254",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=result.json; content_sha256=749caaf1e00c2e2fb38195e935021722d9022532dfed6f0fc090aa44f55e5fae; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "bcebce87896e46caa122645f4cd0b650",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.result.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['0accf6d5fb8441e297d5e3a87a410e21', 'c4a66d00ffa843cf9f1d72421e434aeb', '1b22d22bdbf140eda2780708eda76370']; run [private identifier]として固定HEAD f17898523をレビューしました。前回のlease解除時の指摘は解消していますが、majorが2件あります。対象HEADのPython CI成功を確認しました。隔離CPUテストは許可リスト未設定で実行できず、実bind mount・root installerの動作は本runでは再検証していません。",
+      "verifies": []
+    },
+    "id": "50d9206d392d4f0bb35c5989a84765b6",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "947dd9c87b1340198c3353c25321490b",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f441570e8f5c409b8834f7dd0ba4e367"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T00:50:06.220503+00:00"
+      },
+      "recorded_at": "2026-11-15T00:50:06.220516+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

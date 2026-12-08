@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "8c14824b37ea47babe203675d2066fcd",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge_gate.merge; artifact=merge_result; content_sha256=0526a22532ce2809efa396aa034d0e2c412fd6c9136f3a74b132054f59f05580; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "7a837f7987ab48c3acd61d93a7d141c8",
+      "repeat": null,
+      "status": "success",
+      "summary": "merge_gate.merge_result: pr=2148; decision=None; action=None; status=merged; reasons=[]",
+      "verifies": []
+    },
+    "id": "043ba453422b423ea5bca9de5650e141",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3a7bb9aae55849f4b8e267df079737e6",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T21:28:09.549509+00:00"
+      },
+      "recorded_at": "2026-11-15T21:28:09.549522+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
