@@ -1,0 +1,41 @@
+{
+  "record": {
+    "data": {
+      "decision_id": null,
+      "decision_missing_reason": "parent decision not recorded for this operation",
+      "operation": "review",
+      "plan_id": null,
+      "previous_action_id": "f816828d1f5947a3aaa62281f84b57a4",
+      "result_ids": [],
+      "state": "running",
+      "summary": "One broad Codex review"
+    },
+    "id": "57b295229e4143feae1e50b0a032a12c",
+    "kind": "action",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4f9f3fe732db4f7c978c75f99673c125",
+      "delegation": null,
+      "issue": null,
+      "parent": 2882,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "a296d4824704439994bd5885cc1362e6"
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-12-01T23:57:02.334309+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T23:57:02.334347+00:00"
+      },
+      "recorded_at": "2026-12-01T23:57:02.334349+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
