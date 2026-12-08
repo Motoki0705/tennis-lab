@@ -43,7 +43,7 @@
         </button>
         <div class="section-heading">
           <p class="sidebar-label" id="roster-heading">
-            参加者 <span id="roster-count">0</span>
+            参加者 <span id="roster-count">—</span>
           </p>
           <button
             id="refresh-roster"
@@ -70,24 +70,6 @@
         </div>
       </aside>
       <main class="feed-pane">
-        <section class="runtime-panel" aria-labelledby="runtime-heading">
-          <div class="runtime-heading">
-            <h2 id="runtime-heading">現在のエージェント</h2>
-            <p id="runtime-observed">Herdrの稼働状態を取得しています…</p>
-            <p id="runtime-error" role="alert" hidden></p>
-            <button
-              type="button"
-              id="toggle-runtime"
-              class="quiet"
-              aria-expanded="false"
-              aria-controls="runtime-agents"
-            >
-              一覧を表示
-            </button>
-            <button type="button" id="refresh-runtime" class="quiet">状態を更新 ↻</button>
-          </div>
-          <div id="runtime-agents" hidden></div>
-        </section>
         <header class="pane-heading">
           <div>
             <h1 id="channel-title"><span class="hash">#</span> 全体</h1>
@@ -127,27 +109,15 @@
         <section
           id="execution-panel"
           class="execution-panel"
-          aria-label="子の実行状況"
+          aria-label="親と子の実行状況"
           hidden
         >
           <div class="execution-toolbar">
-            <div>
-              <p>
-                表示中はローカル記録を10秒ごとに更新 ·
-                <span id="execution-summary"></span>
-              </p>
-              <p id="execution-observed">ローカル記録・GitHub・Herdrは未取得</p>
-              <p id="execution-dispatcher"></p>
-              <p
-                id="execution-refresh"
-                role="status"
-                aria-live="polite"
-                hidden
-              ></p>
-            </div>
-            <button type="button" id="refresh-execution" class="quiet">
-              更新（GitHub・Herdr）
-            </button>
+            <p>
+              <span id="execution-observed">最終更新 未取得</span>
+              <span id="execution-refresh" role="status"></span>
+            </p>
+            <button type="button" id="refresh-execution" class="quiet">更新</button>
           </div>
           <p
             id="execution-error"
@@ -156,12 +126,19 @@
             hidden
           ></p>
           <div id="execution-body" class="execution-body">
-            <div
-              id="execution-graph"
-              class="execution-graph"
-              aria-label="親と子workerの実行グラフ"
-            >
-              <p class="empty">実行状況を読み込んでいます…</p>
+            <div id="execution-list" class="execution-list">
+              <div class="execution-entries">
+                <p id="execution-empty" class="execution-note" hidden>稼働を確認できた親はいません。</p>
+                <ul id="execution-parents" class="execution-parents" aria-label="稼働中の親"></ul>
+                <section id="execution-unregistered" aria-labelledby="execution-unregistered-heading" hidden>
+                  <h2 id="execution-unregistered-heading">未登録セッション</h2>
+                  <ul id="execution-sessions" class="execution-sessions"></ul>
+                </section>
+                <details id="execution-groups" class="execution-groups" hidden>
+                  <summary id="execution-counts"></summary>
+                  <ul id="execution-grouped-children" class="execution-grouped-children"></ul>
+                </details>
+              </div>
             </div>
             <aside
               id="execution-drawer"
@@ -169,19 +146,6 @@
               aria-labelledby="execution-drawer-heading"
               hidden
             >
-              <div
-                id="execution-drawer-resizer"
-                class="execution-drawer-resizer"
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="詳細パネルの幅を調整"
-                aria-controls="execution-drawer"
-                aria-valuemin="320"
-                aria-valuemax="960"
-                aria-valuenow="420"
-                tabindex="0"
-                title="ドラッグまたは左右キーで詳細パネルの幅を調整"
-              ></div>
               <header class="execution-drawer-header">
                 <h2 id="execution-drawer-heading">詳細</h2>
                 <button

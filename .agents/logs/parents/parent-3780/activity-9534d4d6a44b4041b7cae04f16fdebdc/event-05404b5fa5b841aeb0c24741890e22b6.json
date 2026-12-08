@@ -1,0 +1,121 @@
+{
+  "record": {
+    "data": {
+      "action_id": "18dd6750b8b14f739d33c2b4ffaae556",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.receive; artifact=worker-log journal publication view; content_sha256=61c79a8682bfab70a8ac6cf7d1db65876a0022674defff1b1e3192839a1ee143; private evidence"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.runtime; artifact=final.md; content_sha256=7092f37b21542168cc064f37f153039e9701fb4080e0d24b46a74271a6d879c7; private evidence"
+        }
+      },
+      "observation": {
+        "execution": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=d2af78b8ea756b6380457fbe92398ddc2690dd362405600aa8494e2e4c13d41f; private evidence"
+            }
+          ],
+          "state": "ended"
+        },
+        "final": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.runtime; artifact=final.md; content_sha256=7092f37b21542168cc064f37f153039e9701fb4080e0d24b46a74271a6d879c7; private evidence"
+            }
+          ],
+          "state": "present"
+        },
+        "kind": "worker_turn",
+        "publication": {
+          "error": "worker_failed",
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=d2af78b8ea756b6380457fbe92398ddc2690dd362405600aa8494e2e4c13d41f; private evidence"
+            }
+          ],
+          "main_revision": null,
+          "pr_head": null,
+          "pr_url": null,
+          "stage": "awaiting_final",
+          "state": "pending"
+        },
+        "version": 1
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "failure",
+      "summary": "worker_logs.receive: delegation_key=d-43fb855921a746aea8dba8412e35a2a5; turn=3; state=worker_failed; stage=awaiting_final; saved_to_main=False; error=worker_failed",
+      "verifies": []
+    },
+    "id": "05404b5fa5b841aeb0c24741890e22b6",
+    "kind": "result",
+    "schema_version": 2,
+    "scope": {
+      "activity_key": "9534d4d6a44b4041b7cae04f16fdebdc",
+      "delegation": {
+        "key": "d-43fb855921a746aea8dba8412e35a2a5",
+        "turn": 3
+      },
+      "issue": 3783,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T18:08:04.886928+00:00"
+      },
+      "recorded_at": "2026-12-07T18:08:04.886943+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

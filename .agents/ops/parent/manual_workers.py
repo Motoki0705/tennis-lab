@@ -16,7 +16,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from dispatcher.runtime import Runtime, capacity_refusal, load, process_identity
+from dispatcher.runtime import (
+    INSPECT_TIMEOUT,
+    Runtime,
+    capacity_refusal,
+    load,
+    process_identity,
+)
 from lib.agent_settings import (
     DEFAULT_CONFIG,
     check_saved_implementation_model,
@@ -41,14 +47,16 @@ from . import (
     worker_followup,
     worker_notifications,
     worker_preflight,
+    worker_prs,
+    worker_result,
     worker_slots,
 )
 from .execution import authorization, requirement_body
 from .github import GitHub
+from .guidance import Refusal
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
 from .policy import (
     child_stopped,
-    closing_issues,
     closing_references,
     dependencies,
     digest,
@@ -119,8 +127,11 @@ def reserved_task(
         or not isinstance(task.get("branch"), str)
         or not task["branch"].startswith("codex/")
     ):
-        raise ValueError(
-            "manual worker requires the current Codex delegation reservation"
+        raise Refusal(
+            "reservation_mismatch",
+            "manual worker requires the current Codex delegation reservation",
+            "担当Issue・ワーカー名と現在の予約を照合する。未委任の対象は、既存PR・予約を確認したうえで委任する。",
+            child=child, worker=worker, reserved=bool(task.get("delegated")),
         )
     return task
 
@@ -209,6 +220,21 @@ def repair_for_run(task: dict[str, Any], directory: Path) -> dict[str, Any] | No
         if command[command.index("--run-dir") + 1] == str(directory):
             return object_value(attempt)
     return None
+
+
+def repair_result_id(attempt: dict[str, Any], directory: Path) -> str | None:
+    # The controller can stop after the runtime ends but before it saves its
+    # receipt. Callers confirm the runner's termination before using this ID.
+    if attempt["launch_state"] not in {"starting", "ended"}:
+        return None
+    return digest(
+        [
+            "manual-repair-result",
+            attempt["delegation_id"],
+            attempt["request"]["repair_id"],
+            directory.name,
+        ]
+    )
 
 
 def matching_contract(task: dict[str, Any], record: dict[str, Any]) -> None:
@@ -305,7 +331,11 @@ def validate_result(record: dict[str, Any]) -> None:
 
 
 def confirmed_result(
-    task: dict[str, Any], directory: Path, proof: dict[str, Any] | None = None
+    task: dict[str, Any],
+    directory: Path,
+    proof: dict[str, Any] | None = None,
+    *,
+    timeout: float = INSPECT_TIMEOUT,
 ) -> dict[str, Any]:
     result, _ = json_record(directory / "result.json")
     validate_result(result)
@@ -317,7 +347,9 @@ def confirmed_result(
         raise ValueError("runner termination or cleanup is unconfirmed")
     settings = validate_run(task, directory)
     runtime = Runtime(RUNNER)
-    observed = proof if proof is not None else runtime.inspect(directory)
+    observed = (
+        proof if proof is not None else runtime.inspect(directory, timeout=timeout)
+    )
     if (
         observed["record"] != result
         or model_settings(task, result) != settings
@@ -371,6 +403,7 @@ def recover_followup(
     worker: str,
     *,
     proof: dict[str, Any] | None = None,
+    timeout: float = INSPECT_TIMEOUT,
 ) -> FollowupRecovery | None:
     """Settle an abandoned follow-up using the latest run's terminal evidence."""
     try:
@@ -390,7 +423,7 @@ def recover_followup(
         if not directories or followup["run_dir"] != str(directories[-1]):
             return None
         directory = directories[-1]
-        result = confirmed_result(task, directory, proof)
+        result = confirmed_result(task, directory, proof, timeout=timeout)
         capacity_reason = capacity_refusal(result)
         previous_ended = None
         turn = None
@@ -399,7 +432,7 @@ def recover_followup(
                 return None
             turn = refused_launch_turn(store, task, directories, result)
             if len(directories) > 1:
-                confirmed_result(task, directories[-2])
+                confirmed_result(task, directories[-2], timeout=timeout)
                 previous_ended = {
                     "delegation_id": task["delegation_id"],
                     "evidence": "Common runner confirmed termination and cleanup.",
@@ -1080,25 +1113,13 @@ def prepare_run(
         )
     migration = task.get("astra_handoff", {}).get("to") == task["delegation_id"]
     if (continuation or migration) and session.worker == "primary":
-        prs = [
-            p
-            for p in session.gh.pulls()
-            if child in closing_issues(p.get("body") or "", session.gh.repo)
-        ]
-        if len(prs) > 1 or any(
-            (p["state"] != "open" and not p.get("merged_at"))
-            or p["head"]["ref"] != task["branch"]
-            for p in prs
-        ):
-            raise ValueError(
-                "worker continuation requires a unique open or merged PR on the reserved branch"
-            )
-        if repair is not None and (
-            len(prs) != 1
-            or prs[0]["number"] != repair["pr"]
-            or prs[0]["state"] != "open"
-        ):
-            raise ValueError("repair requires the creating worker's open PR")
+        worker_prs.require_current_pr(
+            session.gh.repo,
+            child,
+            task["branch"],
+            session.gh.pulls({child}),
+            repair_pr=repair["pr"] if repair else None,
+        )
     with session.gh.io_scope():
         validate_worktree(Path(task["worktree"]), task["branch"])
         for base in planned["stacked_on"]:
@@ -1151,6 +1172,10 @@ def prepare_run(
             raise ValueError(
                 "worker termination and cleanup must be confirmed before resume"
             )
+        if (source_repair := repair_for_run(task, previous)) and (
+            previous_record["contract"].get("repair") != source_repair["request"]
+        ):
+            raise ValueError("repair runtime does not match the saved request")
         if resume and previous_record.get("recovery_error"):
             raise ValueError(
                 "previous turn evidence is unconfirmed; inspect stop recovery or use --replace-session"
@@ -1446,17 +1471,21 @@ def cancel_worker_launch(
     ):
         raise ValueError("no matching manual worker turn to cancel")
     attempt = repair_for_run(task, directory)
+    launcher = object_value(task.get("manual_launcher", {}))
+    unclaimed = unclaimed_repair(task, directory)
     if "repair" in turns[-1] and (
         attempt is None
-        or attempt["launch_state"] != "starting"
-        or not attempt.get("launch_claim")
         or attempt["request"] != turns[-1]["repair"]
+        or not (
+            unclaimed
+            or (attempt["launch_state"] == "starting" and attempt.get("launch_claim"))
+        )
     ):
-        raise ValueError("no matching started repair claim to cancel")
-    launcher = object_value(task.get("manual_launcher", {}))
-    if launcher.get("directory") != str(directory):
-        raise ValueError("manual launcher liveness is unconfirmed")
-    require_launcher_exited(launcher)
+        raise ValueError("no matching repair reservation to cancel")
+    if not unclaimed:
+        if launcher.get("directory") != str(directory):
+            raise ValueError("manual launcher liveness is unconfirmed")
+        require_launcher_exited(launcher)
     # The common runner creates this directory before starting the worker CLI.
     # Check after confirming exit so the launcher cannot create it later.
     if not directory_absent(directory):
@@ -1467,7 +1496,11 @@ def cancel_worker_launch(
         raise ValueError(
             "could not confirm unstarted worker log; inspect the journal before retrying"
         )
-    evidence = "Manual launcher exited without creating the reserved run directory."
+    evidence = (
+        "Repair reservation was never claimed for launch."
+        if unclaimed
+        else "Manual launcher exited without creating the reserved run directory."
+    )
     if attempt is not None:
         attempt["launch_state"] = "cancelled_unstarted"
         attempt.pop("launch_claim", None)
@@ -1476,7 +1509,7 @@ def cancel_worker_launch(
         session.store,
         task,
         directory,
-        code=launcher.get("exit_code"),
+        code=None if unclaimed else launcher.get("exit_code"),
         stderr=evidence.encode(),
         reason="cancelled_unstarted",
         evidence=evidence,
@@ -1489,6 +1522,19 @@ def cancel_worker_launch(
         "result": "cancelled_unstarted",
         "log_publication": log_result,
     }
+
+
+def unclaimed_repair(task: dict[str, Any], directory: Path) -> bool:
+    attempt = repair_for_run(task, directory)
+    return bool(
+        attempt
+        and attempt["delegation_id"] == task["delegation_id"]
+        and attempt["launch_state"] == "reserved"
+        and not attempt.get("launch_claim")
+        and not attempt.get("claim_process")
+        and task.get("manual_launcher", {}).get("directory") != str(directory)
+        and directory_absent(directory)
+    )
 
 
 def run_worker(
@@ -1511,6 +1557,11 @@ def run_worker(
     worker: str | None = None,
     automatic: str | None = None,
     begin_capture: Callable[[], None] | None = None,
+    location: tuple[str, Path] | None = None,
+    expected_generation: int | None = None,
+    prepare_decision: Callable[[ParentSession], None] | None = None,
+    on_reservation: Callable[[dict[str, Any]], None] | None = None,
+    launch_guard: Callable[[dict[str, Any]], bool] | None = None,
 ) -> tuple[int, dict[str, Any]]:
     if automatic is not None and (not resume or repair or replace_session):
         raise ValueError("automatic follow-up requires a normal session resume")
@@ -1521,13 +1572,23 @@ def run_worker(
     with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
         session = ParentSession(gh, store, parent, identity)
         worker = worker_slots.select(
-            session.row, child, worker, creating=base_ref is not None
+            session.row,
+            child,
+            worker,
+            creating=base_ref is not None or location is not None,
         )
         session.worker = worker
-        previous_task = copy.deepcopy(session.worker_task(child))
         if automatic is None:
             session.agreed()
-        if base_ref is not None:
+        if (
+            expected_generation is not None
+            and session.row["generation"] != expected_generation
+        ):
+            raise ValueError("parent assignment changed before worker launch")
+        if prepare_decision is not None:
+            prepare_decision(session)
+        previous_task = copy.deepcopy(session.worker_task(child))
+        if base_ref is not None or location is not None:
             from .snapshot import worker_location
 
             if (
@@ -1540,11 +1601,8 @@ def run_worker(
                 raise ValueError(
                     "--from is for a new manual worker; continue an existing session with --resume"
                 )
-            if prompt is None:
-                raise ValueError("initial worker requires --prompt-file")
-            nonempty(read_original(prompt), "worker instruction")
             implementation_model(model)
-            branch, tree = worker_location(parent, child, worker)
+            branch, tree = location or worker_location(parent, child, worker)
             existing = session.worker_task(child)
             if not existing.get("delegated"):
                 session.delegate(
@@ -1563,9 +1621,9 @@ def run_worker(
                 or existing.get("branch") != branch
             ):
                 raise ValueError(
-                    "worker already reserved or started; inspect-worker before continuing"
+                    "worker already reserved or started; receive its result before continuing"
                 )
-            else:
+            elif base_ref is not None:
                 from .snapshot import prepare_worker_tree
 
                 with session.gh.io_scope():
@@ -1618,6 +1676,8 @@ def run_worker(
     missing = object()
 
     def apply_reservation() -> None:
+        if launch_guard is not None and not launch_guard(session.owner()):
+            raise ValueError("progression_held")
         if prepared.log is None:
             return
         store.focus(session.key)
@@ -1669,8 +1729,18 @@ def run_worker(
             log_path = turn.get("log", {}).get("journal")
             store.save()
             committed = True
-            for announce in announcements:
-                announce()
+        if admitted and on_reservation is not None:
+            on_reservation(
+                {
+                    "run_dir": str(run_directory(store, reserved_run)),
+                    "turn_id": reserved_turn["snapshot"]["turn_id"],
+                    "delegation_id": delegation,
+                    "branch": reserved_task["branch"],
+                    "base_commit": reserved_task.get("base_commit"),
+                }
+            )
+        for announce in announcements:
+            announce()
         from decision_logs.observations import bind_worker_task
 
         bind_worker_task(session.worker_task(child))
@@ -1733,6 +1803,8 @@ def run_worker(
                 refused = {key: proof["summary"][key] for key in SUMMARY_KEYS}
                 capacity_reason = reason
     if not admission.spawned or capacity_reason:
+        repair_conflict = repair is not None and admission.retryable_conflict
+        cancel_unstarted = repair_conflict or admission.repair_held
         if not committed:
             return code, {
                 "child": child,
@@ -1740,8 +1812,11 @@ def run_worker(
                 "exit_code": code,
                 "launch_state": "rejected_before_start",
                 "reason": proc.stderr.decode(errors="replace"),
+                **(
+                    {"retryable_conflict": True} if admission.retryable_conflict else {}
+                ),
             }
-        if repair is not None and not capacity_reason:
+        if repair is not None and not capacity_reason and not cancel_unstarted:
             with store.operation(f"{gh.repo.casefold()}#{parent}"), store.locked():
                 store.focus(session.key)
                 row = store.parents.get(session.key, {})
@@ -1803,14 +1878,29 @@ def run_worker(
                 raise RegistryConflict(
                     "worker reservation changed after rejected launch"
                 )
-            if capacity_reason and repair is not None:
+            if repair is not None and (capacity_reason or cancel_unstarted):
                 attempt = current["repair_attempts"][repair["repair_id"]]
-                if attempt.get("launch_claim") != admission.repair_claim:
+                if cancel_unstarted:
+                    expected_state = (
+                        "reserved" if admission.repair_claim is None else "starting"
+                    )
+                    if (
+                        attempt["launch_state"] != expected_state
+                        or attempt.get("launch_claim") != admission.repair_claim
+                    ):
+                        return 0, repair_receipt(child, delegation, command, attempt)
+                    if not directory_absent(directory):
+                        raise ValueError(
+                            "repair acquired runtime evidence during admission"
+                        )
+                elif attempt.get("launch_claim") != admission.repair_claim:
                     raise RegistryConflict(
                         "repair claim changed after capacity refusal"
                     )
-                attempt["launch_state"] = "capacity_deferred"
-                attempt.pop("launch_claim")
+                attempt["launch_state"] = (
+                    "cancelled_unstarted" if cancel_unstarted else "capacity_deferred"
+                )
+                attempt.pop("launch_claim", None)
                 attempt.pop("claim_process", None)
             rollback_launch(
                 store,
@@ -1839,13 +1929,15 @@ def run_worker(
             "launch_state": "capacity_deferred"
             if capacity_reason
             else "rejected_before_start",
-            "next_action": "retry_same_operation",
+            "next_action": "continue_review"
+            if admission.repair_held
+            else "retry_same_operation",
             "log_publication": log_result,
-            **(
-                {"reason": capacity_reason, "refused_run_dir": str(directory)}
-                if capacity_reason
-                else {}
-            ),
+            **({"retryable_conflict": True} if repair_conflict else {}),
+            "reason": capacity_reason
+            or proc.stderr.decode(errors="replace")
+            or "worker rejected before starting",
+            **({"refused_run_dir": str(directory)} if capacity_reason else {}),
         }
     if directory_absent(directory):
         # Retain the reservation. The parent may cancel after checking that the
@@ -2030,6 +2122,23 @@ def inspect_manual(
                 "result": "runtime_unconfirmed",
                 "run_dir": str(directory),
                 "final_file": None,
+                **(
+                    {
+                        "next_actions": [
+                            {
+                                "command": "cancel-worker-launch",
+                                "arguments": {
+                                    "parent": session.parent,
+                                    "child": child,
+                                    "worker": session.worker,
+                                    "run_dir": str(directory),
+                                },
+                            }
+                        ],
+                    }
+                    if unclaimed_repair(task, directory)
+                    else {}
+                ),
                 **result_fields,
             }
         validate_run(task, directory)
@@ -2070,9 +2179,20 @@ def inspect_manual(
             if (directory / "final.md").is_file()
             else None,
         }
+        if not stop and terminated and (repair := repair_for_run(task, directory)):
+            record = confirmed_result(task, directory, proof)
+            if record["contract"].get("repair") != repair["request"]:
+                raise ValueError("repair runtime does not match the saved request")
+            if worker_result.has_resumable_session(record) and (
+                identifier := repair_result_id(repair, directory)
+            ):
+                response.update(
+                    worker_result_id=identifier,
+                    worker_result_generation=generation,
+                )
     if notice is not None:
         # Keep the caller's operation lock through the delivery receipt update.
-        # The original run-worker may still be recording the same termination.
+        # The original launcher may still be recording the same termination.
         worker_notifications.publish(
             os.environ,
             session.store,

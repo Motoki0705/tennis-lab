@@ -1,147 +1,126 @@
 "use strict";
 
-// Read-only parent → child worker graph. Execution state is supplied by
-// worker_status; Herdr joins are decided by the server. This file only orders,
-// folds and renders the observation, and polls while the tab is visible.
-const RUNNING = "running";
-const ATTENTION = new Set(["turn_completed", "stopped", "failed"]);
-const SETTING_BASIS = {
-  effective: "",
-  selected: "（指定値）",
-};
-const HERDR_STATUS = {
-  matched: "Herdrで照合済み",
-  absent: "Herdrに担当セッションなし",
-  ambiguous:
-    "照合不可（同じセッションが複数の端末で開かれているか、照合元が一致しません）",
-  not_observed: "Herdr未照合（担当の登録・世代がHerdr取得後に変わりました）",
-  not_requested: "Herdr未取得",
-};
-const BRAND_ICONS = new Map([
-  ["claude", "/static/icon-claude.svg"],
-  ["agy", "/static/icon-gemini.svg"],
-  ["gemini", "/static/icon-gemini.svg"],
-  ["codex", "/static/icon-codex.svg"],
-]);
-const DRAWER_MIN_WIDTH = 320;
-const DRAWER_MAX_WIDTH = 960;
-const DRAWER_GRAPH_WIDTH = 240;
+const EXECUTION_POLL_MS = 10_000;
+const EXECUTION_TIMEOUT_MS = 15_000;
+const EXECUTION_SLOW_MS = 3_000;
+const EXECUTION_STALE_MS = 30_000;
 
-function addBrandIcon(node, engine) {
-  const src = BRAND_ICONS.get(engine?.toLowerCase());
-  if (!src) return;
-  const image = element("img", "", "brand-icon");
-  image.src = src;
-  image.alt = "";
-  node.textContent = "";
-  node.classList.add("has-brand-icon");
-  node.append(image);
+const HERDR_MATCH = {
+  owner: "Herdrの担当表示を照合",
+  native: "Herdrの会話参照を照合",
+  owner_native: "Herdrの担当表示と会話参照を照合",
+};
+const ACTIVE_CHILDREN = new Set(["running", "failed", "stopped", "stalled"]);
+const GROUPED_CHILDREN = new Map([
+  ["turn_completed", "ターン終了"],
+  ["completed", "完了"],
+  ["dependency_wait", "依存待ち"],
+  ["not_started", "委任予約済み・未起動"],
+  ["not_delegated", "未委任"],
+  ["unknown", "状態不明"],
+]);
+const EVIDENCE_LABELS = {
+  contract_verified: "現在の委任と実行記録を照合",
+  identity_verified: "runnerの生存を照合",
+  turn_result_only_not_task_acceptance: "共通ランナーのターン終了結果",
+  explicit_stop_record: "明示された停止記録",
+  dependency_unavailable: "依存先の準備待ち",
+  reserved: "現在の委任に実行記録なし",
+  not_delegated: "委任予約なし",
+};
+function actionPreview(action) {
+  const omitted = [];
+  if (action.hidden_after) omitted.push(`${action.hidden_after}件非表示`);
+  if (action.unavailable_after) omitted.push(`${action.unavailable_after}件未取得`);
+  const labels = { hidden: "行動非表示", unavailable: "行動未取得" };
+  return {
+    text: action.status === "visible" ? action.text : labels[action.status],
+    receivedAt: action.received_at,
+    notice: omitted.length ? `以降${omitted.join("・")}` : "",
+  };
 }
 
 class ExecutionView {
   constructor() {
     this.active = false;
     this.busy = false;
+    this.localSlow = false;
+    this.localDeferred = false;
     this.timer = null;
+    this.staleTimer = null;
     this.data = null;
     this.error = null;
-    this.herdrError = null;
-    this.herdrRequested = false;
     this.refreshError = null;
     this.refreshBusy = false;
     this.refreshState = "idle";
     this.refreshRevision = -1;
     this.refreshEpoch = null;
     this.needsLocal = false;
-    // UI state survives every 10s re-render: selected node, opened folds and drawer width.
     this.selected = null;
-    this.expanded = new Set();
+    this.items = new Map();
+    this.rows = new Map();
     this.drawerSignature = null;
-    byId("refresh-execution").addEventListener("click", () => this.load(true));
-    byId("close-execution-drawer").addEventListener("click", () =>
-      this.select(null),
-    );
-    byId("execution-drawer").addEventListener("keydown", (event) => {
-      if (event.key === "Escape") this.select(null);
+    this.narrow = window.matchMedia("(max-width: 1150px)");
+    this.narrow.addEventListener("change", () => this.updateOverlay());
+    byId("refresh-execution").addEventListener("click", () => this.refreshGithub());
+    byId("close-execution-drawer").addEventListener("click", () => this.select(null));
+    byId("execution-panel").addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.selected) this.select(null);
     });
-    this.setupResizer();
-  }
-
-  setupResizer() {
-    const drawer = byId("execution-drawer");
-    const resizer = byId("execution-drawer-resizer");
-    let drag = null;
-    resizer.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      const delta = event.key === "ArrowLeft" ? 24 : -24;
-      this.setDrawerWidth(drawer.getBoundingClientRect().width + delta);
-    });
-    resizer.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || drag) return;
-      event.preventDefault();
-      resizer.focus();
-      resizer.setPointerCapture(event.pointerId);
-      drag = {
-        id: event.pointerId,
-        x: event.clientX,
-        width: drawer.getBoundingClientRect().width,
-      };
-    });
-    resizer.addEventListener("pointermove", (event) => {
-      if (drag?.id === event.pointerId)
-        this.setDrawerWidth(drag.width + drag.x - event.clientX);
-    });
-    resizer.addEventListener("lostpointercapture", () => { drag = null; });
-  }
-
-  setDrawerWidth(width) {
-    const body = byId("execution-body");
-    const max = Math.min(DRAWER_MAX_WIDTH, body.clientWidth - DRAWER_GRAPH_WIDTH);
-    const clamped = Math.max(
-      DRAWER_MIN_WIDTH,
-      Math.min(max, Math.round(width)),
-    );
-    body.style.setProperty("--drawer-width", `${clamped}px`);
-    byId("execution-drawer-resizer").setAttribute("aria-valuenow", String(clamped));
   }
 
   setActive(active) {
     this.active = active;
     clearTimeout(this.timer);
+    this.scheduleStaleNotice();
     if (active) this.load();
   }
 
-  async load(refresh = false) {
-    if (refresh) return this.refreshGithub();
+  scheduleStaleNotice() {
+    clearTimeout(this.staleTimer);
+    if (!this.active || document.visibilityState !== "visible" || !this.data) return;
+    const remaining = Date.parse(this.data.observed_at) + EXECUTION_STALE_MS - Date.now();
+    this.renderRefresh();
+    if (remaining > 0)
+      this.staleTimer = setTimeout(() => this.renderRefresh(), remaining);
+  }
+
+  async load() {
     clearTimeout(this.timer);
     if (!this.active || document.visibilityState !== "visible" || this.busy)
       return;
     this.busy = true;
     this.needsLocal = false;
-    // Herdr is read on the first visible display only; later reads require
-    // the explicit refresh button. A failed first read is not retried here.
-    const herdr = !this.herdrRequested;
-    this.herdrRequested = true;
+    this.renderRefresh();
+    const progress = setTimeout(() => {
+      this.localSlow = true;
+      this.renderRefresh();
+    }, EXECUTION_SLOW_MS);
     try {
-      const data = await getJSON(
-        herdr ? "/api/execution?herdr=true" : "/api/execution",
-      );
-      this.data = data;
-      this.error = null;
-      if (herdr) this.herdrError = null;
+      // The server keeps its collection lock even if this browser times out.
+      const data = await getJSON("/api/execution", EXECUTION_TIMEOUT_MS);
+      this.localDeferred = !data.observed_at;
       this.observeRefresh(data.github_refresh);
-      this.render();
+      if (data.observed_at) {
+        this.data = data;
+        this.error = null;
+        this.render();
+        this.scheduleStaleNotice();
+      }
+      this.renderError();
     } catch (error) {
-      if (herdr) {
-        this.herdrError = error;
-        this.needsLocal = true;
-      } else this.error = error;
+      this.localDeferred = false;
+      this.error = error.name === "TimeoutError"
+        ? new Error("15秒以内に応答がありませんでした。")
+        : error;
       this.renderError();
     } finally {
+      clearTimeout(progress);
       this.busy = false;
+      this.localSlow = false;
+      this.renderRefresh();
       if (this.active && document.visibilityState === "visible")
-        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : 10000);
+        this.timer = setTimeout(() => this.load(), this.needsLocal ? 0 : EXECUTION_POLL_MS);
     }
   }
 
@@ -149,28 +128,28 @@ class ExecutionView {
     if (
       !this.active ||
       document.visibilityState !== "visible" ||
+      this.busy ||
+      this.localDeferred ||
       this.refreshBusy ||
       this.refreshState === "running"
     )
       return;
     this.refreshBusy = true;
-    this.herdrRequested = true;
     this.renderRefresh();
     try {
-      // GitHub can take minutes. Local requests keep their own timeout/timer.
+      // GitHub can take minutes. Local observations keep their own timer.
       const data = await getJSON("/api/execution?refresh=true", null);
       this.observeRefresh(data.github_refresh);
     } catch (error) {
       this.refreshError = error;
       // A network failure does not prove the server operation has finished.
-      // The next local observation resolves that state, including HTTP 202.
       this.refreshState = "running";
     } finally {
       this.refreshBusy = false;
       this.renderRefresh();
       this.renderError();
       this.needsLocal = true;
-      // Never render the old local snapshot returned by the long request.
+      // The manual response's local data may predate a newer poll.
       this.load();
     }
   }
@@ -185,51 +164,63 @@ class ExecutionView {
     this.refreshRevision = meta.revision;
     this.refreshState = meta.status;
     if (advanced && meta.status === "idle") {
-      if (meta.result === "succeeded") {
-        this.refreshError = null;
-        this.herdrError = null;
-      }
+      if (meta.result === "succeeded") this.refreshError = null;
       if (meta.result === "failed" && !this.refreshError)
-        this.refreshError = new Error(
-          "GitHub・Herdrの更新を完了できませんでした。",
-        );
+        this.refreshError = new Error("次の更新で再試行できます。");
     }
     this.renderRefresh();
   }
 
   renderRefresh() {
     const running = this.refreshBusy || this.refreshState === "running";
-    const node = byId("execution-refresh");
-    node.hidden = !running;
-    node.textContent = running
-      ? "GitHub・Herdr取得中 · ローカル記録の10秒更新は継続しています。"
-      : "";
-    const button = byId("refresh-execution");
-    button.disabled = running;
-    button.textContent = running ? "取得中…" : "更新（GitHub・Herdr）";
+    const parts = [];
+    if (this.data && Date.now() - Date.parse(this.data.observed_at) >= EXECUTION_STALE_MS)
+      parts.push("更新が遅れています");
+    if (running) parts.push("GitHub・Herdrを取得中");
+    if (this.localSlow) parts.push("実行状況の応答を待っています");
+    else if (this.localDeferred) parts.push("サーバーで取得中");
+    else if (this.busy && !this.data) parts.push("実行状況を取得中");
+    const status = byId("execution-refresh");
+    const text = parts.join(" · ");
+    if (status.textContent !== text) status.textContent = text;
+    const update = byId("refresh-execution");
+    update.disabled = running || this.busy || this.localDeferred;
+    update.textContent = running || this.localDeferred ? "取得中…" : "更新";
   }
 
   renderError() {
     const parts = [];
     if (this.refreshError)
-      parts.push(
-        `GitHub・Herdrの更新に失敗しました。${this.refreshError.message}`,
-      );
-    if (this.herdrError)
-      parts.push(
-        `Herdrの取得に失敗しました。${this.herdrError.message} 「更新」で再取得できます。`,
-      );
+      parts.push(`GitHub・Herdrの更新に失敗しました。${this.refreshError.message}`);
     if (this.error)
-      parts.push(`ローカル記録の取得に失敗しました。${this.error.message}`);
+      parts.push(`実行状況の取得に失敗しました。${this.error.message}`);
     const node = byId("execution-error");
     node.hidden = !parts.length;
-    node.textContent = parts.length
-      ? `${parts.join(" ")} 前回の表示を保持しています。最終取得: ${this.data ? formatTime(this.data.observed_at) : "未取得"} / GitHub: ${this.data?.github.fetched_at ? formatTime(this.data.github.fetched_at) : "未取得"} / Herdr: ${this.data?.herdr.observed_at ? formatTime(this.data.herdr.observed_at) : "未取得"}`
-      : "";
+    if (parts.length) {
+      const previous = this.data;
+      if (previous) parts.push("前回の表示を保持しています。");
+      parts.push(`前回取得 ローカル ${this.time(previous?.observed_at)} · GitHub ${this.time(previous?.github.fetched_at)} · Herdr ${this.time(previous?.herdr.observed_at)} · ${previous?.dispatcher.label ?? "dispatcher 未取得"}`);
+    }
+    node.textContent = parts.join(" ");
   }
 
   time(value) {
     return value ? formatTime(value) : "未取得";
+  }
+
+  timeNode(value, { seconds = false, missing = "時刻未取得" } = {}) {
+    if (!value) return element("span", missing, "execution-time");
+    const date = new Date(value);
+    const time = date.toLocaleTimeString("ja-JP", {
+      hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}),
+      hour12: false,
+    });
+    const day = date.toDateString() === new Date().toDateString()
+      ? "" : `${date.getMonth() + 1}/${date.getDate()} `;
+    const node = element("time", day + time, "execution-time");
+    node.dateTime = value;
+    node.title = this.time(value);
+    return node;
   }
 
   text(value) {
@@ -247,428 +238,251 @@ class ExecutionView {
     return link;
   }
 
-  // ---- Graph model: ordering and folding of the server observation ----
-
-  done(child) {
-    // Completion requires an explicit GitHub observation; never inferred.
+  childStatus(child) {
+    if (child.updates_stalled) return "stalled";
+    if (ACTIVE_CHILDREN.has(child.status)) return child.status;
     const github = child.github;
-    return (
-      github.status === "observed" &&
-      (github.issue.state === "closed" ||
-        github.pull_requests.some((pr) => pr.merged))
-    );
-  }
-
-  fold(child) {
-    if (child.status === RUNNING) return "children";
-    if (this.done(child)) return "done";
-    if (child.status === "not_delegated") return "undelegated";
-    return "children";
+    if (github.status === "observed" &&
+        (github.issue.state === "closed" || github.pull_requests.some((pr) => pr.merged)))
+      return "completed";
+    return child.status;
   }
 
   childTitle(child) {
     const title = child.title;
-    if (title.status === "visible")
-      return `${title.text}${title.truncated ? "…" : ""}`;
-    if (title.status === "hidden") return "（題名非表示）";
-    return "（題名未取得）";
+    if (title.status === "visible") return `${title.text}${title.truncated ? "…" : ""}`;
+    return title.status === "hidden" ? "題名非表示" : "題名未取得";
   }
 
-  setting(value) {
-    return `${value.value}${SETTING_BASIS[value.basis] ?? ""}`;
-  }
-
-  workerLine(child) {
-    const worker = child.worker;
-    if (worker.model.basis === "not_started") return "未起動";
-    if (worker.model.basis === "unavailable") return "モデル・エフォート未取得";
-    return `${this.setting(worker.model)} · ${this.setting(worker.effort)}`;
-  }
-
-  visibleParents() {
-    const { parents, herdr } = this.data;
-    if (herdr.status !== "observed") return parents;
-    return parents.filter((parent) => parent.herdr.status === "matched");
-  }
-
-  sessionRank(state) {
-    if (state === "working") return 0;
-    if (state === "blocked") return 1;
-    if (state === "idle") return 2;
-    return 3;
-  }
-
-  parentRank(parent, children) {
-    const stateRank = this.sessionRank(parent.herdr.session?.state);
-    if (children.some(({ child }) => child.status === RUNNING)) return 0;
-    const workerRank = children.some(({ child }) => ATTENTION.has(child.status))
-      ? 1
-      : children.length ? 2 : 3;
-    return Math.min(stateRank, workerRank);
-  }
-
-  graph(parents) {
-    const items = parents.map((parent) => {
-      const key = `parent:${parent.repo}#${parent.parent}`;
-      const folded = { children: [], done: [], undelegated: [] };
-      for (const child of parent.children) {
-        const node = {
-          key: `child:${parent.repo}#${parent.parent}/${child.child}`,
-          parent,
-          child,
-        };
-        const kind = this.fold(child);
-        folded[kind].push(node);
-      }
-      return {
-        key,
-        kind: "parent",
-        parent,
-        folded,
-        group: this.parentRank(parent, folded.children),
-      };
-    });
-    for (const session of this.data.sessions) {
-      items.push({
-        key: `session:${session.key}`,
-        kind: "session",
-        session,
-        group: this.sessionRank(session.state),
-      });
-    }
-    return items.sort((a, b) => a.group - b.group);
-  }
-
-  find(items, key) {
-    for (const item of items) {
-      if (item.key === key) return item;
-      for (const node of Object.values(item.folded || {}).flat())
-        if (node.key === key) return { ...node, kind: "child" };
-    }
-    return null;
-  }
-
-  // ---- Rendering ----
-
-  parentName(parent) {
-    const name = parent.roster.name || "未割当";
-    return `${name} · #${parent.parent}`;
-  }
-
-  parentIdentity(parent) {
-    return [this.parentName(parent), parent.roster.identifier].filter(Boolean).join(" · ");
+  parentTitle(parent) {
+    return [parent.roster.name || "未割当", `#${parent.parent}`, parent.roster.identifier]
+      .filter(Boolean).join("　");
   }
 
   sessionTitle(session) {
-    if (session.title_status === "redacted")
-      return "タイトル非表示（ローカル情報を含むため）";
-    return session.title || "タイトルなし";
+    if (session.title_status === "redacted") return "端末題名非表示";
+    return session.title || "端末題名未取得";
   }
 
-  icon(text, className, state, engine = null) {
-    const node = element("span", text, `graph-icon ${className}`);
-    node.setAttribute("aria-hidden", "true");
-    addBrandIcon(node, engine);
-    if (state !== undefined)
-      node.append(element("span", "", `graph-dot state-${state}`));
-    return node;
-  }
-
-  nodeButton(key, className, label) {
-    const node = button("", `graph-node ${className}`, () => this.select(key));
-    node.dataset.node = key;
-    node.setAttribute("aria-pressed", String(this.selected === key));
-    node.setAttribute("aria-label", label);
-    return node;
-  }
-
-  parentNode(item) {
-    if (item.kind === "session") {
-      const session = item.session;
-      const title = this.sessionTitle(session);
-      const node = this.nodeButton(
-        item.key,
-        "graph-parent-node is-session",
-        `${title} · ${session.label} · ${labels[session.state] || session.state} · 未登録セッション`,
-      );
-      const text = element("span", "", "graph-text");
-      text.append(
-        element("strong", title, "graph-title"),
-        element("span", `${session.label} · 未登録セッション`, "graph-sub"),
-      );
-      node.append(
-        this.icon(
-          session.engine.slice(0, 2).toUpperCase(),
-          "engine",
-          session.state,
-          session.engine,
-        ),
-        text,
-      );
-      return node;
+  childTime(child, status, actionTime) {
+    if (status === "running" && child.run?.started_at) {
+      const seconds = Math.max(0, Math.floor(
+        (Date.parse(this.data.observed_at) - Date.parse(child.run.started_at)) / 1000,
+      ));
+      return element("span", `開始 ${elapsedTime(seconds)}`, "execution-time");
     }
-    const parent = item.parent;
-    const herdr = parent.herdr;
-    const registered = this.parentIdentity(parent);
-    const session = herdr.session;
-    const state = session ? session.state : "absent";
-    const engine = session?.engine || parent.engine || null;
-    // Joined: the terminal title leads, followed by the board name. Without a
-    // usable title (or without Herdr) the board name and identifier lead.
-    const titled = session?.title_status === "available" && session.title;
-    const primary = titled ? session.title : registered;
-    const secondary = !session
-      ? HERDR_STATUS[herdr.status] || herdr.status
-      : titled
-        ? `${registered} · ${session.label}`
-        : `${session.label} · ${this.sessionTitle(session)}`;
-    const node = this.nodeButton(
-      item.key,
-      `graph-parent-node herdr-${herdr.status}`,
-      `${primary} · ${secondary} · ${labels[state] || "Herdr不在"}`,
-    );
-    const text = element("span", "", "graph-text");
-    text.append(
-      element("strong", primary, "graph-title"),
-      element("span", secondary, "graph-sub"),
-    );
-    node.append(
-      this.icon(
-        (parent.roster.name || "?")[0].toUpperCase(),
-        "parent",
-        state,
-        engine,
-      ),
-      text,
-    );
-    return node;
+    if (!child.last_activity_at || child.last_activity_at === actionTime) return null;
+    const activity = element("span", "", "execution-time");
+    activity.append(document.createTextNode("最終活動 "), this.timeNode(child.last_activity_at));
+    return activity;
   }
 
-  childNode(entry, folded) {
-    const { child } = entry;
-    const title = this.childTitle(child);
-    const workerLine = this.workerLine(child);
-    const node = this.nodeButton(
-      entry.key,
-      `graph-child-node child-${child.status}${folded ? " is-folded" : ""}`,
-      `#${child.child} ${title} · ${workerLine} · ${child.label}`,
-    );
-    const agent = child.worker.agent;
-    const text = element("span", "", "graph-text");
-    const heading = element("strong", "", "graph-title");
-    heading.append(
-      element("span", `#${child.child}`, "graph-number"),
-      document.createTextNode(` ${title}`),
-    );
-    const meta = element("span", "", "graph-sub");
-    meta.append(
-      element("span", workerLine, "graph-worker"),
-      element("span", child.label, `graph-status status-${child.status}`),
-    );
-    text.append(heading, meta);
-    node.append(
-      this.icon(
-        agent ? agent.slice(0, 2).toUpperCase() : "—",
-        `agent agent-${agent || "none"}`,
-        undefined,
-        agent,
-      ),
-      text,
-    );
-    if (child.updates_stalled)
-      node.append(element("span", "更新途絶", "graph-flag"));
-    if (folded && this.done(child))
-      node.append(element("span", "完了（GitHub）", "graph-flag is-done"));
-    return node;
-  }
-
-  foldButton(item, kind, label) {
-    const nodes = item.folded[kind];
-    const key = `${item.key}|${kind}`;
-    const open = this.expanded.has(key);
-    const runningCount =
-      kind === "children"
-        ? nodes.filter((n) => n.child.status === RUNNING).length
-        : 0;
-    const suffix = runningCount ? `（実行中 ${runningCount}）` : "";
-    const node = button(
-      `${open ? "−" : "+"}${nodes.length} ${label}${suffix}`,
-      `graph-fold fold-${kind}${runningCount ? " has-running" : ""}`,
-      () => {
-        if (this.expanded.has(key)) this.expanded.delete(key);
-        else this.expanded.add(key);
-        this.render();
-      },
-    );
-    node.dataset.fold = key;
-    node.setAttribute("aria-expanded", String(open));
-    node.title = open ? `${label}の子を折りたたむ` : `${label}の子を表示`;
-    return node;
-  }
-
-  row(item) {
-    const row = element("section", "", `graph-row group-${item.group}`);
-    row.dataset.row = item.key;
-    row.append(this.parentNode(item));
-    if (item.kind === "session") return row;
-    const folds = element("div", "", "graph-folds");
-    if (item.folded.children.length)
-      folds.append(this.foldButton(item, "children", "子worker"));
-    if (item.folded.done.length)
-      folds.append(this.foldButton(item, "done", "完了"));
-    if (item.folded.undelegated.length)
-      folds.append(this.foldButton(item, "undelegated", "未委任"));
-    if (folds.children.length) row.append(folds);
-    const entries = [
-      ...(this.expanded.has(`${item.key}|children`)
-        ? item.folded.children.map((entry) => [entry, false])
-        : []),
-      ...["done", "undelegated"].flatMap((kind) =>
-        this.expanded.has(`${item.key}|${kind}`)
-          ? item.folded[kind].map((entry) => [entry, true])
-          : [],
-      ),
-    ];
-    if (entries.length) {
-      const list = element("ul", "", "graph-children");
-      for (const [entry, folded] of entries) {
-        const leaf = element(
-          "li",
-          "",
-          `graph-leaf leaf-${entry.child.status}${folded ? " is-folded" : ""}`,
-        );
-        leaf.append(this.childNode(entry, folded));
-        list.append(leaf);
-      }
-      row.append(list);
+  row(item, title, status, label, activity = null, workerTime = null) {
+    const node = button("", "execution-row", () => this.select(
+      this.selected === item.key ? null : item.key,
+    ));
+    node.dataset.entry = item.key;
+    node.setAttribute("aria-controls", "execution-drawer");
+    node.setAttribute("aria-expanded", String(this.selected === item.key));
+    const state = element("span", label, `execution-state state-${status}`);
+    const stateMeta = element("span", "", "execution-state-meta");
+    stateMeta.append(state);
+    if (workerTime) stateMeta.append(workerTime);
+    node.append(element("strong", title, "execution-title"), stateMeta);
+    if (activity) {
+      const meta = element("span", "", "execution-action-meta");
+      meta.append(this.timeNode(activity.receivedAt));
+      if (activity.notice) meta.append(element("span", activity.notice, "execution-action-note"));
+      node.append(element("span", activity.text, "execution-action"), meta);
     }
+    this.items.set(item.key, item);
+    this.rows.set(item.key, node);
+    return node;
+  }
+
+  childRow(parent, child, status, grouped = false) {
+    const key = `child:${parent.repo}#${parent.parent}/${child.child}`;
+    const item = { key, kind: "child", parent, child, status };
+    const label = status === "stalled" ? "更新途絶" : GROUPED_CHILDREN.get(status) ?? child.label;
+    const activity = grouped ? null : actionPreview(child.summary.action);
+    const row = element("li");
+    row.append(this.row(
+      item, `#${child.child}　${this.childTitle(child)}`, status, label,
+      activity, activity ? this.childTime(child, status, activity.receivedAt) : null,
+    ));
     return row;
+  }
+
+  parentRow(parent, children) {
+    const state = parent.herdr.session.state;
+    const key = `parent:${parent.repo}#${parent.parent}`;
+    const row = element("li", "", "execution-parent");
+    row.dataset.row = key;
+    row.append(this.row(
+      { key, kind: "parent", parent }, this.parentTitle(parent), state, labels[state],
+      actionPreview(parent.summary.action),
+    ));
+    if (children.children.length) row.append(children);
+    return row;
+  }
+
+  sessionRow(session) {
+    const key = `session:${session.key}`;
+    const row = element("li");
+    row.dataset.row = key;
+    row.append(this.row(
+      { key, kind: "session", session }, this.sessionTitle(session), session.state,
+      labels[session.state],
+      actionPreview(session.summary.action),
+    ));
+    return row;
+  }
+
+  parentPriority(parent, children) {
+    const state = parent.herdr.session.state;
+    if (state === "working" || children.some(({ status }) => status === "running")) return 0;
+    if (state === "blocked" || children.some(({ status }) => ACTIVE_CHILDREN.has(status))) return 1;
+    return 2;
   }
 
   render() {
     const data = this.data;
-    byId("execution-observed").textContent =
-      `ローカル ${this.time(data.observed_at)} · GitHub ${this.time(data.github.fetched_at)} · Herdr ${this.time(data.herdr.observed_at)}`;
-    byId("execution-dispatcher").textContent = data.dispatcher.label;
-    const visibleParents = this.visibleParents();
-    const items = this.graph(visibleParents);
-    this.items = items;
-    const children = visibleParents.flatMap((parent) => parent.children);
-    const running = children.filter((child) => child.status === RUNNING).length;
-    byId("execution-summary").textContent =
-      `担当親 ${visibleParents.length} · 未登録セッション ${data.sessions.length} · 実行中の子 ${running}` +
-      (data.herdr.status === "observed" ? "" : " · Herdr未取得");
-    const focused = document.activeElement?.dataset?.node;
-    const focusedFold = document.activeElement?.dataset?.fold;
-    byId("execution-graph").replaceChildren(
-      ...(items.length
-        ? items.map((item) => this.row(item))
-        : [
-            element(
-              "p",
-              data.herdr.status === "observed"
-                ? "Herdrの稼働セッションはありません。"
-                : "Herdrの稼働セッションは未取得です。",
-              "empty",
-            ),
-          ]),
+    byId("execution-observed").replaceChildren(
+      document.createTextNode("最終更新 "),
+      this.timeNode(data.observed_at, { seconds: true }),
     );
-    if (focused || focusedFold)
-      [
-        ...(document
-          .getElementById("execution-graph")
-          .querySelectorAll?.("[data-node], [data-fold]") || []),
-      ]
-        .find(
-          (node) =>
-            (focused &&
-              node.dataset.node === focused &&
-              node.tagName === "BUTTON") ||
-            (focusedFold && node.dataset.fold === focusedFold),
-        )
-        ?.focus();
+
+    const list = byId("execution-list");
+    const scrolled = list.scrollTop;
+    const focused = document.activeElement?.dataset.entry;
+    this.items.clear();
+    this.rows.clear();
+    const parents = data.parents.map((parent) => {
+      const children = parent.children.map((child) => ({ child, status: this.childStatus(child) }));
+      return { parent, children, priority: this.parentPriority(parent, children) };
+    }).sort((a, b) => a.priority - b.priority);
+    const counts = new Map([...GROUPED_CHILDREN.keys()].map((status) => [status, 0]));
+    const parentRows = [];
+    const grouped = [];
+    for (const { parent, children } of parents) {
+      const active = element("ul", "", "execution-children");
+      const remaining = element("ul", "", "execution-grouped-rows");
+      for (const { child, status } of children) {
+        if (ACTIVE_CHILDREN.has(status)) {
+          active.append(this.childRow(parent, child, status));
+        } else {
+          counts.set(status, counts.get(status) + 1);
+          remaining.append(this.childRow(parent, child, status, true));
+        }
+      }
+      parentRows.push(this.parentRow(parent, active));
+      if (remaining.children.length) {
+        const group = element("li", "", "execution-grouped-parent");
+        group.append(element("h3", this.parentTitle(parent)), remaining);
+        grouped.push(group);
+      }
+    }
+    byId("execution-parents").replaceChildren(...parentRows);
+    byId("execution-empty").hidden = Boolean(parents.length);
+    byId("execution-unregistered").hidden = !data.sessions.length;
+    byId("execution-sessions").replaceChildren(...data.sessions.map((session) =>
+      this.sessionRow(session),
+    ));
+
+    const labels = [...counts].filter(([, count]) => count > 0).map(([status, count]) =>
+      element("span", `${GROUPED_CHILDREN.get(status)} ${count}`),
+    );
+    byId("execution-groups").hidden = !grouped.length;
+    byId("execution-counts").replaceChildren(...labels);
+    byId("execution-grouped-children").replaceChildren(...grouped);
+
     this.renderDrawer();
-    this.renderError();
+    list.scrollTop = scrolled;
+    if (focused) this.focusRow(focused);
+  }
+
+  focusRow(key) {
+    const row = this.rows.get(key);
+    const group = byId("execution-groups");
+    const target = row && (!group.contains(row) || group.open)
+      ? row : !group.hidden ? byId("execution-counts") : byId("refresh-execution");
+    target.focus({ preventScroll: true });
+  }
+
+  updateOverlay() {
+    byId("execution-list").inert = Boolean(this.selected && this.narrow.matches);
   }
 
   select(key) {
-    const changed = this.selected !== key;
+    const previous = this.selected;
     this.selected = key;
-    if (changed) this.drawerSignature = null;
-    if (this.data) this.render();
-    else this.renderDrawer();
-    if (key && changed) byId("close-execution-drawer").focus?.();
+    this.rows.get(previous)?.setAttribute("aria-expanded", "false");
+    this.rows.get(key)?.setAttribute("aria-expanded", "true");
+    this.renderDrawer();
+    if (key) {
+      byId("execution-drawer-content").scrollTop = 0;
+      byId("close-execution-drawer").focus({ preventScroll: true });
+    } else if (previous) {
+      this.focusRow(previous);
+    }
   }
 
   renderDrawer() {
-    const drawer = byId("execution-drawer");
     const open = Boolean(this.selected);
-    drawer.hidden = !open;
+    byId("execution-drawer").hidden = !open;
     byId("execution-body").classList.toggle("drawer-open", open);
+    this.updateOverlay();
     if (!open) {
       this.drawerSignature = null;
       return;
     }
-    const item = this.items ? this.find(this.items, this.selected) : null;
-    // Every local poll stamps a new observed_at; the toolbar shows it. The
-    // drawer is rebuilt only when the selected node itself changed, so reading
-    // position and focus survive the 10s refresh.
+    const item = this.items.get(this.selected);
+    const detail = item?.child ?? item?.session ?? (item?.parent && {
+      roster: item.parent.roster,
+      herdr: item.parent.herdr,
+      summary: item.parent.summary,
+    });
     const signature = JSON.stringify(
-      [
-        this.selected,
-        item?.child ?? item?.session ?? (item?.parent && {
-          roster: item.parent.roster,
-          engine: item.parent.engine,
-          herdr: item.parent.herdr,
-          summary: item.parent.summary,
-        }),
-        this.data?.stale_after_seconds ?? null,
-      ],
-      (key, value) => (key === "observed_at" ? undefined : value),
+      [this.selected, detail, this.data.stale_after_seconds],
+      (key, value) => key === "observed_at" ? undefined : value,
     );
     if (signature === this.drawerSignature) return;
     this.drawerSignature = signature;
+
     const content = byId("execution-drawer-content");
     const scroll = content.scrollTop;
-    const focusable = () => [...content.querySelectorAll("a")];
-    const focused = focusable().indexOf(document.activeElement);
+    const links = () => [...content.querySelectorAll("a")];
+    const focused = links().indexOf(document.activeElement);
+    let title = "詳細";
     let nodes;
-    if (!item)
-      nodes = [
-        element(
-          "p",
-          "選択したノードは現在の観測にありません。終了・担当変更・Herdrからの離脱の可能性があります。",
-          "execution-note",
-        ),
-      ];
-    else if (item.kind === "child") nodes = this.childDetail(item);
-    else if (item.kind === "parent") nodes = this.parentDetail(item);
-    else nodes = this.sessionDetail(item.session);
-    byId("execution-drawer-heading").textContent = !item
-      ? "詳細"
-      : item.kind === "child"
-        ? `#${item.child.child} ${this.childTitle(item.child)}`
-        : item.kind === "parent"
-          ? item.parent.herdr.session?.title || this.parentIdentity(item.parent)
-          : this.sessionTitle(item.session);
+    if (!item) {
+      nodes = [element("p", "選択した行は今回の観測にありません。", "execution-note")];
+    } else if (item.kind === "child") {
+      title = `#${item.child.child}　${this.childTitle(item.child)}`;
+      nodes = this.childDetail(item);
+    } else if (item.kind === "parent") {
+      title = this.parentTitle(item.parent);
+      nodes = this.parentDetail(item.parent);
+    } else {
+      title = this.sessionTitle(item.session);
+      nodes = this.sessionDetail(item.session);
+    }
+    byId("execution-drawer-heading").textContent = title;
     content.replaceChildren(...nodes);
     content.scrollTop = scroll;
-    if (focused >= 0) focusable()[focused]?.focus();
+    if (focused >= 0) links()[focused]?.focus({ preventScroll: true });
   }
 
-  detailHeader(workerText, badges = []) {
-    const header = element("div", "", "execution-detail-header");
-    header.append(element("p", `ワーカー ${workerText}`, "execution-detail-worker"));
-    if (badges.length) {
-      const heading = element("div", "", "execution-detail-links");
-      heading.append(...badges);
-      header.append(heading);
+  detailFacts(facts) {
+    const list = element("dl", "", "execution-facts");
+    for (const [label, value] of facts) {
+      list.append(element("dt", label), element("dd", value));
     }
-    return header;
+    return list;
   }
 
   actionSummaries(summary) {
-    const box = element("div", "", "execution-summary");
+    const box = element("section", "", "execution-summary");
     box.append(element("h3", "行動説明・思考サマリー"));
     const messages = summary?.messages || [];
     if (!messages.length) {
@@ -677,46 +491,55 @@ class ExecutionView {
       const list = element("ol", "", "execution-steps");
       for (const msg of messages) {
         const step = element("li", "", "execution-step");
-        const when = msg.received_at
-          ? element("time", this.time(msg.received_at), "execution-step-time")
-          : element("span", "時刻未取得", "execution-step-time");
-        if (msg.received_at) when.dateTime = msg.received_at;
-        step.append(when);
-        step.append(element("p", this.text(msg), "execution-step-text"));
+        const meta = element("div", "", "execution-step-meta");
+        if (msg.kind)
+          meta.append(element("span", msg.kind === "reasoning" ? "思考サマリー" : "行動説明"));
+        meta.append(this.timeNode(msg.received_at));
+        step.append(meta, element("p", this.text(msg), "execution-step-text"));
         list.append(step);
       }
       box.append(list);
     }
     if (summary?.tail_truncated)
-      box.append(
-        element(
-          "p",
-          "読取上限により過去の要約を省略しています。",
-          "execution-note",
-        ),
-      );
+      box.append(element("p", "読取上限により過去の要約を省略しています。", "execution-note"));
     return box;
   }
 
   sessionDetail(session) {
     return [
-      this.detailHeader(session.label),
+      this.detailFacts([
+        ["セッション", session.label],
+        ["状態", labels[session.state]],
+        ["判定根拠", "作業ディレクトリを確認したHerdrの会話"],
+      ]),
       this.actionSummaries(session.summary),
     ];
   }
 
-  parentDetail(item) {
-    const { parent } = item;
+  parentDetail(parent) {
+    const { method, session } = parent.herdr;
     return [
-      this.detailHeader(parent.herdr.session?.label || parent.engine || "未取得", [
-        this.link(parent.repo, parent.parent),
+      this.link(parent.repo, parent.parent, "issues", `Issue #${parent.parent}`),
+      this.detailFacts([
+        ["セッション", session.label],
+        ["端末題名", this.sessionTitle(session)],
+        ["状態", labels[session.state]],
+        ["判定根拠", HERDR_MATCH[method]],
       ]),
       this.actionSummaries(parent.summary),
     ];
   }
 
+  workerLine(worker) {
+    if (worker.model.basis === "not_started") return "未起動";
+    const settings = [worker.model, worker.effort].map(({ value, basis }) =>
+      value ? value + (basis === "selected" ? "（指定値）" : "") : "未取得",
+    );
+    return [worker.agent, ...settings].filter(Boolean).join(" · ");
+  }
+
   stopRecord(record, label) {
-    const node = element("div", "", "execution-stop");
+    const node = element("section", "", "execution-stop");
     const fields = {
       reason: "理由",
       facts: "確認事実",
@@ -724,56 +547,60 @@ class ExecutionView {
       resume_condition: "再開条件",
       next_action: "次の対応",
     };
-    if (record && Object.keys(record).length) {
-      node.append(element("strong", label));
-      for (const [key, value] of Object.entries(record))
-        node.append(element("p", `${fields[key] || key}: ${this.text(value)}`));
-    }
+    node.append(element("h3", label));
+    node.append(this.detailFacts(Object.entries(record).map(([key, value]) =>
+      [fields[key] || key, this.text(value)],
+    )));
     return node;
   }
 
-  childDetail({ parent, child }) {
+  childDetail({ parent, child, status }) {
     const github = child.github;
     const issueState = github.status === "observed" ? github.issue?.state : null;
     const issueLabel = issueState === "open"
       ? "Issue 未完了（OPEN）"
       : issueState === "closed" ? "Issue 完了（CLOSED）" : "Issue 未取得";
-    const badges = [
-      this.link(parent.repo, child.child),
-      element(
-        "span",
-        issueLabel,
-        "execution-badge issue-state",
-      ),
-    ];
+    const links = element("div", "", "execution-detail-links");
+    links.append(this.link(parent.repo, child.child, "issues", `Issue #${child.child}`));
     if (github.status === "observed") {
-      for (const pr of github.pull_requests) {
-        const prBadge = this.link(parent.repo, pr.number, "pull", `PR #${pr.number}`);
-        prBadge.className = "execution-badge";
-        badges.push(prBadge);
-      }
+      for (const pr of github.pull_requests)
+        links.append(this.link(parent.repo, pr.number, "pull", `PR #${pr.number}`));
     }
-    const worker = child.worker;
-    const workerText = worker.agent
-      ? `${worker.agent} · ${this.workerLine(child)}`
-      : this.workerLine(child);
-    const nodes = [this.detailHeader(workerText, badges)];
+    const facts = [
+      ["親", this.parentTitle(parent)],
+      ["状態", status === "stalled" ? `${child.label} · 更新途絶` : GROUPED_CHILDREN.get(status) ?? child.label],
+      ["ワーカー", this.workerLine(child.worker)],
+      ["GitHub", issueLabel],
+    ];
+    if (child.run?.turn_end_reason) facts.push(["ターン終了理由", child.run.turn_end_reason]);
+    const nodes = [links, this.detailFacts(facts)];
     if (child.updates_stalled)
-      nodes.push(
-        element(
-          "p",
-          `更新途絶 · ${this.data.stale_after_seconds}秒を超えてイベントの受信がありません。停止とは限りません。`,
-          "execution-warning",
-        ),
-      );
+      nodes.push(element(
+        "p", `更新途絶 · ${this.data.stale_after_seconds}秒を超えてイベントの受信がありません。`,
+        "execution-warning",
+      ));
     const remoteStop = github.status === "observed" && github.stopped
       ? github.stop_record : null;
-    if (remoteStop)
+    if (remoteStop && Object.keys(remoteStop).length)
       nodes.push(this.stopRecord(remoteStop, "GitHubの停止記録"));
-    // The collector can also project the GitHub reason into stop_record.
-    if (JSON.stringify(child.stop_record) !== JSON.stringify(remoteStop))
-      nodes.push(this.stopRecord(child.stop_record, "ローカルの停止記録"));
-    nodes.push(this.actionSummaries(child.summary));
+    // The collector may already have projected this same GitHub record.
+    if (Object.keys(child.stop_record).length &&
+        JSON.stringify(child.stop_record) !== JSON.stringify(remoteStop))
+      nodes.push(this.stopRecord(child.stop_record, "停止記録"));
+
+    const evidence = element("section", "", "execution-evidence");
+    evidence.append(element("h3", "判定根拠"));
+    const reasons = element("ul");
+    for (const { source, fields, code } of child.evidence) {
+      const reason = element("li");
+      reason.append(
+        element("strong", EVIDENCE_LABELS[code] || code),
+        element("p", [source, ...fields].join(" · "), "execution-note"),
+      );
+      reasons.append(reason);
+    }
+    evidence.append(reasons);
+    nodes.push(evidence, this.actionSummaries(child.summary));
     return nodes;
   }
 }

@@ -167,7 +167,7 @@ def test_all_task_cli_output_contracts(
         ]
     if "extract_gvhmr_motions" in boundary.module:
         overrides += [
-            "dataset=meiji_3cam",
+            "dataset=evaluation_clips",
             f"paths.data_root={tmp_path / 'dataset-root'}",
         ]
     if boundary.module == "src.tasks.blcs.scripts.evaluate_real":
@@ -324,7 +324,7 @@ def test_visualize_mode_shares_log_identity_with_artifact(
         ("visualization", "visualize", ("output", "preview_output")),
         ("visualize_tasks", "visualize", ("output_directory",)),
         ("blender_export", "visualize", ("output",)),
-        ("clip_studio", "generate", ()),
+        ("human_annotation", "generate", ()),
         ("generate_dataset", "generate", ()),
     ],
 )

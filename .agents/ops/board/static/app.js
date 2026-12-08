@@ -5,6 +5,7 @@ const state = {
   posts: new Map(),
   submittedPosts: new Map(),
   roster: [],
+  rosterObservedAt: null,
   human: null,
   questions: null,
   name: "",
@@ -44,6 +45,7 @@ const labels = {
 const historyReasons = {
   responded: "応答済み",
   recipient_retired: "宛先の担当終了",
+  recipient_inactive: "宛先の会話が停止中",
   sender_retired: "送信者の担当終了",
   read_or_answered: "既読・応答済み",
 };
@@ -93,7 +95,7 @@ const scrollBottom = (node) => {
   node.scrollTop = node.scrollHeight;
 };
 
-function avatar(name, presence, engine = null) {
+function avatar(name, presence) {
   const code =
     [...(name || "?")].reduce(
       (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
@@ -105,7 +107,6 @@ function avatar(name, presence, engine = null) {
     `avatar ${name === "human" ? "color-human" : `color-${code}`}`,
   );
   node.setAttribute("aria-hidden", "true");
-  if (engine) addBrandIcon(node, engine);
   if (presence) node.append(element("span", "", `presence ${presence}`));
   return node;
 }
@@ -372,9 +373,13 @@ function parentLabels(row) {
 }
 
 function renderRoster() {
-  byId("roster-count").textContent = String(state.roster.length + 1);
+  const observed = state.rosterObservedAt !== null;
+  byId("roster-count").textContent = observed ? String(state.roster.length + 1) : "—";
   byId("roster-summary").textContent =
-    `担当セッション ${state.roster.length} · human 1`;
+    `担当セッション ${observed ? state.roster.length : "未確認"} · human 1`;
+  byId("roster-observed").textContent = observed
+    ? `名簿更新 ${formatTime(state.rosterObservedAt)}`
+    : "名簿未取得";
   const card = (row) => {
     const node = button(
       "",
@@ -1029,45 +1034,6 @@ function requestPoll() {
   state.forcePoll = true;
   poll();
 }
-// Herdr is read on the first visible display and then only by the button.
-let runtimeShown = false;
-function showRuntimeOnce() {
-  if (runtimeShown || document.visibilityState !== "visible") return;
-  runtimeShown = true;
-  refreshRuntime();
-}
-async function refreshRuntime() {
-  byId("refresh-runtime").disabled = true;
-  try {
-    const data = await getJSON("/api/runtime");
-    const cards = data.agents.map((row) => {
-      const card = element("div", "", "runtime-card");
-      card.title = `${row.label} · ${labels[row.state] || row.state}\n${row.title}`;
-      card.append(avatar(row.engine, row.state, row.engine));
-      const info = element("div", "", "runtime-info");
-      info.append(
-        element("strong", `${row.label} · ${labels[row.state] || row.state}`),
-        element("span", row.title_status === "redacted"
-          ? "タイトル非表示（ローカル情報を含むため）" : row.title || "タイトルなし"),
-      );
-      card.append(info);
-      return card;
-    });
-    byId("runtime-agents").replaceChildren(...(cards.length ? cards : [element("p", "稼働中のエージェントはいません。") ]));
-    const breakdown = ["working", "blocked", "idle", "done", "unknown"]
-      .map((name) => [name, data.agents.filter((row) => row.state === name).length])
-      .filter(([, count]) => count)
-      .map(([name, count]) => `${labels[name]} ${count}`)
-      .join(" · ");
-    byId("runtime-observed").textContent = `${data.agents.length}エージェント${breakdown ? `（${breakdown}）` : ""} · ${formatTime(data.observed_at)} 取得 · Herdr全体（掲示板への参加登録とは別）`;
-    byId("runtime-error").hidden = true;
-  } catch (error) {
-    byId("runtime-error").textContent = "取得できませんでした（前回の表示を保持）。「状態を更新」で再試行してください。";
-    byId("runtime-error").hidden = false;
-  } finally {
-    byId("refresh-runtime").disabled = false;
-  }
-}
 async function poll() {
   clearTimeout(state.timer);
   if (
@@ -1097,9 +1063,8 @@ async function poll() {
     state.human = data.human;
     if (data.questions) state.questions = data.questions;
     if (data.agents) state.roster = data.agents;
+    state.rosterObservedAt = data.roster_observed_at;
     renderRoster();
-    byId("roster-observed").textContent =
-      `名簿更新 ${formatTime(data.roster_observed_at)}`;
     if (state.view === "questions" || data.reset || data.posts.length) {
       renderFeed();
       if (state.view !== "questions" && state.view !== "execution") {
@@ -1110,7 +1075,11 @@ async function poll() {
       renderBadges();
     }
     byId("connection").textContent = `接続中 · ${clockTime(new Date())} 更新`;
-    if (refreshRoster) state.rosterError = null;
+    if (!data.roster_verified) {
+      state.rosterError = new Error("名簿を取得できませんでした。「名簿を更新」で再試行してください。");
+    } else if (refreshRoster) {
+      state.rosterError = null;
+    }
     if (state.rosterError) showError(state.rosterError);
     else if (state.actionError) showError(state.actionError);
     else byId("error").hidden = true;
@@ -1140,15 +1109,6 @@ async function poll() {
 const executionView = new ExecutionView();
 setupComposer("compose");
 setupComposer("reply");
-byId("refresh-runtime").addEventListener("click", refreshRuntime);
-// The card list opens on demand so the conversation keeps its height.
-byId("toggle-runtime").addEventListener("click", () => {
-  const list = byId("runtime-agents");
-  list.hidden = !list.hidden;
-  byId("toggle-runtime").setAttribute("aria-expanded", String(!list.hidden));
-  byId("toggle-runtime").textContent = list.hidden ? "一覧を表示" : "一覧を閉じる";
-});
-showRuntimeOnce();
 byId("compose-options").addEventListener("click", () => {
   const settings = byId("compose-settings");
   settings.hidden = !settings.hidden;
@@ -1198,7 +1158,6 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("visibilitychange", () => {
   clearTimeout(state.timer);
-  showRuntimeOnce();
   executionView.setActive(state.view === "execution");
   if (document.visibilityState === "visible" && state.view !== "execution")
     poll();

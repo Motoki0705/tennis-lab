@@ -22,12 +22,18 @@ import torch
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, verified_array_path
 from src.tennis_scene.pipeline.storage.scene_index import (
+    COMPONENT_SCHEMA,
+    COMPONENT_VERSION,
+    SCENE_INDEX_SCHEMA,
+    SCENE_INDEX_VERSION,
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
 from src.tennis_scene.pipeline.storage.scene_pointers import (
     require_stable_scene_pointers,
 )
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.inference_recording import measured, span, temporary_directory
 from src.utils.io import json_value, write_json_atomic
@@ -206,7 +212,7 @@ class ClipStore(ClipArtifactReader):
 
     def __init__(self, root: Path, source: Mapping[str, Any], *, memory_entries: int = 8,
                  shared_cache: ClipStoreCache | None = None, defer_adoption: bool = False) -> None:
-        self.source = json_value(source)
+        self.source = scene_source_document(root.resolve(), source)
         super().__init__(root, document_digest(self.source), memory_entries=memory_entries, shared_cache=shared_cache)
         self.root.mkdir(parents=True, exist_ok=True)
         self._staged_index: dict[str, Any] | None = None
@@ -215,7 +221,7 @@ class ClipStore(ClipArtifactReader):
             if defer_adoption:
                 require_stable_scene_pointers(self.root)
             if not self.index_path.exists():
-                write_json_atomic(self.index_path, {"schema": "tennis_scene_index_v1", "source": self.source,
+                write_json_atomic(self.index_path, {"schema": SCENE_INDEX_SCHEMA, "schema_version": SCENE_INDEX_VERSION, "source": self.source,
                     "source_sha256": self.source_key, "revision": 0, "artifacts": {}, "exports": {}})
             snapshot = self.index_path.read_bytes().decode("utf-8")
             index = self._decode_index(snapshot)
@@ -234,7 +240,7 @@ class ClipStore(ClipArtifactReader):
 
     def _decode_index(self, snapshot: str) -> dict[str, Any]:
         value = json.loads(snapshot)
-        if value.get("schema") != "tennis_scene_index_v1" or value.get("source_sha256") != self.source_key:
+        if not has_scene_index_schema(value) or value.get("source_sha256") != self.source_key:
             raise ValueError("Clip store source/schema mismatch; use a separate clip store")
         return cast(dict[str, Any], value)
 
@@ -362,7 +368,7 @@ def prepare_artifact(staging: Path, node: str, value: OutputT, codec: ArtifactCo
     execution_key = document_digest(identity)
     with temporary_directory(staging), span("save", operation="artifact_codec"):
         payload, arrays = codec.dump(value, staging)
-    document = {"schema": "component_artifact_v1", "node": node, "output_schema": schema,
+    document = {"schema": COMPONENT_SCHEMA, "schema_version": COMPONENT_VERSION, "node": node, "output_schema": schema,
         "output_version": version, "source_sha256": source_key, "execution_key": execution_key,
         "identity": json_value(identity), "dependencies": json_value(dependencies),
         "provenance": json_value(provenance), "payload": payload, "arrays": arrays, "status": "complete"}

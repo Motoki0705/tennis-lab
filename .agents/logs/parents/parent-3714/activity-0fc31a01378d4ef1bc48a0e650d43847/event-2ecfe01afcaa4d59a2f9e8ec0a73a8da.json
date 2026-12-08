@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "301ccd180e8251a5fa2561a05a1d095a9b2b00048e0068b1ec8f254822e60ee6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a3d56309549543d7a0ccda9ae583fa38",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3799"
+        }
+      ],
+      "reason": "PR #3799 B1 (request_fix) — 標準の構築入口（build-v6.sh）が方針を渡さず、確定だけの実用統計を現行世代として公開する。方針の省略を黙って通さない。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B2 (request_fix) — 方針と入力構成の対応を検査していない。別構成の方針を渡すと、該当群が unknown_group として落ちたまま保存される。静かなフォールバックに当たる。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B3 (request_fix) — 実用側だけに入るショットがあると、集計と明細の一致検査が画面の読込を止める。親が範囲に含めた「集計と明細の整合」の受入に直接かかわる。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B4 (request_fix) — 比較 CLI に台帳を通らない統計経路が残る。採否の一本化という子の目的に反する。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B5 (request_fix) — 変わったセルの原因別の集計が、関連する事実を原因として数えている。子の受入条件（原因別の差分）を満たす証拠になっていない。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B6 (request_fix) — 複数の GT 版がある試合で、db_qa の版指定が効かなくなる。マージ済みの #3754 の機能を壊す。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B7 (request_fix) — 固定済みの方針で一回限りの test 採点ができなくなる。親 #3714 の完了条件（test を1回だけ採点）に必要な経路。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B8 (request_fix) — 旧世代の根拠照会が、保存値と新版の明細を混ぜて返す。セルと明細の採用判断が食い違う。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。\nPR #3799 B9 (request_fix) — 採用した予測が分母の成立に必要な場合に、出典が集計から落ちる。採用根拠の契約に反する。 修正コミット c9400fcc6db349cffeceb1c6dec183e4f7032352 が push 済みで、修正後のローカル job 5件（push 前規約418件、回帰1,033件、計測、標準 V6 構築、デモ Web）は終了値0で終わっている。自動修正は「検証の待機中に PR HEAD が変わった」で止まった。現在の HEAD で各指摘の修正と検証を確かめ、指摘ごとの対応を報告する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "31f081b54ae14836a727ceeb302ef28a",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=fe6be6e7144044b4269e52d38693b8cad7beef544af7ee4957d61fc7a5086de2; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2ecfe01afcaa4d59a2f9e8ec0a73a8da",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0fc31a01378d4ef1bc48a0e650d43847",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T16:45:04.405815+00:00"
+      },
+      "recorded_at": "2026-12-07T16:45:04.405834+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,5 @@
+回帰テストで失敗した監査テストを修正しました。コート側の事実が追加されたため、固定件数の確認を、事実の種類・split・採点有無の確認に更新しました。対象テストは専用 PostgreSQL で1件合格（6.61秒）。不足していた依存パッケージをロック済みの版で補い、収集エラーが出た範囲も201件を収集できました。
+
+修正はテストのみです。実装 HEAD は `5072f68b72c3d53cbe625363638ad344c6123dbf`、記録 HEAD は `90d5d5d96ac3113953e0a692f4be76d5779e4261`。新版1,892問と比較成果物13ファイルの SHA-256 は一致しています。新しい実装 HEAD で回帰テストと規約テストを再投入し、PR 公開は両方の結果待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T132517Z_74d1fcb5e96b_issue-3754-regression-retry","20261207T132517Z_78d5029c932e_issue-3754-prepush-retry"]},"pr":null,"head":"5072f68b72c3d53cbe625363638ad344c6123dbf","verification":[{"status":"failed","summary":"初回回帰は合成監査テストの固定件数1件と、依存不足による収集13件で失敗。両方を修正して再投入済み"},{"status":"passed","summary":"修正した PostgreSQL 監査テスト1件が6.61秒で合格。依存を補った範囲は201件収集。新HEADのpre-commit Ruff・mypyに合格"},{"status":"passed","summary":"初回の規約テストは前HEADで289件合格。新HEADの規約テストを再投入済み"},{"status":"passed","summary":"実測HEADからの差分は合成監査テストのみ。新版・比較成果物13ファイルのSHA-256が一致"}]}

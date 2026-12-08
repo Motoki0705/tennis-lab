@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "3dfb494c87604ce4a1d08f056e412283",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.run-worker; artifact=command response; content_sha256=38abc1bf1287a76edf5d390f10d1891c63d22417453c5c0ef36610d896e82221; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "rejected",
+      "summary": "parent.run-worker: rejected; {\n  \"child\": 3377,\n  \"exit_code\": 2,\n  \"launch_state\": \"rejected_before_start\"\n}",
+      "verifies": []
+    },
+    "id": "a7a1163aa2274286a650ed52f5b53cdc",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5874d5ee97b9481caa1f8ead2a261adb",
+      "delegation": null,
+      "issue": 3377,
+      "parent": 3259,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T05:40:33.697783+00:00"
+      },
+      "recorded_at": "2026-12-03T05:40:33.697802+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

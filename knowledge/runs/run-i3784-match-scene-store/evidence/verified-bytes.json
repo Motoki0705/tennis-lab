@@ -1,0 +1,14 @@
+{
+  "verified": {
+    "adopted_export": 138,
+    "match_clip_media": 276,
+    "component_descriptor": 3170,
+    "component_array": 33932
+  },
+  "unique_files": 35791,
+  "io_bytes_by_destination_device": {
+    "other_device": 104606347341,
+    "same_device": 3080053224
+  },
+  "errors": []
+}

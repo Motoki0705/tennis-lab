@@ -1,0 +1,8 @@
+S1の線形輝度比方式は、共通32視点QAに合格しました。88交点のうち84点が対応し、欠損は上限と同じ4点、変位p95は0.033 pxでした。欠損4点はいずれも影の中で、白線の相関不足が原因でした。 [視点別の採点表](https://github.com/Motoki0705/tennis-lab/blob/70d404e1ed6c8ebf6e651e6bed9444c3b73a32ca/knowledge/runs/run-court-weather-sun-gsir/README.md#32視点の採点結果) · [欠損4点の拡大図](https://github.com/Motoki0705/tennis-lab/blob/70d404e1ed6c8ebf6e651e6bed9444c3b73a32ca/knowledge/runs/run-court-weather-sun-gsir/figures/floor-ratio-missing-01.png)
+
+**親の判断が必要です。** 輝度比を適用できたのは全画面の13.33%、投影床面の24.29%で、適用画素がゼロの視点が1つありました。この編集範囲でS1を採用するか、適用ゼロの視点をどう扱うかを判断してください。合格receiptを照合する生成定義は256枚ずつ4件を準備済みです。採用判断待ちのためGPU投入は0件で、学習用JPEGも0枚です。 [生成ジョブ定義](https://github.com/Motoki0705/tennis-lab/blob/70d404e1ed6c8ebf6e651e6bed9444c3b73a32ca/outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/appearance-floor-ratio-v1/generation-jobs.json)
+
+- 初回B00スモークは4視点を描画し、GPUピーク1,063 MiB、直射成分は全画素でゼロでした。今回の採点が再利用した32視点の描画はCUDA 29.85秒、GPUピーク2,690 MiBでした。今回の追加GPU占有は0秒、累計は2.169時間です。1,024枚の追加キュー占有は既存測定から0.27〜1.03時間と見積もりました。 [GS-IR描画forkの固定commit](https://github.com/Motoki0705/GS-IR/commit/51d78266a16ed90dd019b7c3a31b036465ea6618)
+- `codex/parent-2710-issue-2710-sun` のHEAD `70d404e1ed6c8ebf6e651e6bed9444c3b73a32ca` をpushし、PR本文の実行証拠とCIの起動を確認しました。CPUテスト24件、push前の規約テスト113件、knowledge検証が通過しました。保存上限への対応として、旧診断の図2点と距離表は同一内容を確認した固定コミットへの参照に切り替えました。 [draft PR #3193](https://github.com/Motoki0705/tennis-lab/pull/3193)
+
+PARENT_RESULT {"schema_version":1,"state":"needs_parent","wait":null}

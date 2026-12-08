@@ -27,7 +27,7 @@ COMMANDS = (
     "delegate",
     "create-child",
     "review-request",
-    "wait-worker",
+    "receive-worker",
     "merge-status",
 )
 
@@ -144,7 +144,7 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
         [(command, "") for command in COMMANDS] + [("status", "cpu")]
     )
     by_command = {r["command"]: r for r in rows if not r["profiled"]}
-    assert by_command["wait-worker"]["exit_code"] == 124
+    assert by_command["receive-worker"]["exit_code"] == 124
     assert all(r["wait4_minflt"] > 0 for r in rows)
     for row in by_command.values():
         metric = row["metrics"]

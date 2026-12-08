@@ -15,9 +15,9 @@ from sqlalchemy import Engine, func, insert, select
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.ingest.audit import prepare_ingest
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.store import persist_ingest
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.point_outcome.evaluation import Prediction, score_chains
 from src.tennis_scene.analytics.point_outcome.rules import InputMode, PointOutcome
 from src.tennis_scene.analytics.point_outcome.scoring import AnchorPolicy, ScoreChain
@@ -65,11 +65,11 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
     fixture = make_ingest_fixture(tmp_path)
-    release = read_v4(fixture.root, manifest_sha256=fixture.manifest_sha256)
-    video = read_scores(release, fixture.projects, fixture.resolver())
+    release = read_annotated_match(fixture.root, manifest_sha256=fixture.manifest_sha256)
+    video = read_scores(release, fixture.match_directory, fixture.resolver())
     ingest = persist_ingest(postgres_db, owner, prepare_ingest(video, None, {}))
     run_id = ingest["ingest_run_id"]
-    clips = {clip.v4.clip_id: clip for clip in video.clips}
+    clips = {clip.annotated_clip.clip_id: clip for clip in video.clips}
     clip_id = next(iter(clips))
     point_table = Base.metadata.tables["points"]
     # 0005 adds the rule-point columns. Compare the columns that 0002 keeps.
@@ -78,6 +78,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
         for column in point_table.c
         if column.name not in ("outcome_prediction_id", "evidence_json")
     ]
+    assert main(["db", "downgrade", "0002"]) == 0
     with postgres_db.connect() as connection:
         before = connection.execute(select(*ledger).order_by(point_table.c.id)).all()
 
@@ -89,7 +90,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
             "point",
             clips[clip_id].match_point_key,
             "fixture-v1",
-            "oracle_v4",
+            "annotation_oracle",
             "1" * 64,
             {"source": "fixture"},
             PointOutcome(
@@ -103,9 +104,9 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
             ),
         )
     }
-    predictions: dict[InputMode, dict[str, Prediction]] = {"oracle_v4": by_clip}
+    predictions: dict[InputMode, dict[str, Prediction]] = {"annotation_oracle": by_clip}
     scores: dict[InputMode, dict[AnchorPolicy, ScoreChain]] = {
-        "oracle_v4": score_chains(video, {clip_id}, by_clip)
+        "annotation_oracle": score_chains(video, {clip_id}, by_clip)
     }
     args = (postgres_db, owner, run_id, video, predictions, scores)
     assert persist_predictions(*args, splits=("train",)) == {
@@ -191,13 +192,13 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
     events = _cli(capsys, ["query", "ball_events", "--owner-team", str(owner)])
     assert json.loads(events) == exported["ball_events"]
     clip = exported["clips"][0]
-    assert clip["clip_id"] == "video_000/clip_009"
+    assert clip["clip_id"] == "match_001/clip_009"
     event = next(
         row
         for row in exported["ball_events"]
         if row["clip_id"] == clip["id"] and row["source_event_id"] == "e003"
     )
-    assert (event["adopted_in_v4"], event["in_point"], event["point_id"]) == (
+    assert (event["adopted"], event["in_point"], event["point_id"]) == (
         True,
         False,
         None,
@@ -212,7 +213,7 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_009",
+                    "clip_id": "match_001/clip_009",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "terminal_cause": "out_wide",
@@ -292,9 +293,9 @@ def test_concurrent_identical_ingests_share_one_graph(
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path)
-    release = read_v4(inputs.root, manifest_sha256=inputs.manifest_sha256)
+    release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     batch = prepare_ingest(
-        read_scores(release, inputs.projects, inputs.resolver()), None, {}
+        read_scores(release, inputs.match_directory, inputs.resolver()), None, {}
     )
     start = Barrier(2, timeout=5)
 
@@ -334,7 +335,7 @@ def test_ingest_rejects_contradictory_manual_rows_before_any_insert(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_012",
+                    "clip_id": "match_001/clip_012",
                     "point_key": "point",
                     "reviewer": "Reviewer",
                     "terminal_cause": "double_fault",
@@ -392,11 +393,11 @@ def test_ingest_persists_unresolved_identity_with_clip_local_score(
         _cli(capsys, ["export", "--ingest-run", str(run["ingest_run_id"])])
     )
     clip = next(
-        row for row in export["clips"] if row["clip_id"] == "video_000/clip_010"
+        row for row in export["clips"] if row["clip_id"] == "match_001/clip_010"
     )
     assert clip["metadata_json"]["point_identity_hold"] == {
         "reason": "overlapping_same_score_without_shared_event",
-        "candidate_clip_ids": ["video_000/clip_009"],
+        "candidate_clip_ids": ["match_001/clip_009"],
     }
     point = next(row for row in export["points"] if row["clip_id"] == clip["id"])
     assert point["match_point_key"] is None

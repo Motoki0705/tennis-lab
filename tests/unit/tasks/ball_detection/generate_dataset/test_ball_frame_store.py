@@ -72,10 +72,10 @@ def test_meiji_cameras_are_downscaled_with_their_labels(roots: SourceRoots) -> N
     store = BallFrameStore(build_dataset(roots.config({"meiji": MEIJI_SOURCE}, max_height=32)))
 
     assert [(c.clip_id, c.camera_id, c.group_id, c.split) for c in store.clips] == [
-        ("meiji/video_000/clip_000/cam0", "cam0", "video_000", "train"),
-        ("meiji/video_000/clip_000/cam1", "cam1", "video_000", "train"),
-        ("meiji/video_001/clip_000/cam0", "cam0", "video_001", "test"),
-        ("meiji/video_001/clip_000/cam1", "cam1", "video_001", "test"),
+        ("meiji/match_900/clip_000/cam0", "cam0", "match_900", "train"),
+        ("meiji/match_900/clip_000/cam1", "cam1", "match_900", "train"),
+        ("meiji/match_901/clip_000/cam0", "cam0", "match_901", "test"),
+        ("meiji/match_901/clip_000/cam1", "cam1", "match_901", "test"),
     ]
     clip = store.clips[0]
     assert (clip.width, clip.height, clip.source_width, clip.source_height, clip.scale) == (48, 32, 96, 64, 0.5)
@@ -130,8 +130,8 @@ def test_all_sources_share_one_store(roots: SourceRoots) -> None:
     )
     assert [clip.source for clip in store.clips] == ["tracknet"] * 3 + ["meiji"] * 4 + ["chat_annotation"]
     assert [c.clip_id for c in store.split_clips("test", sources=["meiji"])] == [
-        "meiji/video_001/clip_000/cam0",
-        "meiji/video_001/clip_000/cam1",
+        "meiji/match_901/clip_000/cam0",
+        "meiji/match_901/clip_000/cam1",
     ]
     last = store.clips[-1]
     assert store.frame_key(store.row_of(last, 4)) == f"{last.clip_id}:4"
@@ -150,6 +150,13 @@ def test_explicit_split_must_name_exactly_the_data_groups(roots: SourceRoots) ->
     assert not (roots.data / "ball_detection").exists() or not any((roots.data / "ball_detection").iterdir())
 
 
+def test_meiji_source_can_select_one_match_from_a_collection(roots: SourceRoots) -> None:
+    write_meiji(roots.data / "meiji")
+    source = {"root": "meiji/match_901", "split": {"train": ["match_901"], "val": [], "test": []}}
+    store = BallFrameStore(build_dataset(roots.config({"meiji": source})))
+    assert [(clip.group_id, clip.split) for clip in store.clips] == [("match_901", "train")] * 2
+
+
 def test_build_refuses_existing_version_and_inconsistent_sources(roots: SourceRoots) -> None:
     write_tracknet(roots.data / "tennis" / "tracknet")
     config = roots.config({"tracknet": TRACKNET_SOURCE})
@@ -163,7 +170,7 @@ def test_build_refuses_existing_version_and_inconsistent_sources(roots: SourceRo
         build_dataset(roots.config({"tracknet": TRACKNET_SOURCE}, version="test-v2"))
 
     write_meiji(roots.data / "meiji")
-    video = roots.data / "meiji" / "videos" / "video_000" / "clips" / "clip_000" / "media" / "cam1.mp4"
+    video = roots.data / "meiji" / "match_900" / "clips" / "clip_000" / "media" / "cam1.mp4"
     video.write_bytes(video.read_bytes() + b"\0")
     with pytest.raises(ValueError, match="sha256"):
         build_dataset(roots.config({"meiji": MEIJI_SOURCE}, version="test-v3"))
@@ -221,9 +228,5 @@ def test_shipped_config_composes_into_a_strict_build_config() -> None:
     container.pop("hydra", None)
     config = FrameStoreBuildConfig.from_config(OmegaConf.create(container))
     assert config.dataset_dir.parts[-2:] == ("ball_detection", "ball-mix-v1")
-    assert config.meiji is not None and dict(config.meiji[1].groups) == {
-        "video_000": "val",
-        "video_001": "test",
-        "video_002": "train",
-    }
+    assert config.meiji is None
     assert config.tracknet is not None and config.tracknet[1].groups["game10"] == "test"

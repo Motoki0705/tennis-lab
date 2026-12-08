@@ -1,0 +1,4 @@
+split,reason,count,root,inherited,duplicate_clip_records
+test,contact_label_missing,228,113,113,0
+test,contact_not_adopted_in_v4,228,113,113,0
+test,contact_outside_point,2,0,0,0

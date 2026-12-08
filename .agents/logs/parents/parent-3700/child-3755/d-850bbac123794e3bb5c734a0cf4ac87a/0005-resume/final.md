@@ -1,0 +1,5 @@
+実データの写しでは、定常回収は0.676〜0.694秒で全92親を確認しました。残件ありの全親回収は2回とも約120秒で停止し、中断箇所と未確認件数を記録しました。初回で #3700 の判断ログ421件が保存され、判断ログの残件は0件になりました。
+
+回帰テストで見つかった引継ぎ時の不具合を `1477bd9e35a8f2c0b7cb7c8c5f8f25a2ff22f1dd` で修正し、関連3件に合格しました。最終コミットの回帰テスト、規約テスト、引継ぎCLIの再計測を起動しました。結果を確認してから [#3767](https://github.com/Motoki0705/tennis-lab/pull/3767) に反映します。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T140527Z_90020c09065c_3755-final-regression","20261207T140527Z_34f8f31e0ede_prepush","20261207T140527Z_73be38ed84c9_3755-repeat-handoff"]},"pr":null,"head":"1477bd9e35a8f2c0b7cb7c8c5f8f25a2ff22f1dd","verification":[{"status":"passed","summary":"定期回収の同一経路を83c31cce836752028f30fddde12efd8e07765162で計測。定常0.676秒と0.694秒で92親を確認、全親は120.030秒と120.050秒で中断し、初回に#3700の判断ログ421件を保存。対象限定は37.333秒"},{"status":"failed","summary":"修正前の回帰で606件中1件が失敗。引継ぎと既存batchのマージが重なった場合の公開確認に影響"},{"status":"passed","summary":"修正後に引継ぎ時の固定batchと公開担当変更に関する関連3件が合格"},{"status":"not_run","summary":"最終コミットの回帰・規約テストと通常引継ぎCLIの独立jobは結果待ち"}]}

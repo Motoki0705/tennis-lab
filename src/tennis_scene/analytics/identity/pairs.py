@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
 from itertools import groupby
 from math import ceil
 from typing import Any
@@ -21,12 +21,26 @@ from src.tennis_scene.player_identity_schema import (
 from src.tennis_scene.schema import SceneResult
 
 MAPPING_VERSION = "s3_identity.v1"
-ASSIGNMENT_VERSION = "s3_court_pairs.v1"
+ASSIGNMENT_VERSION = "s3_court_pairs.v2"
+PREVIOUS_ASSIGNMENT_VERSION = "s3_court_pairs.v1"
+ASSIGNMENT_VERSIONS = (PREVIOUS_ASSIGNMENT_VERSION, ASSIGNMENT_VERSION)
 NET_DEADBAND_M = 0.35
 MIN_STABLE_SECONDS = 0.25
+MAX_BRIDGED_GAP_SECONDS = 0.25
+# The player-root triangulation in the reconstruction pipeline uses this speed limit.
+MAX_PLAYER_SPEED_MPS = 12.0
 
 Members = tuple[str, ...]
 Partition = tuple[Members, Members]
+
+
+def active_pair_assignments(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Use the complete v2 assignment for each clip that has been upgraded."""
+    upgraded = {row["clip_id"] for row in rows if row["assignment_version"] == ASSIGNMENT_VERSION}
+    return [
+        row for row in rows
+        if row["assignment_version"] != PREVIOUS_ASSIGNMENT_VERSION or row["clip_id"] not in upgraded
+    ]
 
 
 @dataclass(frozen=True)
@@ -78,6 +92,7 @@ def _sidecar_spans(
                 else row["frame_intervals"][index]["global_player_id"]
             )
             evidence: dict[str, Any] = {
+                "local_player_index": p,
                 "sidecar_row": {"clip_id": clip_id, "local_player_index": p},
                 "identity_status": row["status"],
                 "purity": row["purity"],
@@ -88,8 +103,6 @@ def _sidecar_spans(
             }
             if include_frame_intervals:
                 evidence["sidecar_frame_interval_index"] = index
-            else:
-                evidence["local_player_index"] = p
             spans.append(IdentitySpan(p, track, start, end, gid, evidence))
     return spans
 
@@ -122,9 +135,15 @@ def sidecar_identity_spans(
     sidecars: PlayerIdentitySidecars,
 ) -> list[IdentitySpan]:
     """Read frame-limited identities directly against the observed P axis."""
+    return reference_identity_spans(clip_id, frames, track_ids, sidecars.per_clip[clip_id], sidecars.registry["registry_ids"])
+
+
+def reference_identity_spans(
+    clip_id: str, frames: int, track_ids: list[int], references: object, registry: list[str],
+) -> list[IdentitySpan]:
     rows = validate_player_identity_rows(
-        sidecars.per_clip[clip_id],
-        sidecars.registry["registry_ids"],
+        references,
+        registry,
         location=clip_id,
         frames=frames,
     )
@@ -183,6 +202,7 @@ class CourtSpan:
     negative_slots: tuple[int, ...] = ()
     positive_slots: tuple[int, ...] = ()
     reason: str | None = None
+    bridged_gaps: tuple[tuple[int, int], ...] = ()
 
     def members(self, identities: list[IdentitySpan]) -> Partition:
         return _members(identities, self.negative_slots), _members(
@@ -205,8 +225,9 @@ def stable_court_spans(
     *,
     net_deadband_m: float = NET_DEADBAND_M,
     min_stable_seconds: float = MIN_STABLE_SECONDS,
+    bridge_short_gaps: bool = False,
 ) -> list[CourtSpan]:
-    """Require a contiguous, fully observed roster with a fixed grouping."""
+    """Find observed rosters and optionally bridge short gaps in doubles."""
     size = scene.metadata.get("players_per_side")
     if type(size) is not int or size not in (1, 2):
         raise ValueError("Identity benchmark requires players_per_side of 1 or 2")
@@ -215,6 +236,7 @@ def stable_court_spans(
     return stable_roster_spans(
         scene.player_position, valid, identities, fps=scene.fps, size=size,
         net_deadband_m=net_deadband_m, min_stable_seconds=min_stable_seconds,
+        bridge_short_gaps=bridge_short_gaps,
     )
 
 
@@ -227,6 +249,7 @@ def stable_roster_spans(
     size: int,
     net_deadband_m: float = NET_DEADBAND_M,
     min_stable_seconds: float = MIN_STABLE_SECONDS,
+    bridge_short_gaps: bool = False,
 ) -> list[CourtSpan]:
     """Apply the S3 roster rule to court-space root arrays."""
     y = roots[:, :, 1]
@@ -261,6 +284,72 @@ def stable_roster_spans(
         else:
             result.append(CourtSpan(start, end, negative, positive))
         start = end
+    if bridge_short_gaps and size == 2:
+        return _bridge_roster_gaps(result, identities, y, side, fps)
+    return result
+
+
+def _can_bridge_gap(
+    before: CourtSpan,
+    after: CourtSpan,
+    identities: list[IdentitySpan],
+    y: NDArray[np.float32],
+    side: NDArray[np.float32],
+    fps: float,
+) -> bool:
+    start, end = before.end, after.start
+    if (end - start) / fps > MAX_BRIDGED_GAP_SECONDS:
+        return False
+    # The same identity maps must cover the entire span cited by the pair rows.
+    if (before.negative_slots, before.positive_slots) != (
+        after.negative_slots, after.positive_slots
+    ):
+        return False
+    negative = [identities[i].local_index for i in before.negative_slots]
+    positive = [identities[i].local_index for i in before.positive_slots]
+    players = negative + positive
+    # A player on the same side at both boundaries has to reach the net and
+    # return. Include the frame step from the last observed frame to the gap.
+    distance_to_cross_and_return = np.abs(y[players, start - 1]) + np.abs(y[players, end])
+    elapsed = (end - start + 1) / fps
+    if distance_to_cross_and_return.min() <= elapsed * MAX_PLAYER_SPEED_MPS:
+        return False
+
+    expected = np.zeros((y.shape[0], 1), dtype=np.int8)
+    expected[negative] = -1
+    expected[positive] = 1
+    observed = side[:, start:end]
+    return not np.any((observed != 0) & (observed != expected))
+
+
+def _bridge_roster_gaps(
+    spans: list[CourtSpan],
+    identities: list[IdentitySpan],
+    y: NDArray[np.float32],
+    side: NDArray[np.float32],
+    fps: float,
+) -> list[CourtSpan]:
+    result: list[CourtSpan] = []
+    gap: list[CourtSpan] = []
+    for span in spans:
+        if span.reason is not None:
+            gap.append(span)
+            continue
+        if (
+            gap and result
+            and all(item.reason in ("court_roster_incomplete", "court_roster_not_stable") for item in gap)
+            and _can_bridge_gap(result[-1], span, identities, y, side, fps)
+        ):
+            before = result[-1]
+            result[-1] = replace(
+                before, end=span.end,
+                bridged_gaps=(*before.bridged_gaps, (before.end, span.start)),
+            )
+        else:
+            result.extend(gap)
+            result.append(span)
+        gap.clear()
+    result.extend(gap)
     return result
 
 

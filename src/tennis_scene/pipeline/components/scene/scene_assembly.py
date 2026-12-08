@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.tennis_scene.pipeline.components.ball.triangulation import (
     BallTriangulationOutput,
 )
@@ -37,6 +39,19 @@ class SceneAssemblyInput:
     placement: BodyPlacementOutput
 
 
+def _scene_video_references(source: ClipSource) -> tuple[Path, ...]:
+    paths: tuple[Path, ...] = source.paths
+    first = paths[0]
+    if (len(first.parents) < 4 or first.parent.name != "media" or first.parents[2].name != "clips"
+            or not first.parents[3].name.startswith("match_")):
+        return paths
+    match_id, clip = split_match_clip_id(source.clip_id)
+    layout = MatchLayout(first.parents[3])
+    if layout.match_id != match_id or paths != tuple(layout.clip_video(clip, camera) for camera in source.camera_ids):
+        raise ValueError("Scene media disagree with the registered match clip")
+    return tuple(Path(layout.relative(path)) for path in paths)
+
+
 class SceneAssemblyModule:
     def __init__(self, camera_ids: tuple[str, ...], *, require_people: bool, require_ball: bool, require_body: bool,
                  include_ball: bool = True) -> None:
@@ -63,7 +78,7 @@ class SceneAssemblyModule:
             complete = (not self.require_people or has_people) and (not self.require_ball or has_ball) and (not self.require_body or has_body)
             status = "ok" if complete else "partial"
         first = source.videos[0]
-        return assemble_automatic_scene(video_paths=source.paths, camera_ids=source.camera_ids,
+        return assemble_automatic_scene(video_paths=_scene_video_references(source), camera_ids=source.camera_ids,
             info=VideoInfo(first.fps, first.width, first.height, first.num_frames), court=inputs.calibration.court,
             active_indices=active, geometry=geometry, grouped_people=inputs.people,
             skeleton=skeleton, players=players, ball=ball,

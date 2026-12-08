@@ -62,10 +62,10 @@ COMMANDS = (
     "delegate",
     "create-child",
     "review-request",
-    "wait-worker",
+    "receive-worker",
     "merge-status",
 )
-EXPECTED_EXIT = {"wait-worker": 124}
+EXPECTED_EXIT = {"receive-worker": 124}
 BENCH_PARENTS = 10
 REGISTER_OFFSET = 20
 CHILD_START = 1000
@@ -555,6 +555,7 @@ class Bench:
         worktree = self.worktrees[k, role]
         return (
             "delegate",
+            "--reserve-only",
             "--child",
             str(self.children[k][role]),
             "--agent",
@@ -769,13 +770,11 @@ class Bench:
                 "--spec",
                 str(self.inputs / f"child-{k}-new.json"),
             ]
-        if command == "wait-worker":
+        if command == "receive-worker":
             return k, [
-                "wait-worker",
+                "receive-worker",
                 "--child",
                 str(self.children[k]["wait"]),
-                "--after-run",
-                "none",
                 "--timeout",
                 "0.5",
             ]
@@ -1011,7 +1010,9 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
                 for name, value in sorted(metric["components"].items())
             },
             registry_child_cpu_seconds=_round(
-                metric.get("subprocesses", {}).get("tl-registry", {}).get("children_cpu_seconds", 0.0)
+                metric.get("subprocesses", {})
+                .get("tl-registry", {})
+                .get("children_cpu_seconds", 0.0)
             ),
             registry_reads=metric["components"]
             .get("registry.read", {})
@@ -1127,7 +1128,9 @@ def groups_of(row: dict[str, Any]) -> dict[str, float]:
     groups["unattributed"] = metric["unattributed_cpu_seconds"]
     native = metric.get("registry_child_cpu_seconds", 0.0)
     groups["registry"] += native
-    groups["children_and_exit"] = row["cpu_seconds"] - metric["self_cpu_seconds"] - native
+    groups["children_and_exit"] = (
+        row["cpu_seconds"] - metric["self_cpu_seconds"] - native
+    )
     return {name: _round(value) for name, value in groups.items()}
 
 
@@ -1502,12 +1505,16 @@ def primitives(bench: Bench) -> dict[str, Any]:
 
     read, buffers = best(lambda: [path.read_bytes() for path in paths])
     utf8, texts = best(lambda: [data.decode() for data in buffers])
-    parse, values = best(lambda: [json.loads(text, object_pairs_hook=unique) for text in texts])
+    parse, values = best(
+        lambda: [json.loads(text, object_pairs_hook=unique) for text in texts]
+    )
     clone, copied = best(lambda: copy.deepcopy(values))
     compare, equal = best(lambda: copied == values)
     assert equal
     largest = values[max(range(len(buffers)), key=lambda i: len(buffers[i]))]
-    serialize, encoded = best(lambda: json.dumps(largest, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    serialize, encoded = best(
+        lambda: json.dumps(largest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    )
     return {
         "read_all_seconds": read,
         "utf8_all_seconds": utf8,
@@ -1527,7 +1534,9 @@ def registry_ipc(bench: Bench) -> dict[str, Any]:
 
     def request(child: subprocess.Popen[bytes], op: str, **fields: str) -> int:
         assert child.stdin is not None and child.stdout is not None
-        child.stdin.write(json.dumps({"op": op, **fields}, separators=(",", ":")).encode() + b"\n")
+        child.stdin.write(
+            json.dumps({"op": op, **fields}, separators=(",", ":")).encode() + b"\n"
+        )
         child.stdin.flush()
         line = child.stdout.readline()
         assert "result" in json.loads(line)
@@ -1536,7 +1545,12 @@ def registry_ipc(bench: Bench) -> dict[str, Any]:
     wall, cpu = [], []
     for _ in range(15):
         started, started_cpu = time.perf_counter(), time.process_time()
-        with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True) as child:
+        with subprocess.Popen(
+            [binary],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        ) as child:
             request(child, "load")
         assert child.returncode == 0
         wall.append(time.perf_counter() - started)
@@ -1551,15 +1565,23 @@ def registry_ipc(bench: Bench) -> dict[str, Any]:
     directory = bench.seed / "base/state/tennis-lab-agents/parent-sessions"
     index = json.loads((directory / "registry.json").read_bytes())
     paths = {
-        key: directory / "parents" / (hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest() + ".json")
+        key: directory
+        / "parents"
+        / (
+            hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
+            + ".json"
+        )
         for key in index["parents"]
     }
     largest = max(paths, key=lambda key: paths[key].stat().st_size)
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
         with subprocess.Popen(
-            [binary, "--root-fd", str(fd)], pass_fds=(fd,),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
+            [binary, "--root-fd", str(fd)],
+            pass_fds=(fd,),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
         ) as child:
             request(child, "load")
             for name, key in (("typical", "o/r#1"), ("largest", largest)):
@@ -1589,7 +1611,8 @@ def main() -> None:
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--output", type=Path)
     parser.add_argument(
-        "--registry-binary", type=Path,
+        "--registry-binary",
+        type=Path,
         help="release tl-registry built from the measured revision",
     )
     parser.add_argument(

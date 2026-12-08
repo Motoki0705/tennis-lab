@@ -16,24 +16,24 @@ from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 
 def test_annotation_adoption_and_statistical_eligibility_are_independent() -> None:
     contact = GeometryEvent("reviewed", 3, "net", "net_in", status="certain")
-    record = StreamEvent(contact, statistical_eligible=False, adopted_in_v4=True)
-    stream = EventStream("annotation", "v4", "2", "a" * 64, 10, ((0, 6),), (record,))
+    record = StreamEvent(contact, statistical_eligible=False, adopted=True)
+    stream = EventStream("annotation", "detailed_annotation", "2", "a" * 64, 10, ((0, 6),), (record,))
     assert stream.status == "partial"
-    assert record.adopted_in_v4 is True
+    assert record.adopted is True
     assert not statistically_eligible(
-        {"adopted_in_v4": True, "statistical_eligible": False}
+        {"adopted": True, "statistical_eligible": False}
     )
-    assert statistically_eligible({"adopted_in_v4": None, "statistical_eligible": True})
+    assert statistically_eligible({"adopted": None, "statistical_eligible": True})
     with pytest.raises(ValueError, match="eligibility"):
-        statistically_eligible({"adopted_in_v4": True, "statistical_eligible": None})
-    with pytest.raises(ValueError, match="V4 adoption"):
+        statistically_eligible({"adopted": True, "statistical_eligible": None})
+    with pytest.raises(ValueError, match="adoption flag"):
         replace(stream, source_kind="model")
 
 
 def test_annotation_completeness_gap_preserves_individual_contact() -> None:
     contact = GeometryEvent("confirmed", 7, "net", "net_fault", status="certain")
-    record = StreamEvent(contact, statistical_eligible=True, adopted_in_v4=True)
-    stream = EventStream("annotation", "v4", "2", "a" * 64, 10, ((0, 6),), (record,))
+    record = StreamEvent(contact, statistical_eligible=True, adopted=True)
+    stream = EventStream("annotation", "detailed_annotation", "2", "a" * 64, 10, ((0, 6),), (record,))
     assert stream.status == "partial"
     assert stream.events[0].statistical_eligible
 

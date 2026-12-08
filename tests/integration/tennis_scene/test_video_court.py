@@ -14,7 +14,6 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.evaluation.ball3d.court import court_views_from_diagnostics
-from src.tennis_scene.generate_dataset.manifest import register_exported_clip
 from src.tennis_scene.pipeline.imports.fixed_geometry import FixedGeometryImporter
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_clip_source,
@@ -44,6 +43,7 @@ from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value, write_json_atomic
+from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     inputs,
     materialize_assets,
@@ -52,7 +52,7 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
 )
 
 CAMERAS = ('cam0', 'cam1', 'cam2')
-CLIPS = ('video_000/clip_a', 'video_000/clip_b')
+CLIPS = ('match_001/clip_000', 'match_001/clip_001')
 
 
 def report(frames=24, *, failed=False):
@@ -73,16 +73,16 @@ def shared_fixture(tmp_path, monkeypatch):
     docs = {}
     for i, camera in enumerate(CAMERAS):
         members = {source.clip_id: {'sha256': source.video(camera).sha256, 'num_frames': source.num_frames, 'fps': source.fps} for source in sources}
-        identity = {'profile': PROFILE, 'dataset_id': 'fixture', 'video_id': 'video_000', 'camera_id': camera,
+        identity = {'profile': PROFILE, 'dataset_id': 'match_001', 'video_id': 'match_001', 'camera_id': camera,
                     'size_wh': [1280, 720], 'sources': members, 'implementation': 'fake-known-h'}
-        docs[camera] = {'schema': 'video_court_camera_v1', 'dataset_id': 'fixture', 'video_id': 'video_000',
+        docs[camera] = {'schema': 'video_court_camera', 'schema_version': 1, 'dataset_id': 'match_001', 'video_id': 'match_001',
                         'camera_id': camera, 'size_wh': [1280, 720], 'identity': identity, 'sources': members,
                         'status': 'accepted', 'matrix': matrices()[i].tolist(), 'clips': {clip: report() for clip in CLIPS},
                         'diagnostics': {'profile': PROFILE, 'selected_initializer': f'{camera}/known-h', 'fit_frames': [[CLIPS[0], 1], [CLIPS[1], 2]]}}
     store = VideoCourtStore(tmp_path / 'shared')
     with store.lock():
         artifact = store.publish(docs)
-    config = VideoArtifactConfig('load', store.root, 'fixture', 'video_000', None, None, artifact.digest, False)
+    config = VideoArtifactConfig('load', store.root, 'match_001', 'match_001', None, None, artifact.digest, False)
     pipeline.config = replace(pipeline.config, video_court=config,
                               processing_settings={**pipeline.config.processing_settings, 'court_kp': {'mode': 'video_shared'}})
     pipeline.components = {name: stage for name, stage in stages.items() if not name.startswith('court_detection/')}
@@ -240,7 +240,7 @@ def test_source_identity_mismatch_fails_before_court_execution(tmp_path, monkeyp
     _, _, sources, _, _, artifact = shared_fixture(tmp_path, monkeypatch)
     source = sources[0]
     if change in {'video', 'clip'}:
-        source = replace(source, clip_id='other/clip_a' if change == 'video' else 'video_000/unknown')
+        source = replace(source, clip_id='other/clip_000' if change == 'video' else 'match_001/unknown')
     else:
         mutations: dict[str, dict[str, Any]] = {'camera': {'camera_id': 'foreign'}, 'content': {'sha256': '0' * 64},
                                                'size': {'width': 640}, 'frames': {'num_frames': 2}}
@@ -252,28 +252,22 @@ def test_source_identity_mismatch_fails_before_court_execution(tmp_path, monkeyp
 
 
 def make_build_request(tmp_path, paths):
-    dataset = tmp_path / 'dataset'
+    dataset = tmp_path / "match_001"
     for clip_id in CLIPS:
-        folder = dataset / 'videos/video_000/clips' / clip_id.split('/')[1]
-        folder.mkdir(parents=True)
+        folder = add_clip(dataset, clip_id) / "media"
         for path in paths:
             (folder / path.name).write_bytes(path.read_bytes())
-        write_json_atomic(folder / 'clip.json', dict(version=2, dataset_id='fixture', clip_id=clip_id,
-            video_id='video_000', clip_name=clip_id.split('/')[1], fps=30., num_frames=24, width=1280, height=720,
-            global_start_sec=0., global_end_sec=.8, camera_ids=list(CAMERAS), video_paths=[p.name for p in paths],
-            cameras=[], sync_source='clip_studio', exported_at='2026-11-17T00:00:00Z'))
-        register_exported_clip(dataset, folder / 'clip.json')
     references = {}
     for camera in CAMERAS:
         path = tmp_path / f'seeds-{camera}.json'
         write_json_atomic(path, {'provenance': {'fixture': 'fake estimator'}})
         references[camera] = {'path': path.name, 'sha256': dual_sha256(path)}
-    body = {'schema': 'video_court_build_v1', 'profile': PROFILE, 'dataset_directory': 'dataset', 'video_id': 'video_000',
+    body = {'schema': 'video_court_build_v2', 'profile': PROFILE, 'match_directory': 'match_001',
             'candidate_manifests': references, 'seed_clip_ids': None, 'fit_clip_ids': None, 'bootstrap_clip_ids': None,
             'fit_numerators': [1, 2, 3], 'diagnostic_numerators': [4], 'denominator': 5, 'workers': 1}
     path = tmp_path / 'build.json'
     write_json_atomic(path, body)
-    return VideoArtifactConfig('build', tmp_path / 'built-shared', 'fixture', 'video_000', path, dual_sha256(path), None, False), body
+    return VideoArtifactConfig('build', tmp_path / 'built-shared', 'match_001', 'match_001', path, dual_sha256(path), None, False), body
 
 
 def test_build_resume_load_identity_and_camera_specific_rebuild(tmp_path, monkeypatch):
@@ -377,7 +371,7 @@ def test_two_build_callers_share_the_lock_and_publish_one_result(tmp_path, monke
     assert calls == {'cam0': 1, 'cam1': 1, 'cam2': 1}
 
 
-@pytest.mark.parametrize('selection', [[], [CLIPS[0], CLIPS[0]], ['other/clip_a']])
+@pytest.mark.parametrize('selection', [[], [CLIPS[0], CLIPS[0]], ['other/clip_000']])
 def test_invalid_build_subset_stops_before_estimation(tmp_path, monkeypatch, selection):
     pipeline, paths, _, _, _, _ = shared_fixture(tmp_path, monkeypatch)
     config, body = make_build_request(tmp_path, paths)
@@ -393,11 +387,11 @@ def test_shared_artifact_change_is_part_of_dataset_marker_identity(tmp_path, mon
     pipeline, paths, _, docs, store, artifact = shared_fixture(tmp_path, monkeypatch)
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path)
     _, _ = make_build_request(tmp_path, paths)
-    record = select_dataset_clips((tmp_path / 'dataset').resolve())[0]
-    bound = resolve_dataset_clip((tmp_path / 'dataset').resolve(), record)
+    record = select_dataset_clips((tmp_path / 'match_001').resolve())[0]
+    bound = resolve_dataset_clip((tmp_path / 'match_001').resolve(), record)
     identity = pipeline.publication_identity()
     result = pipeline.run(bound.video_paths, video_role=PathRole.DATA, camera_ids=CAMERAS,
-                          store_root=bound.clip_dir / 'annotations/tennis_scene', clip_id=record.clip_id)
+                          store_root=bound.clip_dir / 'scene', clip_id=record.clip_id)
     destination = publish_annotation(bound, result, pipeline_config_yaml='fixture: video_court\n',
                                      publication_identity=identity)
     assert completed_annotation(bound, identity) == destination
@@ -414,7 +408,7 @@ def test_shared_artifact_change_is_part_of_dataset_marker_identity(tmp_path, mon
     ('court_kp.mode=video_shared',),
     ('court_kp.video_shared.action=load',),
     ('court_kp.mode=video_shared', 'court_kp.video_shared.action=load', 'court_kp.video_shared.directory=shared',
-     'court_kp.video_shared.dataset_id=fixture', 'court_kp.video_shared.video_id=video_000',
+     'court_kp.video_shared.match_id=match_001',
      'court_kp.video_shared.artifact_digest=' + 'a' * 64, 'ball_detection.method=gpt_annotation'),
 ])
 def test_invalid_mode_acquisition_and_annotation_combination_stop_at_configuration(tmp_path, overrides):
@@ -559,7 +553,7 @@ def test_drift_preparation_uses_exact_plan_and_preserves_common_artifact(tmp_pat
     ('court_kp.video_shared.drift_directory=drift',),
     ('court_kp.video_shared.drift_directory=drift', 'court_kp.video_shared.drift_digest=' + 'b' * 64),
     ('court_kp.mode=video_shared', 'court_kp.video_shared.action=load', 'court_kp.video_shared.directory=shared',
-     'court_kp.video_shared.dataset_id=fixture', 'court_kp.video_shared.video_id=video_000',
+     'court_kp.video_shared.match_id=match_001',
      'court_kp.video_shared.artifact_digest=' + 'a' * 64, 'court_kp.video_shared.drift_digest=' + 'b' * 64),
 ])
 def test_drift_reference_must_be_complete_and_cannot_activate_clip_mode(tmp_path, overrides):
@@ -592,8 +586,8 @@ def test_drift_reader_hashes_rgb_not_opencv_bgr(tmp_path, monkeypatch):
 def test_runtime_configuration_loads_both_pinned_court_and_drift_references(tmp_path):
     cfg = runtime(tmp_path, overrides=(
         'court_kp.mode=video_shared', 'court_kp.video_shared.action=load',
-        'court_kp.video_shared.directory=shared', 'court_kp.video_shared.dataset_id=fixture',
-        'court_kp.video_shared.video_id=video_000', 'court_kp.video_shared.artifact_digest=' + 'a' * 64,
+        'court_kp.video_shared.directory=shared',
+        'court_kp.video_shared.match_id=match_001', 'court_kp.video_shared.artifact_digest=' + 'a' * 64,
         'court_kp.video_shared.drift_directory=drift', 'court_kp.video_shared.drift_digest=' + 'b' * 64))
     assert cfg.video_court is not None and cfg.video_court_drift is not None
     assert cfg.video_court.artifact_digest == 'a' * 64

@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "703a25aa5700421fab4c8842e99fb919b1afc2ed14d6124f39d62ef9065a1710",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3700"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "9c00f9c55fd24b8fb3a68d2cc7a266bb",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3700, https://github.com/Motoki0705/tennis-lab/pull/3764"
+        }
+      ],
+      "reason": "PR #3764 B1 (request_fix) — 自動修正の上限に達したが、3回のうち1回は台帳の一時競合による未起動、2回は検証ジョブ待ちからの再開で、修正はpush前の途中にある（ローカルHEAD 9fa4564f、ジョブ 20261207T133054Z の結果待ち）。続きから修正を完了し、指摘ごとの対応を返す。\nPR #3764 B2 (request_fix) — 自動修正の上限に達したが、3回のうち1回は台帳の一時競合による未起動、2回は検証ジョブ待ちからの再開で、修正はpush前の途中にある（ローカルHEAD 9fa4564f、ジョブ 20261207T133054Z の結果待ち）。続きから修正を完了し、指摘ごとの対応を返す。\nPR #3764 B3 (request_fix) — 自動修正の上限に達したが、3回のうち1回は台帳の一時競合による未起動、2回は検証ジョブ待ちからの再開で、修正はpush前の途中にある（ローカルHEAD 9fa4564f、ジョブ 20261207T133054Z の結果待ち）。続きから修正を完了し、指摘ごとの対応を返す。\nPR #3764 B4 (request_fix) — 自動修正の上限に達したが、3回のうち1回は台帳の一時競合による未起動、2回は検証ジョブ待ちからの再開で、修正はpush前の途中にある（ローカルHEAD 9fa4564f、ジョブ 20261207T133054Z の結果待ち）。続きから修正を完了し、指摘ごとの対応を返す。\nPR #3764 B5 (request_fix) — 自動修正の上限に達したが、3回のうち1回は台帳の一時競合による未起動、2回は検証ジョブ待ちからの再開で、修正はpush前の途中にある（ローカルHEAD 9fa4564f、ジョブ 20261207T133054Z の結果待ち）。続きから修正を完了し、指摘ごとの対応を返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "f7d0120b945e45a9bfda61adaf55d63b",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=671d80dfb8baa5104e020f5368c96aaf00c174421c4b682c9bb5fae8bb2f8cd8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8b0eceb358e34868a302ea2f4d9b2213",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9e9ded2323b2477daf559f4b8533803c",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T13:31:41.893250+00:00"
+      },
+      "recorded_at": "2026-12-07T13:31:41.893270+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

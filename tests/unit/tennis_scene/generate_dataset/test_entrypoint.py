@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import os
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import pytest
 from hydra import compose, initialize_config_dir
 
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.scripts.generate_dataset import main
@@ -44,20 +46,22 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
             store_root: Path,
             clip_id: str,
             max_frames: int | None,
+            match: MatchLayout,
         ) -> SceneResult:
             nonlocal archive
             del camera_ids, max_frames
             # Structured clips always own their store; it is passed explicitly.
-            assert store_root == video_paths[0].parents[1] / "annotations" / "tennis_scene"
+            assert store_root == video_paths[0].parents[1] / "scene"
+            assert match.root == structured_dataset
             assert clip_id
             for path in video_paths:
                 runtime.resolver.validate(video_role, path)
             calls.append(video_role)
-            archive = publish_scene_to_clip_store(store_root.parents[1], clip_id, valid_scene_result)
+            archive = publish_scene_to_clip_store(store_root.parent, clip_id, valid_scene_result)
             return valid_scene_result
 
         return SimpleNamespace(run=run, publication_identity=lambda: {"test": "fixed"}, last_receipt={},
-                               completed_scene_export=completed_export)
+                               completed_scene_export=completed_export, require_match_shared_stores=lambda _: None)
 
     monkeypatch.setattr(TennisSceneOrchestrator, "from_runtime_config", create)
     with initialize_config_dir(
@@ -68,16 +72,19 @@ def test_dataset_cli_passes_data_videos_with_separate_artifact_root(
             overrides=[
                 f"paths.data_root={structured_dataset.parent}",
                 f"paths.artifact_root={structured_dataset.parent / 'artifacts'}",
-                "dataset_directory=dataset",
+                "match_directory=match_001",
                 'pipeline_overrides=["event_detection.method=rule"]',
             ],
         )
         assert inspect.unwrap(main)(cfg) == 0
     assert calls == [PathRole.DATA]
-    assert (
-        structured_dataset
-        / "videos/video_000/clips/clip_000/annotations/tennis_scene/annotation.json"
-    ).is_file()
+    scene = structured_dataset / "clips/clip_000/scene"
+    marker = json.loads((scene / "annotation.json").read_bytes())
+    snapshot = (scene / marker["pipeline_config"]).read_text(encoding="utf-8")
+    assert str(structured_dataset.parent) not in snapshot
+    document = json.loads(snapshot)
+    assert {"data_root", "artifact_root", "match"} <= set(document["path_roots"])
+    assert document["settings"]["event_detection"]["method"] == "rule"
 
 
 def test_real_hydra_cli_fails_when_a_clip_fails(
@@ -97,7 +104,7 @@ def no_export():
 
 with patch.object(TennisSceneOrchestrator, "from_runtime_config",
                   return_value=SimpleNamespace(run=fail, publication_identity=lambda: {"test": "fixed"}, last_receipt={},
-                                               completed_scene_export=no_export)):
+                                               completed_scene_export=no_export, require_match_shared_stores=lambda _: None)):
     runpy.run_module("src.tennis_scene.scripts.generate_dataset", run_name="__main__")
 """
     completed = subprocess.run(
@@ -105,7 +112,7 @@ with patch.object(TennisSceneOrchestrator, "from_runtime_config",
             sys.executable, "-c", harness,
             f"paths.data_root={structured_dataset.parent}",
             f"paths.output_root={structured_dataset.parent / 'logs'}",
-            "dataset_directory=dataset",
+            "match_directory=match_001",
             'pipeline_overrides=["event_detection.method=rule"]',
         ],
         cwd=PROJECT_ROOT,

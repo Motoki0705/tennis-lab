@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "7d86bb1db9ca48d4a17abd6087e09ecd"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは合計60分以内・1 job 15分以内。診断armは本番に使わない",
+          "expected_result": "評価経路の確認結果、armごとの上空成分・Gaussian数・PSNRの表と図、原因の結論",
+          "id": "c8d82369248f4281af51941b43bf6f29",
+          "instruction": "S2のholdout PSNRの評価条件をS1・W2と照合し、学習画像のPSNRも出す。法線勾配選定なし・percent_dense 0.01・両方の3 armを6,000更新まで学習し、3,000・6,000で上空成分・PSNRを比べる。本番の再学習は投入しない",
+          "operation": "continue_ai",
+          "summary": "r3dg担当が評価経路を確かめ、密度設定を1つずつ変えた6,000更新の診断armで上空成分とPSNR悪化の原因を特定する",
+          "target": "helper r3dg (draft PR #3231)"
+        }
+      ],
+      "reason": "床層だけでもS2の偽の遮蔽は81〜94%で、holdout PSNRはS1・W2の約27 dBに対してS2は15 dBと大きく劣る。上空成分（S2 15.8万、S1 1.1万、W2 0.4万）と合わせ、S2のgeometryは場面を復元できていない。本番の密度設定を変えるかは人間に質問中なので、このターンは原因特定の診断学習（6,000更新までの3 arm）と評価経路の確認だけを行わせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=6c832017f1088c106ba15aef7d181264a25bd7b7a03ac8142594203dbfddda94; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b2c730a8158044a4991e6cc74e4b431d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "44b48aa6e6d04782a3edad4d74e3698a",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T17:35:31.003427+00:00"
+      },
+      "recorded_at": "2026-12-04T17:35:31.003450+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

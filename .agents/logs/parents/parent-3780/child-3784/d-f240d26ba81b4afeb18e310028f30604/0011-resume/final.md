@@ -1,0 +1,5 @@
+`6bc31cf3ee90581dea6619111135ac6506827738` で、旧配置対照と新配置の統計3,412セル、主要14表の行数・行ID、公開一覧の23入力テーブルが一致しました。Web API照合と3構成の実データ生成は終了値0です。QAはreviewed・annotatedが各1,894件、Autoが1,031件で、出力チェックサムとpush前検査425件も通過しました。 [検証記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7500835434)
+
+系列オプションの検査順を修正し、`18c9edd3476779e6901220aa08c9aa49174213a3` にコミットしました。引数の拒否を確認する回帰6件とpre-commitが通りました。同HEADのWeb照合、PostgreSQL回帰、push前検査は結果待ちです。記録専用PRの下書きは別worktreeで整合性と再現パスの検査を通過しました。両PRは未作成です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T003026Z_da65b3593103_scene-store-accepted-head-web","20261208T003026Z_f5fdd5926090_scene-store-ingest-option-regressions","20261208T003026Z_f1a635c94a39_scene-store-accepted-head-prepush"]},"pr":null,"head":"18c9edd3476779e6901220aa08c9aa49174213a3","verification":[{"status":"passed","summary":"6bc31cf3でWeb APIと同一main対照の統計3412セル、主要14表、公開一覧23入力テーブルを照合"},{"status":"passed","summary":"6bc31cf3で3構成の69クリップとQA計4819件を生成し、出力チェックサムとpush前検査425件に合格"},{"status":"passed","summary":"18c9edd3で引数検査の回帰6件とpre-commitに合格。記録下書きの整合性と再現参照にも合格"}]}

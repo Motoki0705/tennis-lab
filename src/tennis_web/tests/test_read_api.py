@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -36,10 +37,16 @@ from src.tennis_scene.analytics.db.models import (
 )
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
+    read_statistics_tables,
     statistics_evidence,
 )
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
-from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.export import json_export_bytes
+from src.tennis_scene.analytics.facts.configuration import ingest_configuration
+from src.tennis_scene.analytics.facts.policy import derive_policy
+from src.tennis_scene.analytics.geometry import (
+    LEGACY_BIN_VERSION,
+)
+from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
@@ -67,15 +74,13 @@ from tests.integration.tennis_scene.analytics.test_auto_postgres import (
     _call as _analytics_cli,
 )
 from tests.integration.tennis_scene.analytics.test_auto_postgres import (
-    _observations as _auto_observations,
-)
-from tests.integration.tennis_scene.analytics.test_auto_postgres import (
     _owner as _auto_owner,
 )
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     make_ingest_fixture,
 )
+from tests.support.tennis_scene.auto_match import auto_observations
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 _SCOPE = "fixture/match"
@@ -167,7 +172,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
             )
             session.add(arc)
             session.flush()
-            quality = source
+            quality: dict[str, Any] = source
             if source_id in ("e001", "e004"):
                 quality = {
                     **source,
@@ -175,6 +180,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     "contact_x_side": 1,
                     "landing_window_fully_observed": True,
                     "landing_region": "service_box",
+                    "speed_source_kind": {"outgoing": "observed"},
                 }
             if source_id == "e004":
                 quality = {
@@ -209,8 +215,8 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     ball_event_id=event.id,
                     flight_arc_id=arc.id,
                     profile_id=profile,
-                    definition_version=DEFINITION_VERSION,
-                    bin_version=BIN_VERSION,
+                    definition_version="s4_geometry.v4",
+                    bin_version=LEGACY_BIN_VERSION,
                     contact_frame=event.frame,
                     contact_time_s=event.time_s,
                     contact_x_m=2.0,
@@ -234,7 +240,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                 BallEvent.source_event_id.in_(("e006", "e095")),
             )
         ):
-            if event.source_event_id == "e006" and clip.clip_id != "video_000/clip_009":
+            if event.source_event_id == "e006" and clip.clip_id != "match_001/clip_009":
                 continue
             result[event.source_event_id] = event.id
             session.add(
@@ -284,18 +290,18 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fixture = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test"
+        tmp_path, duplicate="ambiguous", duplicate_split="test",
     )
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     with Session(postgres_db) as session, session.begin():
         duplicate = session.scalars(
             select(Point)
             .join(Clip, Clip.id == Point.clip_id)
-            .where(Clip.clip_id == "video_000/clip_010")
+            .where(Clip.clip_id == "match_001/clip_010")
         ).one()
         assert duplicate.match_point_key is None
         assert (duplicate.score_status, duplicate.winner_team) == ("confirmed", "A")
-        # The ambiguous fixture leaves the V4 events probable. Supply a reviewed
+        # The ambiguous fixture leaves the annotated events probable. Supply a reviewed
         # local cause to isolate the unresolved cross-clip identity.
         duplicate.terminal_cause = "net_error"
         duplicate.terminal_cause_source = "manual_confirmed"
@@ -354,6 +360,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert response.headers["content-encoding"] == "gzip"
         assert "accept-encoding" in response.headers["vary"].lower()
         detail = response.json()
+        assert detail["title"] == "match_001"
         uncompressed = client.get(route, headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in uncompressed.headers
         assert uncompressed.json() == detail
@@ -430,7 +437,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         duplicate_detail = next(
             point
             for point in detail["points"]
-            if point["media"]["clipId"] == "video_000/clip_010"
+            if point["media"]["clipId"] == "match_001/clip_010"
         )
         assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed", "source": "projects_json"}
         assert duplicate_detail["terminalCause"] == "net_error"
@@ -497,7 +504,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             [[0.0, -2.0, -7.0, 1.0], [0.04, -1.5, -5.2, 1.4]],
             [[0.12, 3.0, 12.5, 0.03]],
         ]
-        assert backhand["trajectory"]["input"]["geometryVersion"] == DEFINITION_VERSION
+        assert backhand["trajectory"]["input"]["geometryVersion"] == "s4_geometry.v4"
         assert backhand["trajectory"]["input"]["sceneSchemaVersion"] == 4
         linked = client.get(f"{route}/points/{backhand['pointId']}").raise_for_status().json()
         assert any(shot["id"] == backhand["id"] for shot in linked["shots"])
@@ -579,12 +586,10 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             "coordinateSystem": "court_pair_a_negative_y",
             "input": {
                 "sceneSchemaVersion": 4,
-                "sceneSha256": next(
-                    clip["exports"]["scene/scene"]["sha256"]
-                    for clip in json.loads((fixture.root / "manifest.json").read_text())["clips"]
-                    if clip["clip_id"] == "video_000/clip_009"
-                ),
-                "geometryVersion": DEFINITION_VERSION,
+                "sceneSha256": json.loads(
+                    (fixture.layout.clip_scene_dir("clip_009") / "scene.json").read_bytes()
+                )["exports"]["scene"]["files"]["scene"]["sha256"],
+                "geometryVersion": "s4_geometry.v4",
                 "observationSha256": None,
             },
             "sourceKind": "observed",
@@ -627,16 +632,59 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             )).one()
             attempt.result = "unknown"
         assert client.get(route).status_code == 409
+        with postgres_db.connect() as connection:
+            tables, _ = read_statistics_tables(
+                connection,
+                match_id,
+                owner,
+                "gt",
+                None,
+                None,
+                fixture.manifest_sha256,
+            )
+        ingest = tables["ingest_runs"][0]
+        unmeasured_groups = (
+            ("contact_zone", "contact_zone_boundary_spanned", "geometry"),
+            ("landing_result", "landing_uncertain", "geometry_estimated"),
+            ("landing_result", "landing_estimated", "geometry_estimated"),
+            ("serve_result", "result_unresolved", "geometry_estimated"),
+        )
+        fact_policy = derive_policy(json_export_bytes({
+            "scored_splits": ["train"],
+            "scope": {
+                "owner_team_id": owner,
+                "ingest_run_id": ingest["id"],
+                "match_context_id": match_id,
+            },
+            "inputs": {"ingest": ingest_configuration(ingest)},
+            "held_prediction_groups": [
+                {
+                    "split": "train",
+                    "kind": kind,
+                    "hold_reason": reason,
+                    "prediction_source_kind": source,
+                    "count": 1,
+                    "held_prediction_correct": 0,
+                    "held_prediction_wrong": 0,
+                    "held_prediction_evaluated": 0,
+                }
+                for kind, reason, source in unmeasured_groups
+            ],
+        }))
         updated = generate_statistics(
             postgres_db, match_context_id=match_id, owner_team_id=owner,
             manifest_sha256=fixture.manifest_sha256,
+            fact_policy_payload=fact_policy,
         )
+        assert updated["fact_policy_sha256"] == sha256(fact_policy).hexdigest()
         [previous] = client.get("/v0/matches").raise_for_status().json()
         assert previous["metricsStatus"] == "stale"
+        assert previous["title"] == "match_001"
         assert previous["source"]["generation"] == report["generation"]
         assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
         [published] = client.get("/v0/matches").raise_for_status().json()
         assert published["metricsStatus"] == "current"
+        assert published["title"] == "match_001"
         assert published["source"]["generation"] == updated["generation"]
         estimated = client.get(
             f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
@@ -646,7 +694,8 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert shot["zone"] is None and shot["practicalZone"] == "service_line"
         assert shot["outcome"]["result"] is None
         assert shot["practicalOutcome"] == {
-            "result": "out_long", "sources": ["estimated_landing", "nominal_line_call"],
+            "result": "out_long",
+            "sources": ["estimated_landing", "nominal_line_call", "unverified_estimate"],
         }
         updated_cells = client.get(route).raise_for_status().json()["metrics"]
         [estimate] = [
@@ -661,14 +710,17 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert estimate["evidence"]["practical"]["denominator"] == 1
         assert estimate["evidence"]["practical"]["bySource"] == {
             "estimated_landing": 1, "nearest_bin": 1, "nominal_line_call": 1,
+            "unverified_estimate": 1,
         }
         first_in = next(cell for cell in updated_cells if cell["metricId"] == "serve.first_in_rate" and cell["side"] == "A")
-        assert first_in["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+        estimated_sources = {"estimated_landing": 1, "unverified_estimate": 1}
+        assert first_in["evidence"]["practical"]["bySource"] == estimated_sources
         assert first_in["evidence"]["practical"]["denominator"] == first_in["evidence"]["denominator"] + 1
         refreshed_serves = client.get(f"{route}/serves").raise_for_status().json()
         row = next(row for row in refreshed_serves["serves"] if row["shotId"] == f"s-{shots['e004']}")
         assert (row["result"], row["course"], row["practicalCourse"]) == (None, None, "wide")
-        assert row["practicalCourseSources"] == ["estimated_landing"]
+        assert sorted(row["practicalCourseSources"]) == sorted(estimated_sources)
+        assert row["practicalPopulation"]["result"] == "in"
         course = next(
             cell for cell in refreshed_serves["metrics"] if cell["metricId"] == "serve.course_share"
             and cell["side"] == "A" and cell["condition"] == "serve_side=deuce&point_outcome=won&serve_course=wide"
@@ -676,7 +728,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert course["value"]["value"] == 1.0
         assert course["evidence"]["denominator"] == 0
         assert course["evidence"]["practical"]["denominator"] == 1
-        assert course["evidence"]["practical"]["bySource"] == {"estimated_landing": 1}
+        assert course["evidence"]["practical"]["bySource"] == estimated_sources
 
         with postgres_db.begin() as writable:
             writable.execute(
@@ -1236,7 +1288,7 @@ def test_read_api_rejects_stale_auto_generation(
 ) -> None:
     _analytics_cli(capsys, "db", "upgrade")
     owner = _auto_owner(postgres_db)
-    root, pin, _, links, links_pin, settings = _auto_observations(tmp_path)
+    root, pin, _, _, _, settings = auto_observations(tmp_path)
     receipt = _analytics_cli(
         capsys,
         "ingest",
@@ -1244,16 +1296,12 @@ def test_read_api_rejects_stale_auto_generation(
         "auto",
         "--owner-team",
         owner,
-        "--release-root",
+        "--match-directory",
         str(root),
         "--manifest-sha256",
         pin,
         "--match-settings",
         str(settings),
-        "--auto-identity-dir",
-        str(links),
-        "--identity-links-sha256",
-        links_pin,
         "--clip-boundaries",
         "observed",
     )

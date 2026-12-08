@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "9fbc3ea85679170943350809af8c9d8d986beed8465ed012cf7601327e5e4344",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "167ef7f131cb44b9a977f266e51b10f2",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3782"
+        }
+      ],
+      "reason": "# 再開の指示（#3782）\n\n前のターンは最終報告まで完了していたが、ストリームの再接続エラーが events に残ったため実行基盤が `runtime_failed` と記録し、宣言した待機の結果が自動では渡らなかった。親が job 状態を直接照合した結果を渡す。\n\n## 待機していた local job の結果\n\n| job_id | state | exit_code | 要点 |\n|---|---|---|---|\n| `20261207T153203Z_fb79d284b45a_match-score-postgres-final` | done | 0 | 15 passed, 1 warning（75.98s） |\n| `20261207T153203Z_c6486bafb9b1_prepush` | done | 0 | 418 passed（261.54s）、`Pre-push pytest exited 0` |\n\nどちらも HEAD `09f414a71af64746d5a4b7cc194352710d53a5a3` に対する実行。ログは `tl parent-local-jobs status <job_id>` の `log_path` で読める。\n\n## このターンで行うこと\n\n1. worktree の HEAD が上記と一致し、未コミットの変更がないことを確認する。ずれている場合は差分の理由を確認し、検証をやり直す。\n2. branch を push し、#3782 を閉じる実装PRを ready で作成する（本文は日本語、`Closes #3782`、Acceptance checklist の各項目に対応する証拠を記載）。記録PR #3796 は `Refs` のまま変えない。\n3. PR番号・完全HEAD・検証結果を `state: \"done\"` で返す。\n\n## 変えないこと\n\n- 範囲・受入条件・データの扱い（既存データの変更・移動・削除をしない）は最初の指示どおり。\n- 公開物に選手名・ペア名・メールアドレス・ホームディレクトリの絶対パスを書かない。`match.json` の `sides` の値は PR 本文やログに引用しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b7f3ed364caa4bd99b3217498521e6a1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=76912c8819c38881d4419419dc677db133130eb6c2b769fef1be9aa2a638bcf1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "0deaa0f04e604b07b1ab5fb558892b9b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0b336be22a23424c861967055114f80e",
+      "delegation": {
+        "key": "d-26077d3a3fb94b82b1f2e50512193c9e",
+        "turn": 2
+      },
+      "issue": 3782,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T15:36:50.979523+00:00"
+      },
+      "recorded_at": "2026-12-07T15:36:50.979537+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

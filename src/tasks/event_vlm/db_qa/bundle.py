@@ -16,7 +16,7 @@ from PIL import Image
 from src.tasks.event_vlm.camera_layout import compose_multiview_frame, video_item_count
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 
-from .schema import DbQaRecord
+from .schema import QaRecord
 from .sft_bridge import sha256_file_stream
 
 
@@ -83,7 +83,7 @@ def _decode_camera_frames_batch(
 
 
 def pack_db_qa_media_bundle(
-    records: Sequence[DbQaRecord],
+    records: Sequence[QaRecord],
     raw_video_dir: Path,
     output_dir: Path,
     *,
@@ -112,7 +112,7 @@ def pack_db_qa_media_bundle(
     media_dir.mkdir(parents=True, exist_ok=True)
 
     # Deduplicate by variant_id while preserving deterministic order.
-    unique_records: dict[str, DbQaRecord] = {}
+    unique_records: dict[str, QaRecord] = {}
     for rec in records:
         unique_records.setdefault(rec.variant_id, rec)
     ordered_unique = [unique_records[k] for k in sorted(unique_records.keys())]
@@ -134,7 +134,7 @@ def pack_db_qa_media_bundle(
                     )
 
     # Group by clip_id so each camera MP4 is seeked once per clip.
-    by_clip: dict[str, list[DbQaRecord]] = defaultdict(list)
+    by_clip: dict[str, list[QaRecord]] = defaultdict(list)
     for rec in ordered_unique:
         by_clip[rec.clip_id].append(rec)
 
@@ -235,7 +235,7 @@ def pack_db_qa_media_bundle(
 
 
 def load_bundled_video_payloads(
-    record: DbQaRecord,
+    record: QaRecord,
     bundle_dir: Path,
     manifest: dict[str, Any],
 ) -> tuple[VideoFrames, ...]:

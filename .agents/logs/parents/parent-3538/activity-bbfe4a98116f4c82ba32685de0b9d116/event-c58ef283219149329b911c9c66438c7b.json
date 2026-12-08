@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "740b686ea8614b86a6c8dede8786be0e",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=b8a2ac453f3dfc5867f99227aaab449fb5306844ef69131f37279c4201c3846d; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "e9ec5c9fea4d4800b96395525af649d4",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; PR merged outside this progression",
+      "verifies": []
+    },
+    "id": "c58ef283219149329b911c9c66438c7b",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "bbfe4a98116f4c82ba32685de0b9d116",
+      "delegation": null,
+      "issue": null,
+      "parent": 3538,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "1c0b83db1f7c4125b94ed1857ec98e47"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-06T08:56:25.305738+00:00"
+      },
+      "recorded_at": "2026-12-06T08:56:25.305756+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

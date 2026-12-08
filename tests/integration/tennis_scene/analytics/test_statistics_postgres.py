@@ -37,16 +37,18 @@ from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
-from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
-from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
-from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    shot_attribution_row,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
@@ -656,6 +658,18 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
     assert _find(regenerated, "point.win_rate", ("team", "A"))["id"] != score["id"]
     _cli(capsys, "db", "check")
 
+    legacy = _find(regenerated, "point.win_rate", ("team", "A"))
+    with postgres_db.begin() as connection:
+        tables, policy = statistics_db.read_statistics_tables(
+            connection, ids["match_context_id"], owner, "gt", None, None,
+        )
+        fingerprint = statistics_db._fingerprint(tables, policy, version="analytics_statistics.v18")
+        filters = {**legacy["filters"], "generation": fingerprint}
+        filters["confirmation_evidence"]["practical_estimate"]["version"] = "practical.v1"
+        connection.execute(update(MetricSnapshot).where(MetricSnapshot.id == legacy["id"]).values(filters=filters))
+    assert main(["metrics", "evidence", "--owner-team", str(owner), "--id", str(legacy["id"])]) == 1
+    assert "previous generation" in capsys.readouterr().err
+
 
 def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -678,6 +692,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
         inputs.manifest_sha256,
     ]
     # Downgrade a representable GT ingest and populate the actual pre-stream tables.
+    modern_policy = InputPolicy.for_mode("gt", outcome_gt=FIXTURE_GT_POLICY).to_record()
     with postgres_db.begin() as conn:
         point_ids = conn.scalars(
             select(Point.id).where(Point.match_context_id == ids["match_context_id"]).order_by(Point.id)
@@ -691,9 +706,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
                 subject_type="team", subject_id="A",
                 filters={
                     "mode": "gt",
-                    "input_policy": InputPolicy.for_mode(
-                        "gt", outcome_gt=DEFAULT_OUTCOME_GT_POLICY
-                    ).to_record(),
+                    "input_policy": modern_policy,
                 },
                 bin_version=None, numerator=3, denominator=3, value=3.0,
                 candidate_count=3, resolved_count=3, unknown_count=0,
@@ -710,7 +723,15 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
     _cli(capsys, "db", "upgrade")
     archived = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(exact_id)))[0]
     assert archived["archived"]
-    assert archived["filters"] == {**c2_row["filters"], "archived_by_revision": "0006"}
+    c2_policy = c2_row["filters"]["input_policy"]
+    assert archived["filters"] == {
+        **c2_row["filters"],
+        "input_policy": {
+            **c2_policy,
+            "sources": {fact: modern_policy["sources"][fact] for fact in c2_policy["sources"]},
+        },
+        "archived_by_revision": "0006",
+    }
     _cli(capsys, "db", "downgrade", "0004")
     with postgres_db.begin() as conn:
         metadata = MetaData()
@@ -719,11 +740,14 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
             for name in ("ball_events", "clips", "shot_hitter_estimates", "metric_snapshots", "ingest_runs")
         )
         conn.execute(update(runs).values(definition_version="5"))
+        manifest_column = next(
+            column.name for column in runs.c if column.name.endswith("_manifest_sha256")
+        )
         legacy_filters = conn.scalar(select(snapshots.c.filters).where(snapshots.c.id == exact_id))
-        assert legacy_filters == {"outcome_gt_policy": DEFAULT_OUTCOME_GT_POLICY.to_json()}
+        assert legacy_filters == {"outcome_gt_policy": FIXTURE_GT_POLICY.to_json()}
         shot = conn.execute(select(events).where(events.c.source_event_id == "e004")).mappings().one()
         clip = conn.execute(select(clips).where(clips.c.id == shot["clip_id"])).mappings().one()
-        # The frozen V4 ledger can establish a particular contact in an
+        # The annotation ledger can establish a particular contact in an
         # interval where the full set of contacts cannot be annotated.
         conn.execute(
             update(clips).where(clips.c.id == shot["clip_id"]).values(
@@ -742,7 +766,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
                 rule_version=DEFAULT_THRESHOLDS.rule_version, resolution_status="unresolved",
                 evidence_json={
                     "clip_id": clip["clip_id"], "source_event_id": "e004",
-                    "v4_manifest_sha256": inputs.manifest_sha256,
+                    manifest_column: inputs.manifest_sha256,
                     "scene_npz_sha256": clip["scene_npz_sha256"],
                     "event_component_sha256": shot["provenance_json"]["event_component_sha256"],
                 },
@@ -809,7 +833,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
 def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _cli(capsys, "db", "upgrade", "0006")
+    _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
     inputs = make_ingest_fixture(tmp_path)
     scope = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
@@ -827,6 +851,9 @@ def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
             ).returning(table.c.id)
         ).scalar_one()
 
+    _cli(capsys, "db", "downgrade", "0006")
+    with postgres_db.connect() as conn:
+        legacy_filters = conn.execute(select(table.c.filters).where(table.c.id == snapshot)).scalar_one()
     _cli(capsys, "db", "upgrade")
     [archived] = json.loads(_cli(capsys, "query", "metric_snapshots", "--id", str(snapshot)))
     assert archived["archived"]
@@ -834,7 +861,7 @@ def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
     _cli(capsys, "db", "downgrade", "0006")
     with postgres_db.connect() as conn:
         restored = conn.execute(select(table).where(table.c.id == snapshot)).mappings().one()
-    assert not restored["archived"] and restored["filters"] == filters
+    assert not restored["archived"] and restored["filters"] == legacy_filters
 
 
 def test_unprovable_legacy_events_require_a_new_ingest(

@@ -36,16 +36,12 @@ from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     ONE_POINT_PER_CLIP_INFEASIBLE,
     SequenceRules,
 )
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount
 
 RESULT_VERSION = "match_sequence.v2"
 BOUNDED_RESULT_VERSION = "match_sequence.v4"
 ESTIMATOR = "connected_dp"
-PLAYER_PINS = {
-    "match_default": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
-    "gt_id": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
-}
 FIELDS = (
     "point_start",
     "point_end",
@@ -353,7 +349,7 @@ def _option(
             "reason": option.reason,
             "rejected_contacts": sorted(option.rejected_contacts),
             **contacts,
-            "local_outcome": asdict(point.outcome) if point is not None else None,
+            "local_outcome": point.outcome.to_record() if point is not None else None,
             "serves": [asdict(serve) for serve in point.serves]
             if point is not None
             else [],

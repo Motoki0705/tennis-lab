@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "7e50ed5a753f48c2a7c204d1701b1a25",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=result.json; content_sha256=504b4dc97a59b14d8039a4009a411df9a2ad40e1274b1eb15e5226cdecfb1491; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "797893df0e0348db9b698d03f8152df6",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.result.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['0accf6d5fb8441e297d5e3a87a410e21', 'c4a66d00ffa843cf9f1d72421e434aeb']; 固定HEAD 53e5e2812と指定diffを照合し、PR #2023全体をレビューしました。lease解除時のbreak見落としがmajor 1件あります。対象HEADのCI全14ジョブ・Python成功を確認しました。隔離CPUテストはallowlist未承認で実行できず、実機操作も行っていません。",
+      "verifies": []
+    },
+    "id": "fb63b97f67344460ac3e0c8d8ad7e9ce",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "39598541616d41b8b7922949e1271958",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "1b22d22bdbf140eda2780708eda76370"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T20:59:08.152380+00:00"
+      },
+      "recorded_at": "2026-11-14T20:59:08.152395+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

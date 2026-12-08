@@ -25,14 +25,14 @@ from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
 from src.utils.io import write_json_atomic
 
 from .bundle import load_bundled_video_payloads
-from .schema import DbQaRecord
+from .schema import QA_RECORD_ADAPTER, DbQaRecord, QaRecord
 from .scoring import score_predictions
 
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 
 
 def build_vllm_qa_messages(
-    record: DbQaRecord, videos: Sequence[VideoFrames]
+    record: QaRecord, videos: Sequence[VideoFrames]
 ) -> list[dict[str, Any]]:
     """Build vLLM OpenAI-format chat messages matching DB QA SFT training."""
     return [
@@ -74,14 +74,14 @@ def extract_contact_tool_answer(raw_text: str) -> str:
     return raw_text.strip()
 
 
-def load_val_records(jsonl_path: Path) -> list[DbQaRecord]:
+def load_val_records(jsonl_path: Path) -> list[QaRecord]:
     """Load DB QA records and enforce split == 'val' (never test)."""
-    records: list[DbQaRecord] = []
+    records: list[QaRecord] = []
     for line in jsonl_path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         obj = json.loads(line)
-        rec = DbQaRecord.model_validate(obj.get("record", obj))
+        rec = QA_RECORD_ADAPTER.validate_python(obj.get("record", obj))
         if rec.split != "val":
             raise ValueError(
                 f"eval_vllm only accepts split=='val', got {rec.split!r} ({rec.question_id})"
@@ -102,7 +102,9 @@ def resolve_eval_model_source(
     ``*.safetensors`` weights, absence of unmerged PEFT adapters, and metadata
     validity whenever ``merged_checkpoint.json`` is present.
     """
-    return model_source(snapshot, checkpoint, model=model, require_metadata=False)
+    return Path(
+        model_source(snapshot, checkpoint, model=model, require_metadata=False)
+    )
 
 
 def evaluate_db_qa_vllm(
@@ -186,7 +188,11 @@ def evaluate_db_qa_vllm(
                     {
                         "question_id": rec.question_id,
                         "question_type": rec.question_type,
-                        "provenance_tier": rec.provenance_tier,
+                        "provenance_tier": (
+                            rec.provenance_tier
+                            if isinstance(rec, DbQaRecord)
+                            else rec.adoption_basis.value
+                        ),
                         "camera_count": len(rec.window.camera_ids),
                         "layout": rec.window.layout,
                         "expected": rec.answer.value,

@@ -9,9 +9,11 @@ from types import MappingProxyType
 from typing import Any
 
 from src.tennis_scene.analytics.events import (
+    REFINED_SOURCE,
     coverage_status,
     frame_in_coverage,
     statistically_eligible,
+    validate_contact_refinement_scope,
     validate_coverage,
 )
 from src.tennis_scene.analytics.metrics import (
@@ -46,7 +48,7 @@ from src.tennis_scene.analytics.point_outcome.rule_evidence import (
 from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
 from src.tennis_scene.analytics.point_outcome.scoring import POLICIES, AnchorPolicy
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_scene.clip_studio.project import score_rules_from_dict
+from src.tennis_scene.human_annotation.project import score_rules_from_dict
 from src.utils.tennis_rules import ScoringRules
 
 INGEST_MODES = ("gt", "hybrid", "auto", ANNOTATED_SEQUENCE)
@@ -67,7 +69,7 @@ _GT = {
     "point_winner": ("projects_json",),
     "terminal_cause": (*_GT_TERMINAL, *GT_SOURCE_KINDS),
     "line_call": ("geometry", *_GT_TERMINAL, *GT_SOURCE_KINDS),
-    "serve_attempt": ("manual_confirmed", "derived_v4_score", *GT_SOURCE_KINDS),
+    "serve_attempt": ("manual_confirmed", "derived_annotation_score", *GT_SOURCE_KINDS),
 }
 # The point state machine decides the winner, terminal cause and serve
 # attempts. Score reconstruction is a separate estimator.
@@ -299,7 +301,7 @@ def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
     if mode != "auto" and (
         ingest_mode == "auto" or ingest["projects_json_sha256"] is None
     ):
-        raise ValueError(f"{mode} requires an ingest with a pinned projects.json")
+        raise ValueError(f"{mode} requires an ingest with a pinned match annotation")
 
 
 def _validate_rule_point(
@@ -337,6 +339,10 @@ def _validate_rule_point(
             for key in ("producer", "producer_version", "input_sha256")
         )
         or provenance.get("coverage") != stream["coverage"]
+        or (
+            "unconfirmed_refinement" in provenance
+            and provenance["unconfirmed_refinement"] != stream["provenance_json"].get("unconfirmed_refinement")
+        )
     ):
         raise ValueError("State-machine point provenance disagrees with its rule stream")
 
@@ -350,7 +356,6 @@ def _validate_rule_point(
         or point["terminal_cause"] != outcome.terminal_cause
         or evidence.get("server_side") != outcome.server_side
         or evidence.get("winner_side") != outcome.winner_side
-        or evidence.get("winner_frame") != terminal
         or any(
             field not in evidence or evidence[field] != getattr(outcome, field)
             for field in ("cause_detail", "confidence", "hold_reason", "cause_hold_reason")
@@ -399,8 +404,13 @@ def _validate_rule_point(
         contact(outcome.serve_attempts[0].source_event_id)["frame"]
         if outcome.serve_attempts else None
     )
+    source = outcome.winner_attribution_event_id
+    winner_attribution = contact(source, covered=True, member=True)["frame"] if source else None
+    if evidence.get("winner_attribution_frame") != winner_attribution:
+        raise ValueError("Winner attribution frame disagrees with the rule evidence")
     teams, team_evidence = resolve_rule_teams(
-        pairs, outcome.server_side, first_serve, outcome.winner_side, terminal,
+        pairs, outcome.server_side, first_serve, outcome.winner_side,
+        terminal if terminal is not None else winner_attribution,
     )
     if (
         any(point[field] != value for field, value in teams.items())
@@ -542,7 +552,7 @@ def validate_inputs(
             )
         if clip["annotation_sha256"] is not None or "annotation_provenance" in metadata:
             policy.require("events", "annotation")
-        if metadata.get("clip_studio_score") is not None:
+        if metadata.get("human_annotation_score") is not None:
             policy.require("score", "projects_json")
         if metadata.get("manual_point_supplement") is not None:
             policy.require("terminal_cause", "manual_confirmed")
@@ -550,6 +560,10 @@ def validate_inputs(
     streams = {stream["id"]: stream for stream in tables["event_streams"]}
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
+    validate_contact_refinement_scope(
+        (stream.get("producer"), stream.get("producer_version"))
+        for stream in streams.values()
+    )
     for stream in streams.values():
         source_kind = stream["source_kind"]
         policy.require("events", source_kind)
@@ -559,6 +573,10 @@ def validate_inputs(
                 f"{clip['clip_id']}: Unsupported rule stream producer {stream['producer']!r}. "
                 "Reingest the pinned observations."
             )
+        if stream.get("producer") == REFINED_SOURCE:
+            configuration = stream.get("provenance_json", {}).get("configuration")
+            if not isinstance(configuration, dict) or stream.get("producer_version") != digest_json(configuration):
+                raise ValueError("Contact refinement configuration disagrees with its saved producer version")
         frames = clip["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):

@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "3b51677759814781a8f767c970878181",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=output.json; content_sha256=aaece4c7c9d5d251a86d5c031933091b9450edadbc2d6e7b9d4921741ecffe0e; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "2669f1e6b0e44656acffcce5afdc6971",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.output.json: status=succeeded; verdict=request_changes; exception=False; previous_review_keys=[]; run [private identifier]: 固定HEAD・差分全文・受入条件・テスト・mainとの整合を確認しました。停止継続にmajor 1件があります。対象HEADのPython・Lint・CPU tests全10分割の成功をAPIで確認済みです。隔離テストの再実行はしていません。",
+      "verifies": []
+    },
+    "id": "5257f9bbb7094ce7959dde5c865013f6",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "aea50b0c8e554b578e9916320490c6c7",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "edd15f6b4bbe42cf8232920b78bf6901"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-13T01:50:17.173006+00:00"
+      },
+      "recorded_at": "2026-11-13T01:50:17.173019+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

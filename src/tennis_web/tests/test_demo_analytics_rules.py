@@ -8,15 +8,28 @@ here until the table, and with it the copy, is updated.
 """
 
 import json
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic.alias_generators import to_camel
 
+from src.tennis_scene.analytics.facts.context import Projection
+from src.tennis_scene.analytics.facts.contracts import FactLedger, Scope
+from src.tennis_scene.analytics.facts.observations import (
+    project_contacts,
+    project_geometry,
+)
+from src.tennis_scene.analytics.facts.policy import FactPolicy, group_key
+from src.tennis_scene.analytics.facts.readings import ReadingMode, read_view
+from src.tennis_scene.analytics.facts.shot_outcomes import project_shot_outcomes
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
+from src.tennis_scene.analytics.geometry import LEGACY_BIN_VERSION
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
-from src.tennis_scene.analytics.shot_analysis import ContactZoneEvidence
+from src.tennis_scene.analytics.shot_analysis import (
+    LEGACY_CONTACT_ZONE_VERSION,
+    ContactZoneEvidence,
+)
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import (
     Subject,
@@ -53,6 +66,14 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
             "status": "uncertain" if eligibility == "contact_not_certain" else "certain",
             "subtype": _SUBTYPES.get(stroke, stroke),
             "clip_id": 1,
+            "frame": event_id,
+            "source_event_id": str(event_id),
+            "point_id": 1,
+            "kind": "shot",
+            "event_source": "annotation",
+            "adopted": True,
+            "in_point": True,
+            "statistical_eligible": True,
         },
         attribution=Attribution(
             team=facts["team"], team_missing_reason=facts["teamMissingReason"]
@@ -67,6 +88,13 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
         "ball_event_id": event_id,
         "landing_source_kind": landing["source"] if landing else None,
         "landing_result": landing["result"] if landing else None,
+        "landing_missing_reason": "tracking_gap" if landing is None else None,
+        "first_bounce_frame": None,
+        "line_margin_m": None,
+        "definition_version": "s4_geometry.v4",
+        "bin_version": LEGACY_BIN_VERSION,
+        "profile_id": None,
+        "bins_json": {},
         "contact_y_m": facts["contactY"],
         "outgoing_speed_mps": speed["value"] / 3.6 if speed else None,
         "contact_height_m": height["value"] if height else None,
@@ -75,6 +103,7 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
             "line_call_nominal": landing.get("nominalResult") if landing else None,
             "speed_source_kind": {"outgoing": speed["source"] if speed else None},
             "contact": {"position_source_kind": height["source"] if height else None},
+            "contact_zone": {"version": LEGACY_CONTACT_ZONE_VERSION, "zone": facts["zone"], "missing_reason": facts["zoneMissingReason"]},
         },
     }
     call, hold = geometry_line_evidence((view,), {event_id: geometry})
@@ -83,6 +112,7 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
         1,
         point_reason,
         geometry,
+        geometry_ids=(geometry["id"],),
         zone=ContactZoneEvidence(facts["zone"], facts["zoneMissingReason"]),
         shot_analysis_line_call=call,
         shot_analysis_line_hold=hold,
@@ -121,10 +151,24 @@ def cell_of(case: dict[str, Any]) -> dict[str, Any]:
     condition, metric_id = case["condition"], case["metric"]
     subject, filters = Subject("team", condition["side"]), _filters(condition)
     contacts = [build_contact(i + 1, overrides) for i, overrides in enumerate(case["contacts"])]
+    projection = Projection({
+        "clips": [{"id": 1, "clip_id": "demo", "match_context_id": 1, "split": "train", "fps": 30, "global_start_sec": 0}],
+        "points": [{"id": 1, "match_point_key": "demo-point"}],
+        "ball_events": [shot.views[0].event for shot in contacts],
+        "shot_geometry_features": [shot.geometry for shot in contacts if shot.geometry is not None],
+    })
+    evidence = project_contacts(projection)
+    project_geometry(projection, evidence)
+    project_shot_outcomes(projection, contacts, evidence)
+    ledger = FactLedger(Scope(1, 1, 1), tuple(projection.records.values()))
+    policy = FactPolicy("a" * 64, {}, {"ingest": None}, {
+        group_key(row): None for row in ledger.records if row.prediction is not None
+    })
+    reading = StatisticsReading(read_view(ledger, ReadingMode.PRACTICAL, policy), ledger.records, practical=True, policy=policy)
     cell = _cell(
         METRIC_DEFINITIONS[metric_id], subject,
         (_shot_sample(metric_id, subject, shot, filters) for shot in contacts), filters,
-        practical_samples=(_shot_sample(metric_id, subject, shot, filters, practical=True) for shot in contacts),
+        practical_samples=(_shot_sample(metric_id, subject, shot, filters, reading=reading) for shot in contacts),
     )
     record = cell.record
     snapshot = {
@@ -144,7 +188,7 @@ def cell_of(case: dict[str, Any]) -> dict[str, Any]:
     return {
         "value": practical_metric_value(strict, practical).model_dump(by_alias=True, mode="json"),
         "strictValue": strict.model_dump(by_alias=True, mode="json"),
-        "practical": {to_camel(key): value for key, value in asdict(practical).items()},
+        "practical": {to_camel(key): value for key, value in practical.to_record().items()},
         "evidence": {
             "status": record.status,
             "estimateKind": record.estimate_kind,

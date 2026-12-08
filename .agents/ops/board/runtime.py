@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -24,12 +24,14 @@ from herdr_labels.coordination import (
 from lib.agent_events import parse_json
 from lib.agy_session import AgyTui
 from parent.policy import ACTIVE
+from runtime.context import repo_root
+from worker_status.action_summary import summarize_actions
 from worker_status.records import claude_messages, tail, timed_text, timestamp
 from worker_status.safety import Guard
 
 from .access import registry
 from .errors import BoardError
-from .safety import public, truncate
+from .safety import PublicGuard, truncate
 from .service import STATES, _runtime_state
 
 PRIVATE_KEYS = ("pane_id", "terminal_id", "cwd", "foreground_cwd")
@@ -120,21 +122,25 @@ def _block_text(content: Any, kind: str) -> list[str]:
     ]
 
 
-def _codex_messages(event: dict[str, Any]) -> tuple[str | None, list[str]]:
+def _codex_messages(
+    event: dict[str, Any],
+) -> tuple[str | None, str, list[str]]:
     payload = event.get("payload")
     if not isinstance(payload, dict):
-        return None, []
+        return None, "action", []
     item = payload
+    kind = "action"
     parts: list[str] = []
     if event.get("type") == "response_item":
         if item.get("type") == "message" and item.get("role") == "assistant":
             parts = _block_text(item.get("content"), "output_text")
         elif item.get("type") == "reasoning":
+            kind = "reasoning"
             parts = _block_text(item.get("summary"), "summary_text")
     elif event.get("type") == "event_msg" and payload.get("type") == "item_completed":
         completed = payload.get("item")
         if not isinstance(completed, dict):
-            return None, []
+            return None, "action", []
         item = completed
         if item.get("type") in ("AgentMessage", "agent_message"):
             text = item.get("text")
@@ -149,12 +155,13 @@ def _codex_messages(event: dict[str, Any]) -> tuple[str | None, list[str]]:
         elif item.get("type") == "Reasoning" and isinstance(
             item.get("summary_text"), list
         ):
+            kind = "reasoning"
             parts = [text for text in item["summary_text"] if isinstance(text, str)]
     item_id = item.get("id")
-    return (item_id if isinstance(item_id, str) else None), parts
+    return (item_id if isinstance(item_id, str) else None), kind, parts
 
 
-def _agy_messages(event: dict[str, Any]) -> list[str]:
+def _agy_messages(event: dict[str, Any]) -> list[tuple[str, str]]:
     if event.get("type") == "PLANNER_RESPONSE":
         # The local CLI transcript flattens the planner's text fields.
         values = (event.get("thinking"), event.get("content"))
@@ -167,7 +174,11 @@ def _agy_messages(event: dict[str, Any]) -> list[str]:
         values = (planner.get("thinking"), planner.get("response"))
     else:
         return []
-    return [value for value in values if isinstance(value, str)]
+    return [
+        (kind, value)
+        for kind, value in zip(("reasoning", "action"), values, strict=True)
+        if isinstance(value, str)
+    ]
 
 
 def session_summary(
@@ -180,7 +191,11 @@ def session_summary(
     limit: int = 20,
 ) -> dict[str, Any]:
     """Publish a bounded chronological tail of the assistant's text and summaries."""
-    empty: dict[str, Any] = {"messages": [], "tail_truncated": False}
+    empty: dict[str, Any] = {
+        "messages": [],
+        "action": summarize_actions(guard, ()),
+        "tail_truncated": False,
+    }
     if (
         engine not in {"agy", "claude", "codex"}
         or not session_id
@@ -198,7 +213,7 @@ def session_summary(
         lines, truncated, _, _ = tail(path, tail_bytes)
     except OSError:
         return empty
-    messages: list[tuple[str, str | None]] = []
+    messages: list[tuple[str, str, str | None]] = []
     seen_ids: set[str] = set()
     for _, _, raw in lines:
         try:
@@ -208,29 +223,40 @@ def session_summary(
         if not isinstance(event, dict):
             continue
         if engine == "codex":
-            item_id, parts = _codex_messages(event)
-            if item_id and any(text.strip() for text in parts):
+            item_id, kind, texts = _codex_messages(event)
+            if item_id and any(text.strip() for text in texts):
                 if item_id in seen_ids:
                     continue
                 seen_ids.add(item_id)
+            parts = [(kind, text) for text in texts]
         elif engine == "claude":
-            parts = [text for _, text in claude_messages(event)]
+            parts = [
+                ("reasoning" if kind == "thinking" else "action", text)
+                for kind, text in claude_messages(event)
+            ]
         else:
             parts = _agy_messages(event)
         when = None
         with suppress(ValueError, OverflowError):
             when = timestamp(event.get("timestamp", event.get("created_at")))
-        for text in parts:
-            if text.strip() and (not messages or messages[-1][0] != text):
-                messages.append((text, when))
+        for kind, text in parts:
+            if text.strip() and (not messages or messages[-1][:2] != (text, kind)):
+                messages.append((text, kind, when))
+    recent = messages[-limit:]
     return {
-        "messages": [timed_text(guard, text, when) for text, when in messages[-limit:]],
+        "messages": [
+            {"kind": kind, **timed_text(guard, text, when)}
+            for text, kind, when in recent
+        ],
+        "action": summarize_actions(
+            guard, [(text, when) for text, kind, when in recent if kind == "action"]
+        ),
         "tail_truncated": truncated or len(messages) > limit,
     }
 
 
 def _project(
-    rows: list[dict[str, Any]], secrets: Mapping[str, Any], env: Mapping[str, str]
+    rows: list[dict[str, Any]], guard: PublicGuard
 ) -> list[dict[str, Any]]:
     """Public agent rows. Titles with private values are redacted, never shown."""
     counts: Counter[str] = Counter()
@@ -249,10 +275,10 @@ def _project(
             raise ValueError("invalid agent title")
         title_status = "available"
         try:
-            public(title, secrets, env)
+            guard.check(title)
             shortened = truncate(title, 200)
             if shortened != title:
-                public(shortened, secrets, env)
+                guard.check(shortened)
             title = shortened
         except BoardError:
             title, title_status = "", "redacted"
@@ -267,18 +293,6 @@ def _project(
             }
         )
     return result
-
-
-def snapshot(env: Mapping[str, str]) -> dict[str, Any]:
-    """Observe all running local Herdr servers without assigning board identities."""
-    try:
-        rows = [agent for server in _servers(env) for agent in server.agents]
-        secrets = _private(rows)
-        result = _project(rows, secrets, env)
-        public(result, secrets, env)
-        return {"agents": result, "observed_at": datetime.now(UTC).isoformat()}
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        raise BoardError("Herdr runtime overview unavailable or inconsistent") from None
 
 
 def _native_session(row: dict[str, Any]) -> str | None:
@@ -311,19 +325,34 @@ def _agy_conversation(server: Server, agent: dict[str, Any]) -> str | None:
     return None
 
 
+def _repo_directory(agent: dict[str, Any], root: Path) -> bool:
+    cwd = agent.get("foreground_cwd")
+    if cwd is None or cwd == "":
+        cwd = agent.get("cwd")
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        return False
+    try:
+        resolved = Path(cwd).resolve(strict=True)
+        return resolved.is_relative_to(root) and resolved.is_dir()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def sessions(env: Mapping[str, str]) -> dict[str, Any]:
-    """Herdr agents for the execution graph, joined to live parents by identity only.
+    """Herdr agents for execution status, joined to live parents by identity only.
 
     A parent joins one agent when its confirmed owner record (herdr_labels) or
     Herdr's native session reference identifies exactly one terminal. The same
     session open in several terminals, disagreeing sources, or one terminal claimed
-    by several sessions are reported as ambiguous instead of choosing one. Titles,
-    focus and working directories are never used for joining.
+    by several sessions are left unmatched. Titles, focus and working directories
+    are never used for joining.
 
     The result is private to the server process: `parents[*].index` points into
     `sessions`, whose rows are public. Keys are one-way digests of Herdr scope and
     terminal, stable across observations for UI selection. Conversation references
-    and redaction inputs stay here so local polling can read new transcript lines.
+    and redaction inputs stay here so each observation can read transcript tails.
+    Only unclaimed terminals with a confirmed repository directory can be listed
+    as unregistered sessions.
     """
     try:
         parents = registry(env)
@@ -344,6 +373,8 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
         assignments = {
             key: row for key, row in sorted(parents.items()) if row["status"] in ACTIVE
         }
+        identities = {row["session"] for row in assignments.values()}
+        registered: set[int] = set()
         observed: dict[str, dict[str, Any]] = {}
         for identity in dict.fromkeys(row["session"] for row in assignments.values()):
             engine, _, session = identity.partition(":")
@@ -376,44 +407,27 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
                 if native_id == session and rows[index]["agent"] == engine
             }
             found = owned | opened
-            if (
-                len(opened) > 1
-                or len(owned) > 1
-                or (owned and opened and owned != opened)
-            ):
-                status, method, index_ = "ambiguous", None, None
-            elif found:
-                status, index_ = "matched", next(iter(found))
-                method = (
-                    "owner_native"
-                    if owned and opened
-                    else "owner"
-                    if owned
-                    else "native"
-                )
-            else:
-                status, method, index_ = "absent", None, None
+            registered.update(found)
+            if len(found) != 1:
+                continue
+            method = "owner_native" if owned and opened else "owner" if owned else "native"
             observed[identity] = {
-                "status": status,
                 "method": method,
-                "index": index_,
+                "index": next(iter(found)),
             }
-        claimed: dict[int, set[str]] = defaultdict(set)
-        for identity, match in observed.items():
-            if match["index"] is not None:
-                claimed[match["index"]].add(identity)
-        for match in observed.values():
-            if match["index"] is not None and len(claimed[match["index"]]) > 1:
-                match.update(status="ambiguous", method=None, index=None)
+        claimed = Counter(match["index"] for match in observed.values())
+        matched = {
+            identity: match
+            for identity, match in observed.items()
+            if claimed[match["index"]] == 1
+        }
         session_ids = {
             row_key: session_id
             for row_key, session_id in zip(keys, native, strict=True)
             if session_id is not None
         }
-        for identity, match in observed.items():
-            if match["index"] is not None:
-                row_key = keys[match["index"]]
-                session_ids[row_key] = identity.partition(":")[2]
+        for identity, match in matched.items():
+            session_ids[keys[match["index"]]] = identity.partition(":")[2]
         for (server, agent), row_key in zip(located, keys, strict=True):
             if agent.get("agent") != "agy" or row_key in session_ids:
                 continue
@@ -424,22 +438,31 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
         secrets = {**parents, **private}
         if registry(env) != parents:
             raise BoardError("parent registry changed during Herdr lookup; retry")
-        public_rows = _project(rows, secrets, env)
+        guard = PublicGuard(secrets, env)
+        public_rows = _project(rows, guard)
         for row, row_key in zip(public_rows, keys, strict=True):
             row["key"] = row_key
-        public(public_rows, secrets, env)
+        guard.check(public_rows)
+        live = {
+            key: {**match, "owner": row}
+            for key, row in assignments.items()
+            if (match := matched.get(row["session"])) is not None
+            and public_rows[match["index"]]["state"] in STATES
+        }
+        repo = repo_root().resolve()
+        unregistered = {
+            key
+            for index, (key, agent) in enumerate(zip(keys, rows, strict=True))
+            if index not in registered
+            and f"{agent['agent']}:{session_ids.get(key, '')}" not in identities
+            and _repo_directory(agent, repo)
+        }
         return {
             "observed_at": datetime.now(UTC).isoformat(),
             "sessions": public_rows,
-            "parents": {
-                key: {
-                    **observed[row["session"]],
-                    "generation": row["generation"],
-                    "assignment": row["status"],
-                }
-                for key, row in assignments.items()
-            },
+            "parents": live,
             "session_ids": session_ids,
+            "unregistered": unregistered,
             "private": private,
         }
     except BoardError:

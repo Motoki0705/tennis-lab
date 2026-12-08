@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from time import perf_counter
@@ -69,6 +70,7 @@ def infer_local_point(
     opening: CourtRoster | None,
     *,
     bounded_contacts: bool = False,
+    serving_players: Mapping[str, str | int] | None = None,
 ) -> LocalPoint:
     events = clip.events_in_window(segment.start, segment.end)
     track = clip.track
@@ -100,6 +102,15 @@ def infer_local_point(
             excluded_contact_windows=clip.flight_contact_windows()
             if bounded_contacts
             else (),
+            one_point_per_clip=(
+                bounded_contacts and segment.start == 0 and segment.end == len(track.valid)
+                and clip.added_point_boundary is None
+            ),
+            serving_players=serving_players,
+            dead_ball_windows=clip.dead_ball_windows,
+            restart_blockers=clip.restart_blockers,
+            unadopted_shot_frames=clip.unadopted_shot_frames,
+            ball_out_of_reach=clip.ball_out_of_reach,
         )
     by_id = {event.source_event_id: event for event in events}
     serves = []
@@ -120,6 +131,9 @@ def infer_local_point(
     terminal = by_id.get(point.terminal_event_id or "")
     if timing is not None and terminal is not None:
         terminal_roster = clip.contact_roster(terminal)
+    elif (source := point.winner_attribution_event_id) is not None:
+        anchor = by_id.get(source)
+        terminal_roster = clip.contact_roster(anchor) if anchor is not None else None
     else:
         terminal_roster = (
             None if point.terminal_frame is None else clip.roster(point.terminal_frame)

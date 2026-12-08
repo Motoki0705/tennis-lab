@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ef748e3a4f7c69fd5bc771c777c881f6fc5db02fe0577c51d431507d412079d5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3721"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "4160641c41a44287a4eb0df169ad2bb3",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3721"
+        }
+      ],
+      "reason": "PR #3725 のマージ後、実環境でblockerの直送が動きました（PR #3739: blocker 6件が作成ワーカーへ渡り、全件修正、親の操作なしでマージ）。その後に #3721 の範囲の不具合を1件見つけました。新しいPRで直してください（Issueは閉じていますが、同じ子の続きとして扱います）。\n\n## 観測（2026-12-07、世代 000093-7ff074e11a37、親 #3700・子 #3722）\n\n- 親は `receive-worker` で子 #3722 のワーカー結果（結果ID d2b7c81b…）を受領し、`review-request` を出した。CLIがblockerを作成ワーカーへ直送し、ワーカーの修正ターンが完了した。親には `blockers_resolved` と `completed` が届いた。\n- マージ後、同じワーカーへ続きの依頼をするため `delegate --child 3722 --resume --result-id d2b7c81b… --instruction-file F` を実行すると、`applied: request_saved`、`launch_state: rejected_before_start`、`reason: worker result is no longer the latest turn`、`next_actions: [{\"command\": \"delegate\", \"repeat_request\": true}]` が返った。\n- CLIが起動した修正ターンの結果は親の受領対象に現れず（親の記録にある #3722 の結果IDは d2b7c81b… だけ）、`blockers_resolved`・`completed` の出来事にも再開に使える結果IDがない。`receive-worker --child 3722` は進行の `completed` を返すだけだった。\n- 結果として、直送で修正ターンを経たワーカーへ、親は同じセッションで続きを依頼できない。案内された「同じ依頼の繰り返し」でも解決しない。親は別の子Issueを起票して新しいワーカーに委任して回避した。\n\n## 求める結果\n\n- CLIが直送した修正ターンの後でも、親が同じセッションのワーカーへ続きを依頼できる。そのために必要な識別子は、親が受け取る出来事か、子を指定した照会から1操作で得られる。\n- 再開できない場合の応答は、原因と、実際に通る次の操作を示す。通らない操作を案内しない。\n- 上の筋書き（結果の受領 → レビュー依頼 → 直送の修正ターン → マージ → 続きの依頼）を回帰テストに含める。\n\n並行して #3743（親CLIの応答による案内）と #3755（定期回収の規模）のワーカーが動いています。競合したら取り込んでください。直し方は任せます。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "fb375210b6d54d14951709af732174e6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=3c9ddb6b56567cdec0aa4546840c1003b8e1800e026fcaf5dc856a13fcc980ca; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "cff02abea4e945fe802995813eb8d7be",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a57c124f1fb64720a0fa9e3dc3e4628e",
+      "delegation": {
+        "key": "d-00c8309e2b3d4336a3e1e29d23010ece",
+        "turn": 5
+      },
+      "issue": 3721,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:19:12.522675+00:00"
+      },
+      "recorded_at": "2026-12-07T12:19:12.522693+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

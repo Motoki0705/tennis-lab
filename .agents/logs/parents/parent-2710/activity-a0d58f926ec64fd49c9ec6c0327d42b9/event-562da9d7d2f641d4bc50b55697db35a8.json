@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "88455cd869b241a2bfb27d267470ccd9"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "計算条件は変えない",
+          "expected_result": "SDSの状態、次段の投入、#3233更新",
+          "id": "49783a19c0c647928591a26a311000fd",
+          "instruction": "LSF jobと手元MPMを照合し、次段（rollout・描画・QA・強度分布）を投入、待機を作り直す",
+          "operation": "continue_ai",
+          "summary": "w2担当がLSFの本番SDSと手元MPMの状態を確かめ、次段を投入する",
+          "target": "helper w2"
+        }
+      ],
+      "reason": "手元の再起動でw2のローカル待機jobと待機controllerが止まった。meiji-iaのLSF本番SDSの状態を確かめて続ける。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=e9d217631130d3ce791d40f137433524a4e6496cbca750793dc2e9660d39033b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "562da9d7d2f641d4bc50b55697db35a8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a0d58f926ec64fd49c9ec6c0327d42b9",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T23:52:30.992671+00:00"
+      },
+      "recorded_at": "2026-12-04T23:52:30.992690+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

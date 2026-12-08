@@ -26,7 +26,7 @@ Node.js 24、npm（`package-lock.json` をコミットしている）。
 
 ### 招待制のブラウザ検証
 
-[ローカル Web 開発用 DB](../deployment/README.md#開発用-postgresql-17) を準備し、`TENNIS_WEB_BROWSER_DATABASE_URL` にその管理用 URL、`TENNIS_WEB_BROWSER_MATCH_ID` に V6 の集計がある `match_contexts.id` を指定します。`src/tennis_web/frontend` で以下を実行します。試験用 FastAPI が同じ DB の一時 Web スキーマを使い、終了時に削除します。Google OAuth の代わりに試験用セッションを使い、申請・別プロセスの管理 CLI による承認と停止・履歴遷移・ログアウトを確認します。
+[ローカル Web 開発用 DB](../deployment/README.md#開発用-postgresql-17) を準備し、`TENNIS_WEB_BROWSER_DATABASE_URL` にその管理用 URL、`TENNIS_WEB_BROWSER_MATCH_ID` に 試合の集計がある `match_contexts.id` を指定します。`src/tennis_web/frontend` で以下を実行します。試験用 FastAPI が同じ DB の一時 Web スキーマを使い、終了時に削除します。Google OAuth の代わりに試験用セッションを使い、申請・別プロセスの管理 CLI による承認と停止・履歴遷移・ログアウトを確認します。
 
 ```bash
 TENNIS_WEB_DATA_SOURCE=api TENNIS_WEB_AUTH_MODE=required npm run build
@@ -78,7 +78,7 @@ npm run test:e2e:auth
 
 ### ショット別・エリア別
 
-サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（`contact_zone.v1` の5区分）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。型は [types.ts](src/lib/contract/types.ts) と `backend/openapi.json` にある。
+サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（[打点ゾーンの5区分](../../tennis_scene/analytics/README.md#stroke-and-contact-zone-analysis)）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。型は [types.ts](src/lib/contract/types.ts) と `backend/openapi.json` にある。
 
 - `shot.*` の定義が無い世代では「集計がまだ作られていません」と示す。[shot-analysis.ts](src/lib/contract/shot-analysis.ts) がページ間の世代・総数・行の契約を照合する。5つのミス率について `outcome` と `zone` が厳格な集計の根拠に、`practicalOutcome` と `practicalZone` が表示する分母・分子・推定の内訳に一致することを確かめる。
 - 一覧・コート図・結果の絞り込みは `practicalOutcome` を使う。打球ごとの経路や保留理由は一覧の結果に付いたツールチップで確認できる。エリア別は `practicalZone` を使い、種類別の5区分には種類不明とセンターボレーを入れない。試合全体の判定件数は折りたたみで確認できる。

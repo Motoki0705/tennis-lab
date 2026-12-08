@@ -22,8 +22,17 @@ from src.tennis_scene.analytics.db.geometry import (
 )
 from src.tennis_scene.analytics.db.identity import store_auto_linked_clips
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
-from src.tennis_scene.analytics.events import stream_coverage
-from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
+from src.tennis_scene.analytics.events import (
+    stream_coverage,
+    validate_contact_refinement_scope,
+)
+from src.tennis_scene.analytics.geometry import FittedRacketContact
+from src.tennis_scene.analytics.hitter import (
+    HitterScene,
+    estimate_hitter,
+    fitted_court_side,
+)
+from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.auto import (
     AutoClip,
     AutoRelease,
@@ -163,13 +172,17 @@ def _store_auto_clip(
         player_side = event.court_side
         estimate = None
         if event.kind == "shot" and record.statistical_eligible:
+            fit = event.fit if isinstance(event, FittedRacketContact) else None
             estimate = estimate_hitter(
                 scene,
                 frame=event.frame,
                 frame_uncertainty=ceil(event.frame_uncertainty or 0),
                 court_side=player_side,
+                contact_fit=fit,
             )
-            if estimate.resolution_status == "resolved" and not player_side:
+            if fit is not None:
+                player_side = fitted_court_side(estimate, fit)
+            elif estimate.resolution_status == "resolved" and not player_side:
                 player_side = int(estimate.evidence_json["best_contact"]["player_side"])
         point = next((item for item in points if item.contains(event.frame)), None)
         event_id = _insert(
@@ -181,7 +194,7 @@ def _store_auto_clip(
                 "event_stream_id": stream_id,
                 "source_event_id": event.source_event_id,
                 "frame": event.frame,
-                "time_s": event.frame / scene.fps,
+                "time_s": event.center / scene.fps,
                 "frame_uncertainty": ceil(event.frame_uncertainty or 0),
                 "kind": event.kind,
                 "subtype": event.subtype,
@@ -279,6 +292,9 @@ def persist_auto_ingest(
 ) -> dict[str, Any]:
     if release.windowed and oracle_clip_boundaries:
         raise ValueError("A detector window release requires observed point boundaries")
+    validate_contact_refinement_scope(
+        (clip.stream.producer, clip.stream.producer_version) for clip in release.clips
+    )
     raw_match = settings.match.to_dict()
     sport = raw_match["rules"]["type"]
     boundaries: BoundaryKind = "oracle_clip" if oracle_clip_boundaries else "observed"
@@ -296,6 +312,7 @@ def persist_auto_ingest(
         "oracle_clip_boundaries": oracle_clip_boundaries,
         "event_source": release.clips[0].stream.source_kind,
         "identity_links_sha256": sidecars.links_sha256,
+        "court_pair_assignment_version": ASSIGNMENT_VERSION,
         "match_settings_sha256": settings.sha256,
         "match_format": settings.match_format,
         "initial_score": settings.initial_score,
@@ -337,7 +354,7 @@ def persist_auto_ingest(
         "owner_team_id": owner,
         "dataset_id": release.dataset_id,
         "video_id": release.video_id,
-        "v4_manifest_sha256": release.manifest_sha256,
+        "match_manifest_sha256": release.manifest_sha256,
         "projects_json_sha256": None,
         "manual_supplement_sha256": None,
         "derived_inputs_sha256": digest_json(summary),

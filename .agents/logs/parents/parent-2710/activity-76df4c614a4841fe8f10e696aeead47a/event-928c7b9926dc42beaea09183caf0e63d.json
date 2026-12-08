@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "c42ddb1259a444858ac138ba6bd78d27"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "論文設定・seed・計算は変えない。計算を変える修正は入れずに返す",
+          "expected_result": "雨の停止原因、霧の後段の投入、#3233更新",
+          "id": "8e937ec5d4c8410299449505bbef712e",
+          "instruction": "同じseed・入力で3更新目を再現し勾配の状態と最初の非有限tensorを記録、霧の後段を入口照合付きで投入",
+          "operation": "continue_ai",
+          "summary": "w2担当が雨の3更新目の停止原因を固定条件で切り分け、霧の後段を準備する",
+          "target": "helper w2"
+        }
+      ],
+      "reason": "雨の本番SDSが3更新目のRGB勾配検査で停止したが、欠落・全ゼロ・非有限の区別が無い。固定条件での診断は計算を変えないので親の判断で許可する。計算を変える修正は人間の判断事項として返させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=8ab277eccb43ca7e4d9b252cb01c1f75a1caf0549248cb7d740c78edac0e72d5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "928c7b9926dc42beaea09183caf0e63d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "76df4c614a4841fe8f10e696aeead47a",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T00:23:18.018342+00:00"
+      },
+      "recorded_at": "2026-12-05T00:23:18.018368+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

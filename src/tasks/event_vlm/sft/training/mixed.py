@@ -20,7 +20,7 @@ from torch.utils.data import Dataset
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.camera_layout import VideoLayout, sample_cameras
 from src.tasks.event_vlm.db_qa.bundle import load_bundled_video_payloads
-from src.tasks.event_vlm.db_qa.schema import DbQaRecord
+from src.tasks.event_vlm.db_qa.schema import QA_RECORD_ADAPTER, QaRecord
 from src.tasks.event_vlm.db_qa.sft_bridge import encode_db_qa_for_sft
 from src.tasks.event_vlm.inputs import InputSettings
 from src.tasks.event_vlm.schema import require_training_split
@@ -159,14 +159,14 @@ def prepare_mixed_inputs(
 
     # Load balanced DB QA train records (strictly split=='train').
     db_qa_jsonl_sha256 = sha256_file(db_qa_balanced_jsonl)
-    db_qa_records: list[tuple[int, DbQaRecord]] = []
+    db_qa_records: list[tuple[int, QaRecord]] = []
     for line_idx, line in enumerate(
         db_qa_balanced_jsonl.read_text(encoding="utf-8").splitlines()
     ):
         if not line.strip():
             continue
         raw_obj = json.loads(line)
-        rec = DbQaRecord.model_validate(raw_obj.get("record", raw_obj))
+        rec = QA_RECORD_ADAPTER.validate_python(raw_obj.get("record", raw_obj))
         require_training_split(rec.split)
         db_qa_records.append((line_idx, rec))
     if not db_qa_records:

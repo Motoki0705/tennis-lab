@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
-import errno
 import json
 import os
 import shutil
@@ -18,16 +16,15 @@ from src.synthetic_data_generation.pipeline.contracts import (
     StagePublicationResult,
 )
 from src.synthetic_data_generation.pipeline.workspace import SceneWorkspace
+from src.utils.atomic_rename import (
+    RENAME_EXCHANGE,
+    RENAME_NOREPLACE,
+    AtomicPublicationUnavailableError,
+)
+from src.utils.atomic_rename import renameat2 as _renameat2
 
-_AT_FDCWD = -100
-_RENAME_NOREPLACE = 1
-_RENAME_EXCHANGE = 2
 _TRANSACTION_SCHEMA = "stage_owner_exchange_v1"
 _TRANSACTION_FILE = "transaction.json"
-
-
-class AtomicPublicationUnavailableError(OSError):
-    """The host or workspace filesystem lacks the required rename authority."""
 
 
 RenameOperation = Callable[[Path, Path, int], None]
@@ -233,7 +230,7 @@ class StagePublisher:
         left.mkdir(parents=True, exist_ok=False)
         right.mkdir(parents=False, exist_ok=False)
         try:
-            self.rename_operation(left, right, _RENAME_EXCHANGE)
+            self.rename_operation(left, right, RENAME_EXCHANGE)
         finally:
             if probe.exists() and not probe.is_symlink():
                 shutil.rmtree(probe)
@@ -286,9 +283,9 @@ class StagePublisher:
         )
         _fsync_directory(self.transaction)
         if replaced_existing:
-            self.rename_operation(self.staging, self.owner, _RENAME_EXCHANGE)
+            self.rename_operation(self.staging, self.owner, RENAME_EXCHANGE)
         else:
-            self.rename_operation(self.staging, self.owner, _RENAME_NOREPLACE)
+            self.rename_operation(self.staging, self.owner, RENAME_NOREPLACE)
         _fsync_directory(self.owner.parent)
         self._clear_transaction()
         return StagePublicationResult(
@@ -344,52 +341,7 @@ def exchange_owner_directories(source: Path, destination: Path) -> None:
         raise ValueError("Owner exchange requires two ordinary directories.")
     # No fallible operation may follow the exchange: callers must know whether
     # ownership changed before attempting their rollback.
-    _renameat2(source, destination, flags=_RENAME_EXCHANGE)
-
-
-def _renameat2(source: Path, destination: Path, *, flags: int) -> None:
-    """Invoke Linux renameat2 directly; never substitute a sequential fallback."""
-    if flags not in {_RENAME_NOREPLACE, _RENAME_EXCHANGE}:
-        raise ValueError(f"Unsupported renameat2 flags: {flags}.")
-    libc = ctypes.CDLL(None, use_errno=True)
-    renameat2 = getattr(libc, "renameat2", None)
-    if renameat2 is None:
-        raise AtomicPublicationUnavailableError(
-            errno.ENOSYS,
-            "Linux renameat2 is unavailable; atomic publication is required.",
-        )
-    renameat2.argtypes = (
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_uint,
-    )
-    renameat2.restype = ctypes.c_int
-    result = renameat2(
-        _AT_FDCWD,
-        os.fsencode(source),
-        _AT_FDCWD,
-        os.fsencode(destination),
-        flags,
-    )
-    if result == 0:
-        return
-    error_number = ctypes.get_errno()
-    if error_number in {
-        errno.ENOSYS,
-        errno.EXDEV,
-        errno.EINVAL,
-        errno.EOPNOTSUPP,
-        errno.ENOTSUP,
-    }:
-        raise AtomicPublicationUnavailableError(
-            error_number,
-            "Workspace filesystem lacks required atomic directory rename authority.",
-            str(source),
-            str(destination),
-        )
-    raise OSError(error_number, os.strerror(error_number), str(source), str(destination))
+    _renameat2(source, destination, flags=RENAME_EXCHANGE)
 
 
 def _write_transaction(

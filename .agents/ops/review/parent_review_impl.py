@@ -6,14 +6,25 @@ import fcntl
 import hashlib
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from json import JSONDecodeError
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any, Literal
 
 from dispatcher.runtime import Runtime, alive, capacity_refusal, gate
 from lib.agent_events import runtime_errors_failed
 from lib.d_capacity import CapacityError
-from lib.ops_review.parent_review_policy import marker, parse_output
+from lib.ops_review.parent_review_policy import (
+    LEGACY_BLOCKER_SCHEMA_DIGEST,
+    marker,
+    parse_archived_output,
+    parse_output,
+    saved_result,
+)
 from lib.ops_review.progression import (
+    GITHUB_RETRY_DELAYS,
+    RetryReviewPublication,
+    is_transient_read,
     read,
     review_attempt,
     review_launch_directory,
@@ -29,7 +40,7 @@ from lib.ops_review.review_workspace import (
 )
 from lib.review_settings import policy_agent, runtime_view
 from parent.execution import requirement_body
-from parent.github import GitHub
+from parent.github import GitHub, GitHubWriteError
 from parent.policy import closing_issues, digest, object_value
 from parent.session import ParentSession
 from parent.snapshot import snapshot
@@ -40,6 +51,13 @@ OPS = ops_root()
 HERE = OPS / "review"
 MAX_REVIEW_ATTEMPTS = 3
 RETRYABLE_END_REASONS = {"runtime_error", "startup_failed", "usage_limit"}
+# Both former broad-review schemas occur in persisted runner evidence. Only a
+# completed and matching launch pinned to one of those schemas can recover its
+# archived final through the adapter.
+ARCHIVED_SCHEMA_DIGESTS = {
+    "5301f5b05194ef1c1831b49309976138f5cbc97a4b5f76c28097cf5378e33e09",
+    "5a03415a1f26aa88e20b0f7bb31f39fe88939dddad956f0df1fb96e08e4a4a45",
+}
 RUNTIME_INITIALIZATION_FILES = {
     "session.lock",
     "review-selection.json",
@@ -69,14 +87,25 @@ def save_execution(
     )
 
 
-def saved_request(review_dir: Path, request: dict[str, Any]) -> dict[str, Any]:
+def saved_request(
+    review_dir: Path,
+    request: dict[str, Any],
+    *,
+    withdrawn: frozenset[int] = frozenset(),
+) -> dict[str, Any]:
     saved = read(review_dir / "request.json")
+    saved_prs = [p["number"] for p in saved["prs"]]
+    expected = [
+        p["number"]
+        for p in request["prs"]
+        if p["number"] in saved_prs or p["number"] not in withdrawn
+    ]
     if (
         any(
             saved.get(key) != request[key]
             for key in ("review_run_id", "repo", "parent_issue", "instruction")
         )
-        or [p["number"] for p in saved["prs"]] != [p["number"] for p in request["prs"]]
+        or saved_prs != expected
         or {
             **saved["authorization"],
             "generation": request["authorization"]["generation"],
@@ -85,6 +114,18 @@ def saved_request(review_dir: Path, request: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("saved review intent does not match progression")
     return saved
+
+
+def recover_request(review_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
+    prs = review_targets(state, include_withdrawn=True)
+    withdrawn = frozenset(
+        p["number"]
+        for p in prs
+        if state["targets"][str(p["number"])]["stage"] == "withdrawn"
+    )
+    return saved_request(
+        review_dir, {**state["request"], "prs": prs}, withdrawn=withdrawn
+    )
 
 
 def require_matching_runtime(
@@ -184,6 +225,12 @@ def comparison_snapshot(
     if rebound and entry["merge_base_sha"] != target["merge_base_sha"]:
         raise ValueError(
             f"PR #{entry['number']}: reviewed comparison changed; use merge-rebind"
+        )
+    if "verification" in target:
+        entry["verification"] = (
+            target["verification"]
+            if entry["head_sha"] == target["head_sha"]
+            else "登録時からHEADが変わったため、受領済みの検証結果は未確認。"
         )
     return entry, diff
 
@@ -316,7 +363,7 @@ def reserve_retry(
     require_prior_failures(state, directory, review_dir)
     request = {**state["request"], "prs": review_targets(state)}
     launch = review_launch_directory(review_dir, review_attempt(execution_path))
-    materials = saved_request(launch, request)
+    materials = recover_request(launch, state)
     failure = retry_failure(
         review_runner(state),
         launch,
@@ -351,10 +398,19 @@ def completed_result(
     ):
         raise ValueError("review runtime did not complete and clean up")
     require_matching_runtime(launch, materials, record)
-    final = launch / "agent-runtime/final.md"
-    result = parse_output(
-        final.read_text(), [entry["number"] for entry in materials["prs"]]
-    )
+    runtime = launch / "agent-runtime"
+    final = (runtime / "final.md").read_text()
+    numbers = [entry["number"] for entry in materials["prs"]]
+    schema_digest = record["contract"].get("json_schema_sha256")
+    archived_verdict = schema_digest in ARCHIVED_SCHEMA_DIGESTS
+    if archived_verdict or schema_digest == LEGACY_BLOCKER_SCHEMA_DIGEST:
+        archived_schema = (runtime / "output-schema.json").read_bytes()
+        if hashlib.sha256(archived_schema).hexdigest() != schema_digest:
+            raise ValueError("archived review schema differs from the completed launch")
+    if archived_verdict:
+        result = parse_archived_output(final, numbers)
+    else:
+        result = parse_output(final, numbers, schema_digest=schema_digest)
     result.update(
         reviewed_heads={
             str(entry["number"]): entry["head_sha"] for entry in materials["prs"]
@@ -379,7 +435,12 @@ def run_review(
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     result_path = review_dir / "result.json"
     if result_path.exists():
-        return read(result_path)
+        stored = read(result_path)
+        result = saved_result(stored)
+        if "verdict" in stored:
+            # Archived rounds used a different comment body.
+            return result
+        return publish_result(state, directory, gh, result_path, result)
     execution_path = review_dir / "execution.json"
     runner = review_runner(state)
     attempt = 0
@@ -396,12 +457,12 @@ def run_review(
             )
         guarded = read(execution_path).get("guarded_launch") is True
         require_launch_ended(launch, guarded)
-        saved = saved_request(launch, request)
+        saved = recover_request(launch, state)
         record = ended_runtime(runner, runtime)
         if not capacity_refusal(record):
             result = completed_result(review_dir, launch, saved, record)
             save_execution(execution_path, "completed", attempt, guarded=guarded)
-            return publish_result(state, directory, gh, saved, result_path, result)
+            return publish_result(state, directory, gh, result_path, result)
         require_matching_runtime(launch, saved, record)
         require_clean_workspace(Path(state["checkout"]), request["review_run_id"])
         save_execution(execution_path, "capacity_deferred", attempt, guarded=guarded)
@@ -649,20 +710,33 @@ def run_review(
     )
     reviewed(operation, result)
     save_execution(execution_path, "completed", attempt, guarded=True)
-    return publish_result(state, directory, gh, materials, result_path, result)
+    return publish_result(state, directory, gh, result_path, result)
+
+
+def retryable_publication(error: Exception) -> bool:
+    if isinstance(error, GitHubWriteError):
+        return error.status in {None, 403, 408, 429, 500, 502, 503, 504}
+    return is_transient_read(error) or isinstance(
+        error, (OSError, JSONDecodeError, TimeoutExpired)
+    )
 
 
 def publish_result(
     state: dict[str, Any],
     directory: Path,
     gh: GitHub,
-    materials: dict[str, Any],
     result_path: Path,
     result: dict[str, Any],
 ) -> dict[str, Any]:
-    # Display copies are not merge evidence. Save the result first; a restarted
-    # controller returns it without replaying publication or launching an agent.
+    # The canonical result is durable before any comment is sent. A restarted
+    # controller can reconcile its display without launching an agent.
     request = state["request"]
+    prs = [p["number"] for p in review_targets(state)]
+    reviewed = result.get("reviewed_heads", {}).keys()
+    bound = {str(p["number"]) for p in review_targets(state, include_withdrawn=True)}
+    if not {str(pr) for pr in prs} <= reviewed <= bound:
+        raise ValueError("saved review does not match its publication targets")
+    prior_errors = result.pop("publication_errors", None)
     root = Path(state["checkout"])
     public = {
         "schema_version": 2,
@@ -672,15 +746,26 @@ def publish_result(
         **result,
     }
     body = marker(public) + "\n\n" + neutralize_markers(result["summary"])
-    for finding in result["major"]:
-        body += "\n\n- " + neutralize_markers(
-            finding["title"] + ": " + finding["detail"]
-        )
-        if related := finding.get("related_prs"):
-            targets = ", ".join(f"#{n}" for n in finding["prs"])
-            references = ", ".join(f"#{n}" for n in related)
-            body += f"\n  対象 PR {targets}。参照 PR {references}。"
-    errors = []
+    for field, heading in (("blockers", "Blocker"), ("minors", "Minor")):
+        if not result[field]:
+            continue
+        body += f"\n\n### {heading}\n"
+        for finding in result[field]:
+            detail = finding["detail"]
+            if "trigger" in finding:
+                detail = (
+                    f"**発生条件** {finding['trigger']} "
+                    f"**失敗の現れ方** {finding['failure']} **根拠** {detail}"
+                )
+            body += "\n- " + neutralize_markers(finding["title"] + "。 " + detail)
+            if related := finding.get("related_prs"):
+                targets = ", ".join(f"#{n}" for n in finding["prs"])
+                references = ", ".join(f"#{n}" for n in related)
+                body += f"\n  対象 PR {targets}。参照 PR {references}。"
+    if result["unchecked"]:
+        body += "\n\n### 未確認\n"
+        for item in result["unchecked"]:
+            body += "\n- " + neutralize_markers(item)
     try:
         if len(body) > 60000 or str(root) in body or str(directory) in body:
             raise ValueError(
@@ -695,14 +780,30 @@ def publish_result(
         result["publication_errors"] = [{"error": str(exc)}]
         save(result_path, result)
         return result
-    for p in materials["prs"]:
+    errors = []
+    retries = state["review"].get("publication_retries", 0)
+    for pr in prs:
         try:
-            gh.write(
-                "POST", f"repos/{gh.repo}/issues/{p['number']}/comments", {"body": body}
-            )
-        except (ValueError, OSError) as exc:
-            errors.append({"pr": p["number"], "error": str(exc)})
+            with gh.fresh_reads():
+                login = gh.authenticated_login()
+                published = any(
+                    comment.get("body") == body
+                    and (comment.get("user") or {}).get("login") == login
+                    for comment in gh.comments(pr)
+                )
+            if not published:
+                gh.write(
+                    "POST", f"repos/{gh.repo}/issues/{pr}/comments", {"body": body}
+                )
+        except (ValueError, OSError, TimeoutExpired) as exc:
+            if retries < len(GITHUB_RETRY_DELAYS) and retryable_publication(exc):
+                raise RetryReviewPublication(str(exc)) from exc
+            errors.append({"pr": pr, "error": str(exc)})
     if errors:
         result["publication_errors"] = errors
+    if errors or prior_errors is not None:
         save(result_path, result)
+    if errors and result["minors"] and not result["blockers"]:
+        failed_prs = ", ".join(f"#{error['pr']}" for error in errors)
+        raise ValueError(f"review comments could not be published on {failed_prs}")
     return result

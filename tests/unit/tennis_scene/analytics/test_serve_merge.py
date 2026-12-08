@@ -10,7 +10,7 @@ def _view(clip: int, event: int, time: float, number: int, result: str) -> Serve
             "serve_number": number,
             "replay_index": 0,
             "result": result,
-            "source_kind": "derived_v4_score",
+            "source_kind": "derived_annotation_score",
             "fault_cause": "net_fault" if result == "fault" else None,
             "evidence_json": {
                 "evidence_ball_event_ids": [event],

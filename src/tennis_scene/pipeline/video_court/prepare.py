@@ -6,9 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.generate_dataset.manifest import (
-    load_dataset_manifest,
-)
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     InputSnapshot,
     prepare_clip_source,
@@ -49,30 +47,27 @@ def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, 
     if dual_sha256(config.request) != config.request_sha256:
         raise ValueError('Shared court build request changed')
     request = json.loads(config.request.read_text())
-    required = {'schema', 'profile', 'dataset_directory', 'video_id', 'candidate_manifests', 'seed_clip_ids', 'fit_clip_ids',
+    required = {'schema', 'profile', 'match_directory', 'candidate_manifests', 'seed_clip_ids', 'fit_clip_ids',
                 'bootstrap_clip_ids', 'fit_numerators', 'diagnostic_numerators', 'denominator', 'workers'}
-    if (set(request) != required or request['schema'] != 'video_court_build_v1' or request['profile'] != PROFILE
-            or request['video_id'] != config.video_id or type(request['workers']) is not int or request['workers'] < 1):
+    if (set(request) != required or request['schema'] != 'video_court_build_v2' or request['profile'] != PROFILE
+            or type(request['workers']) is not int or request['workers'] < 1):
         raise ValueError('Invalid shared court build request/profile')
-    dataset = resolver.resolve(PathRole.DATA, request['dataset_directory'])
-    manifest = load_dataset_manifest(dataset)
-    if manifest.dataset_id != config.dataset_id:
-        raise ValueError('Shared court dataset identity mismatch')
-    records = tuple(r for r in select_dataset_clips(dataset) if r.video_id == config.video_id)
+    match = MatchLayout(resolver.resolve(PathRole.DATA, request['match_directory']))
+    if match.match_id != config.video_id:
+        raise ValueError('Shared court match identity mismatch')
+    records = select_dataset_clips(match.root)
     clip_ids = tuple(r.clip_id for r in records)
-    if not records:
-        raise ValueError('Shared court video contains no clips')
     for key in ('seed_clip_ids', 'fit_clip_ids'):
         request[key] = list(_selection(request[key], clip_ids, key))
     if request['bootstrap_clip_ids'] is not None:
         request['bootstrap_clip_ids'] = list(_selection(request['bootstrap_clip_ids'], tuple(request['fit_clip_ids']), 'bootstrap_clip_ids'))
     source_by_camera: dict[str, dict[str, Any]] = {}
     paths_by_camera: dict[str, dict[str, Path]] = {}
-    snapshots = [InputSnapshot(((config.request, config.request_sha256), (dataset / 'dataset.json', dual_sha256(dataset / 'dataset.json'))))]
+    snapshots = [InputSnapshot(((config.request, config.request_sha256), (match.match_json, dual_sha256(match.match_json))))]
     size = None
     camera_ids = None
     for record in records:
-        bound = resolve_dataset_clip(dataset, record)
+        bound = resolve_dataset_clip(match.root, record)
         media = prepare_clip_source(bound.video_paths, bound.camera_ids, clip_id=record.clip_id)
         if camera_ids is None:
             camera_ids, size = media.source.camera_ids, media.source.size
@@ -108,7 +103,7 @@ def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, 
             estimated = estimate_camera(camera=camera, size_wh=size, sources=source_by_camera[camera], paths=paths_by_camera[camera],
                                         seeds_path=seeds_path, seeds_sha256=ref['sha256'], seed_metadata=frozen['provenance'],
                                         dataset_id=config.dataset_id, video_id=config.video_id, request=request)
-            camera_result = {'schema': 'video_court_camera_v1', 'dataset_id': config.dataset_id, 'video_id': config.video_id,
+            camera_result = {'schema': 'video_court_camera', 'schema_version': 1, 'dataset_id': config.dataset_id, 'video_id': config.video_id,
                              'camera_id': camera, 'size_wh': list(size), 'identity': identity, 'sources': source_by_camera[camera], **estimated}
             used_paths = set(paths_by_camera[camera].values())
             current_files = {path: digest for snapshot in snapshots for path, digest in snapshot.files
@@ -117,4 +112,6 @@ def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, 
             store.remember(camera_result, repair=config.rebuild)
             cameras[camera] = camera_result
         InputSnapshot(tuple({path: digest for snapshot in snapshots for path, digest in snapshot.files}.items())).assert_unchanged()
+        if tuple(record.clip_id for record in select_dataset_clips(match.root)) != clip_ids:
+            raise ValueError('The set of exported clips changed during shared court build')
         return store.publish(cameras, repair=config.rebuild)

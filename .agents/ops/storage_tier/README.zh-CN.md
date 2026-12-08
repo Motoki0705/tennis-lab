@@ -42,16 +42,17 @@ Linux readlink 即使使用 O_PATH fd 仍会更新旧链接的 atime，因此必
 
 ## 常驻输入与未管理的E:引用
 
-`resident_units` 声明永久保留的D:输入：ACCAD、samples、smplh、smplx和
-`data/tennis_multiview/{raw,processed}/meiji_4cam`。processed包含 `projects.json`。
-它们作为 `resident` 单位复用全量SHA-256的index/mirror/verify/hydrate协议，
-但evict始终保留，每日cycle也不清理。payload及祖先必须为实际目录，沿用其他单位的symlink/mount检查。
-这不将tennis_multiview其余部分变为受管理数据集；该设计仍属于另一个任务。
+`resident_units` 声明 D: 上永久保留的 ACCAD、samples、smplh、smplx 和
+`data/tennis_multiview/matches/match_001`。一场比赛及其媒体、标注、重建和校验和构成一个常驻单位。
+新增常驻比赛时声明其目录。各单位使用 SHA-256 的 index、mirror、verify 和 hydrate 协议。
+evict 和每日 cycle 都将其保留在 D: 上。其内容和祖先必须位于实际目录中，并通过挂载检查。
 
-`unmanaged_data_links` 明确列举允许的D:引用，包括其余raw/processed条目及两个旧顶层目录。
-tennis_multiview/raw/processed本身在D:上为实际容器，仅列出的非驻留子项链接到E:。
-也允许 `meiji_3cam.tar` 文件引用。完整清单以[config.toml](config.toml)为准。
-dataset、常驻、引用边界不能重复或相互包含。省略两个新键的旧custom配置仍可使用。
+D: 和 E: 的 `data/tennis_multiview/` 直属目录仅为 `matches/`。使用
+[`match_manifest verify`](../../../src/tennis_scene/README.md#試合内の採用中の再構成) 验证 E: 上比赛副本的完整性。
+仅在 E: 保存的录像放在 E: 对应 checkout 路径下的 `archive/tennis-recordings/`，该归档位于 storage-tier 的扫描范围之外。
+
+`unmanaged_data_links` 在 [config.toml](config.toml) 中列出允许的 D: 到 E: 引用。
+dataset、常驻和引用的边界彼此独立。
 
 已有引用必须为symlink，链接文本与 `Config.mirror / relative_path` 的**绝对路径完全一致**；
 拒绝相对或其他拼写。目标必须为配置E:mount上存在的普通文件/实际目录，祖先symlink和嵌套mount也拒绝。
@@ -79,7 +80,7 @@ Git repository身份仅在查询成功后按runtime checkout在进程内缓存�
 仅规范化此root前缀，随后仍检查原声明链接和精确E:目标。main/worktree两种写法得到相同逻辑DATA名与规范E:输入；
 alignment的scene-root边界及ClipSource序列化也遵循此契约。仍拒绝越出E:引用subtree、
 未声明外部链接、目标不匹配、未挂载及父路径逃逸。解析结果仍是规范E:路径；`PathResolver.relative` 将已验证引用转换回逻辑DATA相对名。
-Clip Studio发现、project序列化及review CLI使用此API，在保留保存名的同时不改变合成pipeline的物理workspace。普通实际目录/custom DATA root和其他role保持原包含规则。
+Human Annotation发现、project序列化及review CLI使用此API，在保留保存名的同时不改变合成pipeline的物理workspace。普通实际目录/custom DATA root和其他role保持原包含规则。
 迁移后恢复consumer之前，须使用本次审核过的runtime和配置。
 
 Linux通过 `O_PATH|O_NOFOLLOW` fd调用 `readlinkat(fd, "")` 仍可能更新旧链接atime。
@@ -95,7 +96,7 @@ payload内容与atime、其他管理metadata、状态文件及目录均保持不
 全局scan若省略target验证将隐藏错误布局，因此不能省略此读取。
 
 首次迁移将历史outputs仅保留在E:，D:输出根从空目录开始。
-对常驻输入进行hash校验复制并创建允许的外部引用，与Clip Studio使用者协调切换期间的暂停和恢复时间，
+对常驻输入进行hash校验复制并创建允许的外部引用，与Human Annotation使用者协调切换期间的暂停和恢复时间，
 验证可通过D:原data相对路径打开raw视频和processed的 `projects.json`。
 迁移容量验收使用Linux文件系统的空闲量。[物理 D: 容量 watchdog](../d_capacity/README.md)
 读取 Windows 卷的空闲量并控制新任务启动。VHDX sparse/压缩仍不属于本次迁移。

@@ -1,0 +1,10 @@
+#3752 は親の判断待ちです。明治 V6 の旧出力は3構成すべてで再現し、10,060セルが固定出力とバイト一致しました。台帳への切り替えには、次の2点の判断が必要です。
+
+- **厳格統計の A/B**。現行統計が確定スコアと開幕サーブから割り当てる69点分の138件は、現行台帳の厳格な読み出しにありません。この割当だけを台帳から読む試算では、レビュー済み構成の1,131セルが変わり、557セルで値が消えました。既存のレビュー済みの割当を台帳の確定事実として出す方針で進めてよいか、判断をお願いします。
+- **実用統計のショット結果**。旧集計がプレー継続を根拠に合法とした同じ49接触に、対応する台帳の値や予測がありません。レビュー済み構成の410セル、注釈系列構成の250セルがこの49件を使っています。予測を台帳に足すか、実用集計では未確定として扱うか、判断をお願いします。別にレビュー済み10接触・注釈系列13接触は、台帳にある終了原因を対象ショットに紐付ける必要があります。 [#3752 の検証記録](https://github.com/Motoki0705/tennis-lab/issues/3752#issuecomment-7482922392)
+
+未検証推定の読み出しと、ポイント率の下限・上限・未確定点数を受け渡す Web の任意フィールドを実装しました。Web backend 131件、frontend 179件、型生成・型検査、Ruff・mypy が通過しました。OpenAPI の差分は任意3項目の追加だけです。
+
+ローカル HEAD は `35b27347f182e773291d3bba1c288675a0e3e739` です。統計の切り替え、旧経路の削除、V6 の実用差分と区間一覧、実装・knowledge の両 PR は未完了です。 [集計 JSON](https://github.com/Motoki0705/tennis-lab/blob/35b27347f182e773291d3bba1c288675a0e3e739/outputs/issue-3752/partial-summary.json) · [接触とセルの CSV](https://github.com/Motoki0705/tennis-lab/blob/35b27347f182e773291d3bba1c288675a0e3e739/outputs/issue-3752/outcome-coverage-gaps.csv) · [再現手順](https://github.com/Motoki0705/tennis-lab/blob/35b27347f182e773291d3bba1c288675a0e3e739/outputs/issue-3752/resume.md) · [SHA-256 一覧](https://github.com/Motoki0705/tennis-lab/blob/35b27347f182e773291d3bba1c288675a0e3e739/outputs/issue-3752/SHA256SUMS)
+
+PARENT_RESULT {"schema_version":2,"state":"needs_parent","wait":null,"pr":null,"head":"35b27347f182e773291d3bba1c288675a0e3e739","verification":[{"status":"passed","summary":"明治V6の旧出力は3構成の全10,060セルで固定出力とバイト一致"},{"status":"failed","summary":"レビュー済み構成のA/Bだけを台帳の厳格読みに切り替えた試算で1,131セルが変化し、557セルで値が消失"},{"status":"passed","summary":"Web backend 131件、frontend 179件、型生成・型検査、Ruff・mypy に合格。OpenAPIの差分は任意3項目"},{"status":"not_run","summary":"台帳への切り替え後の全セル比較、実用差分・区間一覧、およびknowledgeの検証は親判断後"}]}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "aad9c57f9e3d4265b97421059be958e3"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "PR の CI は待たない",
+          "expected_result": "HEAD、CI、PR 本文で更新した節",
+          "id": "f31fd3db78f44d9eb2d58571344fc879",
+          "instruction": "13f171f2 を push して CPU CI を起動する。最終 HEAD での再採点の一致を確かめる。PR 本文に major 1・2 の対処を書く",
+          "operation": "continue_ai",
+          "summary": "primary: 13f171f2 の push と PR 本文の更新",
+          "target": "primary"
+        }
+      ],
+      "reason": "major 1 の接続を、028/cam3 と 004/cam3 で実施した。TAQ の decoder＋標準追跡と、native ID の両経路が、保存・再読込、選手選別、選別後の COCO17 出力まで通った。交差での独立 box は、028 では標準 3/13 に対し両経路 8/13、004 では標準 2/13 に対し両経路 0/13。major 2 は、固定 CSV で元の commit を含まない環境から再現した。main 47593f91 を取り込み、kg_validate で番号13に重複が無いことを確かめた。push 前の検証は exit 0。worker は自動再開の上限で止まったので、push と PR 本文の更新だけをさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=4efed85a8db3c29bda6e82d5502de9fb0be018f729027510005f02e3cbba7fa6; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4809af641f7346ed9c78ef5b83f50e1b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6b1d1f48f8134b00af85d6b41506c92a",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T03:34:55.064967+00:00"
+      },
+      "recorded_at": "2026-12-03T03:34:55.064991+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

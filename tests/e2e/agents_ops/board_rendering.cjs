@@ -86,7 +86,10 @@ let cursor = null;
 let deliverReaction;
 const context = vm.createContext({
   document,
-  window: { addEventListener() {} },
+  window: {
+    addEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+  },
   location: { hash: "" },
   clearTimeout() {},
   setTimeout() {},
@@ -102,6 +105,7 @@ const context = vm.createContext({
       assert.equal(request.searchParams.get("cursor"), cursor);
       assert.equal(request.searchParams.get("include_questions"), input.initial && cursor ? "true" : null);
       const data = changes.shift();
+      if (data === null) return { ok: false, status: 503 };
       assert.ok(data, "unexpected poll");
       cursor = data.cursor;
       return response(data);
@@ -164,11 +168,11 @@ const checkView = (view, open, archived) => {
   tabs[view].dispatch("click");
   checkAttentionList(view, open, archived);
 };
-const poll = async () => {
+const poll = async (expectError = false) => {
   document.visibilityState = "visible";
   await context.poll();
   document.visibilityState = "hidden";
-  assert.equal(elements.get("error").hidden, true, elements.get("error").textContent);
+  assert.equal(elements.get("error").hidden, !expectError, elements.get("error").textContent);
 };
 
 function checkCard(card, post) {
@@ -251,9 +255,9 @@ async function checkAttention() {
   direction.value = "both";
 
   await poll();
-  checkBadges(4, 4);
-  checkView("waiting", [human, multiple, retry, held]);
-  checkView("issues", [multiple, retry, held, uncertain]);
+  checkBadges(3, 3);
+  checkView("waiting", [human, multiple, retry], [held]);
+  checkView("issues", [multiple, retry, uncertain], [held]);
 
   context.setChannel(input.participant);
   checkBadges(2, 2);
@@ -278,16 +282,16 @@ async function checkAttention() {
   await poll();
   assert.equal(tabs.questions["aria-pressed"], "true");
   assert.deepEqual(postIds("feed"), [human]);
-  checkBadges(4, 4);
+  checkBadges(3, 3);
 
   await poll();
   assert.equal(tabs.questions["aria-pressed"], "true");
   assert.deepEqual(postIds("feed"), [human]);
-  checkBadges(2, 2);
+  checkBadges(1, 1);
   assert.equal(changes.length, 0);
-  checkView("waiting", [human, held], [multiple, retry]);
+  checkView("waiting", [human], [multiple, retry, held]);
   assert.match(elements.get("feed-history-posts").textContent, /応答済み/);
-  checkView("issues", [held, uncertain], [multiple]);
+  checkView("issues", [uncertain], [multiple, held]);
   assert.equal(history.open, false);
   history.open = true;
   const card = descendants(elements.get("feed-history-posts")).find(
@@ -307,6 +311,53 @@ async function checkAttention() {
   checkView("issues", [], [multiple]);
   assert.equal(history.open, true);
   checkView("waiting", [], [multiple]);
+}
+
+async function checkRecipientPresence() {
+  const { held, failed, retired, mixed, human } = input.presence;
+  const archived = [retired, held, failed];
+  await poll();
+  checkBadges(2, 1);
+  for (const [view, open] of [["waiting", [mixed, human]], ["issues", [mixed]]]) {
+    checkView(view, open, archived);
+    const cards = descendants(elements.get("feed-history-posts"));
+    for (const id of [held, failed]) {
+      const card = cards.find((node) => node.dataset.postId === id);
+      assert.match(card.textContent, /宛先の会話が停止中/);
+    }
+    const card = cards.find((node) => node.dataset.postId === retired);
+    assert.match(card.textContent, /宛先の担当終了/);
+  }
+
+  elements.get("refresh-roster").dispatch("click");
+  await poll();
+  checkBadges(4, 3);
+  checkAttentionList("issues", [held, failed, mixed], [retired]);
+  checkView("waiting", [held, failed, mixed, human], [retired]);
+
+  elements.get("refresh-roster").dispatch("click");
+  await poll();
+  checkBadges(2, 1);
+  checkAttentionList("waiting", [mixed, human], archived);
+  checkView("issues", [mixed], archived);
+  assert.equal(changes.length, 0);
+}
+
+async function checkRosterOutage() {
+  await poll(true);
+  await poll(true);
+  assert.equal(elements.get("roster-count").textContent, "—");
+  assert.equal(elements.get("roster-summary").textContent, "担当セッション 未確認 · human 1");
+  assert.equal(elements.get("roster-observed").textContent, "名簿未取得");
+  checkView("waiting", [input.roster_outage]);
+  checkBadges(1, 1);
+
+  elements.get("refresh-roster").dispatch("click");
+  await poll();
+  assert.equal(elements.get("roster-count").textContent, "1");
+  assert.equal(elements.get("roster-summary").textContent, "担当セッション 0 · human 1");
+  checkAttentionList("waiting", [], [input.roster_outage]);
+  checkBadges(0, 0);
 }
 
 async function checkWriteRace() {
@@ -385,7 +436,13 @@ async function checkSessionRoster() {
   assert.ok(!card.textContent.includes("#null"));
 }
 
-(input.writes ? checkWriteRace() : input.initial ? checkAttention() : input.sessionRoster ? checkSessionRoster() : checkHumanPost()).catch((error) => {
+const check = input.writes ? checkWriteRace
+  : input.initial ? checkAttention
+  : input.presence ? checkRecipientPresence
+  : input.roster_outage ? checkRosterOutage
+  : input.sessionRoster ? checkSessionRoster
+  : checkHumanPost;
+check().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

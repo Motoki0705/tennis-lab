@@ -61,7 +61,7 @@ augmentation:
     drift_decay: 0.85
 
   # Track fragmentation: consecutive detector misses. Real broadcast footage
-  # (outputs/tennis_scene/tennis_clip_full, convnext detector, 2026-07-05)
+  # (ConvNeXt detector, 2026-07-05)
   # shows 20% invisible frames with gap runs of 21/15/10/10/10/8... frames,
   # far beyond the old max_len=4 profile, so bursts are longer and can occur
   # several times per track.

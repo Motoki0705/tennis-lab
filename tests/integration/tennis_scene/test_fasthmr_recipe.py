@@ -16,6 +16,7 @@ from hydra.errors import MissingConfigException
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
@@ -54,6 +55,9 @@ from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_index import (
+    assert_current_component_lineage,
+)
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value
@@ -198,14 +202,12 @@ def test_native_pose_drives_placement_with_legacy_scene_shape() -> None:
 def test_fast_recipe_publishes_and_reuses_native_lineage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast_config: PipelineRuntimeConfig,
 ) -> None:
-    legacy, _, stages = setup_pipeline(tmp_path, monkeypatch)
-    dataset = tmp_path / "dataset"
-    clip = add_clip(dataset, "video_000/clip_000")
-    materialize_assets(enabled_model_assets(legacy.config).values(), tmp_path, court=legacy.config.court_kp)
-    standard = run_video_batch(dataset, "video_000", legacy, pipeline_config_yaml="recipe: standard\n")
-    legacy_marker = standard.outcomes[0].annotation_path
-    assert legacy_marker is not None
-    legacy_bytes = legacy_marker.read_bytes()
+    pipeline, _, stages = setup_pipeline(tmp_path, monkeypatch)
+    dataset = tmp_path / "match_001"
+    clip_id = "match_001/clip_000"
+    clip = add_clip(dataset, clip_id)
+    videos = tuple(clip / "media" / f"cam{i}.mp4" for i in range(3))
+    marker = clip / "scene/annotation.json"
 
     cfg = fast_config
     assert cfg.fasthmr is not None
@@ -226,7 +228,7 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
 
         def predict(self, video: Path, size: tuple[int, int], rows: Sequence[SelectionRows], _: Any) -> tuple[FastHMRPrediction, ...]:
             calls["predict"] += 1
-            assert video in {clip / f"cam{i}.mp4" for i in range(3)} and size == (1280, 720)
+            assert video in videos and size == (1280, 720)
             return tuple(FastHMRPrediction(
                 np.tile(np.eye(3, dtype=np.float32), (len(frames), 24, 1, 1)),
                 np.zeros((len(frames), 10), np.float32), np.full((len(frames), 3), 1.2, np.float32),
@@ -242,12 +244,20 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
     monkeypatch.setattr("src.tennis_scene.pipeline.components.body.fasthmr.FastHMR", Mesh)
     monkeypatch.setattr("src.tennis_scene.pipeline.components.body.fasthmr.NativeSMPLGeometry", Geometry)
     fast = TennisSceneOrchestrator(cfg, components=stages)
-    result = run_video_batch(dataset, "video_000", fast, pipeline_config_yaml="recipe: fasthmr\n")
-    marker = result.outcomes[0].annotation_path
-    assert marker == legacy_marker.parent / "recipes/fasthmr/annotation.json"
-    assert legacy_marker.read_bytes() == legacy_bytes
+    materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path, court=pipeline.config.court_kp)
+    standard = run_video_batch(dataset, pipeline, pipeline_config_yaml="recipe: standard\n")
+    assert standard.outcomes[0].annotation_path == marker
+    standard_marker = marker.read_bytes()
+    rejected = run_video_batch(dataset, fast, pipeline_config_yaml="recipe: fasthmr\n")
+    assert "use overwrite=true" in str(rejected.outcomes[0].error)
+    assert marker.read_bytes() == standard_marker
+    result = run_video_batch(
+        dataset, fast, pipeline_config_yaml="recipe: fasthmr\n", overwrite=True
+    )
+    assert result.outcomes[0].annotation_path == marker
     index = json.loads((marker.parent / "scene.json").read_text())
-    assert "gvhmr" not in index["artifacts"] and "hmr2_features" not in index["artifacts"]
+    lineage = assert_current_component_lineage(index, marker.parent, index["exports"]["scene"]["inputs"])
+    assert {"gvhmr", "hmr2_features"}.isdisjoint(lineage)
     assert index["artifacts"]["fasthmr"]["version"] == 3
     assert calls == {"load": 1, "unload": 1, "predict": 1, "geometry_load": 1}
     identity = fast.publication_identity()
@@ -255,21 +265,21 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
     pt16 = replace(cfg, fasthmr=replace(cfg.fasthmr, backend="pt16"))
     pt16_models = publication_model_identities(pt16)
     assert pt16_models["fasthmr"]["mesh"]["dtype"] == "float16"
-    again = run_video_batch(dataset, "video_000", fast, pipeline_config_yaml="recipe: fasthmr\n")
+    again = run_video_batch(dataset, fast, pipeline_config_yaml="recipe: fasthmr\n")
     assert again.outcomes[0].status == "skipped"
 
     fast.config = replace(cfg, cache_source="load")
-    loaded = fast.run(tuple(clip / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
-                      camera_ids=("cam0", "cam1", "cam2"), store_root=legacy_marker.parent, clip_id="video_000/clip_000")
+    loaded = fast.run(videos, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"),
+                      store_root=marker.parent, clip_id=clip_id, match=MatchLayout(dataset))
     assert fast.last_runner is not None and set(fast.last_runner.statuses.values()) == {"loaded"}
     assert calls == {"load": 1, "unload": 1, "predict": 1, "geometry_load": 1}
     marker_bytes = marker.read_bytes()
-    record = select_dataset_clips(dataset, ("video_000/clip_000",))[0]
+    record = select_dataset_clips(dataset, (clip_id,))[0]
     with pytest.raises(ValueError, match="Published FastHMR differs from the declared execution settings"):
         publish_annotation(resolve_dataset_clip(dataset, record), loaded, pipeline_config_yaml="recipe: fasthmr\n",
                            publication_identity={**identity, "models": pt16_models})
     assert marker.read_bytes() == marker_bytes
     fast.config = replace(pt16, cache_source="load")
     with pytest.raises(ValueError, match="Loaded component identity changed: fasthmr"):
-        fast.run(tuple(clip / f"cam{i}.mp4" for i in range(3)), video_role=PathRole.DATA,
-                 camera_ids=("cam0", "cam1", "cam2"), store_root=legacy_marker.parent, clip_id="video_000/clip_000")
+        fast.run(videos, video_role=PathRole.DATA, camera_ids=("cam0", "cam1", "cam2"),
+                 store_root=marker.parent, clip_id=clip_id, match=MatchLayout(dataset))

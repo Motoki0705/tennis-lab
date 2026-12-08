@@ -39,7 +39,7 @@ from src.utils.io import json_value
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 
-CLIP_ID = "video_000/clip_000"
+CLIP_ID = "match_001/clip_000"
 SAVED_BATCH = Path(__file__).with_name("fixtures") / "multiview_saved_batch.yaml"
 
 
@@ -70,9 +70,9 @@ def invoke(monkeypatch: pytest.MonkeyPatch, entry: str, *args: object) -> None:
 
 @pytest.fixture
 def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     clip = add_clip(dataset, CLIP_ID, frames=3, cameras=2)
-    paths = sorted(clip.glob("*.mp4"))
+    paths = sorted((clip / "media").glob("*.mp4"))
     source = ClipSource(
         CLIP_ID,
         tuple(
@@ -80,7 +80,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
             for path in paths
         ),
     )
-    old = ClipStore(clip / "annotations/tennis_scene", json_value(source))
+    old = ClipStore(clip / "scene", json_value(source))
     alignment = publish(
         old,
         "external_ball_camera_geometry",
@@ -147,7 +147,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         )
     )
     output = tmp_path / "new"
-    new = ClipStore(output / CLIP_ID, json_value(source))
+    new = ClipStore(output / CLIP_ID, old.source)
     frozen = publish(
         new,
         INPUT_NODE,
@@ -181,7 +181,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
     )
     export_scene(new, replacement, new_ref, node="scene_assembly")
     progress = tmp_path / "progress.json"
-    another = "video_000/clip_001"
+    another = "match_001/clip_001"
     progress.write_text(
         json.dumps(
             {
@@ -192,7 +192,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
                     {
                         "record": {
                             "clip_id": key,
-                            "path": f"videos/video_000/clips/{key.split('/')[-1]}",
+                            "path": f"clips/{key.split('/')[-1]}",
                             "num_frames": 3,
                         }
                     }
@@ -211,7 +211,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
 ) -> None:
     dataset, progress, _, old, output, new_ref = adopted_clip
     before = read_pointers(old.root)
-    clip = ClipManifest.load(old.root.parents[1])
+    clip = ClipManifest.load(old.root.parent)
     journal = old.root / "updates" / "multiview_scene" / f"{new_ref.artifact_id}.json"
     common = ("--dataset", dataset, "--progress", progress, "--clip", CLIP_ID)
     scene_args = (*common, "--players-per-side", 1)

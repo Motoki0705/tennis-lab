@@ -1,0 +1,7 @@
+#3784の試合内store移行を検証しました。標準APIで69クリップを読み込み、依存鎖を確認しました。選手ID以外の2,484配列は採用中exportとSHA-256が一致し、自動連結の選手IDは276行がサイドカーと一致しました。`manifest.json` と `SHA256SUMS` の生成・検証はともに終了値0で、31,162ファイルを照合しました。
+
+新配置のWeb用DBは、同じ集計v19で構築した旧配置の対照と3,412セルの値・区間・件数・確認根拠が一致しました。固定v18基準との差は727セルで、旧配置のままv19に替えた時点で再現しています。受入に使う基準、試合IDから合成するWeb一覧タイトルの変更、旧クリップIDに依存する学習用入力3箇所は親の判断待ちです。 [DB比較の記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7499089726)
+
+分岐元 `2b0e7d45d29b208bf6b7c64520c83477de53348d` の作業差分で、単体82件、専用PostgreSQLの監査・統計7件、変更ファイルのpre-commitが通過しました。修正後の実データWeb API照合と回帰テストは独立ジョブの結果待ちです。実装PRと記録専用PRは未作成です。 [今回の進捗](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7499412382)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T232026Z_84abc8e4ed1c_scene-store-match-web-and-sequence-regressions","20261207T232205Z_e538cfa699cd_scene-store-current-web-api","20261207T232331Z_5cdfe5e256ff_scene-store-current-cpu-verification"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"69クリップの標準APIと依存鎖、非ID配列2484件、自動連結276行、manifestとSHA256SUMSの31162ファイルを照合"},{"status":"passed","summary":"同一集計v19の旧配置対照と新配置で3412セルの統計値・区間・件数・確認根拠が一致"},{"status":"failed","summary":"固定v18基準と727セルの値が異なる。旧配置のv19でも同じ差を確認"},{"status":"passed","summary":"単体82件、専用PostgreSQL7件、変更ファイルのpre-commitに合格"}]}

@@ -67,7 +67,7 @@ merge controller は merge を確定して保存した後、この service を `
      sort -u | xargs -r ps -o pid=,etimes=,args= -p
    ```
 
-   親CLIの待機（`wait-worker`、`--wait` 付きの操作）は、担当の親が中断し、移行後に `tl parent ...` で再実行する。
+   親CLIの待機（`receive-worker`、`--wait` 付きの操作）は、担当の親が中断し、移行後に `tl parent ...` で再実行する。
    旧 `agent_exec.sh` の worker、merge controller、worker monitor は、完了を待つか、担当の親が親CLIで停止する。
    保持者が残ったまま 9 へ進まない。旧コードは実行中に checkout のファイルを読み込み、子プロセスも checkout から起動するため、
    更新後のファイルと混ざる。切替後の入口は `tl` なしの起動を終了 78 で拒否する。

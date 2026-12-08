@@ -1,0 +1,38 @@
+# parent.merge-continue / 親 &#35;3780 の直接活動 / https://github.com/Motoki0705/tennis-lab/issues/3780, https://github.com/Motoki0705/tennis-lab/pull/
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 5 件。記録時刻 2026-12-08T08:23:57.444336+00:00 〜 2026-12-08T08:24:17.274720+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../README.md)
+
+5 記録 / 判断 1 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。
+
+## 最近の親判断
+
+判断 1 件。直近1件を表示。過去の判断は各活動の詳細へ。
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77)<br>2026-12-08T08:23:57.444336+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | 入力: 初回要求・合意（根拠参照） | request&#95;changes: PR &#35;3965 B4 &#40;request&#95;fix&#41; — 動画QAの保存記録（event&#95;vlm.db&#95;qa&#95;record の v2・v3）の項目名は改名の対象から外す。親 &#35;2750 が比較と評価に使っている固定の成果物がこの項目名を持ち、変換すると採点の入口で読めなくなる。子 &#35;3944 の対象外に「src/tasks/event&#95;vlm の固定の成果物（親 &#35;2750 の管理物）」を定めている。旧形式と新形式の両方を読む互換の読み取りや、新しい形式番号の採番は行わない。修正内容: &#40;1&#41; src/tasks/event&#95;vlm/db&#95;qa の保存記録の項目名を改名前に戻す。&#40;2&#41; 分析DBの改名後の列を読む箇所では、DBの列名（改名後）とQA記録の項目名（保存時の名前）の対応を、読み取りの境界に明示的に書く。&#40;3&#41; 改名前に生成した保存済みのQA記録を score で読めることを、既存の保存記録または同じ形のテストデータで確かめる。&#40;4&#41; この例外と解除の条件（親 &#35;2750 の比較が完了し、固定の成果物を作り直すとき）を db&#95;qa のREADMEに1〜2文で書く。&#40;5&#41; origin/feat/issue-3696-m2-mixed-sft（親 &#35;2750 の作業中のブランチ）が db&#95;qa を変更しているので、このPRの db&#95;qa への変更は最小限にし、同じ箇所に触れる場合は内容を報告する。 | parent.merge-continue（再開 / 終了（成果受入とは別）） [行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994) → [行動 824](README.md#record-158116804a8a403297603ee9f2e8c064) → [行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798)<br>実行の結果: [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) success / machine: parent.merge-continue: success / 対象PR: 3965 | [記録本文](event-b9a7a2e8959147c49c17a5c7e683bd77.json)<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/3780)（内容識別あり・全文復元は未保証）<br>根拠非公開・記録不足: capture&#95;source=parent.merge-continue; artifact=operation judgement; content&#95;sha256=29a715831efc5e860de15f7e100ff5a160a3a58bc8e651bbf93b28a36570b9a1; private evidence<br>次の記録: [行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994)、[行動 824](README.md#record-158116804a8a403297603ee9f2e8c064)、[行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798) |
+
+直近の観測（受入の判定とは別）: [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) success / machine: parent.merge-continue: success / 対象PR: 3965<br>[行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798) 再開 / 終了（成果受入とは別）
+
+## 全記録の詳細
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| <a id="record-b9a7a2e8959147c49c17a5c7e683bd77"></a>[判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77)<br>2026-12-08T08:23:57.444336+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | 入力: 初回要求・合意（根拠参照） | request&#95;changes: PR &#35;3965 B4 &#40;request&#95;fix&#41; — 動画QAの保存記録（event&#95;vlm.db&#95;qa&#95;record の v2・v3）の項目名は改名の対象から外す。親 &#35;2750 が比較と評価に使っている固定の成果物がこの項目名を持ち、変換すると採点の入口で読めなくなる。子 &#35;3944 の対象外に「src/tasks/event&#95;vlm の固定の成果物（親 &#35;2750 の管理物）」を定めている。旧形式と新形式の両方を読む互換の読み取りや、新しい形式番号の採番は行わない。修正内容: &#40;1&#41; src/tasks/event&#95;vlm/db&#95;qa の保存記録の項目名を改名前に戻す。&#40;2&#41; 分析DBの改名後の列を読む箇所では、DBの列名（改名後）とQA記録の項目名（保存時の名前）の対応を、読み取りの境界に明示的に書く。&#40;3&#41; 改名前に生成した保存済みのQA記録を score で読めることを、既存の保存記録または同じ形のテストデータで確かめる。&#40;4&#41; この例外と解除の条件（親 &#35;2750 の比較が完了し、固定の成果物を作り直すとき）を db&#95;qa のREADMEに1〜2文で書く。&#40;5&#41; origin/feat/issue-3696-m2-mixed-sft（親 &#35;2750 の作業中のブランチ）が db&#95;qa を変更しているので、このPRの db&#95;qa への変更は最小限にし、同じ箇所に触れる場合は内容を報告する。 | parent.merge-continue（再開 / 終了（成果受入とは別）） [行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994) → [行動 824](README.md#record-158116804a8a403297603ee9f2e8c064) → [行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798)<br>実行の結果: [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) success / machine: parent.merge-continue: success / 対象PR: 3965 | [記録本文](event-b9a7a2e8959147c49c17a5c7e683bd77.json)<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/3780)（内容識別あり・全文復元は未保証）<br>根拠非公開・記録不足: capture&#95;source=parent.merge-continue; artifact=operation judgement; content&#95;sha256=29a715831efc5e860de15f7e100ff5a160a3a58bc8e651bbf93b28a36570b9a1; private evidence<br>次の記録: [行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994)、[行動 824](README.md#record-158116804a8a403297603ee9f2e8c064)、[行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798) |
+| <a id="record-9ac02d43ea134774b2afed006eef0994"></a>[行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994)<br>2026-12-08T08:23:59.555627+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | 結果記録なし | [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77) | parent.merge-continue: requested<br>再開 / 要求済み・実行未確認 | [記録本文](event-9ac02d43ea134774b2afed006eef0994.json)<br>前の記録: [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77)<br>次の記録: [行動 824](README.md#record-158116804a8a403297603ee9f2e8c064) |
+| <a id="record-158116804a8a403297603ee9f2e8c064"></a>[行動 824](README.md#record-158116804a8a403297603ee9f2e8c064)<br>2026-12-08T08:24:01.630922+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) | [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77) | parent handler entered; no AI launch implied<br>再開 / 実行中 | [記録本文](event-158116804a8a403297603ee9f2e8c064.json)<br>前の記録: [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77)、[行動 823](README.md#record-9ac02d43ea134774b2afed006eef0994)<br>次の記録: [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a)、[行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798) |
+| <a id="record-dcd80bb2bc184d73b015273bfbeef34a"></a>[結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a)<br>2026-12-08T08:24:15.190820+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | parent.merge-continue: success<br>対象PR: 3965<br>success / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-dcd80bb2bc184d73b015273bfbeef34a.json)<br>根拠非公開・記録不足: capture&#95;source=parent.merge-continue; artifact=command response; content&#95;sha256=9126b1fcf01cd4a0e3f2198eb47b9cd1a4d090a076dfe0cf33c5736bc778d99d; private evidence<br>前の記録: [行動 824](README.md#record-158116804a8a403297603ee9f2e8c064)<br>次の記録: [行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798) |
+| <a id="record-f439d8983f6f4ea9b6b01558cc93c798"></a>[行動 826](README.md#record-f439d8983f6f4ea9b6b01558cc93c798)<br>2026-12-08T08:24:17.274720+00:00（記録時刻）<br>[親 &#35;3780](../README.md) / 親の直接活動 | [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) | [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77) | parent.merge-continue: ended<br>再開 / 終了（成果受入とは別） | [記録本文](event-f439d8983f6f4ea9b6b01558cc93c798.json)<br>前の記録: [判断 822](README.md#record-b9a7a2e8959147c49c17a5c7e683bd77)、[行動 824](README.md#record-158116804a8a403297603ee9f2e8c064)、[結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a) |
+
+<details><summary>反映した記録と補助情報</summary>
+
+- [結果 825](README.md#record-dcd80bb2bc184d73b015273bfbeef34a)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-08T08:24:15.190806+00:00 / 記録時刻: 2026-12-08T08:24:15.190820+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+
+</details>
+

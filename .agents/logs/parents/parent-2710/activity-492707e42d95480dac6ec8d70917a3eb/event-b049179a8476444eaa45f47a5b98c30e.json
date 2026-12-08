@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "c3b9b39434f54c64845f97bccb790ecf"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1 job 60分程度まで、GPU 13 GiB以内、ホストRSSの上限を守る。GPU時間の上限は人間の指示で撤廃。閾値による選別・条件変更・手法差し替えは人間または親の判断事項。meiji-iaはLSFの排他ジョブで、計算は分割・量子化なしで手元の小型SDSと同じ",
+          "expected_result": "#3233更新、A100でのGPUメモリと秒/更新、本番SDSと描画の結果、W2の強度分布",
+          "id": "fde96f8c5d42416bbf8d2f29313cd388",
+          "instruction": "tennis-meiji-ia skillに従いA100に固定環境と入力を用意し、本番形状の雨・霧を測ってから公式設定の更新数でSDS・rollout・1,024枚描画まで進める。手元の未完の段はtraining queueで実行する。W1の強度選択用にW2の強度分布を出す",
+          "operation": "continue_ai",
+          "summary": "w2担当がmeiji-iaのA100でSDSを計算を変えずに実行し、W2の本番を進める",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "人間がGPU時間の上限を撤廃した（会話 2026-12-04 21:30）。W2の実行環境の選択肢には明示の回答がないため、予算質問の推奨案Aに従い、SDSはmeiji-iaのA100 40GBで計算を変えずに実行し、それ以外は手元で実行する（会話で人間に示し、異論があれば切り替える）。共有proxyはweather branchの共有PLY（SHA 6bf532ad…）を使う。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=f3b58b8ded59daeaae90fdb916e1c6efec8ad3935468b5f1f25182a925bc740f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b049179a8476444eaa45f47a5b98c30e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "492707e42d95480dac6ec8d70917a3eb",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T12:33:06.411768+00:00"
+      },
+      "recorded_at": "2026-12-04T12:33:06.411790+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

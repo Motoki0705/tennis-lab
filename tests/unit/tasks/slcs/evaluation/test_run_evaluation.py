@@ -322,11 +322,11 @@ def test_paired_cpu_run_exports_mixed_fps_and_defaults_to_val(
         unrelated_cwd.mkdir()
         monkeypatch.chdir(unrelated_cwd)
     dataset = tmp_path / "data/scene"
-    for video, fps in (("video_000", 25.0), ("broadcast", 50.0)):
+    for video, fps in (("match_001", 25.0), ("broadcast", 50.0)):
         build_slcs_dataset_fixture(
             dataset, SLCSFixtureDatasetConfig(videos=(video,), num_frames=8, fps=fps)
         )
-    assignments = {"video_000": "val", "broadcast": "val"}
+    assignments = {"match_001": "val", "broadcast": "val"}
     if symlink_roots:
         build_slcs_dataset_fixture(
             dataset, SLCSFixtureDatasetConfig(videos=("training",), num_frames=8)
@@ -374,7 +374,7 @@ def test_paired_cpu_run_exports_mixed_fps_and_defaults_to_val(
         assert fit["train_video_ids"] == ["training"]
     comparison = json.loads((out / "val/comparison/comparison.json").read_text())
     assert comparison["domain_mapping"] == {
-        "video_000": "meiji",
+        "match_001": "meiji",
         "broadcast": "broadcast",
     }
     conditions: tuple[str, ...] = ("full", "no_rgb", "rgb_only", "detector_gap")
@@ -421,7 +421,7 @@ def test_paired_cpu_run_exports_mixed_fps_and_defaults_to_val(
             for row in motion["rows"]:
                 if row["group_type"] != "video":
                     continue
-                fps = 25 if row["video_id"] == "video_000" else 50
+                fps = 25 if row["video_id"] == "match_001" else 50
                 # One window per camera; the video row pools all of them.
                 speeds = [
                     np.linalg.norm(np.diff(pred[index], axis=0)[keep] * fps, axis=-1)

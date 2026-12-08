@@ -15,8 +15,8 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 
-def plan(p: ParentEnv, command: str = "status") -> dict[str, Any]:
-    return cast(dict[str, Any], json.loads(p.cli(command).stdout)["launch_plan"])
+def plan(p: ParentEnv, *args: str) -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads(p.cli(*(args or ("status",))).stdout)["launch_plan"])
 
 
 def reserve(
@@ -27,6 +27,7 @@ def reserve(
         json.loads(
             p.cli(
                 "delegate",
+                "--reserve-only",
                 "--child",
                 str(child),
                 "--agent",
@@ -51,8 +52,8 @@ def test_default_launches_all_independent_children_and_explains_exceptions(
     for name in ("decision", "independent-a", "independent-b", "independent-c"):
         p.child(name)
     p.cli("stop", "--child", "12", "--spec", p.detail())
-    for command in ("status", "reconcile", "sync"):
-        selected = plan(p, command)
+    for args in (("status",), ("reconcile",), ("reconcile", "--repair-progress")):
+        selected = plan(p, *args)
         assert selected["launchable_children"] == [10, 13, 14, 15]
         assert selected["policy"]["max_parallel_children"] is None
         reasons = {
@@ -97,6 +98,7 @@ def test_configured_limit_serializes_reservations_and_requires_worker_end_eviden
     def invoke(n: int) -> Any:
         return p.cli(
             "delegate",
+            "--reserve-only",
             "--child",
             str(n),
             "--agent",
@@ -203,6 +205,7 @@ def test_stacked_launch_checks_head_and_rebases_after_squash_merge(
     ]
     failed = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -254,7 +257,7 @@ def test_transitive_dependency_and_stopped_pr_do_not_hold_independent_children(
     p.save(state)
     assert plan(p)["launchable_children"] == [12, 13]
     p.cli("stop", "--child", "10", "--spec", p.detail())
-    selected = plan(p, "sync")
+    selected = plan(p, "reconcile", "--repair-progress")
     assert selected["launchable_children"] == [13]
     assert selected["tasks"][2]["state"] == "held"
     p.cli("resume", "--child", "10", "--spec", p.detail())
@@ -317,6 +320,7 @@ def test_dependency_override_cannot_bypass_missing_pr(parent_env: ParentEnv) -> 
     path = p.worktree("b")
     failed = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",
@@ -367,6 +371,7 @@ os.execv(os.environ["FAKE_REAL_GIT"], ["git", *sys.argv[1:]])
     wrapper.chmod(0o755)
     result = p.cli(
         "delegate",
+        "--reserve-only",
         "--child",
         "11",
         "--agent",

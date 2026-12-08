@@ -4,17 +4,15 @@
 
 リポジトリルートで Docker、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
 
-`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。V6 リリース、`multiview-v6-identity` の `match_default` リンク、`projects.json`、`point_outcome_gt/terminal_cause_gt.v2.json` と `observations_v1/serves.tsv` が必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。 [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) · [終了原因 GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
-
+試合ディレクトリには、採用済みの再構成、試合単位の `manifest.json` と `SHA256SUMS`、人手注釈とAI注釈が必要です。選手観測は試合内の再構成と `match_default` の連結から構築時に生成します。
 ```bash
-export DATA_ROOT="$PWD/data"
-export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
-export OUT="$PWD/outputs/tennis-web-v6"
-export TENNIS_WEB_DB_CONTAINER=tennis-web-v6-local
+export MATCH_DIRECTORY="$PWD/data/tennis_multiview/matches/match_001"
+export OUT="$PWD/outputs/tennis-web-match"
+export TENNIS_WEB_DB_CONTAINER=tennis-web-match-local
 export TENNIS_WEB_DB_OWNER=local-dev
 export TENNIS_WEB_DB_VOLUME="${TENNIS_WEB_DB_CONTAINER}-pgdata"
 export TENNIS_WEB_DB_PORT=55611
-owner_label="org.tennis-lab.tennis-web.v6-owner=$TENNIS_WEB_DB_OWNER"
+owner_label="org.tennis-lab.tennis-web.owner=$TENNIS_WEB_DB_OWNER"
 docker volume create --label "$owner_label" "$TENNIS_WEB_DB_VOLUME"
 docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
   --label "$owner_label" --publish "127.0.0.1:$TENNIS_WEB_DB_PORT:5432" \
@@ -23,15 +21,23 @@ docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
   --env POSTGRES_PASSWORD=tennis_web_builder postgres:17
 ```
 
-担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。PostgreSQL が起動したら `bash src/tennis_web/deployment/build-v6.sh` を実行します。構築スクリプトは初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
+担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
 
-構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
+`FACT_POLICY` に対象の `reviewed_sequence` 集計用の監査済み方針を指定します。`--prepare` を付けると入力のDB保存まで実行し、統計を生成する前に止まります。
 
-`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。構築条件はサーブ打点360行、サーブ以外の打点944行、終点276行と、ゾーン割合108セル（ペア36、選手72）です。固定の条件で同じ DB を再利用できます。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
+```bash
+.venv/bin/python -m src.tennis_scene.match_manifest verify "$MATCH_DIRECTORY"
+export FACT_POLICY="$PWD/outputs/reviewed_sequence-policy.json"
+bash src/tennis_web/deployment/build-match.sh "$MATCH_DIRECTORY"
+```
+
+構築では analytics の Alembic を `head` まで適用します。採用中のシーンと自動連結を照合して `bounded_single_point` を取り込み、打者、幾何、選手ID、局面別の選手位置を保存します。終了原因は人がレビューまたは修正した高信頼度のラベルを使います。勝者は同じ点に照合した採点台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
+
+`OUT` に各段階のJSON、所要秒数、実行時のGit HEAD、`player-observations.json` を保存します。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
 
 ## ローカル API
 
-最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。各接続 URL に上記の専用ポートを指定します。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。V6 の座標を確認する場合は、API の起動前に [C16 の観測ファイル](#c16-観測ファイルの登録) を登録します。
+最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。各接続 URL に上記の専用ポートを指定します。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。打点と着地点を確認する場合は、API の起動前に [C16 の観測ファイル](#c16-観測ファイルの登録) を登録します。
 
 ```bash
 set -a
@@ -53,6 +59,10 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 
 Web の版は `tennis_web.alembic_version` に記録します。更新したら上の `init-auth.sql` を再実行し、新しいテーブルの権限を適用します。`0002_web_sessions` を初めて適用した場合、利用者は Google で再ログインします。`.venv/bin/python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意・セッション・選手表示名を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
 
+### 既存 DB の分析スキーマを更新する
+
+バックアップを取り、APIとDBを書き換える処理を止めてから、管理 URL で analytics の `db upgrade` を実行します。`0017_annotation_names` は既存行のIDを保ったまま、注釈の列・制約・値を更新します。試合ごとに同じ入力と集計の採否方針で [選手位置の保存](../../tennis_scene/analytics/README.md#sample-player-positions-in-a-reviewed-sequence) と [統計の生成](../../tennis_scene/analytics/README.md#regenerate-statistics-and-inspect-a-cell) を実行してください。入力の指紋には改名したフィールドが含まれます。集計後に `publish-match-list` を実行し、APIを起動します。
+
 ### 選手表示名を管理する
 
 管理用 DB 接続で次のコマンドを実行します。試合と選手IDは `players` の出力で確認します。表示名を省略すると端末の非表示入力で登録でき、実名をコマンド履歴に残さずに済みます。
@@ -71,13 +81,13 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ### C16 観測ファイルの登録
 
-構築時の `OUT` と `C16_PLAYER` を使い、一覧の公開と API の起動の前に観測ファイルを登録します。
+一覧の公開とAPIの起動の前に、構築で生成された観測ファイルを登録します。
 
 ```bash
 export TENNIS_WEB_C16_DIR="$OUT/c16"
 mkdir -p "$TENNIS_WEB_C16_DIR"
-c16_digest=$(sha256sum "${C16_PLAYER:?構築時と同じ観測ファイルを指定してください}" | cut -d ' ' -f1)
-ln -s "$(realpath "$C16_PLAYER")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
+c16_digest=$(sha256sum "$OUT/player-observations.json" | cut -d ' ' -f1)
+ln -s "$(realpath "$OUT/player-observations.json")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
 ```
 
 API は起動時にファイル内容をファイル名の SHA-256 と照合し、不一致なら起動に失敗します。ディレクトリの指定は任意です。試合の入力 SHA-256 が未登録の場合も試合概要と詳細は取得でき、打点と着地点は `null` になります。
@@ -106,7 +116,7 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ### ポイント映像を配置する
 
-配信を許可できるポイントごとのMP4を、Git管理外の `TENNIS_WEB_MEDIA_ROOT/m-<試合ID>/p-<ポイントID>.mp4` に置きます。`/matches/m-…/points?point=p-…` が指す試合とポイントのIDを使います。管理用DBでは `points.clip_id` から `clips.id` を引き、`clips.clip_id` で元映像を確認できます。V6で1クリップに対象の1ポイントだけが収録されている場合は、リリースの `videos/<video>/clips/<clip>/media/cam0.mp4` をコピーできます。複数ポイントを含む素材は許可したポイントの範囲を切り出します。ブラウザで再生できるH.264のMP4を使います。
+配信を許可できるポイントごとのMP4を、Git管理外の `TENNIS_WEB_MEDIA_ROOT/m-<試合ID>/p-<ポイントID>.mp4` に置きます。`/matches/m-…/points?point=p-…` が指す試合とポイントのIDを使います。管理用DBでは `points.clip_id` から `clips.id` を引き、`clips.clip_id` で元映像を確認できます。クリップに対象の1ポイントだけが収録されている場合は、試合内の `clips/clip_NNN/media/cam0.mp4` をコピーできます。複数ポイントを含む素材は許可したポイントの範囲を切り出します。ブラウザで再生できるH.264のMP4を使います。
 
 ```bash
 # MATCH_ID、POINT_ID は数字。POINT_MP4 は確認したローカル映像の絶対パス。
@@ -118,7 +128,7 @@ backendの `.env.local` で `TENNIS_WEB_MEDIA_ROOT`、`TENNIS_WEB_MEDIA_ORIGIN=h
 
 ### ローカルの表示確認と停止
 
-1. ログイン済みのブラウザで `/matches` からV6の試合を開き、まとめと「コート分析」を確認します。
+1. ログイン済みのブラウザで `/matches` から対象の試合を開き、まとめと「コート分析」を確認します。
 2. まとめの「試合の流れ」でポイントを選び、「映像を読み込む」を押します。開発者ツールのNetworkで、発行の応答はfrontendの `/api/matches/.../media`、映像の `200` または `206` は配信元の `/media/v0/.../video` から返ることを確認します。URLのクエリを除いて記録します。
 3. frontendを起動したままAPIを `Ctrl+C` で止め、試合画面を再読み込みします。「試合データに接続できません」が出たら、同じ設定でAPIを起動し直して「再試行」を押します。`409 metrics_stale` で「試合の集計を更新する必要があります」が出た場合は、保存した入力ポリシーで `metrics generate` を実行し、`publish-match-list` で一覧を更新してから再試行します。
 4. 閲覧を終了する場合は、frontendとAPIを `Ctrl+C` で停止し、専用DBを `docker stop "$TENNIS_WEB_DB_CONTAINER"` で止めます。コンテナ作成時のボリュームを指定すると同じDBで再開できます。
@@ -157,9 +167,9 @@ docker exec -i "$TENNIS_WEB_DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 \
 
 `c16.tar` と `media.tar` があれば、設定した空のディレクトリにそれぞれ `tar -xf … -C …` で戻します。復旧先の行バージョンで一覧を公開するため、[ローカルAPI](#ローカル-api) の手順で `publish-match-list` を実行します。同じ手順で申請用ロールとパスワードを適用し、APIを起動します。`/healthz`、認証後の試合表示、同意済みポイントの映像を復旧先で確認します。
 
-## V6 全セルの照合
+## 試合の全セルの照合
 
-ローカル API の環境変数、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `DATA_ROOT` を指定します。V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID` と、同アカウントの有効な `SESSION_ID` を使います。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、`sessions.id` を確認できます。点をクリップ ID で照合するため、V6 のメディア同意が記録されたアカウントを使います。
+ローカル API の環境変数、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `MATCH_DIRECTORY` を指定します。対象試合を閲覧できる承認済みアカウントの `ACCOUNT_ID` と、同アカウントの有効な `SESSION_ID` を使います。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、`sessions.id` を確認できます。点をクリップ ID で照合するため、対象試合のメディア同意が記録されたアカウントを使います。
 
 FastAPI のテストクライアントで、種類別・エリア別を含む全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。ショット API のページングと条件を照合し、返せた軌道と欠測理由を数えます。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。位置の検証は集計結果と同じディレクトリの `positioning.json` を読み、`/positions` の全ページの世代、行、欠測理由を保存済みデータと比較します。
 
@@ -173,14 +183,12 @@ TENNIS_WEB_VERIFY_TOKEN="$(
       process.env.TENNIS_WEB_API_SECRET ?? "",
     ));
   ' "$ACCOUNT_ID" "$SESSION_ID"
-)" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
+)" .venv/bin/python -m scripts.tennis_web.verify_match "$OUT/statistics.json" --match-directory "$MATCH_DIRECTORY"
 ```
 
-照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。 局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
+照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳とレビュー済み終了ラベルをもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。 局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
 
-`serve_analysis` では、サーブ API の94行を保存試行と打球 ID で照合します。軌道91件と、打点座標の欠測2件・連続サンプル不足1件の一致が成功条件です。
-
-`position_analysis` は位置の1,580行と局面別件数、`position_point_end_slots` は確定勝敗別の終点の候補数・分母・欠測数を記録します。試合詳細には全36セルのゾーン割合が必要です。
+`serve_analysis` はサーブと保存済み試行を打球IDで照合し、軌道がある件数と欠測理由を記録します。`position_analysis` は局面別の位置の件数を記録し、`position_point_end_slots` は確定勝敗別に終点の候補数、分母、欠測数を記録します。
 
 ## Vercel
 

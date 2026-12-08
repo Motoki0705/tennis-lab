@@ -220,7 +220,7 @@ def test_linked_manual_first_fault_can_supply_the_number_for_an_observed_return(
             )
         },
     )
-    assert first["result"] == "unknown"  # The derived row does not assert a V4 fault.
+    assert first["result"] == "unknown"  # The derived row does not assert a annotated fault.
     assert (second["serve_number"], second["replay_index"], second["result"]) == (
         2,
         0,

@@ -11,13 +11,93 @@ import numpy as np
 import pytest
 import torch
 
-from src.tasks.event_vlm.db_qa import generate_db_qa_records, sha256_file_stream
+from src.tasks.event_vlm.db_qa import sha256_file_stream
 from src.tasks.event_vlm.db_qa.bundle import (
     load_bundled_video_payloads,
     pack_db_qa_media_bundle,
 )
+from src.tasks.event_vlm.db_qa.schema import (
+    AnswerSpec,
+    CameraOriginSpec,
+    DbQaRecord,
+    EvidenceRef,
+    SplitName,
+    VideoWindowSpec,
+)
 from src.tasks.event_vlm.sft.training.mixed import MixedPreparedInputs, _write_tensors
-from tests.unit.tasks.event_vlm.test_db_qa import _FAKE_SHA, _minimal_snapshot
+
+_FAKE_SHA = "a" * 64
+
+
+def _make_db_qa_record(
+    *,
+    split: SplitName = "train",
+    media_sha256: dict[str, str] | None = None,
+) -> DbQaRecord:
+    camera_ids = ("cam0", "cam1", "cam2", "cam3")
+    origins = {
+        f"cam{i}": CameraOriginSpec(
+            camera_id=f"cam{i}",
+            offset_sec=float(i),
+            source_fps=10.0,
+            source_frame_start=i * 10,
+            source_frame_end=i * 10 + 9,
+        )
+        for i in range(4)
+    }
+    spans = {f"cam{i}": (i * 10, i * 10 + 9) for i in range(4)}
+    window = VideoWindowSpec(
+        clip_id="video_000/clip_000",
+        start_frame=0,
+        stop_frame=10,
+        start_global_sec=0.0,
+        stop_global_sec=1.0,
+        extends_beyond_clip_end=False,
+        next_clip_guard_sec=None,
+        fps=10.0,
+        sampling_mode="uniform",
+        sample_frames=(2, 5, 8),
+        sample_relative_sec=(0.2, 0.5, 0.8),
+        camera_ids=camera_ids,
+        camera_origins=origins,
+        camera_physical_frame_spans=spans,
+        layout="grid_2x2",
+        cell_size=(16, 16),
+        composed_size=(32, 32),
+        estimated_video_tokens=64,
+    )
+    return DbQaRecord(
+        question_id=f"q_{split}_001",
+        variant_id=f"v_{split}_001",
+        question_type="contact_classification",
+        split=split,
+        dataset_id="meiji_4cam",
+        video_id="video_000",
+        clip_id="video_000/clip_000",
+        match_point_key="p001",
+        target_frames=(5,),
+        question="Classify the ball contact at t=0.5s.",
+        answer=AnswerSpec(
+            answer_type="contact_a1",
+            value={"status": "resolved", "kind": "shot", "subtype": "serve_overhead"},
+            answer_bucket="shot/serve_overhead",
+        ),
+        window=window,
+        evidence=(
+            EvidenceRef(
+                table="ball_events",
+                row_id=1001,
+                role="anchor",
+                provenance="annotation",
+            ),
+        ),
+        provenance_tier="tier1_direct",
+        provenance_tags=("annotation",),
+        snapshot_sha256=_FAKE_SHA,
+        v4_manifest_sha256=_FAKE_SHA,
+        gt_release_sha256=None,
+        media_sha256=media_sha256 or {},
+    )
 
 
 def _write_color_mp4(path: Path, frame_colors: list[tuple[int, int, int]], fps: int = 10) -> None:
@@ -50,52 +130,7 @@ def test_pack_and_load_db_qa_media_bundle_sync_and_tamper_check(tmp_path: Path) 
     _write_color_mp4(raw_dir / "cam3.mp4", [blue] * 30 + [red] * 12, fps=10)
     media_sha = {f"cam{i}": sha256_file_stream(raw_dir / f"cam{i}.mp4") for i in range(4)}
 
-    snap = _minimal_snapshot()
-    snap["clips"] = [
-        {
-            "id": 10,
-            "clip_id": "video_000/clip_000",
-            "split": "train",
-            "global_start_sec": 0.0,
-            "global_end_sec": 1.0,
-            "fps": 10.0,
-            "num_frames": 10,
-            "metadata_json": {
-                "camera_origins": [
-                    {"camera_id": f"cam{i}", "offset_sec": float(i), "source_fps": 10.0, "source_frame_start": i * 10, "source_frame_end": i * 10 + 9}
-                    for i in range(4)
-                ],
-                "unlabelable_intervals": [],
-            },
-        }
-    ]
-    snap["points"] = [snap["points"][0]]
-    snap["ball_events"] = [
-        {
-            "id": 1001,
-            "clip_id": 10,
-            "source_event_id": "e001",
-            "frame": 5,
-            "time_s": 0.5,
-            "kind": "shot",
-            "subtype": "serve_overhead",
-            "status": "certain",
-            "court_side": 1,
-            "adopted_in_v4": True,
-            "in_point": True,
-        }
-    ]
-    snap["point_outcome_gt_labels"] = []
-    snap["point_outcome_gt_serve_attempts"] = []
-
-    recs, _ = generate_db_qa_records(
-        snap,
-        snapshot_sha256=_FAKE_SHA,
-        camera_seed=3668,
-        min_cameras=2,
-        max_cameras=4,
-        media_sha256_by_camera=media_sha,
-    )
+    recs = [_make_db_qa_record(split="train", media_sha256=media_sha)]
     assert recs
 
     bundle_dir = tmp_path / "bundle"
@@ -213,10 +248,7 @@ def test_eval_vllm_helpers_and_split_guard(tmp_path: Path) -> None:
     )
     assert extract_contact_tool_answer("near") == "near"
 
-    snap = _minimal_snapshot()
-    snap["clips"][0]["split"] = "val"
-    val_records, _ = generate_db_qa_records(snap, snapshot_sha256=_FAKE_SHA)
-    val_rec = val_records[0]
+    val_rec = _make_db_qa_record(split="val")
     val_path = tmp_path / "val.jsonl"
     val_path.write_text(val_rec.model_dump_json() + "\n", encoding="utf-8")
     loaded = load_val_records(val_path)

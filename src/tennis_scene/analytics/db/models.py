@@ -220,7 +220,7 @@ class IngestRun(_OwnedRecord, Base):
             "owner_team_id",
             "dataset_id",
             "video_id",
-            "v4_manifest_sha256",
+            "match_manifest_sha256",
             "projects_json_sha256",
             "manual_supplement_sha256",
             "derived_inputs_sha256",
@@ -230,7 +230,7 @@ class IngestRun(_OwnedRecord, Base):
             postgresql_nulls_not_distinct=True,
         ),
         _owned_index("dataset_id", "video_id"),
-        _sha256("v4_manifest_sha256"),
+        _sha256("match_manifest_sha256"),
         _sha256("projects_json_sha256"),
         _sha256("manual_supplement_sha256"),
         _sha256("derived_inputs_sha256"),
@@ -249,7 +249,7 @@ class IngestRun(_OwnedRecord, Base):
 
     dataset_id: Mapped[str] = mapped_column(Text)
     video_id: Mapped[str] = mapped_column(Text)
-    v4_manifest_sha256: Mapped[str] = mapped_column(Text)
+    match_manifest_sha256: Mapped[str] = mapped_column(Text)
     projects_json_sha256: Mapped[str | None] = mapped_column(Text)
     manual_supplement_sha256: Mapped[str | None] = mapped_column(Text)
     derived_inputs_sha256: Mapped[str | None] = mapped_column(Text)
@@ -303,6 +303,14 @@ class PublishedMatchSummary(Base):
     input_fingerprints: Mapped[dict[str, str]] = mapped_column(_JSON)
     outcome_gt_sha256: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class FactTestScoreReceipt(Base):
+    __tablename__ = "fact_test_score_receipts"
+
+    benchmark_sha256: Mapped[str] = mapped_column(Text, primary_key=True)
+    input_mode: Mapped[str] = mapped_column(Text, primary_key=True)
+    receipt: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 class Clip(_OwnedRecord, Base):
@@ -456,7 +464,7 @@ class PointOutcomePrediction(_OwnedRecord, Base):
             name="uq_point_outcome_predictions_inputs",
         ),
         _owned_index("match_point_key"),
-        _choices("input_mode", ("oracle_v4", "auto_events")),
+        _choices("input_mode", ("annotation_oracle", "auto_events")),
         _choices("terminal_cause", get_args(TerminalCause)),
         _choices("winner_side", (-1, 1)),
         _sha256("input_sha256"),
@@ -594,19 +602,19 @@ class BallEvent(_OwnedRecord, Base):
             name="kind_subtype",
         ),
         CheckConstraint(
-            "(event_source = 'annotation') = (adopted_in_v4 IS NOT NULL)",
-            name="v4_adoption_source",
+            "(event_source = 'annotation') = (adopted IS NOT NULL)",
+            name="adoption_source",
         ),
         CheckConstraint(
-            "adopted_in_v4 IS NOT TRUE OR "
+            "adopted IS NOT TRUE OR "
             "(subtype IS NOT NULL AND status IS NOT NULL AND court_side IS NOT NULL "
             "AND frame_uncertainty IS NOT NULL)",
             name="annotation_resolution",
         ),
         CheckConstraint(
-            "(adopted_in_v4 IS FALSE AND NOT in_point AND nullif(btrim(excluded_reason), '') IS NOT NULL) "
-            "OR (adopted_in_v4 IS TRUE AND excluded_reason IS NULL) "
-            "OR (adopted_in_v4 IS NULL AND (NOT in_point OR excluded_reason IS NULL))",
+            "(adopted IS FALSE AND NOT in_point AND nullif(btrim(excluded_reason), '') IS NOT NULL) "
+            "OR (adopted IS TRUE AND excluded_reason IS NULL) "
+            "OR (adopted IS NULL AND (NOT in_point OR excluded_reason IS NULL))",
             name="exclusion",
         ),
         CheckConstraint(
@@ -626,7 +634,7 @@ class BallEvent(_OwnedRecord, Base):
     status: Mapped[str | None] = mapped_column(Text)
     court_side: Mapped[int | None]
     event_source: Mapped[str] = mapped_column(Text)
-    adopted_in_v4: Mapped[bool | None]
+    adopted: Mapped[bool | None]
     event_stream_id: Mapped[int | None] = mapped_column(BigInteger)
     statistical_eligible: Mapped[bool | None]
     confidence: Mapped[float | None] = mapped_column(Double)
@@ -1120,9 +1128,8 @@ class PointOutcomeGtRelease(_OwnedRecord, Base):
         UniqueConstraint(
             "owner_team_id",
             "ingest_run_id",
-            "gt_schema",
-            "gt_version",
-            name="uq_point_outcome_gt_releases_version",
+            "gt_sha256",
+            name="uq_point_outcome_gt_releases_digest",
         ),
         _owned_index("ingest_run_id"),
         _choices("gt_schema", (GT_SCHEMA,)),

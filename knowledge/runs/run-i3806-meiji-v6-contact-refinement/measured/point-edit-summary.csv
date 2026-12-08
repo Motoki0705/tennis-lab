@@ -1,0 +1,13 @@
+clip,baseline_hold,ledger_side,oracle_cause,tested_candidate_edits,test_count,minimum,alternatives,example
+video_000/clip_009,same_side_or_unresolved_consecutive_contacts,1,unreturned,13,92,2,1,rule:954:shot/omit_from_c3=True/other|review:e002/insert_reference_contact=True/other_missing_contact
+video_000/clip_016,contact_side_unknown,-1,out_wide,16,17,1,1,rule:853:shot/omit_from_c3=True/duplicate
+video_000/clip_020,same_side_or_unresolved_consecutive_contacts,-1,unreturned,7,29,2,1,rule:413:shot/omit_from_c3=True/duplicate|rule:598:shot/omit_from_c3=True/other
+video_000/clip_021,contact_side_unknown,-1,out_wide,6,22,2,1,rule:422:shot/court_side=1/hitter_side|rule:428:shot/omit_from_c3=True/duplicate
+video_000/clip_026,intercepted_before_bounce,1,unknown,27,2001,,0,
+video_000/clip_039,serve_not_observed,1,other,21,232,2,1,rule:612:shot/subtype=serve_underhand/serve_role|review:e020/insert_reference_contact=True/other_missing_contact
+video_000/clip_044,terminal_landing_followed_by_contact,1,unreturned,10,11,1,1,rule:518:shot/omit_from_c3=True/other
+video_000/clip_051,contact_side_unknown,1,out_long,6,7,1,1,rule:252:shot/omit_from_c3=True/kind_confusion
+video_000/clip_054,contact_side_unknown,-1,unreturned,14,106,2,1,rule:730:shot/omit_from_c3=True/other|rule:737:shot/omit_from_c3=True/other
+video_000/clip_055,intercepted_before_bounce,1,out_both,14,470,3,1,rule:613:shot/omit_from_c3=True/other|rule:634:shot/kind=bounce/kind_confusion|review:e012/insert_reference_contact=True/other_missing_contact
+video_000/clip_059,terminal_landing_followed_by_contact,1,unreturned,9,10,1,1,rule:135:bounce/omit_from_c3=True/kind_confusion
+video_000/clip_068,contact_side_unknown,1,out_long,11,67,2,1,rule:406:shot/omit_from_c3=True/other|rule:419:shot/kind=bounce/kind_confusion

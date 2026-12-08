@@ -30,7 +30,7 @@ def remote_title(value: str, guard: Any) -> dict[str, Any]:
 def prefer_local_title(child: dict[str, Any]) -> None:
     """Use the GitHub name only when no local name was recorded.
 
-    The local name is updated by parent sync/create/delegate. Preferring it keeps
+    The local name is updated when parent operations refresh progress. Preferring it keeps
     10-second local observations and explicit GitHub refreshes consistent.
     """
     github = child["github"]

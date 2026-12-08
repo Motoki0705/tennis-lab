@@ -7,6 +7,8 @@ import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
   isAnalysisStroke,
+  practicalShotPopulation,
+  rowsUnder,
   shotConditionKey,
   ZONE_LABEL,
   type ShotCellSet,
@@ -157,10 +159,11 @@ export function StrokeAnalysis(data: ShotScreenData) {
   const stroke = parseParam<AnalysisStroke>(params.get("stroke"), ANALYSIS_STROKES, "forehand");
   const selectedShot = params.get("shot");
   const color = side === null ? "var(--primary)" : SIDE_COLOR[side];
-  const byStroke = (s: AnalysisStroke) => sideRows.filter((r) => r.stroke === s);
-  const classified = sideRows.filter((r) => isAnalysisStroke(r.stroke)).length;
-  const unknown = sideRows.filter((r) => r.stroke === null).length;
-  const center = sideRows.filter((r) => r.stroke === "volley_center").length;
+  const byStroke = (s: AnalysisStroke) => rowsUnder(sideRows, subject, { stroke: s });
+  const strokes = sideRows.map((row) => practicalShotPopulation(row)?.stroke ?? null);
+  const classified = strokes.filter(isAnalysisStroke).length;
+  const unknown = strokes.filter((stroke) => stroke === null).length;
+  const center = strokes.filter((stroke) => stroke === "volley_center").length;
   const unattributed = unattributedShots(data.shots);
   // Keep the scale fixed when switching the subject, including saved means without a drawable row.
   const domains = measureDomains(

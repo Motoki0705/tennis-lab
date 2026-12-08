@@ -125,7 +125,7 @@ def linked_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         def appearance(request, stage=app):
             # Same court-local rows after the change of ends, opposite people.
             stored = stage.result
-            if request.video.path.parent.name == "clip_001":
+            if request.video.path.parent.parent.name == "clip_001":
                 stored = replace(stored, embeddings=stored.embeddings.reshape(frames, 2, 1280)[:, ::-1].reshape(-1, 1280))
             return stored
 
@@ -162,13 +162,13 @@ def linked_batch_with_publication_identity(linked_batch, tmp_path: Path, monkeyp
 
 
 def _published(clip: Path) -> Path:
-    root = clip / "annotations" / "tennis_scene"
+    root = clip / "scene"
     archive: Path = annotation_scene_path(root, json.loads((root / "annotation.json").read_text()))
     return archive
 
 
 def _marker(clip: Path) -> dict[str, Any]:
-    marker: dict[str, Any] = json.loads((clip / "annotations/tennis_scene/annotation.json").read_text())
+    marker: dict[str, Any] = json.loads((clip / "scene/annotation.json").read_text())
     return marker
 
 
@@ -194,8 +194,8 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(
     progress = json.loads(linked.progress_path.read_text())
     record = progress["player_identity_linking"]
     assert record["status"] == "complete"
-    assert record["anchor_clip_id"] == "video_000/clip_000"
-    assert set(record["clips"]) == {"video_000/clip_000", "video_000/clip_001"}
+    assert record["anchor_clip_id"] == "match_001/clip_000"
+    assert set(record["clips"]) == {"match_001/clip_000", "match_001/clip_001"}
     assert all(outcome.status == "generated" for outcome in linked.outcomes)
     for outcomes in progress["nodes"].values():
         assert outcomes[IDENTITY_FEATURES_NODE]["status"] == "executed"
@@ -207,7 +207,7 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(
     )
     bindings = {}
     for clip in clips:
-        directory = clip / "annotations/tennis_scene"
+        directory = clip / "scene"
         index = json.loads((directory / "scene.json").read_bytes())
         bindings[index["source"]["clip_id"]] = (
             _marker(clip)["clip_manifest_sha256"],
@@ -218,7 +218,7 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(
     )
     for i, (before, clip) in enumerate(zip(originals, clips, strict=True)):
         published = _published(clip)
-        assert linked.plan.exports[f"video_000/clip_{i:03d}"] == published
+        assert linked.plan.exports[f"match_001/clip_{i:03d}"] == published
         scene = load_scene_result(published)
         assert scene.metadata["player_identities"]["source"] == "auto_link"
         base_scene = load_scene_result(before)
@@ -236,7 +236,7 @@ def test_batch_links_swapped_players_and_publishes_exact_v5(
         assert scene.metadata["ball_events"]["source"] == event_source
         validate_scene_result_arrays(scene)
         validate_scene_player_identities(scene, version=5)
-        sidecars.validate_scene(f"video_000/clip_{i:03d}", scene)
+        sidecars.validate_scene(f"match_001/clip_{i:03d}", scene)
         np.testing.assert_array_equal(scene.player_global_id_index, [i, 1 - i])
         with ZipFile(before) as base, ZipFile(published) as adopted:
             assert set(adopted.namelist()) - set(base.namelist()) == {f"{name}.npy" for name in PLAYER_IDENTITY_FIELDS}
@@ -252,7 +252,7 @@ def test_failed_clip_blocks_video_publication(linked_batch, monkeypatch: pytest.
     original = stage.process
 
     def fail_second(request):
-        if request.video.path.parent.name == "clip_001":
+        if request.video.path.parent.parent.name == "clip_001":
             raise ReconstructionUnavailable("fixture_missing_features", "synthetic failed clip")
         return original(request)
 
@@ -262,7 +262,7 @@ def test_failed_clip_blocks_video_publication(linked_batch, monkeypatch: pytest.
     progress = json.loads(result.progress_path.read_text())
     assert progress["player_identity_linking"]["status"] == "blocked"
     assert not list(dataset.rglob("player_identity_links.json"))
-    assert not any((clip / "annotations" / "tennis_scene" / "annotation.json").exists() for clip in clips)
+    assert not any((clip / "scene" / "annotation.json").exists() for clip in clips)
 
 
 def test_legacy_v3_event_annotation_is_rejected_before_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -270,6 +270,9 @@ def test_legacy_v3_event_annotation_is_rejected_before_execution(tmp_path: Path,
     bound = resolve_dataset_clip(dataset, select_dataset_clips(dataset)[0])
     config = _event_config("annotation", pipeline.config, bound, tmp_path, monkeypatch)
     pipeline.config = replace(pipeline.config, event_detection=config, player_identity_linking=PlayerIdentityLinkingConfig())
+    legacy = DetailedEventFixture()
+    legacy.io = replace(legacy.io, version=3)
+    stages["event_detection"] = legacy
     with pytest.raises(ValueError, match="requires v3 rule/refiner events or v4 detailed annotation events"):
         execute(pipeline, dataset, continue_on_error=False)
     assert not events
@@ -291,10 +294,10 @@ def test_linking_settings_and_disable_switch_publication_with_cached_upstream(
     pipeline.config = replace(pipeline.config, player_identity_linking=new_options)
     if not enabled:
         with pytest.raises(ValueError, match="requires every registered clip"):
-            execute(pipeline, dataset, clip_ids=["video_000/clip_000"])
+            execute(pipeline, dataset, clip_ids=["match_001/clip_000"])
         assert [_marker(clip)["publication_identity_sha256"] for clip in clips] == first_identity
 
-        marker_path = clips[0] / "annotations/tennis_scene/annotation.json"
+        marker_path = clips[0] / "scene/annotation.json"
         current_bytes = marker_path.read_bytes()
         marker = json.loads(current_bytes)
         marker["publication_identity_sha256"] = marker.pop("base_publication_identity_sha256")
@@ -383,7 +386,7 @@ def test_interrupted_video_switch_is_hidden_and_recovers_all_clips(linked_batch,
         patch.setattr(identity_publication, "replace_scene_pointers", stop_after_one_clip)
         with pytest.raises(WriterStopped):
             execute(pipeline, dataset, continue_on_error=False)
-    assert written == [clips[0] / "annotations/tennis_scene"]
+    assert written == [clips[0] / "scene"]
     assert _marker(clips[0])["scene_schema_version"] == 5
     assert _marker(clips[1])["scene_schema_version"] == 4
     for clip in clips:
@@ -399,7 +402,7 @@ def test_interrupted_video_switch_is_hidden_and_recovers_all_clips(linked_batch,
 def test_missing_load_artifact_is_rejected_before_any_model_stage(linked_batch) -> None:
     pipeline, dataset, clips, stages = linked_batch
     assert execute(pipeline, dataset).exit_code == 0
-    root = clips[1] / "annotations/tennis_scene"
+    root = clips[1] / "scene"
     index = json.loads((root / "scene.json").read_text())
     descriptor = index["artifacts"]["person_appearance_features/cam0"]["path"]
     (root / descriptor).unlink()

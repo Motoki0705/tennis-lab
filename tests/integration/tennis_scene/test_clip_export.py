@@ -1,6 +1,6 @@
 """End-to-end clip export: synthetic multi-camera videos -> synchronized clips.
 
-Verifies the full encode/decode round trip of the clip studio exporter:
+Verifies the full encode/decode round trip of the human annotation exporter:
 frame mapping under sync offsets, letterboxing to a common resolution, the
 pipeline contract (equal fps / frame count / resolution), and the clip.json
 manifest.
@@ -11,14 +11,17 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.tennis_scene.clip_studio.export import ExportSettings, export_clips
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.generate_dataset.manifest import load_match_clips
+from src.tennis_scene.human_annotation.export import ExportSettings, export_clips
+from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
     ClipSource,
-    ClipStudioProject,
+    HumanAnnotationProject,
     MatchSettings,
 )
+from src.tennis_scene.human_annotation.storage import save_annotation
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.io import load_json
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
@@ -38,7 +41,7 @@ def export_settings(
     overwrite: bool = False,
 ) -> ExportSettings:
     return ExportSettings(
-        output_dir=tmp_path / "clips",
+        output_dir=tmp_path / "match_001",
         fps=fps,
         width=width,
         height=height,
@@ -69,19 +72,20 @@ def make_camera_video(path: Path, num_frames: int, width: int, height: int) -> N
 
 
 @pytest.fixture
-def synced_project(tmp_path: Path) -> ClipStudioProject:
+def synced_project(tmp_path: Path) -> HumanAnnotationProject:
     """cam0: 120f 64x48 offset 0; cam1: 150f 96x64 offset +0.5s.
 
     cam1's offset means global t maps to local t + 0.5s, i.e. cam1 covers
     global [-0.5, 4.5]s while cam0 covers [0, 4]s.
     """
-    cam0 = tmp_path / "cam0.mp4"
-    cam1 = tmp_path / "cam1.mp4"
+    layout = MatchLayout(tmp_path / "match_001")
+    layout.raw_dir.mkdir(parents=True)
+    cam0 = layout.raw_video("cam0")
+    cam1 = layout.raw_video("cam1")
     make_camera_video(cam0, num_frames=120, width=64, height=48)
     make_camera_video(cam1, num_frames=150, width=96, height=64)
-    return ClipStudioProject(
-        dataset_id="test-dataset",
-        video_id="video_000",
+    return HumanAnnotationProject(
+        match_id=layout.match_id,
         sources=[
             ClipSource(path=cam0, camera_id="cam0", offset_sec=0.0),
             ClipSource(path=cam1, camera_id="cam1", offset_sec=0.5),
@@ -92,7 +96,7 @@ def synced_project(tmp_path: Path) -> ClipStudioProject:
 
 class TestClipExportRoundTrip:
     def test_exported_clip_satisfies_pipeline_contract(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         settings = export_settings(tmp_path, width=96, height=64, crf=10)
         results = export_clips(synced_project, settings)
@@ -110,7 +114,7 @@ class TestClipExportRoundTrip:
         assert (infos[1].width, infos[1].height) == (96, 64)
 
     def test_frame_content_maps_to_synced_source_frames(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         settings = export_settings(tmp_path, width=96, height=64, crf=10)
         clip_dir = export_clips(synced_project, settings)[0].clip_dir
@@ -124,7 +128,7 @@ class TestClipExportRoundTrip:
             assert decode_local_index(cam1[k, 24:40, 36:60]) == 45 + k
 
     def test_manifest_plugs_into_pipeline(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         synced_project.match = MatchSettings("青", "赤", ScoringRules.soft_tennis(7), "A")
         synced_project.clips[0].score = ClipScore(
@@ -135,11 +139,10 @@ class TestClipExportRoundTrip:
         manifest = load_json(result.manifest_path)
 
         assert manifest["camera_ids"] == ["cam0", "cam1"]
-        assert manifest["dataset_id"] == "test-dataset"
-        assert manifest["clip_id"] == "video_000/clip_000"
-        assert manifest["video_id"] == "video_000"
+        assert manifest["created_by"] == "human"
+        assert manifest["clip_id"] == "match_001/clip_000"
         assert "score" not in manifest and "match" not in manifest
-        assert manifest["video_paths"] == ["media/cam0.mp4", "media/cam1.mp4"]
+        assert manifest["video_paths"] == ["clips/clip_000/media/cam0.mp4", "clips/clip_000/media/cam1.mp4"]
         assert manifest["num_frames"] == 60
         assert manifest["fps"] == pytest.approx(FPS)
         assert (manifest["width"], manifest["height"]) == (96, 64)
@@ -149,31 +152,30 @@ class TestClipExportRoundTrip:
         assert manifest["cameras"][0]["letterbox"] is not None
         assert manifest["cameras"][1]["letterbox"] is None
         for name in manifest["video_paths"]:
-            assert (result.clip_dir / name).exists()
+            assert (settings.output_dir / name).exists()
 
-        dataset_manifest = load_json(tmp_path / "clips" / "dataset.json")
-        assert [record["clip_id"] for record in dataset_manifest["clips"]] == [
-            "video_000/clip_000"
-        ]
-        assert dataset_manifest["dataset_id"] == "test-dataset"
+        save_annotation(MatchLayout(settings.output_dir), synced_project)
+        inventory = load_match_clips(settings.output_dir)
+        assert tuple(inventory) == ("match_001/clip_000",)
+        assert not (settings.output_dir / "dataset.json").exists()
 
     def test_mixed_resolution_without_target_raises(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         settings = export_settings(tmp_path)
         with pytest.raises(ValueError, match="mixed resolutions"):
             export_clips(synced_project, settings)
 
     def test_clip_outside_coverage_raises(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
-        synced_project.clips = [Clip(name="early", start_sec=-0.4, end_sec=0.5)]
+        synced_project.clips = [Clip(name="early", start_sec=-0.4, end_sec=0.5, key="clip_000")]
         settings = export_settings(tmp_path, width=96, height=64)
         with pytest.raises(ValueError, match="cam0.*does not cover"):
             export_clips(synced_project, settings)
 
     def test_overwrite_protection(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         settings = export_settings(tmp_path, width=96, height=64, crf=10)
         export_clips(synced_project, settings)
@@ -185,7 +187,7 @@ class TestClipExportRoundTrip:
         assert len(export_clips(synced_project, overwrite_settings)) == 1
 
     def test_clip_name_selection(
-        self, synced_project: ClipStudioProject, tmp_path: Path
+        self, synced_project: HumanAnnotationProject, tmp_path: Path
     ) -> None:
         synced_project.clips.append(Clip(name="clip_001", start_sec=3.0, end_sec=3.5))
         settings = export_settings(tmp_path, width=96, height=64, crf=10)
@@ -193,6 +195,6 @@ class TestClipExportRoundTrip:
         assert len(results) == 1
         assert results[0].clip_dir.name == "clip_001"
         assert results[0].clip_dir.parent.name == "clips"
-        assert results[0].clip_dir.parent.parent.name == "video_000"
+        assert results[0].clip_dir.parent.parent.name == "match_001"
         with pytest.raises(KeyError, match="not found"):
             export_clips(synced_project, settings, clip_names=["nope"])

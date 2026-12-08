@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "bbfa1861679542ca954f06a19835ed3d",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=406a31e96961ae674683f1b330d5c3ac7bfcebb19848be3863be6d3063d39307; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; checkout_interrupted: checkout HEAD changed during wait (de2cf24362383b1550fee7081bc14324802e3271 -> 48a67ae6eaf0b488faeabec523b1e34ead9d2857); restart the command",
+      "verifies": []
+    },
+    "id": "400ef1fa66ad440a9732bd1f0d6a8947",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a435c1c0a12d421f9525892b2f9f0186",
+      "delegation": null,
+      "issue": null,
+      "parent": 2492,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "04c2e0bde80a495cbd77d6c5a51820c4"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-25T13:30:57.462213+00:00"
+      },
+      "recorded_at": "2026-11-25T13:30:57.462229+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

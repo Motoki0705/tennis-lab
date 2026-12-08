@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import sqlite3
@@ -11,7 +12,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Event
 from types import SimpleNamespace
@@ -53,24 +54,30 @@ def client(world: World, web: SimpleNamespace) -> Iterator[TestClient]:
 
 
 # Execution test design: preserve the collector's states and independent Issue
-# acceptance, explicit-only GitHub/Herdr reads, cache/failure semantics and public
-# GET boundaries. Extend the existing HTTP/read-only/security tests below, and
-# exercise the production scripts with a virtual clock (board_execution.cjs).
+# acceptance, fresh Herdr joins, explicit-only GitHub and public GET boundaries.
+# Extend HTTP/cache/read-only cases to catch stopped assignments being read,
+# old Herdr state after a poll, and duplicate collections. Keep render/error
+# retention and polling checks on the real scripts with a virtual clock.
 # Budget: <50 expansions/function, <5s/case; measure via --durations=0. No agents,
 # GPU, live GitHub or extra browser dependencies are needed for these checks.
+def prepare_execution_herdr(world: World) -> None:
+    # Herdr reports a status for every agent; the shared fake panes predate it.
+    # Parents 1-3 are already live (owner-confirmed) in the world fixture.
+    runtime = world.labels.read()
+    repo = importlib.import_module("runtime.context").repo_root()
+    for pane, title in (("w1:p1", "調査メモ"), ("w1:p2", "CI確認")):
+        runtime["panes"][pane].update(
+            agent_status="idle", terminal_title_stripped=title, cwd=str(repo)
+        )
+    world.labels.write(runtime)
+
+
 @pytest.fixture
 def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     api = importlib.import_module("board.execution_data")
     task_view = importlib.import_module("worker_status.task_view")
     now = "2026-10-30T12:00:00+00:00"
-    # Herdr reports a status for every agent; the shared fake panes predate it.
-    # Parents 1-3 are already live (owner-confirmed) in the world fixture.
-    runtime = world.labels.read()
-    for pane, title in (("w1:p1", "調査メモ"), ("w1:p2", "CI確認")):
-        runtime["panes"][pane].update(
-            agent_status="idle", terminal_title_stripped=title
-        )
-    world.labels.write(runtime)
+    prepare_execution_herdr(world)
 
     def text(value: str | None, status: str = "visible") -> dict[str, Any]:
         return {"status": status, "text": value, "truncated": False}
@@ -118,11 +125,13 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                 if number == 12
                 else {**text(f"子{number}の作業"), "source": "parent_registry.task"},
                 "worker": worker(number, status),
-                "run": None,
+                "run": {"started_at": "2026-10-30T11:48:00+00:00"}
+                if status == "running"
+                else None,
                 "observed_at": now,
                 "last_activity_at": now,
                 "activity_time_status": "observed",
-                "updates_stalled": status == "running",
+                "updates_stalled": False if status == "running" else None,
                 "evidence": [
                     {
                         "source": "runner.result",
@@ -132,27 +141,37 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                 ],
                 "summary": {
                     "message": {
+                        "kind": "action",
                         **text("<img src=x onerror=alert(1)> を文字として表示"),
                         "received_at": now,
                         "time_status": "observed",
                     },
                     "messages": [
                         {
+                            "kind": "action",
                             **text("先に入力を確認します"),
                             "received_at": now,
                             "time_status": "observed",
                         },
                         {
+                            "kind": "reasoning",
                             **text(None, "hidden"),
                             "received_at": None,
                             "time_status": "unavailable",
                         },
                         {
+                            "kind": "action",
                             **text("<img src=x onerror=alert(1)> を文字として表示"),
                             "received_at": now,
                             "time_status": "observed",
                         },
                     ],
+                    "action": {
+                        **text("<img src=x onerror=alert(1)> を文字として表示"),
+                        "received_at": now,
+                        "hidden_after": 0,
+                        "unavailable_after": 0,
+                    },
                     "tools": [
                         {
                             "kind": "command_execution",
@@ -204,7 +223,7 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ],
     }
     fake = SimpleNamespace(
-        api=api, snapshot=snapshot, calls=[], fail=False, fetched_at=now
+        api=api, snapshot=snapshot, calls=[], fail=False, fetched_at=now, live_clock=False
     )
 
     def collect(**kwargs: Any) -> dict[str, Any]:
@@ -213,6 +232,15 @@ def execution(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         if fake.fail:
             raise ValueError("private runtime details")
         result: dict[str, Any] = deepcopy(fake.snapshot)
+        if fake.live_clock:
+            result["observed_at"] = datetime.now(UTC).isoformat()
+        owners = kwargs["assignments"]
+        result["parents"] = [
+            row
+            for row in result["parents"]
+            if (owner := owners.get(f"{row['repo']}#{row['parent']}"))
+            and (owner["generation"], owner["status"]) == (row["generation"], row["assignment"])
+        ]
         if kwargs["github"]:
             result["github"] = {"status": "observed", "fetched_at": fake.fetched_at}
             for parent in result["parents"]:
@@ -262,17 +290,12 @@ def test_execution_explicit_refresh_cache_and_fresh_local_state(
         "identifier": None,
         "source": "board_names / parent_registry",
     }
-    assert parent["herdr"] == {
-        "status": "not_requested",
-        "method": None,
-        "session": None,
-    }
-    assert initial["herdr"] == {"status": "not_requested", "observed_at": None}
-    assert initial["sessions"] == []
+    assert parent["herdr"]["session"]["state"] == "idle"
+    assert initial["herdr"]["status"] == "observed"
     assert parent["children"][1]["status"] == "turn_completed"
     assert parent["children"][1]["github"] == {"status": "not_requested"}
     assert parent["children"][1]["title"]["status"] == "unavailable"
-    assert len(world.labels.read()["calls"]) == calls
+    assert len(world.labels.read()["calls"]) > calls
     refreshed = client.get("/api/execution?refresh=true").json()
     child = refreshed["parents"][0]["children"][1]
     assert child["status"] == "turn_completed"
@@ -282,16 +305,10 @@ def test_execution_explicit_refresh_cache_and_fresh_local_state(
     assert child["title"]["source"] == "github.issue"
     assert refreshed["herdr"]["status"] == "observed"
     assert refreshed["parents"][0]["herdr"]["status"] == "matched"
-    # Live parents 2 and 3 are absent from this worker snapshot, so their
-    # terminals are listed like any session not joined to a shown parent.
-    assert [row["title"] for row in refreshed["sessions"]] == [
-        "調査メモ",
-        "CI確認",
-        "",
-        "",
-    ]
+    assert [row["title"] for row in refreshed["sessions"]] == ["調査メモ", "CI確認"]
     assert len(world.labels.read()["calls"]) > calls
     calls = len(world.labels.read()["calls"])
+    world.live_parent(1, status="blocked")
     execution.snapshot["parents"][0]["children"][1].update(
         status="running", label="実行中"
     )
@@ -303,16 +320,15 @@ def test_execution_explicit_refresh_cache_and_fresh_local_state(
     assert children[1]["title"] == child["title"]
     assert children[0]["title"]["source"] == "parent_registry.task"
     assert cached["github"] == refreshed["github"]
-    assert cached["herdr"] == refreshed["herdr"]
+    assert cached["herdr"]["observed_at"] > refreshed["herdr"]["observed_at"]
+    assert cached["parents"][0]["herdr"]["session"]["state"] == "blocked"
     assert cached["sessions"] == refreshed["sessions"]
-    assert len(world.labels.read()["calls"]) == calls
+    assert len(world.labels.read()["calls"]) > calls
     assert [call["github"] for call in execution.calls] == [False, True, False]
 
 
-# Concurrency contract: hold either external source on an Event, then require
-# local GET and duplicate refresh to finish before releasing it. This exposes
-# both reader locks without sleep-based timing or real GitHub/Herdr latency.
-# Two expansions; reuse the real HTTP route, cache and SQLite projection.
+# Hold an external read on an Event. GitHub I/O leaves room for fresh local
+# polls, while an in-flight Herdr read makes local and duplicate requests busy.
 @pytest.mark.parametrize("phase", ["github", "herdr"])
 def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io(
     world: World,
@@ -323,6 +339,7 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
 ) -> None:
     previous = client.get("/api/execution?refresh=true").json()
     entered, release = Event(), Event()
+    unavailable = Event()
     original_collect = execution.api.collect_status
     original_sessions = execution.api.runtime.sessions
 
@@ -337,6 +354,8 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
         return result
 
     def sessions(*args: Any) -> dict[str, Any]:
+        if unavailable.is_set():
+            raise execution.api.BoardError("injected Herdr failure")
         if phase == "herdr":
             pause()
         result: dict[str, Any] = original_sessions(*args)
@@ -352,18 +371,25 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
         try:
             assert entered.wait(2)
             local = pool.submit(client.get, "/api/execution").result(timeout=2)
-            assert local.status_code == 200
             data = local.json()
-            assert data["parents"][0]["children"][0]["label"] == "新しいローカル観測"
-            assert data["github"] == previous["github"]
+            if phase == "github":
+                assert local.status_code == 200
+                assert data["parents"][0]["children"][0]["label"] == "新しいローカル観測"
+                assert data["github"] == previous["github"]
+            else:
+                assert local.status_code == 202
+                assert set(data) == {"github_refresh"}
             assert data["github_refresh"]["status"] == "running"
-            duplicate = pool.submit(client.get, "/api/execution?refresh=true").result(
-                timeout=2
-            )
+            unavailable.set()
+            duplicate = pool.submit(client.get, "/api/execution?refresh=true").result(timeout=2)
             assert duplicate.status_code == 202
-            assert duplicate.json()["github_refresh"] == data["github_refresh"]
+            assert duplicate.json() == {"github_refresh": data["github_refresh"]}
+            if phase == "github":
+                outage = pool.submit(client.get, "/api/execution").result(timeout=2)
+                assert outage.status_code == 503
             assert not refreshing.done()
         finally:
+            unavailable.clear()
             release.set()
         completed = refreshing.result(timeout=2)
     assert completed.status_code == 200
@@ -374,6 +400,43 @@ def test_execution_local_reads_and_duplicate_refresh_do_not_wait_for_external_io
     assert finished["github_refresh"]["revision"] > data["github_refresh"]["revision"]
     assert sum(call["github"] for call in execution.calls) == 2
     assert (world.labels.registry.read_bytes(), world.store.path.read_bytes()) == before
+
+
+def test_execution_duplicate_local_request_never_starts_a_second_collection(
+    client: TestClient, execution: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered, release = Event(), Event()
+    original = execution.api.collect_status
+    local_calls = []
+
+    def collect(**kwargs: Any) -> dict[str, Any]:
+        local_calls.append(kwargs["github"])
+        if len(local_calls) == 1:
+            entered.set()
+            assert release.wait(5), "test did not release the local observation"
+        result: dict[str, Any] = original(**kwargs)
+        return result
+
+    monkeypatch.setattr(execution.api, "collect_status", collect)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.get, "/api/execution")
+        try:
+            assert entered.wait(2)
+            duplicate = pool.submit(client.get, "/api/execution").result(timeout=2)
+            assert duplicate.status_code == 202
+            assert set(duplicate.json()) == {"github_refresh"}
+            busy_refresh = pool.submit(client.get, "/api/execution?refresh=true").result(timeout=2)
+            assert busy_refresh.status_code == 503
+            assert local_calls == [False]
+            assert not first.done()
+        finally:
+            release.set()
+        original_data = first.result(timeout=2).raise_for_status().json()
+    execution.snapshot["parents"][0]["children"][0]["label"] = "次の観測"
+    result = client.get("/api/execution").raise_for_status().json()
+    assert local_calls == [False, False]
+    assert result["parents"][0]["children"][0]["label"] == "次の観測"
+    assert result["herdr"]["observed_at"] > original_data["herdr"]["observed_at"]
 
 
 def test_execution_failures_keep_last_cache_and_never_expose_errors(
@@ -393,16 +456,19 @@ def test_execution_failures_keep_last_cache_and_never_expose_errors(
     def no_herdr(*args: Any) -> None:
         raise web.app.BoardError("private herdr details")
 
+    calls = len(execution.calls)
     with monkeypatch.context() as patch:
         patch.setattr(execution.api.runtime, "sessions", no_herdr)
-        for url in ("/api/execution?refresh=true", "/api/execution?herdr=true"):
+        for url in ("/api/execution?refresh=true", "/api/execution"):
             failed = client.get(url)
             assert failed.status_code == 503
             assert "private herdr details" not in failed.text
+        assert len(execution.calls) == calls
     cached = client.get("/api/execution").json()
     state = cached.pop("github_refresh")
     assert state["status"] == "idle" and state["result"] == "failed"
     assert state["revision"] > previous.pop("github_refresh")["revision"]
+    assert cached.pop("herdr")["observed_at"] > previous.pop("herdr")["observed_at"]
     assert cached == previous
     recovered = client.get("/api/execution?refresh=true")
     assert recovered.status_code == 200
@@ -414,7 +480,10 @@ def test_execution_cached_github_children_and_handoff_do_not_reuse_old_identity(
 ) -> None:
     parent = execution.snapshot["parents"][0]
     parent["children"][-1]["delegation"] = None
-    world.live_parent(1, status="working")
+    pane = world.live_parent(1, status="working")
+    runtime = world.labels.read()
+    runtime["panes"][pane]["cwd"] = runtime["panes"]["w1:p1"]["cwd"]
+    world.labels.write(runtime)
     observed = client.get("/api/execution?refresh=true").json()
     matched = observed["parents"][0]["herdr"]
     assert (matched["status"], matched["method"]) == ("matched", "owner")
@@ -433,55 +502,58 @@ def test_execution_cached_github_children_and_handoff_do_not_reuse_old_identity(
     assert client.get("/api/execution").json()["parents"][0]["children"][0][
         "github"
     ] == {"status": "not_requested"}
+    world.change(1, generation=2, session="claude:board-owner-replacement")
     parent["generation"] = 2
     current = client.get("/api/execution").json()
-    fresh = current["parents"][0]
-    # A new assignment generation never inherits the cached terminal: the
-    # session returns to the unregistered list until Herdr is read again.
-    assert fresh["herdr"] == {"status": "not_observed", "method": None, "session": None}
+    assert current["parents"] == []
     transferred = next(
         row for row in current["sessions"] if row["key"] == matched["session"]["key"]
     )
     assert {key: transferred[key] for key in matched["session"]} == matched["session"]
+    world.live_parent(1, status="blocked")
+    fresh = client.get("/api/execution").json()["parents"][0]
+    assert fresh["herdr"]["session"]["state"] == "blocked"
     assert len(fresh["children"]) == len(parent["children"])
-    absent = deepcopy(parent)
-    absent.update(parent=5, generation=1, assignment="handoff_pending")
-    execution.snapshot["parents"].append(absent)
-    handoff = client.get("/api/execution").json()["parents"][1]
-    assert handoff["roster"]["name"] == world.assignments[5].name
-    assert handoff["herdr"]["status"] == "absent"
+    assert all(child["github"]["status"] == "not_requested" for child in fresh["children"])
 
 
-# Herdr join contract: a parent becomes one graph node only through its
+# Herdr join contract: a parent is shown only through its
 # confirmed owner record or Herdr's own session reference naming exactly one
-# terminal. The same reference in two terminals or disagreeing sources stay
-# unmatched, and every terminal remains listed. A title naming the parent never
-# joins. Four expansions over the fake Herdr CLI; the first display (herdr=true)
-# reads Herdr once, read-only, and later local polls reuse that observation.
+# terminal. The same reference in two terminals or disagreeing sources stays
+# unmatched. Terminals with a known assignment never become unregistered
+# sessions. A title naming the parent never joins.
 @pytest.mark.parametrize(
-    ("case", "status", "method"),
+    ("case", "method"),
     [
-        ("owner", "matched", "owner"),
-        ("owner_native", "matched", "owner_native"),
-        ("native_twice", "ambiguous", None),
-        ("disagree", "ambiguous", None),
+        ("owner", "owner"),
+        ("owner_native", "owner_native"),
+        ("native_twice", None),
+        ("disagree", None),
     ],
 )
 def test_execution_herdr_joins_parents_only_by_unique_identity(
     world: World,
     client: TestClient,
     execution: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
     case: str,
-    status: str,
     method: str | None,
 ) -> None:
     identity = json.loads(world.labels.registry.read_text())["parents"]["o/r#1"][
         "session"
     ]
     engine, _, session = identity.partition(":")
+    looked_up = []
+
+    def transcript(engine: str, session_id: str, env: Any) -> None:
+        looked_up.append(session_id)
+
+    monkeypatch.setattr(execution.api.runtime, "_transcript_path", transcript)
     native = {"kind": "id", "agent": engine, "value": session}
     pane = world.live_parent(1, status="working")
     runtime = world.labels.read()
+    repo = runtime["panes"]["w1:p1"]["cwd"]
+    runtime["panes"][pane]["cwd"] = repo
     if case == "native_twice":
         # The confirmed terminal is gone; only Herdr's references remain.
         del runtime["panes"][pane]
@@ -499,6 +571,7 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
             "agent": engine,
             "agent_status": "blocked",
             "agent_session": native,
+            "cwd": repo,
         }
     world.labels.write(runtime)
     before = (
@@ -506,24 +579,24 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
         world.store.path.read_bytes(),
         world.labels.read()["panes"],
     )
-    response = client.get("/api/execution?herdr=true")
+    response = client.get("/api/execution")
     assert response.status_code == 200
     data = response.json()
-    joined = data["parents"][0]["herdr"]
-    assert (joined["status"], joined["method"]) == (status, method)
     assert data["herdr"]["status"] == "observed"
-    keys = [row["key"] for row in data["sessions"]]
-    if status == "matched":
+    sessions = {row["title"]: row["key"] for row in data["sessions"]}
+    titled = f"{world.assignments[1].name} · #1 · 親"
+    if method is not None:
+        joined = data["parents"][0]["herdr"]
+        assert (joined["status"], joined["method"]) == ("matched", method)
         assert joined["session"]["state"] == "working"
-        assert joined["session"]["key"] not in keys
-        assert len(keys) == len(runtime["panes"]) - 1
+        assert joined["session"]["key"] not in sessions.values()
+        # This pane resembles the parent by title alone.
+        assert set(sessions) == {titled, "CI確認"}
+        assert session in looked_up
     else:
-        assert joined["session"] is None
-        assert len(keys) == len(runtime["panes"])
-    # The titled terminal is only listed: it never becomes the parent node.
-    assert f"{world.assignments[1].name} · #1 · 親" in {
-        row["title"] for row in data["sessions"]
-    }
+        assert data["parents"] == []
+        assert session not in looked_up
+        assert set(sessions) == {"CI確認"}
     for private in (session, "board-terminal-1", "term-a", "term-c", "w1:"):
         assert private not in response.text
     private_output_absent(response.text, world.labels.env)
@@ -538,9 +611,9 @@ def test_execution_herdr_joins_parents_only_by_unique_identity(
         world.labels.read()["panes"],
     ) == before
     local = client.get("/api/execution").json()
-    assert local["herdr"] == data["herdr"]
-    assert local["parents"][0]["herdr"] == joined
-    assert len(world.labels.read()["calls"]) == len(calls)
+    assert local["herdr"]["observed_at"] > data["herdr"]["observed_at"]
+    assert local["parents"] == data["parents"]
+    assert len(world.labels.read()["calls"]) > len(calls)
 
 
 def test_v8_web_joins_two_parents_to_one_session_and_completes_its_questions(
@@ -586,7 +659,7 @@ def test_v8_web_joins_two_parents_to_one_session_and_completes_its_questions(
         },
     )
 
-    panel = client.get("/api/execution?herdr=true")
+    panel = client.get("/api/execution")
     assert panel.status_code == 200, panel.text
     first, second = panel.json()["parents"]
     assert (first["parent"], second["parent"]) == (1, 7)
@@ -647,7 +720,7 @@ def test_v8_web_joins_two_parents_to_one_session_and_completes_its_questions(
         assert not denied.stdout and private not in denied.stderr
 
 
-def test_execution_session_summaries_follow_cached_herdr_identity(
+def test_execution_session_summaries_follow_current_herdr_identity(
     world: World,
     web: SimpleNamespace,
     execution: SimpleNamespace,
@@ -661,7 +734,9 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
         agent_session={"kind": "id", "value": "native-codex-test"},
     )
     state["panes"]["w1:p2"].update(agent="agy", agent_status="done")
-    state["panes"]["w1:board-1"]["terminal_title_stripped"] = "担当セッション"
+    state["panes"]["w1:board-1"].update(
+        terminal_title_stripped="担当セッション", cwd=state["panes"]["w1:p1"]["cwd"]
+    )
     state["pane_pids"] = {"w1:board-1": 100, "w1:p2": 200}
     world.labels.write(state)
     scope = runtime.owner_token("/fake/herdr.sock")
@@ -723,6 +798,11 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
             for event in events:
                 stream.write(json.dumps(event, ensure_ascii=False) + "\n")
 
+    parent_action = (
+        "```text\n先にあるコード例\n```\n\n"
+        "対象の[記録](https://example.test/check(2))を**確認**しました。\n\n追記"
+    )
+    split_pane = "端末 w1:`p1` を確認します"
     append(
         claude,
         {
@@ -732,9 +812,14 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
                 "content": [
                     {"type": "thinking", "thinking": "依存の状態を確認する"},
                     {"type": "text", "text": "途中報告 " * 70 + "w1:p1"},
-                    {"type": "text", "text": "対象の記録を確認しました"},
+                    {"type": "text", "text": parent_action},
                 ]
             },
+        },
+        {
+            "type": "assistant",
+            "timestamp": "2026-11-22T20:01:00+09:00",
+            "message": {"content": [{"type": "text", "text": split_pane}]},
         },
     )
     append(
@@ -805,11 +890,8 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
     )
     with TestClient(web.app.create_app(env), base_url="http://localhost") as client:
         owner_pane.write_text(json.dumps(owner_record))
-        local = client.get("/api/execution").raise_for_status().json()
-        assert local["parents"][0]["engine"] == "claude"
-        assert local["parents"][0]["herdr"]["status"] == "not_requested"
         before = len(world.labels.read()["calls"])
-        response = client.get("/api/execution?herdr=true").raise_for_status()
+        response = client.get("/api/execution").raise_for_status()
         observed = response.json()
         calls = world.labels.read()["calls"][before:]
         assert calls == [
@@ -819,14 +901,26 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
             ["--session", "default", "pane", "process-info", "--pane", "w1:p2"],
         ]
         assert observed["parents"][0]["herdr"]["status"] == "matched"
-        messages = observed["parents"][0]["summary"]["messages"]
+        parent_summary = observed["parents"][0]["summary"]
+        messages = parent_summary["messages"]
         assert [step["text"] for step in messages] == [
             "依存の状態を確認する",
             None,
-            "対象の記録を確認しました",
+            parent_action,
+            split_pane,
         ]
+        assert [step["kind"] for step in messages] == ["reasoning", "action", "action", "action"]
         assert messages[1]["status"] == "hidden"
+        assert messages[-1]["status"] == "visible"
         assert messages[0]["received_at"] == "2026-11-22T11:00:00+00:00"
+        assert parent_summary["action"] == {
+            "status": "visible",
+            "text": "対象の記録を確認しました。",
+            "truncated": False,
+            "received_at": "2026-11-22T11:00:00+00:00",
+            "hidden_after": 1,
+            "unavailable_after": 0,
+        }
         by_title = {row["title"]: row for row in observed["sessions"] if row["title"]}
         codex_steps = by_title["調査メモ"]["summary"]["messages"]
         assert [step["text"] for step in codex_steps] == [
@@ -834,13 +928,19 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
             "次に確認します",
             None,
         ]
+        assert [step["kind"] for step in codex_steps] == ["reasoning", "action", "action"]
         assert codex_steps[-1]["status"] == "hidden"
         assert codex_steps[0]["time_status"] == "unavailable"
-        assert [step["text"] for step in by_title["CI確認"]["summary"]["messages"]] == [
-            "要件を整理する",
-            "検証を始めます",
-            "テストを比べる",
-            "記録を確認しました",
+        assert by_title["調査メモ"]["summary"]["action"]["text"] == "次に確認します"
+        assert by_title["調査メモ"]["summary"]["action"]["hidden_after"] == 1
+        assert [
+            (step["kind"], step["text"])
+            for step in by_title["CI確認"]["summary"]["messages"]
+        ] == [
+            ("reasoning", "要件を整理する"),
+            ("action", "検証を始めます"),
+            ("reasoning", "テストを比べる"),
+            ("action", "記録を確認しました"),
         ]
         for value in (
             "w1:p1",
@@ -854,27 +954,30 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
 
         append(agy, {"type": "PLANNER_RESPONSE", "content": "新しい途中報告"})
         polled = client.get("/api/execution").raise_for_status().json()
-        assert polled["herdr"] == observed["herdr"]
+        assert polled["herdr"]["observed_at"] > observed["herdr"]["observed_at"]
         updated = next(
             row for row in polled["sessions"] if row["key"] == by_title["CI確認"]["key"]
         )
         assert updated["summary"]["messages"][-1]["text"] == "新しい途中報告"
 
         with registry.locked():
-            registry.parents["o/r#1"]["generation"] = 2
+            registry.parents["o/r#1"].update(generation=2, session="claude:replacement-owner")
             registry.save()
         execution.snapshot["parents"][0]["generation"] = 2
         handoff = client.get("/api/execution").raise_for_status().json()
-        assert handoff["parents"][0]["herdr"]["status"] == "not_observed"
-        assert handoff["parents"][0]["summary"]["messages"] == []
+        assert handoff["parents"] == []
         old_session = next(
             row for row in handoff["sessions"] if row["title"] == "担当セッション"
         )
-        assert old_session["summary"]["messages"] == messages
-        assert len(world.labels.read()["calls"]) == before + len(calls)
+        assert old_session["summary"]["messages"] == []
+        assert len(world.labels.read()["calls"]) > before + len(calls)
 
         # Saved PIDs are still present in both panes, with a second foreground
         # process of the same engine. The first process cannot identify either session.
+        with registry.locked():
+            registry.parents["o/r#1"].update(generation=3, session="claude:board-owner-1")
+            registry.save()
+        execution.snapshot["parents"][0]["generation"] = 3
         state = world.labels.read()
         state["panes"]["w1:p2"]["agent_session"] = {
             "kind": "id",
@@ -893,9 +996,7 @@ def test_execution_session_summaries_follow_cached_herdr_identity(
         }
         world.labels.write(state)
         refreshed = client.get("/api/execution?refresh=true").raise_for_status().json()
-        parent = refreshed["parents"][0]
-        assert parent["herdr"]["status"] == "absent"
-        assert parent["summary"]["messages"] == []
+        assert refreshed["parents"] == []
         by_title = {row["title"]: row for row in refreshed["sessions"] if row["title"]}
         assert by_title["担当セッション"]["summary"]["messages"] == []
         assert by_title["CI確認"]["summary"]["messages"] == []
@@ -925,6 +1026,7 @@ def test_execution_revalidates_public_response_and_keeps_safe_cache(
     cached = client.get("/api/execution").json()
     assert cached.pop("github_refresh")["result"] == "failed"
     previous.pop("github_refresh")
+    assert cached.pop("herdr")["observed_at"] > previous.pop("herdr")["observed_at"]
     assert cached == previous
 
 
@@ -934,7 +1036,7 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
     runtime = world.labels.read()
     runtime["panes"]["w1:board-1"]["terminal_title_stripped"] = "子の進行管理"
     runtime["panes"]["w1:board-2"]["agent_status"] = "working"
-    runtime["panes"]["w1:board-3"]["terminal_title_stripped"] = "引継ぎ後の観測待ち"
+    runtime["panes"]["w1:board-3"]["agent_status"] = "blocked"
     runtime["panes"]["w1:p2"]["agent_status"] = "working"
     runtime["panes"]["w1:p1"]["agent_status"] = "done"
     world.labels.write(runtime)
@@ -942,21 +1044,16 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
     execution.snapshot["parents"].extend(
         [
             {**parent, "parent": 2, "children": []},
+            {**parent, "parent": 3, "children": []},
             {**parent, "parent": 5, "assignment": "handoff_pending", "children": []},
         ]
     )
     parent["children"].append({**deepcopy(parent["children"][6]), "child": 19})
-    unobserved = client.get("/api/execution").raise_for_status().json()
-    # Responses in page order: first display (Herdr), local polls, refresh.
-    client.get("/api/execution?herdr=true").raise_for_status()
-    # A different generation is visible in the registry during polling. Its
-    # previously observed terminal remains in the unregistered session list.
-    world.change(3, generation=2)
-    execution.snapshot["parents"].append(
-        {**parent, "parent": 3, "generation": 2, "children": []}
+    parent["children"].append(
+        {**deepcopy(parent["children"][0]), "child": 20, "updates_stalled": True}
     )
     local = client.get("/api/execution").raise_for_status().json()
-    assert local["parents"][-1]["herdr"]["status"] == "not_observed"
+    assert [row["parent"] for row in local["parents"]] == [1, 2, 3]
     refreshed = client.get("/api/execution?refresh=true").json()
     world.post()
     post = client.get("/api/changes").raise_for_status().json()["posts"][0]
@@ -970,7 +1067,6 @@ def test_execution_scripts_render_and_poll_only_the_visible_tab(
             {
                 "local": local,
                 "refreshed": refreshed,
-                "unobserved": unobserved,
                 "post": post,
             }
         ),
@@ -1061,26 +1157,41 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
         )
     )
     late_pane = "記録を確認中 " * 60 + "w1:p1"
-    texts = (
-        ["/private/hidden-output", late_pane]
+    child_action = "~~~text\n先にあるコード例\n~~~~\n\n[収集](https://example.test/observe)を再確認します。"
+    split_session = "作業中 private-child-`session` の履歴を確認します"
+    entries = (
+        [
+            ("agent_message", child_action),
+            ("reasoning", "今後の調査方針を整理する"),
+            ("agent_message", split_session),
+            ("agent_message", late_pane),
+        ]
         if case == "matching"
-        else ["/private/hidden-output"]
+        else [("agent_message", "/private/hidden-output")]
     )
-    (run / "events.jsonl").write_text(
-        "".join(
-            json.dumps(
-                {
-                    "type": "item.completed",
-                    "item": {
-                        "id": f"message-{index}",
-                        "type": "agent_message",
-                        "text": text,
-                    },
-                }
-            )
-            + "\n"
-            for index, text in enumerate(texts)
+    raw = bytearray()
+    receipts = []
+    for index, (kind, text) in enumerate(entries):
+        line = json.dumps(
+            {
+                "type": "item.completed",
+                "item": {"id": f"message-{index}", "type": kind, "text": text},
+            }
+        ).encode()
+        start = len(raw)
+        raw.extend(line + b"\n")
+        receipts.append(
+            {
+                "schema_version": 1,
+                "event_start": start,
+                "event_end": len(raw),
+                "sha256": hashlib.sha256(line).hexdigest(),
+                "received_at": (NOW + timedelta(seconds=index)).isoformat(),
+            }
         )
+    (run / "events.jsonl").write_bytes(raw)
+    (run / "event-receipts.jsonl").write_text(
+        "".join(json.dumps(receipt) + "\n" for receipt in receipts)
     )
     parents = json.loads(world.labels.registry.read_text())["parents"]
     parents["o/r#1"]["tasks"]["11"] = {
@@ -1143,11 +1254,8 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
         pytest.fail("execution attempted a board transaction")
 
     monkeypatch.setattr(world.board.storage.Store, "transaction", no_write)
+    prepare_execution_herdr(world)
     if case == "matching":
-        runtime_state = world.labels.read()
-        for pane in runtime_state["panes"].values():
-            pane.setdefault("agent_status", "idle")
-        world.labels.write(runtime_state)
         # Keep the real collector and runner log, with an empty fake GitHub family.
         collector = importlib.import_module("worker_status.collector")
         monkeypatch.setattr(collector, "parent_snapshot", lambda *args: {})
@@ -1167,18 +1275,29 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
                 "effort": {"value": "max", "basis": "selected"},
             }
             assert child["run"]["kind"] == "registered"
-            assert child["summary"]["message"]["text"] == late_pane[:300]
-            assert child["summary"]["message"]["truncated"] is True
-            for url in ("/api/execution?refresh=true", "/api/execution"):
-                response = client.get(url).raise_for_status()
-                assert "w1:p1" not in response.text
-                summary = response.json()["parents"][0]["children"][0]["summary"]
-                assert [entry["status"] for entry in summary["messages"]] == [
-                    "hidden",
-                    "hidden",
-                ]
-                assert summary["messages"][-1] == summary["message"]
-                assert summary["message"]["text"] is None
+            assert child["summary"]["message"]["status"] == "hidden"
+            response = client.get("/api/execution?refresh=true").raise_for_status()
+            assert "w1:p1" not in response.text
+            summary = response.json()["parents"][0]["children"][0]["summary"]
+            assert [entry["status"] for entry in summary["messages"]] == [
+                "visible", "visible", "visible", "hidden",
+            ]
+            assert [entry["kind"] for entry in summary["messages"]] == [
+                "action", "reasoning", "action", "action",
+            ]
+            assert [entry["text"] for entry in summary["messages"]][:3] == [
+                child_action, "今後の調査方針を整理する", split_session,
+            ]
+            assert summary["action"] == {
+                "status": "visible",
+                "text": "収集を再確認します。",
+                "truncated": False,
+                "received_at": NOW.isoformat(),
+                "hidden_after": 2,
+                "unavailable_after": 0,
+            }
+            assert summary["messages"][-1] == summary["message"]
+            assert summary["message"]["text"] is None
         for private in (
             str(run),
             str(worktree),
@@ -1196,6 +1315,112 @@ def test_execution_reads_real_collector_records_without_changing_any_file(
         path: (path.read_bytes(), path.stat().st_mtime_ns, path.stat().st_mode)
         for path in paths
     } == before
+
+
+def test_execution_only_reads_runs_and_logs_for_live_assignments(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepare_execution_herdr(world)
+    collector = importlib.import_module("worker_status.collector")
+    runtime = importlib.import_module("board.runtime")
+    inspect_run = collector.inspect_run
+    runs, conversations, github_parents = [], [], []
+    for number in (1, 2):
+        run = tmp_path / f"test-run-{number}"
+        run.mkdir()
+        (run / "result.json").write_text("{}")
+        path = tmp_path / f"board-owner-{number}.jsonl"
+        event = (
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "作業メモ"}]}}
+            if number == 1
+            else {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "再開しました"}],
+                },
+            }
+        )
+        path.write_text(json.dumps(event) + "\n")
+        delegation = str(number) * 32
+        world.change(
+            number,
+            tasks={
+                "11": {
+                    "delegated": True,
+                    "delegation_id": delegation,
+                    "worker_runs": [
+                        {
+                            "delegation_id": delegation,
+                            "run_dir": str(run),
+                            "kind": "initial",
+                            "recorded_at": NOW.isoformat(),
+                        }
+                    ],
+                }
+            },
+        )
+    panes = world.labels.read()
+    del panes["panes"]["w1:board-2"]
+    world.labels.write(panes)
+    saved = world.labels.registry.read_bytes()
+
+    def read_run(path: Path, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        runs.append(path.name)
+        result: dict[str, Any] = inspect_run(path, *args, **kwargs)
+        return result
+
+    def transcript(engine: str, session_id: str, env: Any) -> Path:
+        conversations.append(session_id)
+        return tmp_path / f"{session_id}.jsonl"
+
+    def github(repo: str, number: int, store: Any, guard: Any) -> dict[int, Any]:
+        github_parents.append(number)
+        return {}
+
+    monkeypatch.setattr(collector, "inspect_run", read_run)
+    monkeypatch.setattr(collector, "parent_snapshot", github)
+    monkeypatch.setattr(runtime, "_transcript_path", transcript)
+    for url in ("/api/execution", "/api/execution?refresh=true"):
+        data = client.get(url).raise_for_status().json()
+        assert [row["parent"] for row in data["parents"]] == [1, 3]
+        assert runs == ["test-run-1"]
+        assert conversations == ["board-owner-1", "board-owner-3"]
+        assert data["parents"][0]["summary"]["messages"][0]["text"] == "作業メモ"
+        runs.clear()
+        conversations.clear()
+    assert github_parents == [1, 3]
+
+    world.live_parent(2, status="working")
+    data = client.get("/api/execution").raise_for_status().json()
+    assert [row["parent"] for row in data["parents"]] == [1, 2, 3]
+    assert runs == ["test-run-1", "test-run-2"]
+    assert data["parents"][1]["summary"]["messages"][0]["text"] == "再開しました"
+    assert world.labels.registry.read_bytes() == saved
+
+
+def test_execution_rejects_new_private_text_from_an_excluded_parent(
+    world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prepare_execution_herdr(world)
+    world.change(1, tasks={"11": {}})
+    collector = importlib.import_module("worker_status.collector")
+    original = collector.child_status
+    private = "peer-run-private-name"
+
+    def child_status(child: int, task: Any, row: Any, guard: Any, **kwargs: Any) -> dict[str, Any]:
+        result: dict[str, Any] = original(child, task, row, guard, **kwargs)
+        text = guard.text(f"子の記録 {private}")
+        assert text["status"] == "visible"
+        result["summary"]["message"].update(text)
+        world.change(4, tasks={"12": {"worker_runs": [{"run_dir": private}]}})
+        return result
+
+    monkeypatch.setattr(collector, "child_status", child_status)
+    response = client.get("/api/execution")
+    assert response.status_code == 503
+    assert private not in response.text
 
 
 def test_roster_posts_threads_and_delivery_problems(
@@ -1246,99 +1471,67 @@ def test_roster_posts_threads_and_delivery_problems(
     assert thread["posts"][0]["recipients"][1]["response_state"] is None
 
 
-@pytest.mark.parametrize(
-    ("title", "displayed"),
-    [
-        ("実験の確認", "実験の確認"),
-        ("確" * 191 + " `foo`/`bar`", "確" * 191),
-        ("確" * 201 + " /private/title", ""),
-    ],
-    ids=["short-title", "identifier-list-at-limit", "private-path-after-limit"],
-)
-def test_runtime_includes_unregistered_agents_without_changing_membership(
+def test_execution_unregistered_sessions_require_a_repository_directory(
     world: World,
     client: TestClient,
-    web: SimpleNamespace,
+    execution: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
-    title: str,
-    displayed: str,
+    tmp_path: Path,
 ) -> None:
-    observed = []
-    secret = "f08ef56a-0296-4706-9a8c-88a9366ef922"
+    repo = tmp_path / "tennis-lab"
+    worktree = repo / ".claude/worktrees/test-run"
+    sibling = tmp_path / "tennis-lab-other"
+    worktree.mkdir(parents=True)
+    sibling.mkdir()
+    escape = repo / "escape"
+    escape.symlink_to(sibling, target_is_directory=True)
+    monkeypatch.setattr(execution.api.runtime, "repo_root", lambda: repo)
+    state = world.labels.read()
+    long_title = "確" * 191 + " `foo`/`bar`"
+    rows = [
+        ("repo root", {"cwd": str(repo)}),
+        (long_title, {"foreground_cwd": str(worktree), "cwd": str(sibling)}),
+        ("確認" * 103 + f" {repo}", {"cwd": str(repo)}),
+        ("別のリポジトリ", {"foreground_cwd": str(sibling), "cwd": str(repo)}),
+        ("ディレクトリ不明", {}),
+        ("相対パス", {"cwd": "tennis-lab"}),
+        ("削除済み", {"cwd": str(repo / "missing")}),
+        ("repo外へのリンク", {"cwd": str(escape)}),
+    ]
+    for number, (title, directories) in enumerate(rows):
+        pane = f"w1:extra-{number}"
+        state["panes"][pane] = {
+            "pane_id": pane,
+            "terminal_id": f"extra-terminal-{number}",
+            "agent": "codex",
+            "agent_status": "working",
+            "terminal_title_stripped": title,
+            "agent_session": {"kind": "id", "value": f"test-conversation-{number}"},
+            **directories,
+        }
+    state["server_panes"] = {
+        "default": [pane for pane in state["panes"] if pane not in ("w1:p1", "w1:p2")]
+    }
+    world.labels.write(state)
+    read = []
 
-    class RuntimeHerdr:
-        def __init__(self, env: Any, session: str | None = None) -> None:
-            self.session = session
+    def transcript(engine: str, session_id: str, env: Any) -> None:
+        read.append(session_id)
 
-        def call(self, *args: str) -> dict[str, Any]:
-            observed.append((self.session, args))
-            if args[0] == "session":
-                return {
-                    "sessions": [
-                        {"name": "main", "running": True, "socket_path": "/run/a"},
-                        {"name": "other", "running": True, "socket_path": "/run/b"},
-                        {"name": "stopped", "running": False},
-                    ]
-                }
-            return {
-                "agents": [
-                    {
-                        "agent": "codex",
-                        "agent_status": "working",
-                        "terminal_title_stripped": title
-                        if self.session == "main"
-                        else f"/private/work {secret}",
-                        "terminal_id": "private-terminal",
-                        "pane_id": "private-pane",
-                        "agent_session": {"value": secret},
-                    }
-                ]
-            }
-
-    before = world.message_rows()
-    registry = world.labels.registry.read_bytes()
-    monkeypatch.setattr(web.app.runtime, "Herdr", RuntimeHerdr)
-    response = client.get("/api/runtime")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["observed_at"]
-    assert [row["label"] for row in data["agents"]] == ["codex 1", "codex 2"]
-    assert data["agents"][0]["title"] == displayed
-    assert data["agents"][0]["title_status"] == (
-        "available" if displayed else "redacted"
-    )
-    assert data["agents"][1]["title"] == ""
-    assert data["agents"][1]["title_status"] == "redacted"
-    assert all(row["state"] == "working" for row in data["agents"])
-    assert secret not in response.text and "private-" not in response.text
-    assert not any(session == "stopped" for session, _ in observed)
-    assert world.message_rows() == before
-    assert world.labels.registry.read_bytes() == registry
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"sessions": None},
-        {"sessions": [{"running": "yes"}]},
-        {"sessions": [{"running": True, "name": "broken"}]},
-    ],
-)
-def test_runtime_source_failure_is_not_an_empty_success(
-    client: TestClient,
-    web: SimpleNamespace,
-    monkeypatch: pytest.MonkeyPatch,
-    payload: dict[str, Any],
-) -> None:
-    def call(self: Any, *args: str) -> dict[str, Any]:
-        if args[0] == "agent":
-            raise ValueError("private failure details")
-        return payload
-
-    monkeypatch.setattr(web.app.runtime.Herdr, "call", call)
-    response = client.get("/api/runtime")
-    assert response.status_code == 503
-    assert "private failure" not in response.text
+    monkeypatch.setattr(execution.api.runtime, "_transcript_path", transcript)
+    response = client.get("/api/execution").raise_for_status()
+    result = response.json()
+    assert [row["parent"] for row in result["parents"]] == [1]
+    assert [(row["title"], row["title_status"]) for row in result["sessions"]] == [
+        ("repo root", "available"),
+        ("確" * 191, "available"),
+        ("", "redacted"),
+    ]
+    assert read == ["board-owner-1", *(f"test-conversation-{n}" for n in range(3))]
+    for session in [result["parents"][0]["herdr"]["session"], *result["sessions"]]:
+        assert set(session) <= {"key", "label", "engine", "state", "title", "title_status", "summary"}
+    for value in ("cwd", str(repo), str(worktree), str(sibling), "test-conversation-"):
+        assert value not in response.text
 
 
 def test_stopped_parent_is_historical_recipient_but_not_live_roster_or_broadcast(
@@ -1620,6 +1813,107 @@ def test_attention_cursor_tracks_assignment_retirement_and_restoration(
         assert w.board.activity.has_pending(connection, w.assignments[2].id)
 
 
+def test_attention_cursor_tracks_recipient_presence_without_writing(
+    world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    monkeypatch.setattr(
+        importlib.import_module("board.display"), "update", lambda _env, _ids: []
+    )
+    stopped, live = (w.assignments[parent] for parent in (2, 3))
+    retired_post = w.post(to=[w.assignments[4].name], kind="request")
+    w.change(2, status="handoff_pending")
+    held = w.post(kind="request")
+    w.change(2, status="active")
+    w.fake.fail_once_for.add(stopped.id)
+    failed = w.post(kind="request")
+    w.fake.fail_once_for.update((stopped.id, live.id))
+    mixed = w.post(to=[stopped.name, live.name], kind="request")
+    human = w.question_for_human()
+    assert held["recipients"][0]["delivery_state"] == "held"
+    assert failed["recipients"][0]["delivery_state"] == "delivery_failed"
+    w.migrate_sessions()
+
+    runtime = w.labels.read()
+    del runtime["panes"]["w1:board-1"], runtime["panes"]["w1:board-2"]
+    w.labels.write(runtime)
+    saved = saved_rows(w)
+    registry_before = w.labels.registry.read_bytes()
+    archived = {"waiting": "history", "issues": "history"}
+    open_attention = {"waiting": "open", "issues": "open"}
+    inactive_reason = {"waiting": "recipient_inactive", "issues": "recipient_inactive"}
+    with TestClient(web.app.create_app(w.env()), base_url="http://127.0.0.1") as client:
+        initial = client.get("/api/changes?include_questions=true").json()
+        assert [row["name"] for row in initial["agents"]] == [live.name]
+        initial_posts = {post["id"]: post for post in initial["posts"]}
+        for post in (held, failed):
+            view = initial_posts[post["id"]]
+            assert view["attention"] == archived
+            assert view["recipients"][0]["attention"] == inactive_reason
+        retired = initial_posts[retired_post["id"]]
+        assert retired["attention"] == archived
+        assert retired["recipients"][0]["attention"] == {
+            "waiting": "recipient_retired",
+            "issues": "recipient_retired",
+        }
+        view = initial_posts[mixed["id"]]
+        assert view["attention"] == open_attention
+        assert {row["name"]: row["attention"] for row in view["recipients"]} == {
+            stopped.name: inactive_reason,
+            live.name: open_attention,
+        }
+        assert initial_posts[human["id"]]["attention"] == {
+            "waiting": "open",
+            "issues": None,
+        }
+        assert [question["id"] for question in initial["questions"]] == [human["id"]]
+        assert client.get(f"/api/thread/{held['id']}").json()["posts"] == [
+            initial_posts[held["id"]]
+        ]
+
+        pane = w.live_parent(2, status="blocked")
+        cached = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
+        assert cached["cursor"] == initial["cursor"] and cached["posts"] == []
+        resumed = client.get(
+            "/api/changes", params={"refresh_roster": True, "cursor": initial["cursor"]}
+        ).json()
+        changed_ids = [mixed["id"], failed["id"], held["id"]]
+        assert not resumed["reset"] and resumed["cursor"] != initial["cursor"]
+        assert resumed["changed_threads"] == sorted(changed_ids)
+        assert [post["id"] for post in resumed["posts"]] == changed_ids
+        assert all(post["attention"] == open_attention for post in resumed["posts"])
+
+        runtime = w.labels.read()
+        del runtime["panes"][pane]
+        w.labels.write(runtime)
+        stopped_again = client.get(
+            "/api/changes", params={"refresh_roster": True, "cursor": resumed["cursor"]}
+        ).json()
+        assert (
+            not stopped_again["reset"] and stopped_again["cursor"] != resumed["cursor"]
+        )
+        assert stopped_again["changed_threads"] == sorted(changed_ids)
+        assert stopped_again["posts"] == [
+            initial_posts[post_id] for post_id in changed_ids
+        ]
+    assert saved_rows(w) == saved
+    assert w.labels.registry.read_bytes() == registry_before
+
+    run_board_rendering(
+        w,
+        {
+            "changes": [initial, resumed, stopped_again],
+            "presence": {
+                "held": held["id"],
+                "failed": failed["id"],
+                "retired": retired_post["id"],
+                "mixed": mixed["id"],
+                "human": human["id"],
+            },
+        },
+    )
+
+
 def test_cursor_reports_new_posts_and_old_recipient_changes(
     world: World, client: TestClient, web: SimpleNamespace
 ) -> None:
@@ -1753,6 +2047,7 @@ def test_reaction_changes_refresh_threads_outside_the_name_filter(
 def test_gets_and_disallowed_methods_leave_bytes_and_unread_unchanged(
     world: World, web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    prepare_execution_herdr(world)
     post = world.post()
     paths = [world.store.path, Path(str(world.store.path) + "-wal")]
     before = {path: path.read_bytes() for path in paths if path.exists()}
@@ -1836,11 +2131,6 @@ def test_security_headers_hosts_assets_and_html_text(
         assert refused.status_code == 400
         assert "content-security-policy" in refused.headers
     assert client.get("/", headers={"host": "localhost:8790"}).status_code == 200
-    for icon in ("claude", "gemini", "codex"):
-        asset = client.get(f"/static/icon-{icon}.svg")
-        assert asset.status_code == 200
-        assert asset.headers["content-type"] == "image/svg+xml"
-        assert asset.text.startswith("<svg ")
     for url in (
         "/static/index.html",
         "/static/names.txt",
@@ -1921,7 +2211,7 @@ def test_delivery_attention_and_badges_follow_reads_responses_and_retries(
     )
     initial = client.get("/api/changes").json()
     initial_posts = {post["id"]: post for post in initial["posts"]}
-    assert initial_posts[held["id"]]["attention"]["issues"] == "open"
+    assert initial_posts[held["id"]]["attention"]["issues"] == "history"
     assert initial_posts[uncertain["id"]]["recipients"][0]["retryable"] is False
     assert initial_posts[uncertain["id"]]["attention"]["waiting"] is None
     assert initial_posts[uncertain["id"]]["attention"]["issues"] == "open"
@@ -2186,26 +2476,92 @@ def test_explicit_roster_refresh_updates_registry_and_runtime_read_only(
         private_output_absent(json.dumps(reloaded), world.labels.env)
 
 
+@pytest.mark.parametrize("fail_at_start", [False, True])
 def test_herdr_outage_is_explicit_and_keeps_last_observed_roster(
-    world: World, web: SimpleNamespace
+    world: World, web: SimpleNamespace, fail_at_start: bool
 ) -> None:
-    prepare_roster(world.board, world.labels)
-    with TestClient(
-        web.app.create_app(world.labels.env), base_url="http://localhost"
-    ) as client:
+    w = world
+    w.fake.fail_once_for.add(w.assignments[2].id)
+    post = w.post()
+    runtime = w.labels.read()
+    del runtime["panes"]["w1:board-2"]
+    if fail_at_start:
+        runtime["server_panes"] = {"default": []}
+    w.labels.write(runtime)
+    herdr = w.labels.root / "bin/herdr"
+    available = herdr.read_text()
+    unavailable = "#!/bin/sh\necho 'private runtime details' >&2\nexit 3\n"
+    if fail_at_start:
+        herdr.write_text(unavailable)
+
+    with TestClient(web.app.create_app(w.env()), base_url="http://localhost") as client:
         initial = client.get("/api/changes").json()
-        assert initial["agents"][0]["state"] == "working"
-        (world.labels.root / "bin/herdr").write_text(
-            "#!/bin/sh\necho 'private runtime details' >&2\nexit 3\n"
-        )
-        before = world.labels.registry.read_bytes()
+        expected = "open" if fail_at_start else "history"
+        assert initial["posts"][0]["attention"] == {
+            "waiting": expected,
+            "issues": expected,
+        }
+        assert (initial["roster_observed_at"] is None) == fail_at_start
+        assert initial["roster_verified"] is not fail_at_start
+        if fail_at_start:
+            assert initial["agents"] is None
+        else:
+            assert [row["name"] for row in initial["agents"]] == [
+                w.assignments[n].name for n in (1, 3)
+            ]
+        herdr.write_text(unavailable)
+        before = w.labels.registry.read_bytes()
         response = client.get("/api/changes", params={"refresh_roster": "true"})
         assert response.status_code == 503
+        assert "private runtime details" not in response.text
+        delta = client.get("/api/changes", params={"cursor": initial["cursor"]}).json()
+        assert delta["roster_verified"] is False
+        assert delta["changed_threads"] == ([] if fail_at_start else [post["id"]])
         cached = client.get("/api/changes").json()
         assert cached["agents"] == initial["agents"]
         assert cached["roster_observed_at"] == initial["roster_observed_at"]
-        assert "private runtime details" not in response.text
-        assert world.labels.registry.read_bytes() == before
+        assert cached["posts"][0]["attention"] == {"waiting": "open", "issues": "open"}
+        assert delta["posts"] == ([] if fail_at_start else cached["posts"])
+
+        herdr.write_text(available)
+        response = client.get(
+            "/api/changes",
+            params={"cursor": cached["cursor"], "refresh_roster": "true"},
+        )
+        assert response.status_code == 200
+        recovered = response.json()
+        assert recovered["roster_observed_at"] is not None
+        assert recovered["roster_verified"] is True
+        assert recovered["agents"] == ([] if fail_at_start else initial["agents"])
+        assert recovered["posts"][0]["attention"] == {
+            "waiting": "history",
+            "issues": "history",
+        }
+        assert w.labels.registry.read_bytes() == before
+    if fail_at_start:
+        run_board_rendering(
+            w,
+            {"changes": [None, cached, recovered], "roster_outage": post["id"]},
+        )
+
+
+def test_malformed_herdr_agent_list_keeps_live_recipient_open(
+    world: World, client: TestClient
+) -> None:
+    world.fake.fail_once_for.add(world.assignments[2].id)
+    post = world.post()
+    initial = client.get("/api/changes").json()
+    assert any(row["name"] == world.assignments[2].name for row in initial["agents"])
+    runtime = world.labels.read()
+    runtime["responses"] = {"agent list": {"agents": [None]}}
+    world.labels.write(runtime)
+    assert client.get("/api/changes?refresh_roster=true").status_code == 503
+    cached = client.get("/api/changes").json()
+    assert cached["roster_verified"] is False
+    assert cached["agents"] == initial["agents"]
+    assert cached["roster_observed_at"] == initial["roster_observed_at"]
+    assert cached["posts"][0]["id"] == post["id"]
+    assert cached["posts"][0]["attention"] == {"waiting": "open", "issues": "open"}
 
 
 def test_failed_roster_refresh_is_explicit_and_preserves_last_observation(
@@ -3135,7 +3491,11 @@ def test_shared_board_web_requires_runtime_activation_and_keeps_legacy_questions
 
 
 def test_browser_human_conversation_workflow(
-    world: World, web: SimpleNamespace, tmp_path: Path, execution: SimpleNamespace
+    world: World,
+    web: SimpleNamespace,
+    tmp_path: Path,
+    execution: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Optional real Chromium check; enable with Playwright on NODE_PATH."""
     import os
@@ -3162,8 +3522,158 @@ def test_browser_human_conversation_workflow(
         terminal_title_stripped="子の進行管理",
         agent_session={"kind": "id", "agent": "claude", "value": "board-owner-1"},
     )
-    runtime["panes"]["w1:p2"].update(agent="agy", agent_status="idle")
+    runtime["panes"]["w1:board-2"]["agent_status"] = "blocked"
+    del runtime["panes"]["w1:p1"]["cwd"]
+    runtime["panes"]["w1:p2"].update(
+        agent_status="idle",
+        terminal_title_stripped="端末の操作確認",
+        agent_session={"kind": "id", "value": "browser-unregistered"},
+    )
     world.labels.write(runtime)
+    now = datetime.now(UTC)
+    when = now.isoformat()
+    execution.live_clock = True
+    parent = execution.snapshot["parents"][0]
+    titles = (
+        "収集処理の回帰テスト",
+        "画面の構成案を確認",
+        "学習ジョブの結果を確認",
+        "再開条件の確認",
+        "取得結果の比較",
+        "スクリーンショットの準備",
+        "READMEの記述を更新",
+        "旧記録の対応を確認",
+    )
+    actions = {
+        11: "pytestで収集処理の回帰テストを実行しています。",
+        13: "学習ジョブのログで終了理由を確認しました。",
+        14: "先行PRの確認が終わるまで待機します。",
+    }
+    for child, title in zip(parent["children"], titles, strict=True):
+        child["title"]["text"] = title
+        child["title"]["status"] = "visible"
+        child["title"]["source"] = "parent_registry.task"
+        child["observed_at"] = when
+        child["last_activity_at"] = (now - timedelta(minutes=2)).isoformat()
+        child["summary"]["message"]["received_at"] = child["last_activity_at"]
+        child["summary"]["action"]["received_at"] = child["last_activity_at"]
+        if child["child"] in actions:
+            child["summary"]["message"]["text"] = actions[child["child"]]
+            child["summary"]["action"]["text"] = actions[child["child"]]
+    running = parent["children"][0]
+    running["run"]["started_at"] = (now - timedelta(minutes=12)).isoformat()
+    steps = running["summary"]["messages"]
+    for step in steps:
+        if step["received_at"]:
+            step["received_at"] = when
+    start = steps[0]
+    steps[:0] = [
+        {
+            **start,
+            "received_at": (now - timedelta(minutes=minutes)).isoformat(),
+            "text": message,
+        }
+        for minutes, message in (
+            (12, "変更対象のテストとREADMEを確認します。"),
+            (10, "親と子それぞれの表示状態をテスト用データに揃えました。"),
+            (8, "親の作業状態が10秒更新で追従することを確認します。"),
+            (6, "取得が遅い間は直前の一覧と最終更新時刻を保持します。"),
+            (4, "画面幅を変えて一覧と詳細を開きます。"),
+        )
+    ]
+    stalled = deepcopy(running)
+    stalled.update(child=20, updates_stalled=True)
+    stalled["title"]["text"] = "結果の受信を確認"
+    stalled["last_activity_at"] = (now - timedelta(minutes=7)).isoformat()
+    stalled["summary"]["message"]["text"] = "取得結果の確認を始めます。"
+    stalled["summary"]["message"]["received_at"] = stalled["last_activity_at"]
+    stalled["summary"]["messages"] = [stalled["summary"]["message"]]
+    stalled["summary"]["action"].update(
+        text=stalled["summary"]["message"]["text"],
+        received_at=stalled["last_activity_at"],
+    )
+    failed = parent["children"].pop(2)
+    failed_action = {
+        **failed["summary"]["message"],
+        "text": "- 学習ジョブの**終了理由**をログで確認しました。",
+    }
+    failed["summary"]["message"] = {
+        **failed_action,
+        "status": "hidden",
+        "text": None,
+        "received_at": when,
+    }
+    failed["summary"]["messages"] = [failed_action, failed["summary"]["message"]]
+    failed["summary"]["action"].update(
+        text="学習ジョブの終了理由をログで確認しました。",
+        received_at=failed_action["received_at"],
+        hidden_after=1,
+    )
+    failed["last_activity_at"] = when
+    archived = parent["children"].pop()
+    parent["children"].append(stalled)
+    execution.snapshot["parents"].extend(
+        [
+            {**parent, "parent": 2, "children": [failed, archived]},
+            {**parent, "parent": 3, "children": []},
+        ]
+    )
+    transcripts = {
+        "board-owner-1": (
+            "claude",
+            "## 確認状況\n\n> - 一覧の**表示**と子の状態判定を確認しています。"
+            "詳細を開いた際のスクロールとキーボード操作を確認し、更新後の表示をテストしています。"
+            "\n\n| 確認項目 | 状況 |",
+        ),
+        "board-owner-2": ("codex", "学習結果の確認を依頼しました。"),
+        "board-owner-3": ("claude", "次のレビュー依頼を待っています。"),
+        "browser-unregistered": ("codex", "操作テストを終えました。"),
+    }
+    for session_id, (engine, action) in transcripts.items():
+        event = (
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": action},
+                        {"type": "thinking", "thinking": "次の確認項目を整理する"},
+                    ],
+                },
+            }
+            if engine == "claude"
+            else {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": action}],
+                },
+            }
+        )
+        records = [{**event, "timestamp": when}]
+        if session_id == "board-owner-1":
+            records.append(
+                {
+                    "type": "assistant",
+                    "timestamp": (now + timedelta(seconds=1)).isoformat(),
+                    "message": {
+                        "content": [{"type": "text", "text": f"最新のメモ {tmp_path}"}]
+                    },
+                }
+            )
+        (tmp_path / f"{session_id}.jsonl").write_text(
+            "".join(json.dumps(record) + "\n" for record in records)
+        )
+    monkeypatch.setattr(
+        execution.api.runtime,
+        "_transcript_path",
+        lambda engine, session_id, env: tmp_path / f"{session_id}.jsonl",
+    )
+    with world.store.transaction() as connection:
+        connection.executemany(
+            "UPDATE name_assignments SET identifier=? WHERE repo='o/r' AND parent=?",
+            [("掲示板の実況表示", 1), ("ボール学習の評価", 2), ("Web表示の改善", 3)],
+        )
     root = world.question_for_human(
         to=["human", world.assignments[2].name],
         body='@human <img src=x onerror="alert(1)"> を文字として表示',

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 
 from src.tasks.base.visualization import parse_view_3d
 from src.tennis_scene.configuration.common import (
@@ -81,6 +81,12 @@ _VISUALIZATION_SCHEMA = StrictConfigSchema(
 )
 
 
+def _require_inputs(cfg: DictConfig, *fields: str) -> None:
+    for field in fields:
+        if OmegaConf.is_missing(cfg, field):
+            raise SemanticConfigurationError(f"{field} must be specified.")
+
+
 @dataclass(frozen=True, slots=True)
 class TennisSceneVisualizationStyleConfig:
     """Exact typed style settings specific to the integrated scene renderer."""
@@ -120,6 +126,7 @@ class VisualizationRuntimeConfig:
 
 def parse_visualization_config(cfg: DictConfig) -> VisualizationRuntimeConfig:
     """Validate visualization paths, style, and complete camera fields."""
+    _require_inputs(cfg, "input")
     value = _VISUALIZATION_SCHEMA.validate(_plain(cfg))
     roots, resolver = _roots(value["paths"])
     assets = _mapping(value["assets"], name="assets")
@@ -237,6 +244,7 @@ class VisualizeTasksRuntimeConfig:
 
 def parse_visualize_tasks_config(cfg: DictConfig) -> VisualizeTasksRuntimeConfig:
     """Validate per-task visualization without metadata or pickle fallback."""
+    _require_inputs(cfg, "scene_path", "video_paths")
     value = _VISUALIZE_TASKS_SCHEMA.validate(_plain(cfg))
     _, resolver = _roots(value["paths"])
     raw_fps = cast(float | int | None, value["fps"])

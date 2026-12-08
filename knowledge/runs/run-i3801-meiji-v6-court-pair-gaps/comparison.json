@@ -1,0 +1,226 @@
+{
+  "auto": {
+    "baseline_independent_assignments_preserved": {
+      "train": 164,
+      "val": 38
+    },
+    "bridged_gap_sides_with_independent_ids": {
+      "train": 66,
+      "val": 16
+    },
+    "changed_point_counts": {},
+    "changed_shot_counts": {
+      "train": 2
+    },
+    "correctness_after": {
+      "train/court_pair": {
+        "confirmed_correct": 100,
+        "confirmed_evaluated": 100,
+        "confirmed_wrong": 0
+      },
+      "train/scoring_team": {
+        "confirmed_correct": 100,
+        "confirmed_evaluated": 100,
+        "confirmed_wrong": 0
+      },
+      "val/court_pair": {
+        "confirmed_correct": 22,
+        "confirmed_evaluated": 22,
+        "confirmed_wrong": 0
+      },
+      "val/scoring_team": {
+        "confirmed_correct": 22,
+        "confirmed_evaluated": 22,
+        "confirmed_wrong": 0
+      }
+    },
+    "correctness_before": {
+      "train/court_pair": {
+        "confirmed_correct": 164,
+        "confirmed_evaluated": 164,
+        "confirmed_wrong": 0
+      },
+      "train/scoring_team": {
+        "confirmed_correct": 164,
+        "confirmed_evaluated": 164,
+        "confirmed_wrong": 0
+      },
+      "val/court_pair": {
+        "confirmed_correct": 38,
+        "confirmed_evaluated": 38,
+        "confirmed_wrong": 0
+      },
+      "val/scoring_team": {
+        "confirmed_correct": 38,
+        "confirmed_evaluated": 38,
+        "confirmed_wrong": 0
+      }
+    },
+    "downstream": {
+      "3752": {
+        "historical_position_facts_outside_comparison": 0,
+        "practical": {
+          "after": 3344,
+          "before": 3344,
+          "changed": 767,
+          "value_changed": 89
+        },
+        "scoring_team_across_gap": {
+          "test/confirmed_gap_frames": 76,
+          "train/confirmed_gap_frames": 302,
+          "train/independent_team_frame_checks": 302,
+          "val/confirmed_gap_frames": 62,
+          "val/independent_team_frame_checks": 62
+        },
+        "strict": {
+          "after": 3344,
+          "before": 3344,
+          "changed": 494,
+          "value_changed": 10
+        }
+      },
+      "main": {
+        "historical_position_facts_outside_comparison": 0,
+        "practical": {
+          "after": 3344,
+          "before": 3344,
+          "changed": 494,
+          "value_changed": 29
+        },
+        "scoring_team_across_gap": {
+          "test/confirmed_gap_frames": 76,
+          "train/confirmed_gap_frames": 302,
+          "train/independent_team_frame_checks": 302,
+          "val/confirmed_gap_frames": 62,
+          "val/independent_team_frame_checks": 62
+        },
+        "strict": {
+          "after": 3344,
+          "before": 3344,
+          "changed": 494,
+          "value_changed": 10
+        }
+      }
+    },
+    "frame_side_counts": {
+      "test/assigned": 76,
+      "train/assigned": 302,
+      "train/independent_ids": 296,
+      "val/assigned": 62,
+      "val/independent_ids": 62
+    },
+    "gaps": {
+      "test": 6,
+      "train": 34,
+      "val": 8
+    }
+  },
+  "reviewed_sequence": {
+    "baseline_independent_assignments_preserved": {
+      "train": 164,
+      "val": 38
+    },
+    "bridged_gap_sides_with_independent_ids": {
+      "train": 66,
+      "val": 16
+    },
+    "changed_point_counts": {},
+    "changed_shot_counts": {
+      "train": 4
+    },
+    "correctness_after": {
+      "train/court_pair": {
+        "confirmed_correct": 100,
+        "confirmed_evaluated": 100,
+        "confirmed_wrong": 0
+      },
+      "train/scoring_team": {
+        "confirmed_correct": 0,
+        "confirmed_evaluated": 0,
+        "confirmed_wrong": 0
+      },
+      "val/court_pair": {
+        "confirmed_correct": 22,
+        "confirmed_evaluated": 22,
+        "confirmed_wrong": 0
+      },
+      "val/scoring_team": {
+        "confirmed_correct": 0,
+        "confirmed_evaluated": 0,
+        "confirmed_wrong": 0
+      }
+    },
+    "correctness_before": {
+      "train/court_pair": {
+        "confirmed_correct": 164,
+        "confirmed_evaluated": 164,
+        "confirmed_wrong": 0
+      },
+      "train/scoring_team": {
+        "confirmed_correct": 0,
+        "confirmed_evaluated": 0,
+        "confirmed_wrong": 0
+      },
+      "val/court_pair": {
+        "confirmed_correct": 38,
+        "confirmed_evaluated": 38,
+        "confirmed_wrong": 0
+      },
+      "val/scoring_team": {
+        "confirmed_correct": 0,
+        "confirmed_evaluated": 0,
+        "confirmed_wrong": 0
+      }
+    },
+    "downstream": {
+      "3752": {
+        "historical_position_facts_outside_comparison": 1304,
+        "practical": {
+          "after": 3412,
+          "before": 3412,
+          "changed": 830,
+          "value_changed": 195
+        },
+        "scoring_team_across_gap": {
+          "test/confirmed_gap_frames": 32,
+          "train/confirmed_gap_frames": 128,
+          "train/independent_team_frame_checks": 128
+        },
+        "strict": {
+          "after": 3412,
+          "before": 3412,
+          "changed": 523,
+          "value_changed": 142
+        }
+      },
+      "main": {
+        "historical_position_facts_outside_comparison": 1304,
+        "practical": {
+          "after": 3412,
+          "before": 3412,
+          "changed": 542,
+          "value_changed": 232
+        },
+        "scoring_team_across_gap": {},
+        "strict": {
+          "after": 3412,
+          "before": 3412,
+          "changed": 523,
+          "value_changed": 142
+        }
+      }
+    },
+    "frame_side_counts": {
+      "test/assigned": 76,
+      "train/assigned": 302,
+      "train/independent_ids": 296,
+      "val/assigned": 62,
+      "val/independent_ids": 62
+    },
+    "gaps": {
+      "test": 6,
+      "train": 34,
+      "val": 8
+    }
+  }
+}

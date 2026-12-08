@@ -1,0 +1,793 @@
+{
+  "comparisons": [
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e017"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e019"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e020"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e022"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e023"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e025"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e026"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e028"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e029"
+    },
+    {
+      "clip_name": "clip_002",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e031"
+    },
+    {
+      "clip_name": "clip_004",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_004",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_004",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e005"
+    },
+    {
+      "clip_name": "clip_004",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_004",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e009"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e011"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e013"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e017"
+    },
+    {
+      "clip_name": "clip_012",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e018"
+    },
+    {
+      "clip_name": "clip_019",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_019",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_019",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e009"
+    },
+    {
+      "clip_name": "clip_019",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e008"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e013"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e016"
+    },
+    {
+      "clip_name": "clip_022",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e018"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e008"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e019"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e021"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e023"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e025"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e026"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e027"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e029"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e031"
+    },
+    {
+      "clip_name": "clip_023",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e032"
+    },
+    {
+      "clip_name": "clip_024",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_027",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_027",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e008"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e013"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e017"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e018"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e019"
+    },
+    {
+      "clip_name": "clip_028",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e020"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e008"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e013"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e017"
+    },
+    {
+      "clip_name": "clip_029",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e018"
+    },
+    {
+      "clip_name": "clip_032",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_032",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_032",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e005"
+    },
+    {
+      "clip_name": "clip_033",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_033",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_033",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e005"
+    },
+    {
+      "clip_name": "clip_033",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_037",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_037",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_040",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_040",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_040",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e004"
+    },
+    {
+      "clip_name": "clip_040",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e006"
+    },
+    {
+      "clip_name": "clip_043",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_043",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_043",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_045",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_045",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_047",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_047",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e015"
+    },
+    {
+      "clip_name": "clip_047",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e017"
+    },
+    {
+      "clip_name": "clip_048",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_048",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_048",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e014"
+    },
+    {
+      "clip_name": "clip_048",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e016"
+    },
+    {
+      "clip_name": "clip_053",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_053",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_053",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e005"
+    },
+    {
+      "clip_name": "clip_053",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_053",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e008"
+    },
+    {
+      "clip_name": "clip_056",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_056",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_056",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e009"
+    },
+    {
+      "clip_name": "clip_056",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_063",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_063",
+      "historical_player_id": "player_04",
+      "installed_player_id": "player_04",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_01",
+      "installed_player_id": "player_01",
+      "missing_reason": null,
+      "source_event_id": "e001"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e003"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e005"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e007"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e009"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e010"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_03",
+      "installed_player_id": "player_03",
+      "missing_reason": null,
+      "source_event_id": "e012"
+    },
+    {
+      "clip_name": "clip_064",
+      "historical_player_id": "player_02",
+      "installed_player_id": "player_02",
+      "missing_reason": null,
+      "source_event_id": "e013"
+    }
+  ],
+  "excluded_labels": {},
+  "historical_evaluator": "0dc500c843000f15b67aba4cc6262d3f1b6d8da6",
+  "labels": 111,
+  "matched_player_ids": 111,
+  "mismatches": 0,
+  "reference_sha256": "bb33bd897189411cdb5ec6a219d95133a2ef99f1cd905ce55bcff8b9de06fcaf",
+  "registry_count": 4,
+  "registry_ids_equal": true,
+  "source_labels_sha256": "036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f",
+  "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c",
+  "v5_links_sha256": "d9e06fe0fe2b0f8785b299e43bfbc57711d655375b08724c110fb3bb021f17fa",
+  "v5_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7"
+}

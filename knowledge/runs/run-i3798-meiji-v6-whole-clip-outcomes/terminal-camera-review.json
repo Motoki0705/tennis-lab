@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "observations": [
+    {
+      "clip": "video_000/clip_002",
+      "split": "val",
+      "terminal_cause": "out_long",
+      "view": "cam0",
+      "video_path": "videos/video_000/clips/clip_002/media/cam0.mp4",
+      "video_sha256": "467f44f38104b4134b9c1425f0022515c9f2b2fa3b8309116ebd1bee35585113",
+      "frame_range": [1457, 1473],
+      "basis": "raw_camera_pixels",
+      "observation": "手前側のベースラインを越えた次のコマで球が接地し、跳ね返る。接地点はベースラインの後方で、左右のダブルスサイドラインの延長間にある。"
+    }
+  ]
+}

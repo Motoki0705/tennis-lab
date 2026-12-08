@@ -66,6 +66,27 @@ def test_resident_and_reference_configuration_is_explicit(
     assert config.external_links == ("data/synthetic_data_generation",)
 
 
+def test_shipped_policy_scans_match_as_one_resident_unit(lab: Lab, tmp_path: Path) -> None:
+    path = "data/tennis_multiview/matches/match_001"
+    for base in (lab.config.repo, lab.config.mirror):
+        match = base / path
+        match.mkdir(parents=True)
+        (match / "match.json").write_text("{}\n")
+    archive = lab.config.mirror / "archive/tennis-recordings"
+    archive.mkdir(parents=True)
+    config_file = tmp_path / "deployed.toml"
+    shipped = (OPS / "storage_tier/config.toml").read_text()
+    config_file.write_text(shipped.replace('"/mnt/wsl/tennis-data"', json.dumps(str(lab.config.mount))))
+    policy = lab.layout.Config.load(lab.config.repo, config_file)
+    engine = lab.module.Engine(policy, mount_check=lambda config: None)
+
+    code, report = engine.run("scan", [], dry_run=True)
+
+    assert code == 0 and report["layout_errors"] == [], report
+    assert report["units"] == [{"unit": path, "kind": "resident", "local": True, "mirror": True}]
+    assert report["unmanaged_links_D"] == []
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -229,7 +250,7 @@ def test_nested_references_keep_meiji_resident_and_other_inputs_external(
     lab: Lab,
 ) -> None:
     path = "data/tennis_multiview/raw/meiji_4cam"
-    other = "data/tennis_multiview/raw/meiji_3cam"
+    other = "data/tennis_multiview/raw/external_recording"
     lab.unit(path)
     external(lab, other)
     declarations(lab, residents=(path,), links=(other,))
@@ -272,7 +293,7 @@ def test_actual_deletion_audits_references_and_keeps_external_payload(lab: Lab) 
 
 
 def test_file_reference_is_unmanaged_and_preserves_target_metadata(lab: Lab) -> None:
-    relative = "data/tennis_multiview/processed/meiji_3cam.tar"
+    relative = "data/tennis_multiview/processed/external_recording.tar"
     declarations(lab, links=(relative,))
     source = lab.config.mirror / relative
     source.parent.mkdir(parents=True)

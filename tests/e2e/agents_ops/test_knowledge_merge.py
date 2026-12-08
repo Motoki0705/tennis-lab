@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import importlib
 import json
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,8 +14,13 @@ import pytest
 from tests.e2e.agents_ops.test_manual_worker_runs import store
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_progression_cli import prepared, request
-from tests.support.agents_ops.improvements import finish_for
+from tests.e2e.agents_ops.test_progression_cli import (
+    join_controller,
+    prepared,
+    progression_path,
+    request,
+)
+from tests.support.agents_ops.improvements import acceptance_for
 
 RECORD = "knowledge/nodes/task/000001-result.md"
 SCRIPT = "knowledge/runs/trial/repro.sh"
@@ -190,8 +196,6 @@ def test_knowledge_records_are_excluded_at_both_review_entry_points(
             *p.review_flags(),
             "--instruction",
             "現HEADを確認",
-            "--evidence-file",
-            p.note(),
             "--agent-exec",
             str(fake),
             ok=False,
@@ -354,7 +358,7 @@ def test_public_knowledge_merge_and_acceptance(
     assert calls.read_text() == ""
     parent_status = json.loads(p.cli("status").stdout)
     assert parent_status["completion"]["knowledge_merges"][0]["status"] == "completed"
-    finish = finish_for(p)
+    finish = acceptance_for(p)
     if companion:
         incomplete = p.cli("release", "--ended", "--spec", p.spec(finish), ok=False)
         assert "close, acceptance evidence" in incomplete.stderr
@@ -531,6 +535,82 @@ def test_parked_knowledge_merge_can_transfer_to_formal_review(
     assert "knowledge_merges" not in p.state()
 
 
+@pytest.mark.parametrize("has_lease", [True, False], ids=["with-lease", "before-lease"])
+def test_merge_confirm_completes_a_manually_merged_legacy_knowledge_companion(
+    parent_env: ParentEnv, has_lease: bool
+) -> None:
+    p = parent_env
+    (implementation,), _, review_calls = prepared(p)
+    companion = pr_with_paths(p, 101, [RECORD, SCRIPT])
+    companion["body"] = f"Refs #10, #{implementation}"
+    execution_evidence(companion, executed=True)
+    remote = p.state()
+    remote["prs"].append(companion)
+    p.save(remote)
+    paused = merge_request(p, companion, AGENT_AUTO_MERGE="0")
+    assert paused["status"] == "parent_wait"
+    path = progression_path(p, paused)
+    join_controller(path)
+    state = json.loads(path.read_bytes())
+    target = state["targets"]["101"]
+    assert target["stage"] == "parent_wait" and target["issues"] == []
+    assert target["implementation_pr"] == implementation
+    target.update(resume_stage="ci_wait", ci_head=None, ci_since=None)
+    target.pop("base_sha")
+    state["request"]["prs"][0].pop("base_sha")
+    path.write_text(json.dumps(state))
+    if not has_lease:
+        leases = importlib.import_module("lib.ops_review.review_locks")
+        with leases.pr_lease(path.parents[2], "o/r", 101) as receipt:
+            receipt.unlink()
+
+    payload = {"sha": companion["head"]["sha"], "merge_method": "merge"}
+    outside = subprocess.run(
+        ["gh", "api", "--method", "PUT", "repos/o/r/pulls/101/merge"],
+        input=json.dumps(payload),
+        cwd=p.repo,
+        env=p.env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    merge_commit = json.loads(outside.stdout)["sha"]
+    commit_base_change(p.repo, "src/later.py")
+    p.env.pop("AGENT_AUTO_MERGE", None)
+
+    remote = p.state()
+    remote["prs"][-1]["merge_commit_sha"] = companion["merge_commit_sha"]
+    p.save(remote)
+    before = path.read_bytes()
+    rejected = p.cli("merge-confirm", "--prs", "101", ok=False)
+    assert "knowledge merge commit is not on main" in rejected.stderr
+    assert path.read_bytes() == before
+    remote["prs"][-1]["merge_commit_sha"] = merge_commit
+    p.save(remote)
+
+    result = json.loads(p.cli("merge-confirm", "--prs", "101", "--wait").stdout)
+    assert result["kind"] == "post_merge_confirmation"
+    assert result["status"] == "completed"
+    assert result["prs"][0]["merge_commit"] == merge_commit
+    assert result["prs"][0]["implementation_pr"] == implementation
+    assert result["prs"][0]["issues_confirmed"] is False
+    join_controller(progression_path(p, result))
+    old = json.loads(path.read_bytes())
+    assert old["status"] == "completed"
+    assert old["targets"]["101"]["transferred_to"] == result["review_run_id"]
+    assert old["targets"]["101"]["stage"] == "transferred"
+    assert p.state()["issues"]["10"]["state"] == "open"
+    assert p.state()["knowledge_merges"] == [{"number": 101, "payload": payload}]
+    assert review_calls.read_bytes() == b""
+
+    complete = importlib.import_module("lib.ops_review.merge_gate_impl").completion
+    assert complete(store(p), "o/r", 1, 101)["merge_commit"] == merge_commit
+    again = json.loads(p.cli("merge-confirm", "--prs", "101").stdout)
+    assert again["reused"] is True
+    assert again["review_run_id"] == result["review_run_id"]
+
+
 @pytest.mark.parametrize("guard", ["submitted", "active", "merged"])
 def test_knowledge_transfer_preserves_an_unsafe_reservation(
     parent_env: ParentEnv, guard: str
@@ -582,8 +662,6 @@ def test_knowledge_transfer_preserves_an_unsafe_reservation(
             *p.review_flags(),
             "--instruction",
             "現在の実装差分を確認する。",
-            "--evidence-file",
-            p.note(),
             "--agent-exec",
             str(fake),
             ok=False,

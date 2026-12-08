@@ -24,8 +24,9 @@ from .estimator import PROFILE
 
 
 def validate_camera(document: dict[str, Any]) -> None:
-    if set(document) != {'schema', 'dataset_id', 'video_id', 'camera_id', 'size_wh', 'identity',
-                         'sources', 'matrix', 'status', 'diagnostics', 'clips'} or document['schema'] != 'video_court_camera_v1':
+    if (set(document) != {'schema', 'schema_version', 'dataset_id', 'video_id', 'camera_id', 'size_wh', 'identity',
+                         'sources', 'matrix', 'status', 'diagnostics', 'clips'}
+            or document['schema'] != 'video_court_camera' or document['schema_version'] != 1):
         raise ValueError('Invalid video court camera schema')
     if document['status'] not in {'accepted', 'failed'}:
         raise ValueError('Invalid shared court status')
@@ -102,11 +103,14 @@ class VideoCourtStore:
         self.root = root.resolve()
 
     def lock(self) -> AbstractContextManager[None]:
-        return store_lock(self.root, '.video-court.lock')
+        lock: AbstractContextManager[None] = store_lock(self.root, '.video-court.lock')
+        return lock
 
     def load(self, digest: str) -> VideoCourtArtifact:
         manifest = load_document(self.root, digest)
-        if set(manifest) != {'schema', 'dataset_id', 'video_id', 'cameras'} or manifest['schema'] != 'video_court_bundle_v1' or not manifest['cameras']:
+        if (set(manifest) != {'schema', 'schema_version', 'dataset_id', 'video_id', 'cameras'}
+                or manifest['schema'] != 'video_court_bundle'
+                or manifest['schema_version'] != 1 or not manifest['cameras']):
             raise ValueError('Invalid video court manifest')
         cameras = {camera: load_document(self.root, ref) for camera, ref in manifest['cameras'].items()}
         for camera, value in cameras.items():
@@ -122,7 +126,8 @@ class VideoCourtStore:
             validate_camera(value)
         first = next(iter(cameras.values()))
         references = {camera: publish_document(self.root, document, repair=repair) for camera, document in sorted(cameras.items())}
-        manifest = {'schema': 'video_court_bundle_v1', 'dataset_id': first['dataset_id'], 'video_id': first['video_id'], 'cameras': references}
+        manifest = {'schema': 'video_court_bundle', 'schema_version': 1,
+                    'dataset_id': first['dataset_id'], 'video_id': first['video_id'], 'cameras': references}
         return self.load(publish_document(self.root, manifest, repair=repair))
 
     def cached_camera(self, identity: dict[str, Any]) -> dict[str, Any] | None:
@@ -130,7 +135,7 @@ class VideoCourtStore:
         if not path.exists():
             return None
         ref = json.loads(path.read_text())
-        value = load_document(self.root, ref['camera_digest'])
+        value: dict[str, Any] = load_document(self.root, ref['camera_digest'])
         validate_camera(value)
         if value['identity'] != identity:
             raise ValueError('Video court request identity mismatch')

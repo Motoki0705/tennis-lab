@@ -17,7 +17,6 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     CONFIDENCE_RANK,
     GT_CONFIDENCES,
     GT_SOURCE_KINDS,
-    TERMINAL_GT_SHA256,
     GroundTruthConfidence,
     GroundTruthSource,
     ServeEvidenceBasis,
@@ -114,17 +113,12 @@ class OutcomeGtPolicy:
 
     def hold(self, label: Row) -> str | None:
         if label.get("evidence_json", {}).get(REVIEW_CONFLICT) is not None:
-            return REVIEW_CONFLICT
+            return cast(str, REVIEW_CONFLICT)
         if label["label_source_kind"] not in self.sources:
             return SOURCE_NOT_SELECTED
         if CONFIDENCE_RANK[label["confidence"]] < CONFIDENCE_RANK[self.min_confidence]:
             return BELOW_MIN_CONFIDENCE
         return None
-
-
-# The documented default for runs that opt into GT. It is a named value that a
-# caller passes explicitly. Statistics never fall back to it.
-DEFAULT_OUTCOME_GT_POLICY = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "high")
 
 
 @dataclass(frozen=True)

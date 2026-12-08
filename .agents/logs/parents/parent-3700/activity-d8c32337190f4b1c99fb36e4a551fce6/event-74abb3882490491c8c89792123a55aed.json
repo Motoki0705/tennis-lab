@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "7ff35ed0698645a6881754d221dc6aca",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=saved parent verification; content_sha256=e82449485a4504403b81c316f11c7c71d5aa13f98cd5f5ad794d6d2eed0371bc; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=e82449485a4504403b81c316f11c7c71d5aa13f98cd5f5ad794d6d2eed0371bc; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3725]; 正式レビューの blocker 4件と minor 1件を作成ワーカーが修正し、親が対応表と検証結果を照合した。新HEAD 811e1e864f5de22e005eb83d501845120c1c63fb。",
+      "verifies": []
+    },
+    "id": "74abb3882490491c8c89792123a55aed",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d8c32337190f4b1c99fb36e4a551fce6",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T10:53:25.162812+00:00"
+      },
+      "recorded_at": "2026-12-07T10:53:25.162826+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

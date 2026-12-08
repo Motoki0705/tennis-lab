@@ -1,47 +1,44 @@
-"""Read one identity condition and the frozen, score-free V6 observations."""
+"""Read score-free observations and player links from a reconstructed match."""
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.hitter import HitterScene
-from src.tennis_scene.analytics.hitter_v4 import FileRef
 from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Release, read_v4
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedMatch
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.point_outcome.inputs import (
     read_observations,
     read_unlabeled_observations,
+    reconstruction_row,
 )
 from src.tennis_scene.ball_events.observations import PLAYER_LANDMARKS, PlayerEvidence
-from src.tennis_scene.player_identity.export import (
-    LINKS_FILE,
-    REGISTRY_FILE,
-    identity_link_settings,
-)
-from src.tennis_scene.player_identity.linking_config import PlayerIdentityLinkingConfig
-from src.tennis_scene.player_identity.meiji_tracking_inputs import AUTO_LINK_INPUTS_FILE
+from src.tennis_scene.evaluation.match import read_player_identity_reference
+from src.tennis_scene.match_manifest import MatchInventory, read_match_inventory
+from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.tennis_scene.player_identity.sidecars import (
+    IDENTITY_REGISTRY_SCHEMA,
+    PLAYER_IDENTITY_LINKS_SCHEMA,
+    IdentityRegistryDocument,
+    PlayerIdentityLinksDocument,
     PlayerIdentitySidecars,
-    load_player_identity_sidecars,
+    VideoPlayerIdentityLink,
+    read_match_identity_sidecars,
 )
-from src.tennis_scene.player_identity.tracking_sidecars import (
-    validate_published_auto_links,
-)
+from src.tennis_scene.player_identity_schema import validate_player_identity_rows
 
 IdentityCondition = Literal["gt_id", "match_default"]
 IDENTITY_CONDITIONS: tuple[IdentityCondition, ...] = ("gt_id", "match_default")
-RELEASE_ID = "meiji_4cam/multiview-v6"
-SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +50,7 @@ class IdentityInput:
 
 @dataclass(frozen=True, slots=True)
 class FrozenWindow:
-    timeline: V4Clip
+    timeline: AnnotatedClip
     scene: HitterScene
     identities: list[IdentitySpan]
     placed: NDArray[np.bool_] | None
@@ -62,142 +59,91 @@ class FrozenWindow:
 
 @dataclass(frozen=True, slots=True)
 class FrozenInputs:
-    root: Path
-    manifest: dict[str, Any]
-    release: V4Release
+    inventory: MatchInventory
+    release: AnnotatedMatch
+
+    @property
+    def root(self) -> Path:
+        root: Path = self.inventory.layout.root
+        return root
 
     @classmethod
-    def read(cls, root: Path, manifest_sha256: str) -> FrozenInputs:
-        root = root.resolve(strict=True)
-        manifest = FileRef(root / "manifest.json", manifest_sha256).read_json()
-        if (
-            manifest.get("benchmark_id") != RELEASE_ID
-            or manifest.get("pilot") is not False
-        ):
-            raise ValueError(
-                "Player observations require the published Meiji V6 release"
-            )
-        release = read_v4(
-            root,
-            manifest_sha256=manifest_sha256,
-            allow_scene_v5=True,
-            verify_scene_exports=False,
-        )
-        if (
-            release.scene_schema_version != 5
-            or release.video_id != "video_000"
-            or Counter(clip.split for clip in release.clips) != SPLIT_COUNTS
-        ):
-            raise ValueError(
-                "Player observations require the fixed Meiji V6 video and splits"
-            )
-        return cls(root, manifest, release)
+    def read(cls, root: Path, manifest_sha256: str | None = None) -> FrozenInputs:
+        inventory = read_match_inventory(root, manifest_sha256=manifest_sha256)
+        return cls(inventory, read_annotated_match(root, manifest_sha256=inventory.manifest_sha256))
 
-    def identity(
-        self, condition: IdentityCondition, *, auto_binding_sha256: str | None = None
-    ) -> IdentityInput:
-        if condition == "gt_id" and auto_binding_sha256 is None:
-            fields = self.manifest["player_identities"]
-            registry = FileRef.from_manifest(self.root, fields["identity_registry"])
-            links = FileRef.from_manifest(self.root, fields["player_identity_links"])
-            pins = {}
-        elif condition == "match_default" and auto_binding_sha256 is not None:
-            root = (
-                self.root.with_name("multiview-v6-identity")
-                / self.release.manifest_sha256
-                / "match_default"
-            ).resolve(strict=True)
-            binding = FileRef(root / "binding.json", auto_binding_sha256).read_json()
-            tracking = {
-                row["clip_id"]: row["tracking"]["sha256"]
-                for row in self.manifest["clips"]
-            }
-            if (
-                binding["manifest_sha256"] != self.release.manifest_sha256
-                or binding["tracking_sha256"] != tracking
-            ):
-                raise ValueError(
-                    "Automatic identity binding disagrees with the V6 manifest"
-                )
-            files = binding["files"]
-            registry = FileRef.from_manifest(
-                root, {"path": REGISTRY_FILE, "sha256": files[REGISTRY_FILE]}
-            )
-            links = FileRef.from_manifest(
-                root, {"path": LINKS_FILE, "sha256": files[LINKS_FILE]}
-            )
-            pins = {
-                "auto_binding": auto_binding_sha256,
-                "auto_link_inputs": files[AUTO_LINK_INPUTS_FILE],
-            }
-        else:
-            raise ValueError(
-                "Supply the binding SHA-256 only for match_default identities"
-            )
-
-        sidecars = load_player_identity_sidecars(
-            registry.path,
-            links.path,
-            registry_sha256=registry.sha256,
-            links_sha256=links.sha256,
-        )
-        source = "annotation" if condition == "gt_id" else "auto_link"
-        if (
-            sidecars.links["source"] != source
-            or sidecars.registry["identity_scope"]
-            != f"{self.release.dataset_id}/{self.release.video_id}"
-            or sidecars.per_clip.keys() != {clip.clip_id for clip in self.release.clips}
-        ):
-            raise ValueError(f"Identity source or inventory disagrees with {condition}")
+    def identity(self, condition: IdentityCondition) -> IdentityInput:
         if condition == "match_default":
-            link_data: Mapping[str, Any] = sidecars.links
-            settings = identity_link_settings(
-                PlayerIdentityLinkingConfig.preset("match_default")
-            )
-            if (
-                link_data.get("identity_inputs_sha256") != pins["auto_link_inputs"]
-                or link_data.get("settings") != settings
-                or any(
-                    row["status"] not in ("accepted", "unresolved")
-                    for rows in sidecars.per_clip.values()
-                    for row in rows
-                )
-            ):
-                raise ValueError(
-                    "Expected the published match_default links and input receipt"
-                )
-            receipt = FileRef.from_manifest(
-                links.path.parent,
-                {
-                    "path": AUTO_LINK_INPUTS_FILE,
-                    "sha256": pins["auto_link_inputs"],
+            sidecars = read_match_identity_sidecars(self.inventory)
+            return IdentityInput(
+                condition, sidecars, {
+                    "identity_registry": sidecars.links["identity_registry_sha256"],
+                    "identity_links": sidecars.links_sha256,
                 },
             )
-            validate_published_auto_links(
-                sidecars,
-                receipt.path,
-                self.root / "manifest.json",
-                manifest_sha256=self.release.manifest_sha256,
+        if condition != "gt_id":
+            raise ValueError(f"Unknown identity condition: {condition}")
+        return self._reference_identity()
+
+    def _reference_identity(self) -> IdentityInput:
+        layout = self.inventory.layout
+        digest = self.inventory.verify_file(layout.evaluation_player_identity_json)
+        reference = read_player_identity_reference(layout)
+        per_clip = {}
+        links: list[VideoPlayerIdentityLink] = []
+        for clip in self.release.clips:
+            name = layout.clip_name(clip.clip_id)
+            expected = reference.clips[name]
+            root, index = self.inventory.scene_index(clip.clip_id)
+            tracking = index["artifacts"]["multiview_tracking"]
+            descriptor = read_component_descriptor(
+                root, tracking, node="multiview_tracking", source_sha256=index["source_sha256"]
             )
-        return IdentityInput(
-            condition,
-            sidecars,
-            {
-                **pins,
-                "identity_registry": registry.sha256,
-                "identity_links": links.sha256,
-            },
+            source = descriptor["provenance"]
+            if expected.num_frames != clip.clip.num_frames or (
+                expected.tracking_artifact_id, expected.tracking_sha256
+            ) not in (
+                (tracking["artifact_id"], tracking["sha256"]),
+                (source.get("original_artifact_id"), source.get("original_artifact_sha256")),
+            ):
+                raise ValueError(f"{clip.clip_id}: evaluation identity refers to different tracking")
+            rows = validate_player_identity_rows(
+                expected.per_player, reference.registry_ids, frames=expected.num_frames,
+                location=clip.clip_id,
+            )
+            per_clip[clip.clip_id] = rows
+            links.extend(VideoPlayerIdentityLink(clip_id=clip.clip_id, **row) for row in rows)
+        registry = IdentityRegistryDocument(
+            schema=IDENTITY_REGISTRY_SCHEMA,
+            schema_version=reference.schema_version,
+            identity_scope=layout.match_id,
+            registry_version=1,
+            registry_ids=reference.registry_ids,
         )
+        document: PlayerIdentityLinksDocument = {
+            **registry,
+            "schema": PLAYER_IDENTITY_LINKS_SCHEMA,
+            "source": reference.source,
+            "method": reference.method,
+            "margin_kind": "none",
+            "statuses": sorted({row["status"] for row in links}),
+            "base_manifest_sha256": self.inventory.manifest_sha256,
+            "identity_registry_sha256": digest,
+            "annotation_sha256": reference.source_annotation_sha256,
+            "links": links,
+        }
+        sidecars = PlayerIdentitySidecars(registry, document, digest, per_clip)
+        return IdentityInput("gt_id", sidecars, {"evaluation_identity": digest})
+
 
     def windows(
         self, identity: IdentityInput, *, with_wrists: bool = True
     ) -> Iterator[FrozenWindow]:
-        rows = {row["clip_id"]: row for row in self.manifest["clips"]}
         clips = sorted(
             self.release.clips, key=lambda clip: (clip.global_start_sec, clip.clip_id)
         )
         for clip in clips:
-            row = rows[clip.clip_id]
+            row = reconstruction_row(clip)
             placed = None
             if with_wrists:
                 observed = read_unlabeled_observations(
@@ -224,8 +170,8 @@ class FrozenInputs:
                 )
                 arrays = observed.arrays
                 shape = (4, observed.frames, len(PLAYER_LANDMARKS))
-                positions = np.zeros((*shape, 3), dtype=np.float32)
-                valid = np.zeros(shape, dtype=np.bool_)
+                positions: NDArray[np.float32] = np.zeros((*shape, 3), dtype=np.float32)
+                valid: NDArray[np.bool_] = np.zeros(shape, dtype=np.bool_)
                 roots = arrays["player_position"]
                 root_mask = arrays["player_valid"]
                 if (

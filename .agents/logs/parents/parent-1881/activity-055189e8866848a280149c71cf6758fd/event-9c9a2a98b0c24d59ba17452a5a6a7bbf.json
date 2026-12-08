@@ -1,0 +1,68 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "1f1ddabe656044db9722d2e88a728a23"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "同じsession・gpt-6.1-sol / max、同じworktree/branch/PR",
+          "expected_result": "全体の完了条件5項目の証拠を持つ1PRと対象HEADのCI成功",
+          "id": "7e6c76d8dbb0468ca24b8df0464b350a",
+          "instruction": "PR 1の上にPR 2を実装し、PRをCloses #1881へ更新してCI結果を報告する",
+          "operation": "continue_ai",
+          "summary": "同じsol workerにPR 2の範囲（writer切替・通知判断・進捗概要・skill/指示・6件再分類・通常入口e2e）を同じPR #1927へ追加させる",
+          "target": "#1881 codex/parent-comment-curation PR #1927"
+        }
+      ],
+      "reason": "PR #1927（PR 1）は差分・CI全成功・受入条件の報告を親が確認した。ただし正式レビュー要求とmerge gateは担当Issueをclosing指示で閉じるPRだけを対象にし、Refs #1881のPR 1はreconcileで成果PRとして認識されない。PR 1にPR 2の範囲を同じbranch/PRで積み、最後にCloses #1881として1PRで正式レビューへ出す（planning報告でも1PR・同順序commitを許容）。子Issueへの分割は既存PRの帰属整理が必要で利点が小さいため選ばない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [
+        "PR #1927 の証拠用Issue保存基盤・共通reader・列挙除外",
+        "tmp/1881-plan の調査資料"
+      ],
+      "source": {
+        "actor_key": "b03386e074b143c290eb807dc63c8162",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=608b6fab9bd346ea5858d15b06c8da9d2187650da10c10db3b8dcde5ee30a1d7; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9c9a2a98b0c24d59ba17452a5a6a7bbf",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "055189e8866848a280149c71cf6758fd",
+      "delegation": null,
+      "issue": null,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T11:14:34.980715+00:00"
+      },
+      "recorded_at": "2026-11-12T11:14:34.980746+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

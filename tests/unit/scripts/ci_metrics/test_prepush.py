@@ -44,11 +44,11 @@ ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
             id="preflight-encoder-weights",
         ),
         pytest.param(
-            ".agents/ops/shared_memory/ci_scope.py",
+            ".agents/ops/review/progression.py",
             (
-                "tests/e2e/development/test_ci_test_lanes.py::test_shared_memory_ci_scope_checks_exact_filenames_and_the_event_diff",
+                "tests/e2e/agents_ops/test_runtime_generation.py::test_saved_target_stages_remain_readable",
             ),
-            id="shared-memory-ci-scope",
+            id="progression-state-compatibility",
         ),
         # PR #2874, PR run 46233473890 and main run 46377728472.
         pytest.param(

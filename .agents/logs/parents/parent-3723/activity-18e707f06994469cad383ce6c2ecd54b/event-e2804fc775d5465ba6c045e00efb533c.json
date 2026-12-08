@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "27e924a856b69c160b7c9406a1e802ad27d0f29eda829fa912a25f0c87db5847",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3736"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0fd935238e5f4667b65a980f6cfe35b1",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3736"
+        }
+      ],
+      "reason": "# 親からの補足（#3736）\n\n## 先行の変更（main に入っている前提）\n\n- #3734（PR #3746）: 実行状況の取得はHerdrを毎回読み、担当世代まで照合できた親だけを返す。応答の `parents[]` はすべて `herdr.status == \"matched\"` で、`herdr.session` に状態（`working`・`blocked`・`idle` など）・題名・エンジンがある。ローカル収集は同時に1件で、収集中の要求は `github_refresh` だけを持つ202を返す。実データでの所要は約2秒。\n- #3735（PR #3741）: 応答待ち・配送の問題で、稼働を確認できない担当宛てを履歴に回す。`web_data.py` の要対応の判定と `static/app.js` の履歴理由。\n\n着手時に main の実装とREADMEを読み、上の記述と食い違えば実装を正とする。\n\n## 画面について（Issueの案の補足）\n\n- 人間の要望の原文: 「実況状況を可能な限り人間の認知負荷がないように現状が可視化されている状況にしたいです。無駄なものをそいで情報は知りたいものに絞ります。」判断に迷う項目は、常時表示から外して詳細に回す。\n- 「最新の行動1行」は、親・未登録セッションでは `summary.messages` の最新の行動説明、子では実行記録の最新の発言を使う。長文は1行に切り詰め、全文は詳細で読めるようにする。秘匿検査で非表示・未取得のときは、その旨を短く示す（空欄にしない）。\n- 親の主表示は、掲示板の名前・`#親番号`・識別名にする（Issueの案）。Herdrの端末題名は補助にするか詳細へ回す。\n- 状態は色だけに頼らず、文言（作業中・待機中・確認待ち、実行中・失敗・停止中・更新途絶）でも示す。\n- 取得が遅い・止まった場合に分かるようにする。最終更新時刻を常に示し、最後に成功した観測が古くなったとき（例: 30秒以上）は「更新が遅れています」のように示す。#3734 では、収集中の202や長い待ちの間、画面に経過が出ない。親issueの完了条件は「取得が遅い・失敗する場合も、画面は前回の表示と取得の経過を示す」。\n- GitHubの明示更新（子の完了判定に使う）は残す。更新ボタンは1つにし、押している間・取得中であることが分かればよい。\n- 調査時の実データでは、稼働中の親は3〜5件、その子は合計60件前後で、実行中は1件、失敗が1件だった。件数にまとめる側が多数派になる。\n\n## 確認の手順\n\n- 実データの確認は `tl --dev <worktree> board web --port <空きポート>` で自分のサーバーを起動して行い、終了時に止める。稼働中の掲示板unit（ポート8790）と、他の親・workerのプロセスには触れない。実データの状態（`[local path]`）は読み取りだけ。\n- Playwrightは `NODE_PATH=<repo>[local path]` で使える。\n- 実データのスクリーンショットには私的な情報が写るので、repoとPRに入れない。`[local path]` に保存し、ファイル名を最終報告に書く。変更前（main）の画面は同じディレクトリの `execution-60s.png` にある。変更後はデスクトップ（1440px幅）と狭い画面（例: 390px幅）、詳細を開いた状態、件数のまとまりを開いた状態を撮る。\n- READMEに載せる `screenshots/` はテスト用データの画面だけにする。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d9ce6bbe383b4bcaafca06460c00f87e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=c20b18525801f04f046d67e2dc587869cf4148339997b4af6c769fdb47b69b20; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e2804fc775d5465ba6c045e00efb533c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "18e707f06994469cad383ce6c2ecd54b",
+      "delegation": null,
+      "issue": 3736,
+      "parent": 3723,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:01:13.039200+00:00"
+      },
+      "recorded_at": "2026-12-07T12:01:13.039214+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 2,
+      "posix": 1
+    },
+    "replacements": 3,
+    "version": 2
+  }
+}

@@ -87,7 +87,12 @@ def standard_reference(raw: bytes) -> dict[str, str]:
 
     def git(*args: str) -> bytes:
         result = subprocess.run(
-            ["git", *args], cwd=root, env=git_environment(), capture_output=True, check=False, timeout=30
+            ["git", *args],
+            cwd=root,
+            env=git_environment(),
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         require(result.returncode == 0, "standard_unverifiable")
         return result.stdout
@@ -362,7 +367,11 @@ def render(source: dict[str, Any], receipt: dict[str, Any]) -> dict[str, bytes]:
     )
     record = receipt["record"]
     guard = guard_for(source, record)
-    instruction = guard.sanitize(source["instruction"])
+    instruction = guard.sanitize(
+        "担当Issue本文による委任。"
+        if source["instruction_kind"] == "issue"
+        else source["instruction"]
+    )
     final = guard_for(source, record, receipt.get("head_at_finish")).sanitize(
         receipt["final"]
     )

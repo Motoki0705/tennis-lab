@@ -139,7 +139,7 @@ def unreturned_rule_rows() -> dict[str, list[dict[str, Any]]]:
             "kind": event.kind, "confidence": event.score, "status": "probable",
             "frame_uncertainty": CONTACT_TIME_GUARD_FRAMES if event.kind == "bounce" else 0,
             "subtype": None, "court_side": 0,
-            "statistical_eligible": True, "in_point": True, "adopted_in_v4": None,
+            "statistical_eligible": True, "in_point": True, "adopted": None,
             "excluded_reason": None, "time_s": event.time_s,
             "provenance_json": {"event_evidence": {"flags": [], "features": event.features}},
         }

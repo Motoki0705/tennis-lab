@@ -227,7 +227,6 @@ def opportunity_outcome(
 def score_candidate_population(
     points: tuple[CanonicalPoint, ...],
     rules: ScoringRules,
-    *, select_path: bool = False,
 ) -> CandidateRatePopulation:
     """Keep observation coverage and possible game openings across merged states."""
     starts: dict[ScoreCandidate, int] = {}
@@ -235,7 +234,6 @@ def score_candidate_population(
     stop = None
     last_transitions: tuple[ScoreTransition, ...] = ()
     opening_count = None
-    path_state: ScoreCandidate | None = None
 
     @cache
     def opportunities(candidate: ScoreCandidate, server: Side) -> ScoreOpportunity:
@@ -260,17 +258,6 @@ def score_candidate_population(
             continue
         if stop is not None:
             raise ValueError("Candidate score transitions resume after a hold")
-        if select_path:
-            # Auto stores feasible, unweighted edges pruned to the full prefix.
-            # Break equal-support ties in the persisted transition order.
-            edge = next(
-                (edge for edge in transitions if path_state is None or edge.before == path_state),
-                None,
-            )
-            if edge is None:
-                raise ValueError("Candidate score transitions do not extend the selected path")
-            transitions = (edge,)
-            path_state = edge.after
         if opening_count is None:
             opening_count = transitions[0].before.position.count
             starts = dict.fromkeys((edge.before for edge in transitions), index)

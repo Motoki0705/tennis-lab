@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "a7f75e96da2140f5974c709b443c5bd9",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=9bd21d9b2559ab6050c01cd1e6b394aee683d14bb0a6c88d0bb2041dc0accb1b; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=9bd21d9b2559ab6050c01cd1e6b394aee683d14bb0a6c88d0bb2041dc0accb1b; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2116]; #2114 の worker が PR #2116（branch `codex/merge-gate-reads`、HEAD aed54dd8b4cef83eaec78ea497e21f8a12beb8f9、`Closes #2114`）を作成した。対象HEADの CI（Python）success。",
+      "verifies": [
+        "db15bd4afb564a8583018a014e3be8b7"
+      ]
+    },
+    "id": "85dffe88a78d4eb0a1a1049688dd7054",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "89ddde601299498bacbbc67e24d99da0",
+      "delegation": null,
+      "issue": null,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "cc364051d13b4164a3d23ceca0976b71"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T08:05:54.174376+00:00"
+      },
+      "recorded_at": "2026-11-15T08:05:54.174390+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

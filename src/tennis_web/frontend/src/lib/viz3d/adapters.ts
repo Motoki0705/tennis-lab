@@ -45,20 +45,21 @@ export type ServeAnalysisItem = ServeItem & Pick<
 /** Keep every attempt linkable, even if the backend could not provide a trajectory. */
 export function serveItem(row: ServeAnalysisRow, point: Point | null): ServeAnalysisItem {
   if ((point?.id ?? null) !== row.pointId) throw new Error(`Mismatched point for serve ${row.id}.`);
+  const population = row.practicalPopulation === undefined ? row : row.practicalPopulation;
   const number = row.serveNumber === null ? "番号不明のサーブ" : `第${row.serveNumber}サーブ`;
   const result = row.result === null ? "結果不明" : SERVE_RESULT_LABEL[row.result];
   const reference = row.outcome.kind === "reference" ? "（参考）" : "";
   const withReason = (value: string | null, reason: string | null) => value ?? (reason === null ? "不明" : reasonLabel(reason));
   return {
     id: row.id,
-    playerId: row.playerId,
-    serveSide: row.serveSide,
-    outcome: row.pointOutcome,
+    playerId: population?.playerId ?? null,
+    serveSide: population?.serveSide ?? null,
+    outcome: population?.pointOutcome ?? null,
     serveNumber: row.serveNumber,
-    result: row.result,
+    result: population?.result ?? null,
     practicalCourse: row.practicalCourse,
-    serveType: row.serveType,
-    speedKmh: row.speedKmh,
+    serveType: population?.serveType ?? null,
+    speedKmh: population?.speedKmh ?? null,
     segments: row.trajectory === null ? [] : trajectorySegments(row.trajectory),
     trajectoryMissingReason: row.trajectoryMissingReason === null ? null : reasonLabel(row.trajectoryMissingReason),
     bounce: bounceFromLanding(row.landing),
@@ -82,7 +83,8 @@ export function serveItemsByTeam(rows: readonly ServeAnalysisRow[], points: read
   const teams: Record<SideId | "unknown", ServeAnalysisItem[]> = { A: [], B: [], unknown: [] };
   for (const row of rows) {
     const point = row.pointId === null ? null : pointById.get(row.pointId) ?? null;
-    teams[row.serverTeam ?? "unknown"].push(serveItem(row, point));
+    const population = row.practicalPopulation === undefined ? row : row.practicalPopulation;
+    teams[population?.serverTeam ?? "unknown"].push(serveItem(row, point));
   }
   return teams;
 }

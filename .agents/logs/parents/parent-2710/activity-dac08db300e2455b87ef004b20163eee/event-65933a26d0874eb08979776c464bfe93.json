@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "360a2f1064cb4f318ba811d31ed1cd26"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "手元GPUはtraining queue経由・1 job 60分程度・13 GiB以内。A100ではTorchのメモリ上限をかけず計算を変えない",
+          "expected_result": "投入したjob、meiji-iaの環境記録、#3233更新",
+          "id": "6b69e3287a8740088c97ca0081c371d9",
+          "instruction": "static 10,000〜30,000の5件とMPM 500 tick雨・霧を依存順に投入して最後をqueue waitで待つ。待つ間にmeiji-iaでfork・依存・CogVideoX-2Bを用意し、読込と1更新のsmokeを通す。再開後にA100で本番形状の各3更新、本番SDS、rollout、1,024枚描画、強度分布へ進む",
+          "operation": "continue_ai",
+          "summary": "w2担当が静的学習とMPMの7件を再投入し、並行してmeiji-iaのSDSを準備する",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "W2の静的学習10,000反復への再開はcheckpoint内のnumpy scalarの読込で失敗し、後続6件も止まった。読込は修正され実checkpointでCPU照合済みなので、10,000だけを単独で先に流さず、static 10,000〜30,000とMPM 500 tick（雨・霧）をまとめて再投入させる。待つ間にmeiji-iaのSDS環境を用意させる。A100は80GBなのでTorchのメモリ上限はかけない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=3f0f6959a54a5e2f5735b0a7b9a76b02996fad8983cd24fb5206b6d7d94cb68d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "65933a26d0874eb08979776c464bfe93",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "dac08db300e2455b87ef004b20163eee",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T13:37:28.016630+00:00"
+      },
+      "recorded_at": "2026-12-04T13:37:28.016648+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

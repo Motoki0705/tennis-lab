@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tarfile
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     select_dataset_clips,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     completed_annotation,
     publish_annotation,
 )
@@ -47,7 +47,12 @@ from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import restore_type
+from src.tennis_scene.pipeline.storage.scene_index import (
+    SCENE_INDEX_SCHEMA,
+    SCENE_INDEX_VERSION,
+)
 from src.utils.configuration import PathRole
+from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
@@ -69,8 +74,8 @@ def test_current_fp32_cache_is_reused_in_execute_and_load_modes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     patch_video_probe(tmp_path, monkeypatch)
-    dataset = tmp_path / "dataset"
-    add_clip(dataset, "video_000/clip_000")
+    dataset = tmp_path / "match_001"
+    add_clip(dataset, "match_001/clip_000")
     record, = select_dataset_clips(dataset)
     bound = resolve_dataset_clip(dataset, record)
     cfg = runtime(tmp_path, overrides=("device=cuda",))
@@ -95,7 +100,7 @@ def test_current_fp32_cache_is_reused_in_execute_and_load_modes(
         else:
             monkeypatch.setattr(stage, "process_with_models", process)
     monkeypatch.setattr(PlayerAssociationModule, "process_with_models", lambda _, request, models: association.process(request))
-    store_root = bound.clip_dir / ANNOTATION_RELATIVE_DIR
+    store_root = bound.scene_dir
     pipeline = TennisSceneOrchestrator(cfg)
     publication = pipeline.publication_identity()
     assert publication["code_sha256"] == document_digest(source_digests(PROJECT_ROOT / "src"))
@@ -105,9 +110,22 @@ def test_current_fp32_cache_is_reused_in_execute_and_load_modes(
     assert set(pipeline.last_runner.statuses.values()) == {"executed"}
     marker = publish_annotation(bound, scene, pipeline_config_yaml="device: cuda\n",
                                 publication_identity=publication, expected_scene=pipeline.completed_scene_export())
+    config_path = bound.scene_dir / json.loads(marker.read_bytes())["pipeline_config"]
+    assert json.loads(config_path.read_bytes()) == {
+        "schema": "tennis_scene.pipeline_config", "schema_version": 1, "path_roots": ["match"],
+        "settings": {"device": "cuda"},
+    }
+    assert scene.metadata["video_paths"] == [f"clips/clip_000/media/{camera}.mp4" for camera in _CAMERAS]
     store = pipeline.last_store
     assert store is not None
     published_refs = store.references()
+    for ref in published_refs.values():
+        descriptor = (store_root / ref.path).read_text()
+        assert str(tmp_path) not in descriptor
+    detection = store.descriptor(published_refs["person_detection/cam0"])
+    checkpoint = detection["identity"]["settings"]["models"]["detector"]["assets"]["checkpoint"]
+    assert checkpoint["path"] == cfg.people.dino_checkpoint.name
+    assert checkpoint["sha256"] == sha256(cfg.people.dino_checkpoint.read_bytes()).hexdigest()
 
     def no_prediction(*args: Any, **kwargs: Any) -> None:
         pytest.fail("FP32 is expected to reuse the artifacts from disk")
@@ -158,8 +176,15 @@ def test_pre_runtime_cache_requires_schema_regeneration(
 ) -> None:
     with tarfile.open(_BASELINE_STORE) as bundle:
         bundle.extractall(tmp_path, filter="data")
-    index = json.loads((tmp_path / "store/scene.json").read_text(encoding="utf-8"))
-    store = ClipStore(tmp_path / "store", index["source"])
+    directory = tmp_path / "store"
+    index_path = directory / "scene.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="source/schema mismatch"):
+        ClipStore(directory, index["source"])
+    write_json_atomic(index_path, {
+        **index, "schema": SCENE_INDEX_SCHEMA, "schema_version": SCENE_INDEX_VERSION,
+    })
+    store = ClipStore(directory, index["source"])
     source = restore_type(index["source"], ClipSource)
     cfg = runtime(tmp_path)
     materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)

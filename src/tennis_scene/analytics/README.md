@@ -20,13 +20,15 @@ The CLI also accepts `db upgrade [revision]` and `db downgrade [revision]`, with
 
 ## Schema and writes
 
+Revision `0017_annotation_names` renames the annotation vocabulary in place and preserves row IDs, annotation evidence, and the separate Web access schema. Applied revisions retain their original column names and values as the migration history for deployed databases. The Alembic version row stores the original bytes and snapshot references for renamed fact policies so a downgrade can restore their exact digests. After upgrading a populated database, regenerate positioning and statistics for each served match and republish its summary. The input fingerprints include the renamed fields. [Web deployment procedure](../../tennis_web/deployment/README.md#既存-db-の分析スキーマを更新する)
+
 Use the SQLAlchemy models and the shared `analytics_engine()` to read and write rows. The models set `updated_at` on SQLAlchemy updates. Set it explicitly for direct SQL updates. Commit a new Alembic revision for schema changes. The initial revision records its own DDL so it can replay independently of future model edits. [Models](db/models.py) · [Connection settings](db/connection.py)
 
 - `organizations`, `teams`, `users` and `team_memberships` define the access boundary. Every domain row has a required `owner_team_id`, a `visibility` default of `team`, and timezone-aware timestamps. Domain foreign keys carry ownership and also carry clip, source or sport when both sides have that scope. The CLI is a database operator tool. Its owner filter selects rows, and runtime access policies belong to the Web API.
-- An ingest run is unique by team, dataset, video, input SHA-256 values and the schema and definition versions. The uniqueness also covers a missing manual supplement. A clip has a database primary key `id` and the V4 string `clip_id`. Referencing tables use the database key.
+- An ingest run is unique by team, dataset, video, input SHA-256 values and the schema and definition versions. The uniqueness also covers a missing manual supplement. A clip has a database primary key `id` and the match-scoped string `clip_id`. Referencing tables use the database key.
 - GT and Hybrid require the `projects.json` SHA-256 and each clip's annotation and scene NPZ SHA-256. Auto uses the pinned observation assembly and its own derived input digest.
-- Event identity within a clip comes from `source_event_id`. Each event requires a stream and an explicit `statistical_eligible` value. `adopted_in_v4` records whether the V4 archive adopted the annotation. `in_point` records eligibility in the point context. The first bounce after a service let can be adopted with `in_point=false`. A V4 exclusion requires `excluded_reason` and can preserve old labels in `provenance_json`. Rule and model events have NULL V4 adoption. Hitter estimates record their source in `evidence_json`. The migration backfills V4 streams and hitter sources where the stored pins and coverage establish their lineage. Legacy rows with missing lineage remain readable in exports. Reingest the pinned release and rerun the applicable evidence writers before aggregating those rows.
-- A point stores the clip-local `point_key` and the match-level `match_point_key`. Overlapping clips of the same point share `MatchPointId(match_context_id, match_point_key)`. A NULL match point key means identity is unresolved. Terminal cause and forced/unforced assessment keep their respective provenance. V4-plus-score derivation permits `net_error` and `double_fault`. Other known causes require manual confirmation. Use `unknown` as both cause and source while unresolved.
+- Event identity within a clip comes from `source_event_id`. Each event requires a stream and an explicit `statistical_eligible` value. `adopted` records whether the detailed event stream adopted the annotation. `in_point` records eligibility in the point context. The first bounce after a service let can be adopted with `in_point=false`. An excluded annotation requires `excluded_reason` and can preserve its original labels in `provenance_json`. Rule and model events have `adopted=NULL`. Hitter estimates record their source in `evidence_json`. Revision `0005` backfills annotation streams and hitter sources where the stored pins and coverage establish their lineage. Legacy rows with missing lineage remain readable in exports. Reingest the pinned release and rerun the applicable evidence writers before aggregating those rows.
+- A point stores the clip-local `point_key` and the match-level `match_point_key`. Overlapping clips of the same point share `MatchPointId(match_context_id, match_point_key)`. A NULL match point key means identity is unresolved. Terminal cause and forced/unforced assessment keep their respective provenance. Derivation from annotations and confirmed scores permits `net_error` and `double_fault`. Other known causes require manual confirmation. Use `unknown` as both cause and source while unresolved.
 - Geometry and crossings link to the clip that owns the underlying arcs and events. Landings have `landing_source_kind` of `observed` or `estimated`, with the bounce frame as evidence. A missing landing requires a reason and NULL landing measurements. An observed-landing metric selects `landing_source_kind='observed'`. A crossing records the court/net profile used and its source kind. A non-crossed status has NULL crossing coordinates and times. A speed window can record separate incoming and outgoing frame lists.
 - `player_identity_maps`, `team_pair_assignments` and `serve_attempts` hold the identity, pair and attempt evidence described below. A serve attempt's optional shot belongs to its point and clip. `metric_snapshots` stores aggregates with the evidence listed by the metric dictionary.
 
@@ -34,22 +36,20 @@ The metric dictionary defines counting units, applicable subjects, filters and c
 
 Each definition lists the count relation and required numerator and denominator evidence keys. For a positive denominator, both groups in `source_ids` contain unique IDs matching their respective counts. A confirmed zero numerator has an empty numerator group. For point counts and rates, use one representative persisted point row per canonical match point. Deduplicate `MatchPointId` values by subject and bin before selecting those rows. Rally length uses contacts as numerator evidence and points as denominator evidence. `insert_metric_snapshot()`, ORM inserts and updates, and CLI reads all apply `MetricRecord` validation. [Snapshot writer](db/snapshots.py)
 
-## Frozen V4 audit and ingest
+## Audit and ingest a match
 
 ```bash
-data_root="$PWD/data"
-meiji="$data_root/tennis_multiview/processed/meiji_4cam"
-inputs=(--data-root "$data_root" --release-root "$meiji/benchmarks/multiview-v4" --projects "$meiji/projects.json")
-
-.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" > v4-audit.json
-.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" --format csv > v4-audit.csv
+match="$PWD/data/tennis_multiview/matches/match_001"
+inputs=(--match-directory "$match")
+.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" > match-audit.json
+.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" --format csv > match-audit.csv
 .venv/bin/python -m src.tennis_scene.analytics ingest "${inputs[@]}" --owner-team 1
 ```
 
-`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands default to the pinned Meiji V4 manifest and SHA256SUMS. Pass `--release-root` and the release's `--manifest-sha256` for an alternate V4 or SceneResult v5 release with detailed V4 annotations. The existing `v4_manifest_sha256` field stores the pinned annotation release and `clips.scene_schema_version` identifies the exported scene format. Use `--projects-sha256` to pin the score file. The audit records the input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
+`audit` runs without a configured `DATABASE_URL`. `ingest` requires a migrated database and an owner team and returns the ingest-run and match-context IDs. Pass `--manifest-sha256` to pin the match manifest and `--annotation-sha256` to pin the four match annotation files. The database field `match_manifest_sha256` holds the match manifest digest. `clips.scene_schema_version` identifies the exported scene format.
 
-- S1 verifies the manifest, each `clip.json`, the adopted scene index, its NPZ and metadata, and the event component descriptor and sparse arrays against the release's SHA256SUMS. Camera media references are checked against the manifest, scene index and checksum inventory. `checksum_verification` reports how many files were read and hashed. Clip metadata retains release-relative paths and digests for the verified scene and event component.
-- The selected Clip Studio video must contain the same clip IDs, camera origins and clip bounds as V4. Time and camera-offset comparisons use an absolute tolerance of 1 ns for floating-point representation. Confirmed points use the existing scoring rules and service order. Unconfirmed score statuses stay visible in the audit and in clip metadata. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
+- Ingest checks the clip metadata, adopted scene index, original event labels and the corresponding component arrays. The media and export references agree with the match inventory. Run `python -m src.tennis_scene.match_manifest verify "$match"` to hash the complete match and verify the adopted dependency chains before admitting the data.
+- The score ledger must name the same clips, camera origins and clip bounds as the reconstruction. Time and camera-offset comparisons use an absolute tolerance of 1 ns. Confirmed points use the match scoring rules and service order. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
 - Equal source intervals or overlapping intervals with a matching certain in-point event identify duplicate confirmed clips. A shared bounce or rally contact can identify a clip that starts after the serve. The event labels and source times must agree within the combined half-frame sampling tolerance. The saved scores must agree. The first source interval supplies the shared match point key and the score advances once. The audit lists canonical points observed in multiple splits under `cross_split_point_keys`.
 - An overlapping clip with the same before-count and insufficient shared evidence retains its clip-local confirmed score. Its canonical point key is NULL, and `point_identity_hold` records the reason and candidate clips. Such clips are listed in `pending_point_identity_clip_ids`. A confirmed clip supplies a point association for eligible events. Point boundaries stay unresolved when the input provides only clip bounds.
 - The audit reports `reached_match_end` when a confirmed score reaches the end under the scoring rules. `match_complete` requires a continuous ledger from the opening score, with connected points, resolved identities and a confirmed final score.
@@ -66,7 +66,7 @@ Pass `--manual-supplement` to `audit` or `ingest`. JSON uses `{"version": 1, "po
   "version": 1,
   "points": [
     {
-      "clip_id": "video_000/clip_000",
+      "clip_id": "match_001/clip_000",
       "point_key": "point",
       "reviewer": "reviewer-id",
       "terminal_cause": "out_wide",
@@ -80,11 +80,11 @@ Pass `--manual-supplement` to `audit` or `ingest`. JSON uses `{"version": 1, "po
 }
 ```
 
-`clip_id`, `point_key` and `reviewer` are required. Provide at least one cause, assessment, point bound or attempt. A manual terminal cause uses one of the known values in the [metric dictionary](metrics.py). Error assessments use `forced`, `unforced` or `undetermined`. Enter one review per canonical match point. A reviewed cause or assessment applies to all of its clip copies with `manual_confirmed` provenance. Optional `start_frame` and `end_frame` give inclusive clip-local point bounds and apply to the reviewed clip. They must contain its in-point V4 events. A confirmed end frame gives the statistics generator a boundary for checking the terminal contact and its coverage.
+`clip_id`, `point_key` and `reviewer` are required. Provide at least one cause, assessment, point bound or attempt. A manual terminal cause uses one of the known values in the [metric dictionary](metrics.py). Error assessments use `forced`, `unforced` or `undetermined`. Enter one review per canonical match point. A reviewed cause or assessment applies to all of its clip copies with `manual_confirmed` provenance. Optional `start_frame` and `end_frame` give inclusive clip-local point bounds and apply to the reviewed clip. They must contain its in-point annotated events. A confirmed end frame gives the statistics generator a boundary for checking the terminal contact and its coverage.
 
-List consecutive serve attempts in chronological order. Each attempt requires a `result` of `in`, `fault`, `let` or `unknown`. Optional fields are `serve_number` (1 or 2), `replay_index` (starting at 0), `source_event_id` (an in-point V4 serve from that clip) and `fault_cause` (text for a fault). A let keeps the serve number and advances the replay index. Use null or omit an optional field when its value is unresolved. Confirmed attempts are stored against the reviewed clip and point.
+List consecutive serve attempts in chronological order. Each attempt requires a `result` of `in`, `fault`, `let` or `unknown`. Optional fields are `serve_number` (1 or 2), `replay_index` (starting at 0), `source_event_id` (an in-point annotated serve from that clip) and `fault_cause` (text for a fault). A let keeps the serve number and advances the replay index. Use null or omit an optional field when its value is unresolved. Confirmed attempts are stored against the reviewed clip and point.
 
-A confirmed second-serve fault requires a receiver win, and a known terminal cause for that point must be `double_fault`. When a manual `double_fault` row also supplies attempts, it must include confirmed faults explicitly numbered 1 and 2. Supply a cause-only review when the serve attempts are unavailable. Serve fault details, including a net fault, belong in `fault_cause`. The CLI validates the review against the confirmed score and applicable V4 cause before ingest.
+A confirmed second-serve fault requires a receiver win, and a known terminal cause for that point must be `double_fault`. When a manual `double_fault` row also supplies attempts, it must include confirmed faults explicitly numbered 1 and 2. Supply a cause-only review when the serve attempts are unavailable. Serve fault details, including a net fault, belong in `fault_cause`. The CLI validates the review against the confirmed score and applicable annotation-derived cause before ingest.
 
 ## CLI queries and export
 
@@ -102,14 +102,178 @@ A scoped export reads a single database snapshot. It includes the selected run o
 
 [Point outcomes and score reconstruction](point_outcome/README.md) runs the oracle and automatic event baselines and can export versioned predictions beside the ingested point ledger.
 
+### Fact ledger
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics facts export --match-context 1 --owner-team 1 > facts.json
+.venv/bin/python -m src.tennis_scene.analytics facts export --ingest-run 1 > run-facts.json
+```
+
+Select one match context or ingest run. An optional owner filter restricts the selected scope. The command reads one PostgreSQL snapshot, writes UTF-8 JSON to stdout, and prints `sha256=<hex>` to stderr. The digest covers every JSON byte, including the final newline. The envelope contains `schema_version` (`analytics_facts.v1`), `scope` and `records` in fact ID order. Python callers can use `facts.reader.read_facts` within their own repeatable-read transaction. The same reader serves every ingest mode, and an empty evidence table contributes zero rows.
+
+Each record has an `id`, `kind`, `subject`, `source`, `decision` and optional `metadata`. The source is a table, row ID, source kind and column or JSON field path. The subject carries the match and clip database IDs, release clip ID, split and local frame when known. It includes the linked point, event, serve attempt or local track when available. An interval's end follows the source row's convention. Identity and pair intervals use an exclusive end. Copies of a match point and uniquely aligned contacts in overlapping clips share a subject `identity_key` while retaining their row IDs. Point keys come from the saved match point key or the uniquely bound reviewed score key. Cross-clip contacts match by kind and source time within half a frame from each view, inside the same point when known. Ambiguous matches keep local keys.
+
+- `confirmed` means the source stored a resolved `value` for that fact.
+- `held` carries a `hold_reason`. The `prediction` is a candidate with a value, source and any saved score or margin. Ordered hitter candidates, explicit nominal observations and a unique known candidate can provide a prediction. For ambiguous sequence or Auto score facts, the reader uses a connected path from the saved transitions. The prediction cites the selected transition or serve option. `metadata.prediction_path` records the weights and selected evidence for a weighted sequence or the index for an Auto transition in persisted order. A hold without a prediction carries a `prediction_missing_reason`, such as `no_candidate` or `ambiguous_sequence_link`.
+- `not_applicable` carries an `exclusion_reason` for an out-of-scope observation, such as post-point contact or a net stop without a landing. `metadata.qa_exclusion_reason` identifies the current QA answer vocabulary limit for a resolved `out_both` call.
+
+`dependencies` lists fact IDs in the same export. A `held` record has `chain=root` for a hold in its own evidence or `chain=inherited` when the held IDs in `blocking_dependencies` caused the hold. The reader checks unique IDs, in-scope references and an acyclic dependency graph, so the blocking edges reach a root. Source kinds form a closed vocabulary. It contains `annotation`, `rule`, `model`, `annotation_identity`, `auto_link`, `court_pair`, `geometry`, `geometry_observed`, `geometry_estimated`, `projects_json`, `manual_confirmed`, `derived_annotation_score`, `point_rule`, `auto_score`, `match_sequence`, `outcome_gt` and `unknown`. The reserved `vlm` kind has no rows in this version.
+
+| Fact kind | Confirmed when stored | First candidate when held | Dependencies |
+| --- | --- | --- | --- |
+| `contact_kind`, `contact_subtype` | Certain, in-point, statistically eligible contact with the corresponding label. Annotation rows also require annotation adoption. | Saved label and optional event confidence | The subtype cites the contact kind |
+| `shot_hitter` | `resolution_status=resolved` and a local track ID | First scored entry of `candidates_json`, with `best_score` and `margin_to_second` | Contact |
+| `player_identity` | Resolved map with a global player ID | Stored global ID when available, with its score and margin | — |
+| `court_pair`, `scoring_team` | Pair key with no pair hold, or resolved A/B assignment with no team hold | Stored key or A/B value and unambiguous saved votes from the serving and receiving rosters | Cited identity maps → pair → scoring team |
+| `landing_result` | Observed `in`, `out_long`, `out_wide` or `out_both` | Saved result for estimated landings or `quality_json.line_call_nominal` for uncertain calls. The candidates include saved alternatives and the nominal margin. | Shot contact |
+| `landing_lane`, `landing_depth`, `landing_course`, `contact_zone` | Stored observed landing bin or resolved contact zone | Stored estimated bin, or the existing bin edges applied to the saved nominal landing or contact coordinate | Landing or shot contact |
+| `point_correspondence` | Sequence row with `evidence.same_point=true` | None | — |
+| `point_server_team`, `point_server_pair`, `point_server_player`, `point_winner`, `point_winner_pair`, `terminal_cause`, `score_before`, `score_after` | Saved resolution with no source hold. `unknown` and `other` terminal causes stay held. | A saved point or sequence candidate. A bound Human Annotation score and the outcome GT cite their own sources per release. | Sequence correspondence, sequence server pair for the server player, or the A/B assignment cited by a rule outcome |
+| `serve_number`, `serve_result` | Stored number and resolved result, each evaluated separately | A single known value from saved sequence or overlapping observations, or a saved service-box call for an unresolved result | Sequence correspondence, prior attempt, shot contact or landing where applicable |
+| `serve_replay_index` | — | Competing replay values from the saved overlapping observations | Shot contact |
+
+The field paths distinguish the normal point rows, sequence candidates, reviewed score bindings, and GT releases. A held raw inference remains available alongside a bound reviewed value. A terminal cause uses the saved terminal contact when available and the saved point end frame otherwise. A rule hold retains the specific cause reason or the general rule hold if that is the available evidence. The `gt_terminal_cause_undetermined` code preserves a reviewer’s explanation in `metadata.undetermined_reason`. Selection of a statistics denominator, practical route, QA split or question window belongs to those readers. In particular, a resolved rule winner can be tagged as inferred by statistics, and practical line calls can refer to an observed landing whose line call remains uncertain.
+
+Video QA also reads `contact_court_side`, `first_bounce`, `net_crossing_time` and `player_position_zone`. The first bounce carries a frame and its time. A held line call can accompany a confirmed bounce time. An estimated bounce or crossing is held. Player zones cite the position sample for each slot at a shot or serve contact.
+
+The pair projection follows saved identity-map references. S3 holds with `global_identity_unresolved` and absent participant references remain roots because the saved interval gives a reason without identifying eligible tracks. A missing identity producer in a legacy row uses `unknown`. An unsupported recorded producer or fact vocabulary value raises an error.
+
+In a reviewed sequence, the selected score binding names the opening server's S3 pair and the receiving pair. The ledger partitions each matching S3 team interval at the verified point bounds. The confirmed segment cites `reviewed_opening_serve`, the score label, the opening event and the opening assignment. An interval outside the verified point keeps its saved observation. When the opening anchor is the only known boundary, the adopted span reaches only as far as the saved point frames allow. The audit counts the reviewed binding as same-source evidence. Select `--statistics-mode annotated_sequence` to read the annotation-only scope of the same database. `--terminal-gt-sha256` identifies a stored reviewed binding when more than one release is available.
+
+`shot_outcome` records the selected immediate outcome of a non-serve contact. The point/shot binding supplies the deciding contact for a terminal result. A decisive observed geometry call can supply an independent result for a shot rate. A result derived from `continued_play` supplies a held `legal` prediction and cites the in-point reply sequence. When the reference reuses that sequence, the audit counts it as same source. This prediction then has no independently measured policy decision and can be read as an unverified estimate.
+
+#### Hold reasons and upstream causes
+
+A held record carries `hold_origin` with the decision `stage`, the triggered `rule` code, applicable `thresholds`, saved `observations`, and `upstream_reason_codes`. The rule code matches the record's `hold_reason`. The upstream codes trace the clip-local rule and any blocking facts. Multiple hypotheses can supply different codes. A record without enough saved evidence carries `hold_origin_missing_reason`.
+
+For series facts, `options` preserves each reviewed hypothesis with its local outcome, serve trials and contact timing. Auto supplies `local_outcome`, score observations and its recorded transition weights. Transitions identify the winner, scores and edge costs or weights. `local_winner_resolved` describes whether the local rules agree on a winner's court side. `sequence_propagated_only` indicates a held score with a locally decided winner, a resolved A/B winner and uncertainty carried by the score series. `ranking` shows the supported best transitions. `prediction_selection` names the method used for a prediction or the method that left a tie unresolved. `tied` records a tie in that ranking. When a weighted Auto tie agrees on the requested value, the value can still be predicted. Legacy Auto rows without weights use the first feasible transition in stored order. A single saved value, a nominal position and a ranked candidate carry their respective selection methods.
+
+Role mapping holds cite the saved A/B mapping reason. Score holds on an interrupted Auto chain include a `score_stop` reference and the saved reason at the first blocking point or empty clip.
+
+A timing fit rejection records `timing_comparison` inside the saved contact or first-bounce observations. It includes the raw time sigma and normalized velocity change used by the rule, alongside the timing precision. `timing_failed_checks` lists the conditions that triggered the hold. Zero precision rejects before the two comparisons and leaves both values null. The fitted position's window-limited `time_error_s` describes positional uncertainty.
+
+| Code | Trigger | Criterion | Decision code |
+| --- | --- | --- | --- |
+| `contact_probable`, `contact_uncertain`, `contact_status_missing`, `contact_not_statistically_eligible` | An in-point contact lacks the required certainty or eligibility. | Status `certain` and statistical eligibility are required. | [project_contacts](facts/observations.py) |
+| `contact_kind_missing`, `contact_subtype_missing` | The saved contact lacks the requested label. | A known kind or a present subtype is required. | [project_contacts](facts/observations.py) |
+| `contact_court_side_unresolved`, `contact_side_unknown`, `hitter_side_unknown`, `court_side_undecided` | The relevant contact, hitter or point role has no usable court end or role frame. | End is −1 or +1. Role mapping also requires a known frame. | [project_contact_side](facts/spatial.py), [point rules](point_outcome/rules.py), [geometry](geometry.py), [resolve_rule_teams](point_outcome/rule_evidence.py) |
+| `ball_3d_invalid`, `no_valid_player`, `sparse_ball_observations` | Hitter search lacks ball or player evidence, or the sole ball sample is away from the event frame. | At least one valid ball and player sample. A single ball sample must be at the event frame. | [hitter decision](hitter.py) |
+| `too_far`, `root_only_low_confidence` | The best hitter exceeds reach or is supported only by the player's root. | Normalized distance ≤ 1. Wrist reach 1.30 m. Root reach 1.85 m. Confirmation requires a wrist. | [hitter decision](hitter.py) |
+| `competing_players`, `same_side_competing_players` | The two highest-scoring hitters are too close in score. | Minimum score margin 0.18. The first candidate is the highest saved score. | [hitter decision](hitter.py) |
+| `high_time_uncertainty`, `net_area_ambiguous`, `side_mismatch`, `player_side_unavailable`, `same_side_competitor_wrists_missing`, `hitter_unresolved` | Hitter timing, court side or landmark support fails, or a historical row lacks resolution evidence. | Timing uncertainty ≤ 0.10 s. Net zone 0.70 m. Court-end deadband 0.15 m. Wrist and same-end rival checks use the saved evidence window. | [hitter decision](hitter.py), [project_hitters](facts/observations.py) |
+| `mixed_track_gap`, `low_margin`, `identity_unresolved` | An identity sidecar has an unlabeled interval, a held match, or no resolved global ID. | Use the pinned sidecar's identity status and purity. | [identity spans](identity/pairs.py), [identity facts](facts/observations.py) |
+| `court_roster_incomplete`, `court_roster_not_stable`, `global_identity_unresolved`, `duplicate_global_identity`, `pair_unresolved` | The court roster is incomplete, too brief or lacks a unique ID for each member. | Each end has the configured number of distinct players outside the 0.35 m deadband for at least max(2, ceil(fps × 0.25 s)) frames. V2 bridges up to 0.25 s with matching maps and no feasible crossing at 12 m/s. | [stable_roster_spans](identity/pairs.py) |
+| `court_pair_unresolved`, `scoring_team_unresolved`, `court_side_team_conflict` | A pair cannot be mapped to A/B, or the mapped ends contradict the observed ends. | Exactly one covering pair, a resolved team, and consistent end equality. | [resolve_rule_teams](point_outcome/rule_evidence.py), [project_pairs](facts/observations.py) |
+| `no_confirmed_scoring_anchor`, `conflicting_scoring_anchors`, `conflicting_match_rosters` | Team mapping has no anchor, competing A/B votes or conflicting rosters. | One match partition, at least one related anchor and one unanimous vote per roster. | [resolve_teams](identity/pairs.py) |
+| `tracking_gap`, `unknown_event`, `ambiguous_event_order` | A flight crosses a tracking or annotation gap, an unknown event or overlapping event windows. | The required flight interval must have coverage and ordered event bounds, or satisfy the bounded-flight checks. | [landing event](geometry.py), [tracking_hold and link_hold](point_outcome/evidence.py) |
+| `point_truncated`, `landing_unavailable`, `no_landing`, `first_bounce_unobserved` | The flight ends or the point boundary occurs before a usable bounce. | A supported first bounce in the flight is required. | [landing event](geometry.py), [point rules](point_outcome/rules.py), [project_bounce](facts/spatial.py) |
+| `landing_estimated`, `landing_uncertain`, `landing_unresolved`, `landing_bin_unresolved` | Landing or bin is estimated, uncertain or unavailable. | A confirmed landing or bin uses an observed source and a known value. | [landing facts](facts/observations.py) |
+| `net_crossing_estimated`, `measurement_estimated` | Model-derived crossing time, contact height or outgoing speed lacks measured support. | Confirmation requires the recorded source `observed`. | [crossing facts](facts/spatial.py), [measurement facts](facts/observations.py) |
+| `line_boundary_spanned`, `opponent_half_ambiguous`, `contact_x_side_unresolved`, `landing_x_side_unresolved`, `service_box_side_unknown` | Landing uncertainty spans the relevant line or half, or the service or course side is indistinguishable. | The uncertainty box must give a single line call. Opponent half requires y − error > 0. X side requires the whole X interval beyond the ball radius. The line-error floor is 0.15 m. | [landing geometry](geometry.py), [flight line calls](point_outcome/evidence.py) |
+| `boundary_spanned` | The landing-position interval intersects more than one bin. | Lane edges ± one sixth of court width. Depth edges 0, 2 and 4 m. | [landing bins](geometry.py) |
+| `contact_zone_boundary_spanned`, `contact_zone_window_incomplete`, `contact_zone_not_generated` | Contact uncertainty crosses a zone edge, or the required position/window evidence is absent. | Edges at ±1 m around the service line and baseline in absolute Y. One supported zone is required. | [contact_zone](shot_analysis.py), [geometry](geometry.py), [bin projection](facts/observations.py) |
+| `trajectory_coverage_gap`, `trajectory_missing_3d`, `trajectory_insufficient_samples` | A flight fit has a coverage gap, lacks measured 3D, or cannot form a local fit. | At least three measured samples per side in the local ≈0.10 s flight spans. | [localize_event](../../utils/physics/ball/localization.py) |
+| `trajectory_residual_too_large`, `trajectory_flights_disagree` | The fitted flight diverges from measured samples or from the adjacent flight. | Max sample residual 0.30 m. Max disagreement 0.35 m. | [localize_event](../../utils/physics/ball/localization.py) |
+| `trajectory_direct_observation_gap` | A refinement window contains a frame without direct ball observations while other candidate checks pass or leave the type unconfirmed. The retained window records why the refinement lacks support. | Every frame in the guarded window needs direct support when per-frame direct observations are available. | [refine_contacts](contact_refinement.py) |
+| `trajectory_time_unresolved`, `trajectory_ground_contact_unresolved` | The event time or ground contact lacks support in the two fitted flights. | Time sigma ≤0.070 s and normalized velocity change ≥3. Ground height error ≤0.20 m and descent followed by ascent. | [localize_event](../../utils/physics/ball/localization.py) |
+| `player_not_observed`, `body_position_invalid`, `player_identity_unresolved`, `duplicate_player_identity`, `pair_assignment_unresolved`, `conflicting_pair_sides`, `court_end_unresolved`, `player_zone_unobserved` | The position sample lacks a valid player, identity, pair or court end. | Valid 3D observation and unique identity and court end required. | [position sampling](positioning.py), [position facts](facts/spatial.py) |
+| `event_timing_uncertainty_missing`, `timing_window_outside_clip`, `timing_window_position_missing`, `timing_window_crosses_zone`, `timing_window_crosses_identity_or_pair` | The position zone changes or loses coverage within the contact window. | The whole frame ± saved uncertainty interval must cover the same identity, pair and zone. Zone edges are the service line and baseline. | [position sampling](positioning.py) |
+| `near_line`, `uncertain_landing`, `out_direction_uncertain` | Clip rule line evidence cannot distinguish in/fault, or out is established but its direction varies. | 0.15 m line guard, plus the rule's persisted mode-specific clearance where applicable. Direction must agree across supported calls. | [line evidence](point_outcome/evidence.py), [whole-clip inference](point_outcome/whole_clip.py) |
+| `flight_gap_contact_possible`, `flight_gap_missing_measured_anchors`, `flight_gap_boundary_uncertain` | Missing frames may contain a contact or boundary crossing, or lack measured endpoints. | Bounded flights use the saved 0.12 m measurement error and 800 m/s² residual acceleration bound for soft tennis. | [flight bounds](point_outcome/flight_bounds.py), [flight evidence](point_outcome/evidence.py) |
+| `no_live_contact`, `no_decisive_contact`, `uncertain_contact`, `unknown_contact`, `second_bounce_side_unresolved`, `net_stop_unobserved` | The clip lacks a supported termination, or an uncertain/unknown contact blocks the inference. | Supported contacts and an ordered terminal event or an observed unreturned tail are required. | [point rules](point_outcome/rules.py), [flight evidence](point_outcome/evidence.py) |
+| `same_side_or_unresolved_consecutive_contacts`, `intercepted_before_bounce`, `self_court_bounce` | Consecutive shots cannot be interpreted as opposing contacts or an expected landing cannot be verified. | Rally contacts alternate ends. A landing or a supported reply is required for the applicable rule. | [point rules](point_outcome/rules.py), [landing event](geometry.py) |
+| `service_fault_followed_by_return`, `terminal_landing_followed_by_contact`, `net_fault_followed_by_contact`, `legal_serve_followed_by_serve`, `multiple_points_or_server_conflict` | Later contacts disagree with the purported ending, replay or server under the point constraints. | A single consistent ending and same server across a replay. Clip policy determines whether separate points are possible. | [point rules](point_outcome/rules.py), [whole-clip inference](point_outcome/whole_clip.py) |
+| `serve_restart_tracking_gap`, `serve_restart_unknown_contact`, `serve_restart_unresolved` | A fault/let or ambiguous attempt is followed by an unsupported replay. | Ordered contact windows and covered retry, or the explicitly supported same-side/same-player replay conditions. Auto retry gap ≥0.85 s. | [restart rules](point_outcome/rules.py), [whole-clip restart](point_outcome/whole_clip.py) |
+| `point_start_unresolved`, `serve_not_observed`, `serve_contact_uncertain`, `serve_attempt_number_unknown`, `rule_serve_within_clip_lead_in`, `service_lead_in_unobserved` | Opening is missing, supported too weakly, or too early to establish the attempt number. | Supported serve and a 0.5 s lead-in when the opening is unobserved. | [point rules](point_outcome/rules.py), [serve number evidence](point_outcome/rule_evidence.py) |
+| `first_fault_without_second_serve`, `service_let_without_replay`, `serve_volley_net_contact_unresolved` | The first fault or let lacks a required retry or a serve-volley sequence cannot establish a net contact. | Second serve after a first fault, replay after a let, and corroborating net evidence for a net call. | [point rules](point_outcome/rules.py) |
+| `serve_result_unknown`, `serve_result_unobserved`, `service_contacts_uncorroborated`, `replay_call_unobserved`, `replay_service_line_unconfirmed` | Observed serve or replay lacks decisive rule evidence of its result. | A supported service call needs flight, contact and landing evidence where applicable. | [point rules](point_outcome/rules.py), [whole-clip inference](point_outcome/whole_clip.py), [serve facts](facts/serves.py) |
+| `point_correspondence_unresolved`, `point_opening_unobserved`, `point_or_value_unobserved`, `multiple_candidates`, `one_point_per_clip_infeasible` | The sequence lacks a unique point, a fully known value or a legal path, or viable paths disagree. | A common point and one non-missing value over all feasible edges. | [series facts](point_outcome/sequence/projection.py) |
+| `score_before_unresolved`, `score_after_unresolved`, `score_uncertainty_propagated`, `score_chain_interrupted`, `initial_or_transition_unconfirmed` | The saved score is open or an earlier score state carries through a locally decided point. | The same score on every feasible transition. The Auto prefix stops at a blocked transition. | [Auto score candidates](point_outcome/score_candidates.py), [series evidence](facts/point_origins.py) |
+| `initial_service_order_unknown`, `initial_court_side_unavailable`, `score_server_conflict`, `score_court_end_conflict`, `point_after_match_end`, `score_candidate_limit_exceeded`, `excluded_split_gap`, `overlapping_clip_point_identity_unresolved` | Auto has missing opening state, incompatible observations, a discontinuity or too many states. | Legal connected states, known opening settings, and at most 1,024 score candidates. | [Auto score evidence](point_outcome/auto_score.py), [score candidates](point_outcome/score_candidates.py) |
+| `prior_serve_result_unresolved`, `prior_serve_number_unresolved`, `conflicting_prior_serve_evidence`, `overlapping_serve_evidence_conflict` | Earlier attempts block numbering, or overlapping observations disagree. | The prior number, result and replay evidence must give one valid continuation in canonical attempt order. | [serve facts](facts/serves.py) |
+| `serve_number_unknown`, `serve_number_unresolved`, `result_unresolved`, `geometry_first_serve_conflicts_with_confirmed_second` | The serve fact lacks a saved value, or a geometry-in prediction conflicts with a confirmed second attempt. | A known number or result and consistency with the confirmed attempts. | [serve facts](facts/serves.py), [serve number evidence](point_outcome/rule_evidence.py) |
+| `gt_serve_number_unresolved`, `gt_serve_result_unobserved`, `terminal_gt_visual_serve_result_unknown` | Human review cannot verify a serve number or its result. | A known number or independent result basis, according to the requested fact. | [GT serve facts](facts/serves.py) |
+| `terminal_gt_serve_observations_missing`, `terminal_gt_serve_evidence_unresolved`, `terminal_gt_serve_contact_missing`, `terminal_gt_serve_evidence_conflict`, `reviewed_serve_result_unknown` | The composed serve review lacks a cited observation, contradicts the evidence or records an unknown result. | A matching contact and one supported serve result. | [serve evidence](outcome_gt/serve_evidence.py) |
+| `human_review_conflict`, `outcome_gt_winner_conflict`, `gt_terminal_cause_undetermined`, `terminal_cause_other`, `terminal_cause_unknown` | Review disagrees, leaves the cause undetermined, or records a non-countable cause. | Consistent winner and a supported cause for the selected GT scope. | [review binding](sequence_outcomes.py), [GT facts](facts/outcomes.py) |
+| `sequence_point_unresolved`, `sequence_opening_end_unresolved`, `sequence_opening_contact_mismatch`, `confirmed_score_unavailable`, `outcome_gt_score_mismatch`, `sequence_score_conflict` | Human review cannot bind to the saved sequence point, opening or score. | Unique bound point, matching opening and consistent confirmed fields. | [review binding](sequence_outcomes.py) |
+| `server_team_unresolved`, `server_pair_unresolved`, `server_player_unresolved`, `winner_team_unresolved`, `winner_pair_unresolved`, `terminal_cause_unresolved` | A historical point or sequence field is missing without a more specific hold. | A known resolved value is required. | [point facts](facts/outcomes.py) |
+| `outcome_dependent_confirmation` | The reply supports a legal-shot prediction under continued play. | A supported reply provides a prediction. Confirmation requires an independent outcome route. | [shot outcome facts](facts/shot_outcomes.py) |
+| `local_outcome_unobserved` | A saved sequence/score record has no clip-local outcome to cite. | At least one saved local outcome is required to trace a clip-rule cause. | [point evidence](facts/point_origins.py) |
+| `no_point_segment_detected`, `point_inference_requires_rule_stream`, `point_missing` | A clip cannot contribute a point to Auto scoring. | The observed timeline needs an inferred point from a supported rule stream. | [Auto ingest](ingest/auto_store.py), [score candidates](point_outcome/score_candidates.py) |
+| `trajectory_timing_comparison_unavailable` | Stored geometry lacks the raw comparisons for a timing fit rejection. | Re-extract annotated geometry or prepare a new Auto ingest to save the comparisons. | [hold origins](facts/hold_origins.py) |
+| `source_evidence_unavailable`, `unsupported_hold_source` | The ledger lacks the source row or an explanation for the recorded source. | Evidence must be available through a known held-fact projection. | [hold origins](facts/hold_origins.py) |
+| `unadopted_annotation`, `outside_point`, `not_a_point`, `landing_not_applicable`, `bounce_outside_point`, `let_after_bounce`, `net_stopped`, `service_let` | The observation is outside the relevant fact population. | In-point, supported contacts and an applicable point or landing. | [contact and landing facts](facts/observations.py), [point facts](facts/outcomes.py) |
+
+#### Audit the fact ledger
+
+Run against a match with a pinned reconstruction. `DATABASE_URL` selects the target scope. For a separate GT match, pass `--reference-match-context`; set `FACTS_REFERENCE_DATABASE_URL` when its scope lives in a different database. Auto requires known clip boundaries and a separate GT scope on the same clip timeline. The GT scope needs the stored reviewed outcome reference. Its annotated contact, score and identity records remain independently addressable. An annotated sequence can also use its own stored contact annotations, reviewed outcomes and the independent identity intervals under `evaluation/`.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics facts audit --match-context "$MATCH" --owner-team "$OWNER" \
+  --reference-match-context "$GT_MATCH" --match-directory "$match" --manifest-sha256 "$MANIFEST_SHA256" \
+  --terminal-gt-sha256 "$GT_SHA256" --hitter-reference "$HITTER_CSV" --hitter-reference-sha256 "$HITTER_SHA256" \
+  --scenes-output scenes.json > audit.json
+```
+
+The JSON records the input pins, explicit reference mapping by fact kind, and counts by kind, decision, reason and split. `reference_available` counts independent references. The held prediction numerator is `held_prediction_correct`, and `held_prediction_evaluated` counts cases with both a prediction and independent reference. `held_without_prediction_with_reference` measures the remaining coverage gap. Confirmed values use `confirmed_correct`, `confirmed_wrong` and `confirmed_evaluated`. Missing, same-source and unresolved references have separate counters. Train and val have scores by default. Test entries have counts.
+
+- Score counts use one independently referenced record for each match, fact kind and physical subject. Representative selection uses split order (train, val, test), decision (confirmed first), availability of a value, then clip and record ID. `duplicate_score_records` counts the remaining independent records. `duplicate_clip_records` counts raw rows outside the first clip of each physical subject and is available for count-only splits.
+- Annotated contacts join by original event ID for annotated streams and by one-to-one proximity within two frames for Auto. Hits use the pinned visual labels. Identity and pair intervals compare all covered annotation segments. Anonymous player IDs without an unambiguous train assignment are unresolved. Point winners, servers and scores use the confirmed Human Annotation ledger in the sequence's team order when applicable. Sequence point references require a unique opening-contact match.
+- Serve facts use bound GT attempt numbers and results with observed evidence. Terminal cause uses selected reviewed outcome labels, by default high-confidence `human_reviewed,human_corrected`. The provenance checks recognize winners validated against the same score ledger and serve results supported by the same annotated return. References with an unknown value, an unverified provenance link, conflicting values or a pending human review are unresolved. Landing calls compare binary in/out from the four `outcome-gt line-calls` reference categories and retain the original labels in the scene evidence.
+- The QA exclusion audit uses the [video question planner](../../tasks/event_vlm/db_qa/README.md) on the selected teacher reading, or on confirmed facts when no policy is supplied. It summarizes the planner's train and val exclusions by fact ID.
+- `held_origin_groups` reports counts and held-prediction accuracy by upstream code, fact kind and split. One hold can contribute to multiple causes. Comparisons deduplicate the same physical fact within each cause. Test has counts only. `hold_origin_coverage` reports the number of held records with an origin and counts for each missing-origin code.
+- Each root has a `downstream_unblocked` count for records with that sole root and a `downstream_reachable` count that also includes records with additional blocking roots. These counts follow the ledger's blocking edges.
+- `--scenes-output` writes held facts and independently incorrect confirmed facts by ledger ID. `records[id]` gives the clip, times and half-open frame window. `clips[clip_id]` gives the shared ball and player XYZ arrays in court metres, event frames and DATA_ROOT-relative video paths at the clip frame origin. Invalid coordinates are `null`. Each held scene carries its origin or missing-origin code. A scene's `score_sequence_point_id` links to `score_sequence_points`, whose entries give the saved score-before, score-after and winner states and link to adjacent points within the same series. The `previous_point_ids` and `next_point_ids` lists include each hypothesis for the adjacent point. The singular links are set for a unique neighbor. Exclusive starts within a one-point-per-clip sequence share a slot and link through `alternative_point_ids`. An Auto clip without a point has a `clips/<id>` entry with the saved reason in the same index. Scoring fields are absent from count-only split scenes. Both output hashes cover the exact UTF-8 bytes, including the newline.
+
+
+Run [prepare_match_analytics.sh](../../../scripts/prepare_match_analytics.sh) from the repository root with the match directory, the Auto scoring settings JSON, and its SHA-256. Set `OUT`, a new `TENNIS_WEB_DB_CONTAINER` name and its `TENNIS_WEB_DB_OWNER` label. The script builds the reviewed sequence from the match store and prepares Auto and independent GT scopes in a separate database. It records the loopback port and database scopes under `OUT` and leaves the container available for comparisons.
+The script saves the pinned Auto settings bytes under `OUT` and verifies their SHA-256 when ingest reads them.
+
+Add `--complete` to derive the train-based policy for `reviewed_sequence`, `annotated_sequence` and `auto` and export their ledgers, readings, audit scenes, statistics and train/val QA. Use a new directory for `OUT` on each complete run. Receipts record the input hashes, commands and elapsed time. `outputs.sha256` is written after all stages succeed.
+
+```bash
+bash scripts/prepare_match_analytics.sh "$MATCH_DIRECTORY" "$AUTO_SETTINGS" "$AUTO_SETTINGS_SHA256" --complete
+```
+
+#### Freeze a hold policy and read facts
+
+`held_prediction_groups` groups held records by fact kind, hold reason and prediction source kind. It counts independent comparisons once per physical fact within each group, with train taking precedence across split copies. Run the audit and derive a policy separately for each input configuration. An annotated sequence uses `annotated_sequence` as its input mode even when the audit includes the reviewed score binding.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics facts policy derive --audit audit.json --output policy.json \
+  --relax-min-accuracy 0.90 --reject-below-accuracy 0.70 --min-comparisons 10
+.venv/bin/python -m src.tennis_scene.analytics facts read --match-context "$MATCH" --owner-team "$OWNER" \
+  --mode teacher --policy policy.json > teacher.json
+```
+
+Derivation uses the train split. A measured group with at least ten comparisons is `relax` at 90% accuracy or higher and `reject` below 70%. Other measured groups are `estimate`, including groups with fewer than ten comparisons. Groups without an independent comparison remain held and have a null policy decision. The policy records the exact audit SHA-256, input pins, thresholds and train counts. The same audit bytes and thresholds yield identical policy bytes. Readers require matching ingest provenance, including the identity condition and derived input pin.
+
+| Mode | Records |
+| --- | --- |
+| `strict` | Confirmed facts. A policy is optional. |
+| `teacher` | Confirmed facts and held predictions in `relax` groups. |
+| `practical` | Teacher facts, held predictions in `estimate` groups, and predictions in policy groups with zero independent comparisons. |
+
+`facts.readings.read_view` provides the same reading for Python callers. Each admitted record retains its original `decision`, the `adopted_value`, and its `policy` with the policy SHA-256 and adoption basis. The `analytics_fact_reading.v2` bases are `confirmed`, `policy_relax`, `estimate` for measured estimates, and `unverified_estimate` for a prediction in a group with no independent train comparisons. A downstream hold keeps its own judgment and requires its own prediction and an eligible policy group. `diagnostics.unknown_groups` counts held rows whose group did not occur in train.
+
+The ledger supplements some holds from saved evidence. A/B uses consistent sequence server votes under `first_server_a` and two known pairs. The audit builds its A/B reference from score and annotation anchors within each split, translates the score ledger's first-server label into sequence order, and records shared annotation anchors as same-source evidence. GT serve holds require the accepted saved sequence binding and a uniquely linked attempt. A service-box prediction requires a unique service court and agreement across the complete bounce window. A legacy row with only nominal coordinates can support that prediction when its full window is one observed frame.
+
+Repeat `facts audit` with `--policy policy.json --comparison-output comparison.json --scenes-output policy-scenes.json` to check the policy on train and val. Comparison groups give raw adoption counts and independently evaluated and wrong counts by split, fact kind and mode. Independent comparisons use one admitted representative per physical fact per mode. `downstream_with_adopted_blockers` lists the still-held records whose recorded blockers were all admitted in that mode. Each scene record gains a `policy` field with its decision and applicable readings.
+
+#### Score a frozen policy on test once
+
+After approval of the threshold and policy, repeat the same audit with `--policy policy.json --score-test "$POLICY_SHA256"`. Supply the SHA-256 of the exact policy file. The target and reference inputs must match the pins used to derive the policy.
+If a policy was frozen before the spatial facts for video QA were added, test scoring uses the earlier fact population only when its recomputed digest matches the policy. The receipt records that population's digest and checks the same scope, reference pins and one-time reservation.
+
+Test scoring requires analytics migration `0015_fact_test_score_receipts` and a connection allowed to write the receipt in the target database. The CLI reserves the benchmark and input mode in `fact_test_score_receipts` before scoring, then saves the policy digest, input pins and test results. The unique database key blocks repeats from other working directories or clients using that database, including a changed policy or an interrupted run. The migration preserves existing receipts on downgrade attempts.
+
 ## Attribute annotated shots to local players
 
 After ingest, run the hitter rule for the selected team and run.
 
 ```bash
-benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
 .venv/bin/python -m src.tennis_scene.analytics hitter \
-  --benchmark "$benchmark" --ingest-run 1 --owner-team 1
+  --match-directory "$match" --ingest-run 1 --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics query shot_hitter_estimates --owner-team 1
 ```
 
@@ -117,66 +281,50 @@ The writer requires the ingest run to contain the complete clip set for its vide
 
 The rule scores each player's root and COCO17 wrists over the uncertainty window. It uses three-dimensional ball-to-landmark distance, court-side agreement, observed motion before and after contact, and mask support. Each candidate carries the ball-and-landmark valid frames and the highest-scoring contact sample. The margin compares the two highest measured scores. Near the net, every reachable rival on the opposite or unknown side can trigger abstention. A reachable same-side rival with both wrists missing also triggers abstention when the ball is valid in just one frame of the contact window or its motion on either side of contact is unavailable. `local_player_index` addresses the scene array and `local_player_id` stores the corresponding value in `player_track_ids`. Both fields and the selected landmark are NULL when the rule abstains. The row retains the leading evidence and the reason.
 
-The [rule version and thresholds](hitter.py) are tied to the [V4 visual audit and evaluation](../../../knowledge/runs/run-i2759-v4-hitter-rule-eval/README.md). Update the rule revision when changing the scoring or decision logic.
-
-For a SceneResult v5 release, set `identity_manifest_sha256` to its expected manifest hash. Each stage uses the annotation timeline, scene and event component verified at ingest. Set `ingest_run_id` and `match_context_id` from the ingest response.
-
-```bash
-identity_benchmark="$meiji/benchmarks/multiview-v5"
-.venv/bin/python -m src.tennis_scene.analytics ingest \
-  --release-root "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --data-root "$data_root" --projects "$meiji/projects.json" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics hitter \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics geometry \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics identity \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics metrics generate \
-  --manifest-sha256 "$identity_manifest_sha256" --identity-manifest-sha256 "$identity_manifest_sha256" \
-  --match-context "$match_context_id" --owner-team 1
-```
+The [rule version and thresholds](hitter.py) are tied to the [visual audit and evaluation](../../../knowledge/runs/run-i2759-v4-hitter-rule-eval/README.md). Update the rule revision when changing the scoring or decision logic.
 
 ## Resolve identities, pairs and serve attempts
 
-For an identity-only promotion sharing the adopted V4 event component, run V4 ingest and hitter with the V4 release. Set `identity_manifest_sha256` to the expected SHA-256 of the identity release's manifest.
+Run the hitter and geometry writers against the ingest before resolving identities.
+Set `ingest_run_id` and `match_context_id` from the ingest response.
 
 ```bash
-identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5
-.venv/bin/python -m src.tennis_scene.analytics identity \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run 1 --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run 1 --owner-team 1 --format csv
+identity_manifest_sha256=$(sha256sum "$match/manifest.json" | cut -d' ' -f1)
+scope=(--match-directory "$match" --manifest-sha256 "$identity_manifest_sha256" --ingest-run "$ingest_run_id" --owner-team 1)
+analytics=(.venv/bin/python -m src.tennis_scene.analytics)
+"${analytics[@]}" hitter "${scope[@]}"
+"${analytics[@]}" geometry "${scope[@]}"
+"${analytics[@]}" identity "${scope[@]}"
+"${analytics[@]}" attributions --ingest-run "$ingest_run_id" --owner-team 1
+"${analytics[@]}" metrics generate --manifest-sha256 "$identity_manifest_sha256" \
+  --identity-manifest-sha256 "$identity_manifest_sha256" --match-context "$match_context_id" --owner-team 1
 ```
 
-- The identity command checks the pinned manifest, both video sidecars, the adopted scene index, metadata and NPZ for each clip. An identity-only promotion uses the V4 ingest named by `base_manifest_sha256`. A rebuilt release uses its own ingest pin and exact scene and event component digests. Clip inventory, split, source time bounds, FPS, frame count, annotation hash, coverage mask and original event IDs and labels must agree with the selected ingest. Source `annotation` and source `auto_link` use the same SceneResult v5 contract.
+- Identity verifies the automatic player links selected by the clip completion markers, the identity registry, and each adopted scene or annotated identity interval used by the selected ingest condition.
 - `player_identity_maps.local_player_id` is `player_track_id`. The evidence records the P-axis index, identity scope, original sidecar row and interval, source, method, margin kind and input hashes. Bounds are half-open in clip frames. Mixed tracks retain each annotated span and any intervening unassigned spans. Unassigned frame IDs have a NULL global ID.
-- `team_pair_assignments` covers the clip with half-open intervals. The doubles rule requires two distinct global IDs on each side with valid 3D roots at least 0.35 m from the net for a continuous 0.25 s and at least two frames. The pair key is a compact JSON array of the two global IDs in sorted order. Singles uses one player per side and the player's global ID as the key. Interpret these keys within their identity scope. Court changes preserve the keys. Unstable, incomplete, duplicate and conflicting rosters have a NULL pair key and a reason.
-- The confirmed score's server and a certain V4 serve side at a stable pair interval anchor A/B. The serve must pass the same point-context checks used for attempts. A confirmed clip with competing serve-and-rally sequences holds the anchors and reports the reason. The opening score is checked against `match.first_server` and compatible S2 evidence corroborates the pairing when available. Agreeing anchors propagate to the same pair keys across clips. A non-NULL key with NULL `scoring_team` retains the geometry and records the scoring hold independently. `resolution_status='resolved'` indicates both the scoring team and pair are available.
+- `team_pair_assignments` covers the clip with half-open intervals. An observed doubles roster requires two distinct global IDs on each side with valid 3D roots at least 0.35 m from the net for a continuous 0.25 s and at least two frames. The pair key is a compact JSON array of the two global IDs in sorted order. Singles uses one player per side and the player's global ID as the key. Interpret these keys within their identity scope. Court changes preserve the keys.
+- `s3_court_pairs.v2` joins a doubles gap of at most 0.25 s between observed stable rosters with the same four identity maps on the same ends. The elapsed time between the bounding frames must be too short for any of the four players to reach the net and return at 12 m/s, using the [player-root speed limit](../pipeline/components/body/reconstruction.py). Each available root in the gap must agree with the roster outside the net deadband. The row records the filled half-open ranges in `evidence_json.bridged_gaps`. The `court_pair` and `scoring_team` facts carry the same ranges in their metadata. Unbridged gaps retain a NULL pair key and their hold reason. Attribution, exports, facts and statistics use the v2 generation for each clip that has it and read v1 for clips still on v1.
+- Rerun `identity` on an existing annotated ingest or rerun the pinned Auto ingest to compute v2. For annotated sequence results, rerun `ingest --mode annotated_sequence` and the downstream writers on the resulting scope. The sequence uses the same roster rule for contact windows and pins the assignment version in its inputs.
+- The confirmed score's server and a certain annotated serve side at a stable pair interval anchor A/B. The serve must pass the same point-context checks used for attempts. A confirmed clip with competing serve-and-rally sequences holds the anchors and reports the reason. The opening score is checked against `match.first_server` and compatible S2 evidence corroborates the pairing when available. Agreeing anchors propagate to the same pair keys across clips. A non-NULL key with NULL `scoring_team` retains the geometry and records the scoring hold independently. `resolution_status='resolved'` indicates both the scoring team and pair are available.
 - Within a `MatchPointId`, match overlapping serve contacts by source time within the combined half-frame sampling tolerance. Each physical attempt can retain number evidence from one clip and result evidence from another. Conflicts are held with their contributing evidence. Manual rows keep their IDs, reviewed values and provenance. Linked reviews can establish a transition, and any additional observed attempts can supply their own rows. Unlinked reviews join only when the available number and replay evidence identifies a unique attempt. An unresolved match to a review holds potential duplicates. The row's point and optional event remain clip-local. `evidence_json.canonical_attempt_index` gives the order across matched clips when the source time is available.
 - Derived results use certain annotated service lets and net faults connected to a serve by covered frames. A certain opposing in-point return after one certain bounce establishes a legal serve. A bounce by itself supplies no line call. A confirmed point start or a forced transition through a fault establishes a serve number. A let keeps that number and increments a known replay index within continuous coverage. Confirmed dead-ball events keep the transition. Unclassified contacts and unexplained outcomes interrupt the number and replay evidence. Missing or contradictory evidence preserves NULL numbers or replays and `result='unknown'` where applicable. The report retains points without a usable sequence.
 
 Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve_attempts`. The writer replaces the run's derived evidence in one transaction and retains the IDs and timestamps of unchanged rows on identical retries. `identity --format csv` reports the same match summary and clip diagnostics as JSON.
 
-### Meiji V6 player observations
+### Player observations
 
-Run `python -m src.tennis_scene.analytics.player_observations` with a pinned
-`--benchmark` and its `--manifest-sha256`. Pass the known `--opening-a-end`
-and one `--identity` to `generate`. Use `gt_id` for the release's annotation links and
-`match_default` with `--auto-binding-sha256` for the detached automatic
-links. Each invocation writes one JSON document to stdout. The generator reads
-V6 court-space roots, available wrists and ball observations, along with the
-detailed event times, types, statuses and coverage. It anchors A/B through the
-stable roster at the first serve and the supplied opening end.
+Run `python -m src.tennis_scene.analytics.player_observations --match-directory "$match"`.
+Pass the known `--opening-a-end` and one `--identity` to `generate`.
+`match_default` uses the reconstructed automatic links.
+For evaluation, `gt_id` uses the identity intervals under `evaluation/`.
+The generator writes one JSON document with court-space roots, wrist and ball
+observations and contact candidates. It anchors A/B through the stable roster
+at the first serve and the supplied opening end.
 
 The document's schema is `tennis_scene.player_observations.v1`. Check its
 `dataset_id`, `video_id`, `input_sha256` and scoped `identity` before joining.
 Each `points` row uses `(clip_id, point_key)` with `point_key="point"` in
-the fixed V6 clip windows. Join attempts by `(clip_id, source_event_id)`.
+the match clip windows. Join attempts by `(clip_id, source_event_id)`.
 `observed_attempt_index` is the zero-based order of annotated serve contacts
 within that clip. The source time of an event is `source_start_sec + frame/fps`.
 
@@ -213,16 +361,15 @@ The audit also checks service-order consistency within each game. See the
 
 ### Shot attribution for readers
 
-`analytics.export.export_records()` and scoped CLI export add `shot_attributions` for scopes with S3 evidence. `attributions` reads the same records as a single JSON array or CSV table. Each row represents an adopted V4 shot, with `in_point` retained for downstream eligibility. Use `ball_event_id` to join a shot or serve attempt and `point_id` plus `MatchPointId(match_context_id, match_point_key)` to identify its clip-local and canonical point. For manual attempts without a linked shot, the serving individual remains unknown.
+`analytics.export.export_records()` and scoped CLI export add `shot_attributions` for scopes with S3 evidence. `attributions` reads the same records as a single JSON array or CSV table. Each row represents an adopted shot, with `in_point` retained for downstream eligibility. Use `ball_event_id` to join a shot or serve attempt and `point_id` plus `MatchPointId(match_context_id, match_point_key)` to identify its clip-local and canonical point. For manual attempts without a linked shot, the serving individual remains unknown.
 
-The join uses S2's local player index and track ID at the nominal V4 event frame. It recovers that frame's `player_frame_global_id_index` through the verified identity interval. The result carries the event, source time, hitter estimate, identity map and pair assignment IDs with independent missing reasons for individual, pair and scoring team. Identity map evidence leads back to the exact sidecar row and interval. An identity-only promotion can reuse S2 from the shared V4 event component. A release with rebuilt player inputs requires S2 evidence from the corresponding scene and component. An incompatible estimate receives `hitter_scene_lineage_mismatch`.
+The join uses S2's local player index and track ID at the nominal annotated event frame. It recovers that frame's `player_frame_global_id_index` through the verified identity interval. The result carries the event, source time, hitter estimate, identity map and pair assignment IDs with independent missing reasons for individual, pair and scoring team. Identity map evidence leads back to the exact sidecar row and interval. An identity-only promotion can reuse S2 from the shared annotated event component. A release with rebuilt player inputs requires S2 evidence from the corresponding scene and component. An incompatible estimate receives `hitter_scene_lineage_mismatch`.
 
 ## Extract and audit shot geometry
 
 ```bash
-benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
-.venv/bin/python -m src.tennis_scene.analytics geometry --benchmark "$benchmark" > v4-geometry.json
-.venv/bin/python -m src.tennis_scene.analytics geometry --benchmark "$benchmark" --ingest-run 1 --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics geometry --match-directory "$match" > match-geometry.json
+.venv/bin/python -m src.tennis_scene.analytics geometry --match-directory "$match" --ingest-run 1 --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics query shot_geometry_features --owner-team 1 --format csv
 ```
 
@@ -234,17 +381,27 @@ The DB selects an explicit CLI profile or override first, then the registered ma
 
 Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m ball radius. Use `--profile tennis_itf_standard` for a 0.914 m center, a 1.07 m endpoint, and a 0.0335 m radius. Its linear net height and effective span use the existing court geometry over the doubles width. `--profile-overrides FILE` applies JSON parameters to the selected standard or the sport default. Assign a distinct `profile_key` and a `source_kind` of `measured` or `custom`. An optional `source_reference` records the venue evidence. A `measured_curve` uses `net_samples_x_height_m` as ordered `[x, height]` pairs including both posts and the center.
 
-- Arcs use nominal event frames for their recorded bounds and count valid ball samples within those bounds. Calculation windows exclude the full annotated contact uncertainty and split at invalid or unlabelable frames. Excluded V4 contacts end shot attribution and serve as arc boundaries. Clip-relative time, fractional frame and uncertainty are stored with the ball-center contact evidence. Speeds are in m/s from the nearest contiguous two samples on each side of the contact window. An available fractional event position uses a single-sided extrapolation of less than one frame and is marked estimated.
-- The first observed crossing toward the opponent is primary and receives `time_to_net_s`. Every crossing records `time_s`. Exact-plane samples require a transition between opposite sides. For a run of exact zeros, the recorded time is the first sampled plane entry and the frame evidence contains the entire bracket. Off-span crossings retain their flag and use the endpoint height as the nominal height reference. Net touch remains in `ball_events`. A closed, fully observed arc with no transition can confirm absence. Tracking or event gaps and an open clip tail can leave the crossing unknown.
-- Positions remain in court XYZ. Analysis positions and heading rotate both X and Y by 180 degrees when the hitter is on +Y. Heading is measured from the opponent-facing axis toward positive analysis X. Landing depth is the signed distance from the opponent baseline. Left and right refer to the hitter's analysis frame.
-- Landing uses the first annotated bounce before another hit. A self-court or dead-ball bounce can retain its event evidence in quality metadata with NULL landing measurements. A tracking or annotation gap before the first bounce also leaves landing missing. Line margin uses a projected ball disk and distance to the region boundary, including the net plane at Y=0. The service box is diagonal to the contact side inferred from ball X. Timing windows that allow multiple line calls produce `uncertain`. A geometric line call supplies no point outcome.
-- Version `s4_bins.v2` uses 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. An incomplete or boundary-spanning timing window withholds the affected bin. Landing retains the measured position and nominal depth, and quality metadata records the candidate bins and reasons for withholding. The report includes unassigned counts and the height bins seen in train/val.
+#### Event localization and uncertainty
+
+`s4_geometry.v5` searches for a common position of two free flights around each labelled or detected event. Each candidate splits the samples at a subframe time. The fit uses about 0.10 seconds of observations per side, with at least three valid samples on each side. Adjacent events limit the support and breaks in event coverage cut it. The fit uses the local second-order expansion of the [shared force model](../../utils/physics/ball/dynamics.py), including gravity and quadratic drag. The drag coefficients are 0.035 m⁻¹ for soft tennis and 0.018 m⁻¹ for tennis. Both flights share a fitted time and use separate velocities at the contact. The outgoing velocity gives the reported speed and heading. Racket hits require a measurable velocity change. Ground impacts require a descending flight followed by an ascending flight and use the ball radius as the ball-centre height.
+
+The fitter checks sample residuals, separation of the two flights, the timing constraint and, for a bounce, the height near the ground. Failure reasons travel with the original event and any rejected candidate. For successful fits, `quality_json.contact.fit` and `quality_json.first_bounce_evidence.fit` record the subframe time, XYZ, axis-wise error, the two sample windows, their residuals, and the time from their closest observations. The axis errors combine regression uncertainty at impact, motion over the timing error and disagreement between the two flights. Clipping a fitted time to the outer search boundary adds the clipped time shift to the timing error. At a bounce the axis errors also cover the horizontal change from projecting each flight independently to ball-centre height when that crossing is in the search interval. The estimated time and coordinates are stored in the S4 columns. Frame columns retain the original event anchors. A contact with an unresolved fit carries its event time as the row's timeline anchor and a NULL position. `observed` means the fit used measured 3D support throughout. `estimated` means at least one supporting sample was estimated.
+
+The first eligible bounce before another hit supplies landing geometry. A self-court bounce, dead-ball bounce or gap in the supported flight can leave landing measurements NULL with a reason. Analysis coordinates rotate both horizontal axes for hitters on +Y, so positive analysis Y points to the opponent. Landing depth is the signed distance from the opponent's baseline. The line test uses the overlap of the projected ball disk and the receiving region. Serves use the diagonal service box inferred from the fitted contact X interval. The call is `uncertain` if the fitted position interval admits multiple calls. Its horizontal error on each axis has a 0.15 m floor. The floor was calibrated on the Meiji training-split landing references. In the initial paired-flight fits the absolute margins of the two disagreeing nominal calls were 0.059 and 0.081 m, and the 95th percentile of the larger of the two horizontal errors was 0.126 m. Each axis also covers the change in position over the height error at the local flight slope. The height budget adds 0.075 m to the measured height residual, rounding up the Meiji training-split 90th percentile of 0.071 m. The line call uses the larger horizontal sensitivity of the two flights. This allows a shallow impact whose timing is sensitive to height to span a line even when the fitted ground roots fall outside the search interval. The evidence stores this height budget, the actual line-call bounds and the candidate outcomes. A geometric line call supplies no point outcome.
+
+`s4_bins.v3` applies the fitted position intervals to 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. Course uses the fitted X intervals at both contacts. A bin is withheld when its interval intersects another bin or its required geometry is unresolved. Saved evidence includes the candidates and reasons.
+
+The net-plane crossing remains a separate observation from consecutive valid frames. Exact-plane samples require a transition between opposite sides. A run of exact zeros records the first sampled entry. The first crossing towards the opponent is primary. Its time since contact requires a fitted contact time. The absolute crossing time remains available independently. A closed, fully observed arc can confirm no crossing. Coverage gaps and open clip tails can leave crossings unknown. Excluded contacts end shot attribution.
+
+Old rows from `s4_geometry.v2` through `s4_geometry.v4` are read with `s4_bins.v2` and their saved timing-window decisions. The statistics and fact ledger require one bin version per match generation and one supported S4 row per event. Re-extract the pinned annotation run or reingest Auto observations to create `s4_geometry.v5`, then generate the statistics again. Re-extraction replaces the derived S4 rows atomically.
+
+Statistics use the fitted S4 landing and its error interval for geometric line calls. The [point rules](point_outcome/README.md#inputs-and-rule-evidence) judge landings using observed positions in the bounce timing window and flight bounds. These methods can disagree on the same landing.
 
 ### Stroke and contact-zone analysis
 
-The five stroke conditions cover `forehand`, `backhand`, `volley_forehand`, `volley_backhand` and `smash`. A stroke condition excludes a missing subtype and `volley_center` from its denominator. Zone conditions include those contacts when their role establishes a non-serve shot. The generation receipt's `shot_analysis` records unknown subtypes by reason across the input, including V4-excluded annotations. It also records center volleys and withheld zones among the shots available for analysis.
+The five stroke conditions cover `forehand`, `backhand`, `volley_forehand`, `volley_backhand` and `smash`. A stroke condition excludes a missing subtype and `volley_center` from its denominator. Zone conditions include those contacts when their role establishes a non-serve shot. The generation receipt's `shot_analysis` records unknown subtypes by reason across the input, including excluded annotations. It also records center volleys and withheld zones among the shots available for analysis.
 
-`contact_zone.v1` uses distance from the net, `abs(y)` in metres, in the same court frame as S4. The standard service line lies at 6.40 m and the baseline at 11.885 m. The one-metre band on either side of each line defines the following intervals.
+`contact_zone.v2` uses distance from the net, `abs(y)` in metres, in the same court frame as S4. The standard service line lies at 6.40 m and the baseline at 11.885 m. The one-metre band on either side of each line defines the following intervals.
 
 | Zone | Distance from the net |
 |---|---|
@@ -254,26 +411,28 @@ The five stroke conditions cover `forehand`, `backhand`, `volley_forehand`, `vol
 | `baseline` | [10.885, 12.885) |
 | `behind_baseline` | [12.885, ∞) |
 
-An unresolved contact position or an incomplete contact uncertainty window leaves the zone unknown. A window that spans a boundary or overlapping clip copies that disagree on the zone also leave it unknown with a reason. These rules work on either physical end. The zone is independent of the existing `s4_bins.v2` contact-height and landing bins. Both versions retain their own geometry evidence.
+A contact zone is withheld when the fitted Y interval spans a boundary, the fit fails, or overlapping views disagree. For a boundary hold, the fact ledger carries each zone intersected by the error interval as an unranked candidate. A saved legacy `contact_zone.v1` row retains its timing-window decision and representative-zone estimate where available.
 
-`metrics generate` saves cells by scoring side and by attributed hitter for every stroke, every zone and their combinations in `filters.bins` with `bin_version=contact_zone.v1`. The five miss rates use the same immediate-outcome population. The four subtypes are net error, long, wide, and long and wide. An authorized decisive S4 observed landing can provide a reference when it agrees with other known shot evidence. Reviewed terminal decisions take precedence. Outcome-dependent adjudication contributes bounds, including when a net stop is the only confirmation route. Speed and height use finite measurements in km/h and metres. For means, both counts represent measured contacts and `confirmation_evidence.measurement_sum` records the sum.
+`metrics generate` saves cells by scoring side and by attributed hitter for every stroke, zone and combination. Each cell records the contact-zone version of the geometry used. The five miss rates use the same immediate-outcome population. The four subtypes are net error, long, wide, and long and wide. An authorized decisive S4 observed landing can provide a reference when it agrees with other known shot evidence. Reviewed terminal decisions take precedence. Outcome-dependent adjudication contributes bounds, including when a net stop is the only confirmation route. Speed and height use finite measurements in km/h and metres. For means, both counts represent measured contacts and `confirmation_evidence.measurement_sum` records the sum.
 
-Geometry `s4_geometry.v3` stores `shot_trajectory.v1` in `shot_geometry_features.quality_json` with the pins of the geometry input. Each tuple is `[t, x, y, z]` in source court coordinates, with seconds since contact and position in metres. The first bounce or an earlier shot boundary ends the path. The decimation stride is `ceil(fps / 15)` frames. Each continuous run keeps its first and last samples. Draw each run separately to preserve tracking gaps. An annotation coverage gap ends the shot's supported path. Missing samples and geometry have explicit reasons. The selected geometry row supplies both the positions and their trajectory when a contact has several clip copies.
+Geometry starting with `s4_geometry.v3` stores `shot_trajectory.v1` in `shot_geometry_features.quality_json` with the pins of the geometry input. Each tuple is `[t, x, y, z]` in source court coordinates, with seconds since contact and position in metres. The first bounce or an earlier shot boundary ends the path. The decimation stride is `ceil(fps / 15)` frames. Each continuous run keeps its first and last samples. Draw each run separately to preserve tracking gaps. An annotation coverage gap ends the shot's supported path. Missing samples and geometry have explicit reasons. The selected geometry row supplies both the positions and their trajectory when a contact has several clip copies.
 
-Run `db upgrade` to allow the new bounds cells in revision `0011`. A downgrade past that revision requires a database without these snapshots. Geometry `s4_geometry.v2` remains readable, with explicit missing reasons for the new evidence. Rerun geometry for pinned annotation runs, or reingest Auto observations with the new geometry writer, then run `metrics generate` to refresh the saved generation. [Web representation](../../tennis_web/backend/README.md#ショットと欠測)
+Run `db upgrade` to allow the new bounds cells in revision `0011`. A downgrade past that revision requires a database without these snapshots. [Web representation](../../tennis_web/backend/README.md#ショットと欠測)
 
 ## Event streams and input policies
 
-Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The V4 annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.
+Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The detailed annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.
 
-Auto accepts the V3 rule detector and observed contact replay v2 as rule stream producers. It checks the producer of every rule stream, including clips with zero inferred points.
+Auto verifies V3 detector candidates with short flights. It consolidates pairs of racket contacts when the extended fits support one impact within reach of an identified player and every sample used has at least two directly observed input views. When V3 assigns both candidates to the same track, the other observed players must be outside racket reach around the alternative candidate. For candidates assigned to different players, the interval must be shorter than the travel time between their positions at the reconstruction speed limit. Point inference, hitter attribution and S4 share the resulting contact localization. A `certain` bounce keeps its original V3 frame and requires direct input views, low residuals, a resolvable speed change and agreement between the ground projections. The stream saves each unconfirmed interval and its reason. A point that requires proof of continuous flight can hold on that interval. [Auto contact refinement](contact_refinement.py)
 
-`ball_events.adopted_in_v4` records the V4 annotation decision. `statistical_eligible` records whether the selected observation can enter statistics. Point membership, event status and attribution still affect metric eligibility. V3 rule contacts at a ball tracking gap remain available as evidence and have `statistical_eligible=false`. The `net` kind describes a contact with the net. The S4 `net_plane_crossings` table records the time and geometry of plane crossings separately.
+Each refined ingest uses one producer and configuration digest, including clips with zero inferred points. Ingest, fact projection and statistics all validate this scope. The stored V3 detector and observed contact replay v2 streams retain their original producer contracts.
+
+`ball_events.adopted` records the detailed annotation decision. `statistical_eligible` records whether the selected observation can enter statistics. Point membership, event status and attribution still affect metric eligibility. V3 rule contacts at a ball tracking gap remain available as evidence and have `statistical_eligible=false`. The `net` kind describes a contact with the net. The S4 `net_plane_crossings` table records the time and geometry of plane crossings separately.
 
 Use `metrics generate --mode gt|hybrid|auto|annotated_sequence|reviewed_sequence` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
 
-- **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
-- **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
+- **GT** is the default. It uses detailed annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or annotation-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
+- **Hybrid** requires `--input-policy` with all eight facts specified. `ingest --mode hybrid` uses the match's annotation stream, confirmed scores and automatic identities. After ingest, run `hitter`, `geometry` and `identity` for the generated scope. Winner, terminal cause and serve-attempt policies using `point_rule` require a rule stream.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source is `auto_score` with anchor policy `P0`, and `outcome_gt` is null.
 - **Annotated sequence** uses detailed event annotations, reconstructed ball and player observations, and one pinned identity condition. Its `match_sequence` results depend on the supplied labels. Select Auto when the detailed labels are unavailable.
 - **Reviewed sequence** generates statistics from a bounded sequence scope with confirmed ledger scores and a selected point outcome GT release. The [reviewed outcome import](#bind-reviewed-outcomes-to-a-bounded-sequence) keeps the underlying sequence and its observations available independently.
@@ -289,38 +448,39 @@ Save this JSON as the Hybrid policy for the current producers.
   "player_id": ["auto_link"],
   "score": ["projects_json"],
   "point_winner": ["projects_json"],
-  "terminal_cause": ["manual_confirmed", "derived_v4_score"],
-  "line_call": ["geometry", "manual_confirmed", "derived_v4_score"],
-  "serve_attempt": ["manual_confirmed", "derived_v4_score"]
+  "terminal_cause": ["manual_confirmed", "derived_annotation_score"],
+  "line_call": ["geometry", "manual_confirmed", "derived_annotation_score"],
+  "serve_attempt": ["manual_confirmed", "derived_annotation_score"]
 }
 ```
 
 ### Store and inspect an annotated match sequence
 
-Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Supply the match directory. The reader constructs player candidates from the match and chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Human Annotation scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
 
-The [read-only C16 court end projection](player_observations/court_ends.py) selects the C16 document by the SHA-256 in `match_sequence_runs.input_pins`. It uses resolved evidence from the serve attempt whose clip, source event ID and frame equal the persisted point's opening anchor. When a legacy ingest leaves the team labels unanchored, the C16 opening roster supplies display labels. A bounded run can align those labels using the same measured opening serve or persisted scoring-pair assignments. The projection provides display-side labels, court ends, and reasons for withheld positions, including an unregistered SHA-256.
+The [court end projection](player_observations/court_ends.py) verifies the candidate document against the SHA-256 in `match_sequence_runs.input_pins`. It uses resolved evidence from the serve attempt whose clip, source event ID and frame equal the persisted point's opening anchor. When a legacy ingest leaves the team labels unanchored, the observed opening roster supplies display labels. A bounded run can align those labels using the same measured opening serve or persisted scoring-pair assignments. The projection provides display-side labels, court ends, and reasons for withheld positions, including an unregistered SHA-256.
 
 ```bash
 analytics=(.venv/bin/python -m src.tennis_scene.analytics)
 "${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
-  --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --match-directory "$match" --manifest-sha256 "$manifest" --clip-boundaries observed \
   --sequence-terminal-mode unconstrained \
   --sequence-rules bounded_single_point \
-  --sequence-identity match_default --sequence-player-observations "$player_observations" \
-  --sequence-player-observations-sha256 "$player_observations_sha256"
+  --sequence-identity match_default --sequence-player-output "$player_observations"
 
-scope=(--benchmark "$v6_root" --manifest-sha256 "$manifest" --owner-team "$owner" --ingest-run "$ingest_id")
+scope=(--match-directory "$match" --manifest-sha256 "$manifest" --owner-team "$owner" --ingest-run "$ingest_id")
 "${analytics[@]}" hitter "${scope[@]}"
 "${analytics[@]}" geometry "${scope[@]}"
-"${analytics[@]}" identity "${scope[@]}" --auto-identity-dir "$auto_links_dir" \
-  --identity-links-sha256 "$auto_links_sha256"
+"${analytics[@]}" identity "${scope[@]}"
 "${analytics[@]}" metrics generate --mode annotated_sequence --owner-team "$owner" \
   --match-context "$match_id" --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest"
 "${analytics[@]}" metrics evidence --owner-team "$owner" --id "$snapshot_id"
 ```
 
-For the GT ID diagnostic use `--sequence-identity gt_id` with its corresponding candidate file and digest. Run `identity` with the native annotation sidecars from the release. Each condition has its own match and output digest. Attempts already projected from the sequence retain their recorded source when identity spans are written. [C16 candidate inputs](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現)
+For the GT ID diagnostic, pass `--sequence-identity gt_id`. It reads the identity
+reference under `evaluation/`. Each condition has its own match context and
+output digest. Attempts projected from the sequence keep their recorded source
+when identity spans are written.
 
 - `match_sequence_runs` identifies the inference version, settings, input hashes and result digest. `match_sequence_points` stores the observed opening or uncovered interval, each field's confirmed value, candidates, score bounds and holds, plus the source contacts and possible attempts.
 - `match_sequence_options` records local point, service and boundary alternatives, including unsupported choices and the reason. `match_sequence_transitions` keeps the connected minimum-rejection edges, ordered states and evidence charges. It preserves the association between the score, winner, service context and game boundary on each edge.
@@ -334,23 +494,22 @@ Downgrading to `0008` requires a database without annotated sequence data.
 
 ### Build the Auto graph
 
-Pin the Meiji observation release with `--manifest-sha256`. The reader opens the pinned clip timeline, camera lineage and selected `scene_assembly` arrays for ball and local player tracks. For pipeline output, include the original clip manifests and the active `scene_assembly` and `player_identity_features` references and descriptors. Pass the registry and links emitted by the production linker unchanged. Ingest checks the feature descriptor's assembly dependency and recomputes the sidecar digest of the clip manifests and feature references. [Production player identity linker](../README.md#動画内の匿名選手id連結)
-
-Frozen multiview-v5 uses a detached pair of sidecars bound to the release manifest. Prepare the descriptors with `tracked_release_descriptors` using the frozen detector rows and their cached appearance data, then link them with `link_players` and save to a separate directory with `write_identity_outputs(..., base_manifest_sha256=release_pin)`. Both inputs require `source=auto_link`, the observed video scope, the same clip inventory and the original local track IDs in P-axis order.
+The reader takes the match's `scene_assembly` arrays for ball and local player
+tracks. It checks the selected automatic identity links against the match
+inventory and aligns the link rows to the observed player axis.
+[Production player identity linker](../README.md#動画内の匿名選手id連結)
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics ingest --mode auto \
-  --release-root "$release" --manifest-sha256 "$release_pin" \
-  --clip-boundaries oracle --match-settings "$match_settings" \
-  --auto-identity-dir "$identity_dir" --identity-links-sha256 "$links_pin" --owner-team 1
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --clip-boundaries oracle --match-settings "$match_settings" --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics metrics generate --mode auto \
   --owner-team 1 --match-context "$auto_match_context_id" \
-  --manifest-sha256 "$release_pin" --identity-manifest-sha256 "$release_pin"
+  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest"
 ```
 
-Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
-
-For a saved `tennis_scene_auto_windows_v1` release, use `--clip-boundaries observed` and the manifest and identity links SHA-256 values from its release receipt. These clips have unassigned splits and require SceneResult v2 assemblies and identity features with component execution provenance.
+Use `--clip-boundaries oracle` to use the existing clip boundaries, or
+`--clip-boundaries observed` to infer points within the supplied timeline.
 
 ```json
 {
@@ -366,7 +525,7 @@ Auto derives the stream, hitter estimates, flight geometry, identity maps and co
 
 ### Infer points from the rule stream
 
-Auto runs the [point state machine](point_outcome/README.md) on each clip's V3 rule stream and ball trajectory. The point-outcome evaluation calls the same functions in `point_outcome/auto_point.py`. With `--clip-boundaries oracle`, the whole clip is one point. With `observed`, the first segment starts at frame 0. A later serve candidate opens a new segment after a 4.0 s gap in eligible shots. An undecided point continues when the next serve repeats the end and service court (the sign of court x) of its last serve attempt, or the current segment contains no serve attempt. A model stream without the V3 detector evidence records `point_inference_requires_rule_stream`.
+Auto runs the [point state machine](point_outcome/README.md) on each clip's rule stream and ball trajectory. The adapter reads the fitted contact time for consolidated candidates. The point-outcome evaluation calls the same functions in `point_outcome/auto_point.py`. With `--clip-boundaries oracle`, the whole clip is one point. With `observed`, the first segment starts at frame 0. A later serve candidate opens a new segment after a 4.0 s gap in eligible shots. An undecided point continues when the next serve repeats the end and service court (the sign of court x) of its last serve attempt, or the current segment contains no serve attempt. A model stream without rule detector evidence records `point_inference_requires_rule_stream`.
 
 Each segment saves a `point_outcome_predictions` row with `input_mode=auto_events`, the cited `event_stream_id`, the settings and an input digest. Its point row cites that prediction through `outcome_prediction_id`. A decided cause has `terminal_cause_source=point_rule`. An undecided point keeps `unknown` and its hold reason in `evidence_json`. The point ends at the terminal contact, or at the segment end while undecided. Contacts inside these bounds get the point ID. Contacts outside them have the reason `outside_inferred_points`. Serve attempts have `source_kind=point_rule` and the rule that set each number. The S3 court pairs at the first serve and at the terminal frame map the server and winner sides to A/B. A side without exactly one pair or scoring team keeps a reason. `match_point_key` is `auto:<clip_id>:<point_key>` unless clips overlap in source time.
 
@@ -403,7 +562,7 @@ Convert the producer's output to an `analytics_model_events_v1` JSON document an
 - `coverage`, the sorted half-open ranges where the producer evaluated contacts
 - `events`, possibly empty. Each event has a clip-local `source_event_id`, `frame`, `kind`, `status` and Boolean `statistical_eligible`. Optional fields are `subtype`, integer `frame_uncertainty`, `court_side`, `confidence` in [0, 1] and an `evidence` object. Include any model hitter candidates in evidence.
 
-`confidence` is also optional on the clip record. Use `shot`, `bounce`, `net` or `unknown` for contact kind. Use the V4 subtype vocabulary when the producer predicts one. The importer verifies the file hash, clip inventory, observation hashes, event frames and coverage before writing. Every eligible predicted event frame must fall inside its stream coverage. V4 annotation coverage describes completeness across contacts. A gap can contain individually annotated contacts whose adoption and status remain available. Generate with `--mode auto` and inspect `event_streams` and `metrics evidence` to verify the selected producer. The hitter rule continues to provide persisted attribution until a model hitter producer is connected.
+`confidence` is also optional on the clip record. Use `shot`, `bounce`, `net` or `unknown` for contact kind. Use the detailed event subtype vocabulary when the producer predicts one. The importer verifies the file hash, clip inventory, observation hashes, event frames and coverage before writing. Every eligible predicted event frame must fall inside its stream coverage. detailed annotation coverage describes completeness across contacts. A gap can contain individually annotated contacts whose adoption and status remain available. Generate with `--mode auto` and inspect `event_streams` and `metrics evidence` to verify the selected producer. The hitter rule continues to provide persisted attribution until a model hitter producer is connected.
 
 ## Regenerate statistics and inspect a cell
 
@@ -430,27 +589,48 @@ S3's `overlapping_observations` associate one persisted attempt with its clip-lo
 
 The source of truth for GT populations, confirmation routes and their symmetry is [`CONFIRMATION_POLICIES`](statistics_confirmation.py). Snapshots store `filters.confirmation_evidence` with the population, unit, counts by confirmation route and any applicable S3 numbering basis. Outcome-dependent exclusions retain the unit ID, reason and route. The generation JSON, normalized JSON/CSV export and evidence queries expose the same fields.
 
+Strict statistics read the adopted contact, hitter, player identity, court pair, scoring team, landing, serve, point result and score fields from the fact ledger. The metric code still decides which adopted observations answer the metric's question:
+
+- Point and contact populations use the canonical boundaries and collapse overlapping observations before forming denominators. The contact-count and subtype-share references may use clip-local eligible detections without an established point boundary.
+- Point roles and conditional cells select their own service, return, receiver, shot, category and court-bin populations. They preserve missing membership when the selected observations cannot assign a subject or a condition.
+- Confirmation routes describe whether the evidence supplies both possible results for that metric. The route can put a unit in a bounds calculation while its underlying facts remain available for other metrics.
+- Game and score-opportunity populations require a complete game or consider the allowed score transitions when an opportunity is uncertain. An individual point's score alone does not establish either population.
+- Reviewed forced-error assessments, full rally-coverage checks and player position samples have separate inputs. Their populations follow the respective metric definitions.
+
 Predicted shot counts and subtype shares use [`PREDICTED_CONTACT_POLICIES`](statistics_confirmation.py) and carry the producer kind, stream IDs and coverage in the cell evidence. Their unit is one eligible predicted contact on a clip timeline. If two clips overlap, each predicted contact retains its own clip ID, frame and stream in the evidence query.
 
 Alembic revision `0005` adds `estimate_kind`, `lower_bound` and `upper_bound`. A scalar has kind `exact` for resolved evidence or `reference` when derived from predicted contacts, IDs or geometric line candidates. A biased rate with independent numerator `n`, independent denominator `d` and `m` outcome-dependent exclusions has kind `bounds` and a NULL `value`. Its endpoints are `n/(d+m)` and `(n+m)/(d+m)`. Only those excluded units enter the interval. Unknown coverage and other excluded units retain their own counts. A cell without a scalar or a range has kind `unavailable`. The `status` field describes independent observation coverage. The report gives a separate count for each estimate kind.
 
-Statistics generation `analytics_statistics.v16` saves `practical.v1` under `filters.confirmation_evidence.practical_estimate` alongside the strict counts and source IDs. It computes a single value from the admitted observations. Rates use the practical numerator and denominator, means use the sum of adopted measurements, and counts use the practical numerator. The value is null when the practical denominator is empty. `estimated_count` counts each adopted observation that used an estimate or automatic decision once. `by_source` counts each kind of evidence, so an estimated bounce assigned at a boundary can contribute to several sources. `unknown_count` counts held observations. Regenerate saved metrics to make the current generation available in Tennis Web.
+Statistics generation `analytics_statistics.v19` saves `ledger_practical.v2` under `filters.confirmation_evidence.practical_estimate`. Pass the train-derived policy with `metrics generate --fact-policy <path>`. An invocation without a fact policy uses confirmed ledger observations for the practical calculation. With a policy, the practical reading admits confirmed observations, `relax`, `estimate` and predictions from groups without independent train comparisons. Rejected predictions and holds without a prediction stay unresolved. The generation includes the exact policy SHA-256. It saves that digest with the cells and stores the policy document once in the same generation. Tennis Web validates the document and uses its reading for both shot and serve rows.
 
-- A shot's selected derived result, such as continuing play or an annotated net stop, can contribute to the rate. An eligible representative bounce can supply a line call, including an estimated bounce or its nominal line test when boundary uncertainty holds the call. Geometry must be enabled by the input policy. The bounce must use the service box for a serve and the opponent half for other shots. Conflicts with known results, competing clips or an independently numbered second serve hold the geometry candidate.
-- Assign a contact with a boundary-spanning or incomplete timing window by its saved distance from the net. Landing conditions use the eligible representative bounce in the hitter's frame and the registered court dimensions. The original bin edges apply. Landing cells include courses found only among practical landings. Missing geometry and conflicting clip copies retain their hold.
-- Admit an inferred winner when the bound point has one. For an annotated sequence, choose one connected minimum-rejection path using Viterbi with the [post-review weights](../../../knowledge/runs/run-i3353-match-sequence/selection-after-review.json). Score and service opportunities on that path use its own score, server and winner. Auto score stores unweighted transitions and resolves equal support in persisted order over the connected prefix. The reviewed sequence gives precedence to the human scoring ledger.
+For sequence statistics, audit the same `--statistics-mode` as `metrics generate --mode`. A policy from the annotation-only sequence has a different scope from the reviewed sequence, even when both share one ingest. Regenerate a historical statistics generation to trace it with `metrics evidence`. The saved cells remain in scoped exports.
 
-Conditional cells use the stored `s4_bins.v2` bins. A point with no qualifying observation is excluded when full coverage establishes that it is outside the condition. Missing annotation, unknown bounds, an unobserved possible landing or truncation leave membership unknown. A bin counts each qualifying canonical point once. Observed landings and contact measurements supply the bins under any line policy. Geometry line calls require `geometry` in `line_call`. Cross-clip copies use source time within the combined sampling tolerance for the same `MatchPointId`. [Point outcome GT](#point-outcome-gt-for-development-and-evaluation)
+Rates divide the practical numerator by its denominator. Means divide the sum of admitted measurements by their count. Counts report the practical numerator. The scalar is null when the denominator is empty. The practical evidence counts a sample once in `estimated_count` when it used a reported source. It counts every distinct source used by that sample in `by_source`. A reported estimate can cite both the kind of evidence and the basis that admitted it.
+
+| Previous source | Source in the ledger calculation |
+| --- | --- |
+| `outcome_dependent` | The adopted fact's `policy_relax`, `measured_estimate` or `unverified_estimate` basis. Continued play usually supplies an unverified prediction because the reference uses the same observation. |
+| `inferred_winner` | `inferred_winner` for an already confirmed point-rule winner. A held winner carries its admission basis. |
+| `most_likely_path` | The admission basis of each adopted fact used for a score or winner. A rejected path prediction supplies no value. |
+| `observed_landing` | `observed_landing` when the metric uses the adopted geometry call. |
+| `estimated_landing` | `estimated_landing` and the admission basis when the metric uses an estimated landing. |
+| `nominal_line_call` | `nominal_line_call` and the admission basis for an adopted nominal call. |
+| `nearest_bin` | `nearest_bin` and the admission basis for an adopted nominal bin. |
+| `estimated_measurement` | `estimated_measurement` and the admission basis for an adopted outgoing speed or contact height estimate. |
+
+A practical rate per point includes optional `lower_bound`, `upper_bound` and `unresolved_point_count` when its population contains a resolved or unresolved point. With practical numerator `n`, denominator `d` and `m` unresolved points, the interval is `[n/(d+m), (n+m)/(d+m)]`. The scalar uses the known population. When every eligible point is unresolved, the interval is `[0, 1]` and the scalar is null. A point known to lie outside the condition stays outside the interval.
+
+Conditional cells use the saved [S4 bin version](#event-localization-and-uncertainty). A point with no qualifying observation is excluded when full coverage establishes that it is outside the condition. Missing annotation, unknown bounds, an unobserved possible landing or truncation leave membership unknown. A bin counts each qualifying canonical point once. Observed landings and contact measurements supply the bins under any line policy. Geometry line calls require `geometry` in `line_call`. Cross-clip copies use source time within the combined sampling tolerance for the same `MatchPointId`. [Point outcome GT](#point-outcome-gt-for-development-and-evaluation)
 
 Cell evidence contains the numerator and denominator source rows and their support, plus outcome-dependent exclusions with their reason and confirmation route. Terminal cause cells include the bound shot, related events and relevant serve attempts. Pair point cells include the assignments used for scoring and their source-frame intervals. Evidence includes pinned scene assets, the camera source frames and annotation, estimate, geometry and manual provenance. The normalized match export includes the persisted snapshots and their underlying tables.
 
 ### Serve analysis by court side and point result
 
-Serve analysis joins the persisted attempt and the canonical point to the pre-point score and winner in the human-confirmed `projects.json` ledger. Even point totals mean deuce and odd totals mean ad. The score side of a no-ad deciding point stays unresolved because the score count does not record the court choice. Compare the score side with the S4 service-box verdict, which tests ball X across the full contact window in the server's direction of play. An incomplete contact window, centre-line ambiguity or disagreement leaves the serve side unresolved. Opposite S4 verdicts across overlapping views of the same attempt also leave the side unresolved. Geometry `s4_geometry.v4` saves the verdict in `quality_json.contact_x_side`. Rerun geometry on pinned annotation inputs to supply it for earlier rows.
+Serve analysis joins the persisted attempt and the canonical point to the pre-point score and winner in the human-confirmed `projects.json` ledger. Even point totals mean deuce and odd totals mean ad. The score side of a no-ad deciding point stays unresolved because the score count does not record the court choice. Compare the score side with the S4 service-box verdict, which tests the fitted ball X interval in the server's direction of play. A missing fit, centre-line ambiguity or disagreement leaves the serve side unresolved. Opposite S4 verdicts across overlapping views of the same attempt also leave the side unresolved. S4 saves the verdict in `quality_json.contact_x_side`. Geometry `s4_geometry.v4` records the corresponding verdict over its original timing window.
 
 Numbering and the in, fault or let result keep separate evidence. A conflicting GT field is held while the API can show the agreed fields. Numbering that depends on the attempt result can be shown with its restriction. A certain `service_let` annotation can resolve a missing result and supply the annotation's event ID. A result disputed across overlapping serve observations stays unresolved.
 
-`metrics generate` stores `serve.type_share`, `serve.course_share` and `serve.mean_speed` for the serving team and the attributed server, by serve side and the human-confirmed result of the point. Both attempts of a point share that result. Known lets are excluded. Each metric keeps its own resolved denominator and holds an unresolved result with the same reason as the serve row. The course describes the observed first bounce across the lateral thirds of the diagonal service box, from the centre line (`t`) to `body` and `wide`. Each boundary belongs to the outer bin. A bounce past the wide sideline can still be `wide` if it is in the diagonal half. The mean uses the observed or estimated S4 outgoing speed converted to km/h. These descriptive cells report reference values when measured observations are available. [Versioned definitions](metrics.py)
+`metrics generate` stores `serve.type_share`, `serve.course_share` and `serve.mean_speed` for the serving team and the attributed server, by serve side and the human-confirmed result of the point. Both attempts of a point share that result. Known lets are excluded. Each metric keeps its own resolved denominator and holds an unresolved result with the same reason as the serve row. The course describes the observed first bounce across the lateral thirds of the diagonal service box, from the centre line (`t`) to `body` and `wide`. Each boundary belongs to the outer bin. Both strict and practical v5 course readings hold if the landing fit spans a third boundary or the diagonal court-half boundary. A bounce past the wide sideline can still be `wide` if it is in the diagonal half. The mean uses the observed or estimated S4 outgoing speed converted to km/h. These descriptive cells report reference values when measured observations are available. [Versioned definitions](metrics.py)
 
 The practical first-serve in rate fills an unrecorded call from an eligible service-box landing on a single independently numbered first attempt. The practical course checks the same landing region and conflicts and retains the confirmed point-outcome and reconciled serve-side conditions. An existing course backed by an observed bounce and a recorded result can still contribute when its attempt number depends on the result. Adopting a representative bounce or filling an unrecorded result requires independent numbering.
 
@@ -458,25 +638,24 @@ Analytics revision `0012` registers the two serve share metrics with the snapsho
 
 ## Point outcome GT for development and evaluation
 
-The frozen point outcome GT (`tennis_point_outcome_gt` v1) labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
+The composed match outcome reference labels each point's terminal cause, deciding contact, terminal event, winner and serve attempts, with confidence, rationale, evidence and reviewer. It covers terminal shots and serve attempts only, not a line call for every shot. It is a reference for development, evaluation and correction. Auto modules never reach it through imports, as `tests/unit/tennis_scene/analytics/outcome_gt/test_auto_boundary.py` checks.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics outcome-gt store \
-  --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \
-  --serve-observations "$meiji/point_outcome_gt/observations_v1/serves.tsv" \
-  --benchmark "$meiji/benchmarks/multiview-v5" --manifest-sha256 "$v5_manifest_sha256" \
+  --match-directory "$match_directory" \
+  --match-directory "$match" --manifest-sha256 "$manifest_sha256" \
   --ingest-run 1 --owner-team 1
 gt_policy=(--terminal-gt-sha256 "$terminal_gt_sha256" \
   --terminal-gt-sources ai_draft,human_reviewed,human_corrected --terminal-gt-min-confidence high)
 .venv/bin/python -m src.tennis_scene.analytics metrics generate \
-  --owner-team 1 --match-context 1 --manifest-sha256 "$v5_manifest_sha256" "${gt_policy[@]}" > statistics_gt.json
+  --owner-team 1 --match-context 1 --manifest-sha256 "$manifest_sha256" "${gt_policy[@]}" > statistics_gt.json
 .venv/bin/python -m src.tennis_scene.analytics outcome-gt line-calls \
   --owner-team 1 --match-context 1 "${gt_policy[@]}" > line_calls.json
 ```
 
-`outcome-gt store` checks the file SHA-256 (by default the frozen Meiji pin) and the ingest run's manifest and `projects.json` pins. The GT's annotation pin can match the ingested release or its declared `base.manifest_sha256`. The v5 release declares v4 there. The published Meiji multiview-v6 release declares v5 as its reconstruction base and v4 as its annotation base in `base.v4_manifest_sha256`. One release row is stored per ingest run and GT version, with one label per point and its serve attempts. [`vocabulary.py`](outcome_gt/vocabulary.py) maps the GT and analytics values. Identical inputs reuse the same rows. Changed inputs under the same version, and stored rows that differ from the input evidence, are rejected. Labels preserve their `ai_draft`, `human_reviewed` or `human_corrected` source kind.
+Provide `--match-directory` to compose `ai_annotation/ball_events/` with `human_annotation/point_outcome_review.json`. The store checks the ingest manifest and the clip inventory, original frame grids and cited contacts. Use the returned `gt_sha256` as `terminal_gt_sha256` in the policy. Supply the human score digest and DATA root for a bounded sequence. Identical inputs reuse the database rows.
 
-Pass the [v1 visual service observations](../../../knowledge/runs/run-i2753-terminal-cause-gt/README.md) to recover the source of each recorded serve result. The store checks the TSV against the frozen Meiji pin or the supplied `--serve-observations-sha256` for a custom GT. Each attempt stores its raw result and a `result_basis`. The v1 builder gives the TSV precedence, then uses a V4 bounce followed by an opponent shot or a visually confirmed ace. V4-derived results keep the bounce and reply IDs in `result_evidence_json`. Missing or unclassified evidence leaves the GT attempt unavailable to statistics and records the reason. The original S3 evidence remains available.
+Serve observations are read from each point estimate and associated with the same contact ID. The store records explicit observations, returns after bounces and visually confirmed aces as separate evidence bases. Missing or unclassified evidence records the hold reason.
 
 Supply all three flags to select outcome GT. GT mode allows the selected label source kinds. Hybrid grants each selected kind through `terminal_cause` or `serve_attempt`, and authorizes derived line calls through `line_call`. The common input policy checks these permissions before reading the GT tables. Auto rejects the selection. The recommended starting selection is all three source kinds at minimum confidence `high`. The minimum applies to the whole label, including its serve attempts. An unselected source or low confidence leaves the cause unknown with `terminal_gt_source_not_selected` or `terminal_gt_below_min_confidence`. A GT cause of `unknown` gives `terminal_gt_cause_unknown`, and a point without a label gives `terminal_gt_label_missing`. The snapshot stores the selection at `filters.input_policy.outcome_gt`. The generation fingerprint includes the GT rows when a selection is active.
 
@@ -494,9 +673,9 @@ Supply all three flags to select outcome GT. GT mode allows the selected label s
 
 ### Bind reviewed outcomes to a bounded sequence
 
-Upgrade to revision `0010`. After storing the `bounded_single_point` sequence, use `outcome-gt store` with the pinned V6 benchmark and `--projects`, `--projects-sha256` and `--data-root`. This validates the Clip Studio score ledger and the GT file against the same timeline. Each release is stored independently by version. The [Tennis Web V6 build](../../tennis_web/deployment/build-v6.sh) shows the pinned v2 command and uses v1's visual serve observations with the v2 reviewed double-fault calls. A reviewed cause may cite a contact excluded from the original annotation stream. The original contact eligibility is preserved.
+Upgrade to revision `0010`. After storing the `bounded_single_point` sequence, use `outcome-gt store` with `--match-directory`, `--manifest-sha256` and the score ledger pin. This validates the Human Annotation score ledger and the GT file against the same timeline. Each release is stored independently by version. The [Tennis Web build](../../tennis_web/deployment/build-match.sh) reads the AI outcomes and human reviews together. A reviewed cause may cite a contact excluded from the original annotation stream. The original contact eligibility is preserved.
 
-The store binds one point per `clip_id` using the observed opening serve. The first serving team is A, and its opening court end must agree with the stored observation. The label keeps the matched sequence projection, confirmed scores before and after the point, and any hold reason. An unresolved point or a score conflict with the ledger holds its winner and ending. A cause-only conflict holds the cause while the matched ledger still provides the winner. This includes a GT winner end that disagrees with the end implied by the ledger and the observed serve, and the pending human review in [GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md).
+The store binds one point per `clip_id` using the observed opening serve. The first serving team is A, and its opening court end must agree with the stored observation. The label keeps the matched sequence projection, confirmed scores before and after the point, and any hold reason. An unresolved point or a score conflict with the ledger holds its winner and ending. A cause-only conflict holds the cause while the matched ledger still provides the winner. This includes a GT winner end that disagrees with the end implied by the ledger and the observed serve, and the pending human review in [the terminal-cause review](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md).
 
 Supply the stored GT digest and explicit source kinds to `metrics generate --mode reviewed_sequence`. The minimum confidence defaults to `high` in this mode. The confidence and source selection apply to terminal and serve GT. The winner comes from the pinned `projects.json` ledger. Existing rate rules use the confirmed scores and retain the evidence restrictions on inferred serves. Reviewed snapshots keep the selected input policy and the GT bindings in their generation fingerprint. `metrics evidence` can follow the original sequence projection and the stored binding. The generation receipt also includes the winner, terminal cause, source and hold reasons by clip for comparison with the evaluation and Web API.
 
@@ -513,7 +692,7 @@ manifest, owner, match and outcome GT policy as `metrics generate`.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics positioning \
-  --benchmark "$V6_ROOT" --manifest-sha256 "$V6_MANIFEST_SHA256" \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
   --owner-team "$OWNER_TEAM_ID" --match-context "$MATCH_CONTEXT_ID" \
   --terminal-gt-sha256 "$TERMINAL_GT_SHA256" \
   --terminal-gt-sources human_reviewed,human_corrected \
@@ -556,6 +735,11 @@ samples. The estimates are reference values when their denominator is
 positive and unavailable otherwise. Use `metrics evidence` to see the source
 rows of a saved value or
 `query player_position_samples --owner-team ...` to inspect the stored samples.
+Facts and the QA snapshot use the most recently materialized positioning generation
+for each match. After S3 changes, rerun `positioning` to refresh the generation.
+If the latest generation cites pair rows outside the current assignment, the
+facts and QA snapshot omit that generation. Statistics match position samples to
+the input SHA-256 of their requested policy.
 
 ### Use S4 line calls in GT rates
 
@@ -580,15 +764,18 @@ With the option, the generation JSON includes `geometry_line_call_comparison`. I
 - `gt_terminal_out`: the GT out deciding contact.
 - `gt_terminal_in`: the unreturned deciding contact.
 - `gt_serve`: GT serve results.
-- `returned_in`: an opponent return after a first bounce, established by the adopted V4 event order and coverage. `returned_contact_order` counts bounced replies, pre-bounce replies and unresolved order separately. A missing S4 row or an S4 interception flag counts as a missing call for an eligible reference.
+- `returned_in`: an opponent return after a first bounce, established by the adopted event order and coverage. `returned_contact_order` counts bounced replies, pre-bounce replies and unresolved order separately. A missing S4 row or an S4 interception flag counts as a missing call for an eligible reference.
 
 For each source it gives the confusion matrix, out precision, recall and F1 among decisive calls, coverage, counts by split and detail, and errors by `|line_margin_m|` band. Scores with a zero denominator are null. Pooled scores compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
 
-## Compare the fixed Meiji inputs
+## Compare input conditions on a match
 
-Run `python -m src.tennis_scene.analytics.comparison --help` for the evaluation command. Prepare separate GT, Hybrid and oracle-boundary Auto match contexts with the same pinned Meiji release and 47/11/11 split. Hybrid uses annotated contacts, the confirmed ledger and detached `auto_link` identities. Auto uses the same detached identities and explicit match settings. Every scope's S3 assignments must agree with the specified singles or doubles format. Store the selected outcome GT in the GT and Hybrid scopes. The comparison uses minimum confidence `high` and the independent visual hitter labels for val and test.
-
-The frozen multiview-v5 ball trajectory is triangulated from annotated 2D observations. The benchmark's Auto column applies the V3 rule event detector, point state machine, and `auto_link` identities with that ball input. The same trajectory is used in the benchmark substitutions.
+Run `python -m src.tennis_scene.analytics.comparison --help` for the evaluation command.
+Prepare GT, Hybrid and oracle-boundary Auto contexts from the same match.
+Hybrid uses annotated contacts, the confirmed ledger and automatic links.
+Auto uses the same automatic links with explicit match settings.
+The comparison holds the ball trajectory fixed, checks the selected outcome GT
+in GT and Hybrid and uses the independent hitter labels under `evaluation/`.
 
 The main table uses the intersection by metric, subject, filters and bin version for the 31 statistics. It includes the geometry line-call diagnostic separately. Each cell retains its value or interval, status, estimate kind, counts, reasons and confirmation evidence, including the source counts and IDs of units that adopted an AI draft. The companion table gives the scopes where each non-common cell exists and why other scopes omitted it. Player and pair labels use one identity assignment from train. Component scores hold the thresholds fixed and report train, val and test. Same-kind contacts match within two frames of the annotation in the same clip, with at most one match per contact.
 

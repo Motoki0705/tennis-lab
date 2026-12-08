@@ -1,5 +1,5 @@
-# TrackNet + Meiji external annotations + chat-annotation balls -> data/ball_detection/<version>
-# Disable a source with e.g. `~sources.meiji`. Schema: src/tasks/ball_detection/data/store.py
+# TrackNet and chat-annotation balls -> data/ball_detection/<version>
+# Disable a source with e.g. `~sources.chat_annotation`. Schema: src/tasks/ball_detection/data/store.py
 defaults:
   - paths: default
   - _self_
@@ -15,14 +15,6 @@ sources:
       train: [game1, game2, game3, game4, game5, game6, game7, game8]
       val: [game9]
       test: [game10]
-  meiji:
-    # DATA-root-relative Meiji multi-camera dataset (dataset.json, clips/*/outsource).
-    root: tennis_multiview/processed/meiji_3cam/dataset
-    # Split unit is the recording (video); shared with the #936 real-data evaluation.
-    split:
-      train: [video_002]
-      val: [video_000]
-      test: [video_001]
   chat_annotation:
     # OUTPUT-root-relative chat annotation root (annotated/processed/ball + _preparation).
     annotation_root: chat_annotation
@@ -36,7 +28,7 @@ sources:
 dataset:
   version: ball-mix-v1
   jpeg_quality: 90
-  # Taller clips (Meiji / chat 1080p) are downscaled to this height; TrackNet
+  # Taller chat-annotation clips are downscaled to this height. TrackNet
   # (720p) is stored byte-for-byte.
   max_height: 720
 

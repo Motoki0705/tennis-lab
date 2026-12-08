@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Queue entry: compare COCO / configured player DINO on chat-player-v1 val and Meiji labels.
-# Usage from the active worktree: player_detection_comparison.sh <main-repo-assets> <new-report-dir>
+# Usage from the active worktree: player_detection_comparison.sh <main-repo-assets> <dataset> <new-report-dir>
 set -euo pipefail
-if [[ $# -ne 2 ]]; then
-    echo "usage: $0 <main-repo-assets> <new-report-dir>" >&2
+if [[ $# -ne 3 ]]; then
+    echo "usage: $0 <main-repo-assets> <dataset> <new-report-dir>" >&2
     exit 2
 fi
 code_root="$(git rev-parse --show-toplevel)"
 asset_root="$(cd "$1" && pwd)"
-mkdir -p "$2"
-report="$(cd "$2" && pwd)"
+dataset="$(cd "$2" && pwd)"
+mkdir -p "$3"
+report="$(cd "$3" && pwd)"
 python="${code_root}/.venv/bin/python"
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=4
 bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$asset_root" "$report/dino_extension"
@@ -44,5 +45,5 @@ fi
     "evaluation.score_threshold=${detector[3]}"
 
 "$python" "$code_root/tests/benchmarks/player_detection_clips.py" \
-    --repo "$asset_root" --dataset "$asset_root/data/tennis_multiview/processed/meiji_3cam/dataset" \
+    --repo "$asset_root" --dataset "$dataset" \
     --report "$report/meiji"

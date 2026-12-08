@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "0d666f6c37bc46f983aa3e538c10fe20"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計45分以内、1 job 15分以内、GPU 13 GiB以内。ホストメモリはCogVideoX読込jobのみMemoryMax=18G、他は8 GiB以下・MemoryMax=10G。量子化・解像度・frame数の変更は人間の判断事項。本番準備・天候QA・1,024枚生成は投入しない",
+          "expected_result": "#3233更新、TSDF meshとSHA・QA、SDS本番形状のVRAMと秒/更新、W2の残りGPU時間の表",
+          "id": "9d0a1130a80c462d8e03f1ddc9040416",
+          "instruction": "天候箱の外をマスクしてTSDFを融合し、voxel 5.73 cm（上限式で7 GiB超なら7.16 cm）でfuse_post.plyとSHAを出す。32視点でコート面・ネット・支柱・フェンスを照合する。VAE修正版で小型SDSの更新を通し、T5埋め込みをキャッシュしてよい。本番形状9 frame・720×480の数更新と本番粒子数のMPMを測り、W2の残りGPU時間をp10/p50/p90で出す",
+          "operation": "continue_ai",
+          "summary": "w2担当が共通の天候箱でTSDF meshを作り、SDSの更新を通して本番形状の費用を測る",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "W2はB00の静的3DGS・2DGS 100反復、雨・霧のMPM 16 tick、小型SDSのモデル読込まで通過し、累計0.183 GPU時間。TSDFは範囲を絞らないとホストRSSが26 GiBを超えるため、再投入を止めて容量を試算した。共通の遮蔽proxyの範囲は、カメラ中心を含む共通の天候箱で足りる（カメラから箱内の粒子への線分は箱内に収まり、箱外の形状は粒子を遮らない）。voxel幅は保守的な上限式で7 GiB以下なら5.73 cm、超えるなら7.16 cmとし、タイル分割はしない。SDSはVAE符号化で止まったので、修正版で更新を通し、本番形状の13 GiB内の成立と秒/更新を測る。W2の残り費用は人間への予算確認に必要。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=b22aa4e6f2e5def8e1f2ef5e0adb648f71eeffc7740b358434a7a81a351fc137; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "20ad726680f24b4db7c82e370f3e2779",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "504dbeeef2b74d52815b15491bd0aa6d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:28:50.697963+00:00"
+      },
+      "recorded_at": "2026-12-02T06:28:50.697984+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -145,9 +146,8 @@ class TennisSceneOrchestrator:
             if people_runtime.get(name) == {"batch_size": default}:
                 del people_runtime[name]
         event = event_config.settings()
-        if event_config.annotation_directory is not None:
-            event["annotation_directory"] = str(event_config.annotation_directory)
-            event["annotation_benchmark_manifest"] = str(event_config.annotation_benchmark_manifest)
+        if event_config.match_directory is not None:
+            event["match_directory"] = str(event_config.match_directory)
         identity = {"schema": "declared_component_pipeline_v1", "code_sha256": self.code_identity,
             "settings": settings, "execution": dict(cfg.component_sources),
             EVENT_DETECTION: event,
@@ -233,6 +233,21 @@ class TennisSceneOrchestrator:
         self.video_court.verify()
         return self.video_court
 
+    def require_match_shared_stores(self, match: MatchLayout) -> None:
+        for configured, target in (
+            (self.config.video_court, match.court_store),
+            (self.config.video_court_side, match.court_side_store),
+        ):
+            if configured is None:
+                continue
+            if (configured.dataset_id, configured.video_id) != (match.match_id, match.match_id):
+                raise ValueError("Shared geometry belongs to another dataset/video")
+            if configured.directory != target.resolve():
+                raise ValueError(f"Shared geometry requires {match.relative(target)} under the match")
+        drift = self.config.video_court_drift
+        if drift is not None and drift.directory != match.court_drift_store.resolve():
+            raise ValueError("Shared court drift requires scene/court_drift under the match")
+
     def completed_scene_export(self) -> Path:
         """The exact export produced by the last run, before another writer acts."""
         if self._scene_export is None:
@@ -266,14 +281,12 @@ class TennisSceneOrchestrator:
         return self.video_court_side
 
     def run(self, video_paths: Sequence[Path], *, video_role: PathRole, camera_ids: Sequence[str],
-            store_root: Path | None, max_frames: int | None = None, clip_id: str | None = None) -> SceneResult:
+            store_root: Path | None, max_frames: int | None = None, clip_id: str | None = None,
+            match: MatchLayout | None = None) -> SceneResult:
         """Run the selected recipe into an explicitly chosen component store.
 
-        ``store_root`` is the clip-owned store (structured datasets keep it at
-        ``<clip>/annotations/tennis_scene``); ``None`` selects
-        ``cache.directory/<source digest>``. The store is never inferred from
-        the shape of the video paths. The recipe and people models determine
-        the store within that root.
+        A registered match uses its canonical clip-owned store. Standalone
+        runs keep recipe and model selection in their cache directory.
         """
         if self.config.player_identity_linking is not None:
             raise ValueError("player_identity_linking requires run_video_batch")
@@ -285,13 +298,22 @@ class TennisSceneOrchestrator:
         if self.config.camera_geometry.reference_camera is not None and self.config.camera_geometry.reference_camera not in source.camera_ids:
             raise ValueError("Reference camera is not a source camera")
         source_document = json_value(source)
-        root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
-        store = ClipStore(recipe_directory(root, self.config.recipe, people_models=self.config.people.selection), source_document)
+        if match is None:
+            root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
+            root = recipe_directory(root, self.config.recipe, people_models=self.config.people.selection)
+        else:
+            self.require_match_shared_stores(match)
+            registered_match_id, clip_name = split_match_clip_id(source.clip_id)
+            root = match.clip_scene_dir(clip_name)
+            if registered_match_id != match.match_id or root != store_root:
+                raise ValueError("Match reconstruction requires its registered clip scene directory")
+            match.relative(root)
+        store = ClipStore(root, source_document)
         runner = None
         scene: SceneResult
         self.last_runner, self.last_store = None, store
         self.last_receipt = {"schema": "tennis_scene_run_v3", "status": "running", "clip_id": source.clip_id,
-            "source": source_document, "scene_index": str(store.index_path)}
+            "source": store.source, "scene_index": str(store.index_path)}
         try:
             shared = self.prepare_video_court()
             if shared is not None:
@@ -334,13 +356,26 @@ class TennisSceneOrchestrator:
                     completed = workflow.annotate(wait=self.annotation_wait, **options)
                 self.last_receipt["annotation"] = {"status": "complete", "receipt": str(workflow.directory / "annotations.json"),
                     "completion": completed.model_dump(mode="json")}
-                from src.tasks.ball_detection.annotation.video import read_annotation
                 from src.tennis_scene.evaluation.annotation_acceptance import (
                     summarize_video_annotations,
                 )
                 annotation_paths, expected_inputs = workflow.inputs(completed)
+                importer = BallAnnotationImporter(annotation_paths, expected_inputs)
+                try:
+                    match_id, clip_name = split_match_clip_id(source.clip_id)
+                except ValueError:
+                    match_id = None
+                if match_id is not None:
+                    layout = MatchLayout.under(self.config.resolver.roots.data_root, match_id)
+                    if layout.clip_json(clip_name).is_file():
+                        importer = importer.for_match(
+                            layout, source, created_by=workflow.request.configuration.campaign.agent_model,
+                        )
+                        self.last_receipt["annotation"]["ball_positions"] = layout.relative(
+                            layout.ball_positions_json(clip_name),
+                        )
                 counts = summarize_video_annotations(
-                    [read_annotation(p, expected_input=expected_inputs[c], require_complete=True) for c, p in annotation_paths.items()],
+                    [importer.saved_annotation(camera) for camera in source.camera_ids],
                     expected_inputs=tuple(expected_inputs.values()),
                 )
                 write_json_atomic(store.root / "annotation-summary.json", counts)
@@ -353,8 +388,6 @@ class TennisSceneOrchestrator:
                     archive = Path(str(saved["archive"]))
                     self.last_receipt["scene"] = saved
                 else:
-                    annotations, expected = workflow.inputs(completed)
-                    importer = BallAnnotationImporter(annotations, expected)
                     nodes = importer.bind_nodes(nodes)
                     importer.publish(nodes, store, source)
             else:

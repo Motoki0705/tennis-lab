@@ -33,23 +33,21 @@ REGISTRATION = {
 }
 
 
-def _test_args(players: Path, terminal: Path) -> list[str]:
+def _test_args(match_directory: Path) -> list[str]:
     return [
         "evaluate",
         "--split",
         "test",
         "--candidate",
         "candidate-1",
-        "--players",
-        str(players),
-        "--terminal-reference",
-        str(terminal),
+        "--match-directory",
+        str(match_directory),
         "--terminal-reference-sha256",
         REFERENCE_PIN,
     ]
 
 
-ARGS = _test_args(Path("unopened/players.json"), Path("unopened/gt.json"))
+ARGS = _test_args(Path("unopened/match_001"))
 
 
 def test_terminal_reference_reports_whole_match_eligibility_and_only_selected_exclusions() -> None:
@@ -84,7 +82,7 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
         cli.main([*ARGS, "--sequence-rules", "legacy"])
-    assert "--terminal-mode" in capsys.readouterr().err
+    assert "the following arguments are required: --terminal-mode" in capsys.readouterr().err
 
 
 def test_missing_sequence_rules_are_rejected_at_the_cli(
@@ -92,7 +90,7 @@ def test_missing_sequence_rules_are_rejected_at_the_cli(
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
         cli.main([*ARGS, "--terminal-mode", "unconstrained"])
-    assert "--sequence-rules" in capsys.readouterr().err
+    assert "the following arguments are required: --sequence-rules" in capsys.readouterr().err
 
 
 @pytest.fixture
@@ -100,8 +98,7 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
     return {
         "root": tmp_path,
         "resolver": cli._resolver(tmp_path),
-        "players": tmp_path / "players.json",
-        "terminal_reference": (tmp_path / "terminal.json", REFERENCE_PIN),
+        "terminal_reference_sha256": REFERENCE_PIN,
         "terminal_modes": ("unconstrained", "match_complete"),
         "sequence_rules": "bounded_single_point",
         "requested_splits": ("test",),
@@ -141,7 +138,7 @@ def test_evaluator_rejects_test_before_reading_inputs(
         pytest.fail("Unregistered test opened an evaluation input")
 
     monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: HEAD)
-    for reader in ("read_pinned_json", "read_meiji_observations", "read_meiji_references"):
+    for reader in ("read_match_observations", "read_match_references"):
         monkeypatch.setattr(evaluate_confirmation, reader, unexpected)
     path: str | Path | None = None
     if isinstance(registration, (bytes, dict)):
@@ -173,8 +170,7 @@ def test_evaluator_accepts_test_with_matching_preregistration(
         raise ObservationsOpened
 
     monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: HEAD)
-    monkeypatch.setattr(evaluate_confirmation, "read_pinned_json", lambda *_args: {})
-    monkeypatch.setattr(evaluate_confirmation, "read_meiji_observations", read_observations)
+    monkeypatch.setattr(evaluate_confirmation, "read_match_observations", read_observations)
     with pytest.raises(ObservationsOpened):
         evaluate_confirmation.run_evaluation(**evaluation_inputs, preregistration=path)
 
@@ -186,10 +182,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
 ) -> None:
     path = tmp_path / "registration.json"
     path.write_text(json.dumps(REGISTRATION))
-    players, terminal = tmp_path / "players.json", tmp_path / "terminal.json"
-    for source in (players, terminal):
-        source.touch()
-    dataset = tmp_path / "tennis_multiview" / "processed" / "meiji_4cam"
+    dataset = tmp_path / "match_001"
     dataset.mkdir(parents=True)
     calls = []
 
@@ -198,8 +191,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
         assert inputs["terminal_modes"] == ["unconstrained", "match_complete"]
         assert inputs["sequence_rules"] == "bounded_single_point"
         assert inputs["root"] == dataset
-        assert inputs["players"] == players
-        assert inputs["terminal_reference"] == (terminal, REFERENCE_PIN)
+        assert inputs["terminal_reference_sha256"] == REFERENCE_PIN
         assert inputs["candidate"] == "candidate-1"
         assert inputs["preregistration"] == path
         return {"candidate": inputs["candidate"]}
@@ -208,9 +200,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
     assert (
         cli.main(
             [
-                *_test_args(players, terminal),
-                "--data-root",
-                str(tmp_path),
+                *_test_args(dataset),
                 "--terminal-mode",
                 "unconstrained",
                 "--terminal-mode",

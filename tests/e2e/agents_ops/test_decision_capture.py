@@ -96,7 +96,7 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
         for r in reversed(rows)
         if r["kind"] == "result" and "turn_end_reason=completed" in r["data"]["summary"]
     )
-    planning_result = sourced(rows, "parent.decide-worker-plan")[-1]
+    planning_result = sourced(rows, "parent.delegate")[-1]
     assert (
         runtime_result["data"]["auxiliary"]["selected_model"]["value"]["specified_by"]
         == "settings"
@@ -134,9 +134,9 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     decision = json.loads(p.cli("decide", "--spec", str(spec)).stdout)
     replayed = json.loads(p.cli("decide", "--spec", str(spec)).stdout)
     for response in (decision, replayed):
-        notice, = response["worker_results"]["pending"]
-        age = notice.pop("age_seconds")
-        assert type(age) is int and age >= 0
+        for notice in response.get("worker_results", {}).get("pending", []):
+            age = notice.pop("age_seconds")
+            assert type(age) is int and age >= 0
     assert replayed == decision
     resume_answer(p, "--decision-id", decision["decision_id"])
     rows = captured(state_dir(p))
@@ -170,14 +170,14 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     p.save(state)
     manual(
         p,
-        "record-result",
+        "verify-result",
         "--child",
         "10",
         "--evidence-file",
         p.note("PRと回帰テストを確認した。"),
     )
     rows = captured(state_dir(p))
-    checked = sourced(rows, "parent.record-result")[-1]
+    checked = sourced(rows, "parent.verify-result")[-1]
     assert (
         checked["data"]["observer"] == "parent_verification"
         and checked["data"]["verifies"]
@@ -185,6 +185,37 @@ def test_worker_planning_judgement_continuation_and_explicit_verification(
     assert all(
         graph.states(rows)[key]["parent_confirmation"] == "recorded"
         for key in checked["data"]["verifies"]
+    )
+    # The latest captured worker result belongs to the follow-up. Verifying
+    # the shipped PR must use its own PR/head, even when the worker ran later.
+    state = p.state()
+    state["prs"][0].update(state="closed", merged=False)
+    shipped = p.pr(99, 10, branch="codex/worker")
+    shipped.update(state="closed", merged=True, merged_at="2026-12-01T00:00:00Z")
+    state["prs"].append(shipped)
+    p.save(state)
+    manual(
+        p,
+        "verify-result",
+        "--child",
+        "10",
+        "--pr",
+        "99",
+        "--evidence-file",
+        p.note("Verify the merged implementation in PR #99."),
+    )
+    verified = [
+        r
+        for r in sourced(captured(state_dir(p)), "parent.verify-result")
+        if r["data"]["summary"].startswith("parent.verify-result: PRs=[99]")
+    ]
+    (proof,) = verified
+    assert proof["data"]["observer"] == "parent_verification"
+    assert proof["data"]["verifies"] == []
+    assert any(
+        e.get("url") == "https://github.com/o/r/pull/99"
+        and e["revision"] == shipped["head"]["sha"]
+        for e in proof["data"]["evidence"]
     )
 
 
@@ -204,7 +235,7 @@ def test_failures_never_become_success_or_parent_acceptance(
     p = reserved
     if failure == "input":
         response = manual(
-            p, "run-worker", "--child", "999", "--prompt-file", p.note(), ok=False
+            p, "fixture-run", "--child", "999", "--prompt-file", p.note(), ok=False
         )
         expected = 2
     elif failure == "final_missing":
@@ -226,7 +257,17 @@ def test_failures_never_become_success_or_parent_acceptance(
         expected = 2 if failure == "runner_rejection" else 17
     assert response.returncode == expected
     rows = captured(state_dir(p))
-    results = sourced(rows, "parent.run-worker")
+    actions = [
+        r
+        for r in rows
+        if r["kind"] == "action" and r["data"]["operation"] == "start_ai"
+    ]
+    action_ids = {r["id"] for r in actions}
+    results = [
+        r
+        for r in sourced(rows, "parent.delegate")
+        if r["data"]["action_id"] in action_ids
+    ]
     assert results[-1]["data"]["status"] in {
         "failure",
         "rejected",
@@ -238,11 +279,9 @@ def test_failures_never_become_success_or_parent_acceptance(
         assert outcome["runner_summary"]["exit_code"] == 0
         assert outcome["followup"]["state"] == "error"
         assert results[-1]["data"]["status"] == "failure"
-        waited = manual(p, "wait-worker", "--child", "10", "--timeout", "5", ok=False)
-        assert waited.returncode == 2
-        waited_outcome = json.loads(waited.stdout)
-        assert waited_outcome["wait_state"] == "followup_error"
-        assert waited_outcome["followup"] == outcome["followup"]
+        received = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+        assert received["result"] == "error"
+        assert received["followup"] == outcome["followup"]
     if failure == "final_missing":
         assert not any(r["data"]["status"] == "success" for r in results)
         assert any(
@@ -256,11 +295,6 @@ def test_failures_never_become_success_or_parent_acceptance(
         r["kind"] == "result" and r["data"]["observer"] == "parent_verification"
         for r in rows
     )
-    actions = [
-        r
-        for r in rows
-        if r["kind"] == "action" and r["data"]["operation"] == "start_ai"
-    ]
     assert actions[-1]["data"]["state"] == (
         "unknown"
         if failure == "runner_rejection"

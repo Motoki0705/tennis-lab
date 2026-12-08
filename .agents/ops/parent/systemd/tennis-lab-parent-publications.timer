@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry retained tennis-lab parent audit publications every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=tennis-lab-parent-publications.service
+
+[Install]
+WantedBy=timers.target

@@ -139,7 +139,7 @@ def test_changed_sections_are_reported_once_per_session(
         2,
         {
             "parent-session/SKILL.md": changed,
-            "parent-session/references/workers.md": "# 委任先\n\nSol\n",
+            "parent-session/references/dispatch.md": "# 自律親\n\n予約を照合する。\n",
         },
         "2" * 40,
     )
@@ -156,14 +156,14 @@ def test_changed_sections_are_reported_once_per_session(
             "sections": ["親セッション > 待機"],
         },
         {
-            "path": ".agents/skills/parent-session/references/workers.md",
+            "path": ".agents/skills/parent-session/references/dispatch.md",
             "change": "added",
-            "sections": ["委任先"],
+            "sections": ["自律親"],
         },
     ]
     assert notice["reread"] == [
         str(second.code_root / ".agents/skills/parent-session/SKILL.md"),
-        str(second.code_root / ".agents/skills/parent-session/references/workers.md"),
+        str(second.code_root / ".agents/skills/parent-session/references/dispatch.md"),
     ]
     assert "parent-session/SKILL.md: 親セッション > 待機" in notice["summary"]
     # Delivered once: the same session is not told again.

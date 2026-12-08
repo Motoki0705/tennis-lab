@@ -113,7 +113,7 @@ dataset reviewはこれらの配列を表示する。
 
 ## 実映像でのモーション付きイベント追加学習
 
-Meiji `multiview-v3`（SceneResult v3）および `multiview-v4`（SceneResult v4）の公開アーカイブに対応する。v4 では検出対象イベントのみが収録され、`unknown` 大分類フレームは前後±2フレームを3クラスとも損失・FP集計から除外する。事前学習済みの3クラス回帰checkpointから球embedding・Temporal Transformer・座標head・イベントheadを読み込み、evalモードで固定する。1フレームにつき1トークンを保ち、球embeddingへ選手の残差を加える。
+再構成配列は指定された公開アーカイブから、イベント教師と分割は試合内の `ai_annotation/ball_events/` と `evaluation/splits.json` から読む。`unknown` 大分類フレームは前後±2フレームを3クラスとも損失・FP集計から除外する。事前学習済みの3クラス回帰checkpointから球embedding・Temporal Transformer・座標head・イベントheadを読み込み、evalモードで固定する。1フレームにつき1トークンを保ち、球embeddingへ選手の残差を加える。
 
 | `--mode` | 入力融合 |
 |---|---|
@@ -128,9 +128,8 @@ Meiji `multiview-v3`（SceneResult v3）および `multiview-v4`（SceneResult v
 
 ```bash
 .venv/bin/python -m src.tasks.ball_refiner_3d.scripts.post_train prepare \
-  --dataset "$BENCHMARK" --manifest-sha256 "$MANIFEST_SHA" \
-  --smplx "$SMPLX_NEUTRAL" --reference-labels "$REFERENCE_LABELS" \
-  --reference-pins "$REFERENCE_PINS" --reference-pins-sha256 "$REFERENCE_PINS_SHA" \
+  --match-directory "$MATCH_DIRECTORY" --manifest-sha256 "$MANIFEST_SHA" \
+  --checksums-sha256 "$MATCH_CHECKSUMS_SHA" --smplx "$SMPLX_NEUTRAL" \
   --output "$PREPARED"
 
 # CUDAを指定するコマンドはtraining queueに登録する。
@@ -141,7 +140,9 @@ Meiji `multiview-v3`（SceneResult v3）および `multiview-v4`（SceneResult v
   --mode shared --seed 42 --device cuda --output "$RUN"
 ```
 
-パスは絶対パス、出力は新規ディレクトリを指定する。`prepare` はmanifestの47/11/11分割、sceneと注釈のhash、元動画区間、FPS、選手IDを照合する。元動画区間の分割間重複はエラーになる。独立ラベルは #2542 のrun bundleの `inputs.json` と採点6本の `video_000/clip_NNN/labels.json` を指定する。`prepare` が出力する `inputs.json` のSHA-256が `PREPARED_SHA`。
+パスは絶対パス、出力は新規ディレクトリを指定する。`MANIFEST_SHA` と `MATCH_CHECKSUMS_SHA` は試合の `manifest.json` と `SHA256SUMS` のSHA-256。`prepare` は採用中の試合シーン、47/11/11分割、試合注釈と `evaluation/independent_ball_events/` の採点を読み、映像SHA-256とフレーム範囲を照合する。採点対象は `SHA256SUMS` に載る6本で、全てtestに属する必要がある。試合時刻の区間や、カメラごとの元動画フレーム範囲が分割をまたいで重複するとエラーになる。出力した `inputs.json` のSHA-256が `PREPARED_SHA`。
+
+#2600 の保存済み重みは、準備入力の更新前の選手特徴で学習した。再現時は固定済みの準備配列と当時の入力SHA-256を使う。 [準備入力の比較記録](https://github.com/Motoki0705/tennis-lab/pull/3938)
 
 学習は1クリップ1更新で全長を使い、AdamW（既定12 epoch、lr 0.0003、weight decay 0.01、勾配norm上限1.0）。checkpointのGaussian幅を使い、certain・probableの全イベントを教師にする。coverage外の既知イベントもGaussianを生成し、coverage内にかかる裾を学習する。coverage外は全クラス、uncertainの前後2フレームは該当クラスをBCEから除く。uncertainの区間と重なる別の確定・有力ラベルは、coverage内の正例中心を保持する。validationのmacro-F1、同点はvalidation BCE、さらに同点は先のepochで選ぶ。
 

@@ -523,6 +523,7 @@ def test_identifier_lists_at_display_limits_keep_worker_status_visible(
     assert child["title"] == {**title, "source": "parent_registry.task"}
     assert child["summary"]["message"] == {
         **summary,
+        "kind": "action",
         "received_at": NOW.isoformat(),
         "time_status": "observed",
     }
@@ -559,6 +560,10 @@ def test_summary_last_message_recent_tools_and_legacy_times(fixture: Any) -> Non
         "次の確認を準備する",
     ]
     assert summary["messages"][-2] == summary["message"]
+    assert [entry["kind"] for entry in summary["messages"]] == [
+        "action", "reasoning", "reasoning", "action", "reasoning",
+    ]
+    assert summary["action"]["text"] == ("完了" * 200)[:300]
     assert summary["messages"][2]["status"] == "hidden"
     assert all(step["received_at"] == NOW.isoformat() for step in summary["messages"])
     assert [t["kind"] for t in summary["tools"]] == ["mcp_tool_call", "file_change"]
@@ -580,6 +585,7 @@ def test_summary_last_message_recent_tools_and_legacy_times(fixture: Any) -> Non
     assert legacy["summary"]["tools"][0]["time_status"] == "unavailable"
     assert legacy["summary"]["messages"] == [
         {
+            "kind": "action",
             "status": "visible",
             "text": "旧ログの発言",
             "truncated": False,
@@ -1248,7 +1254,92 @@ def write_registry(state: Path, parents: dict[str, Any], version: int = 1) -> No
 
 
 @pytest.mark.parametrize("github", [False, True])
-@pytest.mark.parametrize("excluded_by", ["parent", "repo", "inactive"])
+def test_selected_assignments_revalidate_without_rereading_unchanged_split_records(
+    fixture: Any, monkeypatch: pytest.MonkeyPatch, github: bool
+) -> None:
+    f = fixture
+    collector = importlib.import_module("worker_status.collector")
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    parents = {
+        f"o/r#{number}": {**f.row, "session": f"claude:private-parent-{number}"}
+        for number in (1, 2, 3)
+    }
+    write_registry(f.state, parents, version=2)
+    reads = []
+    observations = []
+    snapshots = []
+    original = native.request
+
+    def request(self: Any, op: str, **fields: Any) -> Any:
+        if op == "get":
+            reads.append(fields["key"])
+        if op == "observe":
+            observations.append(op)
+        return original(self, op, **fields)
+
+    def snapshot(repo: str, parent: int, store: Any, guard: Any) -> dict[int, Any]:
+        snapshots.append(parent)
+        return {}
+
+    monkeypatch.setattr(native, "request", request)
+    monkeypatch.setattr(collector, "parent_snapshot", snapshot)
+    assignments = {
+        "o/r#1": {**parents["o/r#1"]},
+        "o/r#2": {**parents["o/r#2"], "generation": 1},
+    }
+    result = f.api.collect_status(state_dir=f.state, assignments=assignments, github=github)
+    assert [row["parent"] for row in result["parents"]] == [1]
+    assert reads == list(parents)
+    assert len(observations) == 3  # Before and after the selected parent, then publication.
+    assert snapshots == ([1] if github else [])
+    reads.clear()
+    assert f.api.collect_status(state_dir=f.state, assignments={})["parents"] == []
+    assert reads == list(parents)  # Excluded records still contribute private values.
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_cli_rejects_secrets_added_to_an_excluded_parent_during_collection(
+    fixture: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], version: int
+) -> None:
+    f = fixture
+    collector = importlib.import_module("worker_status.collector")
+    cli = importlib.import_module("worker_status.__main__")
+    state = importlib.import_module("parent.state")
+    excluded = {**f.row, "session": "claude:private-excluded-owner", "tasks": {}}
+    parents = {"o/r#1": f.row, "o/r#2": excluded}
+    write_registry(f.state, parents, version=version)
+    index_path = f.state / "registry.json"
+    index_before = index_path.read_bytes()
+    original = collector.child_status
+    new_delegation = "012345abcdefabcd" * 2
+    new_run = "peer-new-run-directory"
+
+    def child_status(child: int, task: Any, row: Any, guard: Any, **kwargs: Any) -> dict[str, Any]:
+        result: dict[str, Any] = original(child, task, row, guard, **kwargs)
+        text = guard.text(new_delegation)
+        assert text["status"] == "visible"
+        result["summary"]["message"].update(text)
+        excluded["tasks"]["12"] = {
+            "delegation_id": new_delegation,
+            "worker_runs": [{"run_dir": str(f.state / new_run)}],
+        }
+        if version == 2:
+            state.Store.write_json(f.state / "parents" / (state.digest("o/r#2") + ".json"), excluded)
+        else:
+            write_registry(f.state, parents)
+        return result
+
+    monkeypatch.setattr(collector, "child_status", child_status)
+    assert cli.main(["--state-dir", str(f.state), "--parent", "1"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(captured.err) == {"error": "unsafe_public_field"}
+    if version == 2:
+        assert index_path.read_bytes() == index_before  # Only the peer file changed.
+
+
+@pytest.mark.parametrize("github", [False, True])
+@pytest.mark.parametrize("excluded_by", ["parent", "repo", "inactive", "assignments"])
 def test_updates_to_excluded_parents_do_not_invalidate_observation(
     fixture: Any, monkeypatch: pytest.MonkeyPatch, github: bool, excluded_by: str
 ) -> None:
@@ -1266,6 +1357,8 @@ def test_updates_to_excluded_parents_do_not_invalidate_observation(
         if excluded_by == "parent"
         else {"repo": "o/r"}
         if excluded_by == "repo"
+        else {"assignments": {"o/r#1": f.row}}
+        if excluded_by == "assignments"
         else {}
     )
     calls = []
@@ -1693,6 +1786,7 @@ def test_worker_status_hides_quoted_paths_inside_code(fixture: Any, value: str) 
     f.record()
     f.events([item("agent_message", text=value)])
     assert f.child()["summary"]["message"] == {
+        "kind": "action",
         "status": "hidden",
         "text": None,
         "truncated": False,

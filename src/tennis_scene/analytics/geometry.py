@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from itertools import islice, pairwise
 from math import atan2, ceil, floor, hypot, isfinite
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal, TypeAlias, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,9 +14,13 @@ from numpy.typing import NDArray
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.analytics.shot_analysis import (
     CONTACT_ZONE_VERSION,
+    LEGACY_CONTACT_ZONE_VERSION,
     TRAJECTORY_VERSION,
+    ContactZoneEvidence,
+    ContactZoneVersion,
     TrajectoryPoint,
     contact_zone,
+    contact_zone_boundary_distance,
 )
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
@@ -24,10 +28,20 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_BY_KIND_V4,
     EVENT_SUBTYPES_V4,
 )
+from src.utils.physics.ball.localization import EventEstimate, EventFit, fit_ball_event
 
-DEFINITION_VERSION = "s4_geometry.v4"
-READABLE_DEFINITION_VERSIONS = ("s4_geometry.v2", "s4_geometry.v3", DEFINITION_VERSION)
-BIN_VERSION = "s4_bins.v2"
+DEFINITION_VERSION = "s4_geometry.v5"
+TIMING_COMPARISON = "timing_comparison"
+LEGACY_DEFINITION_VERSIONS = ("s4_geometry.v2", "s4_geometry.v3", "s4_geometry.v4")
+READABLE_DEFINITION_VERSIONS = (*LEGACY_DEFINITION_VERSIONS, DEFINITION_VERSION)
+LEGACY_BIN_VERSION = "s4_bins.v2"
+BIN_VERSION = "s4_bins.v3"
+MIN_LINE_MARGIN_M = 0.15
+# Training-split p90 (0.071 m) for the height residual before pinning Z.
+LINE_HEIGHT_UNCERTAINTY_M = 0.075
+# Quadratic air drag per unit mass. The lighter soft-tennis ball loses
+# more speed for the same cross section.
+_DRAG_PER_M = {"soft_tennis": 0.035, "tennis": 0.018}
 HEIGHT_BIN_WIDTH_M = 0.5
 DEPTH_BIN_EDGES_M = (0.0, 2.0, 4.0)
 DEPTH_BINS = ("out-long", "0-2m", "2-4m", "4m+")
@@ -42,6 +56,50 @@ CrossingStatus = Literal[
 ]
 MatchFormat = Literal["singles", "doubles"]
 BoolArray: TypeAlias = NDArray[np.bool_]
+_GeometryRow = TypeVar("_GeometryRow", bound=Mapping[str, Any])
+
+
+def readable_geometry(row: Mapping[str, Any]) -> bool:
+    """Match each supported definition to the bins it actually supplied."""
+    definition = row["definition_version"]
+    if definition not in READABLE_DEFINITION_VERSIONS:
+        return False
+    expected = BIN_VERSION if definition == DEFINITION_VERSION else LEGACY_BIN_VERSION
+    if row["bin_version"] != expected:
+        raise ValueError(f"Geometry {definition} requires {expected}, got {row['bin_version']}")
+    zone = row.get("quality_json", {}).get("contact_zone")
+    if zone is not None and zone["version"] != contact_zone_version(expected):
+        raise ValueError(f"Geometry {definition} has an incompatible contact-zone version")
+    return True
+
+
+def _single_geometry_bin_version(rows: Iterable[Mapping[str, Any]]) -> str:
+    versions = {str(row["bin_version"]) for row in rows}
+    if len(versions) > 1:
+        raise ValueError("Geometry uses mixed bin versions; refresh geometry for the whole match")
+    return next(iter(versions), BIN_VERSION)
+
+
+def geometry_bin_version(rows: Sequence[Mapping[str, Any]]) -> str:
+    return _single_geometry_bin_version(row for row in rows if readable_geometry(row))
+
+
+def readable_geometry_by_event(rows: Sequence[_GeometryRow]) -> dict[int, _GeometryRow]:
+    """Select one supported row per event, with a consistent bin version."""
+    supported = [row for row in rows if readable_geometry(row)]
+    _single_geometry_bin_version(supported)
+    by_event = {row["ball_event_id"]: row for row in supported}
+    if len(by_event) != len(supported):
+        raise ValueError("Geometry requires a single current S4 profile per ball event")
+    return by_event
+
+
+def contact_zone_version(bin_version: str) -> ContactZoneVersion:
+    if bin_version == LEGACY_BIN_VERSION:
+        return LEGACY_CONTACT_ZONE_VERSION
+    if bin_version == BIN_VERSION:
+        return CONTACT_ZONE_VERSION
+    raise ValueError(f"Unsupported geometry bin version: {bin_version}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,12 +175,25 @@ class GeometryEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class FittedRacketContact(GeometryEvent):
+    """A detector contact with one shared localization for downstream consumers."""
+
+    fit: EventEstimate = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        GeometryEvent.__post_init__(self)
+        if self.kind != "shot" or self.fractional_frame != self.fit.fractional_frame:
+            raise ValueError("Racket contact must carry the time of its fit")
+
+
+@dataclass(frozen=True, slots=True)
 class BallTrajectory:
     positions: NDArray[np.floating[Any]]
     valid: BoolArray
     fps: float
     event_coverage: BoolArray | None = None
     estimated: BoolArray | None = None
+    refinement_gaps: tuple[tuple[int, int, str], ...] = ()
 
     def __post_init__(self) -> None:
         if (
@@ -145,6 +216,9 @@ class BallTrajectory:
             raise ValueError("Valid ball samples must be finite")
         if self.estimated is not None and (self.estimated & ~self.valid).any():
             raise ValueError("Estimated samples must be valid")
+        if any(not 0 <= start < stop <= len(self.valid) or not reason
+               for start, stop, reason in self.refinement_gaps):
+            raise ValueError("Invalid unconfirmed contact refinement window")
 
     def source(self, frames: Sequence[int]) -> GeometrySource:
         if self.estimated is not None and self.estimated[list(frames)].any():
@@ -183,15 +257,24 @@ class FlightArc:
 
 @dataclass(frozen=True, slots=True)
 class EventPosition:
-    xyz: XYZ
+    fit: EventEstimate
     source_kind: GeometrySource
-    used_frames: tuple[int, ...]
+
+    @property
+    def xyz(self) -> XYZ:
+        xyz: XYZ = self.fit.position_xyz_m
+        return xyz
+
+    @property
+    def used_frames(self) -> tuple[int, ...]:
+        frames: tuple[int, ...] = self.fit.frames
+        return frames
 
 
 @dataclass(frozen=True, slots=True)
 class OneSidedSpeed:
     velocity_mps: XYZ
-    frames: tuple[int, int]
+    frames: tuple[int, ...]
     source_kind: GeometrySource
 
     @property
@@ -367,63 +450,37 @@ def _arcs(
 
 def _position_at_event(
     track: BallTrajectory,
-    event: GeometryEvent,
-    coverage: BoolArray,
-    before: FlightArc,
-    after: FlightArc,
+    fit: EventFit,
 ) -> EventPosition | None:
-    if event.center == event.frame:
-        if track.valid[event.frame] and coverage[event.frame]:
-            return EventPosition(
-                track.xyz(event.frame), track.source((event.frame,)), (event.frame,)
-            )
-        return None
-
-    # Extrapolate by less than one frame using two samples on a single safe side.
-    speed_windows = [
-        window
-        for window in (
-            _adjacent_frames(before, outgoing=False),
-            _adjacent_frames(after, outgoing=True),
-        )
-        if window is not None
-    ]
-    for frames in sorted(
-        speed_windows, key=lambda pair: min(abs(f - event.center) for f in pair)
-    ):
-        if min(abs(frame - event.center) for frame in frames) < 1:
-            left, right = (np.asarray(track.xyz(frame)) for frame in frames)
-            x, y, z = left + (event.center - frames[0]) * (right - left)
-            return EventPosition((float(x), float(y), float(z)), "estimated", frames)
-    return None
+    estimate = fit.estimate
+    return None if estimate is None else EventPosition(estimate, track.source(estimate.frames))
 
 
-def _adjacent_frames(arc: FlightArc, *, outgoing: bool) -> tuple[int, int] | None:
-    if not arc.sample_runs:
-        return None
-    if outgoing:
-        first, last = arc.sample_runs[0]
-        if first == arc.sample_bounds[0] and first + 1 <= min(last, arc.shot_end_frame):
-            return first, first + 1
-    else:
-        first, last = arc.sample_runs[-1]
-        if last == arc.sample_bounds[1] and first < last:
-            return last - 1, last
-    return None
-
-
-def _speed(
+def _fit_event(
     track: BallTrajectory,
-    arc: FlightArc,
-    *,
-    outgoing: bool,
-) -> OneSidedSpeed | None:
-    frames = _adjacent_frames(arc, outgoing=outgoing)
-    if frames is None:
-        return None
-    start, end = (track.xyz(frame) for frame in frames)
-    vx, vy, vz = ((b - a) * track.fps for a, b in zip(start, end, strict=True))
-    return OneSidedSpeed((vx, vy, vz), frames, track.source(frames))
+    events: Sequence[GeometryEvent],
+    index: int,
+    coverage: BoolArray,
+    profile: CourtNetProfile,
+) -> EventFit:
+    event = events[index]
+    if isinstance(event, FittedRacketContact):
+        return EventFit(event.fit)
+    return fit_ball_event(
+        track.positions,
+        track.valid,
+        fps=track.fps,
+        center_frame=event.center,
+        frame_uncertainty=event.frame_uncertainty,
+        first_frame=0 if index == 0 else floor(events[index - 1].upper) + 1,
+        last_frame=(
+            len(track.valid) - 1 if index + 1 == len(events)
+            else ceil(events[index + 1].lower) - 1
+        ),
+        drag_per_m=_DRAG_PER_M[profile.sport_type],
+        covered=coverage,
+        bounce_height_m=profile.ball_radius_m if event.kind == "bounce" else None,
+    )
 
 
 def _crossings_in_run(
@@ -458,6 +515,7 @@ def _crossings(
     track: BallTrajectory,
     arcs: Sequence[FlightArc],
     profile: CourtNetProfile,
+    contact_times: Mapping[str, float],
 ) -> tuple[NetPlaneCrossing, ...]:
     rows: list[NetPlaneCrossing] = []
     primaries: set[str] = set()
@@ -500,6 +558,8 @@ def _crossings(
             )
             if primary:
                 primaries.add(shot.source_event_id)
+            crossing_time = frame / track.fps
+            contact_time = contact_times.get(shot.source_event_id)
             height = profile.net_height_at_x(x)
             rows.append(
                 NetPlaneCrossing(
@@ -509,9 +569,9 @@ def _crossings(
                     track.source(used_frames),
                     is_primary=primary,
                     fractional_frame=frame,
-                    time_s=frame / track.fps,
-                    time_to_net_s=(frame - shot.center) / track.fps
-                    if primary
+                    time_s=crossing_time,
+                    time_to_net_s=crossing_time - contact_time
+                    if primary and contact_time is not None and contact_time <= crossing_time
                     else None,
                     x_m=x,
                     y_m=y_pos,
@@ -527,33 +587,10 @@ def _crossings(
     return tuple(rows)
 
 
-def _time_window_positions(
-    track: BallTrajectory,
-    event: GeometryEvent,
-    coverage: BoolArray,
-    nominal: EventPosition | None,
-) -> tuple[list[XYZ], bool]:
-    lo, hi = max(0, ceil(event.lower)), min(len(track.valid) - 1, floor(event.upper))
-    frames = range(lo, hi + 1)
-    positions = [track.xyz(f) for f in frames if track.valid[f] and coverage[f]]
-    complete = (
-        event.frame_uncertainty is not None
-        and event.lower >= 0
-        and event.upper <= len(track.valid) - 1
-        and len(positions) == len(frames)
-        and nominal is not None
-    )
-    if nominal is not None and event.center != event.frame:
-        positions.append(nominal.xyz)
-    return positions, complete
-
-
-def _one_x_side(xs: Sequence[float], radius: float) -> int:
-    if xs and min(xs) > radius:
+def _x_side(x: float, error_m: float, radius: float) -> int:
+    if x - error_m > radius:
         return 1
-    if xs and max(xs) < -radius:
-        return -1
-    return 0
+    return -1 if x + error_m < -radius else 0
 
 
 def diagonal_service_box(
@@ -588,11 +625,41 @@ def landing_line_call(
     return margin, "out_wide" if wide < 0 else "out_long"
 
 
+def _landing_position_calls(
+    x: float, y: float, error_xy: tuple[float, float],
+    left: float, right: float, far: float, radius: float,
+) -> list[str]:
+    """Enumerate line calls possible within an axis-aligned position interval."""
+    dx, dy = error_xy
+    xmin, xmax = x - dx, x + dx
+    ymin, ymax = y - dy, y + dy
+    calls = ["self_court"] if ymin <= 0 else []
+    if ymax <= 0:
+        return calls
+
+    # On the receiving half, find the closest point to the rectangle. Then
+    # check the farthest possible excursions in each out direction.
+    ymin = max(0.0, ymin)
+    near_x, near_y = max(0.0, left - xmax, xmin - right), max(0.0, ymin - far)
+    far_x, far_y = max(0.0, left - xmin, xmax - right), max(0.0, ymax - far)
+    if hypot(near_x, near_y) <= radius:
+        calls.append("in")
+    if near_y == 0 and far_x > radius:
+        calls.append("out_wide")
+    if near_x == 0 and far_y > radius:
+        calls.append("out_long")
+    if far_x > 0 and far_y > 0 and hypot(far_x, far_y) > radius:
+        calls.append("out_both")
+    return sorted(calls)
+
+
 def _landing_event(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
     index: int,
     coverage: BoolArray,
+    *,
+    require_event_samples: bool = False,
 ) -> tuple[int | None, str | None]:
     shot = previous = events[index]
     stop = (
@@ -633,7 +700,11 @@ def _landing_event(
                 and following.lower <= event.upper
             ):
                 return target, "ambiguous_event_order"
-            if not track.valid[shot.frame : event.frame + 1].all():
+            first, last = (
+                (shot.frame, event.frame + 1) if require_event_samples
+                else (floor(shot.upper) + 1, ceil(event.lower))
+            )
+            if not track.valid[first:last].all():
                 return target, "tracking_gap"
             return target, None
         if not event.in_point:
@@ -669,31 +740,48 @@ def representative_landing_bins(
 ) -> dict[str, str]:
     """Apply the existing bin edges to a single hitter-normalized landing."""
     bins = {"landing_depth": _depth_bin(depth), "landing_lane": _lane_bin(x, half_width)}
-    landing_side = _one_x_side([x], radius)
-    contact_side = _one_x_side([contact_x], radius) if contact_x is not None else 0
+    landing_side = _x_side(x, 0.0, radius)
+    contact_side = _x_side(contact_x, 0.0, radius) if contact_x is not None else 0
     if contact_side and landing_side:
         bins["landing_course"] = "crosscourt" if contact_side != landing_side else "down_the_line"
     return bins
 
 
+def nominal_landing_bins(
+    row: Mapping[str, Any] | None, profiles: Mapping[int, CourtNetProfile],
+) -> dict[str, str]:
+    """Read representative bins from the stored landing, contact and court profile."""
+    if row is None or row.get("landing_depth_m") is None:
+        return {}
+    quality = row["quality_json"]
+    landing = quality.get("landing_analysis_xyz_m")
+    profile = profiles.get(row["profile_id"]) if "profile_id" in row else None
+    match_format = quality.get("match_format")
+    if landing is None or profile is None or match_format not in ("singles", "doubles"):
+        return {}
+    contact = quality.get("contact_analysis_xyz_m")
+    width = profile.singles_width_m if match_format == "singles" else profile.doubles_width_m
+    return representative_landing_bins(
+        landing[0],
+        row["landing_depth_m"],
+        half_width=width / 2,
+        contact_x=contact[0] if contact is not None else None,
+        radius=profile.ball_radius_m,
+    )
+
+
 def _resolve_landing_bin(
-    candidates: set[str],
-    *,
-    window_complete: bool,
-    all_in_opponent_half: bool,
+    candidates: set[str], *, opponent_half: bool, boundary_distance_m: float,
 ) -> tuple[str | None, dict[str, Any]]:
-    if not all_in_opponent_half:
-        reason = "opponent_half_ambiguous"
-    elif len(candidates) > 1:
-        reason = "boundary_spanned"
-    elif not window_complete or not candidates:
-        reason = "timing_window_incomplete"
-    else:
-        return next(iter(candidates)), {
-            "candidates": sorted(candidates),
-            "held_reason": None,
-        }
-    return None, {"candidates": sorted(candidates), "held_reason": reason}
+    reason = (
+        "opponent_half_ambiguous" if not opponent_half
+        else "boundary_spanned" if len(candidates) > 1 else None
+    )
+    return (None if reason else next(iter(candidates))), {
+        "candidates": sorted(candidates),
+        "held_reason": reason,
+        "boundary_distance_m": boundary_distance_m,
+    }
 
 
 def _landing(
@@ -702,14 +790,9 @@ def _landing(
     shot: GeometryEvent,
     bounce: GeometryEvent,
     position: EventPosition,
-    reason: str | None,
     contact_x_side: int,
-    landing_window: Sequence[XYZ],
-    window_complete: bool,
 ) -> tuple[Landing, XYZ | None, dict[str, Any]]:
     normalized = analysis_xyz(position.xyz, shot.court_side)
-    if reason is not None:
-        return Landing(missing_reason=reason), None, {}
     if normalized is None:
         return (
             Landing(bounce, position, result="uncertain"),
@@ -717,108 +800,135 @@ def _landing(
             {"landing_context_reason": "hitter_side_unknown"},
         )
     x, y, _ = normalized
-    if y <= 0:
+    dx, dy, _ = position.fit.error_xyz_m
+    if y + dy <= 0:
         return Landing(missing_reason="self_court_bounce"), None, {}
     half = width / 2
-    landing_positions = [
-        p
-        for xyz in landing_window
-        if (p := analysis_xyz(xyz, shot.court_side)) is not None
-    ]
-    opponent_positions = [point for point in landing_positions if point[1] > 0]
-    all_in_opponent_half = len(opponent_positions) == len(landing_positions)
+    opponent_half = y - dy > 0
+    depth = profile.half_length - y
     lane, lane_evidence = _resolve_landing_bin(
-        {_lane_bin(px, half) for px, _, _ in opponent_positions},
-        window_complete=window_complete,
-        all_in_opponent_half=all_in_opponent_half,
+        {_lane_bin(x - dx, half), _lane_bin(x + dx, half)},
+        opponent_half=opponent_half,
+        boundary_distance_m=min(abs(x - edge) for edge in (-half / 3, half / 3)),
     )
     depth_bin, depth_evidence = _resolve_landing_bin(
-        {_depth_bin(profile.half_length - py) for _, py, _ in opponent_positions},
-        window_complete=window_complete,
-        all_in_opponent_half=all_in_opponent_half,
+        {_depth_bin(depth - dy), _depth_bin(depth + dy)},
+        opponent_half=opponent_half,
+        boundary_distance_m=min(abs(depth - edge) for edge in DEPTH_BIN_EDGES_M),
     )
-    bin_evidence = {"landing_lane": lane_evidence, "landing_depth": depth_evidence}
-    landing_x_side = (
-        _one_x_side([p[0] for p in landing_positions], profile.ball_radius_m)
-        if window_complete
-        else 0
-    )
+    radius = profile.ball_radius_m
+    landing_x_side = _x_side(x, dx, radius)
     course = None
-    if contact_x_side and landing_x_side:
+    if opponent_half and contact_x_side and landing_x_side:
         course = "crosscourt" if contact_x_side != landing_x_side else "down_the_line"
-    depth = profile.half_length - y
-
-    serve = shot.subtype in SERVE_SUBTYPES
+    course_reason = (
+        "opponent_half_ambiguous" if not opponent_half
+        else "contact_x_side_unresolved" if not contact_x_side
+        else "landing_x_side_unresolved" if not landing_x_side
+        else None
+    )
+    bin_evidence = {
+        "landing_lane": lane_evidence,
+        "landing_depth": depth_evidence,
+        "landing_course": {"candidates": [course] if course else [], "held_reason": course_reason},
+    }
+    fit = position.fit
+    assert fit.ground_height_error_m is not None
+    # A shallow flight can cross a line over the time it takes to move
+    # through the height error. Carry the larger sensitivity of the two
+    # flights, even when an individual ground root is outside the search.
+    height_error = abs(fit.ground_height_error_m) + LINE_HEIGHT_UNCERTAINTY_M
+    slope_x, slope_y = fit.bounce_horizontal_slope()
+    error_xy = (
+        max(MIN_LINE_MARGIN_M, dx, height_error * slope_x),
+        max(MIN_LINE_MARGIN_M, dy, height_error * slope_y),
+    )
+    quality: dict[str, Any] = {
+        "line_call_error_xy_m": list(error_xy),
+        "line_call_margin_floor_m": MIN_LINE_MARGIN_M,
+        "line_call_height_error_m": height_error,
+        "landing_bin_evidence": bin_evidence,
+    }
     left, right, far = -half, half, profile.half_length
-    if serve:
+    if shot.subtype in SERVE_SUBTYPES:
+        far = profile.service_line_m
+        quality["service_box_line_call_candidates"] = {
+            court: _landing_position_calls(
+                x, y, error_xy, *diagonal_service_box(profile, side), far, radius
+            )
+            for court, side in (("right", 1), ("left", -1))
+        }
         if not contact_x_side:
+            quality["landing_context_reason"] = "service_box_side_unknown"
             return (
-                Landing(
-                    bounce,
-                    position,
-                    depth,
-                    lane,
-                    course,
-                    result="uncertain",
-                    depth_bin=depth_bin,
-                ),
-                normalized,
-                {
-                    "landing_context_reason": "service_box_side_unknown",
-                    "landing_bin_evidence": bin_evidence,
-                },
+                Landing(bounce, position, depth, lane, course, result="uncertain", depth_bin=depth_bin),
+                normalized, quality,
             )
         left, right = diagonal_service_box(profile, contact_x_side)
-        far = profile.service_line_m
-    margin, nominal = landing_line_call(x, y, left, right, far, profile.ball_radius_m)
-    candidates = sorted(
-        {
-            landing_line_call(px, py, left, right, far, profile.ball_radius_m)[1]
-            if py > 0
-            else "self_court"
-            for px, py, _ in landing_positions
-        }
-    )
-    result = nominal if window_complete and candidates == [nominal] else "uncertain"
-    return (
-        Landing(
-            bounce, position, depth, lane, course, margin, result, depth_bin=depth_bin
+    margin, nominal = landing_line_call(x, y, left, right, far, radius)
+    candidates = _landing_position_calls(x, y, error_xy, left, right, far, radius)
+    result = nominal if candidates == [nominal] else "uncertain"
+    quality.update(
+        line_call_nominal=nominal,
+        line_call_candidates=candidates,
+        line_call_bounds_m={"left": left, "right": right, "near": 0.0, "far": far},
+        line_call_held_reason=(
+            None if result != "uncertain"
+            else "opponent_half_ambiguous" if "self_court" in candidates
+            else "line_boundary_spanned"
         ),
+    )
+    return (
+        Landing(bounce, position, depth, lane, course, margin, result, depth_bin=depth_bin),
         normalized,
-        {
-            "line_call_nominal": nominal,
-            "line_call_candidates": candidates,
-            "line_call_bounds_m": {
-                "left": left,
-                "right": right,
-                "near": 0.0,
-                "far": far,
-            },
-            "landing_bin_evidence": bin_evidence,
-        },
+        quality,
     )
 
 
 def _event_quality(
-    event: GeometryEvent, fps: float, position: EventPosition | None
+    event: GeometryEvent, fps: float, fit: EventFit, position: EventPosition | None,
 ) -> dict[str, Any]:
+    estimate = fit.candidate
+    fit_record = None if estimate is None else asdict(estimate)
+    if fit_record is not None and estimate is not None:
+        fit_record["time_s"] = estimate.fractional_frame / fps
+        # JSON reads arrays as lists. Normalize tuples before the idempotent DB write.
+        for key in ("position_xyz_m", "error_xyz_m"):
+            fit_record[key] = list(fit_record[key])
+        for side in ("before", "after"):
+            flight = fit_record[side]
+            for key in ("frames", "position_xyz_m", "velocity_xyz_mps", "ground_xy_m"):
+                if flight[key] is not None:
+                    flight[key] = list(flight[key])
+    frame = None if position is None else position.fit.fractional_frame
     return {
         "source_event_id": event.source_event_id,
         "original_frame": event.frame,
-        "fractional_frame": event.center,
-        "time_s": event.center / fps,
+        "annotation_fractional_frame": event.center,
+        "annotation_time_s": event.center / fps,
+        "fractional_frame": frame,
+        "time_s": None if frame is None else frame / fps,
         "frame_uncertainty": event.frame_uncertainty,
-        "time_uncertainty_s": None
+        "annotation_time_uncertainty_s": None
         if event.frame_uncertainty is None
         else event.frame_uncertainty / fps,
+        "time_uncertainty_s": None if position is None else position.fit.time_error_s,
         "annotation_status": event.status,
         "position_xyz_m": None if position is None else list(position.xyz),
         "position_source_kind": None if position is None else position.source_kind,
         "used_frames": [] if position is None else list(position.used_frames),
+        "fit": fit_record,
+        "fit_missing_reason": fit.missing_reason,
+        **(
+            {TIMING_COMPARISON: asdict(fit.timing_comparison)}
+            if fit.timing_comparison is not None else {}
+        ),
     }
 
 
-def _flight_end(shot: GeometryEvent, arcs: Sequence[FlightArc], start: int) -> float:
+def _flight_end(
+    shot: GeometryEvent, arcs: Sequence[FlightArc], start: int, landing: Landing,
+) -> float:
     end = shot.center
     for arc in islice(arcs, start, None):
         if arc.shot_event != shot:
@@ -828,6 +938,8 @@ def _flight_end(shot: GeometryEvent, arcs: Sequence[FlightArc], start: int) -> f
             return float(arc.shot_end_frame)
         if not event.in_point or event.kind in ("shot", "unknown"):
             return float(min(arc.shot_end_frame, ceil(event.lower) - 1))
+        if event == landing.bounce_event and landing.position is not None:
+            return float(landing.position.fit.fractional_frame)
         end = event.center
         if event.kind == "bounce" or event.subtype in STOP_SUBTYPES:
             break
@@ -841,18 +953,20 @@ def _shot_trajectory(
     contact: EventPosition | None,
     arcs: Sequence[FlightArc],
     outgoing_index: int,
+    landing: Landing,
 ) -> tuple[dict[str, Any] | None, str | None]:
     if contact is None:
         return None, "contact_coordinates_missing"
-    first = floor(shot.center) + 1
-    last = floor(_flight_end(shot, arcs, outgoing_index))
+    center = contact.fit.fractional_frame
+    first = floor(center) + 1
+    last = floor(_flight_end(shot, arcs, outgoing_index, landing))
     runs = _runs(track.valid & coverage, first, last)
     stride = ceil(track.fps / 15)
     segments: list[list[TrajectoryPoint]] = [[(0.0, *contact.xyz)]]
     used_frames = []
     for start, stop in runs:
         frames = [*range(start, stop, stride), stop]
-        points = [((frame - shot.center) / track.fps, *track.xyz(frame)) for frame in frames]
+        points = [((frame - center) / track.fps, *track.xyz(frame)) for frame in frames]
         used_frames.extend(frames)
         if start == first:
             segments[0].extend(points)
@@ -879,31 +993,13 @@ def _shot(
 ) -> ShotGeometry:
     shot = events[index]
     before, after = arcs[index], arcs[index + 1]
-    contact = _position_at_event(track, shot, coverage, before, after)
+    contact_fit = _fit_event(track, events, index, coverage, profile)
+    contact = _position_at_event(track, contact_fit)
     contact_xyz = analysis_xyz(contact.xyz, shot.court_side) if contact else None
-    contact_window, contact_complete = _time_window_positions(
-        track, shot, coverage, contact
-    )
-    zone = contact_zone(
-        [position[1] for position in contact_window],
-        has_contact=contact is not None,
-        complete=contact_complete,
-    )
-    trajectory, trajectory_missing = _shot_trajectory(
-        track, coverage, shot, contact, arcs, after.arc_index
-    )
-    height_bins = {_height_bin(p[2]) for p in contact_window}
-    height_ambiguous = (
-        True if len(height_bins) > 1 else False if contact_complete else None
-    )
-    contact_x_side = (
-        _one_x_side(
-            [p[0] * -shot.court_side for p in contact_window], profile.ball_radius_m
-        )
-        if contact_complete and shot.court_side
-        else 0
-    )
-
+    zone = ContactZoneEvidence(None, contact_fit.missing_reason, CONTACT_ZONE_VERSION)
+    contact_x_side = 0
+    height_range = None
+    height_bins: set[str | None] = set()
     incoming_applicable = shot.subtype not in SERVE_SUBTYPES and (
         before.start_event is None
         or (
@@ -912,8 +1008,23 @@ def _shot(
             and not _different_point(shot, before.start_event)
         )
     )
-    incoming = _speed(track, before, outgoing=False) if incoming_applicable else None
-    outgoing = _speed(track, after, outgoing=True)
+    incoming = outgoing = None
+    contact_center = shot.center
+    if contact is not None:
+        dx, dy, dz = contact.fit.error_xyz_m
+        _, y, z = contact.xyz
+        zone = contact_zone(y, dy)
+        contact_center = contact.fit.fractional_frame
+        height_range = [z - dz, z + dz]
+        height_bins = {_height_bin(value) for value in height_range}
+        if contact_xyz is not None:
+            contact_x_side = _x_side(contact_xyz[0], dx, profile.ball_radius_m)
+        if incoming_applicable:
+            flight = contact.fit.before
+            incoming = OneSidedSpeed(flight.velocity_xyz_mps, flight.frames, track.source(flight.frames))
+        flight = contact.fit.after
+        outgoing = OneSidedSpeed(flight.velocity_xyz_mps, flight.frames, track.source(flight.frames))
+    height_ambiguous = len(height_bins) > 1 if height_range else None
     velocity = (
         analysis_xyz(outgoing.velocity_mps, shot.court_side) if outgoing else None
     )
@@ -927,24 +1038,20 @@ def _shot(
     landing = Landing(missing_reason=missing_reason)
     landing_xyz: XYZ | None = None
     quality: dict[str, Any] = {
-        "contact": _event_quality(shot, track.fps, contact),
+        "contact": _event_quality(shot, track.fps, contact_fit, contact),
         "hitter_court_side": shot.court_side,
         "contact_analysis_xyz_m": None if contact_xyz is None else list(contact_xyz),
         "contact_height_bin_ambiguous": height_ambiguous,
         "contact_height_bin_candidates": sorted(
             bin_id for bin_id in height_bins if bin_id is not None
         ),
-        "contact_height_range_m": [
-            min(p[2] for p in contact_window),
-            max(p[2] for p in contact_window),
-        ]
-        if contact_window
-        else None,
-        "contact_window_fully_observed": contact_complete,
+        "contact_height_range_m": height_range,
         "contact_x_side": contact_x_side,
-        "contact_zone": {"version": CONTACT_ZONE_VERSION, **asdict(zone)},
-        "trajectory": trajectory,
-        "trajectory_missing_reason": trajectory_missing,
+        "contact_zone": {
+            **asdict(zone),
+            "candidates": list(zone.candidates),
+            "boundary_distance_m": None if contact is None else contact_zone_boundary_distance(contact.xyz[1]),
+        },
         "incoming_speed_applicable": incoming_applicable,
         "speed_source_kind": {
             "incoming": None if incoming is None else incoming.source_kind,
@@ -963,32 +1070,29 @@ def _shot(
     )
     if bounce_index is not None:
         bounce = events[bounce_index]
-        bounce_position = _position_at_event(
-            track, bounce, coverage, arcs[bounce_index], arcs[bounce_index + 1]
-        )
-        quality["first_bounce_evidence"] = _event_quality(
-            bounce, track.fps, bounce_position
-        )
-        if bounce_position is None:
-            landing = Landing(missing_reason=missing_reason or "tracking_gap")
+        if missing_reason is not None:
+            quality["first_bounce_evidence"] = _event_quality(
+                bounce, track.fps, EventFit(None), None,
+            )
         else:
-            window, complete = _time_window_positions(
-                track, bounce, coverage, bounce_position
+            bounce_fit = _fit_event(track, events, bounce_index, coverage, profile)
+            bounce_position = _position_at_event(track, bounce_fit)
+            quality["first_bounce_evidence"] = _event_quality(
+                bounce, track.fps, bounce_fit, bounce_position,
             )
-            landing, landing_xyz, landing_quality = _landing(
-                profile,
-                width,
-                shot,
-                bounce,
-                bounce_position,
-                missing_reason,
-                contact_x_side,
-                window,
-                complete,
-            )
-            quality.update(landing_quality, landing_window_fully_observed=complete)
-    if landing_xyz is not None and landing.missing_reason is None:
+            if bounce_position is None:
+                landing = Landing(missing_reason=bounce_fit.missing_reason)
+            else:
+                landing, landing_xyz, landing_quality = _landing(
+                    profile, width, shot, bounce, bounce_position, contact_x_side,
+                )
+                quality.update(landing_quality)
+    if landing_xyz is not None:
         quality["landing_analysis_xyz_m"] = list(landing_xyz)
+    trajectory, trajectory_missing = _shot_trajectory(
+        track, coverage, shot, contact, arcs, after.arc_index, landing,
+    )
+    quality.update(trajectory=trajectory, trajectory_missing_reason=trajectory_missing)
 
     bins: dict[str, str] = {}
     if contact is not None and height_ambiguous is False:
@@ -1004,7 +1108,7 @@ def _shot(
     return ShotGeometry(
         shot,
         after.arc_index,
-        shot.center / track.fps,
+        contact_center / track.fps,
         contact,
         contact_xyz,
         incoming,
@@ -1017,14 +1121,11 @@ def _shot(
     )
 
 
-def extract_geometry(
+def geometry_coverage(
     track: BallTrajectory,
     events: Sequence[GeometryEvent],
-    *,
-    profile: CourtNetProfile,
     match_format: MatchFormat,
-) -> GeometryResult:
-    """Extract geometry with all event and tracking guards applied before fitting."""
+) -> BoolArray:
     if match_format not in ("singles", "doubles"):
         raise ValueError("Geometry requires a singles or doubles match format")
     if (
@@ -1041,13 +1142,28 @@ def extract_geometry(
         )
     ):
         raise ValueError("Event IDs, ordering or bounds disagree with the trajectory")
-    coverage = track.event_coverage
-    if coverage is None:
-        coverage = np.ones(track.valid.shape, dtype=np.bool_)
+    if track.event_coverage is None:
+        return np.ones(track.valid.shape, dtype=np.bool_)
+    return track.event_coverage
+
+
+def extract_geometry(
+    track: BallTrajectory,
+    events: Sequence[GeometryEvent],
+    *,
+    profile: CourtNetProfile,
+    match_format: MatchFormat,
+) -> GeometryResult:
+    """Extract geometry with all event and tracking guards applied before fitting."""
+    coverage = geometry_coverage(track, events, match_format)
     arcs = _arcs(track, events, coverage)
     shots = tuple(
         _shot(track, events, index, arcs, coverage, profile, match_format)
         for index, event in enumerate(events)
         if event.kind == "shot" and event.in_point
     )
-    return GeometryResult(arcs, shots, _crossings(track, arcs, profile), profile)
+    contact_times = {
+        shot.shot_event.source_event_id: shot.contact_time_s
+        for shot in shots if shot.contact_position is not None
+    }
+    return GeometryResult(arcs, shots, _crossings(track, arcs, profile, contact_times), profile)

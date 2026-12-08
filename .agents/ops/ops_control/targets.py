@@ -109,21 +109,13 @@ TARGETS = {
         ),
         verify_dispatcher=True,
     ),
-    "report": timer_target("report", "tennis-lab-ops-report"),
-    "triage": timer_target("triage", "tennis-lab-ops-triage"),
     "ci-watch": timer_target("ci-watch", "tennis-lab-ci-watch"),
     "proposal-expiry": timer_target("proposal-expiry", "tennis-lab-improvement-expire"),
     "parent-feedback": timer_target("parent-feedback", "tennis-lab-parent-feedback"),
-    "memory-autodream": timer_target(
-        "memory-autodream",
-        "tennis-lab-memory-autodream",
-        status_file="shared-memory/autodream_state.json",
-    ),
+    "parent-publications": timer_target("parent-publications", "tennis-lab-parent-publications"),
     # Existing merged-branch pruning. This is separate from worktree expiration.
     "cleanup": timer_target("cleanup", "tennis-lab-cleanup"),
-    "agents": Target(
-        name="agents", kind="group", members=("dispatcher", "report", "triage")
-    ),
+    "agents": Target(name="agents", kind="group", members=("dispatcher",)),
     "git-sync": timer_target(
         "git-sync",
         "tennis-lab-git-sync",

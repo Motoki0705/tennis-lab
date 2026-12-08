@@ -12,7 +12,7 @@ hierarchy:
 
   - name: "issue:proposal"
     color: "C4B5FD"
-    description: "未判断を含む改善候補を元親ごとに列挙する改善提案Issue。作業対象ではない（.agents/skills/parent-session/references/finish.md）"
+    description: "未判断を含む改善候補を元親ごとに列挙する改善提案Issue。作業対象ではない（.agents/ops/parent/README.md）"
 
 work-type:
   - name: bug
@@ -124,4 +124,4 @@ status:
     description: "人間の承認が必要"
   - name: ops-report
     color: "0E8A16"
-    description: "運用レポート（.agents/ops/ops-report）"
+    description: "運用レポート（撤去済み。過去のレポートissue用）"

@@ -54,27 +54,27 @@ with patch.object(TennisSceneOrchestrator, 'from_runtime_config', side_effect=co
 
 @pytest.mark.parametrize("failed", [False, True])
 def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: Path, failed: bool) -> None:
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     frames = 24
-    clip = add_clip(dataset, "video_000/clip_000", frames=frames)
+    clip = add_clip(dataset, "match_001/clip_000", frames=frames)
     enabled = "true" if failed else "false"
     # The production court-side component must reject the clip in a spawned process.
     min_frames = frames + 1 if failed else 8
     result = subprocess.run([sys.executable, "-c", _HARNESS,
         f"paths.data_root={tmp_path}", f"paths.output_root={tmp_path / 'outputs'}",
-        "dataset_directory=dataset", "video_id=video_000", "progress_directory=progress",
+        "match_directory=match_001", "progress_directory=progress",
         f'pipeline_overrides=["device=cuda","people_models.runtime.dino_detector.precision=fp16","people_models.runtime.vitpose.precision=fp16","court_side.evidence=player","court_side.player.min_frames={min_frames}","ball_detection.enabled={enabled}","ball_reconstruction.enabled={enabled}","event_detection.method=rule"]'],
         cwd=PROJECT_ROOT, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "VIDEO_BATCH_TEST_ROOT": str(tmp_path),
                               "VIDEO_BATCH_TEST_FAIL": str(int(failed)), "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
                               "OPENBLAS_NUM_THREADS": "1"},
         text=True, capture_output=True, check=False, timeout=30)
     assert result.returncode == int(failed), result.stderr
-    assert (clip / "annotations/tennis_scene/annotation.json").is_file() == (not failed)
+    assert (clip / "scene/annotation.json").is_file() == (not failed)
     receipt = json.loads(next((tmp_path / "outputs/progress").rglob("progress.json")).read_text())
     assert receipt["status"] == ("failed" if failed else "complete")
     assert len(receipt["targets"]) == 1
-    nodes = receipt["nodes"]["video_000/clip_000"]
+    nodes = receipt["nodes"]["match_001/clip_000"]
     assert any(name.startswith("ball_") for name in nodes) == failed
     if failed:
         assert nodes["court_side"]["status"] == "failed"
-        assert receipt["clips"]["video_000/clip_000"]["reason"] == "court_side_insufficient_frames"
+        assert receipt["clips"]["match_001/clip_000"]["reason"] == "court_side_insufficient_frames"

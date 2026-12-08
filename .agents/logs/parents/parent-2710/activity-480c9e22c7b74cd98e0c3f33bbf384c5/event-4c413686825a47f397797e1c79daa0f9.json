@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "51aef396ce2941dabc1f3ae8b7ea321c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "v2の分類境界値を使い新しいしきい値を作らない。AOは変えない。QAしきい値は変えない。生成は投入しない",
+          "expected_result": "A4の合否・欠損数・プレー面の編集割合、#3193更新",
+          "id": "5bdebee047b4432bbfc6ba16d76f1b54",
+          "instruction": "v2の分類で実在側だけを遮蔽源にした影mapを作り、A3のマスクと照度比でA4を採点、比較表と図、生成定義の準備（投入しない）",
+          "operation": "continue_ai",
+          "summary": "sun担当が実在の遮蔽物だけで影mapを作り直したA4を32視点で採点する",
+          "target": "helper sun"
+        }
+      ],
+      "reason": "A3の欠損16交点を横切る影の暗側は88.35%が床の自己遮蔽（偽の遮蔽）で、A1の欠損は実在の遮蔽だった。A3の不合格は影mapに残る偽の遮蔽による方式側の欠陥。遮蔽源の範囲の変更は運用規則で親が承認できるので、直射v2の分類で実在側の遮蔽物だけが影を落とすA4を試す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=8b32938550ed162527fdd2fd4376b7a685cc58afdb54278ec1cd067fbae2fde4; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4c413686825a47f397797e1c79daa0f9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "480c9e22c7b74cd98e0c3f33bbf384c5",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T02:02:17.868484+00:00"
+      },
+      "recorded_at": "2026-12-05T02:02:17.868504+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

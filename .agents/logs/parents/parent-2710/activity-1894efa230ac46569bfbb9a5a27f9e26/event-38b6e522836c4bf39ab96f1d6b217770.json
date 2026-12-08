@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "c3b9b39434f54c64845f97bccb790ecf"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "人間の回答が届いた時点",
+          "expected_result": "W2の実行環境と生成予算の確定",
+          "id": "6d44e4af42a64d6fb187220901c0b8de",
+          "instruction": "掲示板の質問000661b1daa7a62811902621d0903e27への回答の原文を記録し、選ばれた案に沿ってw2担当へ指示する",
+          "operation": "continue_ai",
+          "summary": "人間の回答を受けてW2の実行環境と配分を決め、w2担当を再開する",
+          "target": "Issue #2710 の生成予算とW2のSDS実行環境"
+        }
+      ],
+      "reason": "分割なしの小型SDSは同じ入力でビット単位に再現した。VAE 32行分割と初段配置変更はRGB勾配が10.78〜14.61%（cosine 0.989〜0.994）変わり、計算を変えない対策として不合格。手元16 GBでは本番形状（9 frame・720×480）を計算を変えずに実行できない。W2累計0.57374 GPU時間、静的部分の残りp50 2.197時間。生成予算の超過とW2のSDS実行環境（meiji-ia A100、分割の派生構成、形状縮小、上限維持）を掲示板で人間に質問した（000661b1daa7a62811902621d0903e27）。回答までW2のGPU作業を投入しない。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "人間が掲示板の質問000661b1daa7a62811902621d0903e27に回答した"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=94ba0b51bd646b54ed4dbce3da617251521ea61efd3f173c439f629d877419f1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "38b6e522836c4bf39ab96f1d6b217770",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "1894efa230ac46569bfbb9a5a27f9e26",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T02:53:32.541473+00:00"
+      },
+      "recorded_at": "2026-12-03T02:53:32.541492+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

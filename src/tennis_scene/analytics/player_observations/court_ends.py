@@ -25,7 +25,11 @@ def load_c16_documents(directory: Path) -> dict[str, Row]:
         if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
             raise ValueError(f"Expected a lowercase SHA-256 filename for {path}")
         document = read_pinned_json(path, digest)
-        if not isinstance(document, dict) or document.get("schema") != SCHEMA:
+        if (
+            not isinstance(document, dict)
+            or document.get("schema") != SCHEMA
+            or document.get("schema_version") != 1
+        ):
             raise ValueError(f"Expected a C16 player observations document at {path}")
         documents[digest] = document
     return documents
@@ -127,10 +131,11 @@ def read_c16_court_ends(
     identity, input_sha256 = document["identity"], document["input_sha256"]
     if (
         document["schema"] != SCHEMA
+        or document.get("schema_version") != 1
         or document["dataset_id"] != ingest["dataset_id"]
         or document["video_id"] != ingest["video_id"]
-        or input_sha256["benchmark_manifest"] != pins["v6_manifest_sha256"]
-        or input_sha256["benchmark_sha256sums"] != pins["v6_sums_sha256"]
+        or input_sha256["match_manifest"] != pins["reconstruction_manifest_sha256"]
+        or input_sha256["match_checksums"] != pins["reconstruction_checksums_sha256"]
         or identity["condition"] != settings["identity"]
     ):
         raise ValueError("C16 court observations disagree with the stored match scope")

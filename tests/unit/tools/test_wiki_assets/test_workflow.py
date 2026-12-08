@@ -301,19 +301,12 @@ def test_public_snippet_from_real_sources_passes_path_check(page: str) -> None:
     scan_public_text(snippet(page, sources, project(page, sources)), page)
 
 
-def test_public_guides_have_resolvable_local_links_and_no_private_identifiers() -> None:
-    paths = (
-        ROOT / "docs/wiki/README.md",
-        ROOT / "docs/wiki/rendering-comparison.md",
-        ROOT / "tools/wiki_assets/README.md",
-    )
-    for path in paths:
-        assert verify_markdown(path) == set()
-        refs = References(path.name)
-        refs.feed(PARSER.render(path.read_text(encoding="utf-8")))
-        for href in refs.links:
-            url = urlsplit(href)
-            if not url.scheme and not url.netloc and url.path:
-                assert (path.parent / unquote(url.path)).exists(), href
-    inventory = paths[1].read_text()
-    assert inventory.count("| [") == 38
+def test_public_guide_has_resolvable_local_links_and_no_private_identifiers() -> None:
+    path = ROOT / "tools/wiki_assets/README.md"
+    assert verify_markdown(path) == set()
+    refs = References(path.name)
+    refs.feed(PARSER.render(path.read_text(encoding="utf-8")))
+    for href in refs.links:
+        url = urlsplit(href)
+        if not url.scheme and not url.netloc and url.path:
+            assert (path.parent / unquote(url.path)).exists(), href

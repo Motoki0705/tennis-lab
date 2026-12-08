@@ -15,8 +15,8 @@ spin ops install dispatcher              # 指定対象のunitだけ導入
 spin ops on agents
 spin ops off agents
 spin ops on dispatcher
-spin ops off report
-spin ops run triage                      # timerの有効化を変えずoneshotを単発実行
+spin ops off ci-watch
+spin ops run cleanup                     # timerの有効化を変えずoneshotを単発実行
 spin ops logs dispatcher --lines 100
 spin ops logs agents --follow
 spin ops legacy                          # tl の外で動く旧コードの一覧。あれば非0
@@ -30,13 +30,11 @@ user managerが停止していても、過去のjournalは読める。
 | 対象 | 役割 |
 |---|---|
 | `dispatcher` | 常駐supervisorと判定timer/service、既存dispatcher CLIのenable/shutdownを統合 |
-| `report` | 運用レポートの予定確認timer/service |
-| `triage` | 採用提案のissue化timer/service |
 | `ci-watch` | [main push CIの監視](../ci_watch/README.md#main-push-の監視)。agentsに含めない |
-| `agents` | dispatcher・report・triageの集合。同じ個別操作を順番に行う |
+| `agents` | dispatcherだけを含む集合。同じ個別操作を順番に行う |
 | `proposal-expiry` | 改善提案の[期限切れclose](../parent/README.md#改善提案の期限)を日次実行するtimer/service。agentsに含めない |
 | `parent-feedback` | [親運用フィードバック](../parent/README.md#親運用フィードバック)の3日周期の生成・終了を毎時確認するtimer/service。agentsに含めない |
-| `memory-autodream` | [共有memoryの定期保守](../shared_memory/README.md#autodream)を点検するtimer/service。agentsに含めない |
+| `parent-publications` | [親の監査記録](../worker_logs/README.md#通常操作と自動回収)の公開を5分ごとに再試行するtimer/service |
 | `cleanup` | 既存のmerge済みbranch整理timer/service。agentsに含めない。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md)。agentsに含めない |
 | `worktree-cleanup` | [作成から336時間のworktree強制削除](../worktree_cleanup/README.md)。毎日04:30 Asia/Tokyo。agentsに含めない |
@@ -120,8 +118,6 @@ user managerへの接続を操作前に確認する。bus接続不能・manager�
 | `exec_start` | managerが保持する実行入口。`tl <entry>` を使っているかを確認できる |
 
 適用されない値・空の値はnull。必須propertyの欠落をinactive/disabledで補わない。
-reportのtimer予定は予定確認の時刻で、実際のレポート生成slotは
-[ops-reportのschedule](../ops-report/README.md) で確認する。
 
 ## 対象の追加
 
@@ -142,6 +138,27 @@ serviceの `ExecStart` は `%h/.local/bin/tl <entry> …` とし、有効世代�
 処理の区切りで正常終了して新しい世代から起動し直す（[常駐serviceの入替え](../native/README.md#常駐serviceの入替え)）。
 `Target.status_file` を指定すると、state rootからの相対パスにあるjob固有JSONを
 `last_run` として状態に含める。未実行はnull、読込失敗はエラーとなる。
+
+## 撤去済みunit
+
+次のunitはソースごと撤去した。[install_units.sh](../install_units.sh) は、ホストにリンクが残っていると導入前に停止する。
+
+| unit | 撤去したもの |
+|---|---|
+| `tennis-lab-weekly-report.{service,timer}` | 旧週次レポート |
+| `tennis-lab-ops-report.{service,timer}` / `tennis-lab-ops-triage.{service,timer}` | 運用レポートと採用提案のissue化 |
+| `tennis-lab-memory-autodream.{service,timer}` | 共有memoryの定期保守 |
+
+ホストに残っている場合は、対象のstemごとに停止・無効化・リンク削除を行い、最後にdaemon-reloadする。
+
+```bash
+stem=tennis-lab-ops-triage                 # 残っているunitのstem
+systemctl --user disable --now "$stem.timer"
+systemctl --user stop "$stem.service"
+rm -f ~/.config/systemd/user/"$stem".{service,timer}
+rm -f ~/.config/systemd/user/timers.target.wants/"$stem.timer"
+systemctl --user daemon-reload
+```
 
 ## 検証
 

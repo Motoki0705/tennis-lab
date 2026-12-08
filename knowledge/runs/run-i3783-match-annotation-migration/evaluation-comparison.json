@@ -1,0 +1,18 @@
+{
+  "published": true,
+  "clips": 69,
+  "splits": {
+    "train": 47,
+    "val": 11,
+    "test": 11
+  },
+  "identity_rows": {
+    "accepted": 271,
+    "unresolved": 3,
+    "mixed_track": 2
+  },
+  "mismatches": 0,
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "splits_sha256": "7a31ae7875b3dad7c309ba7cf6e790e78f59838a5631e4b39a365ecf69102133",
+  "player_identity_sha256": "5822094dac5cc283c782c8722eacc5609a5d13235237ad730710115f5649b25c"
+}

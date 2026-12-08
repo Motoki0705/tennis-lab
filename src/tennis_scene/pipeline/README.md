@@ -61,22 +61,21 @@ component名の一覧は`contracts.STANDARD_COMPONENTS`が正本で、`pipeline.
 シーンを生成・採用する全recipeで `event_detection.method` を明示する。
 TensorRTのモデルexportではイベント方式の指定は不要。
 
-| `event_detection.method` | 注釈ディレクトリのスキーマ | 固定manifest（DATA root相対） | 出力 |
-|---|---|---|---|
-| `rule` | — | — | [SceneResult v3](../README.md#sceneresult-v3) |
-| `refiner` | — | — | SceneResult v3 |
-| `annotation` | `meiji_event_labels.v1.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v2/manifest.json` | SceneResult v3 |
-| `annotation` | `meiji_event_labels.v2.schema.json` | `tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v3/manifest.json` | [SceneResult v4](../README.md#sceneresult-v4) |
+| `event_detection.method` | 出力 |
+|---|---|
+| `rule` | [SceneResult v3](../README.md#sceneresult-v3) |
+| `refiner` | SceneResult v3 |
+| `annotation` | [SceneResult v4](../README.md#sceneresult-v4) |
 
 `rule` は[コート座標の規則](../ball_events/README.md)を使う。前後の速度を照合できたフレームと、短い欠測で接触位置を推定できたフレームが判定可能。
 `refiner` の `checkpoint` はCHECKPOINT root相対、`checkpoint_sha256` は完全ハッシュ、`fps_tolerance` は許容差Hz。
 実測59.94 fpsを許容するには `event_detection.fps_tolerance=0.06` を使う。3クラスの確率を返した全フレームが判定可能。
 
-`annotation` は `event_detection.annotation_directory` と `event_detection.annotation_benchmark_manifest` をDATA root相対で指定する。
-注釈ディレクトリに対応するスキーマを1つ置き、表の固定manifestのSHA-256、clip ID、全カメラのIDと映像SHA-256、元FPSと全フレーム数を照合する。
-注釈v2はmanifestに記録された元v1注釈のSHA-256も照合する。`unlabelable` は両端を含む範囲を判定不能とする。
-注釈のID・カメラ・根拠文は `payload.event_evidence` に、manifestのSHA-256は注釈の来歴に保存する。
-ベンチマークがDATA root外を指すローカルリンク上にある場合は、同じ内容のmanifestをDATA root内に置いて指定する。
+`annotation` は `event_detection.match_directory` に DATA root 相対の試合ディレクトリを指定する。
+`match_NNN/clip_NNN` のIDから `ai_annotation/ball_events/clip_NNN.json` を選び、クリップID、
+全カメラのIDと映像SHA-256、元FPSとフレーム数を照合する。保存形式は
+[`BallEventAnnotation`](../ball_events/annotation.py) が定義する。`unlabelable` は両端を含む範囲を判定不能とする。
+イベントID・除外理由・根拠は `payload.event_evidence` に、注釈のSHA-256と作成者はイベントの来歴に保存する。
 
 ## 実行計画と入口
 
@@ -125,7 +124,7 @@ dataset入口は`select_dataset_clips`・`resolve_dataset_clip`で選択・manif
 
 `recipe` は [`recipes/standard.py`](recipes/standard.py) のノードと依存bindingを選ぶ。省略時は `recipe=standard` を使う。FastHMRは身体復元の接続を、ECPoseは人物検出とpose特徴の接続を差し替え、他のノードは共通の宣言を使う。component overrideは選択した経路にあるノードへ適用する。
 
-別経路では、component store、dataset publication、単体実行の出力がそれぞれ従来の保存先の `recipes/<recipe>` に入る。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
+単体実行の別経路は `recipes/<recipe>` に保存する。試合内のクリップは同じ `scene/` に公開し、設定変更時は明示的に上書きする。モデル・実装・前処理の設定は該当ノードの成果の識別に使われ、下流は依存成果のdigestを参照する。
 
 `recipe=fasthmr` の入力、必要な資産、実行可能条件は [FastHMR](FASTHMR.md) を参照。
 `recipe=ecpose` の人物検出・COCO17出力の契約と設定は [ECPose](ECPOSE.md) を参照。
@@ -717,24 +716,28 @@ confidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS
 
 ## 成果物
 
-構造化clipのstoreの基点は`<clip>/annotations/tennis_scene/`で、呼び出し側が`store_root`で明示する。
+試合内のstoreの基点は `clips/clip_NNN/scene/`。試合全体の選手ID連結は `scene/player_identity/` に保存する。
 単独動画の入口（`store_root=None`）の基点は`cache.directory/<source digest>`。
 DINO＋ViTPose-H はこの基点に保存する。RF-DETR-L または RTMPose-X を選ぶ場合は、
-基点の `people-models/<detector>+<pose>/` に `scene.json`、export、公開マーカー、失敗記録を保存する。
-単一clip CLI の出力ディレクトリと、一括実行の既定の進捗ディレクトリにも同じ組合せ名を使う。
+単独動画の基点の `people-models/<detector>+<pose>/` に `scene.json` とexportを保存する。
 storeの場所を動画パスの形から推測しない。`cache.directory`はrun IDを含まないARTIFACT pathで、`cache.source=load`で再開できる。
 
 ```text
-annotations/tennis_scene/
+clips/clip_NNN/scene/
+├── annotation.json
 ├── scene.json
+├── configs/<config SHA-256>.yaml
 ├── components/<component>/<artifact ID>/<component>.json
 ├── components/<component>/<artifact ID>/array_0000.npy
 ├── exports/<scene artifact ID>/scene.npz
 ├── exports/<scene artifact ID>/scene.metadata.json
-└── run.json
+└── failure.json （失敗時）
 ```
 
 component JSONは出力schema/version、入力artifact参照、設定・資産・実装識別、source/時間軸、配列参照とchecksum、出自を記録する。
+展開済み設定のスナップショットは `configs/` に置く。`path_roots` が実行時に割り当てるルートの名前を示し、
+展開後の絶対パスは `settings` 内の `root` と相対 `path` で表す。
+試合内のcomponent記述とscene metadataは、試合の入力を試合相対パスで示す。外部資産の来歴にはファイル名と、資産を固定したSHA-256を記録する。
 camera scopeはnode名（例`ball_detection/cam0`）と実行identityに含む。
 資産identityは有効な機能が読むcheckpointのSHA-256で、ファイルが無ければdefinition構築時に停止する。
 大配列は`.npy`へ分離する。読み込みはmmapを使い、メモリにある同じartifactを再利用する。
@@ -744,7 +747,7 @@ camera scopeはnode名（例`ball_detection/cam0`）と実行identityに含む�
 中断途中の出力を下流へ渡さず、既存の完成artifactを上書きしない。
 `scene.json`の`artifacts`は採用版、`exports.scene`は完成した統合出力とその生成元を指す。
 v2では`scene_assembly`、v3・v4では`scene_assembly`に依存する`event_detection`を生成元とする。
-[明治4カメラのv5派生版](../README.md#明治4カメラの選手同一性注釈版)はv4のcomponent参照を引き継ぎ、exportを差し替える。
+選手IDを連結したexportは、採用中の再構成componentと自動連結サイドカーを参照する。
 採用componentが差し替わった時点で旧exportへの公開参照を外す。既存のimmutableなexportファイルは保持し、
 `scene.json`から統合sceneを読む際にも上流artifactの依存鎖が現採用版と一致するか検証する。
 `scene.npz`は派生した統合結果で、component間の受け渡しには使わない。

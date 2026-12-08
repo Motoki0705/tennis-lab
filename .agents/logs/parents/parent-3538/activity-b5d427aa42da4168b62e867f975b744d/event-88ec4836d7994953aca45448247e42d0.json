@@ -1,0 +1,81 @@
+{
+  "record": {
+    "data": {
+      "action_id": "abd97e4b86f7494aa579d5dae96db639",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=c11d082219a1ce64795fd931d09740ac7f8a2ba3537bbc7c2301de470c96d424; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; review_failed: [local path] --generation 000082-20488a342877 agent-runtime --agent codex --profile review --review-selection-file [local path] --cwd [local path] --prompt-file [local path] --out [local path] --mcp-config [local path] --json-schema [local path] --mode read-only --log-dir [local path] --run-dir [local path] exited 1: agent_exec: agent=codex mode=read-only profile=review model=gpt-6.2-sol effort=xhigh reason=runtime_error",
+      "verifies": []
+    },
+    "id": "88ec4836d7994953aca45448247e42d0",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b5d427aa42da4168b62e867f975b744d",
+      "delegation": null,
+      "issue": null,
+      "parent": 3538,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "9cb1f1f160884275afba43e0eb81f776"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-06T03:32:48.519260+00:00"
+      },
+      "recorded_at": "2026-12-06T03:32:48.519276+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 9
+    },
+    "replacements": 16,
+    "version": 2
+  }
+}

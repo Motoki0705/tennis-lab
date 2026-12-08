@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "4f17fe498bc84e46aae2368055815e50"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "学習用DataLoaderのworker数・seed・augmentation・batch・更新数を変えない。本番のguardは8 GiB・13 GiBのまま",
+          "expected_result": "比較結果、A0のfit・val結果と実測値・ハッシュ比較、#3188更新",
+          "id": "e9822ce7df8544b89789d4482ac7762a",
+          "instruction": "4 worker比較（10 GiB guard、本番に使わない）→本番fit（validation 0 worker、8 GiB guard、入口で入力ハッシュと指標の完全一致を照合）→実valをまとめて投入し、#3188を更新して実valを待つ。他の4条件のスクリプトも同じ経路にそろえる",
+          "operation": "continue_ai",
+          "summary": "primary担当が4 worker側の比較を10 GiB guardで測り、一致を入口で照合する本番fit（validation 0 worker）と実valを依存付きで投入する",
+          "target": "helper primary (draft PR #3188)"
+        }
+      ],
+      "reason": "4 workerのvalidationは最初のbatchの前にホスト8.776 GiBで止まり、0 workerは6.161 GiBで完走した。学習用workerの扱いを変えると学習側の経路に手が入るので、本番のvalidationだけを0 workerにする。worker数で入力と指標が変わらないことは、4 worker側の短縮計測を本番に使わない診断として10 GiBの上限（運用規則のMemoryMaxと同じ値）で測って確かめ、一致したら本番fitへ進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=260322943c90ed0b224d12772d2b0ce5abfb729c90e6a2627325b0dac8253183; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b58946e51d24462b97f57aa37cbde2c2",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3b70df30047347709bafc299bf2103b1",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T18:09:26.466753+00:00"
+      },
+      "recorded_at": "2026-12-04T18:09:26.466775+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -54,7 +54,7 @@ def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
     fake.chmod(0o755)
     output = p.root / "review-output.json"
     output.write_text(
-        json.dumps({"verdict": "approve", "summary": "確認済み", "major": []})
+        json.dumps({"summary": "確認済み", "blockers": [], "minors": [], "unchecked": []})
     )
     calls = p.root / "review-calls.jsonl"
     calls.touch()
@@ -67,17 +67,15 @@ def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
 
 
 def request(
-    p: ParentEnv, numbers: list[int], fake: Path, *, parent: int | str = 1, **extra: str
+    p: ParentEnv, numbers: list[int], fake: Path, *, parent: int | str = 1,
+    instruction: str | None = None, **extra: str
 ) -> dict[str, Any]:
     result = p.cli(
         "review-request",
         "--prs",
         *map(str, numbers),
         *p.review_flags(),
-        "--instruction-file",
-        p.note("全体の要件を確認する。"),
-        "--evidence-file",
-        p.note("差分と受入テストを確認した。"),
+        *(("--instruction", instruction) if instruction else ()),
         "--agent-exec",
         str(fake),
         "--wait",
@@ -110,30 +108,38 @@ def join_controller(state_file: Path) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
 
 
-def interrupt_review(p: ParentEnv, state_file: Path, *, when: str) -> None:
-    # Run the production controller with a process exit at one atomic write.
+def run_review_controller(
+    p: ParentEnv, state_file: Path, *, boundary: str
+) -> subprocess.CompletedProcess[str]:
     entry = """
 import os
 import sys
-from lib.ops_review import merge_gate_impl, parent_review_impl
+from lib.ops_review import merge_gate_impl, progression
+
+boundary = sys.argv[2]
+if boundary == 'publication_retry':
+    progression.GITHUB_RETRY_DELAYS = (0, 0)
+
+from lib.ops_review import parent_review_impl
 
 save = parent_review_impl.save
-boundary = sys.argv[2]
 
 def interrupt(path, value):
-    match = path.parent.name == 'review-1' and path.name == boundary
-    if match and boundary == 'result.json':
+    review = path.parent.name == 'review-1'
+    if review and path.name == 'result.json' and boundary == 'result.json':
         os._exit(75)
     save(path, value)
-    if match and boundary == 'execution.json':
+    if review and (path.name, boundary) in {
+        ('execution.json', 'execution.json'), ('result.json', 'saved_result')
+    }:
         os._exit(75)
 
 parent_review_impl.save = interrupt
 sys.argv[1:] = ['--state', sys.argv[1]]
 sys.exit(merge_gate_impl.main())
 """
-    process = subprocess.run(
-        [sys.executable, "-c", entry, str(state_file), when],
+    return subprocess.run(
+        [sys.executable, "-c", entry, str(state_file), boundary],
         cwd=p.repo,
         env=p.env,
         capture_output=True,
@@ -141,6 +147,10 @@ sys.exit(merge_gate_impl.main())
         timeout=30,
         check=False,
     )
+
+
+def interrupt_review(p: ParentEnv, state_file: Path, *, when: str) -> None:
+    process = run_review_controller(p, state_file, boundary=when)
     assert process.returncode == 75, process.stdout + process.stderr
 
 
@@ -164,13 +174,18 @@ def test_public_request_detached_review_merge_completion(
             pr["base"]["repo"]["default_branch"] = base
         p.save(remote)
         run_git(p.repo, "branch", "-m", "main", base)
-    result = request(p, numbers, fake)
+    focus = "移行時の既存データを重点確認する。" if base == "trunk" else None
+    result = request(p, numbers, fake, instruction=focus)
     assert result["status"] == "completed", result
     # No additional parent operation was needed between request and notification.
     assert result["prs"][0]["stage"] == "completed"
     assert len(calls.read_text().splitlines()) == 1
     # The controller launches the reviewer of the frozen policy (agents.conf).
-    launch = json.loads(calls.read_text())["args"]
+    review = json.loads(calls.read_text())
+    launch = review["args"]
+    assert review["context"]["instruction"] == (
+        focus or "親・子の要件、PRの差分と検証結果を確認してください。"
+    )
     assert launch[launch.index("--agent") + 1] == REVIEW_AGENT
     assert launch[launch.index("--profile") + 1] == "review"
     merged = [c for c in p.calls() if c[:2] == ["pr", "merge"]]
@@ -185,11 +200,22 @@ def test_public_request_detached_review_merge_completion(
     assert len([c for c in p.comments(100) if "broad_review" in c["body"]]) == 1
 
 
+@pytest.mark.parametrize("minor_only", [False, True])
 def test_ready_request_reviews_and_merges_without_waiting_for_ci(
-    parent_env: ParentEnv,
+    parent_env: ParentEnv, minor_only: bool,
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
+    minor = {"prs": numbers, "title": "説明を短くする", "detail": "同じ説明が二箇所にある。"}
+    if minor_only:
+        Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+            json.dumps({
+                "summary": "確認済み",
+                "blockers": [],
+                "minors": [minor],
+                "unchecked": ["任意の追加計測は未実施。"],
+            })
+        )
     remote = p.state()
     (pr,) = remote["prs"]
     pr["statusCheckRollup"] = [pending_python()]
@@ -214,6 +240,15 @@ def test_ready_request_reviews_and_merges_without_waiting_for_ci(
 
     saved = json.loads(progression_path(p, result).read_text())
     assert saved["review"]["stage"] == "accepted"
+    assert saved["decisions"] == []
+    assert [event["kind"] for event in result["events"]] == ["completed"]
+    assert saved["review"]["result"]["minors"] == ([minor] if minor_only else [])
+    (comment,) = p.comments(numbers[0])
+    if minor_only:
+        assert "\n### Minor\n\n- 説明を短くする" in comment["body"]
+        assert "\n### 未確認\n\n- 任意の追加計測は未実施。" in comment["body"]
+    else:
+        assert "\n### Minor" not in comment["body"]
     (merged,) = result["prs"]
     assert merged["stage"] == "completed" and merged["merge_head"] == head
 
@@ -246,8 +281,6 @@ def test_review_inspect_and_request_explain_draft_exclusion(
         *p.review_flags(),
         "--instruction",
         "受入条件を確認する。",
-        "--evidence-file",
-        p.note(),
         "--agent-exec",
         str(fake),
         ok=False,
@@ -302,8 +335,6 @@ def test_review_request_refuses_invalid_saved_peer_review(
         *p.review_flags(),
         "--instruction",
         "受入条件を確認する。",
-        "--evidence-file",
-        p.note(),
         "--agent-exec",
         str(fake),
         "--wait",
@@ -316,21 +347,28 @@ def test_review_request_refuses_invalid_saved_peer_review(
     assert (index.read_bytes(), path.read_bytes()) == before
 
 
-def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> None:
+def test_public_blocker_receipt_handoff_hold_and_withdraw(
+    parent_env: ParentEnv,
+) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps(
             {
-                "verdict": "major",
                 "summary": "修正が必要",
-                "major": [
+                "blockers": [
                     {
                         "prs": [999, *numbers, 999],
                         "title": "誤動作",
+                        "trigger": "HEADを更新して受入を実行する。",
+                        "failure": "検証していない版を警告なしで受理する。",
                         "detail": "修正して確認する。",
                     }
                 ],
+                "minors": [
+                    {"prs": numbers, "title": "整理候補", "detail": "将来の読みやすさのため。"}
+                ],
+                "unchecked": ["任意のローカル計測は未実施。"],
             }
         )
     )
@@ -342,24 +380,30 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     registry = path.parents[2] / "registry.json"
     before = registry.read_bytes(), path.read_bytes()
     status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
-    (major,) = status["progression_notifications"]
-    assert major["kind"] == "major" and major["acknowledged"] is False
-    assert major["delivery"]["state"] == "route_unavailable"
-    assert json.loads(p.cli("status").stdout)["progression_notifications"] == [major]
-    assert (
-        json.loads(p.cli("wait-merge", "--run-id", run, "--after", "0").stdout)[
-            "events"
-        ][0]["kind"]
-        == "major"
-    )
+    (target,) = status["prs"]
+    assert target["stage"] == "parent_wait"
+    assert target["resume_stage"] == "blocker_wait"
+    (notice,) = status["progression_notifications"]
+    assert notice["kind"] == "parent_wait" and notice["acknowledged"] is False
+    assert notice["reason"] == "blocker_creator_missing"
+    assert notice["delivery"]["state"] == "route_unavailable"
+    assert json.loads(p.cli("status").stdout)["progression_notifications"] == [notice]
     assert (registry.read_bytes(), path.read_bytes()) == before
-    finding = result["review"]["result"]["major"][0]
+    (finding,) = status["review"]["result"]["blockers"]
+    assert [entry["title"] for entry in status["review"]["result"]["minors"]] == ["整理候補"]
+    assert status["review"]["result"]["unchecked"] == ["任意のローカル計測は未実施。"]
     assert finding["prs"] == numbers and finding["related_prs"] == [999]
+    assert finding["trigger"] == "HEADを更新して受入を実行する。"
+    assert finding["failure"] == "検証していない版を警告なしで受理する。"
     saved = json.loads(
         (progression_path(p, result).parent / "review-1/result.json").read_text()
     )
-    assert saved["major"] == [finding]
+    assert saved["blockers"] == [finding]
     comment = p.comments(numbers[0])[0]["body"]
+    assert "\n### Blocker\n\n- 誤動作" in comment
+    assert f"**発生条件** {finding['trigger']}" in comment
+    assert f"**失敗の現れ方** {finding['failure']}" in comment
+    assert "\n### Minor\n\n- 整理候補" in comment
     assert f"対象 PR #{numbers[0]}。参照 PR #999。" in comment
     assert p.comments(999) == []
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
@@ -368,10 +412,23 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     p.env["CLAUDE_CODE_SESSION_ID"] = "fixture-review-successor"
     p.cli("handoff", "--accept", "--note-file", note)
     assert json.loads(p.cli("status").stdout)["progression_notifications"] == [
-        {**major, "generation": major["generation"] + 1}
+        {**notice, "generation": notice["generation"] + 1}
     ]
+    inbox = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "0").stdout
+    )
+    received = inbox["event"]
+    assert received["kind"] == "parent_wait" and received["run_id"] == run
+    assert received["blocker_responses"] == status["blocker_responses"]
+    assert inbox["next_actions"][0]["required_input"]["option"] == "--blocker-decisions"
+    replay = json.loads(p.cli("receive-worker", "--result-id", received["id"]).stdout)
+    assert replay["status"] == "already_received" and replay["event"] == received
+    held = json.loads(
+        p.cli("merge-hold", "--run-id", run, "--reason", "親の判断に切り替える").stdout
+    )
+    assert held["hold"]["reason"] == "親の判断に切り替える"
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
-        json.dumps({"verdict": "approve", "summary": "修正確認済み", "major": []})
+        json.dumps({"summary": "修正確認済み", "blockers": [], "minors": [], "unchecked": []})
     )
     rejected = p.cli(
         "merge-continue", "--rereview", "--instruction-file", p.note("再依頼"), ok=False
@@ -380,27 +437,326 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     result = json.loads(
         p.cli(
             "merge-continue",
-            "--instruction-file",
-            p.note("major修正とテストを確認した。"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "B1",
+                            "action": "withdraw",
+                            "reason": "対象仕様と再現条件を確認し、指摘を取り下げる。",
+                        }
+                    ],
+                }
+            ),
             "--wait",
+            entry=(
+                "-c",
+                """
+from lib.ops_review.progression_backend import ProgressionGitHub
+from parent import command_attempt
+from parent.cli_impl import main
+from parent.state import Store
+
+login = ProgressionGitHub.authenticated_login
+changed = False
+
+def login_during_registry_change(client):
+    global changed
+    if client._store is not None and not changed:
+        changed = True
+        with client.io_scope():
+            token = command_attempt.ACTIVE.set(None)
+            try:
+                with Store(client._store.directory).locked() as peer:
+                    peer.parents["o/r#1"]["launch_policy"] = {
+                        "schema_version": 1, "max_parallel_children": 3, "reason": "同時更新"
+                    }
+                    peer.save()
+            finally:
+                command_attempt.ACTIVE.reset(token)
+    return login(client)
+
+ProgressionGitHub.authenticated_login = login_during_registry_change
+raise SystemExit(main())
+""",
+            ),
         ).stdout
     )
     assert result["status"] == "completed", result
     join_controller(path)
-    notices = json.loads(p.cli("merge-status", "--run-id", run).stdout)[
-        "progression_notifications"
-    ]
+    (target,) = result["prs"]
+    assert target["stage"] == "completed"
+    assert len(result["decisions"]) == 1
+    registry_state = importlib.import_module("parent.state").Store(path.parents[2])
+    assert registry_state.read_record("o/r#1")["launch_policy"]["max_parallel_children"] == 3
+    status = json.loads(p.cli("merge-status", "--run-id", run).stdout)
+    assert "hold" not in status
+    notices = status["progression_notifications"]
     assert [(record["kind"], record["acknowledged"]) for record in notices] == [
-        ("major", True),
+        ("parent_wait", True),
         ("completed", False),
     ]
     assert (
         json.loads(p.cli("status").stdout)["progression_notifications"] == notices[1:]
     )
     assert len(calls.read_text().splitlines()) == 1
+    completed = json.loads(p.cli("receive-worker", "--timeout", "0").stdout)["event"]
+    assert completed["kind"] == "completed"
+    assert completed["merges"][0]["pr"] == numbers[0]
+    assert completed["blocker_responses"][0]["response"]["status"] == "withdrawn"
+    capture = importlib.import_module("decision_logs.capture")
+    records = capture.status(path.parents[2], "o/r", 1)["records"]
+    decisions = [
+        row["record"]["data"] for row in records if row["record"]["kind"] == "decision"
+    ]
+    reasons = {row["next_actions"][0]["summary"]: row["reason"] for row in decisions}
+    assert reasons["parent.merge-hold"] == "親の判断に切り替える"
+    assert reasons["parent.merge-continue"] == (
+        "PR #100 B1 (withdraw) — 対象仕様と再現条件を確認し、指摘を取り下げる。"
+    )
     inspected = json.loads(p.cli("review-inspect", "--prs", "100").stdout)
     assert inspected["prs"][0]["excluded_reason"] == "not_open"
     assert inspected["prs"][0]["history"][0]["changes"]["100"]["files"] == 0
+
+
+def test_abandon_closed_followup_keeps_blockers_and_accepts_the_merged_pr(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    (first,), fake, calls = prepared(p)
+    p.env["PARENT_MERGE_ADVANCE_BASE"] = "1"
+    shipped = request(p, [first], fake)
+    assert shipped["status"] == "completed"
+    join_controller(progression_path(p, shipped))
+    remote = p.state()
+    branch = remote["prs"][0]["head"]["ref"]
+    tree = p.repo / ".claude/worktrees/pr-0"
+    run_git(tree, "merge", "--ff-only", "main")
+    (tree / "change-0.txt").write_text("Unshipped follow-up\n")
+    run_git(tree, "commit", "-am", "Add a follow-up")
+    followup = first + 1
+    remote["prs"].append(p.pr(followup, 10, run_git(tree, "rev-parse", "HEAD"), branch))
+    remote["prs"][-1].update(mergeable=True, labels=[], merged=False)
+    p.save(remote)
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps(
+            {
+                "summary": "Unresolved follow-up finding",
+                "blockers": [
+                    {
+                        "prs": [followup],
+                        "title": "Defect",
+                        "trigger": "Run the updated workflow",
+                        "failure": "The command reports the wrong result",
+                        "detail": "Test fails.",
+                    }
+                ],
+                "minors": [],
+                "unchecked": [],
+            }
+        )
+    )
+    parked = request(p, [followup], fake)
+    path = progression_path(p, parked)
+    join_controller(path)
+    assert parked["status"] == "parent_wait"
+    run = parked["review_run_id"]
+    note = "The follow-up is withdrawn. The merged implementation remains in scope."
+    abandon = (
+        "merge-abandon",
+        "--run-id",
+        run,
+        "--pr",
+        str(followup),
+        "--reason",
+        note,
+    )
+    saved = path.read_bytes()
+    refused = p.cli(*abandon, ok=False)
+    assert "closed without merging" in refused.stdout + refused.stderr
+    assert path.read_bytes() == saved
+
+    remote = p.state()
+    remote["prs"][-1].update(state="closed", merged=True)
+    p.save(remote)
+    refused = p.cli(*abandon, ok=False)
+    assert "closed without merging" in refused.stdout + refused.stderr
+    assert path.read_bytes() == saved
+    remote["prs"][-1]["merged"] = False
+    p.save(remote)
+    pending = json.loads(path.read_text())
+    target = pending["targets"][str(followup)]
+    target.update(
+        resume_stage="repair_pending",
+        worker={"kind": "manual", "child": 10, "delegation_id": "fixture"},
+        attempts=[{"id": "pending-repair", "details": {"blocker_round": 1}}],
+    )
+    path.write_text(json.dumps(pending))
+    registry = importlib.import_module("parent.state").Store(path.parents[2])
+    with registry.locked():
+        registry.parents["o/r#1"]["tasks"]["10"]["repair_attempts"] = {
+            "pending-repair": {"launch_state": "reserved"}
+        }
+        registry.save()
+    refused = p.cli(*abandon, ok=False)
+    assert "termination is unconfirmed" in refused.stderr
+    with registry.locked():
+        registry.parents["o/r#1"]["tasks"]["10"]["repair_attempts"]["pending-repair"][
+            "launch_state"
+        ] = "capacity_deferred"
+        registry.save()
+    withdrawn = json.loads(p.cli(*abandon).stdout)
+    assert withdrawn["status"] == withdrawn["prs"][0]["stage"] == "withdrawn"
+    assert withdrawn["prs"][0]["withdrawal"]["head"] == remote["prs"][-1]["head"]["sha"]
+    (finding,) = withdrawn["blocker_responses"]
+    assert finding["finding"]["id"] == "B1"
+    assert finding["response"] == {
+        "status": "pr_withdrawn",
+        "reason": note,
+        "source": "parent",
+    }
+    saved = path.read_bytes()
+    p.cli(*abandon)
+    assert path.read_bytes() == saved
+    assert json.loads(p.cli("merge-parked").stdout)["runs"] == []
+    received = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "0").stdout
+    )
+    assert received["event"]["kind"] == "pr_withdrawn"
+    assert received["event"]["blocker_responses"] == withdrawn["blocker_responses"]
+
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert "verify-result --child 10 --pr" in template["facts"]["blocked"]
+    assert template["facts"]["verified_prs"] == []
+    p.cli(
+        "verify-result",
+        "--child",
+        "10",
+        "--pr",
+        str(first),
+        "--evidence-file",
+        p.note("Verified the shipped implementation and its regression tests."),
+    )
+    template = json.loads(p.cli("acceptance-template").stdout)
+    assert template["facts"]["verified_prs"] == [first]
+    spec = template["input"]
+    for criterion in spec["acceptance"]:
+        criterion.update(
+            state="met",
+            evidence="The verified merged implementation satisfies this requirement.",
+        )
+    assert (
+        json.loads(p.cli("release", "--ended", "--spec", p.spec(spec)).stdout)[
+            "assignment"
+        ]
+        == "ended"
+    )
+    assert len(calls.read_text().splitlines()) == 2
+    assert [call[2] for call in p.calls() if call[:2] == ["pr", "merge"]] == [
+        str(first)
+    ]
+
+    capture = importlib.import_module("decision_logs.capture")
+    records = [
+        r["record"] for r in capture.status(registry.directory, "o/r", 1)["records"]
+    ]
+    assert any(
+        r["kind"] == "decision"
+        and r["data"]["reason"] == note
+        and r["data"]["next_actions"][0]["summary"] == "parent.merge-abandon"
+        for r in records
+    )
+
+
+def test_withdraw_final_pending_pr_delivers_the_completed_merges(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    (first, second), fake, _ = prepared(p, count=2)
+    remote = p.state()
+    remote["prs"][1]["mergeable"] = False
+    p.save(remote)
+    result = request(p, [first, second], fake)
+    path = progression_path(p, result)
+    join_controller(path)
+    state = json.loads(path.read_text())
+    assert state["targets"][str(first)]["stage"] == "completed"
+    assert state["targets"][str(second)]["stage"] == "parent_wait"
+    run = result["review_run_id"]
+    remote = p.state()
+    remote["prs"][1].update(state="closed", merged=False)
+    p.save(remote)
+    reason = "The conflicting change was withdrawn."
+    abandoned = json.loads(
+        p.cli(
+            "merge-abandon",
+            "--run-id",
+            run,
+            "--pr",
+            str(second),
+            "--reason-file",
+            "-",
+            stdin=reason,
+        ).stdout
+    )
+    assert abandoned["status"] == "completed"
+    assert [e["kind"] for e in abandoned["events"][-2:]] == [
+        "pr_withdrawn",
+        "completed",
+    ]
+    receive = ("receive-worker", "--run-id", run, "--timeout", "0")
+    events = [json.loads(p.cli(*receive).stdout)["event"] for _ in range(2)]
+    by_kind = {event["kind"]: event for event in events}
+    assert set(by_kind) == {"pr_withdrawn", "completed"}
+    assert [m["pr"] for m in by_kind["completed"]["merges"]] == [first]
+    p.cli("merge-abandon", "--run-id", run, "--pr", str(second), "--reason", reason)
+    assert p.cli(*receive, ok=False).returncode == 124
+    capture = importlib.import_module("decision_logs.capture")
+    records = capture.status(path.parents[2], "o/r", 1)["records"]
+    assert any(
+        r["record"]["kind"] == "decision" and r["record"]["data"]["reason"] == reason
+        for r in records
+    )
+
+
+def test_merge_hold_refuses_running_legacy_controller(parent_env: ParentEnv) -> None:
+    p = parent_env
+    numbers, fake, _ = prepared(p)
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    run = result["review_run_id"]
+    path = progression_path(p, result)
+    join_controller(path)
+    running = json.loads(path.read_text())
+    running["status"] = "running"
+    running["review"].update(
+        stage="accepted",
+        result={
+            "summary": "No blockers",
+            "blockers": [],
+            "minors": [],
+            "unchecked": [],
+        },
+    )
+    running["targets"][str(numbers[0])].update(stage="dependency_wait")
+    path.write_text(json.dumps(running))
+    instruction = ("merge-hold", "--run-id", run, "--reason", "依存先の結論を確認する")
+
+    # A pinned legacy controller holds only the original progression lock.
+    with path.with_suffix(".lock").open("a") as legacy_lock:
+        fcntl.flock(legacy_lock, fcntl.LOCK_EX)
+        refused = p.cli(*instruction, ok=None)
+        assert refused.returncode == 2, refused.stdout
+        assert "without merge-hold support" in refused.stderr
+        assert "hold" not in json.loads(p.cli("merge-status", "--run-id", run).stdout)
+
+    gate = importlib.import_module("lib.ops_review.merge_gate_impl")
+    with gate.running_controller(path):
+        held = json.loads(p.cli(*instruction).stdout)
+        assert held["hold"]["reason"] == "依存先の結論を確認する"
+    assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
 
 @pytest.mark.parametrize("lease_order", ["already_waiting", "after_admission"])
@@ -417,9 +773,20 @@ def test_partial_continue_reports_a_sibling_pr_lease_conflict(
     requested = request(p, numbers, fake)
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     state_file = directory / "progressions" / requested["review_run_id"] / "state.json"
-    paused = json.loads(p.cli("wait-merge", "--after", "1", "--timeout", "10").stdout)
+    for _ in numbers:
+        event = json.loads(
+            p.cli(
+                "receive-worker",
+                "--run-id",
+                requested["review_run_id"],
+                "--timeout",
+                "10",
+            ).stdout
+        )["event"]
+        assert event["kind"] == "parent_wait"
     with state_file.with_suffix(".lock").open("a") as controller:
         fcntl.flock(controller, fcntl.LOCK_EX)  # join the controller
+    paused = json.loads(p.cli("merge-status").stdout)
     assert {pr["stage"] for pr in paused["prs"]} == {"parent_wait"}
     args = (
         "merge-continue",
@@ -510,23 +877,53 @@ sys.exit(main(sys.argv[2:]))
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
 
-@pytest.mark.parametrize("control", ["auto", "human"])
+@pytest.mark.parametrize("control", ["auto", "human", "legacy_ci_wait"])
 def test_public_human_controls_and_explicit_resume(
     parent_env: ParentEnv, control: str
 ) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
+    state = p.state()
     if control == "human":
-        state = p.state()
         state["prs"][0]["labels"].append({"name": "needs-human"})
-        p.save(state)
+    elif control == "legacy_ci_wait":
+        # Let review finish before the gate parks the PR.
+        state["prs"][0].update(mergeable=False, statusCheckRollup=[pending_python()])
+    p.save(state)
     result = request(
         p, numbers, fake, AGENT_AUTO_MERGE="0" if control == "auto" else "1"
     )
     assert result["status"] == "parent_wait", result
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
+    if control == "legacy_ci_wait":
+        path = progression_path(p, result)
+        join_controller(path)
+        saved = json.loads(path.read_bytes())
+        target = saved["targets"][str(numbers[0])]
+        assert saved["review"]["stage"] == "accepted"
+        assert target["stage"] == "parent_wait"
+        old_ci = {"status": "pending", "reasons": ["ci_python_pending"]}
+        target.update(
+            resume_stage="ci_wait",
+            reason="ci_timeout",
+            ci=old_ci,
+            ci_head=target["head_sha"],
+            ci_since=1000,
+        )
+        path.write_text(json.dumps(saved))
+        before = path.read_bytes()
+        status = json.loads(p.cli("merge-status").stdout)
+        (target,) = status["prs"]
+        assert (target["stage"], target["resume_stage"]) == ("parent_wait", "gate_wait")
+        assert target["stage_migration"] == {
+            "field": "resume_stage",
+            "from": "ci_wait",
+            "to": "gate_wait",
+        }
+        assert target["reason"] == "ci_timeout" and target["ci"] == old_ci
+        assert path.read_bytes() == before
     state = p.state()
-    state["prs"][0]["labels"] = []
+    state["prs"][0].update(labels=[], mergeable=True)
     p.save(state)
     result = json.loads(
         p.cli(
@@ -537,6 +934,10 @@ def test_public_human_controls_and_explicit_resume(
         ).stdout
     )
     assert result["status"] == "completed", result
+    if control == "legacy_ci_wait":
+        (target,) = result["prs"]
+        assert target["ci"] == old_ci
+        assert target["stage"] == "completed" and "resume_stage" not in target
     assert len(calls.read_text().splitlines()) == 1
 
 
@@ -712,7 +1113,8 @@ def test_machine_notifications_do_not_claim_parent_verification(
 
     p = parent_env
     numbers, fake, _ = prepared(p)
-    request(p, numbers, fake)
+    result = request(p, numbers, fake)
+    join_controller(progression_path(p, result))
     directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
     entries = captured(directory)
     results = [
@@ -838,24 +1240,73 @@ def test_private_review_text_is_not_published_or_rereviewed(
     numbers, fake, calls = prepared(p)
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps(
-            {"verdict": "approve", "summary": "Checked " + str(p.repo), "major": []}
+            {"summary": "Checked " + str(p.repo), "blockers": [], "minors": [], "unchecked": []}
         )
     )
     result = request(p, numbers, fake)
-    if result["status"] != "completed":
-        result = json.loads(
-            p.cli(
-                "wait-merge",
-                "--after",
-                str(result["events"][-1]["id"]),
-                "--timeout",
-                "30",
-            ).stdout
-        )
+    run = result["review_run_id"]
+    receipt = json.loads(
+        p.cli("receive-worker", "--run-id", run, "--timeout", "30").stdout
+    )
+    assert receipt["event"]["kind"] == "completed"
+    result = json.loads(p.cli("merge-status", "--run-id", run).stdout)
     assert result["status"] == "completed", result
+    assert [event["kind"] for event in result["events"]] == [
+        "publication_warning", "completed"
+    ]
     assert result["review"]["result"]["publication_errors"]
     assert not p.comments(100)
     assert len(calls.read_text().splitlines()) == 1
+
+
+def test_saved_minor_publication_recovers_before_merge(parent_env: ParentEnv) -> None:
+    p = parent_env
+    numbers, fake, calls = prepared(p)
+    (number,) = numbers
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps(
+            {
+                "summary": "Reviewed",
+                "blockers": [],
+                "minors": [
+                    {"prs": numbers, "title": "Shorten docs", "detail": "Repeated."}
+                ],
+                "unchecked": [],
+            }
+        )
+    )
+    result = request(p, numbers, fake, AGENT_AUTO_MERGE="0")
+    state_file = progression_path(p, result)
+    join_controller(state_file)
+    interrupt_review(p, state_file, when="saved_result")
+    assert (state_file.parent / "review-1/result.json").is_file()
+    earlier_events = len(json.loads(state_file.read_text())["events"])
+    assert p.comments(number) == []
+    assert p.state()["prs"][0]["state"] == "open"
+
+    remote = p.state()
+    remote["review_comment_faults"] = {str(number): ["unavailable", "response_lost"]}
+    p.save(remote)
+    recovered = run_review_controller(p, state_file, boundary="publication_retry")
+    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
+    result = json.loads(recovered.stdout)
+    assert result["status"] == "completed"
+    assert result["decisions"] == []
+    assert [e["kind"] for e in result["events"][earlier_events:]] == ["completed"]
+    assert "publication_errors" not in result["review"]["result"]
+    assert len(calls.read_text().splitlines()) == 1
+    (comment,) = p.comments(number)
+    assert "\n### Minor\n\n- Shorten docs" in comment["body"]
+    history = p.calls()
+    posts = [
+        i
+        for i, args in enumerate(history)
+        if f"repos/o/r/issues/{number}/comments" in args and "POST" in args
+    ]
+    assert len(posts) == 2
+    assert posts[-1] < next(
+        i for i, args in enumerate(history) if args[:2] == ["pr", "merge"]
+    )
 
 
 def test_saved_terminal_review_recovers_after_controller_error(
@@ -866,9 +1317,18 @@ def test_saved_terminal_review_recovers_after_controller_error(
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps(
             {
-                "verdict": "major",
+                "minors": [],
+                "unchecked": [],
                 "summary": "fix",
-                "major": [{"prs": numbers, "title": "problem", "detail": "verify fix"}],
+                "blockers": [
+                    {
+                        "prs": numbers,
+                        "title": "problem",
+                        "trigger": "Submit a valid result",
+                        "failure": "The accepted data is discarded",
+                        "detail": "verify fix",
+                    }
+                ],
             }
         )
     )
@@ -900,18 +1360,23 @@ def test_saved_terminal_review_recovers_after_controller_error(
             "merge-continue", "--instruction-file", p.note("recover"), "--wait"
         ).stdout
     )
-    assert recovered["review"]["result"]["verdict"] == "major"
+    assert recovered["review"]["result"]["blockers"]
     assert (
         json.loads((review_dir / "result.json").read_text())
         == recovered["review"]["result"]
     )
     assert len(p.comments(numbers[0])) == 1
     assert len(calls.read_text().splitlines()) == 1
+
     assert "merge" not in [c[1] for c in p.calls() if c[:1] == ["pr"]]
     join_controller(state_file)
     adopted_state = state_file.read_bytes()
     before_adoption = json.loads(adopted_state)
     before_adoption["review"] = {"round": 1, "stage": "running"}
+    target = before_adoption["targets"][str(numbers[0])]
+    target.pop("blocker_resolution")
+    target.update(stage="gate_wait")
+    target.pop("resume_stage")
     state_file.write_text(json.dumps(before_adoption))
     rejected = p.cli(
         "merge-continue",
@@ -928,8 +1393,20 @@ def test_saved_terminal_review_recovers_after_controller_error(
     final = json.loads(
         p.cli(
             "merge-continue",
-            "--instruction-file",
-            p.note("fixed and verified"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "B1",
+                            "action": "withdraw",
+                            "reason": "Agreed expected behavior",
+                        }
+                    ],
+                }
+            ),
             "--wait",
         ).stdout
     )
@@ -937,3 +1414,91 @@ def test_saved_terminal_review_recovers_after_controller_error(
     replay = request(p, numbers, fake)
     assert replay["review_run_id"] == result["review_run_id"]
     assert len(calls.read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize("boundary", ["result.json", "saved_result", "failed_round"])
+def test_withdraw_one_pr_and_recover_remaining_review(
+    parent_env: ParentEnv, boundary: str
+) -> None:
+    p = parent_env
+    (first, second), fake, calls = prepared(p, count=2)
+    if boundary == "failed_round":
+        result = request(
+            p,
+            [first, second],
+            fake,
+            REVIEW_AGENT_FINAL_EXIT="1",
+            REVIEW_RUNTIME_ERROR_MESSAGE="Codex backend 503 Service Unavailable",
+        )
+        path = progression_path(p, result)
+        join_controller(path)
+        assert json.loads(path.read_text())["status"] == "parent_wait"
+    else:
+        Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+            json.dumps(
+                {
+                    "summary": "Finding on the first PR only",
+                    "blockers": [
+                        {
+                            "prs": [first],
+                            "title": "Defect in A",
+                            "trigger": "Run A with valid input",
+                            "failure": "A returns an incorrect result without warning",
+                            "detail": "Fails the A contract.",
+                        }
+                    ],
+                    "minors": [],
+                    "unchecked": [],
+                }
+            )
+        )
+        result = request(p, [first, second], fake, AGENT_AUTO_MERGE="0")
+        path = progression_path(p, result)
+        join_controller(path)
+        interrupt_review(p, path, when=boundary)
+        interrupted = json.loads(path.read_text())
+        # The owner has already reconciled the controller failure to parent_wait.
+        interrupted["status"] = interrupted["review"]["stage"] = "parent_wait"
+        path.write_text(json.dumps(interrupted))
+    original_request = path.parent / "review-1/request.json"
+    saved_materials = original_request.read_bytes()
+    assert [pr["number"] for pr in json.loads(saved_materials)["prs"]] == [
+        first,
+        second,
+    ]
+    remote = p.state()
+    remote["prs"][0].update(state="closed", merged=False)
+    p.save(remote)
+    identifier = result["review_run_id"]
+    p.cli(
+        "merge-abandon",
+        "--run-id",
+        identifier,
+        "--pr",
+        str(first),
+        "--reason",
+        "Close the first PR and continue its sibling.",
+    )
+    retry = ("--retry-review", "1") if boundary == "failed_round" else ()
+    p.cli(
+        "merge-continue",
+        "--run-id",
+        identifier,
+        *retry,
+        "--instruction-file",
+        p.note("Continue the remaining PR."),
+        "--wait",
+    )
+    join_controller(path)
+    state = json.loads(path.read_text())
+    assert state["status"] == "completed", state
+    assert state["targets"][str(first)]["stage"] == "withdrawn"
+    assert state["targets"][str(second)]["stage"] == "completed"
+    assert original_request.read_bytes() == saved_materials
+    assert len(calls.read_text().splitlines()) == (2 if retry else 1)
+    assert set(state["review"]["result"]["reviewed_heads"]) == (
+        {str(second)} if retry else {str(first), str(second)}
+    )
+    if not retry:
+        (finding,) = state["targets"][str(first)]["withdrawal"]["blocker_responses"]
+        assert finding["response"]["status"] == "pr_withdrawn"

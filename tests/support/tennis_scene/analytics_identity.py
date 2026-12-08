@@ -1,26 +1,32 @@
-"""Promote small analytics ingest fixtures to a pinned v5 identity release."""
+"""Publish small match scenes with identity links for analytics tests."""
 
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
-from shutil import copytree
+from shutil import copytree, ignore_patterns
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_manifest import generate_match_manifest
+from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.sidecars import (
     IDENTITY_REGISTRY_SCHEMA,
     PLAYER_IDENTITY_LINKS_SCHEMA,
 )
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
+from src.utils.io import json_value
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     digest,
     write_json,
-    write_sums,
 )
+from tests.support.tennis_scene.match_scene_fixture import place_scene
 
 REGISTRY_IDS = ["p1", "p2", "p3", "p4"]
 TRACK_IDS = [15, 6, 24, 37]
@@ -66,6 +72,7 @@ def _write_archive_and_index(
     *,
     rebuilt: bool,
     damage: str | None,
+    court_gap: bool,
 ) -> None:
     archive = root / clip["exports"]["scene/scene"]["path"]
     metadata = root / clip["exports"]["scene/metadata"]["path"]
@@ -98,8 +105,11 @@ def _write_archive_and_index(
                 REGISTRY_IDS.index(interval["global_player_id"])
             )
     positions: NDArray[np.float32] = np.zeros((4, frames, 3), dtype=np.float32)
+    valid: NDArray[np.bool_] = np.ones((4, frames), dtype=np.bool_)
     side = 1 if clip["clip_id"].endswith("clip_012") else -1
     positions[:, :, 1] = (side * np.asarray([6, -4, 2, -8]))[:, None]
+    if court_gap and clip["clip_id"].endswith("clip_012"):
+        valid[3, 18:20] = False
     index_doc = json.loads(index.read_bytes())
     if rebuilt:
         positions[:, :, 1] *= 1.1
@@ -115,7 +125,7 @@ def _write_archive_and_index(
         _rebuild_event_component(index, index_doc, clip, arrays)
     arrays.update(
         player_position=positions,
-        player_valid=np.ones((4, frames), dtype=np.bool_),
+        player_valid=valid,
         player_track_ids=np.asarray(
             [row["player_track_id"] for row in rows], dtype=np.int32
         ),
@@ -154,7 +164,7 @@ def _rebuild_event_component(
     clip: dict[str, Any],
     arrays: dict[str, Any],
 ) -> None:
-    component = clip["ball_events"]["component"]
+    component = clip["event_component"]
     path = index.parent / component["path"]
     document = json.loads(path.read_bytes())
     document["artifact_id"] = component["artifact_id"] = "6" * 64
@@ -170,7 +180,6 @@ def _rebuild_event_component(
     component["sha256"] = digest(path)
     index_doc["artifacts"]["event_detection"] = component
     index_doc["exports"]["scene"]["inputs"]["event_detection"] = component
-    clip["ball_events"]["unlabelable_frames"] = int((~coverage).sum())
 
 
 def make_identity_fixture(
@@ -180,16 +189,17 @@ def make_identity_fixture(
     base_digest: str | None = None,
     rebuilt: bool = False,
     damage: str | None = None,
+    court_gap: bool = False,
+    automatic_only: bool = False,
 ) -> Path:
-    root: Path = inputs.root.with_name("identity-release")
-    copytree(inputs.root, root)
-    manifest_path = root / "manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
+    root = inputs.data_root / "identity-scene-seed"
+    copytree(inputs.scene_seed, root)
+    clips = deepcopy(inputs.clips)
     registry = root / "identity_registry.json"
     links = root / "player_identity_links.json"
     shared = {
         "registry_version": 1,
-        "identity_scope": "fixture/match",
+        "identity_scope": "match_001",
         "registry_ids": REGISTRY_IDS,
     }
     identity = {
@@ -203,12 +213,18 @@ def make_identity_fixture(
         registry, {**shared, "schema": IDENTITY_REGISTRY_SCHEMA, "schema_version": 1}
     )
     rows_by_clip = {
-        clip["clip_id"]: _rows(clip["clip_id"]) for clip in manifest["clips"]
+        clip["clip_id"]: _rows(clip["clip_id"]) for clip in clips
     }
     if rebuilt:
         for rows in rows_by_clip.values():
             for row in rows:
                 row["player_track_id"] += 100
+    reference_rows = {clip_id: [row.copy() for row in rows] for clip_id, rows in rows_by_clip.items()}
+    if automatic_only:
+        for rows in rows_by_clip.values():
+            for row in rows:
+                if row["status"] == "mixed_track":
+                    row.update(status="accepted", global_player_id="p1", purity="pure", frame_intervals=[])
     sidecar_rows = [
         {"clip_id": cid, **row}
         for cid, rows in rows_by_clip.items()
@@ -225,7 +241,7 @@ def make_identity_fixture(
             "links": sidecar_rows,
         },
     )
-    for clip in manifest["clips"]:
+    for clip in clips:
         _write_archive_and_index(
             root,
             clip,
@@ -233,19 +249,39 @@ def make_identity_fixture(
             rows_by_clip[clip["clip_id"]],
             rebuilt=rebuilt,
             damage=damage,
+            court_gap=court_gap,
         )
-    if rebuilt:
-        manifest["ball_events"]["unlabelable_frames"] = sum(
-            clip["ball_events"]["unlabelable_frames"] for clip in manifest["clips"]
+    match_root: Path = inputs.data_root / "identity-match" / inputs.layout.match_id
+    layout = MatchLayout(match_root)
+    copytree(inputs.match_directory, layout.root, ignore=ignore_patterns("scene", "manifest.json", "SHA256SUMS"))
+    links_sha = digest(links)
+    sidecars = layout.player_identity_store / links_sha
+    sidecars.mkdir(parents=True)
+    for path in (registry, links):
+        (sidecars / path.name).write_bytes(path.read_bytes())
+    tracked_refs = {}
+    for clip in clips:
+        place_scene(root, layout, clip, links_sha256=links_sha)
+        name = clip["clip_id"].split("/")[1]
+        scene = layout.clip_scene_dir(name)
+        index = scene / "scene.json"
+        document = json.loads(index.read_bytes())
+        store = ClipStore(scene, document["source"])
+        tracking = store.publish(
+            "multiview_tracking", {"fixture": name}, ArtifactCodec(dict),
+            schema="multiview_tracking", version=1, dependencies={},
+            identity={"fixture": name}, provenance={}, adopt=False,
         )
-    manifest.update(
-        benchmark_id="meiji_4cam/multiview-v6",
-        scene_schema_version=5,
-        player_identities={
-            "identity_registry": _ref(root, registry),
-            "player_identity_links": _ref(root, links),
-        },
-    )
-    write_json(manifest_path, manifest)
-    write_sums(root)
-    return root
+        document["artifacts"]["multiview_tracking"] = json_value(tracking)
+        write_json(index, document)
+        tracked_refs[name] = {
+            "num_frames": clip["frames"], "tracking_artifact_id": tracking.artifact_id,
+            "tracking_sha256": tracking.sha256, "per_player": reference_rows[clip["clip_id"]],
+        }
+    write_json(layout.evaluation_player_identity_json, {
+        "schema_version": 1, "match_id": layout.match_id, "source": "annotation",
+        "method": "fixture", "registry_ids": REGISTRY_IDS, "clips": tracked_refs,
+        "source_annotation_sha256": "a" * 64, "visual_review_sha256": "b" * 64,
+    })
+    generate_match_manifest(layout.root)
+    return match_root

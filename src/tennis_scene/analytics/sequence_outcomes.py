@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, replace
 
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip
 from src.tennis_scene.analytics.point_outcome.ground_truth import GroundTruthPoint
 from src.tennis_scene.analytics.statistics_attribution import Row
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount, Side, other_side
 
 SEQUENCE_BINDING = "sequence_binding"
 REVIEW_CONFLICT = "human_review_conflict"
+FIRST_SERVER_A = "first_server_a"
 
 
 @dataclass(frozen=True)
@@ -33,9 +35,55 @@ def opening_event(label: GroundTruthPoint) -> str | None:
     return label.serve_attempts[0].source_event_id if label.serve_attempts else None
 
 
-def _count(count: ScoreCount, flip: bool) -> dict[str, list[int]]:
+def sequence_reference_count(count: ScoreCount, first_server: Side) -> dict[str, list[int]]:
     values = count_to_dict(count)
-    return {field: counts[::-1] for field, counts in values.items()} if flip else values
+    return {field: counts[::-1] for field, counts in values.items()} if first_server == "B" else values
+
+
+def sequence_reference_side(side: Side, first_server: Side) -> Side:
+    """Name the ledger's first server A in the sequence coordinate system."""
+    return other_side(side) if first_server == "B" else side
+
+
+def sequence_reference_score(
+    winner: Side, server: Side, before: ScoreCount, after: ScoreCount, *, first_server: Side,
+) -> Row:
+    return {
+        "winner_team": sequence_reference_side(winner, first_server),
+        "server_team": sequence_reference_side(server, first_server),
+        "score_before": sequence_reference_count(before, first_server),
+        "score_after": sequence_reference_count(after, first_server),
+    }
+
+
+def bind_sequence_point(
+    projections: list[Row],
+    event_sources: dict[int, str],
+    anchor: str | None,
+    *,
+    opening_verified: bool,
+) -> SequenceOutcomeBinding:
+    """Bind one physical point by its opening contact before comparing values."""
+    if len(projections) != 1:
+        reason = (
+            "sequence_point_missing" if not projections else "sequence_point_ambiguous"
+        )
+        return SequenceOutcomeBinding(None, None, hold_reason=reason)
+    projection = projections[0]
+    point_id, projection_id = projection["point_id"], projection["id"]
+    if point_id is None:
+        return SequenceOutcomeBinding(
+            projection_id, None, hold_reason="sequence_point_unresolved"
+        )
+    if not opening_verified:
+        return SequenceOutcomeBinding(
+            projection_id, point_id, hold_reason="sequence_opening_end_unresolved"
+        )
+    if anchor is None or event_sources.get(projection["anchor_event_id"]) != anchor:
+        return SequenceOutcomeBinding(
+            projection_id, point_id, hold_reason="sequence_opening_contact_mismatch"
+        )
+    return SequenceOutcomeBinding(projection_id, point_id)
 
 
 def bind_sequence_outcome(
@@ -49,27 +97,11 @@ def bind_sequence_outcome(
     review_conflict: bool,
 ) -> SequenceOutcomeBinding:
     """Support one scoring point per clip, with A named by the opening serve."""
-    if len(projections) != 1:
-        reason = (
-            "sequence_point_missing" if not projections else "sequence_point_ambiguous"
-        )
-        return SequenceOutcomeBinding(None, None, hold_reason=reason)
-    projection = projections[0]
-    point_id, projection_id = projection["point_id"], projection["id"]
-    score = clip.confirmed
-    if point_id is None:
-        return SequenceOutcomeBinding(
-            projection_id, None, hold_reason="sequence_point_unresolved"
-        )
-    if not opening_verified:
-        return SequenceOutcomeBinding(
-            projection_id, point_id, hold_reason="sequence_opening_end_unresolved"
-        )
     anchor = opening_event(label)
-    if anchor is None or event_sources.get(projection["anchor_event_id"]) != anchor:
-        return SequenceOutcomeBinding(
-            projection_id, point_id, hold_reason="sequence_opening_contact_mismatch"
-        )
+    link = bind_sequence_point(projections, event_sources, anchor, opening_verified=opening_verified)
+    if link.hold_reason is not None:
+        return link
+    score = clip.confirmed
     if (
         score is None
         or score.winner is None
@@ -78,41 +110,28 @@ def bind_sequence_outcome(
         or clip.score_after is None
         or clip.match_point_key is None
     ):
-        return SequenceOutcomeBinding(
-            projection_id, point_id, hold_reason="confirmed_score_unavailable"
-        )
+        return replace(link, hold_reason="confirmed_score_unavailable")
     if (label.match_point_key, label.winner_team) != (
         clip.match_point_key,
         score.winner,
     ):
-        return SequenceOutcomeBinding(
-            projection_id, point_id, hold_reason="outcome_gt_score_mismatch"
-        )
+        return replace(link, hold_reason="outcome_gt_score_mismatch")
 
-    flip = first_server == "B"
-    reference = {
-        "winner_team": other_side(score.winner) if flip else score.winner,
-        "server_team": other_side(score.server) if flip else score.server,
-        "score_before": _count(score.before, flip),
-        "score_after": _count(clip.score_after, flip),
-    }
-    facts = projection["facts"]
+    reference = sequence_reference_score(
+        score.winner, score.server, score.before, clip.score_after, first_server=first_server,
+    )
+    facts = projections[0]["facts"]
     conflicts = tuple(
         field
         for field, value in reference.items()
         if (inferred := facts[field]["confirmed"]) is not None and inferred != value
     )
     if conflicts:
-        return SequenceOutcomeBinding(
-            projection_id,
-            point_id,
-            hold_reason="sequence_score_conflict",
-            conflicting_fields=conflicts,
-        )
+        return replace(link, hold_reason="sequence_score_conflict", conflicting_fields=conflicts)
     cause_hold = None
     inference = facts["terminal_cause"]["confirmed"]
     opening_end = next(
-        (event.court_side for event in clip.v4.events if event.source_event_id == anchor),
+        (event.court_side for event in clip.annotated_clip.events if event.source_event_id == anchor),
         None,
     )
     ledger_winner_end = (
@@ -133,9 +152,7 @@ def bind_sequence_outcome(
         and inference != label.terminal_cause
     ):
         cause_hold = "sequence_terminal_cause_conflict"
-    return SequenceOutcomeBinding(
-        projection_id, point_id, reference, terminal_hold_reason=cause_hold
-    )
+    return replace(link, score=reference, terminal_hold_reason=cause_hold)
 
 
 def reviewed_score_row(point: Row, label: Row, release: Row) -> Row:
@@ -163,3 +180,33 @@ def reviewed_score_row(point: Row, label: Row, release: Row) -> Row:
             },
         },
     }
+
+
+def point_contains_event(event: Row, point: Row, clip_point_count: int) -> bool:
+    start, end = point["start_frame"], point["end_frame"]
+    if (start is not None and event["frame"] < start) or (
+        end is not None and event["frame"] > end
+    ):
+        return False
+    if event["point_id"] == point["id"]:
+        return True
+    if event["point_id"] is not None:
+        return False
+    return (clip_point_count == 1 or (start is not None and end is not None)) and (
+        not event["adopted"]
+        or event["kind"] == "unknown"
+        or (
+            event["kind"] == "shot"
+            and event["provenance_json"].get("annotation_in_point") is True
+        )
+    )
+
+
+def events_for_point(ordered: Iterable[Row], point: Row, clip_point_count: int) -> list[Row]:
+    relevant = []
+    for event in ordered:
+        if point_contains_event(event, point, clip_point_count):
+            if event["kind"] == "shot" and event["point_id"] is None:
+                event = {**event, "in_point": False}
+            relevant.append(event)
+    return relevant

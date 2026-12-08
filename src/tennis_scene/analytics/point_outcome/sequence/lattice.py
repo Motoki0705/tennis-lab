@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import exp, inf, log1p
+from itertools import accumulate
+from math import exp, inf, isclose, log1p
+
+PATH_TIE_ABS_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,14 +120,17 @@ def _log_add(left: float, right: float) -> float:
 
 @dataclass(frozen=True, slots=True)
 class WeightedPaths:
+    # Edges present on every maximum-weight path, including after convergence.
     best: tuple[tuple[int, Arc], ...]
     # The sum of the masses for an event can be below one when it is optional.
     log_normalizer: float
     marginal: tuple[tuple[float, ...], ...]
+    optimal: tuple[tuple[int, Arc], ...]
 
 
 def weighted_paths(
-    lattice: Lattice, support: Reachability, *, players: float, repairs: float
+    lattice: Lattice, support: Reachability, *, players: float, repairs: float,
+    frozen_policy: bool = False,
 ) -> WeightedPaths:
     """Run Viterbi and sum-product on the same complete-path support."""
     alpha: list[dict[int, float]] = [{} for _ in lattice.layers]
@@ -147,15 +153,37 @@ def weighted_paths(
             score = best[start][arc.before] + weight
             if score > best[arc.stop].get(arc.after, -inf):
                 best[arc.stop][arc.after] = score
-                back[arc.stop][arc.after] = start, arc
-
-    end = len(lattice.layers) - 1
-    state = max(best[end], key=best[end].__getitem__)
-    path = []
-    while end:
-        start, arc = back[end][state]
-        path.append((start, arc))
-        end, state = start, arc.before
+                if frozen_policy:
+                    back[arc.stop][arc.after] = start, arc
+    peak = max(best[-1].values())
+    optimal: list[set[int]] = [set() for _ in lattice.layers]
+    optimal[-1].update(
+        state for state, score in best[-1].items()
+        if isclose(score, peak, rel_tol=0, abs_tol=PATH_TIE_ABS_TOLERANCE)
+    )
+    crossings = [0] * len(lattice.layers)
+    choices = []
+    for start in range(len(lattice.layers) - 2, -1, -1):
+        for arc, weight in zip(support.connected[start], weights[start], strict=True):
+            if arc.after in optimal[arc.stop] and isclose(
+                best[start][arc.before] + weight, best[arc.stop][arc.after],
+                rel_tol=0, abs_tol=PATH_TIE_ABS_TOLERANCE,
+            ):
+                optimal[start].add(arc.before)
+                crossings[start] += 1
+                crossings[arc.stop] -= 1
+                choices.append((start, arc))
+    active = tuple(accumulate(crossings))
+    agreed = tuple(edge for edge in reversed(choices) if active[edge[0]] == 1)
+    if frozen_policy:
+        end = len(lattice.layers) - 1
+        state = max(best[end], key=best[end].__getitem__)
+        ordered = []
+        while end:
+            start, arc = back[end][state]
+            ordered.append((start, arc))
+            end, state = start, arc.before
+        agreed = tuple(reversed(ordered))
 
     normalizer = -inf
     for score in alpha[-1].values():
@@ -172,4 +200,4 @@ def weighted_paths(
             )
             row.append(exp(alpha[start][arc.before] + suffix - normalizer))
         marginal[start] = tuple(row)
-    return WeightedPaths(tuple(reversed(path)), normalizer, tuple(marginal))
+    return WeightedPaths(agreed, normalizer, tuple(marginal), tuple(reversed(choices)))

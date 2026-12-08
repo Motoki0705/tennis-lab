@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "a521900c308e4577bab699c0edfafb50"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "実重みを GPU で動かさず、queue にも投入しない。#2702 のファイルは変更しない。PR はまだ作らない",
+          "expected_result": "HEAD、テスト結果、Co-DINO の再現と時間診断の表、速度 job の設計と GPU 時間の見積もり、Pareto・overlay の確認、接続の所見",
+          "id": "483777c71d6844a0b47383a3fa11e70e",
+          "instruction": "Co-DINO の予測を複写・照合・採点して #2702 の Recall を再現し、時間診断を加える。単フレーム対照と時系列モデルを1つの排他 job で測るスクリプトを作る（負荷記録と測り直しの基準を含む）。Pareto と overlay のスクリプトを用意し、Tennis Scene への接続を読むだけで確認する",
+          "operation": "continue_ai",
+          "summary": "primary: Co-DINO の取り込みと時間診断、同一job速度計測のスクリプト、Pareto・overlay の準備、Tennis Scene への接続の確認",
+          "target": "primary"
+        }
+      ],
+      "reason": "primary は assets を統合した（ce81302e）。逐次runner、native検出・native track の採点、ID診断、全件ジョブのスクリプト、TRT16 parity 検証を実装した。CPU テスト97件、規約テスト212件、knowledge 検証、CPU CI がすべて通った。速度の差は主に CPU 側の前処理の増加で、他の作業との時間帯の重なりも確認された。#2702 から Co-DINO Swin-L・ViT-L の PT16 全件予測が届いた（board 0006619ab54af54d711f6fd6f2864289、SHA-256 を親が照合済み）。Issue は #2702 の結果を対照に加え、単フレーム対照も同じ連続区間で速度を測り直すことを求める。TAQ・MeMOTR の重みの利用は人間の回答待ちのため、GPU を使わない準備を進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=5a34ed01a22ac1bc2bf1f3043c2bcddeddf4ac118807d307b5a55049ee6dd3ce; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "a4657f5483f541fba7c6fb452089b4d8",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "af59defc045649d2b3da6828c8e7a1c6",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T23:19:14.726912+00:00"
+      },
+      "recorded_at": "2026-12-01T23:19:14.726928+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "a7cb83ba4400432383f84b3323b07f19"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計35分以内、1 job 15分以内、GPU 13 GiB以内。ホストメモリはCogVideoX読込jobのみMemoryMax=18G、他は8 GiB以下・MemoryMax=10G。量子化・解像度・frame数の変更は人間の判断事項。本番準備・天候QA・1,024枚生成は投入しない",
+          "expected_result": "#3233更新、mesh QA、SDS本番形状のVRAMと秒/更新、W2の残りGPU時間の表",
+          "id": "3cffcf391dc24bb8ad0d36754545d365",
+          "instruction": "要求と結果のrequest_sourceが一致する場合だけ受け付ける形にclientを直すかリクエストを直し、CPUテストで固定する。NHT capture cacheの存在とSHAを確かめてからSDS jobを投入する。32視点のmesh QAと9 frame・720×480の雨・霧SDSの数更新を測り、W2の残りGPU時間をp10/p50/p90で出す",
+          "operation": "continue_ai",
+          "summary": "w2担当がNHT描画のsource契約を直し、mesh QAと本番形状SDSを依存順に通して費用を出す",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "W2は小型SDS（雨・霧各3更新、4.07〜4.49秒/更新、GPU総量最大10.22 GiB）と本番放出数MPM（259 tick）を通過し、累計0.3645 GPU時間。報告後に実行環境がexit 1で終わり自動再開されなかった。投入した3件は、NHT clientがarbitrary視点の描画結果をobserved以外として拒否して失敗し、その出力に依存したSDS本番形状2件も起動直後に失敗した。親が手動で再開し、契約の修正、依存順の明示、mesh QAと本番形状SDSの計測を進めさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=1355e66044428c34fb1f5e95e51fd69c406926fe9fa31cdfbe2ad2fcd5aeb487; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c2a68dd26f774125be46253094f9c57d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "db7ef0ba896341e28bd30a29429b5d61",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T12:55:41.401063+00:00"
+      },
+      "recorded_at": "2026-12-02T12:55:41.401089+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

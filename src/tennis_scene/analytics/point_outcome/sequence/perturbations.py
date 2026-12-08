@@ -1,4 +1,4 @@
-"""Replay the C23 B5 and E4 conditions using the frozen Meiji observations."""
+"""Apply the B5 and E4 evaluation conditions to match observations."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     shift_contacts,
 )
 from src.tennis_scene.analytics.geometry import BallTrajectory
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedEvent
 from src.tennis_scene.analytics.player_observations.candidates import (
     build_observations_from_windows,
 )
@@ -33,10 +33,10 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
     digest_json,
     read_unlabeled_observations,
+    reconstruction_row,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-    V6_MANIFEST,
-    MeijiObservations,
+from src.tennis_scene.analytics.point_outcome.sequence.match import (
+    MatchObservations,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
@@ -44,7 +44,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
 from src.tennis_scene.ball_events.rules import EVENT_KINDS, EventKind
 from src.tennis_scene.evaluation.ball3d.coverage import BallSamples
 from src.tennis_scene.evaluation.ball3d.degradation import uniform_missing
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.tennis_scene.match_manifest import read_match_inventory
 
 SEEDS = (42, 43, 44)
 LEVELS = {"B5": (0.001, 0.0025), "E4": (1, 2)}
@@ -91,7 +91,7 @@ Row = dict[str, Any]
 
 @dataclass(frozen=True, slots=True)
 class EditedObservations:
-    observed: MeijiObservations
+    observed: MatchObservations
     edits: dict[str, Row]
 
 
@@ -121,11 +121,11 @@ def edit_ball(
     }
 
 
-def covered_contacts(clip: V4Clip) -> dict[Contact, V4Event]:
+def covered_contacts(clip: AnnotatedClip) -> dict[Contact, AnnotatedEvent]:
     rows = [
         ((event.frame, cast(EventKind, event.kind)), event)
         for event in clip.events
-        if event.adopted_in_v4
+        if event.adopted
         and event.kind in EVENT_KINDS
         and clip.coverage[event.frame]
     ]
@@ -136,13 +136,13 @@ def covered_contacts(clip: V4Clip) -> dict[Contact, V4Event]:
 
 
 def edit_labels(
-    clip: V4Clip,
+    clip: AnnotatedClip,
     session: ObservationClip,
-    originals: dict[Contact, V4Event],
+    originals: dict[Contact, AnnotatedEvent],
     aligned: Sequence[AlignedContact],
     case: Condition,
     ordinal: int,
-) -> tuple[V4Clip, Row, tuple[ContactProposal, ...]]:
+) -> tuple[AnnotatedClip, Row, tuple[ContactProposal, ...]]:
     edited = (
         delete_contacts(aligned, frozenset())
         if case.axis == "E-control"
@@ -237,7 +237,7 @@ def edit_labels(
 
 
 def prepare_condition(
-    meiji: Path, original: MeijiObservations, case: Condition
+    directory: Path, original: MatchObservations, case: Condition
 ) -> EditedObservations:
     if case not in CONDITIONS:
         raise ValueError(f"Unknown C23 evaluation condition: {case}")
@@ -247,15 +247,6 @@ def prepare_condition(
     release = original.release
     labels = {clip.clip_id: clip for clip in release.clips}
     ordinals = {key: i for i, key in enumerate(sorted(labels))}
-    root = meiji / "benchmarks/multiview-v6"
-    rows = (
-        {
-            row["clip_id"]: row
-            for row in read_pinned_json(root / "manifest.json", V6_MANIFEST)["clips"]
-        }
-        if case.axis in ("E-control", "E4")
-        else {}
-    )
     views, edits = [], {}
     for clip in original.match.clips:
         key = clip.clip_id
@@ -264,7 +255,7 @@ def prepare_condition(
         if case.axis == "B5":
             track, edits[key] = edit_ball(track, case, ordinals[key])
         else:
-            session = read_unlabeled_observations(root, rows[key])
+            session = read_unlabeled_observations(directory, reconstruction_row(labels[key]))
             if not (
                 np.array_equal(
                     session.arrays["ball_3d"], track.positions, equal_nan=True
@@ -296,15 +287,12 @@ def prepare_condition(
 
 
 def rebuild_player_observations(
-    meiji: Path, observed: MeijiObservations, fixed: Row
+    directory: Path, observed: MatchObservations, fixed: Row
 ) -> Row:
     """Use the edited tracks and contacts for C16's player evidence as in C23."""
-    root = meiji / "benchmarks/multiview-v6"
-    manifest = read_pinned_json(root / "manifest.json", V6_MANIFEST)
-    inputs = FrozenInputs(root, manifest, observed.release)
-    identity = inputs.identity(
-        "match_default", auto_binding_sha256=fixed["input_sha256"]["auto_binding"]
-    )
+    inventory = read_match_inventory(directory, manifest_sha256=observed.release.manifest_sha256)
+    inputs = FrozenInputs(inventory, observed.release)
+    identity = inputs.identity("match_default")
     tracks = {clip.clip_id: clip.track for clip in observed.match.clips}
     rebuilt: Row = build_observations_from_windows(
         observed.release,

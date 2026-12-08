@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "5696426f6bd84b37bc9f05ba7596ea0d",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.improvement; artifact=command response; content_sha256=aa2c2f461c852c9d798c5cbb59e1f469f04bcf0a15f502b0eb7ba9435eb238a0; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "134e0e99aeb043858232c96e3f46ab7d",
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.improvement: success; {\n  \"candidate_id\": \"I-2882-discovery-9ddc4b236ae0f2bf\",\n  \"child\": 2882,\n  \"revision\": 1\n}",
+      "verifies": []
+    },
+    "id": "07054abb736046c4bf7146380f850048",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b5adc2442f484779a64d1fe4af0b6288",
+      "delegation": null,
+      "issue": null,
+      "parent": 2882,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T14:33:20.755164+00:00"
+      },
+      "recorded_at": "2026-12-02T14:33:20.755179+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

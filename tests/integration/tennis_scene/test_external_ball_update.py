@@ -20,8 +20,8 @@ from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS, ball_event_met
 from src.tennis_scene.generate_dataset.manifest import (
     ClipManifest,
     DatasetClipRecord,
-    DatasetManifest,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.court.camera_alignment import (
     CameraAlignmentOutput,
 )
@@ -48,7 +48,6 @@ from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.pipeline.orchestration.clip_inputs import resolve_dataset_clip
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     completed_annotation,
     publish_annotation,
 )
@@ -69,6 +68,7 @@ from src.utils.io import json_value, load_json, write_json_atomic
 from src.utils.video import VideoInfo
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 
 def _saved_clip(tmp_path, monkeypatch, mode):
@@ -81,15 +81,15 @@ def _saved_clip(tmp_path, monkeypatch, mode):
 
     record = DatasetClipRecord(
         source.clip_id,
-        "video_000",
-        "clip_a",
-        f"videos/{source.clip_id.rsplit('/', 1)[0]}/clips/clip_a",
+        "match_001",
+        "clip_000",
+        "clips/clip_000",
         len(source.videos),
         source.num_frames,
         source.fps,
         *source.size,
     )
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
     clip = dataset / record.path
     (clip / "media").mkdir(parents=True)
     videos = []
@@ -98,28 +98,11 @@ def _saved_clip(tmp_path, monkeypatch, mode):
         path.hardlink_to(video.path)
         videos.append(replace(video, path=path))
     source = replace(source, videos=tuple(videos))
-    write_json_atomic(
-        clip / "clip.json",
-        {
-            "version": 2,
-            "dataset_id": "fixture",
-            "clip_id": record.clip_id,
-            "video_id": record.video_id,
-            "clip_name": record.clip_name,
-            "fps": record.fps,
-            "num_frames": record.num_frames,
-            "width": record.width,
-            "height": record.height,
-            "global_start_sec": 0,
-            "global_end_sec": record.num_frames / record.fps,
-            "camera_ids": source.camera_ids,
-            "video_paths": [str(p.relative_to(clip)) for p in source.paths],
-            "cameras": [],
-            "sync_source": "fixture",
-            "exported_at": "2026-11-24T00:00:00Z",
-        },
+    write_clip_metadata(
+        dataset, source.clip_id, cameras=len(source.camera_ids), frames=source.num_frames,
+        fps=source.fps, width=source.size[0], height=source.size[1],
     )
-    store = ClipStore(clip / ANNOTATION_RELATIVE_DIR, json_value(source))
+    store = ClipStore(clip / "scene", json_value(source))
     cal_ref = store.publish(
         "court_calibration",
         cal,
@@ -149,40 +132,34 @@ def _saved_clip(tmp_path, monkeypatch, mode):
     for i, camera in enumerate(cameras):
         pixel, front = camera.project(truth)
         assert front
-        key = f"{record.clip_name}_{camera.camera_id}"
         frames = [
             {
                 "frame": t,
-                "x": float(pixel[0]) if i == 0 or t < record.num_frames - 1 else -1,
-                "y": float(pixel[1]),
-                "status": ("observed", "estimated", "candidate_supported")[i],
-                "visible_in_frame": False,
+                "xy": [float(pixel[0]) if i == 0 or t < record.num_frames - 1 else -1, float(pixel[1])],
+                "state": ("observed", "estimated", "candidate_supported")[i],
+                "reported_visibility": False, "confidence": None, "time_seconds": None,
+                "pts": None, "support_frames": None, "occlusion": None, "break_before": None, "notes": None,
             }
             for t in range(record.num_frames)
         ]
-        streams[key] = {
-            "input_file": f"{key}.mp4",
-            "frame_count": record.num_frames,
-            "fps": record.fps,
-            "width": record.width,
-            "height": record.height,
+        streams[camera.camera_id] = {
+            "input_file": f"{camera.camera_id}.mp4",
+            "source": None, "target": None, "metadata": None,
             "frames": frames,
         }
-    positions = tmp_path / "clip_a_ball_positions.json"
+    positions = MatchLayout(dataset).ball_positions_json(record.clip_name)
     write_json_atomic(
         positions,
         {
-            "cameras": streams,
-            "metadata": {
-                "fps": record.fps,
-                "total_cameras": record.num_cameras,
-                "frames_per_camera": record.num_frames,
-            },
+            "schema_version": 1, "clip_id": record.clip_id, "created_by": "fixture",
+            "coordinate_system": "native_pixels_top_left", "width": record.width,
+            "height": record.height, "fps": record.fps, "num_frames": record.num_frames,
+            "cameras": streams, "metadata": None,
         },
     )
     if mode == "fallback":
         write_json_atomic(
-            clip / "annotations/tennis_scene.failure.json",
+            clip / "scene/failure.json",
             {
                 "clip_id": record.clip_id,
                 "error": "ReconstructionUnavailable: side evidence insufficient",
@@ -300,7 +277,7 @@ def test_external_ball_swaps_both_pointers_and_reuses_the_saved_scene(
         (tmp_path / "hardlinked-annotation.json").hardlink_to(
             store.root / "annotation.json"
         )
-    dataset = tmp_path / "dataset"
+    dataset = tmp_path / "match_001"
 
     def publish():
         return update_clip(dataset, record, positions, court, "fixture-code")
@@ -320,7 +297,6 @@ def test_external_ball_swaps_both_pointers_and_reuses_the_saved_scene(
         assert not (store.root / "components/external_ball_positions").exists()
         return
 
-    DatasetManifest("fixture", {record.clip_id: record}).save(dataset)
     manifest = ClipManifest.load(dataset / record.path)
     inputs = resolve_dataset_clip(dataset, record)
     review = SLCSDatasetReviewService(dataset)
@@ -348,7 +324,7 @@ def test_external_ball_swaps_both_pointers_and_reuses_the_saved_scene(
         with pytest.raises(ScenePointerUpdateError, match=message):
             load_slcs_annotation(manifest)
         with pytest.raises(ScenePointerUpdateError, match=message):
-            review.payload(record.video_id, record.clip_name)
+            review.payload(record.match_id, record.clip_name)
         with pytest.raises(ScenePointerUpdateError, match=message):
             completed_annotation(inputs, {"schema": "fixture"})
 
@@ -470,22 +446,17 @@ def test_external_ball_cli_validates_paths_before_publishing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     court, record, _, store, _, _ = _saved_clip(tmp_path, monkeypatch, "fallback")
-    DatasetManifest("fixture", {record.clip_id: record}).save(tmp_path / "dataset")
     before = ScenePointers.read(store.root)
     monkeypatch.chdir(tmp_path)
     selection = [
-        "--dataset",
-        "dataset",
-        "--video",
-        record.video_id,
+        "--match-directory",
+        record.match_id,
         "--clip",
         record.clip_name,
     ]
     publish = [
         "publish",
         *selection,
-        "--positions",
-        ".",
         "--side-store",
         "side",
         "--side-digest",
@@ -494,7 +465,7 @@ def test_external_ball_cli_validates_paths_before_publishing(
         str(court.court.root),
     ]
     with pytest.raises(PathContractError, match="report output must be a file"):
-        main([*publish, "--report", "dataset"])
+        main([*publish, "--report", "match_001"])
     assert ScenePointers.read(store.root) == before
     assert not (store.root / "components/external_ball_positions").exists()
 

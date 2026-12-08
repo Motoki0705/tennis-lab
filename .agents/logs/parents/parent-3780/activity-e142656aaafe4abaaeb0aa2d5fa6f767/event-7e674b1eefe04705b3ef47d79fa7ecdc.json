@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3527fb7c1d401728e4fab3deab9f2e91986d5242b8a8617fd17ef52ed103a6fe",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3783"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "a74f5b55d38241b38ee334e9b6133a15",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3783"
+        }
+      ],
+      "reason": "# 親の判断（#3783）\n\n報告された2点について判断を渡す。どちらも親Issueの合意（既存のAI注釈は作り直さず変換して引き継ぐ、保存形式は版名のない1つ、人の成果とAIの成果を分ける）の範囲内。\n\n## 1. ボール2Dの保存形式: 情報を落とさない1つの形式へ拡張する\n\n既存の注釈を現行のCodex注釈経路の形式へ丸めることはしない。`ai_annotation/ball_positions/clip_NNN.json` を、既存の注釈とCodex注釈経路の出力の両方を情報を落とさずに表せる1つの形式として定義する。\n\n- フレームごとに、元の座標（画像の範囲外を含む。丸め・切り詰めをしない）、状態（`observed`・`interpolated`・`candidate_supported`・`estimated` と、Codex経路が持つ座標なしの状態）、信頼度、報告された可視性、内挿の根拠フレームを持てるようにする。作成元が持たない項目は `null` とし、既定値で埋めない。\n- 作成者（モデル名または「不明な外部AI」）、座標系、画像サイズ、fps、フレーム数をファイルに記録する。作成者の項目が元データにないものは、推測で埋めず不明として記録する。\n- 読み手は1つにする。どのフレームを三角測量に使うかは、ファイルに記録された事実（状態・可視性・信頼度・座標）から1つの規則で決まるようにし、作成元の名前による暗黙の分岐を置かない。規則が作成元ごとに異ならざるを得ない場合は、実装を進める前に相違点を `needs_parent` で返す。\n- 既存69クリップ（修正版3クリップは修正版）について、新しい読み手が下流へ渡すボール観測（座標・採否・棄却理由）が、現行の外部ボール取り込み（`src/tennis_scene/pipeline/imports/external_ball_positions.py` の経路）と全カメラ・全フレームで一致することを検証する。これが受入条件「元の座標と状態を保持」の証拠になる。\n- Codex注釈経路の保存済み注釈からこの形式へ書き出す変換を実装し、fixtureで往復（書き出し→読み込み→現行経路と同じ採否）を検証する。Codexの呼び出しや注釈の作り直しはしない。1コマンド入口への接続は後続の子 #3786 が扱う。\n- 旧形式専用の読み手は、新しい読み手へ切り替えたうえで同じPRで削除する。\n\n## 2. 終了原因: 所有者による最初の訂正も人のレビューとして保存する\n\n確定版v1を作ったときの所有者の訂正（1ポイント、`human_corrected`）は人の作業なので、37ポイントのレビューと同じ `human_annotation/point_outcome_review.json` に入れる。\n\n- 2回のレビューを、行われた順序と日付・レビュー者の種別が分かる形で1ファイルに保存する。AIの推定に人のレビューを順に適用した結果が、最新の確定版（v2）と69ポイントすべて項目単位で一致することを受入の証拠にする。v1との一致は途中経過の確認として記録に残せば足りる。\n- 確定版そのものは保存しない（コードで合成する）。合成の規則を結果に合わせて調整しない方針は変えない。\n- 公開物にレビュー者の氏名を書かない。種別（人）と役割だけを記録する。\n\n## 続き\n\n上の判断で残りを進める。AI注釈の本配置、終了原因レビューの画面・素材とanalytics取り込み、未実施だったコーパス実データテストとanalyticsの移行後検証、実装PRと記録専用PRまでを完了させる。\n\n- 画面を触るときに、編集画面下部の案内文に残る旧語「dataset登録」を現在の用語へ直す。\n- 範囲・データの扱い（既存データを変更・移動・削除しない、新規作成は `match_001` の `ai_annotation/`・`human_annotation/point_outcome_review.json`・`evaluation/` のみ）、分岐と停止条件、公開に関する注意は最初の指示どおり。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4603fef5a3aa4d638306273de4ea97f8",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=d4ed94e14ce91cd84416f5ac3b5ac5923f7712ead9b1cc9651ff599621cd2e14; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7e674b1eefe04705b3ef47d79fa7ecdc",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e142656aaafe4abaaeb0aa2d5fa6f767",
+      "delegation": {
+        "key": "d-43fb855921a746aea8dba8412e35a2a5",
+        "turn": 2
+      },
+      "issue": 3783,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T17:13:24.859480+00:00"
+      },
+      "recorded_at": "2026-12-07T17:13:24.859500+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

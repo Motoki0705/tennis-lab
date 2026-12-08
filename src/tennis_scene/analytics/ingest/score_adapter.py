@@ -1,36 +1,32 @@
-"""Join the frozen timeline to the official Clip Studio point ledger."""
+"""Join the frozen timeline to the official Human Annotation point ledger."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from math import isclose
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.ingest.v4_reader import (
-    V4Clip,
-    V4Release,
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedClip,
+    AnnotatedMatch,
 )
-from src.tennis_scene.clip_studio.project import (
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.evaluation.match import read_match_splits
+from src.tennis_scene.human_annotation.project import (
     Clip,
     ClipScore,
-    ClipStudioProjects,
     MatchSettings,
     ScoreStatus,
 )
-from src.tennis_scene.clip_studio.score_chain import score_views
+from src.tennis_scene.human_annotation.score_chain import score_views
+from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.tennis_scoring import ScoreCount, advance_point, match_over
 
 TIME_TOLERANCE_SEC = 1e-9
 POINT_KEY = "point"
-MEIJI_PROJECTS_SHA256 = (
-    "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0"
-)
-
-
 @dataclass(frozen=True)
 class PointIdentityHold:
     reason: str
@@ -45,7 +41,7 @@ class PointIdentityHold:
 
 @dataclass(frozen=True)
 class ScoredClip:
-    v4: V4Clip
+    annotated_clip: AnnotatedClip
     recorded_score: ClipScore | None
     score_after: ScoreCount | None
     match_point_key: str | None
@@ -66,7 +62,7 @@ class ScoredClip:
 
 @dataclass(frozen=True)
 class ScoredVideo:
-    release: V4Release
+    release: AnnotatedMatch
     projects_sha256: str
     match: MatchSettings
     sources: tuple[dict[str, str | float], ...]
@@ -115,18 +111,15 @@ class ScoredVideo:
         return self.chain_continuous and self.reached_match_end is True
 
 
-def _project_sources(clip: V4Clip, sources: tuple[dict[str, str | float], ...]) -> None:
+def _project_sources(clip: AnnotatedClip, sources: tuple[dict[str, str | float], ...]) -> None:
     by_camera = {source["camera_id"]: source for source in sources}
     if by_camera.keys() != set(clip.clip.camera_ids):
-        raise ValueError(f"{clip.clip_id}: camera IDs disagree with projects.json")
+        raise ValueError(f"{clip.clip_id}: camera IDs disagree with match registration")
     for camera in clip.clip.cameras:
         saved = by_camera[camera["camera_id"]]
-        relative = Path(str(saved["path"])).parts
         raw_path, offset = camera.get("source_path"), camera.get("offset_sec")
         if (
-            not isinstance(raw_path, str)
-            or not Path(raw_path).is_absolute()
-            or Path(raw_path).parts[-len(relative) :] != relative
+            raw_path != saved["path"]
             or (type(offset) is not int and type(offset) is not float)
             or not isclose(
                 offset,
@@ -140,19 +133,19 @@ def _project_sources(clip: V4Clip, sources: tuple[dict[str, str | float], ...]) 
             )
 
 
-def _time_errors(clip: V4Clip, project_clip: Clip) -> tuple[float, float]:
+def _time_errors(clip: AnnotatedClip, project_clip: Clip) -> tuple[float, float]:
     start = abs(clip.global_start_sec - project_clip.start_sec)
     end = abs(clip.global_end_sec - project_clip.end_sec)
     if max(start, end) > TIME_TOLERANCE_SEC:
         raise ValueError(
-            f"{clip.clip_id}: source time mismatch with projects.json "
+            f"{clip.clip_id}: source time mismatch with saved rally interval "
             f"(start error {start:.12g} s, end error {end:.12g} s)"
         )
     return start, end
 
 
 def _overlapping_events(
-    clip: V4Clip, start: float, end: float
+    clip: AnnotatedClip, start: float, end: float
 ) -> list[tuple[float, tuple[str, str | None, int | None]]]:
     return [
         (time, (event.kind, event.subtype, event.court_side))
@@ -164,7 +157,7 @@ def _overlapping_events(
     ]
 
 
-def _same_source_point(left: V4Clip, right: V4Clip, start: float, end: float) -> bool:
+def _same_source_point(left: AnnotatedClip, right: AnnotatedClip, start: float, end: float) -> bool:
     if (left.global_start_sec, left.global_end_sec) == (
         right.global_start_sec,
         right.global_end_sec,
@@ -182,7 +175,7 @@ def _same_source_point(left: V4Clip, right: V4Clip, start: float, end: float) ->
 
 
 def _canonical_clips(
-    timeline: list[Clip], v4_clips: dict[str, V4Clip]
+    timeline: list[Clip], annotated_clips: dict[str, AnnotatedClip]
 ) -> tuple[list[Clip], dict[str, str], dict[str, PointIdentityHold]]:
     representative: dict[str, str] = {}
     held: dict[str, PointIdentityHold] = {}
@@ -194,19 +187,19 @@ def _canonical_clips(
         if score is None or score.status != "confirmed":
             unique.append(clip)
             continue
-        v4 = v4_clips[clip.name]
+        annotated_clip = annotated_clips[clip.name]
         matches: set[str] = set()
         same_before: set[str] = set()
         for previous in confirmed:
-            source = v4_clips[previous.name]
+            source = annotated_clips[previous.name]
             start, end = (
-                max(source.global_start_sec, v4.global_start_sec),
-                min(source.global_end_sec, v4.global_end_sec),
+                max(source.global_start_sec, annotated_clip.global_start_sec),
+                min(source.global_end_sec, annotated_clip.global_end_sec),
             )
             if start >= end:
                 continue
             canonical = representative[previous.name]
-            if _same_source_point(source, v4, start, end):
+            if _same_source_point(source, annotated_clip, start, end):
                 matches.add(canonical)
             elif previous.score is not None and previous.score.before == score.before:
                 same_before.add(canonical)
@@ -220,7 +213,7 @@ def _canonical_clips(
                 original.score.winner,
             ):
                 raise ValueError(
-                    f"{v4.clip_id}: duplicate point has conflicting confirmed scores"
+                    f"{annotated_clip.clip_id}: duplicate point has conflicting confirmed scores"
                 )
             representative[clip.name] = original.name
         elif matches or same_before:
@@ -229,7 +222,7 @@ def _canonical_clips(
                 if matches
                 else "overlapping_same_score_without_shared_event",
                 tuple(
-                    sorted(v4_clips[name].clip_id for name in (matches or same_before))
+                    sorted(annotated_clips[name].clip_id for name in (matches or same_before))
                 ),
             )
             continue
@@ -272,49 +265,69 @@ def _validate_chain(
     return after, links, segments
 
 
-def read_scores(
-    release: V4Release,
-    projects_path: Path,
+def read_evaluation_scores(
+    release: AnnotatedMatch,
+    layout: MatchLayout,
     resolver: PathResolver,
     *,
-    projects_sha256: str | None = None,
+    annotation_sha256: str | None = None,
+) -> tuple[ScoredVideo, str]:
+    """Join the reconstruction timeline to the match's evaluation split and scores."""
+    split_document, split_sha256 = read_match_splits(layout)
+    assignments = split_document.assignments()
+    clip_names = {
+        clip.clip_id: layout.clip_name(clip.clip_id)
+        for clip in release.clips
+    }
+    if set(clip_names.values()) != assignments.keys():
+        raise ValueError("Evaluation splits disagree with the reconstructed clip inventory")
+    evaluation_release = replace(release, clips=tuple(
+        replace(clip, split=assignments[clip_names[clip.clip_id]]) for clip in release.clips
+    ))
+    return read_scores(
+        evaluation_release, layout.root, resolver, annotation_sha256=annotation_sha256,
+    ), split_sha256
+
+
+def read_scores(
+    release: AnnotatedMatch,
+    match_directory: Path,
+    resolver: PathResolver,
+    *,
+    annotation_sha256: str | None = None,
 ) -> ScoredVideo:
-    path = resolver.validate(PathRole.DATA, projects_path)
-    raw = path.read_bytes()
-    digest = sha256(raw).hexdigest()
-    if projects_sha256 is not None and digest != sha256_value(
-        projects_sha256, "projects_sha256"
+    layout = MatchLayout(resolver.validate(PathRole.DATA, match_directory))
+    if release.dataset_id != layout.match_id or release.video_id != layout.match_id:
+        raise ValueError("The reconstruction and score ledger must belong to the same match")
+    project, digest = load_annotation(layout)
+    if annotation_sha256 is not None and digest != sha256_value(
+        annotation_sha256, "annotation_sha256"
     ):
-        raise ValueError("projects.json SHA-256 mismatch")
-    collection = ClipStudioProjects.from_dict(json_object(raw, str(path)), resolver)
-    if (
-        collection.dataset_id != release.dataset_id
-        or release.video_id not in collection.projects
-    ):
-        raise ValueError(
-            "projects.json does not contain the frozen benchmark's dataset/video"
-        )
-    project = collection.projects[release.video_id]
+        raise ValueError("Match annotation SHA-256 mismatch")
     match = project.match
     if match is None:
-        raise ValueError(f"{release.video_id}: projects.json is missing match settings")
+        raise ValueError(f"{layout.match_id}: missing match settings")
     timeline = sorted(
-        project.clips, key=lambda clip: (clip.start_sec, clip.end_sec, clip.name)
+        (replace(clip, name=clip.clip_key) for clip in project.clips),
+        key=lambda clip: (clip.start_sec, clip.end_sec, clip.name),
     )
-    by_name = {clip.clip.clip_name: clip for clip in release.clips}
+    by_name = {layout.clip_name(clip.clip_id): clip for clip in release.clips}
     clip_names = {clip.name for clip in timeline}
     if clip_names != by_name.keys():
         raise ValueError(
-            "projects.json clip IDs differ from V4 "
+            "Match clip IDs differ from the reconstruction "
             f"(missing={sorted(by_name.keys() - clip_names)}, extra={sorted(clip_names - by_name.keys())})"
         )
 
-    sources = tuple(source.to_dict(resolver) for source in project.sources)
+    sources: tuple[dict[str, str | float], ...] = tuple(
+        {"camera_id": source.camera_id, "path": layout.relative(source.path), "offset_sec": source.offset_sec}
+        for source in project.sources
+    )
     time_errors = {}
     for clip in timeline:
-        v4 = by_name[clip.name]
-        time_errors[clip.name] = _time_errors(v4, clip)
-        _project_sources(v4, sources)
+        annotated_clip = by_name[clip.name]
+        time_errors[clip.name] = _time_errors(annotated_clip, clip)
+        _project_sources(annotated_clip, sources)
 
     unique, representative, held = _canonical_clips(timeline, by_name)
     views = score_views(replace(project, clips=unique))
@@ -326,8 +339,8 @@ def read_scores(
         match_key = None
         score_after = None
         if original is not None:
-            v4 = by_name[original]
-            match_key = f"point@{v4.global_start_sec}-{v4.global_end_sec}"
+            annotated_clip = by_name[original]
+            match_key = f"point@{annotated_clip.global_start_sec}-{annotated_clip.global_end_sec}"
             score_after = after[original]
         elif hold is not None:
             score = clip.score

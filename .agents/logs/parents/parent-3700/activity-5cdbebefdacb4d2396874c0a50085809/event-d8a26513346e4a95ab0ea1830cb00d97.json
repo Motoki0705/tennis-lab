@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "9172ee910ef305ba5ecacd28f1219ed63e3f602cf917767a6d22f424818e24bc",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3846"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "31776181679b4d58a8251c08f92fb8da",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3846"
+        }
+      ],
+      "reason": "子Issueにない文脈だけを書きます。\n\n- 重大度の区分は PR #3712、blockerの直送は PR #3725・#3768・#3791（いずれもマージ済み）で入りました。blockerの定義（受入条件の違反／標準の経路での誤結果など[local path]）は人間と合意済みで、この子は「標準の経路」の範囲を明確にするものです。定義の3分類そのものは変えません。\n- 親 #3700 のレビュー8回の対象PRは 3725、3739、3757、3764、3768、3767、3791、3795 です。指摘の全文は各PRの正式レビューのコメントと、実環境の進行記録（`[local path]`、読み取り専用）にあります。\n- レビュアーの実起動は時間と費用がかかります（1回あたり数分〜十数分）。再生は子Issueの上限内で、事例を選んで行ってください。\n- 並行して #3841（受領の取りこぼし）が動いています。定期回収タイマー（`parent-publications`）が5分ごとに動いています。停止や変更はしないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4b7d8dac2d57431dac86ab816f0535f1",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=cf3305e013413e24519f8fde2f2512598afb68e88a6026a6bc6e2dfa8204f1af; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d8a26513346e4a95ab0ea1830cb00d97",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5cdbebefdacb4d2396874c0a50085809",
+      "delegation": null,
+      "issue": 3846,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T23:51:57.711754+00:00"
+      },
+      "recorded_at": "2026-12-07T23:51:57.711769+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1,
+      "posix": 1
+    },
+    "replacements": 2,
+    "version": 2
+  }
+}

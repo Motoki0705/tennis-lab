@@ -1,0 +1,32 @@
+# parent.publish-worker-log・worker&#95;logs.publish / 担当issue &#35;1987
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 6 件。記録時刻 2026-11-14T10:04:00.384061+00:00 〜 2026-11-14T10:04:06.443924+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../README.md)
+
+6 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。
+
+直近の観測（受入の判定とは別）: [結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30) success / machine: parent.publish-worker-log: success / 担当issue: 1987<br>[行動 124](README.md#record-7906e89cd12f4f288379ff07f1532fd6) 公開 / 終了（成果受入とは別）
+
+## 全記録の詳細
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| <a id="record-9baf9c3780454ad3ba663b3a2a00b17f"></a>[行動 119](README.md#record-9baf9c3780454ad3ba663b3a2a00b17f)<br>2026-11-14T10:04:00.384061+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | 結果記録なし | 記録不足・判断: parent decision not recorded for this operation | parent.publish-worker-log: requested<br>公開 / 要求済み・実行未確認 | [記録本文](event-9baf9c3780454ad3ba663b3a2a00b17f.json)<br>次の記録: [行動 120](README.md#record-e34a0871b4b044a0ba654e26af1a71fd) |
+| <a id="record-e34a0871b4b044a0ba654e26af1a71fd"></a>[行動 120](README.md#record-e34a0871b4b044a0ba654e26af1a71fd)<br>2026-11-14T10:04:00.443671+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | [結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37) | 記録不足・判断: parent decision not recorded for this operation | parent handler entered; no AI launch implied<br>公開 / 実行中 | [記録本文](event-e34a0871b4b044a0ba654e26af1a71fd.json)<br>前の記録: [行動 119](README.md#record-9baf9c3780454ad3ba663b3a2a00b17f)<br>次の記録: [結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)、[行動 122](README.md#record-8f4476000a644685be650b37387a45d1) |
+| <a id="record-7aba5f20be9843c99a5676816c4aef37"></a>[結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)<br>2026-11-14T10:04:06.266119+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | worker&#95;logs.publish: delegation&#95;key=d-24f06fc370ea451ba6f4248452e2cbd6<br>ターン: 1<br>状態: pending<br>段階: mergeability&#95;pending<br>main保存確認: いいえ<br>エラー: 記録値なし<br>partial / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-7aba5f20be9843c99a5676816c4aef37.json)<br>根拠非公開・記録不足: capture&#95;source=parent.publish-worker-log; artifact=worker-log journal publication view; content&#95;sha256=8864c0b2e2e30c955bf95b5ed2af3479fdd3f9d337fe1d2c6586d664a1ffaf53; private evidence<br>前の記録: [行動 120](README.md#record-e34a0871b4b044a0ba654e26af1a71fd)、[結果 28](../activity-796bfa29fcbb4ebcb602b6d19fc53980/README.md#record-3bdb4f69c68c49849da189169413b51b)<br>次の記録: [行動 122](README.md#record-8f4476000a644685be650b37387a45d1)、[結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30)、[行動 124](README.md#record-7906e89cd12f4f288379ff07f1532fd6) |
+| <a id="record-8f4476000a644685be650b37387a45d1"></a>[行動 122](README.md#record-8f4476000a644685be650b37387a45d1)<br>2026-11-14T10:04:06.320556+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | [結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30)、[結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37) | 記録不足・判断: parent decision not recorded for this operation | parent.publish-worker-log: ended<br>公開 / 終了（成果受入とは別） | [記録本文](event-8f4476000a644685be650b37387a45d1.json)<br>前の記録: [行動 120](README.md#record-e34a0871b4b044a0ba654e26af1a71fd)、[結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)<br>次の記録: [結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30)、[行動 124](README.md#record-7906e89cd12f4f288379ff07f1532fd6) |
+| <a id="record-a7bd5c0042a54564850a7b8a4f479b30"></a>[結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30)<br>2026-11-14T10:04:06.382068+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | parent.publish-worker-log: success<br>担当issue: 1987<br>success / machine<br>親の確認未記録<br>最終報告の観測対象外（記録された理由による）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-a7bd5c0042a54564850a7b8a4f479b30.json)<br>根拠非公開・記録不足: capture&#95;source=parent.publish-worker-log; artifact=command response; content&#95;sha256=ab2bce0592ceb39531ae0519c5da778b63f24a184d9f86a50bb89ac6be558657; private evidence<br>前の記録: [行動 122](README.md#record-8f4476000a644685be650b37387a45d1)、[結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)<br>次の記録: [行動 124](README.md#record-7906e89cd12f4f288379ff07f1532fd6)、[結果 133](../activity-3d4c98e3cfa344e69175591b06a9d07c/README.md#record-d019435f7b694ca5baa41ffaff04d80f) |
+| <a id="record-7906e89cd12f4f288379ff07f1532fd6"></a>[行動 124](README.md#record-7906e89cd12f4f288379ff07f1532fd6)<br>2026-11-14T10:04:06.443924+00:00（記録時刻）<br>[親 &#35;1987](../README.md) / [担当 &#35;1987](../child-1987/README.md) | [結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)、[結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30) | 記録不足・判断: parent decision not recorded for this operation | parent.publish-worker-log: ended<br>公開 / 終了（成果受入とは別） | [記録本文](event-7906e89cd12f4f288379ff07f1532fd6.json)<br>前の記録: [行動 122](README.md#record-8f4476000a644685be650b37387a45d1)、[結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)、[結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30) |
+
+<details><summary>反映した記録と補助情報</summary>
+
+- [結果 121](README.md#record-7aba5f20be9843c99a5676816c4aef37)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-11-14T10:04:06.266103+00:00 / 記録時刻: 2026-11-14T10:04:06.266119+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+- [結果 123](README.md#record-a7bd5c0042a54564850a7b8a4f479b30)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-11-14T10:04:06.382054+00:00 / 記録時刻: 2026-11-14T10:04:06.382068+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+
+</details>
+

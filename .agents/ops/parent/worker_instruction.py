@@ -35,9 +35,7 @@ def prepare_instruction(
 ) -> PreparedInstruction:
     """Return the standard worker prompt followed by this delegation's specifics.
 
-    Managed (``start-worker`` / ``continue-worker``) and manual (``run-worker``)
-    launches both send this text to the common runner, so every worker receives
-    the same repository rules whichever entry started its turn.
+    Both launch paths send the same issue snapshot and instructions to the runner.
     """
     phase = ""
     if turn is not None:
@@ -48,7 +46,9 @@ def prepare_instruction(
         if turn["phase"] == "planning":
             phase += "親が今回は調査を選択した。根拠・提案・未解決点を報告する。実装へ進む時点は親の具体指示に従う。\n"
         else:
-            phase += "親の具体指示に基づいて作業し、成果と検証・未解決点を報告する。\n"
+            phase += (
+                "担当Issueの受入条件に沿って作業し、成果と検証・未解決点を報告する。\n"
+            )
     standard = TEMPLATE.read_bytes()
     text = (
         standard.decode("utf-8")
@@ -62,8 +62,12 @@ def prepare_instruction(
             f"\n\n親issue: #{parent}\n担当issue: #{child}\n"
             f"worktree: {worktree.resolve()}\nbranch: {branch}\n"
             "pytestは共有lockなしで他の親・子と並列実行できる。\n\n"
-            f"## 担当issueの原文\n\n{issue_body}\n\n"
-            f"## 親の具体的な指示\n\n{parent_instruction}\n"
+            f"## 担当issueの原文\n\n{issue_body}\n"
+        )
+        + (
+            f"\n## 親の具体的な指示\n\n{parent_instruction}\n"
+            if parent_instruction
+            else ""
         )
     )
     if len(text) > CODEX_INPUT_LIMIT:

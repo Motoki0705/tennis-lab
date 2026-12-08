@@ -15,6 +15,9 @@ export const PRACTICAL_SOURCE_LABEL: Record<PracticalSource, string> = {
   nominal_line_call: "代表着地点でライン判定",
   nearest_bin: "代表座標でエリア割当",
   estimated_measurement: "測定値の推定",
+  policy_relax: "方針で採用した予測",
+  measured_estimate: "精度を測定した推定",
+  unverified_estimate: "精度が未検証の推定",
 };
 
 function MetricNumber({ unit, value }: { unit: MetricUnit; value: MetricValue }) {

@@ -12,8 +12,7 @@ import pytest
 
 from src.synthetic_data_generation.configuration import ScenePipelineConfiguration
 from src.synthetic_data_generation.scripts.edit_alignment import PATH_BOUNDARY
-from src.tennis_scene.clip_studio.layout import discover_clip_studio_layout
-from src.tennis_scene.clip_studio.project import ClipSource
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import (
     PathContractError,
     PathResolver,
@@ -54,8 +53,7 @@ def tiered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     config = compose_scene_config(repo)
     links = [
         "data/synthetic_data_generation",
-        "data/tennis_multiview/raw/meiji_3cam",
-        "data/tennis_multiview/processed/meiji_3cam",
+        "data/tennis_multiview/matches/match_001",
     ]
     mirror = mount / repo.relative_to("/")
     for relative in links:
@@ -67,11 +65,10 @@ def tiered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             target.mkdir()
         source.parent.mkdir(parents=True, exist_ok=True)
         source.symlink_to(target, target_is_directory=True)
-    raw = mirror / links[1] / "video_000"
+    raw = mirror / links[1] / "raw"
     raw.mkdir()
     for name in ("cam0.mp4", "cam1.mp4"):
         (raw / name).write_bytes(name.encode())
-    (mirror / links[2] / "projects.json").write_text("{}")
     policy = repo / ".agents/ops/storage_tier/config.toml"
     policy.parent.mkdir(parents=True)
 
@@ -112,18 +109,11 @@ def test_consumers_keep_data_relative_inputs_through_declared_e_links(
 
     def read_consumer() -> None:
         if consumer == "clip":
-            layout = discover_clip_studio_layout(
-                resolver, "tennis_multiview/raw/meiji_3cam/video_000"
-            )
-            assert layout.source_directory == mirror / relative / "video_000"
-            assert [p.read_bytes() for p in layout.video_paths] == [
-                b"cam0.mp4",
-                b"cam1.mp4",
-            ]
-            assert layout.projects_path.read_text() == "{}"
-            saved = ClipSource(layout.video_paths[0], "cam0").to_dict(resolver)
-            assert saved["path"] == "tennis_multiview/raw/meiji_3cam/video_000/cam0.mp4"
-            assert ClipSource.from_dict(saved, resolver).path == layout.video_paths[0]
+            layout = MatchLayout.under(resolver.roots.data_root, "match_001")
+            assert resolver.validate(PathRole.DATA, layout.root) == mirror / relative
+            cameras = layout.discover_camera_paths()
+            assert [path.read_bytes() for path in cameras] == [b"cam0.mp4", b"cam1.mp4"]
+            assert layout.relative(cameras[0]) == "raw/cam0.mp4"
         else:
             runtime = ScenePipelineConfiguration.from_config(config)
             assert runtime.request.source_video == mirror / relative / "raw/B00.mp4"
@@ -172,7 +162,9 @@ def test_existing_physical_input_and_declared_file_alias_keep_logical_names(
     assert resolver.relative(PathRole.DATA, physical) == Path(
         "synthetic_data_generation/raw/B00.mp4"
     )
-    relative = "data/tennis_multiview/processed/meiji_3cam.tar"
+    relative = "data/tennis_multiview/processed/external_recording.tar"
+    (mirror / relative).parent.mkdir(parents=True, exist_ok=True)
+    (repo / relative).parent.mkdir(parents=True, exist_ok=True)
     (mirror / relative).write_bytes(b"known archive")
     (repo / relative).symlink_to(mirror / relative)
     write_policy([*links, relative])
@@ -223,7 +215,7 @@ def test_worktree_absolute_inputs_keep_the_standard_data_contract(
     policy.write_bytes(local_storage.POLICY_CONFIG.read_bytes())
     monkeypatch.setattr(local_storage, "PROJECT_ROOT", worktree)
     monkeypatch.setattr(local_storage, "POLICY_CONFIG", policy)
-    suffix = "scenes/B00" if consumer == "alignment" else "video_000/cam0.mp4"
+    suffix = "scenes/B00" if consumer == "alignment" else "raw/cam0.mp4"
     target = mirror / relative / suffix
     if consumer == "alignment":
         target.mkdir(parents=True, exist_ok=True)
@@ -250,11 +242,11 @@ def test_worktree_absolute_inputs_keep_the_standard_data_contract(
             assert scene == target
             assert (scene / "proof.txt").read_bytes() == b"alignment input"
         else:
-            saved = ClipSource(supplied, "cam0").to_dict(resolver)
-            assert saved["path"] == "tennis_multiview/raw/meiji_3cam/video_000/cam0.mp4"
-            restored = ClipSource.from_dict(saved, resolver)
-            assert restored.path == target
-            assert restored.path.read_bytes() == b"cam0.mp4"
+            relative_path = resolver.relative(PathRole.DATA, supplied)
+            assert relative_path == Path("tennis_multiview/matches/match_001/raw/cam0.mp4")
+            restored = resolver.resolve(PathRole.DATA, relative_path)
+            assert restored == target
+            assert restored.read_bytes() == b"cam0.mp4"
         assert (
             resolver.relative(PathRole.DATA, supplied)
             == Path(relative.removeprefix("data/")) / suffix

@@ -104,8 +104,10 @@ bind時に期待するimport identityも固定する。bundleや注釈revision�
 `src.tennis_scene.scripts.import_external_ball publish` は保存済みの選手のみの
 データセットへボール3Dを追加します。クリップ・カメラ名、フレーム数・連番、
 解像度、FPSを `clip.json` と照合し、メディアは保存済みsourceと共有コートの
-SHA-256に結び付けます。画面内の4ステータスを等重みで三角測量します。
-`visible_in_frame` の表記は正規化して入力属性に保存し、採否は座標の画面内判定で決まります。
+SHA-256に結び付けます。試合の `ai_annotation/ball_positions/clip_NNN.json` を読みます。元座標を保存精度で
+`0 ≤ x < 幅`、`0 ≤ y < 高さ` と照合し、採用した座標を等重みで三角測量します。
+報告された可視性・信頼度・状態は注釈とともに保持します。完成済みCodex注釈の書き出しには
+`export_video_ball_positions` を使えます。 [保存形式と読み手](../../ball_positions.py)
 
 既存の `scene_assembly`・校正・`camera_alignment` を参照とchecksumで固定し、
 共有コート向きと既存のカメラ順・半回転・パラメータを照合します。
@@ -124,13 +126,13 @@ sceneの `metadata.external_ball.status_codes` はcamera × frameの入力ステ
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
+  --match-directory "$MATCH_DIRECTORY" \
   --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
   --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
   --report "$REPORT" --clip clip_000 --clip clip_020
 
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
+  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
 ```
 
 `--clip` を省略すると動画全件を処理します。参照の切替前に成果物を検証し、

@@ -12,7 +12,6 @@ from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
-    load_ground_truth,
 )
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.stored import (
@@ -25,6 +24,7 @@ from src.tennis_scene.analytics.point_outcome.stored import (
     match_serves,
 )
 from tests.support.tennis_scene.analytics_ingest import digest, write_json
+from tests.support.tennis_scene.analytics_outcome_gt import load_ground_truth
 
 
 @pytest.mark.parametrize(
@@ -76,7 +76,7 @@ def test_stored_outcome_rebuilds_the_rule_outcome_and_rejects_partial_rows() -> 
     assert stored_outcome(_prediction(outcome)) == outcome
     row = _prediction(outcome)
     del row["evidence_json"]["hold_reason"]
-    for broken in (row, _prediction(outcome, input_mode="oracle_v4")):
+    for broken in (row, _prediction(outcome, input_mode="annotation_oracle")):
         with pytest.raises(ValueError, match="one automatic rule outcome"):
             stored_outcome(broken)
 
@@ -131,13 +131,13 @@ def _run(
     boundaries: Any = "oracle_clip",
 ) -> PersistedRun:
     clips = {
-        clip.v4.clip_id: PersistedClip(
-            clip.v4.clip_id,
-            clip.v4.split,
-            clip.v4.clip.fps,
-            clip.v4.clip.num_frames,
+        clip.annotated_clip.clip_id: PersistedClip(
+            clip.annotated_clip.clip_id,
+            clip.annotated_clip.split,
+            clip.annotated_clip.clip.fps,
+            clip.annotated_clip.clip.num_frames,
             None,
-            points[clip.v4.clip_id],
+            points[clip.annotated_clip.clip_id],
         )
         for clip in video.clips
     }
@@ -148,10 +148,10 @@ def test_stored_evaluation_names_the_stage_where_each_fact_went_wrong(
     reference: tuple[ScoredVideo, GroundTruth],
 ) -> None:
     video, gt = reference
-    first, second, third = (clip.v4.clip_id for clip in video.clips)
+    first, second, third = (clip.annotated_clip.clip_id for clip in video.clips)
     serve_side = next(
         event.court_side
-        for event in video.clips[0].v4.events
+        for event in video.clips[0].annotated_clip.events
         if event.source_event_id == "e001"
     )
     # The GT replays a let at frame 4 and puts the serve at 15 in play.
@@ -227,7 +227,7 @@ def test_observed_boundaries_score_the_point_holding_the_reference_serve(
     reference: tuple[ScoredVideo, GroundTruth],
 ) -> None:
     video, gt = reference
-    first, second, third = (clip.v4.clip_id for clip in video.clips)
+    first, second, third = (clip.annotated_clip.clip_id for clip in video.clips)
     let, served = _attempt(5, 1, 0, "let"), _attempt(16, None, None, "in")  # type: ignore[arg-type]
     run = _run(
         video,

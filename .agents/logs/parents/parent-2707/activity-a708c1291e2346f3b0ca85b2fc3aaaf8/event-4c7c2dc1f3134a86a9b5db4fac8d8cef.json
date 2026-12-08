@@ -1,0 +1,76 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "04a936faa1b74e86ad77195cf5e2cd23",
+        "e6149586ecc64405a7c87782a5ce8bcd"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPU・queue は使わない。重みの利用条件は人間に質問中",
+          "expected_result": "commit SHA、テスト結果、CPU照合のreceipt、GPU smoke のコマンド案と見積もり",
+          "id": "92a33adad566408c90b665e418475e3d",
+          "instruction": "sequence_contract・taq_motr・memotr・msda・setup_env・ASSETS とテストを作り、実重みはCPUで公式推論との一致だけ確認して commit・push する（PRは作らない）",
+          "operation": "continue_ai",
+          "summary": "assets: TAQ-MOTR Mix・MeMOTR の逐次adapter（PT16）と逐次検出の契約を実装する",
+          "target": "assets"
+        },
+        {
+          "actor": "worker",
+          "conditions": "既存の採点器・bundle・既存runは変更しない。速度計測は queue とGPUが空のときだけ投入する",
+          "expected_result": "commit SHA、テスト結果、単フレーム対照の時間診断、速度 job ID または未投入の理由",
+          "id": "1069c3ad10624af79de51344f0a598ba",
+          "instruction": "temporal_detection（src）、bootstrap 判定、媒体計画、sidecar と receipt の形式、速度 manifest と runner、README を実装する。単フレーム対照8条件の保存予測に指標を適用する。queue が空なら連続区間の速度計測を投入する",
+          "operation": "continue_ai",
+          "summary": "primary: 連続入力の評価基盤、時間方向の指標、単フレーム対照の時間診断と連続区間の速度計測",
+          "target": "primary"
+        }
+      ],
+      "reason": "判断ID 5f3d845b62f4462cbda7d1cee9764733 で事前に固定した分析方針（採点点列での時間指標、stride 2 の副条件、TAQ の同梱設定、native検出出力の定義、bootstrap による判定規則、動き・交差の層の閾値）に従って実装を委任する。実重みのGPU実行は人間の回答を待つ。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=672390a0831ff20f97568643691b62ab9f005e4f1b439d123a787aaa07dcc4df; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4c7c2dc1f3134a86a9b5db4fac8d8cef",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a708c1291e2346f3b0ca85b2fc3aaaf8",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:08:25.829839+00:00"
+      },
+      "recorded_at": "2026-12-01T17:08:25.829880+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

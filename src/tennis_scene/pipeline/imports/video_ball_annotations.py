@@ -11,10 +11,18 @@ import numpy as np
 
 from src.tasks.ball_detection.annotation.video import (
     VideoAnnotationInput,
+    VideoBallAnnotation,
     read_annotation,
     summarize_annotation,
     usage_masks,
 )
+from src.tennis_scene.ball_positions import (
+    LoadedBallPositions,
+    export_video_ball_positions,
+    load_ball_positions,
+)
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
     ANNOTATION_GEOMETRY_POLICY,
     ANNOTATION_TRAJECTORY_PORT,
@@ -43,6 +51,34 @@ class BallAnnotationImporter:
 
     annotations: Mapping[str, Path]
     expected_inputs: Mapping[str, VideoAnnotationInput]
+    match_positions: LoadedBallPositions | None = None
+
+    def for_match(self, layout: MatchLayout, source: ClipSource, *, created_by: str) -> BallAnnotationImporter:
+        self.validate_source(source)
+        _, name = source.clip_id.split("/")
+        clip = ClipManifest.load(layout.clip_dir(name))
+        if (
+            clip.clip_id != source.clip_id or clip.camera_ids != source.camera_ids
+            or tuple(clip.media_path(camera).resolve() for camera in source.camera_ids)
+            != source.paths
+            or (clip.num_frames, clip.fps, clip.width, clip.height) != (source.num_frames, source.fps, *source.size)
+        ):
+            raise ValueError("The annotated inputs differ from the registered match clip")
+        path = export_video_ball_positions(
+            layout, name, self.annotations, created_by=created_by, expected_inputs=self.expected_inputs,
+        )
+        positions = load_ball_positions(path, clip, media_sha256={v.camera_id: v.sha256 for v in source.videos})
+        return replace(self, annotations=dict.fromkeys(source.camera_ids, path), match_positions=positions)
+
+    @property
+    def importer(self) -> str:
+        return "match_ball_positions" if self.match_positions is not None else "video_ball_annotation_v3"
+
+    def saved_annotation(self, camera: str) -> VideoBallAnnotation:
+        expected = self.expected_inputs[camera]
+        if self.match_positions is not None:
+            return self.match_positions.document.saved_video_annotation(camera, expected)
+        return read_annotation(self.annotations[camera], expected_input=expected, require_complete=True)
 
     def validate_source(self, source: ClipSource) -> None:
         if set(self.annotations) != set(source.camera_ids) or set(self.expected_inputs) != set(source.camera_ids):
@@ -80,8 +116,8 @@ class BallAnnotationImporter:
                 raise ValueError(f"{name} must be load-only for saved annotation import")
             detector = ImportedBallAnnotationModule()
             replacements[name] = replace(node, component=detector, io=detector.io,
-                settings={"input": "saved_video_ball_annotation_v3"},
-                required_import_identity={"importer": "video_ball_annotation_v3", "importer_version": 1,
+                settings={"input": self.importer if self.match_positions is not None else "saved_video_ball_annotation_v3"},
+                required_import_identity={"importer": self.importer, "importer_version": 1,
                     "annotation_sha256": dual_sha256(self.annotations[camera]),
                     "expected_input": self.expected_inputs[camera].model_dump(mode="json"),
                     "policy": ANNOTATION_GEOMETRY_POLICY})
@@ -107,18 +143,24 @@ class BallAnnotationImporter:
             raise ValueError("Annotation import store differs from the declared source")
         prepared = []
         # Validate all cameras before publishing any of them.
-        for camera in source.camera_ids:
+        for index, camera in enumerate(source.camera_ids):
             path = self.annotations[camera].resolve()
             digest = dual_sha256(path)
-            saved = read_annotation(path, expected_input=self.expected_inputs[camera], require_complete=True)
-            if dual_sha256(path) != digest:
+            saved = self.saved_annotation(camera)
+            native = None if self.match_positions is None else self.match_positions.observations
+            if dual_sha256(path) != digest or (native is not None and native.sha256 != digest):
                 raise ValueError("Annotation changed while being read")
             masks = usage_masks(saved)
+            if native is None:
+                uv = np.asarray([(0., 0.) if f.position is None else (f.position.x, f.position.y) for f in saved.frames], np.float32)
+                usable = np.asarray(masks.position_usable, bool)
+            else:
+                uv = native.triangulation_uv[index]
+                usable = native.usable[index]
             value = BallAnnotationOutput(camera, source.size,
                 np.asarray([f.frame_index for f in saved.frames], np.int64),
                 np.asarray([f.pts for f in saved.frames], np.int64),
-                np.asarray([(0., 0.) if f.position is None else (f.position.x, f.position.y) for f in saved.frames], np.float32),
-                np.asarray(masks.position_usable, np.float32), np.asarray(masks.position_usable, bool),
+                uv, usable.astype(np.float32), usable,
                 np.asarray(masks.direct_observation, bool), np.asarray(masks.estimated, bool),
                 tuple("" if f.position is None else f.position.provenance.kind for f in saved.frames),
                 str(path), digest, saved.model_dump(mode="json"))
@@ -126,7 +168,7 @@ class BallAnnotationImporter:
             if bound.node.io != ImportedBallAnnotationModule.io or bound.node.context.source != source:
                 raise ValueError("BallAnnotationImporter requires the v3 node contract")
             prepared.append((bound, value, summarize_annotation(saved)))
-        return {bound.node.name: publish_import(bound, store, value, importer="video_ball_annotation_v3", version=1,
+        return {bound.node.name: publish_import(bound, store, value, importer=self.importer, version=1,
             identity={"annotation_sha256": value.annotation_sha256, "expected_input": json_value(self.expected_inputs[value.camera_id].model_dump(mode="json")),
                       "policy": ANNOTATION_GEOMETRY_POLICY},
             provenance={"annotation_path": value.annotation_path, "annotation_sha256": value.annotation_sha256,

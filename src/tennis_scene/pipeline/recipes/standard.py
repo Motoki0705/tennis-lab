@@ -489,9 +489,8 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
 
         scene_node = standard_scene_node(cfg)
         scene_version = next(node.io.version for node in nodes if node.name == scene_node)
-        if scene_version not in (3, 4) or (
-            scene_version == 3 and cfg.event_detection is not None and cfg.event_detection.method == "annotation"
-        ):
+        requires_detail = cfg.event_detection is not None and cfg.event_detection.method == "annotation"
+        if scene_version not in (3, 4) or (requires_detail and scene_version != 4):
             raise ValueError("player_identity_linking requires v3 rule/refiner events or v4 detailed annotation events")
         cached = cfg.player_identity_linking.encoder == CLIP_CACHED
         observation_version = next(node.io.version for node in nodes if node.name == _SCENE_ASSEMBLY)

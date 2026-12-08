@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "d84c706192b4717449af6d1ef0d70745144cbd36b158a12770d74b7755283e6b",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "c9674392474b4125bbf11e65195daac0",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3833"
+        }
+      ],
+      "reason": "PR #3833 B1 (withdraw) — 指摘の事実は正しい。親が原因を確認した: clip_026 の2本目のサーブ(フレーム852)は打点の位置を求められず、#3802 で入った得点用の幾何(_service_side)がサービスコートの左右を決められない(service_box_side_unknown)。#3798 の規則(fcf2c0d45)は、左右が不明なサーブの in を勝者の確定に使わないので、この点は保留になる。#3833 は main の得点規則を変えない再計測の PR であり、この点を戻すには得点規則の変更(サーバーの立ち位置などからサービスコートを決める)が要るので、この PR の修正範囲としない。親の完了条件「44点以上」は1点未達(43点)として親 issue に記録し、人間への最終報告に原因とともに書く。69クリップで該当するサーブは2本(clip_026 と test の clip_028)。\nPR #3833 B4 (withdraw) — 統計のセルは試合単位の集計で、クリップの split に分けられない(標準の構成はクリップの部分集合を拒否する)。#3808 の受入条件に統計の split 別を書いたのは親の誤りで、条件を「統計は試合単位の前後比較。事実・採否・得点・QA は split 別」に改める。記録に試合単位である理由が明記されていることを確認した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c8d10067cfd6438dab50f67b3bceb943",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=505b7330288c5d5b81b2701312af6a9428961b1e00f61f2847ef15db6913e221; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6ad36bf417c84628b1e9a7549eebf078",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "f8a9376093454f93984e20de6cedac96",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T23:53:32.392891+00:00"
+      },
+      "recorded_at": "2026-12-07T23:53:32.392936+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

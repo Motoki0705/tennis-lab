@@ -6,7 +6,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -102,3 +102,59 @@ def test_malformed_repair_report_is_an_error(mutation: str) -> None:
         text = text.replace('"schema_version": 1', '"schema_version": NaN')
     with pytest.raises(ValueError, match="invalid repair final report"):
         repair.parse_report(text, repair_id="ci-attempt-1", pr=42)
+
+
+def test_blocker_report_requires_a_disposition_and_successful_checks_for_each_fix() -> (
+    None
+):
+    fixed = {
+        "id": "B1",
+        "status": "fixed",
+        "verification": [
+            {"status": "passed", "summary": "Negative input regression passed"}
+        ],
+    }
+    objection = {
+        "id": "B2",
+        "status": "objected",
+        "reason": "Outside the agreed input range",
+    }
+    report = {
+        "schema_version": 2,
+        "repair_id": "blocker-1",
+        "pr": 42,
+        "head_sha": "a" * 40,
+        "responses": [fixed, objection],
+        "wait": None,
+    }
+
+    def parse(value: dict[str, Any]) -> dict[str, Any]:
+        return cast(
+            dict[str, Any],
+            repair.parse_blocker_report(
+                json.dumps(value),
+                repair_id="blocker-1",
+                pr=42,
+                finding_ids={"B1", "B2"},
+            ),
+        )
+
+    assert parse(report) == report
+    waited = {
+        **report,
+        "responses": [],
+        "wait": {"kind": "local", "job_ids": ["20261207T000000Z_0123456789ab_prepush"]},
+    }
+    assert parse(waited) == waited
+    for invalid in (
+        {**report, "responses": [fixed]},
+        {**report, "responses": [fixed, {**objection, "id": "B1"}]},
+        {**report, "responses": [fixed, {**objection, "id": "B3"}]},
+        {**report, "responses": [fixed, {**objection, "reason": " "}]},
+        {**report, "responses": [{**fixed, "verification": []}, objection]},
+        {**report, "wait": waited["wait"]},
+        {**waited, "wait": {"kind": "local", "job_ids": ["../fake"]}},
+        {**report, "repair_id": "other-attempt"},
+    ):
+        with pytest.raises(ValueError, match="invalid blocker report"):
+            parse(invalid)

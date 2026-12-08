@@ -18,6 +18,7 @@ from tests.e2e.agents_ops.test_knowledge_merge import (
 )
 from tests.e2e.agents_ops.test_manual_worker_runs import latest, manual, run, store
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
+from tests.e2e.agents_ops.test_parent_records_automation import follow
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import (
@@ -76,10 +77,13 @@ def rebind_spec(p: ParentEnv, *, child: int = 10, **fields: Any) -> dict[str, An
 def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) -> None:
     p = parent_env
     numbers, fake, calls = prepared(p)
+    state = p.state()
+    state["prs"][0]["body"] += "\n\n## 検証\n元HEADでの回帰が成功した。"
+    p.save(state)
     conflicted(p)
     initial = request(p, numbers, fake)
     assert initial["status"] == "parent_wait"
-    assert initial["review"]["result"]["verdict"] == "approve"
+    assert initial["review"]["result"]["blockers"] == []
     path = progression_path(p, initial)
     join_controller(path)
     before = path.read_bytes()
@@ -87,27 +91,37 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
 
     rejected = p.cli(
         "merge-continue",
-        "--run-id",
-        initial["review_run_id"],
         "--instruction-file",
         p.note("再合意された条件で続行する。"),
         ok=False,
     )
     assert "progression execution authority changed" in rejected.stderr
     assert path.read_bytes() == before
+    refusal = json.loads(rejected.stderr)
+    assert refusal["error"] == "review_rebind_required"
+    assert refusal["facts"]["run_id"] == initial["review_run_id"]
 
     remote = p.state()
+    tree = p.repo / ".claude/worktrees/pr-0"
+    (tree / "new-head.txt").write_text("revised implementation\n")
+    run_git(tree, "add", "new-head.txt")
+    run_git(tree, "commit", "-m", "Implement the revised agreement")
+    remote["prs"][0]["head"]["sha"] = run_git(tree, "rev-parse", "HEAD")
+    remote["prs"][0]["body"] = "Closes #10"
     remote["prs"][0]["mergeable"] = True
     p.save(remote)
-    spec = rebind_spec(p, child=10)
+    template = json.loads(p.cli(*follow(refusal, "merge-rebind")).stdout)
+    assert path.read_bytes() == before
+    spec = template["input"]
+    expected = rebind_spec(p, child=10)
+    assert spec["prs"] == expected["prs"]
+    assert spec["execution_basis_sha256"] == expected["execution_basis_sha256"]
+    spec["reason"] = expected["reason"]
     spec["review_instruction"] = "再合意した全体の受入条件を確認する。"
     result = json.loads(
         p.cli(
-            "merge-rebind",
-            "--run-id",
-            initial["review_run_id"],
-            "--spec",
-            p.spec(spec),
+            *follow(template, "merge-rebind"),
+            stdin=json.dumps(spec),
         ).stdout
     )
     assert result["status"] == "parent_wait"
@@ -116,16 +130,17 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
         "round": 2,
         "rebind_heads": {str(numbers[0]): spec["prs"][0]["head_sha"]},
     }
-    assert result["review_history"][0]["result"]["verdict"] == "approve"
+    assert result["review_history"][0]["result"]["blockers"] == []
     assert len(calls.read_text().splitlines()) == 1
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
 
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps(
             {
-                "verdict": "major",
+                "minors": [],
+                "unchecked": [],
                 "summary": "変更後の受入条件の不具合",
-                "major": [
+                "blockers": [
                     {"prs": numbers, "title": "新条件の修正", "detail": "修正と再検証"}
                 ],
             }
@@ -133,21 +148,21 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     )
     resumed = json.loads(
         p.cli(
-            "merge-continue",
-            "--run-id",
-            initial["review_run_id"],
-            "--instruction-file",
-            p.note("再合意の根拠で続行する。"),
+            *follow(result, "merge-continue"),
             "--wait",
+            stdin="再合意の根拠で続行する。",
         ).stdout
     )
     assert resumed["review_run_id"] == initial["review_run_id"]
-    assert resumed["review"]["result"]["verdict"] == "major"
+    assert resumed["review"]["result"]["blockers"]
     assert len(calls.read_text().splitlines()) == 2
+    original, new = (json.loads(line) for line in calls.read_text().splitlines())
+    assert "元HEADでの回帰が成功した。" in original["prompt"]
+    assert "元HEADでの回帰が成功した。" not in new["prompt"]
+    assert new["context"]["prs"][0]["pr"]["head"]["sha"] == spec["prs"][0]["head_sha"]
     assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
     join_controller(path)
 
-    tree = p.repo / ".claude/worktrees/pr-0"
     (tree / "fix.txt").write_text("corrected for the revised requirement\n")
     run_git(tree, "add", "fix.txt")
     run_git(tree, "commit", "-m", "Address the new requirement")
@@ -164,8 +179,24 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
             "merge-continue",
             "--run-id",
             initial["review_run_id"],
-            "--instruction-file",
-            p.note("修正と変更後の受入条件の検証を確認した。"),
+            "--blocker-decisions",
+            p.spec(
+                {
+                    "schema_version": 1,
+                    "decisions": [
+                        {
+                            "pr": numbers[0],
+                            "id": "R2-B1",
+                            "action": "confirm_fix",
+                            "head_sha": fixed_head,
+                            "reason": "受入条件の修正を確認する。",
+                            "verification": [
+                                {"status": "passed", "summary": "回帰テストに合格"}
+                            ],
+                        }
+                    ],
+                }
+            ),
             "--wait",
         ).stdout
     )
@@ -187,7 +218,7 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     )
     assert rebound["review"]["round"] == 3
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
-        json.dumps({"verdict": "approve", "summary": "新比較を確認", "major": []})
+        json.dumps({"summary": "新比較を確認", "blockers": [], "minors": [], "unchecked": []})
     )
     done = json.loads(
         p.cli(
@@ -268,10 +299,17 @@ def test_gate_recovers_retargeted_pr_with_verified_creator(reserved: ParentEnv) 
             "reason": target["reason"],
             "operations": [
                 "merge-status",
-                "inspect-worker",
+                "worker-diagnostics",
+                "merge-abandon (closed without merge)",
                 "merge-rebind",
                 "merge-continue",
             ],
+            "repair_usage": {
+                "repairs": 0,
+                "not_started": 1,
+                "verification_waits": 0,
+                "verification_resumes": 0,
+            },
         }
     ]
     assert json.loads(p.cli("merge-parked", parent="2").stdout)["runs"] == []
@@ -536,7 +574,9 @@ def test_preflight_and_request_refuse_another_open_branch(
         else ()
     )
     actual = manual(
-        p, operation, "--prs", "42", *evidence_args, *review_options, ok=False
+        p, operation, "--prs", "42",
+        *(evidence_args if operation == "merge-knowledge" else review_options),
+        ok=False,
     )
     reason = "result PR branch differs from delegated branch"
     assert reason in json.loads(preview.stdout)["errors"]

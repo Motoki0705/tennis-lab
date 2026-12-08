@@ -1,0 +1,97 @@
+{
+  "record": {
+    "data": {
+      "action_id": "210e2087b6fc477f9f08a3d20fa4a5a9",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.resolve; artifact=command response; content_sha256=338d026dc6ad859c4d53609b97ce647dd1877b5930a8459d08e91a69bc7a6f29; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "review.resolve: explicit verification recorded for PR 1953, finding pr-1953-2; coverage={'covered': True, 'reasons': (), 'unresolved': ((1953, 'pr-1953-3'),)}",
+      "verifies": [
+        "4d3c93e3fb204af9ae8ee3bb30ddfb80",
+        "5b9d111485d3457092ef65ffb4d1f678",
+        "52d6ddab6d434a01958b0b9dde7f5d7e",
+        "1b002f73a374495c93d0e626425956bd",
+        "3cfbd36f3ff24adf9eee099c26f0a9b5",
+        "98e46a3ed2254b38bc592d97116ddfd2",
+        "9fc7043f06e14139b6ce45292e8c67f7",
+        "6823dda7b9fe40efb285a71f18242c7d",
+        "59a90f0c971f481cb85c253cced8657c",
+        "ea718a4d07744842ac9cda0a2d2b4060",
+        "baf3b4a92cf54f8a98f3dd8fbc557fe3",
+        "c59768cb5be14c888587265ce06c2e57",
+        "d2327eb662344a8f92902b797138087a",
+        "597081c1d0e048c686342a46ca67f7b8",
+        "75fac6831ade4217943c27e901f4821d",
+        "28fe52e4b53d47e38aa9dc0c95a9196c",
+        "1d4f3c4c0fff401592e9ce64d1716323"
+      ]
+    },
+    "id": "91adb9d7ddb140948eb26514cc29db89",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6249b489817d4a3ab3f8c96ef41a9639",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "0e869c19df0f4935a91866c3d9ec9958"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T05:52:19.094950+00:00"
+      },
+      "recorded_at": "2026-11-14T05:52:19.094972+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

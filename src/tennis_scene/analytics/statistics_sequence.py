@@ -6,14 +6,10 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
+from src.tennis_scene.analytics.facts.contracts import FactKind
+from src.tennis_scene.analytics.facts.outcomes import SEQUENCE_POINTS
+from src.tennis_scene.analytics.facts.statistics_reading import StatisticsReading
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
-from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
-    Arc,
-    EvidenceCost,
-    Lattice,
-    reachability,
-    weighted_paths,
-)
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_score_candidates import (
@@ -25,34 +21,9 @@ from src.tennis_scene.analytics.statistics_scoring import (
     opportunities_at,
     single_server_player,
 )
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.human_annotation.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ZERO, Side, other_side, require_side
-
-
-def most_likely_transitions(transitions: list[Row]) -> list[Row]:
-    """Choose a connected Viterbi path through the stored minimum-rejection edges."""
-    if not transitions:
-        return []
-    layers: list[list[Arc]] = [[] for _ in range(1 + max(row["stop_layer"] for row in transitions))]
-    rows: dict[tuple[int, Arc], Row] = {}
-    # Ingest saves arcs in graph order. Keep that order for equal-weight paths.
-    for row in sorted(transitions, key=lambda item: item["id"]):
-        cost = row["evidence"]["cost"]
-        arc = Arc(
-            row["before_state"], row["after_state"], row["stop_layer"], row["option_id"],
-            EvidenceCost(**{**cost, "shared": tuple(tuple(pair) for pair in cost["shared"])}),
-        )
-        start = row["start_layer"]
-        layers[start].append(arc)
-        rows[start, arc] = row
-    lattice = Lattice(
-        tuple(sorted({arc.before for arc in layers[0]})),
-        tuple(tuple(layer) for layer in layers),
-    )
-    # The post-review match-sequence weights are fixed for practical.v1.
-    path = weighted_paths(lattice, reachability(lattice), players=0.5, repairs=2.0)
-    return [rows[edge] for edge in path.best]
 
 
 def _service_membership(
@@ -109,21 +80,32 @@ def _service_outcomes(
     return outcomes
 
 
-def pair_point(point: CanonicalPoint) -> CanonicalPoint:
+def pair_point(point: CanonicalPoint, reading: StatisticsReading | None = None) -> CanonicalPoint:
     """Use two local labels for resolved pairs without assigning absolute teams."""
     if point.sequence is None or not point.local or len(point.pairs) != 2:
         return point
     left, right = sorted(point.pairs)
     labels: dict[str, Side] = {left: "A", right: "B"}
     facts = point.sequence["facts"]
+    adopted = ()
+    if reading is None:
+        winner, server = facts["winner_pair"]["confirmed"], facts["server_pair"]["confirmed"]
+    else:
+        winner_fact = reading.admission(FactKind.POINT_WINNER_PAIR, SEQUENCE_POINTS, point.sequence["id"])
+        server_fact = reading.admission(FactKind.POINT_SERVER_PAIR, SEQUENCE_POINTS, point.sequence["id"])
+        winner = winner_fact.value if winner_fact is not None else None
+        server = server_fact.value if server_fact is not None else None
+        adopted = tuple(row.original.id for row in (winner_fact, server_fact) if row is not None)
     return replace(
         point,
         local=tuple(
             replace(
                 view,
+                row={**view.row, "ledger_fact_ids": (*view.row.get("ledger_fact_ids", ()), *adopted)}
+                if reading is not None and reading.practical else view.row,
                 pairs=labels,
-                winner=labels.get(facts["winner_pair"]["confirmed"]),
-                server=labels.get(facts["server_pair"]["confirmed"]),
+                winner=labels.get(winner),
+                server=labels.get(server),
             )
             for view in point.local
         ),
@@ -134,7 +116,6 @@ class SequenceRatePopulation:
     def __init__(
         self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
         *, clip_subset: frozenset[int] | None = None,
-        transitions: list[Row] | None = None,
     ):
         self.points = (
             points if clip_subset is None
@@ -142,8 +123,7 @@ class SequenceRatePopulation:
         )
         self.clip_subset = clip_subset
         self.rules = rules
-        if transitions is None:
-            transitions = tables["match_sequence_transitions"]
+        transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
         self.by_choice = {
             option["option_index"]: rows
@@ -227,15 +207,6 @@ class SequenceRatePopulation:
             for choice in projection["evidence"]["option_indices"]
             for edge in self.by_choice.get(choice, ())
         ]
-
-    def point_facts(self, point: CanonicalPoint) -> Row | None:
-        """Read the facts of a matched point from this population's single path."""
-        if point.sequence is not None:
-            edges = self._point_edges(point.sequence)
-            if len(edges) == 1:
-                facts: Row = edges[0]["facts"]
-                return facts
-        return None
 
     def service_units(
         self,

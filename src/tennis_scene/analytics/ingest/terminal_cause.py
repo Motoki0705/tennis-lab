@@ -1,11 +1,15 @@
-"""Conservative terminal causes supported by confirmed scores and V4 labels."""
+"""Conservative terminal causes supported by confirmed scores and detailed annotations."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from src.tennis_scene.analytics.ingest.annotation import (
+    SERVE_SUBTYPES,
+    AnnotatedClip,
+    AnnotatedEvent,
+)
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip, V4Event
 from src.tennis_scene.analytics.metrics import TerminalCause
 
 
@@ -16,7 +20,7 @@ class TerminalEvidence:
     missing_reason: str | None = None
 
 
-def _certain_link(clip: V4Clip, shot: V4Event, outcome: V4Event) -> bool:
+def _certain_link(clip: AnnotatedClip, shot: AnnotatedEvent, outcome: AnnotatedEvent) -> bool:
     return (
         shot.status == outcome.status == "certain"
         and shot.frame < outcome.frame
@@ -24,7 +28,7 @@ def _certain_link(clip: V4Clip, shot: V4Event, outcome: V4Event) -> bool:
     )
 
 
-def _double_fault(clip: V4Clip, events: list[V4Event]) -> bool:
+def _double_fault(clip: AnnotatedClip, events: list[AnnotatedEvent]) -> bool:
     # Each observed attempt has its own certain serve and certain outcome.
     # A replay repeats the attempt and never counts toward the two faults.
     if len(events) % 2:
@@ -49,17 +53,17 @@ def derive_terminal_cause(scored: ScoredClip) -> TerminalEvidence:
     score = scored.confirmed
     if score is None:
         return TerminalEvidence("unknown", missing_reason="score_not_confirmed")
-    events = [event for event in scored.v4.events if event.in_point]
+    events = [event for event in scored.annotated_clip.events if event.in_point]
     if len(events) < 2 or events[-1].subtype != "net_fault":
         return TerminalEvidence("unknown", missing_reason="no_terminal_net_fault_label")
 
     shot, net = events[-2:]
-    if shot.kind != "shot" or not _certain_link(scored.v4, shot, net):
+    if shot.kind != "shot" or not _certain_link(scored.annotated_clip, shot, net):
         return TerminalEvidence(
             "unknown", missing_reason="terminal_contact_not_certain"
         )
     if shot.subtype in SERVE_SUBTYPES:
-        if score.server != score.winner and _double_fault(scored.v4, events):
+        if score.server != score.winner and _double_fault(scored.annotated_clip, events):
             return TerminalEvidence(
                 "double_fault", tuple(event.source_event_id for event in events)
             )
@@ -84,7 +88,7 @@ def derive_terminal_cause(scored: ScoredClip) -> TerminalEvidence:
             "unknown", missing_reason="terminal_hitter_team_unresolved"
         )
 
-    # Scores identify the serving team. Both V4 sides are local to the clip.
+    # Scores identify the serving team. Both annotation sides are local to the clip.
     winner_lost_contact = (serve.court_side == shot.court_side) == (
         score.server == score.winner
     )

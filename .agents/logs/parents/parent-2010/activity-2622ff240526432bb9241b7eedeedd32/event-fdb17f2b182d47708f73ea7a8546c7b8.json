@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "0a6dcfde042c41af93f74f11c72b9a18",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=output.json; content_sha256=d8ab8451acb5433728eed04be246ceada2662c953a55e23e00abfc7ab581e2f8; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "4d2e9dc6feb74cc7b73736d0361fa4ff",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.output.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['69a1a4795e0144c2a64e767e2c588b89', 'a6c4f1a18b7343209959a460bd8f95a7']; run [private identifier] として固定HEAD・diffを照合し、PR #2056をレビューしました。runner回収と古いrun結果の適用にmajor 2件があり、修正が必要です。",
+      "verifies": []
+    },
+    "id": "fdb17f2b182d47708f73ea7a8546c7b8",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2622ff240526432bb9241b7eedeedd32",
+      "delegation": null,
+      "issue": null,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "df347fdaf1a14f1cad6659e8813448ee"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T01:21:53.588319+00:00"
+      },
+      "recorded_at": "2026-11-15T01:21:53.588334+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

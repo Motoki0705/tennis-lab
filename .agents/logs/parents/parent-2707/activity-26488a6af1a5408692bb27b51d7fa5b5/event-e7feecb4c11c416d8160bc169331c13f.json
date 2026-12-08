@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "1f72ed2631894918b7805c8362e8baaf"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "job は queue 経由で i2707- を付け、合計1時間程度まで。全件の精度 job と速度 job は投入しない。fallback や単フレーム化をしない。PR はまだ作らない",
+          "expected_result": "各 job の終了状態と receipt、PT16 の速度・VRAM・FP32 との差、TRT16 の build と parity の結果、更新した見積もり",
+          "id": "114ab929dd9e4d6ca69e878daeae3eee",
+          "instruction": "TAQ・MeMOTR の PT16 で1系列ずつ流して receipt・採点・VRAM・ms/frame・FP32 との差を確かめる。TRT16 の engine を作り、交差を含む連続入力で PT16 との parity を確かめる。全件の見積もりを更新し、ARUDet・MotionDETR の入手不可の根拠を確認する",
+          "operation": "continue_ai",
+          "summary": "primary: 実重みの PT16 smoke、TRT16 の engine 構築と parity（queue 経由の短い job）",
+          "target": "primary"
+        }
+      ],
+      "reason": "primary は Co-DINO の PT16 予測を取り込み、#2702 の Recall を再現して時間診断を加えた。同一 job の速度計測、Pareto、overlay のスクリプトもそろい、CPU CI が成功した（a1cd76a2）。人間が TAQ-MOTR Mix・MeMOTR の公開重みの非商用内部評価での利用を承認した（board 0006619bc58afffb6ea0fd9b7e240527）。ARUDet・MotionDETR は2系列で進めることになった（board 0006619bc8930d43c28263e09cfac471）。本番の全件実験の前に、GPU で短い PT16 smoke と TRT16 の engine 構築・parity を queue 経由で確かめ、VRAM と所要時間の見積もりを実測で更新する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=01384485c18ddb24169ccbb5d22082016515f927e39e90fbe69f5eed7afe98f2; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "e7feecb4c11c416d8160bc169331c13f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "26488a6af1a5408692bb27b51d7fa5b5",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T00:34:19.894121+00:00"
+      },
+      "recorded_at": "2026-12-02T00:34:19.894141+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

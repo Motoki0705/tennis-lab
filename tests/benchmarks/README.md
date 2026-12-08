@@ -1,5 +1,9 @@
 # 実データの診断
 
+再構成済みの試合を読むときは `data/tennis_multiview/matches/<match_id>/` を使う。
+診断ごとに必要な保存済み観測や部分boxラベルは各コマンドへ明示する。
+[試合内の採用中の再構成](../../src/tennis_scene/README.md#試合内の採用中の再構成)
+
 通常の単体テストには含めない、実データ・固定bundleでの数値診断です。
 
 ## Ball Detection
@@ -9,7 +13,7 @@
 
 ## 人物対応の再較正準備
 
-`association_recalibration_features.py --phase plan --repo <main root> --report <new output>` は
+`association_recalibration_features.py --phase plan --repo <main root> --dataset <clip dataset> --report <new output>` は
 [run 12 protocol](../../knowledge/runs/run-i964-recalibration-r12-20260930/protocol.md)に従ってmetadataだけで
 無ラベルclipを選び、dev/予約未見との元動画区間の非重複と特徴/重みidentityを固定する。
 `association_recalibration_features.sh <main root> <output>` を共有queueの1job
@@ -150,10 +154,12 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 - `coco17_placement.py`: 身体配置の数値診断。入力と使い方は[motion_alignment](../../src/tennis_scene/motion_alignment/README.md#保存済みデータでの確認)を参照。
 - `player_detection_clips.py`: 標準pipelineのcourt ROI付き人物検出を、既定の選手重みと明示したCOCO重みで比較する（GPU、共有training queue経由）。
   `--repo`・`--dataset`・`--report`を必須とし、両variantのcomponent storeと`comparison.json`を出力する。
+  `--dataset` には注釈付きの試合ディレクトリを指定する。ラベルの保存先は試合内の
+  `clips/<clip>/annotations/player_association/labels.json`。
   ラベルに無い予測をFPとせず、旧boxとの一致率・既知非選手への反応・未照合件数を分ける。指標の正本は
   [`partial_labels.py`](../../src/tasks/player_detection/evaluation/partial_labels.py)。chat-player-v1 valのAP比較は既存の
   [`player_detection.scripts.evaluate`](../../src/tasks/player_detection/README.md)を`evaluate.split=val`で実行する。
-  一括実行用のqueue入口は`player_detection_comparison.sh <元repo> <新しいreport directory>`。
+  一括実行用のqueue入口は`player_detection_comparison.sh <元repo> <ラベル付きdataset> <新しいreport directory>`。
   DINO拡張をrun内でbuildし、検出器の設定をpipeline.yamlから読んで両評価へ渡す。
 
 - `player_association_clips.py`: camera間の人物対応を、ラベル付きclipで評価するための観測。`observe`（GPU、共有training queue経由）は
@@ -161,14 +167,16 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   trackingが停止したcameraは停止理由と証跡を、完走したcameraは全trackの観測frame数を`observe.json`に残す。
   `--phase sheets`（CPU）は保存済みtrackから、camera別に全trackの等間隔crop（frame番号付き）を`--report/sheets/<clip>/<camera>.jpg`へ描く（ラベル作成の確認用）。
   `--phase labels`（CPU）はreview YAMLの人物割り当てを、trackerに依存しないboxラベルへ変換する（`--review`、保存先はdataset内）。
-  ラベルの形式・作成手順・Meiji 3cam のラベルは[player_association](../../src/tasks/player_association/README.md#評価ラベル)を参照。
+  ラベルの形式と作成手順は [player_association](../../src/tasks/player_association/README.md#評価ラベル) を参照。
 
   ```bash
-  R=/home/kamimura/projects/tennis-lab; OUT=$R/outputs/player_association/evaluate/meiji_clips/<run-id>
-  bash tests/benchmarks/build_dino_extension.sh $R $OUT/dino_extension && \
-  PYTHONPATH=.:$OUT/dino_extension/lib TENNIS_LAB_DINO_EXTENSION=$OUT/dino_extension/lib/MultiScaleDeformableAttention.so \
-  .venv/bin/python tests/benchmarks/player_association_clips.py --repo $R \
-      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --report $OUT --clip video_000/clip_000
+  R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  DATASET="$R/data/tennis_multiview/matches/match_001"
+  OUT="$R/outputs/player_association/evaluate/observations/example-run"
+  bash tests/benchmarks/build_dino_extension.sh "$R" "$OUT/dino_extension" && \
+  PYTHONPATH=".:$OUT/dino_extension/lib" TENNIS_LAB_DINO_EXTENSION="$OUT/dino_extension/lib/MultiScaleDeformableAttention.so" \
+  .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" \
+      --dataset "$DATASET" --report "$OUT" --clip match_001/clip_000
   ```
 
   `--phase calibrate`（CPU）は、ラベルの無い観測済みclipの擬似ラベル（camera間のtrackの組を足元距離で分ける）から、
@@ -176,39 +184,29 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   `--phase evaluate`（CPU）は、ラベル付きclipを`--config`（既定は[player_association README](../../src/tasks/player_association/README.md)の候補A、
   `--geometry-only`で外観なし）で対応付けて採点し、`evaluate.json`とclipごとのコート平面の図（`figures/<clip>.png`）を書く。
   どちらも`--sides`で渡した注釈ballに基づく保存済みコート向き判定を読み、trackの外観を`--report/appearance`にcacheする。
+  `SIDES`には観測した試合clip ID（例では`match_001/clip_000`）の判定を含むJSONを指定する。
 
   ```bash
-  R=/home/kamimura/projects/tennis-lab; OBS=$R/outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927
-  SIDES=$R/outputs/court_side/evaluate/meiji_clips/i932-detector-v1-20260927/decisions_v2.json
-  PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo $R --phase evaluate \
-      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --observe $OBS --sides $SIDES \
-      --device cpu \
-      --report $R/outputs/player_association/evaluate/meiji_association/<run-id>
+  SIDES="$R/outputs/court_side/evaluate/observations/example-run/decisions_v2.json"
+  PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" --phase evaluate \
+      --dataset "$DATASET" --observe "$OUT" --sides "$SIDES" \
+      --device cpu --players-per-side 2 --clip match_001/clip_000 \
+      --report "$R/outputs/player_association/evaluate/association/example-run"
   ```
 
 - `player_detection_disagreements.py`（CPU）は保存済み`--comparison`とdataset内ラベルから、
   未一致の旧boxをIoU・box高・camera・近遠（画像内のbox下端順位）別に集計し、
   `--report`へ旧box/新検出の短い比較動画を書く。旧COCO box由来の偏りがあるため検出recallとは呼ばない。
 
-- `player_association_reserve.py --repo <元repo> --report <新規出力先>`（CPU）は、人物処理の設計・評価・
+- `player_association_reserve.py --repo <元repo> --dataset <ラベル付きdataset> --report <新規出力先>`（CPU）は、人物処理の設計・評価・
   擬似ラベル校正の履歴とclip metadataだけを読み、各動画から600frame以上の最長の未使用clipを予約する。
   datasetの`annotations/player_association/unseen_protocol.json`を更新し、旧予約・選定/除外理由・hashをreportへ保存する。
   映像をdecodeせず、ラベルを作らない。未ラベル・調整未完了・評価試行0の予約だけを変更できる。
 
-- `player_detection_far_diagnosis.py --phase preflight --repo <元repo> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
-  はrun 3の履歴再現用。2026-09-29のユーザー判断でGPU jobは中止し、高解像度・tileの追加実行は行わない。
-  新しいCPU比較は下記`person_selection_cpu.py`を使う。
-  は、既存4開発clip・動画/ラベル/重みhash・固定court ROIと未見予約の非重複をCPUで確認する。
-  その後`player_detection_far_diagnosis.sh <元repo> <comparison.json> <report>`を1つのGPU queue jobで実行する。
-  #937の既定resizeでscore 0.01まで保存し閾値曲線を作る。native 1080、1080/1440/1800/2160/2880/4320の
-  probeで全3cameraを通った最大試行サイズ、画像上半分の重複tile＋既定、旧COCOのROI内小box（高さ64px以下）unionを比較する。
-  最大値はこのGPU/float32での試行結果で、モデル固有の上限とは称さない。OOMはprobeの証拠として記録し、通常推論の失敗は停止する。
-  `diagnosis.{json,csv,md}`にcamera×近遠×variantの旧box一致率・追加既知非選手単位・hit率・ms/frame、
-  `missed_old_scores.jsonl.gz`に全未一致選手単位の最高score（IoU≥0.3、ROI前後）、
-  `old_vs_best_variants.mp4`に旧boxと開発一致率上位2条件の24秒比較を出す。
-  `--phase summarize`は全raw archiveのhashを検証しCPUだけで再集計する（出力済みrunは別directoryへ複製してから使う）。
-  ms/frameはscore 0.01の共通forward＋ROI/unionで、動画decode/load/warmup/保存は除く。未ラベル予測数も別記する。
-  pipeline設定・重み・既定thresholdの変更、方式の最終比較、未見clipの評価は行わない。
+- `player_detection_far_diagnosis.py` は run 3 の履歴再現用。旧clip IDと当時のデータ配置に対応する
+  固定版 `18cd8ea2f3154dfc57180ec161709f772f9389ed`、入力、停止記録は
+  [run 3の記録](../../knowledge/nodes/player_detection/000005-run-i964-far-r3-20260929.md) を参照。
+  2026-09-29の判断で高解像度・tileのGPU jobを中止した。保存済み出力のCPU比較は下記`person_selection_cpu.py`を使う。
 
 - `person_coco_fullframe.py --phase preflight --repo <元repo> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
   は4 dev clip × 3cameraだけをhash検証する。`timeout 5400 bash tests/benchmarks/person_coco_fullframe.sh <元repo> <comparison.json> <report>`
@@ -258,8 +256,10 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 
 ## 凍結後の人物未見評価
 
-`person_unseen_freeze.py --repo <main root> --report <唯一の出力先> --target <git内freeze.json>` は
-予約映像を開かず人物設定・全資産hashを固定する。manifestをcommit/pushした後だけ、
+`person_unseen_freeze.py --repo <main root> --dataset <clip dataset> --report <唯一の出力先> --target <git内freeze.json>` は
+予約映像を開かず人物設定・全資産hashを固定する。公開する `freeze.json` は論理名とハッシュを保持する。
+ローカルパスは生成時にGit共通ディレクトリの `person-unseen-freezes/` に保存される。
+実行はそのローカル記録を使えるcheckoutで行う。公開manifestをcommit/pushした後だけ、
 `person_unseen.py --phase plan --freeze <freeze.json> --freeze-commit <commit> --report <出力先>` が
 指定3clipのmetadata/media hash・devと同じ注釈ball由来side・9 court/person nodeを検証する。
 run17では[execution addendum](../../knowledge/runs/run-i964-unseen-r16-20261001/execution-addendum-r17.json)を

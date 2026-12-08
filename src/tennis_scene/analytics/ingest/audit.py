@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, TextIO
 
 from src.tennis_scene.analytics.export import write_csv, write_json
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.ingest.score_adapter import (
     TIME_TOLERANCE_SEC,
     ScoredClip,
@@ -20,7 +21,6 @@ from src.tennis_scene.analytics.ingest.terminal_cause import (
     TerminalEvidence,
     derive_terminal_cause,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.metrics import (
     ErrorAssessment,
     TerminalCause,
@@ -32,7 +32,7 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_STATUS,
     EVENT_SUBTYPES_V4,
 )
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.human_annotation.project import count_to_dict
 
 INGEST_DEFINITION_VERSION = "6"
 
@@ -60,7 +60,7 @@ class PreparedClip:
             and self.manual_point.terminal_cause is not None
         ):
             return "manual_confirmed"
-        return "derived_v4_score" if self.terminal.cause != "unknown" else "unknown"
+        return "derived_annotation_score" if self.terminal.cause != "unknown" else "unknown"
 
     @property
     def error_assessment(self) -> ErrorAssessment:
@@ -93,13 +93,13 @@ def prepare_ingest(
     supplement_sha256: str | None,
     supplements: dict[str, ManualPoint],
 ) -> PreparedIngest:
-    by_id = {clip.v4.clip_id: clip for clip in video.clips}
+    by_id = {clip.annotated_clip.clip_id: clip for clip in video.clips}
     by_point: dict[str, ManualPoint] = {}
     for clip_id, supplement in supplements.items():
         scored = by_id.get(clip_id)
         if scored is None:
             raise ValueError(
-                f"Manual supplement clip is outside the V4 release: {clip_id}"
+                f"Manual supplement clip is outside the match inventory: {clip_id}"
             )
         key = scored.match_point_key
         if key is None:
@@ -117,12 +117,12 @@ def prepare_ingest(
     for scored in video.clips:
         if scored.match_point_key is not None:
             evidence_by_point[scored.match_point_key].append(
-                (derive_terminal_cause(scored), scored.v4.clip_id)
+                (derive_terminal_cause(scored), scored.annotated_clip.clip_id)
             )
     clips = []
     for scored in video.clips:
         key = scored.match_point_key
-        clip_id = scored.v4.clip_id
+        clip_id = scored.annotated_clip.clip_id
         if key is None:
             terminal, evidence_clip_id = derive_terminal_cause(scored), clip_id
             manual = None
@@ -134,7 +134,7 @@ def prepare_ingest(
             if len({item.cause for item, _ in resolved}) > 1:
                 terminal, evidence_clip_id = (
                     TerminalEvidence(
-                        "unknown", missing_reason="conflicting_v4_terminal_labels"
+                        "unknown", missing_reason="conflicting_annotated_terminal_labels"
                     ),
                     clip_id,
                 )
@@ -149,12 +149,12 @@ def prepare_ingest(
 
 
 def _event_details(clip: PreparedClip) -> dict[str, Any]:
-    events = clip.scored.v4.events
-    adopted = [event for event in events if event.adopted_in_v4]
+    events = clip.scored.annotated_clip.events
+    adopted = [event for event in events if event.adopted]
     excluded = [
         {"source_event_id": event.source_event_id, "reason": event.excluded_reason}
         for event in events
-        if not event.adopted_in_v4
+        if not event.adopted
     ]
     outside = {}
     for event in adopted:
@@ -170,7 +170,7 @@ def _event_details(clip: PreparedClip) -> dict[str, Any]:
         "excluded_source_events": excluded,
         "adopted_outside_point": outside,
         "by_subtype": dict(Counter(event.subtype for event in adopted)),
-        "unlabelable_frames": int((~clip.scored.v4.coverage).sum()),
+        "unlabelable_frames": int((~clip.scored.annotated_clip.coverage).sum()),
     }
 
 
@@ -181,7 +181,7 @@ def _clip_report(clip: PreparedClip) -> dict[str, Any]:
     score_missing = (
         "missing_score" if scored.score_status is None else scored.score_status
     )
-    missing_reasons = (
+    missing_reasons: dict[str, str | None] = (
         dict.fromkeys(
             ("score_before", "score_after", "server_team", "winner_team"), score_missing
         )
@@ -215,8 +215,8 @@ def _clip_report(clip: PreparedClip) -> dict[str, Any]:
             hold.reason if hold is not None else score_missing
         )
     return {
-        "clip_id": scored.v4.clip_id,
-        "split": scored.v4.split,
+        "clip_id": scored.annotated_clip.clip_id,
+        "split": scored.annotated_clip.split,
         "match_point_key": scored.match_point_key,
         "point_identity_hold": hold.to_dict() if hold is not None else None,
         "score_status": scored.score_status,
@@ -238,8 +238,8 @@ def _clip_report(clip: PreparedClip) -> dict[str, Any]:
         if manual is not None
         else 0,
         "missing_reasons": missing_reasons,
-        "global_start_sec": scored.v4.global_start_sec,
-        "global_end_sec": scored.v4.global_end_sec,
+        "global_start_sec": scored.annotated_clip.global_start_sec,
+        "global_end_sec": scored.annotated_clip.global_end_sec,
         "start_error_sec": scored.start_error_sec,
         "end_error_sec": scored.end_error_sec,
         **_event_details(clip),
@@ -262,7 +262,7 @@ def audit_report(batch: PreparedIngest) -> dict[str, Any]:
         "manual_serve_attempts",
         "adopted_events",
         "excluded_events",
-        *(f"v4_subtype.{subtype}" for subtype in EVENT_SUBTYPES_V4),
+        *(f"annotation_subtype.{subtype}" for subtype in EVENT_SUBTYPES_V4),
     ):
         missing = Counter(
             row["missing_reasons"][field]
@@ -277,7 +277,7 @@ def audit_report(batch: PreparedIngest) -> dict[str, Any]:
             "missing_by_reason": dict(missing),
         }
     adopted = [
-        event for clip in video.clips for event in clip.v4.events if event.adopted_in_v4
+        event for clip in video.clips for event in clip.annotated_clip.events if event.adopted
     ]
     labels = {}
     for axis, keys in (
@@ -290,7 +290,7 @@ def audit_report(batch: PreparedIngest) -> dict[str, Any]:
     excluded_reasons = Counter(
         item["reason"] for row in clips for item in row["excluded_source_events"]
     )
-    split_counts = Counter(item.scored.v4.split for item in batch.clips)
+    split_counts = Counter(item.scored.annotated_clip.split for item in batch.clips)
     point_splits: dict[str, set[str]] = defaultdict(set)
     for row in clips:
         if row["match_point_key"] is not None:
@@ -313,8 +313,8 @@ def audit_report(batch: PreparedIngest) -> dict[str, Any]:
         "video_id": release.video_id,
         "definition_version": INGEST_DEFINITION_VERSION,
         "input_hashes": {
-            "v4_manifest_sha256": release.manifest_sha256,
-            "v4_sha256sums_sha256": release.sha256sums_sha256,
+            "match_manifest_sha256": release.manifest_sha256,
+            "match_sha256sums_sha256": release.sha256sums_sha256,
             "projects_json_sha256": video.projects_sha256,
             "manual_supplement_sha256": batch.manual_supplement_sha256,
         },

@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "6e5b10cf6fb8b0fbe46f2129cb501d396984502d8775978d864bd6b15db20e8f",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3700"
+        }
+      ],
+      "evaluation": "complete",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "af28e9152a0b4e34899db84e413ad30a",
+          "instruction": "Execute parent.release",
+          "operation": "handoff",
+          "summary": "parent.release",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3700"
+        }
+      ],
+      "reason": "agreement: met — 完了条件 ac-1〜ac-6 をすべて確認した。子11件（#3702 #3703 #3704 #3721 #3722 #3743 #3755 #3761 #3790 #3841 #3846）は closed、PR 12本（#3705 #3708 #3712 #3725 #3739 #3764 #3767 #3768 #3791 #3795 #3850 #3861）がmainにマージ済み。ac-5 の読み方は 2026-12-08 に人間へ確認し「#3700 の実績で達成とする」との回答を得た。\nac-1: met — PR #3712 でレビューの出力を blockers・minors・unchecked に分け、blocker 0件なら承認として進む。PR #3725・#3768・#3791 で blocker をCLIが作成ワーカーへ渡す。実環境では PR #3739（blocker 6）・#3795（4）・#3767（4）・#3791（6）・#3850（1）・#3861（1）が、親の操作なし（レビュー依頼と受領のみ）で全件修正されマージされた。対応表は受領の出来事と `merge-status` で読める。PR #3861 で標準の経路の範囲と、blocker の発生条件・失敗の現れ方の記載を必須にした。\nac-2: met — 委任は `delegate`、受領は `receive-worker` の1操作ずつ（PR #3708）。記録・公開はCLIの副作用と定期回収が行い（PR #3739・#3767）、親は `decide`・`note`・`publish-*` を実行していない。改訂後の経路での子 #3841・#3846 は、子の作成・委任・受領・レビュー依頼・受領の5操作でマージまで進んだ。レビュー依頼からマージまでの親の操作は、旧経路の PR #3705 が6回・#3708 が8回、改訂後は PR #3739・#3795・#3767・#3791・#3850・#3861 が各2回。定期回収は 2026-12-08 08:39 に実環境で有効化し、1回120秒の上限で続きから再開しながら 11:56 に全93親の一巡を終えた（導入時は5分で打ち切られ0件）。以後は1回約55秒で全93親を確認している。42親に残る個別の公開エラー（非公開の識別子を含むログの公開停止など）は回収の完了とは別に残り、終了値で報告される。\nac-3: met — PR #3764 で応答に `next_actions`（目的と実行できるコマンド）、拒否に原因と直し方、入力の雛形、`inbox` を追加。文書なしの代理人試験は13操作・`--help` 0回。実環境では、このセッション全体で親CLI 179回のうち `--help` 12回（6.7%。改訂前19%）、案内つきの世代以降は29回のうち2回（新設操作の入力書式の確認）。子 #3841・#3846 は `--help` 0回で進めた。受領の取りこぼし（レビュー並行時）は PR #3850 で修正した。\nac-4: met — PR #3795 で SKILL.md を36行1本にし、冒頭に責務分担を置いた。標準の流れで読む文書は改訂前の SKILL 34行＋参照（標準の流れ5本302行、全9本526行）から SKILL 36行のみになった。参照は場面別の4本（掲示板・Herdr表示・自律親・改善点、計132行）だけを残し、finish・ownership・recovery・review・workers は削除した。共通のワーカー指示も同じ責務分担を冒頭に置く。\nac-5: met — 親 #3700 を計測対象とした（人間の判断 2026-12-08）。操作回数: 子1件の標準の流れは5操作（#3841・#3846）、レビュー依頼からマージまでは6〜8回から2回。`--help`: 親CLIの19%から6.7%（案内つき世代以降は29回中2回）。レビュー指摘: 改訂前は220回中190回が major・平均3.35件。改訂後は10回で blocker 36件・平均3.6件（#3725=4、#3739=6、#3757=2、#3764=5、#3768=3、#3795=4、#3767=4、#3791=6、#3850=1、#3861=1）。minor と未確認事項はマージを止めず、blocker は親の操作なしに修正された。blocker の件数自体は減っていない。PR #3861 の再判定では、過去の指摘15件のうち minor に移るのは1件で、残りは受入条件に明記した復旧・再試行の要件の違反か行き止まりだった。開始から終了の通しは試験用の親での代理人試験（PR #3764）で確認し、次の実際の親での数値は親運用の改善点の集約Issueに追記する。\nac-6: met — 旧操作 `run-worker`・`wait-worker`・`inspect-worker`・`ack-worker-result`・`wait-merge`、`--rereview`、approve/major の出力形式は `.agents` に残っていない（main 55545daaf で検索）。旧文書5本は PR #3795 で削除。各PRの規約テスト（文書・アーキテクチャ参照・公開文書）が同じHEADで合格している。 記録系の操作（`note`・`decide`・`publish-*` など）は標準の流れから外れ、照合と復旧の区分に残る。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4aef828448d8412f967feaa8f8d16106",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.release; artifact=operation judgement; content_sha256=1c9b1640c6702206b78abe8cfe83db3f2da0bb405b1dabd652245536534ee1d4; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "161200fe25e143d4abc671aac6981533",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "dc18d1768c80422d8b824b623782cc71",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T03:50:11.083394+00:00"
+      },
+      "recorded_at": "2026-12-08T03:50:11.083413+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

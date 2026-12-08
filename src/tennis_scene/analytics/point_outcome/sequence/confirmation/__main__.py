@@ -7,8 +7,8 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     compare_reports,
 )
@@ -32,29 +32,11 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.point_outcome.sequence.confirmation",
     fields=(
         BoundaryPathField(
-            "dataset",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
             must_exist=True,
-            required=False,
-        ),
-        BoundaryPathField(
-            "players",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
-            "terminal_reference",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
             required=False,
         ),
         BoundaryPathField(
@@ -114,10 +96,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--sequence-rules", choices=SEQUENCE_RULES, required=True)
     evaluate.add_argument("--split", choices=SPLITS, action="append", required=True)
     evaluate.add_argument("--candidate", required=True)
-    evaluate.add_argument("--players", required=True, type=Path)
-    evaluate.add_argument("--terminal-reference", required=True, type=Path)
     evaluate.add_argument("--terminal-reference-sha256", required=True)
-    evaluate.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
+    evaluate.add_argument("--match-directory", type=Path, required=True)
     evaluate.add_argument("--preregistration", type=Path)
     compare = commands.add_parser(
         "compare", help="compare already scored baseline and candidate reports"
@@ -151,17 +131,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             pin = sha256_value(
                 args.terminal_reference_sha256, "terminal reference SHA-256"
             )
-            data_root = args.data_root.expanduser().resolve()
-            resolver = _resolver(data_root)
+            match_directory = args.match_directory.expanduser().resolve()
+            resolver = _resolver(match_directory.parent)
             preregistration = args.preregistration if "test" in args.split else None
             paths = PATH_BOUNDARY.validate(
                 {
-                    "dataset": data_root
-                    / "tennis_multiview"
-                    / "processed"
-                    / "meiji_4cam",
-                    "players": args.players.expanduser().resolve(),
-                    "terminal_reference": args.terminal_reference.expanduser().resolve(),
+                    "match_directory": match_directory,
                     **(
                         {"preregistration": preregistration.expanduser().resolve()}
                         if preregistration is not None
@@ -172,10 +147,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 independent_artifact_inputs=True,
             )
             report = run_evaluation(
-                root=paths.declared("dataset").path,
+                root=paths.declared("match_directory").path,
                 resolver=resolver,
-                players=paths.declared("players").path,
-                terminal_reference=(paths.declared("terminal_reference").path, pin),
+                terminal_reference_sha256=pin,
                 terminal_modes=args.terminal_mode,
                 requested_splits=args.split,
                 candidate=args.candidate,

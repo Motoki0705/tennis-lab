@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from contextlib import ExitStack
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from runpy import run_path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,7 +12,7 @@ from alembic.config import Config
 from alembic.util import CommandError
 from numpy.typing import NDArray
 from sqlalchemy import Connection, Engine, select
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.comparison.report import index_cells
@@ -31,20 +29,25 @@ from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
     statistics_evidence,
+    statistics_generation_matches,
 )
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BallTrajectory, extract_geometry
-from src.tennis_scene.analytics.geometry_v4 import GeometryClip
+from src.tennis_scene.analytics.geometry_inputs import GeometryClip
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
 )
 from src.tennis_scene.analytics.ingest import sequence_store
+from src.tennis_scene.analytics.ingest.annotation import (
+    AnnotatedClip,
+    AnnotatedEvent,
+    AnnotatedMatch,
+)
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, METRIC_DEFINITIONS
 from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
@@ -64,9 +67,8 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     ObservedServe,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import PointOption
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-    V6_MANIFEST,
-    MeijiObservations,
+from src.tennis_scene.analytics.point_outcome.sequence.match import (
+    MatchObservations,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -77,7 +79,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
-    PLAYER_PINS,
     project_sequence,
 )
 from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
@@ -93,22 +94,16 @@ from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 from tests.integration.tennis_scene.analytics.test_postgres import (
     _access_rows,
-    _clip,
     _graph,
     _insert,
-    _point,
 )
-from tests.support.knowledge_runs import c23_run_imports
+
+MATCH_MANIFEST = "a" * 64
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
-def _assessment_script(name: str):
-    with c23_run_imports() as bundle:
-        return run_path(str(bundle / f"{name}.py"))
-
-
-def _observations(tmp_path: Path) -> MeijiObservations:
+def _observations(tmp_path: Path, *, clip_name: str = "replay") -> MatchObservations:
     frames, fps = 60, 20.0
     origin = {
         "camera_id": "cam0",
@@ -119,10 +114,9 @@ def _observations(tmp_path: Path) -> MeijiObservations:
     }
     manifest = ClipManifest(
         tmp_path,
-        "fixture",
-        "video_000/replay",
-        "video_000",
-        "replay",
+        f"match_001/{clip_name}",
+        "match_001",
+        clip_name,
         fps,
         frames,
         30,
@@ -133,12 +127,12 @@ def _observations(tmp_path: Path) -> MeijiObservations:
     )
     coverage: NDArray[np.bool_] = np.ones(frames, dtype=np.bool_)
     events = tuple(
-        V4Event(
+        AnnotatedEvent(
             key, frame, "shot", "serve_overhead", "certain", 0, 1, True, True, None, {}
         )
         for key, frame in (("opening", 20), ("second", 40))
     )
-    clip = V4Clip(
+    clip = AnnotatedClip(
         manifest,
         "train",
         4.0,
@@ -163,28 +157,30 @@ def _observations(tmp_path: Path) -> MeijiObservations:
         (ClipObservation(clip.clip_id, 4.0, 7.0, track, annotation_events(events)),),
         "observed",
     )
-    return MeijiObservations(
+    return MatchObservations(
         match,
-        V4Release(
-            "fixture/v6",
-            "fixture",
-            "video_000",
-            V6_MANIFEST,
+        AnnotatedMatch(
+            "match_001",
+            "match_001",
+            "match_001",
+            MATCH_MANIFEST,
             "d" * 64,
             1,
             1,
             (clip,),
             5,
         ),
-        {"player_identity_links_sha256": "e" * 64, "v6_manifest_sha256": V6_MANIFEST},
+        {"player_identity_links_sha256": "e" * 64, "reconstruction_manifest_sha256": MATCH_MANIFEST, "c16": "d" * 64},
     )
 
 
-def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
+def _scoped_identity(
+    connection: Connection, team: int, clip_id: int, *, manifest_sha256: str = MATCH_MANIFEST,
+) -> None:
     lineage = {
         "source": "auto_link",
         "links_sha256": "e" * 64,
-        "benchmark_manifest_sha256": V6_MANIFEST,
+        "benchmark_manifest_sha256": manifest_sha256,
         "identity_scope": "fixture/video_000",
     }
     shared = dict(
@@ -213,7 +209,7 @@ def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
 def test_terminal_modes_store_separate_idempotent_runs(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -260,7 +256,7 @@ def test_terminal_modes_store_separate_idempotent_runs(
 def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -305,7 +301,7 @@ def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
 def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         owner = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -396,7 +392,7 @@ def test_bounded_timing_keeps_the_geometry_and_statistics_on_release_frames(
 def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
@@ -430,8 +426,8 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
         kwargs = {
             "match_context_id": match_id,
             "owner_team_id": team,
-            "manifest_sha256": V6_MANIFEST,
-            "identity_manifest_sha256": V6_MANIFEST,
+            "manifest_sha256": MATCH_MANIFEST,
+            "identity_manifest_sha256": MATCH_MANIFEST,
             "mode": ANNOTATED_SEQUENCE,
         }
         if scope is not None:
@@ -477,9 +473,12 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
 ) -> None:
     original = _observations(tmp_path)
     [clip] = original.match.clips
-    clip = replace(clip, track=replace(clip.track, positions=clip.track.positions.astype(np.float32)))
-    original = replace(original, match=replace(original.match, clips=(clip,)))
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    positions = clip.track.positions.astype(np.float32)
+    positions[clip.track.valid] += np.float32(0.05)
+    clip = replace(clip, track=replace(clip.track, positions=positions))
+    observed = replace(original, match=replace(original.match, clips=(clip,)))
+    observation_sha256 = digest_json(positions.tolist())
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     tables = Base.metadata.tables
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
@@ -487,33 +486,21 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
         clips = tables["clips"]
         connection.execute(clips.update().where(clips.c.id == gt["clips"]).values(clip_id=clip.clip_id))
 
-    replay_inputs = _assessment_script("degraded")
-    inputs = replay_inputs["ObservationInputs"](
-        original,
-        {clip.clip_id: SimpleNamespace(observed=SimpleNamespace(assembly_sha256="a" * 64))},
-        {clip.clip_id: None},
-        {clip.clip_id: 0},
-        {},
-    )
-    case = replay_inputs["Condition"]("B4", 0.05, 42)
     reference_path = tmp_path / "projects.json"
     monkeypatch.chdir(tmp_path)
     scopes: set[int] = set()
 
-    def record() -> tuple[str, list[tuple[str, str, str]]]:
+    def record() -> list[tuple[str, str, str]]:
         sql_statements.clear()
-        degraded = replay_inputs["prepare_condition"](inputs, case)
-        obs = degraded.observed
-        assert not np.array_equal(obs.match.clips[0].track.positions, clip.track.positions)
         results = []
         for estimator, projection in (
-            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")),
-            (BASELINE_VERSION, project_score_prefix(obs.match, infer_baseline(obs.match))),
+            (ESTIMATOR, project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")),
+            (BASELINE_VERSION, project_score_prefix(observed.match, infer_baseline(observed.match))),
         ):
             receipt = persist_annotated_sequence(
-                postgres_db, team, obs, projection,
+                postgres_db, team, observed, projection,
                 identity_condition="match_default", source_head="f" * 40,
-                comparison=SequenceComparison(estimator, degraded.sha256, "2" * 64),
+                comparison=SequenceComparison(estimator, observation_sha256, "2" * 64),
             )
             match = receipt["match_context_id"]
             if match not in scopes:
@@ -524,7 +511,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
                 scopes.add(match)
             stats = generate_statistics(
                 postgres_db, match_context_id=match, owner_team_id=team,
-                manifest_sha256=V6_MANIFEST, identity_manifest_sha256=V6_MANIFEST,
+                manifest_sha256=MATCH_MANIFEST, identity_manifest_sha256=MATCH_MANIFEST,
                 mode=ANNOTATED_SEQUENCE, comparison_estimator=estimator,
             )
             results.append((
@@ -532,7 +519,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
                 digest_json(stats["metric_snapshots"]),
             ))
         assert not any("point_outcome_gt_" in statement for statement in sql_statements)
-        return degraded.sha256, results
+        return results
 
     reference_path.write_text('{"winner_side": 1, "terminal_cause": "double_fault"}')
     before = record()
@@ -551,7 +538,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
 def test_c15_rejects_incomplete_window_contacts_before_insert(
     postgres_db: Engine, tmp_path: Path, sql_statements: list[str], supplied: list[str],
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
@@ -577,63 +564,10 @@ def test_c15_rejects_incomplete_window_contacts_before_insert(
     assert not any(statement.lstrip().upper().startswith("INSERT") for statement in sql_statements)
 
 
-def test_development_reader_cannot_select_held_out_reference(
-    postgres_db: Engine,
-) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
-    script = _assessment_script("development_reference")
-    with postgres_db.begin() as db:
-        schema = db.exec_driver_sql("SELECT current_schema()").scalar_one()
-        team = _access_rows(db)["teams"]
-        gt = _graph(db, team)
-        match = gt["match_contexts"]
-        clips = Base.metadata.tables["clips"]
-        db.execute(clips.update().where(clips.c.id == gt["clips"]).values(split="test"))
-        for split in ("train", "val"):
-            clip = _clip(db, team, match, split)
-            db.execute(clips.update().where(clips.c.id == clip).values(split=split))
-            _point(db, team, match, clip, f"point-{split}", f"match-{split}")
-
-    view_schema = f"{schema}_dev"
-    url = script["provision_development_reference"](
-        postgres_db, match, gt["ingest_runs"], schema=view_schema,
-    )
-    try:
-        with ExitStack() as stack:
-            db = script["connect_development_reference"](stack, url, schema=view_schema)
-            assert db.exec_driver_sql(
-                "SELECT split FROM points p JOIN clips c ON c.id = p.clip_id ORDER BY split"
-            ).scalars().all() == ["train", "val"]
-            assert db.exec_driver_sql("SELECT count(*) FROM point_outcome_gt_labels").scalar_one() == 0
-            source = postgres_db.dialect.identifier_preparer.quote_identifier(schema)
-            with pytest.raises(ProgrammingError) as failure:
-                db.exec_driver_sql(
-                    f"SELECT l.winner_team FROM {source}.point_outcome_gt_labels l "
-                    f"JOIN {source}.clips c ON c.id = l.clip_id WHERE c.split = 'test'"
-                )
-            assert getattr(failure.value.orig, "sqlstate", None) == "42501"
-        with (
-            ExitStack() as stack,
-            pytest.raises(ValueError, match="must only read filtered views"),
-        ):
-            script["connect_development_reference"](
-                stack, postgres_db.url, schema=view_schema,
-            )
-    finally:
-        quote = postgres_db.dialect.identifier_preparer.quote_identifier
-        assert url.username is not None
-        reader = quote(url.username)
-        with postgres_db.begin() as db:
-            db.exec_driver_sql(f"DROP SCHEMA {quote(view_schema)} CASCADE")
-            db.exec_driver_sql(f"DROP OWNED BY {reader}")
-            db.exec_driver_sql(f"DROP ROLE {reader}")
-
-
-def test_assessment_refuses_changed_db_transition_with_original_generation(
+def test_statistics_generation_rejects_changed_db_transition(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
-    read_scope = _assessment_script("assessment_scope")["read_verified_scope"]
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
@@ -649,18 +583,18 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
         _scoped_identity(db, team, clip["id"])
     report = generate_statistics(
         postgres_db, match_context_id=match_id, owner_team_id=team,
-        manifest_sha256=V6_MANIFEST, identity_manifest_sha256=V6_MANIFEST,
+        manifest_sha256=MATCH_MANIFEST, identity_manifest_sha256=MATCH_MANIFEST,
         mode=ANNOTATED_SEQUENCE, comparison_estimator=ESTIMATOR,
     )
-    saved = SimpleNamespace(
-        case=SimpleNamespace(label="fixture"), owner_team_id=team,
-        receipt={"methods": {ESTIMATOR: {
-            "scope": scope,
-            "evidence": {"statistics_generation": report["generation"]},
-        }}},
-    )
+    generation = report["generation"]
     with postgres_db.begin() as db:
-        tables, _ = read_scope(db, saved, ESTIMATOR)
+        tables, saved_policy = read_statistics_tables(
+            db, match_id, team, ANNOTATED_SEQUENCE, None, None, MATCH_MANIFEST,
+            comparison_estimator=ESTIMATOR,
+        )
+        assert statistics_generation_matches(
+            tables, saved_policy, saved_policy, generation, require_current_version=True,
+        )
         edge = next(row for row in tables["match_sequence_transitions"] if row["facts"].get("winner_team") in ("A", "B"))
         changed = "B" if edge["facts"]["winner_team"] == "A" else "A"
         edges = Base.metadata.tables["match_sequence_transitions"]
@@ -670,15 +604,20 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
     with postgres_db.connect() as db:
         snapshots = export_records(db, owner_team_id=team, match_context_id=match_id)["metric_snapshots"]
         assert len(snapshots) == len(report["metric_snapshots"])
-        assert {row["filters"]["generation"] for row in snapshots} == {report["generation"]}
-        with pytest.raises(ValueError, match="DB statistics generation differs"):
-            read_scope(db, saved, ESTIMATOR)
+        assert {row["filters"]["generation"] for row in snapshots} == {generation}
+        tables, actual_policy = read_statistics_tables(
+            db, match_id, team, ANNOTATED_SEQUENCE, None, None, MATCH_MANIFEST,
+            comparison_estimator=ESTIMATOR,
+        )
+        assert not statistics_generation_matches(
+            tables, actual_policy, saved_policy, generation, require_current_version=True,
+        )
 
 
 def test_c15_held_window_contacts_survive_statistics_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     original = _observations(tmp_path)
@@ -718,21 +657,18 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
         identity_condition="match_default", source_head="f" * 40, comparison=comparison,
     )
     match_id = receipt["match_context_id"]
-    read_contacts = _assessment_script("scope_writer")["_db_contacts"]
     with postgres_db.begin() as connection:
         database = export_records(connection, owner_team_id=team, match_context_id=match_id)
         [stored_clip] = database["clips"]
-        stored = read_contacts(connection, team, [stored_clip], {edited_clip.clip_id: edited_clip})
-        assert {row["source_event_id"]: row["frame"] for row in stored[stored_clip["id"]]} == {
+        assert all(row["clip_id"] == stored_clip["id"] for row in database["ball_events"])
+        assert {row["source_event_id"]: row["frame"] for row in database["ball_events"]} == {
             "opening": 23, "second": 40,
         }
-        with pytest.raises(ValueError, match="stored contacts or their coverage differ"):
-            read_contacts(connection, team, [stored_clip], {label_clip.clip_id: label_clip})
         _scoped_identity(connection, team, stored_clip["id"])
 
     report = generate_statistics(
         postgres_db, match_context_id=match_id, owner_team_id=team,
-        manifest_sha256=V6_MANIFEST, identity_manifest_sha256=V6_MANIFEST,
+        manifest_sha256=MATCH_MANIFEST, identity_manifest_sha256=MATCH_MANIFEST,
         mode=ANNOTATED_SEQUENCE, comparison_estimator=BASELINE_VERSION,
     )
     assert {
@@ -751,10 +687,8 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
     ]
     assert held["projection"]["point_id"] is None
     assert [item["event"]["source_event_id"] for item in held["events"]] == ["opening"]
-    audit = _assessment_script("resume_c15")["read_back_c15"]
-    assert audit(postgres_db, receipt, report) == (
-        receipt["result_sha256"], report["generation"], [],
-    )
+    [run] = database["match_sequence_runs"]
+    assert run["result_sha256"] == receipt["result_sha256"]
 
 
 def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
@@ -762,14 +696,16 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
     tmp_path: Path,
 ) -> None:
     config = Config(str(PROJECT_ROOT / "alembic.ini"))
-    command.upgrade(config, "0008")
+    command.upgrade(config, "head")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
         gt = _graph(connection, team)
         before = export_records(
             connection, owner_team_id=team, match_context_id=gt["match_contexts"]
         )
+    command.downgrade(config, "0008")
     command.upgrade(config, "0009")
+    command.upgrade(config, "head")
     with postgres_db.connect() as connection:
         unchanged = export_records(
             connection, owner_team_id=team, match_context_id=gt["match_contexts"]
@@ -846,8 +782,8 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         postgres_db,
         match_context_id=match_id,
         owner_team_id=team,
-        manifest_sha256=V6_MANIFEST,
-        identity_manifest_sha256=V6_MANIFEST,
+        manifest_sha256=MATCH_MANIFEST,
+        identity_manifest_sha256=MATCH_MANIFEST,
         mode=ANNOTATED_SEQUENCE,
     )
     assert {row["metric_id"] for row in metrics["metric_snapshots"]} == set(METRIC_DEFINITIONS) - {POSITION_METRIC}
@@ -916,7 +852,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
                 postgres_db,
                 match_context_id=match_id,
                 owner_team_id=team,
-                manifest_sha256=V6_MANIFEST,
+                manifest_sha256=MATCH_MANIFEST,
                 mode=old_mode,
             )
     with postgres_db.begin() as connection:
@@ -934,12 +870,12 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         )
 
 
-_FIRST_OBSERVED_RETURN = V4Event(
+_FIRST_OBSERVED_RETURN = AnnotatedEvent(
     "return", 32, "shot", "groundstroke_forehand", "certain", 0, -1, True, True, None, {}
 )
 
 
-def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MeijiObservations:
+def _missing_opening_observations(tmp_path: Path, first: AnnotatedEvent) -> MatchObservations:
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
     [local] = observed.match.clips
@@ -958,16 +894,16 @@ def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MeijiObserv
     ("first_contact", "hold_reason"),
     [
         (
-            V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
+            AnnotatedEvent("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
             "point_start_unresolved",
         ),
         (_FIRST_OBSERVED_RETURN, "serve_not_observed"),
     ],
 )
 def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
-    postgres_db: Engine, tmp_path: Path, first_contact: V4Event, hold_reason: str
+    postgres_db: Engine, tmp_path: Path, first_contact: AnnotatedEvent, hold_reason: str
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _missing_opening_observations(tmp_path, first_contact)
     projection = project_sequence(
         observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy"
@@ -1010,8 +946,8 @@ def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
         postgres_db,
         match_context_id=scope["match_context_id"],
         owner_team_id=team,
-        manifest_sha256=V6_MANIFEST,
-        identity_manifest_sha256=V6_MANIFEST,
+        manifest_sha256=MATCH_MANIFEST,
+        identity_manifest_sha256=MATCH_MANIFEST,
         mode=ANNOTATED_SEQUENCE,
     )
     assert statistics["metric_snapshots"]
@@ -1020,7 +956,7 @@ def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
 def test_reingest_preserves_the_previous_start_projection_generation(
     postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _missing_opening_observations(tmp_path, _FIRST_OBSERVED_RETURN)
     evidence = PlayerEvidence({}, {}, {})
     with postgres_db.begin() as connection:
@@ -1092,10 +1028,10 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "head")
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
-    terminal = V4Event(
+    terminal = AnnotatedEvent(
         "terminal", 54, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
     )
     events = (*clip.events, terminal)
@@ -1182,8 +1118,8 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         postgres_db,
         match_context_id=result["match_context_id"],
         owner_team_id=team,
-        manifest_sha256=V6_MANIFEST,
-        identity_manifest_sha256=V6_MANIFEST,
+        manifest_sha256=MATCH_MANIFEST,
+        identity_manifest_sha256=MATCH_MANIFEST,
         mode=ANNOTATED_SEQUENCE,
     )
     for metric, alternatives in {
@@ -1246,51 +1182,21 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
 
 
 @pytest.mark.parametrize(
-    ("flag", "value", "message"),
+    ("options", "message"),
     [
-        ("--projects", "projects.json", "accepts pinned observations only"),
-        ("--manual-supplement", "supplement.json", "accepts pinned observations only"),
-        (
-            "--match-settings",
-            "confirmed-anchor.json",
-            "accepts pinned observations only",
-        ),
-        (
-            "--sequence-player-observations-sha256",
-            PLAYER_PINS["gt_id"],
-            "digest disagrees",
-        ),
-        (None, None, "requires --sequence-terminal-mode"),
-        ("--sequence-terminal-mode", "unconstrained", "requires --sequence-rules"),
+        (["--manual-supplement", "supplement.json"], "uses the adopted match observations"),
+        (["--match-settings", "confirmed-anchor.json"], "uses the adopted match observations"),
+        ([], "Specify --sequence-terminal-mode and --sequence-rules"),
+        (["--sequence-terminal-mode", "unconstrained"], "Specify --sequence-terminal-mode and --sequence-rules"),
     ],
 )
 def test_sequence_ingest_rejects_incompatible_inputs(
-    flag: str | None,
-    value: str | None,
-    message: str,
-    capsys: pytest.CaptureFixture[str],
+    options: list[str], message: str, capsys: pytest.CaptureFixture[str],
 ) -> None:
     args = [
-        "ingest",
-        "--mode",
-        ANNOTATED_SEQUENCE,
-        "--owner-team",
-        "1",
-        "--release-root",
-        ".",
-        "--manifest-sha256",
-        V6_MANIFEST,
-        "--clip-boundaries",
-        "observed",
-        "--sequence-identity",
-        "match_default",
-        "--sequence-player-observations",
-        "missing.json",
-        "--sequence-player-observations-sha256",
-        PLAYER_PINS["match_default"],
+        "ingest", "--mode", ANNOTATED_SEQUENCE, "--owner-team", "1",
+        "--match-directory", "match_001", "--clip-boundaries", "observed", *options,
     ]
-    if flag is not None and value is not None:
-        args.extend((flag, value))
     assert main(args) == 1
     assert message in capsys.readouterr().err
 
@@ -1305,8 +1211,8 @@ def test_sequence_ingest_has_no_evaluation_reference_arguments(flag: str) -> Non
                 ANNOTATED_SEQUENCE,
                 "--owner-team",
                 "1",
-                "--release-root",
-                ".",
+                "--match-directory",
+                "match_001",
                 flag,
                 "reference",
             ]

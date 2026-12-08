@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "d56630971a924787b66351214f0b987c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "QAのしきい値、分母の下限、平滑化・上下限なしは変えない。床面判定はNHTの深度で行い、GS-IR深度は使わない。生成は投入しない",
+          "expected_result": "A2の合否、編集された床面の割合（A1比較）、輝度比の分布、#3193更新",
+          "id": "2362e596f20b4aaf9da81bf29ccb5555",
+          "instruction": "指示どおりの規則でA2を実装し、共通QAで採点、A1と比較、A2用の生成定義を準備（投入しない）、#3193を更新",
+          "operation": "continue_ai",
+          "summary": "sun担当が凍結床面の受光点で輝度比を計算するA2を実装し、32視点で採点する（生成は投入しない）",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "A1（GS-IR深度で床面を判定する輝度比）は32視点QAに合格したが、編集できたのは投影床面の24.3%で、視点26は0画素だった。編集範囲がGS-IRの浮遊成分とぼやけた床面に左右され、太陽条件の効果が届く範囲が小さく視点で偏る。人間にはA1・A2（凍結床面の受光点で放射照度比を計算し、床面判定にA0と同じNHTの深度を使う）・B（S1未成立）を示してA2を推奨し、回答待ち。その間にA2を実装して32視点で採点しておく。生成は人間の回答後。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=b34ed8e0d05468ba0a8a0efadd890cc303165d62057b76f16b29273de27641b9; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c678728f9e504675bd318b6783f8253e",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7a40bf0e9a5d4d66b7629b20d0dcd8f2",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T18:13:20.077184+00:00"
+      },
+      "recorded_at": "2026-12-04T18:13:20.077206+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

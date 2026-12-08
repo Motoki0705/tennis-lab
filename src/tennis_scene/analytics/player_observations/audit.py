@@ -1,47 +1,56 @@
-"""Evaluate saved V6 observation candidates against the pinned Meiji references."""
+"""Evaluate player candidates against independent match references."""
 
 from __future__ import annotations
 
-import json
 from collections import Counter, defaultdict
-from hashlib import sha256
 from itertools import pairwise
-from pathlib import Path
 from typing import cast
 
-from src.tennis_scene.analytics.hitter_v4 import FileRef
-from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.identity.pairs import sidecar_identity_spans
-from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo, read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_v4
+from src.tennis_scene.analytics.export import json_export_sha256
+from src.tennis_scene.analytics.identity.pairs import reference_identity_spans
+from src.tennis_scene.analytics.ingest.score_adapter import (
+    ScoredVideo,
+    read_evaluation_scores,
+)
 from src.tennis_scene.analytics.player_observations.candidates import (
     FIELDS,
-    SCHEMA,
     Record,
+    build_observations,
 )
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs,
     IdentityInput,
 )
 from src.tennis_scene.analytics.player_observations.reference import (
-    SLOTS,
     PointReference,
+    Roster,
     Values,
     build_references,
-    visual_player_references,
+    match_visual_players,
 )
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
-from src.tennis_scene.clip_studio.project import count_from_dict, score_rules_from_dict
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    GroundTruth,
+    load_match_ground_truth,
+    scored_clip_timeline,
+)
+from src.tennis_scene.analytics.point_outcome.rules import court_side
+from src.tennis_scene.analytics.point_outcome.scoring import side_for_team
+from src.tennis_scene.evaluation.match import (
+    PlayerIdentityReference,
+    read_player_identity_reference,
+    read_visual_hitter_reference,
+)
+from src.tennis_scene.match_layout import split_match_clip_id
 from src.utils.configuration import PathResolver
 from src.utils.tennis_match import InitialCondition, MatchSetup
-from src.utils.tennis_scoring import CourtEnd, require_side
+from src.utils.tennis_scoring import CourtEnd, Side
 
 ID_FIELDS = {"server_player", "receiver"}
 RULE_FIELDS = set(FIELDS) - {"receiver"}
 REFERENCE_SOURCES = {
-    "server_player": "s2_visual_hitter_v4/v5_gt_identity",
+    "server_player": "match_visual_hitter_reference",
     "server_team": "projects_json_confirmed_server",
-    "serve_end": "certain_visual_v4_serve_side",
+    "serve_end": "certain_visual_serve_side",
     "service_court": "c12_confirmed_score_replay",
     "receiver": "s2_visual_hitter_at_referenced_first_return",
     "team_a_end": "terminal_gt_winner_end_and_confirmed_winner",
@@ -49,122 +58,32 @@ REFERENCE_SOURCES = {
 }
 
 
-def _audit_setup(settings: Record, scores: ScoredVideo) -> MatchSetup:
-    rules = score_rules_from_dict(settings["rules"])
-    first_server = require_side(settings["first_server"], "first_server")
-    end = settings["team_a_court_side"]
-    if (
-        settings["match_format"] != "doubles"
-        or rules.sport != "soft_tennis"
-        or rules.games_to_win != 5
-        or rules != scores.match.rules
-        or first_server != scores.match.first_server
-        or type(end) is not int
-        or end not in (-1, 1)
-    ):
-        raise ValueError(
-            "Expected the Meiji 9-game doubles setup with known opening court end"
-        )
-    return MatchSetup(
-        rules,
-        "doubles",
+def _audit_setup(scores: ScoredVideo, terminal: GroundTruth) -> tuple[MatchSetup, CourtEnd]:
+    first = scores.clips[0]
+    score = first.confirmed
+    opening = terminal.points[first.annotated_clip.clip_id].serve_attempts
+    serve_id = opening[0].source_event_id if opening else None
+    measured = next(
         (
-            InitialCondition(
-                count_from_dict(settings["initial_score"]),
-                first_server,
-                cast(CourtEnd, end),
-            ),
+            court_side(event.court_side or 0)
+            for event in first.annotated_clip.events
+            if event.source_event_id == serve_id and event.status == "certain"
         ),
+        None,
     )
+    if score is None or score.before is None or score.server is None or measured is None:
+        raise ValueError("Player observation audit requires a confirmed opening count and serving end")
+    team_a_end = side_for_team(score.server, measured)
+    setup = MatchSetup(scores.match.rules, "doubles", (InitialCondition(score.before, score.server, team_a_end),))
+    return setup, team_a_end
 
 
-def _check_frozen_timeline(frozen: FrozenInputs, scores: ScoredVideo) -> None:
-    clips = {clip.clip_id: clip for clip in frozen.release.clips}
-    if frozen.manifest["base"][
-        "v4_manifest_sha256"
-    ] != scores.release.manifest_sha256 or clips.keys() != {
-        clip.v4.clip_id for clip in scores.clips
-    }:
-        raise ValueError("The V6 input and V4 reference clip inventories differ")
-    for scored in scores.clips:
-        v4, v6 = scored.v4, clips[scored.v4.clip_id]
-        if (
-            (
-                v6.split,
-                v6.global_start_sec,
-                v6.global_end_sec,
-                v6.clip.fps,
-                v6.clip.num_frames,
-            )
-            != (
-                v4.split,
-                v4.global_start_sec,
-                v4.global_end_sec,
-                v4.clip.fps,
-                v4.clip.num_frames,
-            )
-            or v6.events != v4.events
-            or not (v6.coverage == v4.coverage).all()
-        ):
-            raise ValueError(
-                f"{v6.clip_id}: V6 timeline or event annotations differ from V4"
-            )
-
-
-def _load_document(
-    path: Path,
-    frozen: FrozenInputs,
-    identity: IdentityInput,
-    opening_a_end: int,
-) -> tuple[Record, str]:
-    raw = path.read_bytes()
-    doc = json.loads(raw)
-    expected_pins = {
-        "benchmark_manifest": frozen.release.manifest_sha256,
-        "benchmark_sha256sums": frozen.release.sha256sums_sha256,
-        **identity.pins,
-    }
-    clips = {clip.clip_id: clip for clip in frozen.release.clips}
-    points = {point["clip_id"]: point for point in doc["points"]}
-    if (
-        doc["schema"] != SCHEMA
-        or doc["dataset_id"] != frozen.release.dataset_id
-        or doc["video_id"] != frozen.release.video_id
-        or doc["identity"]["condition"] != identity.condition
-        or doc["identity"]["source"] != identity.sidecars.links["source"]
-        or doc["input_sha256"] != expected_pins
-        or doc["settings"]["opening_a_end"] != opening_a_end
-        or points.keys() != clips.keys()
-        or len(points) != len(doc["points"])
-    ):
-        raise ValueError(
-            f"Observation document does not describe the requested {identity.condition} input"
-        )
-    for cid, clip in clips.items():
-        point = points[cid]
-        if (
-            point["split"],
-            point["fps"],
-            point["num_frames"],
-            point["source_start_sec"],
-            point["source_end_sec"],
-        ) != (
-            clip.split,
-            clip.clip.fps,
-            clip.clip.num_frames,
-            clip.global_start_sec,
-            clip.global_end_sec,
-        ):
-            raise ValueError(f"{cid}: observation timeline differs from V6")
-    return doc, sha256(raw).hexdigest()
-
-
-def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str, str]]:
+def _id_alignment(gt: PlayerIdentityReference, auto: IdentityInput) -> tuple[str, dict[str, str]]:
     links: Record = dict(auto.sidecars.links)
     anchor = links["anchor_clip_id"]
     truth = {
         row["player_track_id"]: row["global_player_id"]
-        for row in gt.sidecars.per_clip[anchor]
+        for row in gt.clips[anchor.rsplit("/", 1)[-1]].per_player
     }
     observed = {
         row["player_track_id"]: row["global_player_id"]
@@ -172,7 +91,7 @@ def _id_alignment(gt: IdentityInput, auto: IdentityInput) -> tuple[str, dict[str
     }
     if (
         truth.keys() != observed.keys()
-        or set(truth.values()) != set(gt.sidecars.registry["registry_ids"])
+        or set(truth.values()) != set(gt.registry_ids)
         or set(observed.values()) != set(auto.sidecars.registry["registry_ids"])
     ):
         raise ValueError(
@@ -216,25 +135,29 @@ def _identity_summary(doc: Record, identity: IdentityInput) -> Record:
 
 def _compare_identities(
     frozen: FrozenInputs,
-    gt: IdentityInput,
+    gt: PlayerIdentityReference,
     auto: IdentityInput,
     alignment: dict[str, str],
 ) -> Record:
     by_clip = {}
     comparable = 0
-    for window in frozen.windows(gt):
+    for window in frozen.windows(auto):
         tracks = window.scene.players.track_ids
         assert tracks is not None
-        aid = sidecar_identity_spans(
+        match_id, name = split_match_clip_id(window.timeline.clip_id)
+        if match_id != gt.match_id:
+            raise ValueError("Evaluation player identity belongs to a different match")
+        truth_spans = reference_identity_spans(
             window.timeline.clip_id,
             len(window.scene.ball),
             tracks.tolist(),
-            auto.sidecars,
+            gt.clips[name].per_player,
+            gt.registry_ids,
         )
-        auto_track = {span.local_index: span.global_id for span in aid}
+        auto_track = {span.local_index: span.global_id for span in window.identities}
         differences = []
         assert window.placed is not None
-        for gt_span in window.identities:
+        for gt_span in truth_spans:
             gid = auto_track[gt_span.local_index]
             if gid is None:
                 continue
@@ -283,12 +206,12 @@ def _observed_values(
     }
 
 
-def _error_kind(field: str, expected: str | int, actual: str | int) -> str:
+def _error_kind(field: str, expected: str | int, actual: str | int, teams: dict[str, Side]) -> str:
     if field in ID_FIELDS:
-        expect = SLOTS[str(expected)].team
+        expect = teams[str(expected)]
         return (
             "wrong_player_same_team"
-            if SLOTS[str(actual)].team == expect
+            if teams[str(actual)] == expect
             else "wrong_player_other_team"
         )
     if field == "server_team":
@@ -300,6 +223,7 @@ def _field_metrics(
     rows: list[tuple[Record, Values, Record]],
     field: str,
     alignment: dict[str, str],
+    teams: dict[str, Side],
 ) -> Record:
     states: Counter[str] = Counter()
     hold_reasons: Counter[str] = Counter()
@@ -327,7 +251,7 @@ def _field_metrics(
                         **key,
                         "expected": expected,
                         "observed": actual,
-                        "kind": _error_kind(field, expected, actual),
+                        "kind": _error_kind(field, expected, actual, teams),
                     }
                 )
     return {
@@ -352,6 +276,7 @@ def _compatible_orders(
     ref: PointReference,
     alignment: dict[str, str],
     dimensions: set[str],
+    roster: Roster,
 ) -> set[tuple[int, int]] | None:
     observed: Values = {}
     for field in sorted(dimensions):
@@ -361,7 +286,7 @@ def _compatible_orders(
         return None
     orders = set()
     for option in ref.legal:
-        expected = option.values()
+        expected = option.values(roster)
         if all(expected[field] == value for field, value in observed.items()):
             orders.add(option.state.first_players)
     return orders
@@ -371,12 +296,13 @@ def _rule_metrics(
     rows: list[tuple[Record, PointReference, Record]],
     alignment: dict[str, str],
     dimensions: set[str],
+    roster: Roster,
 ) -> Record:
     eligibility = incompatible = 0
     games: dict[tuple[int, int], set[tuple[int, int]]] = {}
     errors = []
     for key, ref, fields in rows:
-        orders = _compatible_orders(fields, ref, alignment, dimensions)
+        orders = _compatible_orders(fields, ref, alignment, dimensions, roster)
         if orders is None:
             continue
         eligibility += 1
@@ -429,7 +355,9 @@ def audit_condition(
     doc: Record,
     references: dict[str, PointReference],
     alignment: dict[str, str],
+    roster: Roster,
 ) -> Record:
+    teams = {player: team for team, players in roster.items() for player in players}
     split_rows: dict[str, list[tuple[Record, Values, Record]]] = defaultdict(list)
     rule_rows: dict[str, list[tuple[Record, PointReference, Record]]] = defaultdict(
         list
@@ -477,14 +405,14 @@ def audit_condition(
                 rule_rows[grain].append((ident, ref, fields))
     return {
         "observation_metrics": {
-            scope: {field: _field_metrics(rows, field, alignment) for field in FIELDS}
+            scope: {field: _field_metrics(rows, field, alignment, teams) for field in FIELDS}
             for scope, rows in split_rows.items()
         },
         "c12_compatibility": {
             grain: {
-                "all_resolved_facets": _rule_metrics(rows, alignment, RULE_FIELDS),
+                "all_resolved_facets": _rule_metrics(rows, alignment, RULE_FIELDS, roster),
                 "individual_order_only": _rule_metrics(
-                    rows, alignment, {"server_player"}
+                    rows, alignment, {"server_player"}, roster
                 ),
             }
             for grain, rows in rule_rows.items()
@@ -494,64 +422,60 @@ def audit_condition(
     }
 
 
-def audit_release(
-    frozen: FrozenInputs,
-    *,
-    auto_binding_sha256: str,
-    gt_document: Path,
-    auto_document: Path,
-    projects: FileRef,
-    terminal_gt: Path,
-    match_settings: FileRef,
-    visual_labels: FileRef,
-    resolver: PathResolver,
-) -> Record:
-    """Evaluate the two saved candidate documents on the same pinned references."""
+def audit_match(frozen: FrozenInputs, *, resolver: PathResolver) -> Record:
+    """Generate and score both identity conditions against match-local evidence."""
     gt_id = frozen.identity("gt_id")
-    auto = frozen.identity("match_default", auto_binding_sha256=auto_binding_sha256)
-    v4_root = frozen.root.with_name("multiview-v4")
-    v5_root = frozen.root.with_name("multiview-v5")
-    v4 = read_v4(v4_root, verify_scene_exports=False)
-    scored = read_scores(v4, projects.path, resolver, projects_sha256=projects.sha256)
-    _check_frozen_timeline(frozen, scored)
-    terminal = load_ground_truth(terminal_gt, scored)
-    settings = match_settings.read_json()
-    setup = _audit_setup(settings, scored)
-    v5 = IdentityBenchmark.load(v5_root, frozen.manifest["base"]["manifest_sha256"])
-    players = visual_player_references(scored, v4_root, v5, visual_labels)
-    refs = build_references(scored, terminal, setup, players)
-    anchor, alignment = _id_alignment(gt_id, auto)
+    automatic = frozen.identity("match_default")
+    inventory = frozen.inventory
+    layout = inventory.layout
+    identity_reference = read_player_identity_reference(layout)
+    for path in (*layout.annotation_files, layout.point_outcome_review_json):
+        inventory.verify_file(path)
+    scored, split_sha256 = read_evaluation_scores(frozen.release, layout, resolver)
+    terminal = load_match_ground_truth(
+        layout, (scored_clip_timeline(clip) for clip in scored.clips),
+        release_dataset_id=frozen.release.dataset_id,
+    ).reference
+    setup, opening_end = _audit_setup(scored, terminal)
+    visual, visual_sha256 = read_visual_hitter_reference(layout, identity_reference)
+    if visual_sha256 != inventory.reference(layout.evaluation_visual_hitters_json)["sha256"]:
+        raise ValueError("Visual hitter reference differs from the match checksums")
+    refs = build_references(scored, terminal, setup, match_visual_players(scored.release, visual))
+    anchor, alignment = _id_alignment(identity_reference, automatic)
+    labeled = build_observations(frozen, gt_id, opening_a_end=opening_end)
+    teams = labeled["teams_by_player"]
+    roster = {
+        side: tuple(sorted(player for player, team in teams.items() if team == side))
+        for side in cast(tuple[Side, Side], ("A", "B"))
+    }
+    if set(teams) != set(identity_reference.registry_ids) or any(len(players) != 2 for players in roster.values()):
+        raise ValueError("The reviewed opening must resolve two players per team")
     output: Record = {
-        "schema": "tennis_scene.player_observations_audit.v1",
+        "schema": "tennis_scene.player_observations_audit",
+        "schema_version": 1,
         "reference_sources": REFERENCE_SOURCES,
         "rule_profile": setup.rules.profile.version,
         "reference_sha256": {
             "projects": scored.projects_sha256,
             "terminal": terminal.sha256,
-            "visual_hitter": visual_labels.sha256,
-            "match_settings": match_settings.sha256,
-            "v4_manifest": v4.manifest_sha256,
-            "v5_manifest": v5.manifest_sha256,
-            "v5_identity_links": v5.sidecars.links_sha256,
+            "visual_hitter": visual_sha256,
+            "evaluation_identity": gt_id.sidecars.links_sha256,
+            "reconstruction_manifest": frozen.release.manifest_sha256,
+            "evaluation_splits": split_sha256,
         },
-        "match_default_alignment": {
-            "anchor_clip_id": anchor,
-            "auto_to_reference": alignment,
-        },
-        "identity_comparison": _compare_identities(frozen, gt_id, auto, alignment),
+        "match_default_alignment": {"anchor_clip_id": anchor, "auto_to_reference": alignment},
+        "identity_comparison": _compare_identities(frozen, identity_reference, automatic, alignment),
         "conditions": {},
     }
-    for identity, path, ids in (
-        (gt_id, gt_document, {gid: gid for gid in SLOTS}),
-        (auto, auto_document, alignment),
+    inferred = build_observations(frozen, automatic, opening_a_end=opening_end)
+    for identity, document, ids in (
+        (gt_id, labeled, {gid: gid for gid in teams}),
+        (automatic, inferred, alignment),
     ):
-        doc, digest = _load_document(
-            path, frozen, identity, settings["team_a_court_side"]
-        )
         output["conditions"][identity.condition] = {
-            "document_sha256": digest,
-            "input_sha256": doc["input_sha256"],
-            "identity": _identity_summary(doc, identity),
-            **audit_condition(doc, refs, ids),
+            "document_sha256": json_export_sha256(document),
+            "input_sha256": document["input_sha256"],
+            "identity": _identity_summary(document, identity),
+            **audit_condition(document, refs, ids, roster),
         }
     return output

@@ -10,16 +10,13 @@ from src.tennis_scene.analytics.comparison.report import compare_cells, index_ce
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
-    TERMINAL_GT_SHA256,
 )
-from src.tennis_scene.analytics.shot_outcomes import practical_landing
 from src.tennis_scene.analytics.statistics import Cell
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_line_calls import compare_geometry_line_calls
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     BELOW_MIN_CONFIDENCE,
     CAUSE_SOURCES_CONFLICT,
-    DEFAULT_OUTCOME_GT_POLICY,
     GT_LABEL_MISSING,
     SERVE_GT_CONFLICT,
     SOURCE_NOT_SELECTED,
@@ -28,20 +25,24 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     overlay_serve_attempts,
     select_outcome_gt,
 )
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
-
-LOW = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low")
-NO_DRAFTS = OutcomeGtPolicy(
-    TERMINAL_GT_SHA256, ("human_reviewed", "human_corrected"), "low"
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    FIXTURE_GT_SHA256,
+    MatchFixture,
 )
-POLICIES = {"none": None, "default": DEFAULT_OUTCOME_GT_POLICY, "low": LOW}
+
+LOW = OutcomeGtPolicy(FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "low")
+NO_DRAFTS = OutcomeGtPolicy(
+    FIXTURE_GT_SHA256, ("human_reviewed", "human_corrected"), "low"
+)
+POLICIES = {"none": None, "default": FIXTURE_GT_POLICY, "low": LOW}
 POLICIES["no_drafts"] = NO_DRAFTS
 
 
 def _cell(
     cells: list[Cell], metric_id: str, subject_id: str, **filters: Any
 ) -> MetricRecord:
-    return next(
+    record: MetricRecord = next(
         cell.record
         for cell in cells
         if (cell.record.metric_id, cell.record.subject_type, cell.record.subject_id)
@@ -60,6 +61,7 @@ def _cell(
         }
         == filters
     )
+    return record
 
 
 def _routes(record: MetricRecord) -> dict[str, Any]:
@@ -69,7 +71,7 @@ def _routes(record: MetricRecord) -> dict[str, Any]:
 
 def _derived(attempt: Row) -> Row:
     attempt.update(
-        source_kind="derived_v4_score",
+        source_kind="derived_annotation_score",
         evidence_json={"number_reason": "initial_or_transition_unconfirmed"},
     )
     return attempt
@@ -79,10 +81,10 @@ def _derived(attempt: Row) -> Row:
     ("sha256", "sources", "confidence"),
     [
         ("0" * 63, GT_SOURCE_KINDS, "high"),
-        (TERMINAL_GT_SHA256, (), "high"),
-        (TERMINAL_GT_SHA256, ("ai_draft", "ai_draft"), "high"),
-        (TERMINAL_GT_SHA256, ("ai_draft", "manual_confirmed"), "high"),
-        (TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "unknown"),
+        (FIXTURE_GT_SHA256, (), "high"),
+        (FIXTURE_GT_SHA256, ("ai_draft", "ai_draft"), "high"),
+        (FIXTURE_GT_SHA256, ("ai_draft", "manual_confirmed"), "high"),
+        (FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "unknown"),
     ],
     ids=["bad_sha", "no_sources", "duplicate", "manual_is_not_gt", "confidence"],
 )
@@ -95,7 +97,7 @@ def test_policy_rejects_values_outside_the_gt_vocabulary(
 
 def test_policy_order_json_and_label_holds() -> None:
     policy = OutcomeGtPolicy.from_args(
-        TERMINAL_GT_SHA256, ["human_corrected", "ai_draft"], "high"
+        FIXTURE_GT_SHA256, ["human_corrected", "ai_draft"], "high"
     )
     assert policy.sources == ("ai_draft", "human_corrected")
     assert OutcomeGtPolicy.from_json(policy.to_json()) == policy
@@ -119,7 +121,7 @@ def test_policy_order_json_and_label_holds() -> None:
     ]
     assert [LOW.hold(label) for label in labels] == [None] * 4
     medium = OutcomeGtPolicy.from_args(
-        TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "medium", reference_below_high=True
+        FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "medium", reference_below_high=True
     )
     levels = [dict(label_source_kind="ai_draft", confidence=level) for level in ("high", "medium", "low")]
     assert [policy.hold(label) for label in levels] == [None, BELOW_MIN_CONFIDENCE, BELOW_MIN_CONFIDENCE]
@@ -136,7 +138,7 @@ def test_selection_needs_a_policy_and_the_release_of_its_sha256() -> None:
     fixture = MatchFixture()
     fixture.gt_release(sha256="f" * 64)
     with pytest.raises(ValueError, match="no stored outcome GT"):
-        select_outcome_gt(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+        select_outcome_gt(fixture.tables, FIXTURE_GT_POLICY)
 
 
 def _s3_attempt(
@@ -145,7 +147,7 @@ def _s3_attempt(
     number: int | None,
     result: str,
     *,
-    source: str = "derived_v4_score",
+    source: str = "derived_annotation_score",
     fault: str | None = None,
 ) -> Row:
     return {
@@ -230,7 +232,7 @@ def test_overlay_flags_conflicts_and_never_overrides_manual_review() -> None:
     manual = _s3_attempt(2, 102, 1, "fault", source="manual_confirmed")
     held = _s3_attempt(3, 201, 1, "unknown")
     rows, diagnostics = overlay_serve_attempts([derived, manual, held], gt)
-    assert rows[0]["source_kind"] == "derived_v4_score"
+    assert rows[0]["source_kind"] == "derived_annotation_score"
     assert rows[0]["evidence_json"]["outcome_gt_conflict"]["fields"] == ["serve_number"]
     assert rows[1:] == [manual, held]
     assert [(row["reason"], row.get("fields")) for row in diagnostics] == [
@@ -370,7 +372,7 @@ def test_each_run_applies_its_own_policy_and_marks_draft_units(name: str) -> Non
 
 
 def test_reference_policy_marks_scalar_values_that_use_lower_confidence_gt() -> None:
-    policy = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
+    policy = OutcomeGtPolicy(FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
     fixture, rows = _scenario(policy)
     s3_attempt = next(
         row for row in fixture.tables["serve_attempts"]
@@ -400,7 +402,7 @@ def test_reference_policy_marks_scalar_values_that_use_lower_confidence_gt() -> 
 
 
 def test_comparison_preserves_c1_adopted_draft_units_per_case() -> None:
-    fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
+    fixture, rows = _scenario(FIXTURE_GT_POLICY)
     _, selected = fixture.aggregate()
     fixture.outcome_gt = NO_DRAFTS
     _, excluded = fixture.aggregate()
@@ -447,7 +449,7 @@ def test_comparison_preserves_c1_adopted_draft_units_per_case() -> None:
 def test_gt_serve_confirmation_excludes_result_selected_evidence(
     basis: str, result: str, fault: str | None, route: str
 ) -> None:
-    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
     fixture.gt_release()
     point = fixture.point(fixture.clip())
     serve = fixture.event(point, 8, "serve_overhead", -1)
@@ -499,7 +501,7 @@ def test_unclassified_gt_serve_preserves_s3_and_reports_its_unknown_reason() -> 
 
 
 def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> None:
-    fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
+    fixture, rows = _scenario(FIXTURE_GT_POLICY)
     serve = rows["long_serve"]
     landing = {
         "bins_json": {"landing_lane": "center", "contact_height": "1.0-1.5m"},
@@ -572,11 +574,11 @@ def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> N
 def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews() -> None:
     fixture = MatchFixture()
     cases = (
-        ("A", "A", "unknown", "derived_v4_score", "confirmed_start_and_transitions", "in"),
-        ("A", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "out_wide"),
+        ("A", "A", "unknown", "derived_annotation_score", "confirmed_start_and_transitions", "in"),
+        ("A", "B", "in", "derived_annotation_score", "confirmed_start_and_transitions", "out_wide"),
         ("A", "B", "in", "manual_confirmed", "manual_confirmed", "out_wide"),
-        ("B", "A", "fault", "derived_v4_score", "observed_fault_transition", "out_wide"),
-        ("B", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "uncertain"),
+        ("B", "A", "fault", "derived_annotation_score", "observed_fault_transition", "out_wide"),
+        ("B", "B", "in", "derived_annotation_score", "confirmed_start_and_transitions", "uncertain"),
     )
     for server, winner, prior, source, basis, call in cases:
         point = fixture.point(fixture.clip(), server=server, winner=winner)
@@ -609,7 +611,7 @@ def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews(
 
     fixture.tables["shot_geometry_features"][2]["landing_result"] = "uncertain"
     fixture.tables["serve_attempts"][2].update(
-        source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"},
+        source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"},
     )
     _, mixed_cells = fixture.aggregate(geometry_line_call_reference=True)
     mixed = _cell(mixed_cells, "serve.first_in_rate", "A")
@@ -633,7 +635,7 @@ def test_geometry_reference_preserves_unresolved_landing_cases(kind: str, result
     fixture.geometry(shot, bins_json={"landing_lane": "center"}, landing_source_kind=kind,
                      landing_result=result, landing_missing_reason=None,
                      quality_json={"landing_region": region, "line_call_nominal": "out_long"})
-    _, cells = fixture.aggregate(geometry_line_call_reference=True)
+    _, cells = fixture.aggregate(geometry_line_call_reference=True, practical=True)
     record = _cell(cells, "conditional.landing_out_rate", "B", bins={"landing_lane": "center"})
     cell = next(cell for cell in cells if cell.record is record)
     assert (record.estimate_kind, record.denominator) == ("unavailable", 0)
@@ -655,7 +657,7 @@ def test_missing_landing_bounds_serve_and_shot_rates(missing: str) -> None:
         serve = fixture.event(point, 8, "serve_overhead", -1)
         fixture.attribute_to(serve, "A")
         attempt = fixture.attempt(point, serve, 1, "unknown")
-        attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+        attempt.update(source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
         fixture.geometry(serve, landing_source_kind="observed" if observed else None,
                          landing_result="in" if observed else None, landing_missing_reason=None if observed else missing,
                          quality_json={"landing_region": "service_box"})
@@ -694,12 +696,12 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     for serve in (first, second):
         fixture.attribute_to(serve, "A")
     attempt = fixture.attempt(point, first, 1, "unknown")
-    attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+    attempt.update(source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
     confirmed = fixture.attempt(point, second, 2, "in")
     fixture.geometry(first, landing_source_kind="observed", landing_result="in",
                      landing_missing_reason=None, quality_json={"landing_region": "service_box"})
 
-    data, cells = fixture.aggregate(geometry_line_call_reference=True)
+    data, cells = fixture.aggregate(geometry_line_call_reference=True, practical=True)
     first_win = _cell(cells, "serve.first_point_win_rate", "A")
     second_win = _cell(cells, "serve.second_point_win_rate", "A")
     assert first_win.source_ids["denominator_point_ids"] == []
@@ -717,25 +719,20 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     first_in = _cell(cells, "serve.first_in_rate", "A")
     practical = first_in.practical_estimate
     assert practical is not None and first_in.denominator == practical.denominator == 0
-    contact = next(shot for shot in data.contacts if shot.id == first["id"])
-    assert practical_landing(contact) is None
 
     geometry = fixture.tables["shot_geometry_features"][0]
     geometry["landing_source_kind"] = "estimated"
     for result, expected in (("in", None), ("out_long", 0.0)):
         geometry["landing_result"] = result
-        data, cells = fixture.aggregate()
+        _, cells = fixture.aggregate(practical=True)
         first_in = _cell(cells, "serve.first_in_rate", "A")
         practical = first_in.practical_estimate
         assert practical is not None
         assert (first_in.denominator, practical.value) == (0, expected)
-        contact = next(shot for shot in data.contacts if shot.id == first["id"])
-        landing = practical_landing(contact)
-        assert (landing.result if landing else None) == (result if expected is not None else None)
 
 
 def test_low_confidence_legal_serve_is_traced_in_rally_and_unreturned_counts() -> None:
-    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
     fixture.gt_release()
     point = fixture.point(fixture.clip(), server="A", winner="A", cause="unreturned", cause_source="manual_confirmed")
     shot = fixture.event(point, 8, "serve_overhead", -1)
@@ -744,7 +741,7 @@ def test_low_confidence_legal_serve_is_traced_in_rally_and_unreturned_counts() -
     label = fixture.gt_label(point, "unreturned", shot, confidence="low", detail="serve_ace")
     fixture.gt_attempt(label, shot, 1, "in")
     _, high = fixture.aggregate()
-    fixture.outcome_gt = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
+    fixture.outcome_gt = OutcomeGtPolicy(FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "low", reference_below_high=True)
     _, maximum = fixture.aggregate()
     for name in ("rally.contact_count", "rally.completed_shot_count"):
         assert next(cell.record for cell in high if cell.record.metric_id == name).estimate_kind == "unavailable"
@@ -757,7 +754,7 @@ def test_low_confidence_legal_serve_is_traced_in_rally_and_unreturned_counts() -
 
 
 def test_geometry_comparison_counts_overlapping_labels_once_and_reports_conflict() -> None:
-    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
     fixture.gt_release()
     labels = []
     for _ in range(2):
@@ -791,7 +788,7 @@ def test_gt_terminal_event_window_bounds_the_rally_like_the_derived_path(
     The GT file gives the terminal event's centre frame. Cutting the rally
     there would leave the event's own window outside and every rally unknown.
     """
-    fixture = MatchFixture(outcome_gt=DEFAULT_OUTCOME_GT_POLICY)
+    fixture = MatchFixture(outcome_gt=FIXTURE_GT_POLICY)
     fixture.gt_release()
     clip = fixture.clip()
     point = fixture.point(clip, server="A", winner="B")
@@ -860,7 +857,7 @@ def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes
             line_margin_m=0.8,
         )
         fixture.attempt(point, serve, 1, "unknown").update(
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={"point_context_reason": reason} if reason else {},
         )
         if server == "A":
@@ -955,19 +952,19 @@ def test_geometry_candidate_rate_keeps_undecided_calls_unknown(
             "terminal_gt_conflicts_with_manual_cause",
         ),
         (
-            "derived_v4_score",
+            "derived_annotation_score",
             "net_error",
             CAUSE_SOURCES_CONFLICT,
             CAUSE_SOURCES_CONFLICT,
         ),
-        ("derived_v4_score", "out_long", None, None),
+        ("derived_annotation_score", "out_long", None, None),
     ],
     ids=["manual_kept", "derived_conflict", "derived_agrees"],
 )
 def test_gt_cause_never_overrides_manual_review(
     source: str, cause: str, reason: str | None, diagnostic: str | None
 ) -> None:
-    fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
+    fixture, rows = _scenario(FIXTURE_GT_POLICY)
     rows["long"].update(terminal_cause=cause, terminal_cause_source=source)
     data, _ = fixture.aggregate()
     view = next(
@@ -991,7 +988,7 @@ def test_gt_cause_never_overrides_manual_review(
 
 
 def test_policy_runs_name_points_the_gt_does_not_label() -> None:
-    fixture, rows = _scenario(DEFAULT_OUTCOME_GT_POLICY)
+    fixture, rows = _scenario(FIXTURE_GT_POLICY)
     unlabelled = fixture.point(fixture.clip(), server="A", winner="A")
     shot = fixture.event(unlabelled, 25, "groundstroke_forehand", 1)
     fixture.attribute_to(shot, "B")

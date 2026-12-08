@@ -145,7 +145,7 @@ def test_session_replacement_rejects_without_changing_reservation(
     elif condition == "missing_prompt":
         response = manual(
             p,
-            "run-worker",
+            "fixture-run",
             "--child",
             "10",
             "--replace-session",
@@ -338,8 +338,6 @@ def test_legacy_session_replacement_retries_rejected_launch_and_requests_review(
         "100",
         "--instruction-file",
         p.note(),
-        "--evidence-file",
-        p.note(),
         ok=False,
     )
     assert "no non-cancelled worker turn" in refused.stderr
@@ -362,8 +360,6 @@ def test_legacy_session_replacement_retries_rejected_launch_and_requests_review(
         "--prs",
         "100",
         "--instruction-file",
-        p.note(),
-        "--evidence-file",
         p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",
@@ -416,7 +412,7 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
     def real(*options: str, ok: bool = True, session_id: str = "old-session") -> Any:
         return manual(
             p,
-            "run-worker",
+            "fixture-run",
             "--child",
             "10",
             "--prompt-file",
@@ -548,8 +544,6 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
             "100",
             "--instruction-file",
             p.note(),
-            "--evidence-file",
-            p.note(),
             ok=False,
             runner=RUNNER,
         )
@@ -588,8 +582,6 @@ def test_corrupt_events_stop_replace_resume_and_review_request(
         "--prs",
         "100",
         "--instruction-file",
-        p.note(),
-        "--evidence-file",
         p.note(),
         "--wait",
         AGENT_AUTO_MERGE="0",

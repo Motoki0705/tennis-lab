@@ -1,0 +1,114 @@
+{
+  "court_pair_snapshot_sha256": "9343524ec62c4bff3f0df78e1e6e398209257ed18684101fa0f202eba5d1028e",
+  "git_head": "b22a8f9a6043c3ebf531b90f1772773a632f9533",
+  "inventory": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "score_gap_before": "video_000/clip_005",
+  "score_series": {
+    "baseline": {
+      "confirmed": 1,
+      "matching": 1
+    },
+    "combined": {
+      "confirmed": 1,
+      "matching": 1
+    }
+  },
+  "scored_splits": [
+    "train",
+    "val"
+  ],
+  "source_files": "8e6f134fb12a6d20f02b65bdbb5e8cf81f66562a09243f43a24a99868dc31723",
+  "summary": {
+    "baseline": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      },
+      "val": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 6,
+          "held": 5
+        }
+      }
+    },
+    "certain_bounce": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      },
+      "val": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 6,
+          "held": 5
+        }
+      }
+    },
+    "combined": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      },
+      "val": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 6,
+          "held": 5
+        }
+      }
+    },
+    "merge_duplicates": {
+      "train": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 25,
+          "held": 22
+        }
+      },
+      "val": {
+        "lost_or_changed_baseline": [],
+        "new_decisions": [],
+        "winners": {
+          "correct": 6,
+          "held": 5
+        }
+      }
+    }
+  },
+  "variants": {
+    "baseline": null,
+    "certain_bounce": {
+      "certain_bounce": true,
+      "merge_duplicates": false
+    },
+    "combined": {
+      "certain_bounce": true,
+      "merge_duplicates": true
+    },
+    "merge_duplicates": {
+      "certain_bounce": false,
+      "merge_duplicates": true
+    }
+  }
+}

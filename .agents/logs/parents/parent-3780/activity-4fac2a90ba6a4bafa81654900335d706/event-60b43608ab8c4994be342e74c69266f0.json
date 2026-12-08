@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "ff9448c7491b43db9f117ea347b835d5",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=command response; content_sha256=f0b494bb16db88130054b1b9bfdd7924f485c341b4bc73c12004aac729f68e55; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "587bdc19a097430eba588d9a8a3de113",
+      "repeat": null,
+      "status": "failure",
+      "summary": "parent.merge-continue: post-start failure; BrokenPipeError; details in private evidence",
+      "verifies": []
+    },
+    "id": "60b43608ab8c4994be342e74c69266f0",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4fac2a90ba6a4bafa81654900335d706",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T19:36:23.026030+00:00"
+      },
+      "recorded_at": "2026-12-07T19:36:23.026047+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

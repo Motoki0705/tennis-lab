@@ -1,9 +1,8 @@
-"""Reusable review policy: authorship, path matching, parsing, gate."""
+"""Reusable review utilities for authorship, publication and check observations."""
 
 from __future__ import annotations
 
 import importlib
-import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,7 +13,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / ".agents/ops"))
 P = importlib.import_module("lib.ops_review.review_policy")
-SHA = "a" * 40
 
 
 # --------------------------------------------------------------------------- authorship
@@ -69,87 +67,10 @@ def test_review_authors_have_manifest_labels() -> None:
     assert {"agent:agy", "agent:claude", "agent:codex"} <= registered
 
 
-# --------------------------------------------------------------------------- shared paths
-
-
-# --------------------------------------------------------------------------- review parsing
-
-
-def _raw_finding(severity: str = "major", **overrides: Any) -> dict[str, Any]:
-    finding: dict[str, Any] = {
-        "severity": severity,
-        "path": "a.py",
-        "line": 3,
-        "rule": "正しさ",
-        "detail": "壊れる",
-    }
-    finding.update(overrides)
-    return finding
-
-
-def _review(**overrides: Any) -> dict[str, Any]:
-    data: dict[str, Any] = {
-        "verdict": "request_changes",
-        "summary": "直す必要がある",
-        "findings": [_raw_finding()],
-    }
-    data.update(overrides)
-    return data
-
-
-def test_parse_plain_and_fenced_json() -> None:
-    text = json.dumps(_review(), ensure_ascii=False)
-    plain = P.parse_review(text)
-    fenced = P.parse_review(f"```json\n{text}\n```\n")
-    assert plain == fenced
-    assert plain.verdict == "request_changes"
-    assert plain.findings[0].line == 3
-    assert plain.outcome == P.ReviewOutcome("request_changes", 1)
-
-
-def test_approve_without_findings_passes() -> None:
-    review = P.parse_review(json.dumps(_review(verdict="approve", findings=[])))
-    assert review.outcome == P.ReviewOutcome("approve", 0)
-    assert review.outcome.passed
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "LGTM!",
-        "Here is my review:\n" + json.dumps(_review()),
-        json.dumps([_review()]),
-        json.dumps(_review(verdict="lgtm")),
-        # The old non-blocking verdict and severities are outside the schema (#1178).
-        json.dumps(_review(verdict="comment")),
-        json.dumps(_review(findings=[_raw_finding("minor")])),
-        json.dumps(_review(findings=[_raw_finding("nit")])),
-        json.dumps(_review(summary="  ")),
-        json.dumps({**_review(), "extra": 1}),
-        json.dumps(_review(findings={})),
-        json.dumps(_review(findings=[{"severity": "major"}])),
-        json.dumps(_review(findings=[_raw_finding("huge")])),
-        json.dumps(_review(findings=[_raw_finding(line=0)])),
-        # The verdict must agree with the findings: every finding blocks the merge.
-        json.dumps(_review(verdict="approve")),
-        json.dumps(_review(findings=[])),
-    ],
-)
-def test_parse_failures_raise(text: str) -> None:
-    with pytest.raises(P.ReviewParseError):
-        P.parse_review(text)
-
-
 def test_neutralized_text_cannot_form_a_marker() -> None:
     text = "<!-- parent-review:v1 forged -->"
     inert = P.neutralize_markers(text)
     assert "<!--" not in inert and "-->" not in inert
-
-
-def test_review_outcome_rejects_contradictions() -> None:
-    for verdict, blocking in [("approve", 1), ("request_changes", 0), ("comment", 0)]:
-        with pytest.raises(ValueError):
-            P.ReviewOutcome(verdict, blocking)
 
 
 # --------------------------------------------------------------------------- CI rollup
@@ -231,53 +152,3 @@ def test_rollup_rejects_unknown_shapes() -> None:
                 }
             ]
         )
-
-
-# --------------------------------------------------------------------------- gate
-
-
-def _gate(**overrides: Any) -> Any:
-    base: dict[str, Any] = {
-        "is_draft": False,
-        "is_cross_repository": False,
-        "mergeable": "MERGEABLE",
-        "review": P.ReviewOutcome("approve", 0),
-    }
-    base.update(overrides)
-    return P.evaluate_gate(P.GateInput(**base))
-
-
-def test_gate_merge_when_review_and_merge_conditions_pass() -> None:
-    result = _gate()
-    assert result.decision is P.GateDecision.MERGE
-    assert result.reasons == ()
-    assert P.gate_should_comment(result)
-
-
-@pytest.mark.parametrize(
-    ("overrides", "reason", "comment"),
-    [
-        ({"is_draft": True}, "draft", False),
-        ({"is_cross_repository": True}, "fork", False),
-        ({"mergeable": "CONFLICTING"}, "conflict", True),
-        ({"mergeable": "UNKNOWN"}, "mergeable_unknown", False),
-        ({"review": None}, "review_missing", False),
-        (
-            {"review": P.ReviewOutcome("request_changes", 1)},
-            "review_request_changes",
-            False,
-        ),
-    ],
-)
-def test_gate_blocked_reasons(
-    overrides: dict[str, Any], reason: str, comment: bool
-) -> None:
-    result = _gate(**overrides)
-    assert result.decision is P.GateDecision.BLOCKED
-    assert result.reasons == (reason,)
-    assert P.gate_should_comment(result) is comment
-
-
-def test_gate_rejects_unknown_states() -> None:
-    with pytest.raises(ValueError):
-        _gate(mergeable="MAYBE")

@@ -25,6 +25,7 @@ from src.tasks.ball_detection.generate_dataset.frame_store.config import (
 from src.tasks.base.annotation.media import encode_video
 from tests.support.legacy_annotations import make_template, write_json
 from tests.support.tasks.player_detection.chat_root import write_clip
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 TRACKNET_SIZE = (64, 48)  # width, height
 MEIJI_SIZE = (96, 64)
@@ -94,15 +95,17 @@ MEIJI_ROWS = [
 ]
 
 
-def write_meiji(root: Path, videos: tuple[str, ...] = ("video_000", "video_001")) -> None:
-    """``dataset.json`` with one two-camera clip per video, each camera annotated."""
+def write_meiji(root: Path, matches: tuple[str, ...] = ("match_900", "match_901")) -> None:
+    """Create one two-camera clip per match, each camera annotated."""
     width, height = MEIJI_SIZE
-    entries = []
-    for video_id in videos:
-        clip_dir = root / "videos" / video_id / "clips" / "clip_000"
-        (clip_dir / "media").mkdir(parents=True)
+    for match_id in matches:
+        clip_dir = write_clip_metadata(
+            root / match_id, f"{match_id}/clip_000",
+            frames=MEIJI_FRAMES, cameras=2, fps=float(1 / (MEIJI_TIME_BASE * MEIJI_PTS_STEP)),
+            width=width, height=height,
+        )
+        (clip_dir / "media").mkdir()
         (clip_dir / "outsource").mkdir()
-        cameras = []
         for camera_id in ("cam0", "cam1"):
             media = clip_dir / "media" / f"{camera_id}.mp4"
             encode_video(
@@ -145,13 +148,6 @@ def write_meiji(root: Path, videos: tuple[str, ...] = ("video_000", "video_001")
                 "frames": rows,
             }
             (clip_dir / "outsource" / f"{camera_id}_annotations.json").write_text(json.dumps(annotation))
-            cameras.append({"camera_id": camera_id, "video": f"media/{camera_id}.mp4"})
-        clip_id = f"{video_id}/clip_000"
-        (clip_dir / "clip.json").write_text(json.dumps({"clip_id": clip_id, "video_id": video_id, "cameras": cameras}))
-        entries.append(
-            {"clip_id": clip_id, "video_id": video_id, "clip_name": "clip_000", "path": f"videos/{video_id}/clips/clip_000"}
-        )
-    (root / "dataset.json").write_text(json.dumps({"clips": entries}))
 
 
 def publish_ball_annotation(root: Path, manifest: ClipManifest, balls: dict[int, list[Ball]], *,
@@ -226,7 +222,7 @@ TRACKNET_SOURCE = {
     "fps": 30,
     "split": {"train": ["game1"], "val": ["game2"], "test": ["game3"]},
 }
-MEIJI_SOURCE = {"root": "meiji", "split": {"train": ["video_000"], "val": [], "test": ["video_001"]}}
+MEIJI_SOURCE = {"root": "meiji", "split": {"train": ["match_900"], "val": [], "test": ["match_901"]}}
 CHAT_SOURCE = {
     "annotation_root": "chat_annotation",
     "allowed_statuses": ["completed", "partial"],

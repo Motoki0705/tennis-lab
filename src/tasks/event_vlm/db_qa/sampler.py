@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
-from .schema import DbQaQuestionType, DbQaRecord, ProvenanceTier
+from .schema import DbQaQuestionType, QaRecord
 
 _T = TypeVar("_T")
 
@@ -19,7 +19,7 @@ class SampledRecord:
     """One sampled training instance with provenance of repetition and support."""
 
     round_index: int
-    record: DbQaRecord
+    record: QaRecord
     source_bucket_support: int
     repeat_index: int
 
@@ -49,17 +49,12 @@ def _deterministic_shuffle(items: Sequence[_T], *, seed: int, salt: str) -> list
 
 
 def sample_balanced_rounds(
-    records: Sequence[DbQaRecord],
+    records: Sequence[QaRecord],
     *,
     seed: int = 3668,
     rounds: int = 1,
     max_per_bucket: int = 20,
     max_per_question_type: int = 80,
-    allowed_tiers: Sequence[ProvenanceTier] = (
-        "tier1_direct",
-        "tier2_derived",
-        "tier3_uncertain",
-    ),
     for_training: bool = True,
 ) -> tuple[list[SampledRecord], SamplingReport]:
     """Sample balanced rounds without replacement within each round.
@@ -78,17 +73,14 @@ def sample_balanced_rounds(
                 f"Training sampler requires split='train' only; found splits: {non_train}"
             )
 
-    tier_set = set(allowed_tiers)
-    filtered = [r for r in records if r.provenance_tier in tier_set]
-
-    by_qtype_bucket: dict[DbQaQuestionType, dict[str, list[DbQaRecord]]] = defaultdict(
+    by_qtype_bucket: dict[DbQaQuestionType, dict[str, list[QaRecord]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    for rec in filtered:
+    for rec in records:
         by_qtype_bucket[rec.question_type][rec.answer.answer_bucket].append(rec)
 
     # Maintain per-bucket rotating queues so subsequent rounds pick unseen majority items first.
-    bucket_queues: dict[tuple[str, str], list[DbQaRecord]] = {}
+    bucket_queues: dict[tuple[str, str], list[QaRecord]] = {}
     bucket_cursors: dict[tuple[str, str], int] = {}
     bucket_support: dict[tuple[str, str], int] = {}
     for qtype, buckets in sorted(by_qtype_bucket.items()):
@@ -110,7 +102,7 @@ def sample_balanced_rounds(
             bucket_names = _deterministic_shuffle(
                 bucket_names, seed=seed + round_idx, salt=f"round:{round_idx}|{qtype}"
             )
-            picked_for_qtype: list[DbQaRecord] = []
+            picked_for_qtype: list[QaRecord] = []
             picked_per_bucket: Counter[str] = Counter()
 
             # Round-robin across buckets without replacement within the round.
@@ -162,7 +154,7 @@ def sample_balanced_rounds(
         rounds=rounds,
         max_per_bucket=max_per_bucket,
         max_per_question_type=max_per_question_type,
-        total_source_records=len(filtered),
+        total_source_records=len(records),
         total_sampled_records=len(sampled),
         unique_question_ids=len({s.record.question_id for s in sampled}),
         unique_points=len({s.record.match_point_key for s in sampled}),

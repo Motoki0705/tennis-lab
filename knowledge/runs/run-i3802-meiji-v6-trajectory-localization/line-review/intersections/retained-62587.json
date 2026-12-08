@@ -1,0 +1,216 @@
+{
+  "counts": {
+    "abs_offset:0.075": {
+      "correct": 167,
+      "held": 28992,
+      "wrong": 1
+    },
+    "abs_offset:0.15": {
+      "correct": 3643,
+      "held": 25516,
+      "wrong": 1
+    },
+    "abs_offset:0.225": {
+      "correct": 8591,
+      "held": 20569
+    },
+    "abs_offset:0.3": {
+      "correct": 11152,
+      "held": 18008
+    },
+    "all": {
+      "correct": 23553,
+      "held": 93085,
+      "wrong": 2
+    },
+    "angle:10": {
+      "correct": 764,
+      "held": 38116
+    },
+    "angle:25": {
+      "correct": 8436,
+      "held": 30444
+    },
+    "angle:45": {
+      "correct": 14353,
+      "held": 24525,
+      "wrong": 2
+    },
+    "axis:baseline": {
+      "correct": 10372,
+      "held": 47946,
+      "wrong": 2
+    },
+    "axis:sideline": {
+      "correct": 13181,
+      "held": 45139
+    },
+    "noise:exact": {
+      "correct": 6156,
+      "held": 17172
+    },
+    "noise:height_minus": {
+      "correct": 3436,
+      "held": 19892
+    },
+    "noise:height_plus": {
+      "correct": 3652,
+      "held": 19676
+    },
+    "noise:median": {
+      "correct": 5385,
+      "held": 17943
+    },
+    "noise:p90": {
+      "correct": 4924,
+      "held": 18402,
+      "wrong": 2
+    },
+    "post_vz_at_most_0.30_mps": {
+      "correct": 6,
+      "held": 8634
+    },
+    "rebound:low_lift": {
+      "correct": 139,
+      "held": 38741
+    },
+    "rebound:normal": {
+      "correct": 14636,
+      "held": 24244
+    },
+    "rebound:weak_rebound": {
+      "correct": 8778,
+      "held": 30100,
+      "wrong": 2
+    }
+  },
+  "implementation_head": "4d30b328039fc3f31f74e4f1abf8829abb21c63a",
+  "noise": [
+    {
+      "axis_noise_sigma_m": 0.0,
+      "scenario": "exact",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.016940386690677572,
+      "scenario": "median",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "p90",
+      "z_bias_m": 0.0
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_minus",
+      "z_bias_m": -0.07121641362735887
+    },
+    {
+      "axis_noise_sigma_m": 0.04077937300483085,
+      "scenario": "height_plus",
+      "z_bias_m": 0.07121641362735887
+    }
+  ],
+  "seed": 62587,
+  "wrong": [
+    {
+      "after": 5,
+      "after_airborne": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.14497829749444735,
+        0.07339519275444968,
+        0.18995488115441692
+      ],
+      "estimated_frame": 3.0338478614458246,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.08174220946383819,
+      "ground_frames": [
+        3.178687388812147,
+        2.7695330166673733
+      ],
+      "height_error": 0.05634348119423224,
+      "hold": null,
+      "incidence_deg": 45,
+      "noise": "p90",
+      "offset_m": -0.15,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.15521426237230404,
+        0.321342553842659,
+        0.033
+      ],
+      "post_vz_mps": 4.999999999999999,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.03722959461978917,
+      "rms_before": 0.08380050531269696,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.004825783587884584,
+      "v_post": [
+        6.534799339917427,
+        6.050665645162701,
+        6.268668308950615
+      ],
+      "v_pre": [
+        11.714673405348218,
+        15.02698170659604,
+        -11.805130564654391
+      ]
+    },
+    {
+      "after": 5,
+      "after_airborne": 5,
+      "axis": "baseline",
+      "before": 3,
+      "call": "out_long",
+      "error_xyz_m": [
+        0.14497829749444735,
+        0.07339519275444968,
+        0.18995488115441692
+      ],
+      "estimated_frame": 3.0338478614458246,
+      "fps": 30,
+      "frame_phase": 0.4,
+      "gap": 0.08174220946383819,
+      "ground_frames": [
+        3.178687388812147,
+        2.7695330166673733
+      ],
+      "height_error": 0.05634348119423224,
+      "hold": null,
+      "incidence_deg": 45,
+      "noise": "p90",
+      "offset_m": -0.075,
+      "outcome": "wrong",
+      "position_xyz_m": [
+        0.15521426237230404,
+        0.321342553842659,
+        0.033
+      ],
+      "post_vz_mps": 4.999999999999999,
+      "rebound": "weak_rebound",
+      "reference": "in",
+      "rms_after": 0.03722959461978917,
+      "rms_before": 0.08380050531269696,
+      "search_edge": false,
+      "speed_mps": 20,
+      "time_error_s": 0.004825783587884584,
+      "v_post": [
+        6.534799339917427,
+        6.050665645162701,
+        6.268668308950615
+      ],
+      "v_pre": [
+        11.714673405348218,
+        15.02698170659604,
+        -11.805130564654391
+      ]
+    }
+  ]
+}

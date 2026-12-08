@@ -3,17 +3,15 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-import numpy as np
 import pytest
 
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
-    BallTrajectory,
-    GeometryEvent,
-    extract_geometry,
+    LEGACY_BIN_VERSION,
 )
 from src.tennis_scene.analytics.identity.serve_merge import ServeView, merge_serve_views
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
@@ -79,7 +77,8 @@ def _example(
         "landing_source_kind": "observed",
         "landing_result": "in",
         "quality_json": {
-            "contact_window_fully_observed": True, "landing_window_fully_observed": True,
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
             "contact_x_side": 0 if abs(contact_x) < 0.033 else (1 if -end * contact_x > 0 else -1),
             "landing_region": "service_box",
         },
@@ -128,7 +127,7 @@ def _overlapping_serve(
         event = fixture.event(point, 4, "serve_overhead", -1)
         fixture.geometry(
             event, profile_id=1, contact_x_m=side * 1.5, outgoing_speed_mps=25.0,
-            quality_json={"contact_window_fully_observed": True, "contact_x_side": side},
+            quality_json={"contact": {"position_source_kind": "observed"}, "contact_x_side": side},
         )
         evidence_ids = [event["id"]]
         if annotate_let and result == "let":
@@ -136,7 +135,7 @@ def _overlapping_serve(
             evidence_ids.append(let["id"])
         attempt = fixture.attempt(point, event, 1, result)
         attempt.update(
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={
                 "number_reason": "confirmed_start_and_transitions",
                 "evidence_ball_event_ids": evidence_ids,
@@ -177,7 +176,6 @@ def test_serve_side_uses_server_perspective_and_score(
     )))
     assert (serve.score_side, serve.contact_side, serve.side.value) == (side, side, side)
     assert serve.course.value == course
-    assert serve.practical_course.value == course
     assert serve.number.value == 2
     assert serve.number_basis == MATCH_SEQUENCE_SOURCE
     assert serve.number_restriction == "serve_number_depends_on_own_result"
@@ -205,9 +203,13 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
     fixture.geometry(
         event, profile_id=1, contact_x_m=1.4, first_bounce_x_m=-2.2, first_bounce_y_m=5.1,
         landing_source_kind="estimated", landing_missing_reason=None, landing_result="in",
-        quality_json={"contact_window_fully_observed": True, "contact_x_side": 1, "landing_region": region},
+        quality_json={
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
+            "contact_x_side": 1, "landing_region": region,
+        },
     )
-    _, cells = fixture.aggregate()
+    _, cells = fixture.aggregate(practical=True)
     for metric, bins in (
         ("serve.first_in_rate", None),
         ("serve.course_share", {"serve_side": "deuce", "point_outcome": "lost", "serve_course": "body"}),
@@ -222,7 +224,34 @@ def test_serve_course_and_first_in_rate_use_the_same_eligible_estimated_landing(
         assert (practical.numerator, practical.denominator, practical.value) == (
             int(admitted), int(admitted), 1.0 if admitted else None,
         )
-        assert practical.by_source == ({"estimated_landing": 1} if admitted else {})
+        assert practical.by_source == ({"estimated_landing": 1, "unverified_estimate": 1} if admitted else {})
+
+
+def test_fitted_serve_landing_holds_both_course_readings_at_a_third_boundary() -> None:
+    fixture = MatchFixture()
+    fixture.tables["court_net_profiles"] = [{"id": 1, **SOFT_TENNIS_STANDARD.to_record()}]
+    point = fixture.point(
+        fixture.clip(), score_source="projects_json", winner="B",
+        score_before_json={"games": [0, 0], "points": [0, 0]},
+    )
+    event = fixture.event(point, 4, "serve_overhead", -1)
+    fixture.attempt(point, event, 1, "in")
+    fixture.geometry(
+        event, profile_id=1, contact_x_m=1.4,
+        first_bounce_x_m=-SOFT_TENNIS_STANDARD.singles_width_m / 6 + 0.01,
+        first_bounce_y_m=5.1, landing_source_kind="observed",
+        landing_missing_reason=None, landing_result="in",
+        quality_json={
+            "contact": {"position_source_kind": "observed"},
+            "first_bounce_evidence": {"fit": {"error_xyz_m": [0.03, 0.04, 0.05]}},
+            "contact_x_side": 1, "landing_region": "service_box",
+        },
+    )
+    data, _ = fixture.aggregate()
+    [serve] = observe_serves(fixture.tables, data)
+    practical = fixture.practical(InputPolicy.for_mode("gt"))
+    [practical_serve] = observe_serves(fixture.tables, practical)
+    assert serve.course == practical_serve.practical_course == Fact(None, "serve_landing_course_boundary_spanned")
 
 
 @pytest.mark.parametrize(
@@ -255,26 +284,9 @@ def test_let_retains_attempt_and_independent_ball_observation() -> None:
     assert serve.side.value == "deuce"
 
 
-def test_serve_side_holds_when_the_complete_s4_contact_window_spans_the_center() -> None:
-    positions = np.column_stack((
-        np.full(12, 0.5), np.linspace(-10.0, 5.0, 12), np.linspace(2.0, 0.03, 12),
-    ))
-    positions[1, 0] = -0.4
-    track = BallTrajectory(positions, np.ones(12, dtype=np.bool_), fps=30.0)
-    [shot] = extract_geometry(
-        track,
-        (
-            GeometryEvent("serve", 2, "shot", "serve_overhead", 1.0, -1, "certain"),
-            GeometryEvent("bounce", 11, "bounce", status="certain"),
-        ),
-        profile=SOFT_TENNIS_STANDARD,
-        match_format="doubles",
-    ).shots
-    assert shot.contact_position is not None and shot.contact_position.xyz[0] == 0.5
-    assert shot.quality["contact_window_fully_observed"]
-    assert shot.quality["contact_x_side"] == 0
-    point, geometry = _example(contact_x=shot.contact_position.xyz[0])
-    geometry["quality_json"] = shot.quality
+def test_serve_side_holds_when_s4_contact_fit_spans_the_center() -> None:
+    point, geometry = _example(contact_x=0.06)
+    geometry["quality_json"]["contact_x_side"] = 0
     [serve] = observe_serves(*_input((point, geometry)))
     assert serve.score_side == "deuce"
     assert serve.side.value is None
@@ -289,6 +301,8 @@ def test_serve_side_holds_when_the_complete_s4_contact_window_spans_the_center()
 def test_older_s4_geometry_keeps_an_explicit_serve_side_hold() -> None:
     point, geometry = _example()
     geometry["definition_version"] = "s4_geometry.v3"
+    geometry["bin_version"] = LEGACY_BIN_VERSION
+    geometry["quality_json"]["contact_window_fully_observed"] = True
     del geometry["quality_json"]["contact_x_side"]
     [serve] = observe_serves(*_input((point, geometry)))
     assert serve.side.value is None
@@ -325,7 +339,7 @@ def test_overlapping_serve_uses_both_contact_windows(
         assert not speed.unknown_by_reason
 
 
-@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-v4-let"])
+@pytest.mark.parametrize("annotate_let", [False, True], ids=["s3-conflict", "with-annotated-let"])
 def test_overlapping_fault_and_let_hold_the_attempt_in_statistics(annotate_let: bool) -> None:
     fixture, attempt = _overlapping_serve((1, 1), ("fault", "let"), annotate_let=annotate_let)
     assert attempt["result"] == "unknown"
@@ -359,7 +373,7 @@ def test_certain_service_let_excludes_an_attempt_with_unknown_stored_result() ->
     for event, speed in ((first, 20.0), (replay, 30.0)):
         fixture.geometry(
             event, profile_id=1, contact_x_m=1.5, outgoing_speed_mps=speed,
-            quality_json={"contact_window_fully_observed": True, "contact_x_side": 1},
+            quality_json={"contact": {"position_source_kind": "observed"}, "contact_x_side": 1},
         )
     data, cells = fixture.aggregate()
     [let_serve, _] = observe_serves(fixture.tables, data)

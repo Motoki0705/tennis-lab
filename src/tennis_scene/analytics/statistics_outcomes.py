@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from src.tennis_scene.analytics.events import statistically_eligible
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     POINT_RULE_SOURCE,
@@ -152,11 +152,11 @@ def _certain_sequence(
     )
 
 
-def v4_return_orders(clip: Row, events: Sequence[Row]) -> dict[int, str]:
-    """Classify opponent replies from the adopted V4 event sequence alone."""
+def annotated_return_orders(clip: Row, events: Sequence[Row]) -> dict[int, str]:
+    """Classify opponent replies from the adopted event sequence alone."""
     shots = [
         index for index, event in enumerate(events)
-        if event["kind"] == "shot" and event["adopted_in_v4"] and event["in_point"]
+        if event["kind"] == "shot" and event["adopted"] and event["in_point"]
     ]
     orders = {}
     for start, end in zip(shots, shots[1:], strict=False):
@@ -212,8 +212,8 @@ def _initial_shot(
 ) -> ShotFacts:
     role = "serve" if attempt or event["subtype"] in SERVE_SUBTYPES else None
     exclusion = (
-        "excluded_in_v4"
-        if event["adopted_in_v4"] is False
+        "excluded_by_annotation"
+        if event["adopted"] is False
         else event["provenance_json"].get("outside_point_reason") or "outside_point"
     )
     predicted = event.get("event_source", "annotation") != "annotation"
@@ -266,7 +266,7 @@ def _sequence_shots(
             continue
         shot = _initial_shot(event, reader.shot(event, reviewed_teams), by_event.get(event["id"]))
         if shot.excluded is None and shot.role == "serve":
-            # The linked S3/manual attempt takes precedence. A certain V4 let
+            # The linked S3/manual attempt takes precedence. A certain annotated let
             # can exclude a replay even before attempt reconstruction runs.
             next_event = events[position + 1 : position + 2]
             if (
@@ -302,7 +302,7 @@ def _sequence_shots(
                         previous,
                         immediate="legal",
                         immediate_route=ConfirmationRoute.CONTINUED_PLAY,
-                        immediate_source="derived_v4_score",
+                        immediate_source="derived_annotation_score",
                         evidence_event_ids=tuple(event["id"] for event in path[1:]),
                     )
                     links.append((previous.id, shot.id))
@@ -338,7 +338,7 @@ def _terminal_contact(
     end_frame = point["end_frame"]
     if point["completeness"] in ("truncated_end", "truncated_both"):
         return None, None, "point_truncated"
-    evidence = clip["metadata_json"].get("terminal_v4_evidence") or {}
+    evidence = clip["metadata_json"].get("terminal_annotation_evidence") or {}
     event_ids = evidence.get("source_event_ids", ())
     if (
         cause == "net_error"
@@ -546,7 +546,7 @@ def _cause_route(
         return ConfirmationRoute.REVIEWED_TERMINAL
     if source == "manual_serve_attempts_and_score":
         return ConfirmationRoute.REVIEWED_DF
-    if source == "derived_v4_score":
+    if source == "derived_annotation_score":
         return (
             ConfirmationRoute.NET_DOUBLE_FAULT
             if cause == "double_fault"
@@ -636,6 +636,7 @@ def bind_point(
     *,
     confirmed_outcome: bool = False,
     sequence: Row | None = None,
+    reviewed_pairs: Mapping[str, tuple[Side, int]] | None = None,
 ) -> PointFacts:
     confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     reviewed = SEQUENCE_BINDING in point.get("evidence_json", {})
@@ -657,7 +658,10 @@ def bind_point(
         if confirmed
         else None
     )
-    roles = reader.reviewed_point(point, sequence, events) if reviewed and confirmed and sequence is not None else None
+    roles = (
+        reader.reviewed_point(point, sequence, events, reviewed_pairs or {})
+        if reviewed and confirmed and sequence is not None else None
+    )
     attempts = tuple(attempts) if adjudicated else ()
     shots, links = _sequence_shots(
         clip, events, attempts_by_event if adjudicated else {}, reader,

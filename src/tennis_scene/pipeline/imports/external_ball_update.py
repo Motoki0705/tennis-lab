@@ -5,13 +5,19 @@ from __future__ import annotations
 import time
 from dataclasses import fields, replace
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 import numpy as np
 
 from src.tennis_scene.ball_event_schema import (
     BALL_EVENT_FIELDS,
     validate_scene_ball_events,
+)
+from src.tennis_scene.ball_positions import (
+    REPORTED_VISIBILITY,
+    STATES,
+    BallPositionObservations,
+    read_ball_positions,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest, DatasetClipRecord
 from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
@@ -33,14 +39,7 @@ from src.tennis_scene.pipeline.components.events.event_detection import (
 )
 from src.tennis_scene.pipeline.components.scene.assembly import assemble_automatic_scene
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.imports import external_ball_positions
 from src.tennis_scene.pipeline.imports.external_ball_geometry import PinnedBallCourt
-from src.tennis_scene.pipeline.imports.external_ball_positions import (
-    REPORTED_VISIBILITY,
-    STATUSES,
-    ExternalBallPositions,
-    read_external_ball_positions,
-)
 from src.tennis_scene.pipeline.imports.external_ball_publication import (
     ScenePointers,
     current_publication,
@@ -51,7 +50,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     DECLARED_PIPELINE_CONTRACT,
     validate_dataset_result,
 )
@@ -61,11 +59,13 @@ from src.tennis_scene.pipeline.storage.clip_store import (
     ClipStore,
     clip_store_lock,
 )
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
+    has_scene_index_schema,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.keypoints import normalize_keypoints
@@ -159,18 +159,20 @@ def _attach_event_annotations(
 
 
 def _statistics(
-    positions: ExternalBallPositions, ball: BallReconstructionResult
+    positions: BallPositionObservations, ball: BallReconstructionResult
 ) -> dict[str, Any]:
     trajectory = ball.trajectory
     views, frames = ball.visibility.shape
     view_count = ball.visibility.sum(0)
     error = trajectory.reprojection_px[trajectory.inliers]
     point_status = {}
-    for code, label in enumerate(STATUSES):
+    rejection = positions.rejection
+    for code, label in enumerate(STATES):
         mask = positions.status == code
         point_status[label] = {
             "total": int(mask.sum()),
-            "out_of_frame": int((mask & ~ball.visibility).sum()),
+            "out_of_frame": int((mask & (rejection == 1)).sum()),
+            "missing_position": int((mask & (rejection == 2)).sum()),
             "used_in_3d": int((mask & trajectory.inliers).sum()),
         }
     return {
@@ -235,16 +237,16 @@ def update_clip(
     start = time.perf_counter()
     clip = resolve_dataset_clip(dataset, clip_record)
     manifest = ClipManifest.load(clip.clip_dir)
-    root = (clip.clip_dir / ANNOTATION_RELATIVE_DIR).resolve()
+    root = clip.scene_dir.resolve()
     current, pending = current_publication(root)
     before = current if pending is None else pending.before
     index = before.index()
-    source = cast(ClipSource, restore_type(index["source"], ClipSource))
+    source = read_scene_source(root, index["source"])
     inputs = dict(clip.snapshot.files)
     if (
-        index.get("schema") != "tennis_scene_index_v1"
-        or document_digest(source) != index["source_sha256"]
-        or (manifest.dataset_id, manifest.video_id)
+        not has_scene_index_schema(index)
+        or document_digest(index["source"]) != index["source_sha256"]
+        or (manifest.match_id, manifest.match_id)
         != (court.side.decision.dataset_id, court.side.decision.video_id)
         or source.clip_id != clip_record.clip_id
         or source.camera_ids != clip.camera_ids
@@ -257,7 +259,7 @@ def update_clip(
         raise ValueError(
             "Saved clip source does not match the dataset manifest or media"
         )
-    positions = read_external_ball_positions(positions_path, manifest)
+    positions = read_ball_positions(positions_path, manifest, media_sha256=clip.media_sha256)
     inputs[positions_path] = positions.sha256
     store = ClipStore(root, json_value(source), memory_entries=0)
     refs = index["artifacts"]
@@ -301,7 +303,7 @@ def update_clip(
     else:
         if marker is not None or "scene_assembly" in refs:
             raise ValueError("An existing player scene lacks a saved camera_alignment")
-        failure_path = clip.clip_dir / "annotations" / "tennis_scene.failure.json"
+        failure_path = root / "failure.json"
         player_state = _saved_failure(failure_path, source, refs)
         inputs[failure_path] = player_state["saved_failure_sha256"]
     geometry, geometry_source = court.bind(
@@ -356,7 +358,7 @@ def update_clip(
         index, root, {"court_calibration": json_value(calibration_ref)}
     )
     usable = positions.usable
-    uv = np.where(usable[..., None], positions.uv_px, 0).astype(np.float32)
+    uv = positions.triangulation_uv
     ball = triangulate_annotation_positions(uv, usable, geometry.cameras)
     triangulation_done = time.perf_counter()
     nodes: dict[str, ArtifactRef] = {}
@@ -403,8 +405,8 @@ def update_clip(
     points_ref = stage(
         POSITIONS_NODE,
         positions,
-        ExternalBallPositions,
-        external_ball_positions.SCHEMA,
+        BallPositionObservations,
+        "match_ball_positions",
         {},
         origin="import",
     )
@@ -421,7 +423,7 @@ def update_clip(
             "positions": json_value(points_ref),
             "camera_geometry": json_value(alignment_ref),
             "geometry_provenance": geometry_source,
-            "status_labels": list(STATUSES),
+            "status_labels": list(STATES),
             "status_codes": positions.status.tolist(),
             "reported_visibility_labels": list(REPORTED_VISIBILITY),
             "ball_rejection_codes": REJECTION_CODES,
