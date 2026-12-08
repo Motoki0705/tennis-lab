@@ -140,6 +140,11 @@ def _repeat_video_outputs(video_out: Any, batch_size: int) -> Any:
     return BaseModelOutputWithPooling(pooler_output=cast(Any, repeated))
 
 
+def _base_causal_lm(model: Any) -> Any:
+    """Unwrap PeftModel to the underlying CausalLM while keeping in-place LoRA layers."""
+    return model.get_base_model() if hasattr(model, "get_base_model") else model
+
+
 def encode_prompt_video_once(
     model: Any,
     item: PromptItem,
@@ -148,13 +153,14 @@ def encode_prompt_video_once(
     """Run the frozen vision encoder once per prompt and return (video_out, video_grid_thw)."""
     pixels = item.pixel_values_videos.to(device, non_blocking=True)
     grid = item.video_grid_thw.to(device, non_blocking=True)
+    vlm = _base_causal_lm(model).model
     with (
         torch.no_grad(),
         torch.autocast(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        video_out = model.model.get_video_features(pixels, grid, return_dict=True)
+        video_out = vlm.get_video_features(pixels, grid, return_dict=True)
     return video_out, grid
 
 
@@ -337,6 +343,7 @@ def compute_completion_logprobs(
     repeated_video = _repeat_video_outputs(video_out, batch_size)
     repeated_grid = video_grid_thw.repeat(batch_size, 1)
 
+    base_lm = _base_causal_lm(model)
     ctx = torch.enable_grad() if requires_grad else torch.no_grad()
     with (
         ctx,
@@ -344,13 +351,13 @@ def compute_completion_logprobs(
             device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"
         ),
     ):
-        hidden = model.model(
+        hidden = base_lm.model(
             **inputs,
             video_grid_thw=repeated_grid,
             mm_encoder_outputs={"video": repeated_video},
             use_cache=False,
         ).last_hidden_state
-        logits = model.lm_head(hidden[rows, positions])
+        logits = base_lm.lm_head(hidden[rows, positions])
         # Fused negative cross-entropy gives exact log p(target | context) without
         # materializing a second [N, vocab_size] log_softmax tensor.
         logprobs = -F.cross_entropy(logits.float(), targets, reduction="none")
