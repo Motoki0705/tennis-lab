@@ -29,7 +29,7 @@ DEPENDENCY_CHANGES = {
     ),
     "agents-documentation": (
         "AGENTS.md",
-        ".agents/memory/SUMMARY.md",
+        ".agents/README.md",
         ".github/agents/guided-implementer.agent.md",
     ),
     "ball-learning": (
@@ -73,9 +73,7 @@ DEPENDENCY_CHANGES = {
         # Reintroducing a removed root CLI must rerun the ownership check too.
         "scripts/datasets/build_real_rgb.sh",
     ),
-    "dsh-runtime": ("tools/dsh/runner.py", "tools/dsh/package-lock.json"),
     "agent-skills": (
-        ".agents/skills/codex-scheduled-followup/scripts/cli_heartbeat.py",
         ".agents/skills/research-session/scripts/lit_search.py",
         ".github/ISSUE_TEMPLATE/04_research_theme.md",
     ),
@@ -217,18 +215,10 @@ def test_main_push_requests_each_registered_suite_without_changes(
     assert partition_nodeids(nodes, plan) == (nodes, {})
 
 
-@pytest.mark.parametrize(
-    "node",
-    [
-        "tests/e2e/agents_ops/explain_html/test_browser.py::test_browser_reader_editor_workflow",
-        "tests/e2e/agents_ops/explain_html/test_authoring.py::test_brief_create_open_update_reopen_stop_and_export",
-        "tests/e2e/agents_ops/explain_html/test_authoring.py::test_failed_codex_review_requires_new_writer_and_all_checks",
-    ],
-)
 def test_browser_workflow_is_deferred_when_its_runtime_is_not_prepared(
     repository_lanes: tuple[dict[str, Any], list[str]],
-    node: str,
 ) -> None:
+    node = "tests/e2e/agents_ops/test_board_web.py::test_browser_human_conversation_workflow"
     plan = _plan(
         repository_lanes,
         path="tests/integration/tasks/person_tracking/test_recalibration_resume.py",

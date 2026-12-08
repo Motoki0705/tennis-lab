@@ -15,32 +15,24 @@ from typing import Any
 
 import pytest
 
-from tests.support.agents_ops.runtime_dev import dev_command
-from tests.support.agents_ops.shared_memory import Repository
-from tests.support.agents_ops.shared_memory import memory_repo as memory_repo
-
 ROOT = Path(__file__).resolve().parents[3]
 SUPERVISOR = "tennis-lab-dispatch-supervisor.service"
 JUDGEMENT_TIMER = "tennis-lab-dispatch-judgement.timer"
 JUDGEMENT = "tennis-lab-dispatch-judgement.service"
-REPORT_TIMER = "tennis-lab-ops-report.timer"
-REPORT = "tennis-lab-ops-report.service"
-TRIAGE_TIMER = "tennis-lab-ops-triage.timer"
-TRIAGE = "tennis-lab-ops-triage.service"
+WATCH_TIMER = "tennis-lab-ci-watch.timer"
+WATCH = "tennis-lab-ci-watch.service"
 CLEANUP_TIMER = "tennis-lab-cleanup.timer"
+CLEANUP = "tennis-lab-cleanup.service"
+GIT_SYNC_TIMER = "tennis-lab-git-sync.timer"
 STORAGE_TIMER = "tennis-lab-storage-tier.timer"
 STORAGE = "tennis-lab-storage-tier.service"
 STORAGE_NOTIFY = "tennis-lab-failure-notify@tennis-lab-storage-tier.service.service"
 FAILURE_NOTIFY_TEMPLATE = "tennis-lab-failure-notify@.service"
-AGENT_UNITS = {
-    SUPERVISOR,
-    JUDGEMENT_TIMER,
-    JUDGEMENT,
-    REPORT_TIMER,
-    REPORT,
-    TRIAGE_TIMER,
-    TRIAGE,
-}
+DISPATCHER_UNITS = {SUPERVISOR, JUDGEMENT_TIMER, JUDGEMENT}
+# The registered ``agents`` group has one member. Multi-member group behaviour is
+# exercised through this group, which the fixture adds to the copied registry.
+BUNDLE = ("dispatcher", "ci-watch", "cleanup")
+BUNDLE_UNITS = {*DISPATCHER_UNITS, WATCH_TIMER, WATCH, CLEANUP_TIMER, CLEANUP}
 
 
 @dataclass
@@ -96,12 +88,10 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
         shutil.copy(ROOT / ".agents/ops/install_units.sh", ops)
         for job in (
             "dispatcher",
-            "ops-report",
             "ci_watch",
             "cleanup",
             "board",
             "parent",
-            "shared_memory",
             "git_sync",
             "worktree_cleanup",
             "storage_tier",
@@ -109,6 +99,11 @@ def control_factory(tmp_path: Path) -> Callable[[str], ControlEnv]:
             "lib",
         ):
             shutil.copytree(ROOT / f".agents/ops/{job}/systemd", ops / job / "systemd")
+        with (ops / "ops_control/targets.py").open("a") as stream:
+            stream.write(
+                '\nTARGETS["bundle"] = Target('
+                f'name="bundle", kind="group", members={BUNDLE!r})\n'
+            )
         spin = repo / ".spin"
         spin.mkdir()
         shutil.copy(ROOT / ".spin/cmds.py", spin)
@@ -202,32 +197,32 @@ def checked(control: ControlEnv, *args: str) -> dict[str, Any]:
     return data
 
 
-def test_agents_matches_individual_persistent_on_and_complete_off(
+def test_group_matches_individual_persistent_on_and_complete_off(
     control_factory: Callable[[str], ControlEnv],
 ) -> None:
     grouped, individual = control_factory("grouped"), control_factory("individual")
-    checked(grouped, "on", "agents")
-    for name in ("dispatcher", "report", "triage"):
+    checked(grouped, "on", "bundle")
+    for name in BUNDLE:
         checked(individual, "on", name)
     enabled = {
         unit
         for unit, data in grouped.read()["units"].items()
         if data["UnitFileState"] == "enabled"
     }
-    assert enabled == {SUPERVISOR, JUDGEMENT_TIMER, REPORT_TIMER, TRIAGE_TIMER}
+    assert enabled == {SUPERVISOR, JUDGEMENT_TIMER, WATCH_TIMER, CLEANUP_TIMER}
     for env in (grouped, individual):
         state = env.read()
-        for unit in AGENT_UNITS:
+        for unit in BUNDLE_UNITS:
             state["units"][unit]["ActiveState"] = "active"
         env.write(state)
-    checked(grouped, "off", "agents")
-    for name in ("dispatcher", "report", "triage"):
+    checked(grouped, "off", "bundle")
+    for name in BUNDLE:
         checked(individual, "off", name)
     for env in (grouped, individual):
         assert not env.read()["dispatcher"]["enabled"]
-        for unit in AGENT_UNITS:
+        for unit in BUNDLE_UNITS:
             assert env.read()["units"][unit]["ActiveState"] == "inactive"
-        assert env.read()["units"][CLEANUP_TIMER]["UnitFileState"] == "disabled"
+        assert env.read()["units"][GIT_SYNC_TIMER]["UnitFileState"] == "disabled"
 
     # Compare mutations, not reads or fixture-specific absolute source paths.
     def mutations(env: ControlEnv) -> list[list[str]]:
@@ -248,34 +243,31 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
     control: ControlEnv,
 ) -> None:
     state = control.read()
-    state["units"][REPORT_TIMER].update(UnitFileState="enabled", ActiveState="active")
-    state["units"][REPORT].update(Result="exit-code", ExecMainStatus="17")
+    state["units"][WATCH_TIMER].update(UnitFileState="enabled", ActiveState="active")
+    state["units"][WATCH].update(Result="exit-code", ExecMainStatus="17")
     control.write(state)
     data = checked(control, "status")
     assert {row["target"] for row in data["targets"]} == {
         "dispatcher",
-        "report",
-        "triage",
         "ci-watch",
         "cleanup",
         "proposal-expiry",
         "parent-feedback",
         "parent-publications",
-        "memory-autodream",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
         "d-capacity",
     }
-    report = next(row for row in data["targets"] if row["target"] == "report")
-    units = {unit["unit"]: unit for unit in report["units"]}
-    assert units[REPORT_TIMER]["unit_file_state"] == "enabled"
-    assert units[REPORT_TIMER]["active_state"] == "active"
-    assert units[REPORT_TIMER]["next_elapse_realtime"] == "Thu 2026-11-12 20:00:00 JST"
-    assert units[REPORT]["active_state"] == "inactive"
-    assert units[REPORT]["last_result"] == "exit-code"
-    assert units[REPORT]["exec_main_status"] == "17"
-    assert units[REPORT]["next_elapse_realtime"] is None
+    watch = next(row for row in data["targets"] if row["target"] == "ci-watch")
+    units = {unit["unit"]: unit for unit in watch["units"]}
+    assert units[WATCH_TIMER]["unit_file_state"] == "enabled"
+    assert units[WATCH_TIMER]["active_state"] == "active"
+    assert units[WATCH_TIMER]["next_elapse_realtime"] == "Thu 2026-11-12 20:00:00 JST"
+    assert units[WATCH]["active_state"] == "inactive"
+    assert units[WATCH]["last_result"] == "exit-code"
+    assert units[WATCH]["exec_main_status"] == "17"
+    assert units[WATCH]["next_elapse_realtime"] is None
 
 
 @pytest.mark.parametrize(
@@ -321,7 +313,7 @@ def test_unavailable_manager_is_an_error_before_mutations(
     state = control.read()
     state["manager"] = mode
     control.write(state)
-    result = control.run(action, "report")
+    result = control.run(action, "ci-watch")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["manager"] == "unavailable"
@@ -353,7 +345,7 @@ def test_off_reports_residual_units_and_unconfirmed_dispatcher_children(
     residue: str,
 ) -> None:
     state = control.read()
-    for unit in AGENT_UNITS:
+    for unit in BUNDLE_UNITS:
         state["units"][unit]["ActiveState"] = "active"
     after: dict[str, Any] = {
         "schema_version": 1,
@@ -400,14 +392,14 @@ def test_off_reports_residual_units_and_unconfirmed_dispatcher_children(
         after["enabled"] = True
     state["after_shutdown"] = after
     control.write(state)
-    result = control.run("off", "agents")
+    result = control.run("off", "bundle")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["outcome"] == "partial_failure"
     assert data["targets"][0]["errors"]
     assert [row["outcome"] for row in data["targets"][1:]] == ["ok", "ok"]
-    assert control.read()["units"][REPORT]["ActiveState"] == "inactive"
-    assert control.read()["units"][CLEANUP_TIMER]["UnitFileState"] == "disabled"
+    assert control.read()["units"][WATCH]["ActiveState"] == "inactive"
+    assert control.read()["units"][GIT_SYNC_TIMER]["UnitFileState"] == "disabled"
 
 
 def test_shutdown_failure_still_disables_supervisor_and_stops_other_targets(
@@ -416,7 +408,7 @@ def test_shutdown_failure_still_disables_supervisor_and_stops_other_targets(
     state = control.read()
     state["dispatcher_fail"] = ["shutdown"]
     control.write(state)
-    result = control.run("off", "agents")
+    result = control.run("off", "bundle")
     assert result.returncode != 0
     assert "fake dispatcher failure" in result.stdout
     calls = control.calls()
@@ -424,7 +416,7 @@ def test_shutdown_failure_still_disables_supervisor_and_stops_other_targets(
     assert (
         calls.index(["systemctl", "--user", "disable", "--now", SUPERVISOR]) > shutdown
     )
-    assert ["systemctl", "--user", "stop", REPORT] in calls
+    assert ["systemctl", "--user", "stop", WATCH] in calls
 
 
 def test_dispatcher_enable_failure_does_not_start_its_units_but_continues_group(
@@ -433,17 +425,17 @@ def test_dispatcher_enable_failure_does_not_start_its_units_but_continues_group(
     state = control.read()
     state["dispatcher_fail"] = ["enable"]
     control.write(state)
-    result = control.run("on", "agents")
+    result = control.run("on", "bundle")
     assert result.returncode != 0
     data = json.loads(result.stdout)
     assert data["outcome"] == "partial_failure"
     assert data["targets"][0]["errors"]
     assert [row["outcome"] for row in data["targets"][1:]] == ["ok", "ok"]
     assert control.read()["units"][SUPERVISOR]["UnitFileState"] == "disabled"
-    assert control.read()["units"][REPORT_TIMER]["UnitFileState"] == "enabled"
+    assert control.read()["units"][WATCH_TIMER]["UnitFileState"] == "enabled"
 
 
-@pytest.mark.parametrize("target", ["triage", "agents"])
+@pytest.mark.parametrize("target", ["cleanup", "bundle"])
 def test_manager_loss_during_mutation_stays_unavailable(
     control: ControlEnv, target: str
 ) -> None:
@@ -455,11 +447,11 @@ def test_manager_loss_during_mutation_stays_unavailable(
     data = json.loads(result.stdout)
     assert data["manager"] == data["outcome"] == "unavailable"
     assert "loginctl enable-linger" in data["error"]
-    if target == "triage":
-        assert control.read()["units"][TRIAGE_TIMER]["UnitFileState"] == "enabled"
+    if target == "cleanup":
+        assert control.read()["units"][CLEANUP_TIMER]["UnitFileState"] == "enabled"
     else:
         assert control.read()["units"][SUPERVISOR]["UnitFileState"] == "enabled"
-        for timer in (REPORT_TIMER, TRIAGE_TIMER):
+        for timer in (WATCH_TIMER, CLEANUP_TIMER):
             assert [
                 "systemctl",
                 "--user",
@@ -476,9 +468,9 @@ def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
     control: ControlEnv, loss_point: str, reconnect: bool
 ) -> None:
     state = control.read()
-    for unit in AGENT_UNITS:
+    for unit in BUNDLE_UNITS:
         state["units"][unit]["ActiveState"] = "active"
-    for unit in (SUPERVISOR, JUDGEMENT_TIMER, REPORT_TIMER, TRIAGE_TIMER):
+    for unit in (SUPERVISOR, JUDGEMENT_TIMER, WATCH_TIMER, CLEANUP_TIMER):
         state["units"][unit]["UnitFileState"] = "enabled"
     state["dispatcher"]["enabled"] = True
     if loss_point == "verification":
@@ -497,10 +489,10 @@ def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
         # Fail the unit operation/read and its manager probe, then reconnect.
         state["bus_failures_remaining"] = 2
     control.write(state)
-    result = control.run("off", "agents")
+    result = control.run("off", "bundle")
     calls = control.calls()
     cut = calls.index(trigger)
-    for timer, service in ((REPORT_TIMER, REPORT), (TRIAGE_TIMER, TRIAGE)):
+    for timer, service in ((WATCH_TIMER, WATCH), (CLEANUP_TIMER, CLEANUP)):
         assert calls.index(["systemctl", "--user", "disable", "--now", timer]) > cut
         assert calls.index(["systemctl", "--user", "stop", service]) > cut
     assert ["systemctl", "--user", "disable", "--now", SUPERVISOR] in calls
@@ -509,11 +501,7 @@ def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
     data = json.loads(result.stdout)
     assert data["manager"] == data["outcome"] == "unavailable"
     assert "loginctl enable-linger" in data["error"]
-    assert [report["target"] for report in data["targets"]] == [
-        "dispatcher",
-        "report",
-        "triage",
-    ]
+    assert [report["target"] for report in data["targets"]] == list(BUNDLE)
     dispatcher, *others = data["targets"]
     assert dispatcher["outcome"] == "unavailable"
     assert any("loginctl enable-linger" in error for error in dispatcher["errors"])
@@ -521,7 +509,7 @@ def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
     if reconnect:
         assert dispatcher["units"]  # Keep the evidence obtained after reconnection.
         assert [report["outcome"] for report in others] == ["ok", "ok"]
-        for timer, service in ((REPORT_TIMER, REPORT), (TRIAGE_TIMER, TRIAGE)):
+        for timer, service in ((WATCH_TIMER, WATCH), (CLEANUP_TIMER, CLEANUP)):
             assert control.read()["units"][timer]["UnitFileState"] != "enabled"
             assert control.read()["units"][service]["ActiveState"] == "inactive"
     else:
@@ -530,14 +518,14 @@ def test_off_manager_loss_keeps_reports_and_attempts_all_stops(
             "unavailable",
         ]
         assert all(report["errors"] for report in others)
-        assert control.read()["units"][REPORT]["ActiveState"] == "active"
+        assert control.read()["units"][WATCH]["ActiveState"] == "active"
 
 
 def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) -> None:
     state = control.read()
     state["omit_properties"] = ["ActiveState"]
     control.write(state)
-    result = control.run("status", "report")
+    result = control.run("status", "ci-watch")
     assert result.returncode != 0
     assert "missing systemd properties: ActiveState" in result.stdout
     assert json.loads(result.stdout)["targets"][0]["units"] == []
@@ -546,13 +534,11 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
 @pytest.mark.parametrize(
     "target",
     [
-        "report",
-        "triage",
+        "ci-watch",
         "cleanup",
         "proposal-expiry",
         "parent-feedback",
         "parent-publications",
-        "memory-autodream",
         "git-sync",
         "worktree-cleanup",
         "storage-tier",
@@ -563,13 +549,11 @@ def test_run_starts_only_oneshot_without_enabling_timer(
 ) -> None:
     checked(control, "run", target)
     prefix = {
-        "report": "tennis-lab-ops-report",
-        "triage": "tennis-lab-ops-triage",
+        "ci-watch": "tennis-lab-ci-watch",
         "cleanup": "tennis-lab-cleanup",
         "proposal-expiry": "tennis-lab-improvement-expire",
         "parent-feedback": "tennis-lab-parent-feedback",
         "parent-publications": "tennis-lab-parent-publications",
-        "memory-autodream": "tennis-lab-memory-autodream",
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
         "storage-tier": "tennis-lab-storage-tier",
@@ -584,6 +568,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
     [
         ("run", "dispatcher"),
         ("run", "agents"),
+        ("run", "bundle"),
         ("on",),
         ("on", "unknown"),
         ("off", "agents", "--dry-run"),
@@ -611,7 +596,7 @@ def test_git_sync_controls_real_registered_timer_and_stops_running_service(
     assert state["units"][timer]["UnitFileState"] == "linked"
     assert state["units"][service]["ActiveState"] == "inactive"
     assert all(
-        state["units"][name]["UnitFileState"] != "enabled" for name in AGENT_UNITS
+        state["units"][name]["UnitFileState"] != "enabled" for name in BUNDLE_UNITS
     )
     source = control.repo / ".agents/ops/git_sync/systemd" / timer
     assert "OnCalendar=*-*-* *:00,30:00 Asia/Tokyo" in source.read_text()
@@ -628,119 +613,54 @@ def test_install_preview_and_update_never_enable_or_start(control: ControlEnv) -
     assert result.returncode == 0, result.stderr
     for source in (control.repo / ".agents/ops").glob("*/systemd/*"):
         assert (config / source.name).resolve() == source
-    unit = config / REPORT_TIMER
+    unit = config / WATCH_TIMER
     unit.unlink()
     unit.symlink_to(control.repo / "obsolete-source")
     assert control.run("install").returncode == 0
-    assert (
-        unit.resolve() == control.repo / ".agents/ops/ops-report/systemd" / REPORT_TIMER
-    )
+    assert unit.resolve() == control.repo / ".agents/ops/ci_watch/systemd" / WATCH_TIMER
     mutations = [call for call in control.calls() if call[2] != "show"]
     assert mutations == [["systemctl", "--user", "daemon-reload"]] * 2
 
 
-def test_targeted_install_expands_agents_without_maintenance(
-    control: ControlEnv,
+@pytest.mark.parametrize(
+    "target,expected", [("agents", DISPATCHER_UNITS), ("bundle", BUNDLE_UNITS)]
+)
+def test_targeted_install_expands_a_group_to_its_members_only(
+    control: ControlEnv, target: str, expected: set[str]
 ) -> None:
-    result = control.run("install", "agents")
+    result = control.run("install", target)
     assert result.returncode == 0, result.stderr
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
-    assert {path.name for path in config.iterdir()} == AGENT_UNITS
+    assert {path.name for path in config.iterdir()} == expected
 
 
-def test_memory_autodream_install_schedule_and_state(control: ControlEnv) -> None:
-    target = "memory-autodream"
-    stem = "tennis-lab-memory-autodream"
-    assert control.run("install", target).returncode == 0
-    config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
-    assert {path.name for path in config.iterdir()} == {
-        stem + ".timer",
-        stem + ".service",
-    }
-    timer = (config / (stem + ".timer")).read_text()
-    assert "OnCalendar=*-*-* 05:00:00 Asia/Tokyo" in timer
-    assert "Persistent=true" in timer
-    service = (config / (stem + ".service")).read_text()
-    assert "KillMode=control-group" in service
-    assert "TimeoutStartSec=45min" in service
-    assert "TimeoutStopSec=60" in service
-    checked(control, "on", target)
-    assert control.read()["units"][stem + ".timer"]["UnitFileState"] == "enabled"
+def test_status_file_is_reported_as_last_run_and_never_read_leniently(
+    control: ControlEnv,
+) -> None:
+    target = "git-sync"
     assert checked(control, "status", target)["targets"][0]["last_run"] is None
     state = (
         Path(control.environment["XDG_STATE_HOME"])
-        / "tennis-lab-agents/shared-memory/autodream_state.json"
+        / "tennis-lab-agents/git-sync/status.json"
     )
     state.parent.mkdir(parents=True)
-    record = {"schema_version": 1, "last_outcome": "skipped_trigger"}
+    record = {"schema_version": 1, "outcome": "updated"}
     state.write_text(json.dumps(record))
-    report = checked(control, "status", target)["targets"][0]
-    assert report["last_run"] == record
-    exec_start = next(
-        unit["exec_start"]
-        for unit in report["units"]
-        if unit["unit"] == stem + ".service"
-    )
-    assert exec_start.endswith("/.local/bin/tl shared-memory-autodream run")
-
-
-def test_autodream_corrupt_state_preserved_and_reported_by_spin(
-    control: ControlEnv, memory_repo: Repository
-) -> None:
-    state = (
-        Path(control.environment["XDG_STATE_HOME"])
-        / "tennis-lab-agents/shared-memory/autodream_state.json"
-    )
-    state.parent.mkdir(parents=True)
-    raw = b'{"schema_version":2,'
-    state.write_bytes(raw)
-    codex = memory_repo.tmp / "bin/codex"
-    marker = memory_repo.tmp / "unexpected-runner"
-    codex.write_text(
-        f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n"
-    )
-    codex.chmod(0o700)
-    command = dev_command(
-        "shared-memory-autodream", "run", "--force", "--state-dir", str(state.parent)
-    )
-    first_backup = None
-    for _ in range(2):
-        result = subprocess.run(
-            command,
-            cwd=memory_repo.source,
-            text=True,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        assert result.returncode == 1
-        assert "manual recovery required" in result.stderr
-        failed = checked(control, "status", "memory-autodream")["targets"][0][
-            "last_run"
-        ]
-        assert failed["last_outcome"] == "failed"
-        assert "manual recovery required" in failed["last_error"]
-        assert (
-            failed["last_completed_at"] is None
-            and failed["last_consolidated_sha"] is None
-        )
-        assert failed["pending_publication"] is None
-        backup = Path(failed["state_backup"])
-        assert backup != state and backup.parent == state.parent
-        assert str(backup) in failed["last_error"] and backup.read_bytes() == raw
-        if first_backup is not None:
-            assert backup == first_backup
-        first_backup = backup
-    assert not marker.exists()
-    assert not memory_repo.git_calls("fetch")
-    memory_repo.assert_no_publication()
+    assert checked(control, "status", target)["targets"][0]["last_run"] == record
+    state.write_text('{"schema_version":1,')
+    result = control.run("status", target)
+    assert result.returncode != 0
+    failed = json.loads(result.stdout)["targets"][0]
+    assert any("job status" in error for error in failed["errors"])
+    assert "last_run" not in failed
 
 
 @pytest.mark.parametrize(
     "target,expected",
     [
-        ("agents", AGENT_UNITS),
-        ("dispatcher", {SUPERVISOR, JUDGEMENT_TIMER, JUDGEMENT}),
+        ("agents", DISPATCHER_UNITS),
+        ("bundle", BUNDLE_UNITS),
+        ("dispatcher", DISPATCHER_UNITS),
         ("git-sync", {"tennis-lab-git-sync.timer", "tennis-lab-git-sync.service"}),
         (
             "storage-tier",
@@ -779,7 +699,7 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text("[Unit]\n")
         state["units"][source.name] = {
-            **state["units"][REPORT_TIMER if suffix == "timer" else REPORT],
+            **state["units"][WATCH_TIMER if suffix == "timer" else WATCH],
             "FragmentPath": str(source),
             "UnitFileState": "disabled",
         }
@@ -968,18 +888,18 @@ def test_other_registered_timers_require_their_failure_notification(
     registry = control.repo / ".agents/ops/ops_control/targets.py"
     with registry.open("a") as stream:
         stream.write(
-            '\nTARGETS["report"] = timer_target("report", "tennis-lab-ops-report", '
+            '\nTARGETS["ci-watch"] = timer_target("ci-watch", "tennis-lab-ci-watch", '
             "notify_on_failure=True)\n"
         )
     state = control.read()
-    handler = "tennis-lab-failure-notify@tennis-lab-ops-report.service.service"
-    state["units"][REPORT]["OnFailure"] = handler
+    handler = "tennis-lab-failure-notify@tennis-lab-ci-watch.service.service"
+    state["units"][WATCH]["OnFailure"] = handler
     state["units"][handler] = {
         **state["units"][FAILURE_NOTIFY_TEMPLATE],
         "LoadState": "not-found",
     }
     control.write(state)
-    result = control.run("on", "report")
+    result = control.run("on", "ci-watch")
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"{handler}: load_state=not-found" in result.stdout
     assert all(call[2] == "show" for call in control.calls())

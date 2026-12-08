@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e915a54bbb93c9ac0f59d21f4613966e78c25be38e818e63c98bf47124a4acae",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ad11089e0caf4ee2a9e97f9c67f044d8",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "reason": "# 親の判断（#3927）\n\n調査結果を受け取った。旧公開版・旧配置のツリーを削除できる状態にすることを優先し、次のとおり決める。\n\n## 1. 後処理学習の準備（`ball_refiner_3d`）\n\n- `post_train prepare` の入力を試合ディレクトリ（標準の読み込みAPI）に切り替える。採用中の試合シーンを、今後の学習の前処理条件とする。旧公開版を読む経路は残さない。\n- #2600 の保存済みの学習配列と学習済み重みは、作り直さず、変換もせず、そのまま固定の成果物として扱う。保存済みの学習配列が旧公開版のツリーの外にあること（旧公開版を削除しても読めること）を確かめて記録する。旧公開版のツリーの中にしか無い入力があれば、一覧を `needs_parent` で返す。\n- 選手特徴の差が、公開版の違い（学習時の版と採用中の版）によるもので、試合への移行によるものではないことを示す。同じ抽出コードで、旧配置の最新公開版のシーンと試合内のシーンを同じ3本で比較し、`players` を含む全配列が一致することを確かめる。一致しなければ、差の内容を `needs_parent` で返す。\n- 受入条件1の「変換前の準備結果と配列・ラベルが一致する」は、次に読み替える: 試合ディレクトリだけを入力にした準備が成功し、ボール・有効フラグ・選手枠のID・ラベル・分割47/11/11・独立採点6クリップが学習時の準備結果と一致する。選手特徴は旧配置の最新公開版から同じコードで作った準備結果と一致する。学習時の配列との差は、3本の要素数とともに記録に残す。\n- 既存の重みは学習時と異なる版の選手特徴で学習されている、という事実を `src/tasks/ball_refiner_3d` のREADMEの該当箇所に1〜2文で書く（版名は書かず、「準備入力の更新前に学習した」ことと記録へのリンクを書く）。\n\n## 2. 詳細イベント分類（`event_vlm`）\n\n- #2750 が使う固定のSFT・短窓・教師・リプレイは変換しない。入力のSHA-256を変えない。\n- 評価除外は旧IDを維持する。評価用クリップが学習側へ漏れないことを優先する。\n- `src/tennis_scene/analytics/ingest/published_clip.py` は削除し、`tennis_scene` から旧IDの知識をなくす。固定の成果物が持つ旧IDと試合内のクリップIDの対応は、`src/tasks/event_vlm` の中の、固定の成果物を読む箇所に閉じ込める。対応は明示的で、対象外の試合・クリップではエラーにする。静かなフォールバックにしない。\n- `generate` が読むリプレイ成果は、旧IDのまま読む（変換しない）。コード内の固定ハッシュは変えない。\n- この例外（固定の成果物が旧IDを持つこと、解除の条件は #2750 の比較の完了後に成果物を作り直すとき）を、`src/tasks/event_vlm` のREADMEの該当箇所に短く書く。\n\n## 3. SFTの公開生成（`src/tasks/event_vlm/sft/release.py` の `--meiji-raw`）\n\n- 旧配置のRAW（収録ごとのサブディレクトリの下のカメラ動画）を読む入口を、試合ディレクトリ（`raw/` の直下のカメラ動画）を読む形に切り替える。出力のバイト列が変わらないことを、既存の公開成果のハッシュ、または同じ入力での生成結果の比較で示す。\n- 先に `origin/feat/issue-3696-m2-mixed-sft`（親 #2750 の作業中のブランチ）が `sft/release.py` を変更しているかを `git diff origin/main...origin/feat/issue-3696-m2-mixed-sft -- src/tasks/event_vlm/sft/release.py` で確かめる。変更していれば、衝突する箇所を `needs_parent` で返し、このファイルには触れない。\n\n## 4. 受入条件4の読み替え\n\n`rg -n 'published_clip|video_000|multiview-v[0-9]|benchmarks/multiview' src scripts tests` の結果から、旧公開版・旧配置のツリーを読むコードが0件であることを示す。残るのは、(a) `event_vlm` の固定の成果物の旧ID（上の2）、(b) 他のデータセットの汎用の動画ID、(c) テスト用の合成データ。残った行を分類して記録に残す。\n\n## 5. 仕上げ\n\n- 実装PR #3936 の本文1行目を `Closes #3927` にする。記録専用PR #3938 の本文1行目は `Refs #3927, #3936`。本文に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない。\n- 物理 D: の空きは約 32 GiB、しきい値は 20 GiB。新規の書き込みが 2 GB を超える作業はしない。GPUの学習・推論はしない。\n- `match_001` の `ai_annotation/`・`human_annotation/` と、`evaluation/` の既存ファイルを書き換えない。旧配置のデータを変更・削除しない。\n- 公開リポジトリの注意は前回のとおり。待機を宣言した後にpushしない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0b549967dc7b4726ba3ce9515d032ba8",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=5c37eb84c504cf492371374ee02bf9367d4171b335380c43835cbe5e57caccc0; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "96cedcde8a8f4a5394e68e55e1d26961",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2d78000397994897b8a7677c5532b01d",
+      "delegation": {
+        "key": "d-a80790c7321f48498a31428b4717d72b",
+        "turn": 3
+      },
+      "issue": 3927,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T06:12:14.330455+00:00"
+      },
+      "recorded_at": "2026-12-08T06:12:14.330467+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

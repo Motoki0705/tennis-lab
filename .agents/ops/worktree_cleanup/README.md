@@ -116,7 +116,7 @@ handoff時は来歴を移管先へ更新し、移管先のnativeプロセスが�
 停止未確認は `recovery_required` / `stop_failed` を保持し、削除成功として返さない。
 
 runnerの探索先は [run_records.py](run_records.py) の浅い正規配置（defaultの `logs/*`、
-parent CLIの `worker-runs/*/*`、reviewの `agent-runtime`、dispatcher判定、ops-reportのrunner）と、
+parent CLIの `worker-runs/*/*`、reviewの `agent-runtime`、dispatcher判定）と、
 registryに明示登録されたrun-dir、および対象processの `AGENT_RUNTIME_RUN_DIR` に限定する。
 state root全体の再帰走査や、workflow自身の `result.json` の読み込みは行わない。
 破損したrunner記録は、registryと独立した `invocation.json` のcwdから対象との関係を分類し、

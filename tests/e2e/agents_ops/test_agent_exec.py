@@ -7,7 +7,6 @@ import json
 import os
 import stat
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -184,10 +183,10 @@ def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
     assert "profile=review" in result.stderr
 
 
-def test_memory_autodream_profile_refuses_write_mode(tmp_path: Path) -> None:
-    result = _codex_args(tmp_path, "--profile", "memory_autodream", "--mode", "write")
+def test_issue_judgement_profile_refuses_write_mode(tmp_path: Path) -> None:
+    result = _codex_args(tmp_path, "--profile", "issue_judgement", "--mode", "write")
     assert result.returncode == 2
-    assert "memory_autodream requires read-only mode" in result.stderr
+    assert "issue_judgement requires read-only mode" in result.stderr
     assert not (tmp_path / "args.txt").exists()
 
 
@@ -212,14 +211,12 @@ def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
     assert "--strict-config" in args and "--ignore-user-config" in args
 
 
-def test_audit_parent_uses_claude_with_read_only_tools(
+def test_read_only_claude_uses_read_tools_and_added_directories(
     tmp_path: Path,
 ) -> None:
     sources = tmp_path / "sources"
     sources.mkdir()
-    result = _agent_args(
-        tmp_path, "claude", "--profile", "ops_report", "--read-dir", str(sources)
-    )
+    result = _agent_args(tmp_path, "claude", "--read-dir", str(sources))
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
     assert args[args.index("--model") + 1] == "claude-opus-5-5"
@@ -234,11 +231,6 @@ def test_audit_parent_uses_claude_with_read_only_tools(
     assert "--strict-mcp-config" in args
     assert args[args.index("--add-dir") + 1] == str(sources)
     assert not {"--restricted", "--safe-mode", "--settings"}.intersection(args)
-    rejected = _agent_args(
-        tmp_path, "claude", "--profile", "ops_report", "--mode", "write"
-    )
-    assert rejected.returncode == 2
-    assert "requires read-only mode" in rejected.stderr
 
 
 def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
@@ -473,8 +465,11 @@ def test_install_units_uses_main_source_when_cwd_is_linked(tmp_path: Path) -> No
 RETIRED_UNITS = [
     ("tennis-lab-cross-review.service", ".agents/ops/review/README.md"),
     ("tennis-lab-cross-review.timer", ".agents/ops/review/README.md"),
-    ("tennis-lab-weekly-report.service", ".agents/ops/ops-report/README.md"),
-    ("tennis-lab-weekly-report.timer", ".agents/ops/ops-report/README.md"),
+    *[
+        (f"tennis-lab-{stem}.{kind}", ".agents/ops/ops_control/README.md")
+        for stem in ("weekly-report", "ops-report", "ops-triage", "memory-autodream")
+        for kind in ("service", "timer")
+    ],
 ]
 
 
@@ -521,11 +516,11 @@ def test_installer_never_reintroduces_retired_source(
     assert "link " not in result.stdout
 
 
-def test_installer_reinstall_keeps_report_and_cannot_restore_review(
+def test_installer_reinstall_keeps_current_units_and_cannot_restore_review(
     tmp_path: Path,
 ) -> None:
     result, calls = _run_installer(
-        tmp_path, ["tennis-lab-ops-report.timer", "tennis-lab-ops-report.service"]
+        tmp_path, ["tennis-lab-cleanup.timer", "tennis-lab-cleanup.service"]
     )
     assert result.returncode == 0, result.stderr
     installer = tmp_path / "repo/.agents/ops/install_units.sh"
@@ -540,36 +535,13 @@ def test_installer_reinstall_keeps_report_and_cannot_restore_review(
     assert again.returncode == 0, again.stderr
     units = list((tmp_path / "config/systemd/user").glob("*"))
     assert sorted(p.name for p in units) == [
-        "tennis-lab-ops-report.service",
-        "tennis-lab-ops-report.timer",
+        "tennis-lab-cleanup.service",
+        "tennis-lab-cleanup.timer",
     ]
     assert calls.read_text().splitlines() == [
         "--user daemon-reload",
         "--user daemon-reload",
     ]
-
-
-def test_installer_installs_only_current_report_units(tmp_path: Path) -> None:
-    source = ROOT / ".agents/ops/ops-report/systemd"
-    units = sorted(p.name for p in source.iterdir())
-    assert set(units) == {
-        "tennis-lab-ops-report.service",
-        "tennis-lab-ops-report.timer",
-        "tennis-lab-ops-triage.service",
-        "tennis-lab-ops-triage.timer",
-    }
-    result, calls = _run_installer(tmp_path, units)
-    assert result.returncode == 0, result.stderr
-    assert sorted(p.name for p in (tmp_path / "config/systemd/user").iterdir()) == units
-    assert calls.read_text().splitlines() == [
-        "--user daemon-reload",
-    ]
-    service = (source / "tennis-lab-ops-report.service").read_text()
-    timer = (source / "tennis-lab-ops-report.timer").read_text()
-    assert "ExecStart=%h/.local/bin/tl ops-report report --if-due" in service
-    assert "ops-report.env" in service
-    assert "OnCalendar=*-*-* 08:00:00 Asia/Tokyo" in timer
-    assert "Persistent=true" in timer
 
 
 def _review_selection(
@@ -613,6 +585,8 @@ def test_review_mcp_is_read_only_and_records_frozen_configuration(
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
     assert 'mcp_servers.review.command="python"' in args
+    overrides = [a for a in args if a.startswith("mcp_servers.review.")]
+    assert all(args.index(a) > args.index("exec") for a in overrides)
     assert 'mcp_servers.review.env.PYTHONPATH="/fixed/ops"' in args
     assert "--dangerously-bypass-approvals-and-sandbox" not in args
     assert args[args.index("multi_agent") - 1] == "--disable"
@@ -637,7 +611,7 @@ def test_review_mcp_is_read_only_and_records_frozen_configuration(
     "profile,model,effort",
     [(None, WORKER_DEFAULT_MODEL, "max"), ("review", CODEX_REVIEW_MODEL, "xhigh")],
 )
-def test_audit_mcp_does_not_change_other_profile_or_implementation_argv(
+def test_runs_without_mcp_keep_the_plain_profile_and_implementation_argv(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     profile: str | None,
@@ -676,50 +650,20 @@ def test_audit_mcp_does_not_change_other_profile_or_implementation_argv(
     ) + ["-"]
 
 
-def test_audit_mcp_arguments_are_after_exec_on_read_only_scout_profile(
-    tmp_path: Path,
-) -> None:
-    config = tmp_path / "audit-mcp.json"
-    config.write_text(
-        json.dumps(
-            {
-                "ops_report": {
-                    "command": sys.executable,
-                    "args": ["-B", "-m", "opsreport.mcp_server"],
-                    "env": {"PYTHONPATH": str(ROOT / ".agents/ops")},
-                }
-            }
-        )
-    )
-    result = _codex_args(
-        tmp_path, "--profile", "ops_scout", "--mcp-config", str(config)
-    )
-    assert result.returncode == 0, result.stderr
-    args = (tmp_path / "args.txt").read_text().splitlines()
-    overrides = [a for a in args if a.startswith("mcp_servers.")]
-    assert len(overrides) == 3
-    assert all(args.index(a) > args.index("exec") for a in overrides)
-    assert any(a.startswith("mcp_servers.ops_report.command=") for a in overrides)
-    assert any(
-        a.startswith("mcp_servers.ops_report.env.PYTHONPATH=") for a in overrides
-    )
-    assert args[args.index("--model") + 1] == "gpt-6.1-sol"
-    assert 'model_reasoning_effort="max"' in args
-    assert args[args.index("multi_agent") - 1] == "--disable"
-    assert (
-        "--sandbox" in args and "--dangerously-bypass-approvals-and-sandbox" not in args
-    )
-    saved = list((tmp_path / "logs").rglob("mcp-config.json"))
-    assert len(saved) == 1 and saved[0].read_bytes() == config.read_bytes()
-
-
 @pytest.mark.parametrize("connection", [None, "{}", "{invalid"])
-def test_audit_explicit_connection_missing_or_malformed_never_falls_back(
-    tmp_path: Path, connection: str | None
+def test_explicit_mcp_connection_missing_or_malformed_never_falls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, connection: str | None
 ) -> None:
     path = tmp_path / "connection.json"
     if connection is not None:
         path.write_text(connection)
-    result = _codex_args(tmp_path, "--profile", "ops_scout", "--mcp-config", str(path))
+    result = _codex_args(
+        tmp_path,
+        "--profile",
+        "review",
+        *_review_selection(tmp_path, monkeypatch),
+        "--mcp-config",
+        str(path),
+    )
     assert result.returncode != 0, result.stderr
     assert not (tmp_path / "args.txt").exists()

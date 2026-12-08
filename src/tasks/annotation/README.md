@@ -236,13 +236,12 @@ RuntimeSettings）を持つ。`budget.action = reuse` と既存 `scope` 参照�
 既存の停止状態をconfigureで解除しない。
 
 新規planの `agent_model` / `agent_effort` は `worker-decision` で取得する。
-運用条件の正本は [worker-decision.toml](../../../.agents/skills/annotation-workflow/worker-decision.toml)。
+運用条件の正本は [worker-decision.toml](../base/annotation/worker-decision.toml)。
 決定日・出典を持つ記録を固定コード版から読み、configureは予算・台帳・planを作る前に
 一致を検証する。直接の `save_plan()` でも新規保存には同じ検証を行い、preview・production・
 benchmark・テストモードのいずれにも例外を設けない。値は必須で、暗黙の既定値や補正はない。
 既存planの読込・同一内容の再送は保存済み条件を維持する。不一致の上書きは従来どおり拒否し、
-過去planへ現在の決定を遡及適用しない。親の作成手順は
-[annotation-workflow skill](../../../.agents/skills/annotation-workflow/SKILL.md#planを固定する)を参照する。
+過去planへ現在の決定を遡及適用しない。
 
 計測rootはディレクトリまたは通常ファイルを指定できる。既存scopeの一時ファイルが
 消えていても、元のbaselineとrootを維持して再利用する。Codex状態の保存先は、全体を

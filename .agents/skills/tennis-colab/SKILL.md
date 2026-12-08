@@ -42,7 +42,7 @@ Driveの配置・版・保持・整理は [tennis-drive](../tennis-drive/SKILL.m
 - Workerはコマンド・ソース差分・ログ・状態をDriveへ保存し、宣言したoutput treeも周期的にコピーする。
   任意プログラムの書き込み途中のファイルまで整合したcheckpointとは見なさない。checkpointは完了後に公開する実装を使う。
 - 保存失敗はコマンドを停止して報告する。VM内だけの成果を成功完了にしない。
-- 長時間処理を繰り返し起動せず、既存job IDでstatus/logsを確認する。定期監視を依頼された場合は既存のscheduled-followupを使う。
+- 長時間処理を繰り返し起動せず、既存job IDでstatus/logsを確認する。
   exec自体が非同期なので、コマンド側を `&` 等でbackground化せず、代表processが処理完了まで待つ形で実行する。
 
 親Issueから長時間ジョブを委任するときは、最初の周期checkpointのDrive保存など、安定を確認できる条件を親が示す。起動担当がその条件まで確かめたら、親がjob IDを引き継いで完了や異常終了を監視する。異常時の再開も同じ委任の範囲で扱う。

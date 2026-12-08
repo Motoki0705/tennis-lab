@@ -1,9 +1,7 @@
-"""Fixtures for .agents/ops tests: a fake ``gh`` with on-disk state, a fake
-``agent_exec.sh`` and a throwaway git repository."""
+"""Fixtures for .agents/ops tests: isolated state and a fake ``gh`` with on-disk state."""
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import stat
@@ -11,13 +9,12 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.support.agents_ops.runtime_dev import activate, configured_home, dev_command
+from tests.support.agents_ops.runtime_dev import activate
 from tests.support.agents_ops.runtime_dev import (
     runtime_dev_home as runtime_dev_home,
 )
@@ -30,7 +27,6 @@ from tests.support.d_capacity import fake_d_drive as fake_d_drive
 activate()
 
 ROOT = Path(__file__).resolve().parents[3]
-NOW = "2026-10-12T08:00:00+09:00"  # Monday of ISO week 2026-W42
 
 
 @pytest.fixture(autouse=True)
@@ -336,66 +332,6 @@ else:
     sys.exit(2)
 """
 
-FAKE_AGENT_EXEC = r"""#!/usr/bin/env bash
-set -euo pipefail
-out="" prompt="" agent=""
-while (($#)); do
-  case "$1" in
-    --out) out="$2"; shift 2 ;;
-    --mcp-config) export FAKE_AUDIT_MCP_CONFIG="$2"; shift 2 ;;
-    --prompt-file) prompt="$2"; shift 2 ;;
-    --agent) agent="$2"; shift 2 ;;
-    *) shift ;;
-  esac
-done
-# tmp + rename: concurrent runs in one test must not race on the copy.
-cp "$prompt" "$FAKE_AGENT_PROMPT_COPY.$$" && mv -f "$FAKE_AGENT_PROMPT_COPY.$$" "$FAKE_AGENT_PROMPT_COPY"
-echo "$agent" > "$FAKE_AGENT_USED"
-if [[ -n "${FAKE_AGENT_SPAWN:-}" ]]; then
-  # A descendant like the tools a real agent CLI starts; it must not outlive the run.
-  sleep 300 >/dev/null 2>&1 &
-  echo $! > "$FAKE_AGENT_SPAWN"
-fi
-"$FAKE_AUDIT_PYTHON" "$FAKE_AUDIT_SCRIPT" "$prompt" "$FAKE_AGENT_OUTPUT" "$out"
-"""
-
-AGENT_OUTPUT: dict[str, Any] = {
-    "memory_update": None,
-    "summary": "- 今回は小さな修正が中心。\n- 放置PRが1件ある。",
-    "proposals": [
-        {
-            "category": "code-debt",
-            "priority": "high",
-            "title": "big.py を分割する",
-            "detail": "big.py が肥大化している。\n- [ ] これはチェックボックスではなく本文",
-            "evidence": "big.py 300行",
-            "purpose": "大きなファイルの変更を容易にする。",
-            "scope": "big.py の責務を分割する。",
-            "expected_effect": "影響範囲が小さくなる。",
-            "acceptance": ["既存のテストが通り、責務を分けられる。"],
-            "related_parent": None,
-            "related_issues": [],
-        },
-        {
-            "category": "control-rules",
-            "priority": "low",
-            "title": "運用レポートのプロンプトを改善する",
-            "detail": "提案数の目安を見直す。",
-            "evidence": ".agents/ops/ops-report/prompt.md",
-            "options": ["5件に絞る", "上限なし"],
-            "purpose": "提案の使いやすさを改善する。",
-            "scope": "運用レポートのプロンプト。",
-            "expected_effect": "人間が提案を判断しやすくなる。",
-            "acceptance": ["採用する提案の範囲を判断できる。"],
-            "related_parent": None,
-            "related_issues": [],
-        },
-    ],
-    "stale_pr_notes": {
-        "7": {"recommendation": "rebaseして仕上げ", "reason": "差分が小さい。"}
-    },
-}
-
 
 def base_state() -> dict[str, Any]:
     return {
@@ -493,27 +429,6 @@ def base_state() -> dict[str, Any]:
     }
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
-
-
-def make_repo(path: Path) -> Path:
-    path.mkdir()
-    _git(path, "init", "-q", "-b", "main")
-    (path / "big.py").write_text("x = 1\n" * 300, encoding="utf-8")
-    (path / "small.py").write_text("# TODO: tidy\ny = 2\n", encoding="utf-8")
-    (path / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
-    (path / "knowledge").mkdir()
-    (path / "knowledge/summary.md").write_text("# summary\n", encoding="utf-8")
-    _git(path, "add", ".")
-    _git(
-        path,
-        "-c", "user.name=t", "-c", "user.email=t@example.com",
-        "commit", "-q", "-m", "init", "--date", "2026-10-09T00:00:00+09:00",
-    )  # fmt: skip
-    return path
-
-
 def _install(path: Path, body: str) -> None:
     path.write_text(body, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
@@ -521,8 +436,6 @@ def _install(path: Path, body: str) -> None:
 
 @dataclass
 class OpsEnv:
-    tmp: Path
-    repo: Path
     env: dict[str, str]
     state_file: Path
     calls_file: Path
@@ -543,184 +456,29 @@ class OpsEnv:
             for ln in self.calls_file.read_text(encoding="utf-8").splitlines()
         ]
 
-    def set_agent_output(self, payload: dict[str, Any] | str) -> None:
-        text = (
-            payload
-            if isinstance(payload, str)
-            else json.dumps(payload, ensure_ascii=False)
-        )
-        Path(self.env["FAKE_AGENT_OUTPUT"]).write_text(text, encoding="utf-8")
-
-    def publish_proposal_fixture(self) -> None:
-        """Feed triage's published-proposal contract independently of audit routing."""
-        sys.path.insert(0, str(ROOT / ".agents/ops"))
-        proposals = importlib.import_module("opsreport.proposals")
-        payload = json.loads(Path(self.env["FAKE_AGENT_OUTPUT"]).read_text())
-        props = [
-            proposals.Proposal(
-                section=proposals.STALE_PR_SECTION,
-                title="#7 放置されたPR",
-                detail="推奨: rebaseして仕上げ",
-                evidence="#7",
-                options=proposals.STALE_PR_OPTIONS,
-                purpose="PRの対応を判断する。",
-                scope="PR #7",
-                expected_effect="放置状態を解消する。",
-                acceptance=("対応結果を記録する。",),
-            )
-        ]
-        for raw in payload["proposals"]:
-            args = {k: v for k, v in raw.items() if k != "category"}
-            props.append(
-                proposals.Proposal(
-                    section=proposals.CATEGORIES[raw["category"]], **args
-                )
-            )
-        markdown, ids = proposals.render_proposals(props, "20261012")
-        base = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=self.repo, text=True
-        ).strip()
-        body = proposals.report_marker(
-            slot="20261012",
-            since=datetime.fromisoformat("2026-10-09T08:00:00+09:00"),
-            until=datetime.fromisoformat(NOW),
-            proposals=len(ids),
-            base=base,
-        )
-        body += (
-            "\n# 運用レポート\n"
-            + proposals.PROPOSALS_BEGIN
-            + "\n"
-            + markdown
-            + "\n"
-            + proposals.PROPOSALS_END
-            + "\n"
-        )
-        state = self.state
-        number = state["next_number"]
-        state["next_number"] += 1
-        state["issues"].append(
-            {
-                "number": number,
-                "title": "運用レポート 2026-10-12",
-                "body": body,
-                "labels": ["ops-report"],
-                "state": "OPEN",
-                "createdAt": "2026-10-12T00:00:00Z",
-                "updatedAt": "2026-10-12T00:00:00Z",
-                "url": f"https://github.com/o/r/issues/{number}",
-                "author": {"login": "bot"},
-            }
-        )
-        self.write_state(state)
-
-    def _cmd(self, args: tuple[str, ...]) -> list[str]:
-        cmd = dev_command("ops-report", *args)
-        cmd += ["--repo-root", str(self.repo)]
-        if "--log-dir" not in args:
-            cmd += ["--log-dir", str(self.tmp / "logs")]
-        if args[0] == "schedule" and "--now" not in args:
-            cmd += ["--now", NOW]
-        if args[0] == "report":
-            # Defaults for tests; a test may pass its own --base-ref / --now.
-            if "--base-ref" not in args:
-                cmd += ["--base-ref", "main"]
-            if "--now" not in args:
-                cmd += ["--now", NOW]
-        return cmd
-
-    def run(
-        self, *args: str, cwd: Path | None = None, **extra_env: str
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            self._cmd(args),
-            cwd=cwd,
-            env={**self.env, **extra_env},
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-
-    def start(self, *args: str, **extra_env: str) -> subprocess.Popen[str]:
-        """Start a run in the background (for concurrency tests)."""
-        return subprocess.Popen(
-            self._cmd(args),
-            env={**self.env, **extra_env},
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-
-    def run_dirs(self) -> list[Path]:
-        return sorted((self.tmp / "logs").iterdir())
-
 
 @pytest.fixture
-def agent_output() -> dict[str, Any]:
-    """A valid agent final message (fresh deep copy per test)."""
-    copied: dict[str, Any] = json.loads(json.dumps(AGENT_OUTPUT))
-    return copied
-
-
-@pytest.fixture
-def ops_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[OpsEnv]:
-    repo = make_repo(tmp_path / "repo")
-    # The audit agent starts the MCP server without the launcher variables, as
-    # the installed tl does from its config.
-    configured_home(monkeypatch, tmp_path / "tl-runtime", repo)
+def ops_env(tmp_path: Path) -> OpsEnv:
+    """A fake ``gh`` on PATH whose issues and recorded calls live under tmp_path."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _install(bin_dir / "gh", f"#!{sys.executable}\n{FAKE_GH}")
-    _install(
-        bin_dir / "codex",
-        f"#!{sys.executable}\n"
-        + Path(__file__).with_name("fake_organization_cli.py").read_text(),
-    )
-    fake_exec = tmp_path / "fake_agent_exec.sh"
-    _install(fake_exec, FAKE_AGENT_EXEC)
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("OPS_REPORT_", "WEEKLY_REPORT_", "FAKE_"))
-    }
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
     env.update(
         {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "FAKE_GH_STATE": str(tmp_path / "gh_state.json"),
             "FAKE_GH_CALLS": str(tmp_path / "gh_calls.jsonl"),
-            "FAKE_AGENT_OUTPUT": str(tmp_path / "agent_output.json"),
-            "FAKE_AGENT_PROMPT_COPY": str(tmp_path / "prompt_seen.md"),
-            "FAKE_AGENT_USED": str(tmp_path / "agent_used.txt"),
-            "FAKE_AUDIT_SCRIPT": str(Path(__file__).with_name("fake_audit_agent.py")),
-            "FAKE_AUDIT_PYTHON": sys.executable,
             "XDG_STATE_HOME": str(tmp_path / "state"),
-            "OPS_REPORT_AGENT_EXEC": str(fake_exec),
-            "OPS_REPORT_ORGANIZER_EXEC": str(ROOT / ".agents/ops/lib/agent_exec.sh"),
-            "CODEX_HOME": str(tmp_path / "codex-home"),
-            "FAKE_ORGANIZATION_PLAN": str(tmp_path / "organization_plan.json"),
-            "FAKE_ORGANIZATION_CALLS": str(tmp_path / "organization_calls.jsonl"),
-            "OPS_REPORT_LOCK_FILE": str(tmp_path / "state" / "ops-report.lock"),
         }
     )
     ops = OpsEnv(
-        tmp=tmp_path,
-        repo=repo,
         env=env,
         state_file=tmp_path / "gh_state.json",
         calls_file=tmp_path / "gh_calls.jsonl",
     )
     ops.write_state(base_state())
-    ops.set_agent_output(AGENT_OUTPUT)
-    init = ops.run(
-        "schedule",
-        "init",
-        "--now",
-        "2026-10-11T12:00:00+09:00",
-        "--log-dir",
-        str(tmp_path / "setup-logs"),
-    )
-    assert init.returncode == 0, init.stderr
-    yield ops
+    return ops
 
 
 @pytest.fixture(autouse=True)

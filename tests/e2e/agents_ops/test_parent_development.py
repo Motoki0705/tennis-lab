@@ -1783,7 +1783,7 @@ def test_completed_report_requires_gate_real_merge_close_and_parent_verification
 
 
 def adoption_source() -> tuple[str, list[dict[str, Any]]]:
-    props = importlib.import_module("opsreport.proposals")
+    props = importlib.import_module("issues.report_proposals")
     policy = importlib.import_module("parent.policy")
     proposal = props.Proposal(
         section="その他の助言",

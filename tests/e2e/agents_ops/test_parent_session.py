@@ -677,7 +677,7 @@ class ParentEnv:
         if source:
             # Report adoption is not the parent's existing requirements agreement.
             if "90" not in self.state()["issues"]:
-                report_formats = importlib.import_module("opsreport.proposals")
+                report_formats = importlib.import_module("issues.report_proposals")
                 proposal = report_formats.Proposal(
                     section="その他の助言",
                     title="合意対象の提案",
