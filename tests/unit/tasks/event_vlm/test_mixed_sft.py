@@ -290,3 +290,83 @@ def test_pass_at_k_estimator_and_scoring() -> None:
     assert web["subtype"]["pass@1"] == pytest.approx(1 / 16, abs=1e-5)
     assert web["subtype"]["pass@16"] == 1.0
     assert web["subtype"]["majority_vote"] == 0.0
+
+
+def test_db_qa_eval_vllm_accepts_verified_merged_checkpoint_without_metadata(
+    tmp_path: Path,
+) -> None:
+    from src.tasks.event_vlm.db_qa.eval_vllm import resolve_eval_model_source
+    from src.tasks.event_vlm.evaluation import model_files
+    from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+
+    spec_m2 = MODEL_SPECS["M2"]
+    spec_m4 = MODEL_SPECS["M4"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + str(spec_m2.repo_id).replace("/", "--"))
+        / "snapshots"
+        / str(spec_m2.revision)
+    )
+    snapshot.mkdir(parents=True)
+    cfg = '{"model_type": "qwen3_5", "text_config": {"hidden_size": 2560}}'
+    (snapshot / "config.json").write_text(cfg, encoding="utf-8")
+
+    # Verified merged HF directory without merged_checkpoint.json (e.g., #3585 baseline)
+    legacy_ckpt = tmp_path / "legacy-merged"
+    legacy_ckpt.mkdir()
+    (legacy_ckpt / "config.json").write_text(cfg, encoding="utf-8")
+    (legacy_ckpt / "model.safetensors").write_bytes(b"weights")
+
+    # Strict default in model_source still requires merged_checkpoint.json.
+    with pytest.raises(ValueError, match="missing base model metadata"):
+        model_files.model_source(snapshot, legacy_ckpt, model="M2")
+
+    # DB QA eval_vllm accepts the verified local HF merged directory.
+    assert resolve_eval_model_source(snapshot, legacy_ckpt, model="M2") == legacy_ckpt
+    assert resolve_eval_model_source(snapshot, None, model="M2") == snapshot
+
+    # Missing *.safetensors weights is rejected (no silent fallback).
+    no_weights = tmp_path / "no-weights"
+    no_weights.mkdir()
+    (no_weights / "config.json").write_text(cfg, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\*\.safetensors"):
+        resolve_eval_model_source(snapshot, no_weights, model="M2")
+
+    # Architecture mismatch is still rejected.
+    wrong_arch = tmp_path / "wrong-arch"
+    wrong_arch.mkdir()
+    (wrong_arch / "config.json").write_text(
+        '{"model_type": "qwen3_5", "text_config": {"hidden_size": 5120}}',
+        encoding="utf-8",
+    )
+    (wrong_arch / "model.safetensors").write_bytes(b"weights")
+    with pytest.raises(ValueError, match="architecture differs"):
+        resolve_eval_model_source(snapshot, wrong_arch, model="M2")
+
+    # Unmerged PEFT adapter is still rejected.
+    adapter_dir = tmp_path / "peft-adapter"
+    adapter_dir.mkdir()
+    (adapter_dir / "config.json").write_text(cfg, encoding="utf-8")
+    (adapter_dir / "adapter_config.json").write_text("{}", encoding="utf-8")
+    (adapter_dir / "model.safetensors").write_bytes(b"weights")
+    with pytest.raises(ValueError, match="Merge the PEFT adapter"):
+        resolve_eval_model_source(snapshot, adapter_dir, model="M2")
+
+    # If merged_checkpoint.json IS present, wrong metadata is still rejected.
+    wrong_meta = tmp_path / "wrong-meta"
+    wrong_meta.mkdir()
+    (wrong_meta / "config.json").write_text(cfg, encoding="utf-8")
+    (wrong_meta / "model.safetensors").write_bytes(b"weights")
+    (wrong_meta / model_files.MERGED_CHECKPOINT_METADATA).write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "base_model": spec_m4.repo_id,
+                "base_revision": spec_m4.revision,
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="base model or revision differs"):
+        resolve_eval_model_source(snapshot, wrong_meta, model="M2")

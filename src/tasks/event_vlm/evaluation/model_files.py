@@ -39,7 +39,11 @@ def _expected_base_identity(snapshot: Path, model: str | None) -> tuple[str, str
 
 
 def model_source(
-    snapshot: Path, checkpoint: Path | None, *, model: str | None = None
+    snapshot: Path,
+    checkpoint: Path | None,
+    *,
+    model: str | None = None,
+    require_metadata: bool = True,
 ) -> Path:
     if checkpoint is None:
         return snapshot
@@ -57,11 +61,17 @@ def model_source(
         "model_type"
     ) or checkpoint_config != snapshot_config:
         raise ValueError("Checkpoint architecture differs from the selected model")
+    if not any(path.is_file() for path in checkpoint.glob("*.safetensors")):
+        raise ValueError(
+            "A merged checkpoint must contain at least one *.safetensors weight file"
+        )
     metadata_path = checkpoint / MERGED_CHECKPOINT_METADATA
     if not metadata_path.is_file():
-        raise ValueError(
-            f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA})"
-        )
+        if require_metadata:
+            raise ValueError(
+                f"Merged checkpoint is missing base model metadata ({MERGED_CHECKPOINT_METADATA})"
+            )
+        return checkpoint
     metadata = json.loads(metadata_path.read_bytes())
     expected_repo, expected_revision = _expected_base_identity(snapshot, model)
     if (

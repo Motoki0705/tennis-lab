@@ -92,6 +92,19 @@ def load_val_records(jsonl_path: Path) -> list[DbQaRecord]:
     return records
 
 
+def resolve_eval_model_source(
+    snapshot: Path, checkpoint: Path | None, *, model: str
+) -> Path:
+    """Resolve a verified HF merged checkpoint for DB QA vLLM evaluation.
+
+    Accepts merged checkpoints produced before ``merged_checkpoint.json`` was
+    written, while still verifying ``config.json`` equality, presence of
+    ``*.safetensors`` weights, absence of unmerged PEFT adapters, and metadata
+    validity whenever ``merged_checkpoint.json`` is present.
+    """
+    return model_source(snapshot, checkpoint, model=model, require_metadata=False)
+
+
 def evaluate_db_qa_vllm(
     *,
     model: str,
@@ -115,7 +128,7 @@ def evaluate_db_qa_vllm(
     records = load_val_records(val_jsonl)
     bundle_manifest = read_pinned_json(bundle_dir / "manifest.json", bundle_sha256)
     snapshot = model_snapshot(cache, model)
-    source = model_source(snapshot, checkpoint, model=model)
+    source = resolve_eval_model_source(snapshot, checkpoint, model=model)
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
     tool_options = contact_template_options(enable_thinking=False, model=model)
     contact_tools = tool_options.pop("tools")
