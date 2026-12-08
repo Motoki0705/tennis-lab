@@ -70,6 +70,11 @@ def _pmc(args: argparse.Namespace) -> None:
 
 def _load_evaluation(config: dict[str, Any]) -> EvaluationIndex:
     pinned = config["meiji"]
+    if not isinstance(pinned, dict):
+        raise ValueError("meiji evaluation must be an object")
+    unexpected = set(pinned) - {"match_directory", "teacher_files"}
+    if unexpected:
+        raise ValueError(f"Unexpected meiji evaluation keys: {', '.join(sorted(unexpected))}")
     evaluation = load_meiji_evaluation(
         PROJECT_ROOT / pinned["match_directory"],
         [PROJECT_ROOT / name for name in pinned["teacher_files"]],
@@ -85,6 +90,7 @@ def _load_evaluation(config: dict[str, Any]) -> EvaluationIndex:
 
 def _population(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     config = load_json(args.inputs)
+    evaluation = _load_evaluation(config)
     store = CorpusStore(args.version)
     root = store.request_state_dir.parent / args.version
     lang_manifests: dict[Language, str | None] = {
@@ -103,7 +109,6 @@ def _population(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         for language, digest in lang_manifests.items():
             if digest is not None:
                 sources.extend(wiki_sources(root, language, digest))
-        evaluation = _load_evaluation(config)
         reference = config["previous_holdout_groups"]
         if set(reference["dev"]) & set(reference["test"]):
             parser.error("previous dev and test groups overlap")

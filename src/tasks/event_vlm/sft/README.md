@@ -80,7 +80,7 @@ read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
   --dataset "$event_vlm_sft_data" --sha256 "$event_vlm_sft_sha"
 ~~~
 
-`assemble` は試合ディレクトリの `raw/` にあるカメラ動画をハッシュし、固定SFTで使う録画IDのキーに記録します。`verify` は元の候補・ラベル、Webの録画IDと既存split、V4の物理フレーム範囲、両ソースの元録画・クリップ・窓のhash、trainの採用教師との一致を検査します。同一映像の判定は保存来歴とSHA-256に基づきます。映像を加工した転載の検出には別の照合が必要です。
+`assemble` は `match.json` の登録IDを確認し、試合ディレクトリの `raw/` にあるカメラ動画のSHA-256を固定SFTの元録画と照合します。`verify` は元の候補・ラベル、Webの録画IDと既存split、V4の物理フレーム範囲、両ソースの元録画・クリップ・窓のhash、trainの採用教師との一致を検査します。同一映像の判定は保存来歴とSHA-256に基づきます。映像を加工した転載の検出には別の照合が必要です。
 
 ## 実token計測
 

@@ -140,7 +140,7 @@ dataset reviewはこれらの配列を表示する。
   --mode shared --seed 42 --device cuda --output "$RUN"
 ```
 
-パスは絶対パス、出力は新規ディレクトリを指定する。`MANIFEST_SHA` と `MATCH_CHECKSUMS_SHA` は試合の `manifest.json` と `SHA256SUMS` のSHA-256。`prepare` は採用中の試合シーン、47/11/11分割、試合注釈と `evaluation/independent_ball_events/` の採点6本を読み、映像SHA-256とフレーム範囲を照合する。元動画区間の分割間重複はエラーになる。出力した `inputs.json` のSHA-256が `PREPARED_SHA`。
+パスは絶対パス、出力は新規ディレクトリを指定する。`MANIFEST_SHA` と `MATCH_CHECKSUMS_SHA` は試合の `manifest.json` と `SHA256SUMS` のSHA-256。`prepare` は採用中の試合シーン、47/11/11分割、試合注釈と `evaluation/independent_ball_events/` の採点を読み、映像SHA-256とフレーム範囲を照合する。採点対象は `SHA256SUMS` に載る6本で、全てtestに属する必要がある。試合時刻の区間や、カメラごとの元動画フレーム範囲が分割をまたいで重複するとエラーになる。出力した `inputs.json` のSHA-256が `PREPARED_SHA`。
 
 #2600 の保存済み重みは、準備入力の更新前の選手特徴で学習した。再現時は固定済みの準備配列と当時の入力SHA-256を使う。 [準備入力の比較記録](https://github.com/Motoki0705/tennis-lab/pull/3938)
 

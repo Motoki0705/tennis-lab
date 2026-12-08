@@ -30,9 +30,8 @@ from src.utils.io import write_json_atomic
 
 PREPARED_SCHEMA = "ball_refiner_3d.meiji_motion.v1"
 SPLIT_COUNTS = {"train": 47, "val": 11, "test": 11}
-INDEPENDENT_TEST = frozenset(
-    f"match_001/clip_{i:03d}" for i in (27, 28, 40, 43, 56, 64)
-)
+INDEPENDENT_LABEL_DIRECTORY = "independent_ball_events"
+INDEPENDENT_LABEL_COUNT = 6
 
 
 def sha256_file(path: Path) -> str:
@@ -69,6 +68,7 @@ class MatchTrainingInputs:
     splits: dict[str, list[str]]
     clips: dict[str, ClipManifest]
     timeline: dict[str, tuple[float, float]]
+    independent_clip_ids: frozenset[str]
 
     @classmethod
     def load(
@@ -88,14 +88,23 @@ class MatchTrainingInputs:
         if (
             {clip_id for ids in splits.values() for clip_id in ids} != inventory.clips.keys()
             or {split: len(ids) for split, ids in splits.items()} != SPLIT_COUNTS
-            or not INDEPENDENT_TEST.issubset(splits["test"])
         ):
-            raise ValueError(
-                "Split and scene inventory must cover 47/11/11 clips and six independent test clips"
-            )
+            raise ValueError("Split and scene inventory must cover 47/11/11 clips")
+        reference_dir = layout.relative(layout.evaluation_dir / INDEPENDENT_LABEL_DIRECTORY)
+        independent_clip_ids = frozenset(
+            layout.clip_id(path.stem)
+            for path in map(Path, inventory.checksums)
+            if path.parent.as_posix() == reference_dir and path.suffix == ".json"
+        )
+        if (
+            len(independent_clip_ids) != INDEPENDENT_LABEL_COUNT
+            or not independent_clip_ids.issubset(splits["test"])
+        ):
+            raise ValueError("The match must inventory six independent scoring labels in the test split")
 
         clips = {}
         timeline = {}
+        source_timelines: dict[str, dict[str, tuple[int, int]]] = {}
         for clip_id in inventory.clips:
             name = layout.clip_name(clip_id)
             raw = inventory.read_json(layout.clip_json(name))
@@ -109,8 +118,18 @@ class MatchTrainingInputs:
                 raise ValueError(f"Unexpected source timeline for {clip_id}")
             clips[clip_id] = clip
             timeline[clip_id] = (start, stop)
+            for camera in raw["cameras"]:
+                first = camera.get("source_frame_start")
+                last = camera.get("source_frame_end")
+                source = camera["source_path"]
+                if type(first) is not int or type(last) is not int or not 0 <= first <= last:
+                    raise ValueError(f"Invalid source frame range for {clip_id} in {source}")
+                # The exporter records the inclusive endpoints of sampled frames.
+                source_timelines.setdefault(source, {})[clip_id] = (first, last + 1)
         _check_disjoint_timeline(timeline, splits)
-        return cls(inventory, split_sha, splits, clips, timeline)
+        for source, intervals in source_timelines.items():
+            _check_disjoint_timeline(intervals, splits, source=source)
+        return cls(inventory, split_sha, splits, clips, timeline, independent_clip_ids)
 
     def _media_hashes(self, clip: ClipManifest) -> dict[str, str]:
         return {
@@ -133,7 +152,7 @@ class MatchTrainingInputs:
 
     def independent_labels(self, clip_id: str) -> tuple[Annotations, str]:
         clip = self.clips[clip_id]
-        path = self.inventory.layout.evaluation_dir / "independent_ball_events" / f"{clip.clip_name}.json"
+        path = self.inventory.layout.evaluation_dir / INDEPENDENT_LABEL_DIRECTORY / f"{clip.clip_name}.json"
         doc = self.inventory.read_json(path)
         expected = {
             "schema": "tennis_scene.independent_ball_event_labels.v1",
@@ -179,13 +198,18 @@ class MatchTrainingInputs:
 
 
 def _check_disjoint_timeline(
-    timeline: Mapping[str, tuple[float, float]], splits: Mapping[str, list[str]]
+    timeline: Mapping[str, tuple[float, float]],
+    splits: Mapping[str, list[str]],
+    *,
+    source: str | None = None,
 ) -> None:
     roles = {clip_id: role for role, ids in splits.items() for clip_id in ids}
     previous_ends: dict[str, float] = {}
     for clip_id, (start, stop) in sorted(timeline.items(), key=lambda item: item[1]):
         role = roles[clip_id]
         if any(start < end for other, end in previous_ends.items() if role != other):
+            if source is not None:
+                raise ValueError(f"Source frames overlap across splits in {source} at {clip_id}")
             raise ValueError(f"Source intervals overlap across splits at {clip_id}")
         previous_ends[role] = max(stop, previous_ends.get(role, 0.0))
 
@@ -246,7 +270,7 @@ def prepare_match(inputs: MatchTrainingInputs, smplx: Path, output: Path) -> Pat
     if output.exists():
         raise FileExistsError(output)
     references = {
-        clip_id: inputs.independent_labels(clip_id) for clip_id in sorted(INDEPENDENT_TEST)
+        clip_id: inputs.independent_labels(clip_id) for clip_id in sorted(inputs.independent_clip_ids)
     }
     supervision = {clip_id: inputs.labels(clip_id) for clip_id in inputs.clips}
     asset_sha256 = sha256_file(smplx)

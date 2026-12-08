@@ -52,6 +52,13 @@ SCHEMA = "event_vlm.sft_dataset.v1"
 SPLITS: tuple[Split, ...] = get_args(Split)
 CLIPS = {"train": (47, 180), "val": (11, 41), "test": (11, 37)}
 WEB_EVENTS = {"train": 2446, "val": 608, "test": 460}
+# Original event-vlm-sft-v1 manifest's meiji_recordings.
+MEIJI_RECORDING_SHA256 = {
+    "video_000/cam0": "c4df264f85d249c68250cb073cd8e2aa0e07cdf7e9e9bbde5b334a017ee6aa22",
+    "video_000/cam1": "cc038f75ab5d938ef99e69e78efcf0a65b4532f3385f0f6b38d6007535c9e2a5",
+    "video_000/cam2": "63f4ace62370aed78e3045a8838aaa3644e45efb2668efa0c0aef897fee7e463",
+    "video_000/cam3": "f6ad0465adf70d9d5a38639b1f4daff6114cae6f58fcdf18ede4e7850f4c9364",
+}
 T = TypeVar("T", bound=Record)
 
 
@@ -422,11 +429,17 @@ def read_meiji_recording_hashes(
     layout = MatchLayout(match_directory)
     if layout.match_id != MATCH_ID:
         raise ValueError(f"No fixed Meiji recording mapping for {layout.match_id}")
+    layout.relative(layout.match_json)
+    registration = json.loads(layout.match_json.read_bytes())
+    if not isinstance(registration, dict) or registration.get("match_id") != MATCH_ID:
+        raise ValueError(f"Match registration ID must be {MATCH_ID}")
     recordings = {}
     for key in sorted(set(recording_ids)):
         path = layout.raw_video(frozen_recording_camera(key))
         layout.relative(path)
-        recordings[key] = sha256_file(path)
+        expected = MEIJI_RECORDING_SHA256[key]
+        verify_file(path, expected)
+        recordings[key] = expected
     return recordings
 
 

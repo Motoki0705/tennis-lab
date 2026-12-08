@@ -6,6 +6,18 @@ from scripts.analysis import wide_domain_corpus
 from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import EvaluationIndex
 
 
+@pytest.mark.parametrize("old_key", ("manifest", "gt_dirs"))
+def test_wide_population_rejects_mixed_evaluation_keys(old_key: str) -> None:
+    with pytest.raises(ValueError, match=rf"Unexpected meiji evaluation keys.*{old_key}"):
+        wide_domain_corpus._load_evaluation({
+            "meiji": {
+                "match_directory": "data/matches/match_001",
+                "teacher_files": [],
+                old_key: "obsolete",
+            },
+        })
+
+
 def test_wide_population_loads_match_evaluation_and_pins_sft(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

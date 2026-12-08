@@ -27,6 +27,7 @@ from src.tasks.ball_refiner_3d.post_training.motion import BodySkeleton
 from src.tasks.ball_refiner_3d.scripts.post_train import main
 from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.ball_event_schema import ball_event_metadata
+from src.tennis_scene.human_annotation.timeline import source_frame_index
 from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.match_manifest import generate_match_manifest
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
@@ -194,16 +195,20 @@ def test_motion_runner_uses_worktree_links_and_scores_two_label_sources(
         assert prediction["event_logits"].shape == (scene.num_frames, 3)
 
 
+@pytest.mark.parametrize("problem", (None, "shared-source-frame", "reference-in-val"))
 def test_prepare_reads_match_labels_and_the_adopted_scene(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str | None,
 ) -> None:
     import src.tasks.ball_refiner_3d.post_training.dataset as dataset
 
     layout = MatchLayout(tmp_path / "match_001")
-    splits = {"train": ["clip_000"], "val": ["clip_001"], "test": ["clip_027"]}
-    reference_id = layout.clip_id("clip_027")
-    monkeypatch.setattr(dataset, "SPLIT_COUNTS", dict.fromkeys(splits, 1))
-    monkeypatch.setattr(dataset, "INDEPENDENT_TEST", frozenset({reference_id}))
+    test_names = [f"clip_{index:03d}" for index in range(90, 97)]
+    splits = {"train": ["clip_000"], "val": ["clip_001"], "test": test_names}
+    reference_names = set(test_names[1:])
+    if problem == "reference-in-val":
+        reference_names.remove(test_names[-1])
+        reference_names.add("clip_001")
+    monkeypatch.setattr(dataset, "SPLIT_COUNTS", {role: len(names) for role, names in splits.items()})
     skeleton = BodySkeleton(np.zeros((22, 3), np.float32), np.arange(22, dtype=np.int32) - 1)
     monkeypatch.setattr(BodySkeleton, "load", staticmethod(lambda _path: skeleton))
     smplx = tmp_path / "neutral.npz"
@@ -222,7 +227,28 @@ def test_prepare_reads_match_labels_and_the_adopted_scene(
         )
         clip_json = layout.clip_json(name)
         clip = json.loads(clip_json.read_bytes())
-        clip.update(global_start_sec=index, global_end_sec=index + scene.num_frames / scene.fps)
+        start = float(index)
+        stop = start + scene.num_frames / scene.fps
+        if problem == "shared-source-frame" and index < 2:
+            boundary = (scene.num_frames - 0.4) / scene.fps
+            start, stop = (0.0, boundary) if index == 0 else (boundary, boundary + scene.num_frames / scene.fps)
+        clip.update(global_start_sec=start, global_end_sec=stop)
+        for camera in clip["cameras"]:
+            offset = 0.7 / scene.fps if camera["camera_id"] == "cam0" else 0.0
+            camera.update(
+                offset_sec=offset,
+                source_frame_start=source_frame_index(
+                    start, offset_sec=offset, fps=scene.fps, frame_count=1000,
+                ),
+                source_frame_end=source_frame_index(
+                    start + (scene.num_frames - 1) / scene.fps,
+                    offset_sec=offset, fps=scene.fps, frame_count=1000,
+                ),
+            )
+        if problem == "shared-source-frame" and index < 2:
+            edge = "source_frame_end" if index == 0 else "source_frame_start"
+            assert clip["cameras"][0][edge] == 12
+            assert clip["cameras"][1][edge] == (11 if index == 0 else 12)
         write_json_atomic(clip_json, clip)
         media = {
             camera: sha256_file(layout.clip_video(name, camera))
@@ -264,7 +290,7 @@ def test_prepare_reads_match_labels_and_the_adopted_scene(
             "excluded_events": [],
             "point_outcome": {"created_by": "fixture", "terminal_cause": "unknown", "serve_attempts": []},
         })
-        if clip_id == reference_id:
+        if name in reference_names:
             write_json_atomic(layout.evaluation_dir / "independent_ball_events" / f"{name}.json", {
                 "schema": "tennis_scene.independent_ball_event_labels.v1",
                 "source": "ai", "role": "scoring", "clip_id": clip_id,
@@ -284,6 +310,16 @@ def test_prepare_reads_match_labels_and_the_adopted_scene(
         main([*args, "0" * 64])
     assert not output.exists()
 
+    errors = {
+        "shared-source-frame": "Source frames overlap across splits.*raw/cam0.mp4",
+        "reference-in-val": "six independent scoring labels.*test split",
+    }
+    if problem is not None:
+        with pytest.raises(ValueError, match=errors[problem]):
+            main([*args, checksums_sha])
+        assert not output.exists()
+        return
+
     threads = torch.get_num_threads()
     try:
         main([*args, checksums_sha])
@@ -294,7 +330,11 @@ def test_prepare_reads_match_labels_and_the_adopted_scene(
     assert prepared.inputs["splits"] == {
         role: [layout.clip_id(name) for name in names] for role, names in splits.items()
     }
-    (test_clip,) = prepared.split("test")
+    test_clips = prepared.split("test")
+    assert {
+        clip.clip_id for clip in test_clips if clip.reference is not None
+    } == {layout.clip_id(name) for name in reference_names}
+    test_clip = test_clips[-1]
     assert test_clip.labels.events == (Event(7, "bounce", "certain", True, "bounce"),)
     assert np.flatnonzero(~test_clip.labels.coverage).tolist() == [8, 9]
     assert test_clip.reference is not None
