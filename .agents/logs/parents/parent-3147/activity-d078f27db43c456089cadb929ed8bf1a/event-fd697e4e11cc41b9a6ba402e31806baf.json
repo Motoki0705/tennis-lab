@@ -1,0 +1,56 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "handoff",
+      "inputs": [
+        "678fe9fc508a49d1a3054d97d9b86ed7"
+      ],
+      "next_actions": [],
+      "reason": "See existing improvement reason in referenced evidence",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2f35a0c98cdd480a8eda0e8405aecf09",
+        "evidence": [
+          {
+            "content_sha256": "3df208f0f2498780aa17a54f2fbdb3fa6ffb3eae7dcd3b0c1c27b5df9bd1ccca",
+            "kind": "public",
+            "revision": null,
+            "url": "https://github.com/motoki0705/tennis-lab/issues/3150#issuecomment-7377888080"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "fd697e4e11cc41b9a6ba402e31806baf",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d078f27db43c456089cadb929ed8bf1a",
+      "delegation": null,
+      "issue": null,
+      "parent": 3147,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T12:15:13.288982+00:00"
+      },
+      "recorded_at": "2026-12-03T12:15:13.288999+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
