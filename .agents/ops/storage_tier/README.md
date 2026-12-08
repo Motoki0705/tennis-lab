@@ -61,21 +61,21 @@ fresh D: inodes; it does not recreate links into other units.
 
 ## Resident inputs and unmanaged E: references
 
-`resident_units` declares permanent D: inputs: ACCAD, samples, smplh, smplx and
-both `data/tennis_multiview/{raw,processed}/meiji_4cam`. The processed directory
-includes `projects.json`. They use the existing full SHA-256 index/mirror/verify/
-hydrate protocol as `resident` units, but `evict` always keeps them and the daily
-cycle never evicts them. Their payloads and ancestors must be real directories,
-with the same no-symlink/mount checks as other units. These declarations do not
-make the rest of tennis_multiview managed datasets; that is a separate task.
+`resident_units` lists permanent D: inputs: ACCAD, samples, smplh, smplx and
+`data/tennis_multiview/matches/match_001`. The match is one resident unit containing
+its media, annotations, derived scenes and checksums. Declare each additional
+resident match by its directory. These units use the SHA-256 index, mirror, verify
+and hydrate protocol. Both `evict` and the daily cycle keep them on D:. Their
+payloads and ancestors must be real directories and pass the usual mount checks.
 
-`unmanaged_data_links` explicitly lists allowed D: references, including the
-other raw/processed tennis_multiview entries and the two legacy top-level trees.
-The tennis_multiview/raw/processed containers are real D: directories: only their
-listed nonresident children link to E:. The archive file `meiji_3cam.tar` is an
-allowed file reference. The exact list lives in [config.toml](config.toml).
-Declarations cannot duplicate or overlap dataset/resident/reference boundaries.
-Omitting the two new keys keeps compatibility with older custom configurations.
+On both tiers, `data/tennis_multiview/` contains only `matches/`. Check the
+match inventory with [`match_manifest verify`](../../../src/tennis_scene/README.md#試合内の採用中の再構成)
+before treating its E: counterpart as a complete copy. E:-only recording archives
+live under `archive/tennis-recordings/` in the E: counterpart of the checkout.
+That archive is outside storage-tier discovery.
+
+`unmanaged_data_links` lists the allowed D: references to E: in
+[config.toml](config.toml). Dataset, resident and reference boundaries must be disjoint.
 
 Each present reference must be a symlink whose text is the **absolute, exact**
 `Config.mirror / relative_path`; relative or alternate spellings are rejected.

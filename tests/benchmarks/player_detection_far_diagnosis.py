@@ -44,11 +44,10 @@ DEV_CLIPS = ('video_000/clip_000', 'video_000/clip_007', 'video_001/clip_001', '
 PROBE_SIZES = (1080, 1440, 1800, 2160, 2880, 4320)
 
 
-def preflight(repo: Path, comparison_path: Path, report: Path) -> dict[str, Any]:
+def preflight(repo: Path, dataset: Path, comparison_path: Path, report: Path) -> dict[str, Any]:
     comparison = json.loads(comparison_path.read_text())
     if comparison['status'] != 'ok' or set(comparison['variants']['player_ft']['clips']) != set(DEV_CLIPS):
         raise ValueError('Require the completed four-dev-clip detector comparison')
-    dataset = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset'
     reservation = dataset / 'annotations/player_association/unseen_protocol.json'
     unseen = json.loads(reservation.read_text())
     if set(unseen['clips']).intersection(DEV_CLIPS):
@@ -233,25 +232,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase', choices=('preflight', 'infer', 'summarize'), required=True)
     parser.add_argument('--repo', type=Path, required=True)
+    parser.add_argument('--dataset', type=Path)
     parser.add_argument('--comparison', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     report = args.report.resolve()
+    if args.phase == 'summarize':
+        from src.tasks.player_detection.evaluation.far_report import summarize_report
+        summarize_report(report)
+        return
+    if args.dataset is None:
+        parser.error('--dataset is required for preflight and infer')
+    dataset = args.dataset.resolve()
     if args.phase == 'preflight':
         report.mkdir(parents=True, exist_ok=True)
         if (report / 'plan.json').exists():
             raise FileExistsError(report / 'plan.json')
-        plan = preflight(args.repo.resolve(), args.comparison.resolve(), report)
+        plan = preflight(args.repo.resolve(), dataset, args.comparison.resolve(), report)
         write_json_atomic(report / 'plan.json', plan)
         print(json.dumps({'inputs': len(plan['inputs']), 'frames': sum(r['video']['num_frames'] for r in plan['inputs'])}))
-    elif args.phase == 'infer':
+    else:
         planned = json.loads((report / 'plan.json').read_text())
-        if preflight(args.repo.resolve(), args.comparison.resolve(), report) != planned:
+        if preflight(args.repo.resolve(), dataset, args.comparison.resolve(), report) != planned:
             raise ValueError('Preflight inputs/settings changed; use a new run')
         infer(planned, report)
-        from src.tasks.player_detection.evaluation.far_report import summarize_report
-        summarize_report(report)
-    else:
         from src.tasks.player_detection.evaluation.far_report import summarize_report
         summarize_report(report)
 

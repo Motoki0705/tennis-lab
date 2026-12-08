@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e915a54bbb93c9ac0f59d21f4613966e78c25be38e818e63c98bf47124a4acae",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0fda1415395d4d40b41c7638bbc2aecf",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3927"
+        }
+      ],
+      "reason": "# 親の判断（#3927、2回目）\n\n学習時の固定準備との差（選手root有効マスク56/69、SMPL有効マスク55/69、選手枠ID63/69、イベント教師0/69、選手特徴0/69）は、試合入力の版の更新として受け入れる。根拠は、旧配置の最新公開版と試合内のシーンが、同じ抽出器で3本とも全配列・ラベル・選手枠IDが一致したこと、固定の準備ファイル70件と重み9件が旧公開版のツリーの外にあること。学習時の固定準備との一致は受入条件にしない。\n\n## 仕上げ\n\n1. イベント教師が69本すべてで異なる理由（学習時の注釈と、採用中の注釈の違い）を、記録に1〜2文で書く。差の内訳（本数）は今の記録のままでよい。\n2. 最新公開版と試合内のシーンの比較は3本で行った。残り66本についても、準備結果の配列のSHA-256を最新公開版からの準備と試合ディレクトリからの準備で比較できるなら、全69本で比較して記録する。新規の書き込みが 2 GB を超える、または30分を超える見込みなら、行わずに3本のままとし、その旨を記録に書く。\n3. 実装PR #3936 の本文1行目を `Closes #3927` にし、「親の判断が必要な項目」の節を、上の判断の結果に書き換える。記録専用PR #3938 の本文1行目は `Refs #3927, #3936`。最新の main を取り込み、競合が無いことを確かめる。\n4. 完了したら `done` で返す。\n\n制約は前回までのとおり（データの書き換え・削除をしない、GPUを使わない、公開リポジトリの注意、待機を宣言した後にpushしない）。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "4ca270b1e0604ffa8480ba97086a8371",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=04822583a635f1ef76c84f4c3001e8afff11af3a90d506d1d7e41a3a894eecc2; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f6839774f8c444479fef8b2ef57c016c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "32cfb2a73ca446eb85595619efc491d2",
+      "delegation": {
+        "key": "d-a80790c7321f48498a31428b4717d72b",
+        "turn": 6
+      },
+      "issue": 3927,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T06:43:31.858951+00:00"
+      },
+      "recorded_at": "2026-12-08T06:43:31.858967+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
