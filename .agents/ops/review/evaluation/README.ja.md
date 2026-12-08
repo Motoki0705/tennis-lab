@@ -39,7 +39,7 @@ cutoff後の作成と編集をともに除外し、古いコメントへの後�
 provenanceには元contextの照合値、除外コメントID、無害化件数を残す。
 保存されていなかったPRと子のdiscussion、CIのrawログは取得不能のままとする。
 
-準備でコピーするのは固定入力とdiffだけ。正解表、修正commit、現在のcheckout、共有memory、
+準備でコピーするのは固定入力とdiffだけ。正解表、修正commit、現在のcheckout、
 後日のGitHubコメントにはレビューtoolから到達できない。
 git取得は固定revisionとその祖先だけを許す。GitHub GETは登録したendpointだけを返し、
 未登録は `UNREGISTERED_ENDPOINT` で拒否する。実GitHubへの振替はない。

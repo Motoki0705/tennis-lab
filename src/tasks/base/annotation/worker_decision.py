@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import tomllib
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 
-from src.utils.paths import PROJECT_ROOT
-
 from .contracts import Document
 
-DECISION_PATH = (
-    PROJECT_ROOT / ".agents/skills/annotation-workflow/worker-decision.toml"
-)
+DECISION_PATH = Path(__file__).with_name("worker-decision.toml")
 
 
 class WorkerDecision(Document):

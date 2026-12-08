@@ -325,7 +325,7 @@ def test_review_resume_rejects_unlisted_saved_pair(
     [
         ("codex", None, "write"),
         ("codex", "review", "write"),
-        ("codex", "ops_scout", "read-only"),
+        ("codex", "issue_judgement", "read-only"),
     ],
 )
 def test_review_selection_cannot_expand_other_profiles_or_permissions(

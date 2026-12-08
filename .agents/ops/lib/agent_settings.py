@@ -16,7 +16,7 @@ CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
 SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
 RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
 # The only MCP server a read-only Claude profile may connect, set by its host.
-CLAUDE_MCP_SERVERS = {"ops_report": "ops_report", "review": "review"}
+CLAUDE_MCP_SERVERS = {"review": "review"}
 
 
 def _parse_pins(raw: bytes) -> dict[str, str]:
@@ -187,17 +187,8 @@ def resolve(
                 "high" if repair is not None else "max"
             ):
                 raise ValueError("implementation effort must be max")
-    threads = None
-    if (
-        profile in {"ops_report", "ops_scout", "issue_judgement", "memory_autodream"}
-        and mode != "read-only"
-    ):
+    if profile == "issue_judgement" and mode != "read-only":
         raise ValueError(f"{profile} requires read-only mode")
-    if profile == "ops_report":
-        value = pins.get("OPS_REPORT_MAX_THREADS", "")
-        if not value.isdecimal() or int(value) < 2:
-            raise ValueError("agents.conf must set OPS_REPORT_MAX_THREADS >= 2")
-        threads = int(value)
     settings = {
         "source": str(config.resolve()),
         "sha256": hashlib.sha256(raw).hexdigest(),
@@ -215,7 +206,8 @@ def resolve(
             else prefix + k.upper()
             for k in selected
         },
-        "max_threads": threads,
+        # No profile sets a thread limit. Saved session contracts compare this key.
+        "max_threads": None,
     }
     if agent == "codex" and profile == "review":
         settings["web_search"] = "disabled"
@@ -346,7 +338,7 @@ def command(
         return cmd
     # WSL drvfs CODEX_HOME cannot host the daemon's Unix socket. Keep the
     # supported CLI feature override on both initial and resumed invocations.
-    isolated_read = settings["profile"] in {"memory_autodream", "corpus_curation"}
+    isolated_read = settings["profile"] == "corpus_curation"
     cmd = ["codex", "--disable", "daemon_auto_start", "exec", "--cd", str(cwd)]
     if mode == "read-only" and not isolated_read:
         cmd += ["--sandbox", "read-only"]
@@ -368,8 +360,8 @@ def command(
     if json_schema is not None:
         cmd += ["--output-schema", str(json_schema)]
     if mcp_config is not None:
-        if settings["profile"] not in {"review", "ops_scout"} or mode != "read-only":
-            raise ValueError("MCP connection requires a read-only review/audit profile")
+        if settings["profile"] != "review" or mode != "read-only":
+            raise ValueError("MCP connection requires a read-only review profile")
         servers = json.loads(mcp_config.read_text(encoding="utf-8"))
         if not isinstance(servers, dict) or not servers:
             raise ValueError("MCP config must name at least one host-provided server")
@@ -407,9 +399,8 @@ def command(
     if isolated_read:
         profile = settings["profile"]
         if session or read_dirs:
-            location = "checkout" if profile == "memory_autodream" else "input directory"
             raise ValueError(
-                f"{profile} requires a fresh turn with only the pinned {location}"
+                f"{profile} requires a fresh turn with only the pinned input directory"
             )
         executable = shutil.which("codex")
         if executable is None:
@@ -450,9 +441,7 @@ def command(
         ]
     if settings["profile"] in {
         "review",
-        "ops_scout",
         "issue_judgement",
-        "memory_autodream",
         "corpus_curation",
     }:
         cmd += ["--disable", "multi_agent"]

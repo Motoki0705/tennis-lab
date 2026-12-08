@@ -284,4 +284,4 @@ tl parent --repo Motoki0705/tennis-lab feedback-rotate --dry-run
 作成時は固定の期間マーカーとローカルのreceiptを照合する。作成結果が不明なときは、GitHubのIssueとreceiptを照合してから続ける。
 
 導入時は [ラベル同期](../issues/README.md#ラベル)で `parent-feedback` を用意し、[ops control](../ops_control/README.md) の `parent-feedback` を導入・有効化する。
-日常の追記は[親セッションのフィードバック手順](../../skills/parent-session/references/feedback.md)、記録済み項目への取り組みは [parent-feedbackスキル](../../skills/parent-feedback/SKILL.md) を参照する。
+日常の追記は[親セッションのフィードバック手順](../../skills/parent-session/references/feedback.md)を参照する。

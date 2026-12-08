@@ -182,18 +182,6 @@ def _run(
             os.close(guard)
 
 
-def _memory(repo: Path) -> Path:
-    memory = repo / ".agents/memory"
-    for name in ("decision", "environment", "gotcha", "workflow"):
-        (memory / name).mkdir(parents=True)
-    skill = repo / ".agents/skills/memory/SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("# Memory\n\n## 形式\n")
-    summary = memory / "SUMMARY.md"
-    summary.write_text("original summary\n")
-    return summary
-
-
 def test_all_entry_sources_are_resolvable_by_launcher(
     archived: Archive, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -363,7 +351,6 @@ def test_all_entries_help_from_git_archive(tmp_path: Path, archived: Archive) ->
     assert error["code"] == "runtime_environment_invalid"
     assert "TL_REPO_ROOT" in error["detail"]
     assert not (tmp_path / "state").exists()
-    assert not (archived.root / ".agents/memory").exists()
 
 
 def test_archive_targets_configured_repo_not_the_caller(
@@ -377,8 +364,6 @@ def test_archive_targets_configured_repo_not_the_caller(
     caller.mkdir()
     run_git(caller, "init", "-q")
     run_git(caller, "remote", "add", "origin", "https://github.com/wrong/repo.git")
-    input_summary = _memory(caller)
-    output_summary = _memory(target)
     env = archived.environment(work, target, inherit=parent_env.env)
     env["GIT_DIR"] = str(caller / ".git")
     runtime_home = Path(env["TL_RUNTIME_HOME"])
@@ -402,11 +387,6 @@ def test_archive_targets_configured_repo_not_the_caller(
     store = _run("parent", "state-migrate", cwd=caller, env=env)
     assert store.returncode == 0, store.stderr
     assert json.loads(store.stdout)["version"] == 2
-    sync = _run("shared_memory", "sync-index", cwd=caller, env=env)
-    assert sync.returncode == 0, sync.stderr
-    assert output_summary.read_text().startswith("# 共有memory SUMMARY")
-    assert input_summary.read_text() == "original summary\n"
-    assert not (archived.root / ".agents/memory").exists()
 
 
 def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
