@@ -11,8 +11,8 @@ from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import Any
 
+from src.tasks.event_vlm.frozen_meiji import frozen_clip_id
 from src.tasks.event_vlm.sources import read_match_events, require_disjoint_splits
-from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import load_json, read_jsonl
 
@@ -184,7 +184,7 @@ def load_meiji_evaluation(
         texts.update(_text_values(teacher))
         inputs[f"meiji_teacher_{index + 1}"] = file_hash(path)
     return EvaluationIndex(
-        frozenset(clip_ids | {published_clip_id(clip) for clip in clip_ids}),
+        frozenset(clip_ids | {frozen_clip_id(clip) for clip in clip_ids}),
         frozenset(asset_hashes),
         tuple(sorted(texts)),
         inputs,

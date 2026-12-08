@@ -71,7 +71,7 @@ read -r event_vlm_web_sha _ < <(sha256sum "$event_vlm_sft_work/web-windows/manif
   --campaign "$EVENT_VLM_WEB_CAMPAIGN" \
   --web-windows "$event_vlm_sft_work/web-windows" \
   --web-windows-sha256 "$event_vlm_web_sha" \
-  --meiji-raw data/tennis_multiview/raw/meiji_4cam \
+  --match data/tennis_multiview/matches/match_001 \
   --output "$event_vlm_sft_data"
 
 read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
@@ -80,7 +80,7 @@ read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
   --dataset "$event_vlm_sft_data" --sha256 "$event_vlm_sft_sha"
 ~~~
 
-`verify` は元の候補・ラベル、Webの録画IDと既存split、V4の物理フレーム範囲、両ソースの元録画・クリップ・窓のhash、trainの採用教師との一致を検査します。同一映像の判定は保存来歴とSHA-256に基づきます。映像を加工した転載の検出には別の照合が必要です。
+`assemble` は試合ディレクトリの `raw/` にあるカメラ動画をハッシュし、固定SFTで使う録画IDのキーに記録します。`verify` は元の候補・ラベル、Webの録画IDと既存split、V4の物理フレーム範囲、両ソースの元録画・クリップ・窓のhash、trainの採用教師との一致を検査します。同一映像の判定は保存来歴とSHA-256に基づきます。映像を加工した転載の検出には別の照合が必要です。
 
 ## 実token計測
 

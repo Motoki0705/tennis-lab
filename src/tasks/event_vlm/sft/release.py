@@ -13,6 +13,7 @@ from typing import Any, TypeVar, get_args
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file, verify_file
 from src.tasks.event_vlm.dataset import CANDIDATES_JSONL, DATASET_SCHEMA, WINDOWS_JSONL
+from src.tasks.event_vlm.frozen_meiji import MATCH_ID, frozen_recording_camera
 from src.tasks.event_vlm.inputs import (
     DEFAULT_AFTER_S,
     DEFAULT_BEFORE_S,
@@ -37,6 +38,7 @@ from src.tasks.event_vlm.sources import (
 )
 from src.tasks.event_vlm.teacher.report import verify_release as verify_teacher_release
 from src.tasks.event_vlm.web_events import SPLIT_USES
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import read_jsonl, write_json_atomic, write_jsonl
 
@@ -414,8 +416,22 @@ def _v4_exclusions(
     return result
 
 
+def read_meiji_recording_hashes(
+    match_directory: Path, recording_ids: Iterable[str]
+) -> dict[str, str]:
+    layout = MatchLayout(match_directory)
+    if layout.match_id != MATCH_ID:
+        raise ValueError(f"No fixed Meiji recording mapping for {layout.match_id}")
+    recordings = {}
+    for key in sorted(set(recording_ids)):
+        path = layout.raw_video(frozen_recording_camera(key))
+        layout.relative(path)
+        recordings[key] = sha256_file(path)
+    return recordings
+
+
 def assemble(
-    sources: FrozenInputs, web: Path, web_sha256: str, meiji_raw: Path, output: Path
+    sources: FrozenInputs, web: Path, web_sha256: str, match_directory: Path, output: Path
 ) -> str:
     if output.exists():
         raise FileExistsError(output)
@@ -489,10 +505,7 @@ def assemble(
             for clip in partition["meiji_clips"].values()
             for ref in clip["source_spans"]
         }
-        recordings = {
-            key: sha256_file(within(meiji_raw, f"{key}.mp4"))
-            for key in sorted(recording_ids)
-        }
+        recordings = read_meiji_recording_hashes(match_directory, recording_ids)
         origins = _origins(partitions, recordings)
         isolation = check_isolation(examples, origins, set(teachers))
         web_report = checked_json(
