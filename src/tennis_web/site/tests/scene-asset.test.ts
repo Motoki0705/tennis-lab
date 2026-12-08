@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { decodeRallyScene, SCENE_SCHEMA, type SceneDescriptor } from "../src/lib/scene-asset";
 
-const MATCH_MANIFEST_SHA256 = "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955";
+const MATCH_MANIFEST_SHA256 = "c3ee49b4fcc22caae339472cd7a9e4501a28c8de9e61eee981890a3e6a3d3f2a";
 
 /** Two frames, one player, two points: values chosen so every index is distinct. */
 function tiny(): { descriptor: SceneDescriptor; buffer: ArrayBuffer } {

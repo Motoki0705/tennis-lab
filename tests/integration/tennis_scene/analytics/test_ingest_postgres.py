@@ -78,6 +78,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
         for column in point_table.c
         if column.name not in ("outcome_prediction_id", "evidence_json")
     ]
+    assert main(["db", "downgrade", "0002"]) == 0
     with postgres_db.connect() as connection:
         before = connection.execute(select(*ledger).order_by(point_table.c.id)).all()
 
