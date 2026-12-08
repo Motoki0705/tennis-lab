@@ -1,0 +1,7 @@
+#3833を含むmainを取り込み、実装を `b614c9fc6cd9cf76d1373061775d900ecad9ef1f` にコミットしました。Webの一覧と詳細では試合IDを1回表示します。`prepare_match_analytics.sh` は試合ディレクトリから3構成の台帳・監査・方針・統計・QAを生成する入口に切り替えました。
+
+準備・QA・監査の73件と、manifest・選手記述子を含む11件が通り、pre-commitも通過しました。保存・読み込みに関わる9パスの差分が空で、試合manifestのSHA-256も一致したため、69クリップ・依存鎖・非ID配列2,484件の検証結果を引き継ぎます。指定検索で残る68行の理由と、対象外の学習用入力3箇所の依存先を記録の下書きにまとめました。 [進捗記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7500282499)
+
+取り込んだmain `e58e4c47162b631d6cc82d473b1b897a36b57d5e` の旧配置対照と新配置の再比較、3構成の実データ生成、PostgreSQL回帰、push前の規約テストは独立ジョブの結果待ちです。実装PRと記録専用PRは未作成です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T235846Z_f0bd15c5e25e_scene-store-main-after-3833-control","20261208T000244Z_8f9fa16c52d6_scene-store-after-3833-candidate","20261208T000244Z_d287dbddf2a6_scene-store-three-analytics-configurations","20261208T000244Z_df16a2d0d80a_scene-store-merged-postgres-regressions","20261208T000303Z_a3db9f0750a2_scene-store-committed-prepush"]},"pr":null,"head":"b614c9fc6cd9cf76d1373061775d900ecad9ef1f","verification":[{"status":"passed","summary":"準備・QA・監査73件、manifest・選手記述子・準備11件、pre-commitに合格"},{"status":"passed","summary":"store関連9パスの差分が空でmanifest SHA-256が一致。69クリップ・依存鎖・非ID配列2484件の検証証拠を継承"}]}
