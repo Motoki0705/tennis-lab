@@ -196,7 +196,7 @@ class _QuestionRecord(StrictRecord):
     answer: AnswerSpec
     window: VideoWindowSpec
     snapshot_sha256: str = Field(min_length=64, max_length=64)
-    match_manifest_sha256: str = Field(min_length=64, max_length=64)
+    v4_manifest_sha256: str = Field(min_length=64, max_length=64)
     gt_release_sha256: str | None = None
     media_sha256: dict[str, str] = Field(default_factory=dict)
 

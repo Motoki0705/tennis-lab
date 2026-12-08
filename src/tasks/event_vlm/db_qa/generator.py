@@ -262,7 +262,8 @@ def generate_db_qa_records(
                 window=window,
                 evidence=tuple(_evidence(fact) for fact in draft.facts),
                 snapshot_sha256=snapshot_sha256,
-                match_manifest_sha256=ingest["match_manifest_sha256"],
+                # Map the snapshot column to the field in the persisted QA contract.
+                v4_manifest_sha256=ingest["match_manifest_sha256"],
                 gt_release_sha256=gt_sha,
                 media_sha256=(
                     {camera: media_sha256_by_camera[camera] for camera in cameras}

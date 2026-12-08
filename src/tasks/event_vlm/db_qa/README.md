@@ -57,6 +57,8 @@ OUT=outputs/event_vlm/db_qa
   --policy "$FACT_POLICY" --output "$OUT/match-qa"
 ```
 
-`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。スナップショットと生成物は `match_manifest_sha256` に試合マニフェストのダイジェストを記録する。`reviewed_sequence` 方針では、方針の outcome GT の SHA-256 と一致する版がスナップショットに必要。`--gt-release-sha256` を指定する場合も同じ SHA-256 を使う。他の方針でスナップショットに複数の版がある場合は、この引数で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
+`SNAPSHOT_SHA256` は snapshot が表示する SHA-256。スナップショットとデータセットの manifest は `match_manifest_sha256` に試合マニフェストのダイジェストを記録する。`reviewed_sequence` 方針では、方針の outcome GT の SHA-256 と一致する版がスナップショットに必要。`--gt-release-sha256` を指定する場合も同じ SHA-256 を使う。他の方針でスナップショットに複数の版がある場合は、この引数で選ぶ。`--raw-video-dir` は元カメラ映像の SHA-256 を記録するオプション。出力は train・val の JSONL、train の均衡サンプル、サンプリング報告、スナップショット・台帳・教師読み出し・方針・各出力のハッシュを記した manifest。生成先に新しいディレクトリを指定する。
 
-`score` は `generate` が出力する JSONL の型付き回答を採点する。保存済みの1,993問の採点には、作成時のコードと入力を使う。 [再現用コードと入力](../../../../knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/README.md#現行-qa-の照合)
+`score` は `event_vlm.db_qa_record.v2` と `event_vlm.db_qa_record.v3` の JSONL の型付き回答を採点する。 [再現用コードと入力](../../../../knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/README.md#現行-qa-の照合)
+
+#2750 の比較に使う固定成果物に合わせ、両形式の保存記録では `v4_manifest_sha256` を維持する。例外の解除は #2750 の比較が完了し、固定成果物を作り直すときに行う。
