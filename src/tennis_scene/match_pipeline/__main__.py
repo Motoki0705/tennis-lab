@@ -123,35 +123,13 @@ def _manifest(output: MatchLayout) -> StageResult:
     )
 
 
-def run(args: argparse.Namespace) -> dict:
-    source_root = args.match_directory.expanduser().resolve(strict=True)
-    output_root = args.output.expanduser().resolve()
-    external = (
-        None
-        if args.external_assets is None
-        else args.external_assets.expanduser().resolve(strict=True)
-    )
-    arguments = {"match_directory": source_root, "output": output_root}
-    if external is not None:
-        arguments["external_assets"] = external
-    paths = PATH_BOUNDARY.validate(
-        arguments,
-        resolver=PathResolver(
-            RuntimePathRoots(
-                project_root=PROJECT_ROOT,
-                data_root=source_root.parent,
-                output_root=output_root.parent,
-                checkpoint_root=PROJECT_ROOT,
-                artifact_root=PROJECT_ROOT,
-                cache_root=PROJECT_ROOT,
-                external_asset_root=PROJECT_ROOT
-                if external is None
-                else external.parent,
-            )
-        ),
-    )
-    source = MatchLayout(paths.declared("match_directory").path)
-    output = MatchLayout(paths.declared("output").path)
+def _run(
+    args: argparse.Namespace,
+    *,
+    source: MatchLayout,
+    output: MatchLayout,
+    external_assets: Path | None,
+) -> dict:
     if source.match_id != output.match_id or (
         output.root.is_relative_to(source.root)
         or source.root.is_relative_to(output.root)
@@ -186,9 +164,7 @@ def run(args: argparse.Namespace) -> dict:
         output.root.parent,
         workspace,
         args.players_per_side,
-        external_assets=None
-        if external is None
-        else paths.declared("external_assets").path,
+        external_assets=external_assets,
     )
     runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False)
     orchestrator = TennisSceneOrchestrator(runtime)
@@ -358,7 +334,8 @@ def run(args: argparse.Namespace) -> dict:
             "player_identity",
             lambda: link_identities(output, clips, runtime, implementation),
         )
-        return state.run("manifest", lambda: _manifest(output))
+        summary: dict = state.run("manifest", lambda: _manifest(output))
+        return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -399,7 +376,40 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Register this match build in the shared training queue")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
-        summary = run(args)
+        source_root = args.match_directory.expanduser().resolve(strict=True)
+        output_root = args.output.expanduser().resolve()
+        external = (
+            None
+            if args.external_assets is None
+            else args.external_assets.expanduser().resolve(strict=True)
+        )
+        arguments = {"match_directory": source_root, "output": output_root}
+        if external is not None:
+            arguments["external_assets"] = external
+        paths = PATH_BOUNDARY.validate(
+            arguments,
+            resolver=PathResolver(
+                RuntimePathRoots(
+                    project_root=PROJECT_ROOT,
+                    data_root=source_root.parent,
+                    output_root=output_root.parent,
+                    checkpoint_root=PROJECT_ROOT,
+                    artifact_root=PROJECT_ROOT,
+                    cache_root=PROJECT_ROOT,
+                    external_asset_root=PROJECT_ROOT
+                    if external is None
+                    else external.parent,
+                )
+            ),
+        )
+        summary = _run(
+            args,
+            source=MatchLayout(paths.declared("match_directory").path),
+            output=MatchLayout(paths.declared("output").path),
+            external_assets=None
+            if external is None
+            else paths.declared("external_assets").path,
+        )
     except Exception as error:
         LOG.error("%s: %s", type(error).__name__, error)
         return 1
