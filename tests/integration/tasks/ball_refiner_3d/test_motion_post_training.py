@@ -197,7 +197,7 @@ def test_motion_runner_uses_worktree_links_and_scores_two_label_sources(
 def test_prepare_reads_match_labels_and_the_adopted_scene(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.tasks.ball_refiner_3d.post_training import dataset
+    import src.tasks.ball_refiner_3d.post_training.dataset as dataset
 
     layout = MatchLayout(tmp_path / "match_001")
     splits = {"train": ["clip_000"], "val": ["clip_001"], "test": ["clip_027"]}
