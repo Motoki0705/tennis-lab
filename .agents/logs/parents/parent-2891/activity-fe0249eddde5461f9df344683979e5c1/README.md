@@ -10,7 +10,7 @@
 
 21 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 9 件。親の確認未記録: 9 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 8 件（結果イベント単位）。
 
-直近の観測（受入の判定とは別）: [結果 10665](../activity-fe0249eddde5461f9df344683979e5c1-records-0002/README.md#record-cfc2866dfbd2441e8598bd623a4244d7) success / machine: Automatic progression: completed / None<br>[行動 10666](../activity-fe0249eddde5461f9df344683979e5c1-records-0002/README.md#record-203cada157aa49a0bed674a4f0c7e19f) merge / 終了（成果受入とは別）
+直近の観測（受入の判定とは別）: [結果 630](../activity-fe0249eddde5461f9df344683979e5c1-records-0002/README.md#record-cfc2866dfbd2441e8598bd623a4244d7) success / machine: Automatic progression: completed / None<br>[行動 631](../activity-fe0249eddde5461f9df344683979e5c1-records-0002/README.md#record-203cada157aa49a0bed674a4f0c7e19f) merge / 終了（成果受入とは別）
 
 ## 全記録の詳細
 
