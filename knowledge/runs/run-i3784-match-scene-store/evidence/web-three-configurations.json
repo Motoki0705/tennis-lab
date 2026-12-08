@@ -1,0 +1,76 @@
+{
+  "elapsed_seconds": 666.694,
+  "exit_code": 0,
+  "implementation_head": "6bc31cf3ee90581dea6619111135ac6506827738",
+  "inputs": {
+    "auto_settings": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "identity_links": "6471658d668f8b14486b30a481ec630c5b2c7ea7210425a41c8c409a098cd9c6",
+    "manifest": "c3ee49b4fcc22caae339472cd7a9e4501a28c8de9e61eee981890a3e6a3d3f2a",
+    "match_annotations": "202507f5b69b650c63ab240da76a51805bb06e161503bcccd26d41e9db2d3ab1",
+    "outcome_gt": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+    "visual_hitter": "bb33bd897189411cdb5ec6a219d95133a2ef99f1cd905ce55bcff8b9de06fcaf"
+  },
+  "modes": {
+    "annotated_sequence": {
+      "cells": 3304,
+      "clips": 69,
+      "qa_train": 1494,
+      "qa_val": 400,
+      "sha256": {
+        "audit.json": "0b4bf70bb7e112382e67a4c71d54ff000ec2cddcb55ff95ea2c32af3bc114b76",
+        "facts.json": "90939907562efefc9eabf2394449a74a7fa38a09472fee32b09cd638ef506212",
+        "policy-comparison.json": "446f82b3c1b5be995f7d259a319b0d4ca87068168016488964a7b949fb6defe4",
+        "policy.json": "97869bf1ad7a92c9bec5127b94bdaa0e750f28408843e548b19c89519adcd4a3",
+        "practical.json": "d40cdda2526463f9f93d43fff1af9f5424c5a5738ea131cc8f58603e3d93664c",
+        "qa-generation.json": "be20c92e22fec673f5466f28a829b4a3d9305a9a99edc832820538b95ca6f92c",
+        "qa/train.jsonl": "c67ff85771841aa18533b70a4d312266c1bfb6c32fb448fc5daeebb359427be6",
+        "qa/val.jsonl": "dec42c012b7ee371981bcf06ba0af531a33bbbddeac4804f3e518431fc067ba3",
+        "scenes.json": "91c7fdbeebfbefa4814788e10d62ad2c2764532de373e2636733c77f1a7125ff",
+        "statistics.json": "c10055e655bbc00ff90308859aad40f4001b38417f82fed72d3e7e6fa6e91c15",
+        "strict.json": "79a31611aa96a822be32d82e215db3a9f15494c8e166a44841f1c49bbaed0a32",
+        "teacher.json": "b0667ee44d80c2b424cf18de43f2c9bf7d321b469684760ff549989e5bf9ee02"
+      }
+    },
+    "auto": {
+      "cells": 3304,
+      "clips": 69,
+      "qa_train": 807,
+      "qa_val": 224,
+      "sha256": {
+        "audit.json": "55b2ade720631143aed0f1ef3f67050549ebcd153b1186efc2bcf9f579e050ef",
+        "facts.json": "782a8d8082cd2faa815c92758646d878df4afb0fc80d55ef93f7f8a1ef85821d",
+        "policy-comparison.json": "47aa50e8bc79c0887feb54cd7a8aab536bc5ad6b1a5e89f6a6f21e2e42f27192",
+        "policy.json": "0ff1c7db9d8520d555c07819f1e2ac4d19fcaf9815dd155a098445a7d31ac103",
+        "practical.json": "3a3f690de1f73dec9e26e0c72fbfaffcb688e885a12e3124e8daee8a34313ca9",
+        "qa-generation.json": "ee6f87ba3c5f6f754a1d6154d10f9eeb490e1724c514de5ca914364be3c541aa",
+        "qa/train.jsonl": "5095fca5e6d2b4aa5ae67b37b5d97d9a084db1f7f343ff1c85a80d79ece0008b",
+        "qa/val.jsonl": "13debe6608bcfd68d86d304a459b76427fb61d073d0e905cb9e92092f1c87905",
+        "scenes.json": "51afcff3196e329e69082c27784d9ee41d7c0e71b8d4202039730e3d6e3ce013",
+        "statistics.json": "c7445086b2b1f9dcc8b0411a310ce020a4bdbf08d5a3568da7fb759cd94ff6b7",
+        "strict.json": "4760fd595cd6a072c0b2c191a720b384399ba07fa9cc0d877f9c2744ecc35f44",
+        "teacher.json": "f5d229a7e1a37d6d542455decd24e292aca756ebf2cb29f8b6c29a34c39c530d"
+      }
+    },
+    "reviewed_sequence": {
+      "cells": 3412,
+      "clips": 69,
+      "qa_train": 1494,
+      "qa_val": 400,
+      "sha256": {
+        "audit.json": "d540d9d9b4abdbc6927e5eae23d10219a1482b344198cff1926062fc4f9e24a6",
+        "facts.json": "ce0a7f90487c5b6656af10a6e3599fbb1b0fb635b8627798bbd062e064d99508",
+        "policy-comparison.json": "9229358db5e0a2e7c29a1b663b51f077c10309a5e53f490d9dc75d30d5e06069",
+        "policy.json": "525e54a55f0fd39d13b5a5e21c93e5f59aec0b0fd51ee3b2fb971550d630d31c",
+        "practical.json": "9dee9fa070c7e5e447f709c82497324c8e62e59e98a35485b3d81cd54652c9c1",
+        "qa-generation.json": "5896cef75acf1a23f78a268099c598d5b06a7a4704d67547b8a937ff524a85bd",
+        "qa/train.jsonl": "c67ff85771841aa18533b70a4d312266c1bfb6c32fb448fc5daeebb359427be6",
+        "qa/val.jsonl": "dec42c012b7ee371981bcf06ba0af531a33bbbddeac4804f3e518431fc067ba3",
+        "scenes.json": "e78503ef3c599222715e66a90e73f4a382e20b9c4a3c368c946743d87f320506",
+        "statistics.json": "cccb7caa56dff4269e4ef84b33e66352b40ffd9318d84a21ae389f3da858c4db",
+        "strict.json": "fe3bbf0951ee8b7b8e63e237c633c2d45d4df654d9e9538084edd53352ed7df1",
+        "teacher.json": "d95d178123e16dd5c4f88c1d1a63971429458793b5cd6367d187f14ee0318bf3"
+      }
+    }
+  },
+  "outputs_sha256": "d88bc56be4e338c8b613f621c371fcaaaef495e0a0244f493fa544913a60a71c"
+}

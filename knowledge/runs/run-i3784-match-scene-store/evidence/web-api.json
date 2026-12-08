@@ -1,0 +1,39 @@
+{
+  "base_source_head": "2b0e7d45d29b208bf6b7c64520c83477de53348d",
+  "clips": 69,
+  "duration_seconds": 265.675,
+  "exit_code": 0,
+  "match_manifest_sha256": "c3ee49b4fcc22caae339472cd7a9e4501a28c8de9e61eee981890a3e6a3d3f2a",
+  "metric_cells": 3412,
+  "position_analysis": {
+    "matching_cells": 108,
+    "rows": 1580
+  },
+  "private_receipt_sha256": "6fa826042afb5ad73e7b4a70005062b9a060d67f9e4127640ce1cebdc886e2b6",
+  "runtime_tracked_diff_sha256": "745f1952d131ce829a45573f490772984d4e15208cefc02a66a0c83109d96027",
+  "runtime_untracked_files_sha256": {
+    "scripts/tennis_web/verify_match.py": "438a194148186102bf6b81848782029efc15d51a792d4d6ecbcfbcda2ff476a1",
+    "scripts/tennis_web/verify_match_positions.py": "fec41f6379ec7b0522f03e5c53d978db87af32d2228c7dce4f8c130cc2770409",
+    "src/tennis_scene/analytics/geometry_inputs.py": "c2b8ae52d2db25e3dfaed0bec162a01b53d4eb89411832b364fa2f67140a247d",
+    "src/tennis_scene/analytics/ingest/annotation.py": "7f9e517732d7ab1233408d12f6d2a0fa6982f62b89b51f05d7cabfe794c02f4e",
+    "src/tennis_scene/analytics/ingest/match_reader.py": "b94744c4d1b7a606ec22ec4b35fc3608e1ac3152845c324502465618ed0c9d01",
+    "src/tennis_scene/analytics/point_outcome/sequence/match.py": "1786eadb3c48a170140ea2094f8430b55ae89b00d5a0664d13fde4a98d863b03",
+    "src/tennis_scene/match_manifest.py": "2b89763cead2286597b9c9f4a9c28742ddc273c620523762e47307cb384b2997",
+    "src/tennis_scene/pipeline/storage/scene_source.py": "cae2eefab34b59feec3354123654c43ba54b22cf0bfbdbcb21177f11b5cbb731",
+    "src/tennis_scene/player_identity/saved_descriptors.py": "0cbcb07ee5a1fbeec6652a4b34df77a28845c17efb8f6ee9ae31f06d7f92bad8",
+    "src/tennis_web/deployment/build-match.sh": "55d5377c963f7e883c7ace22186ba023412e4a493a354776fde26b33cd851c44"
+  },
+  "serve_analysis": {
+    "attempts": 94,
+    "matching_cells": 144,
+    "trajectories_served": 90
+  },
+  "shot_analysis": {
+    "analyzed_shots": 236,
+    "matching_cells": 1470,
+    "practical_only_shots": 0,
+    "trajectories_served": 228
+  },
+  "terminal_causes_matching_evaluation": 26,
+  "winners_matching_evaluation": 69
+}
