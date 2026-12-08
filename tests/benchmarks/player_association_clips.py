@@ -515,7 +515,7 @@ def main() -> None:
     parser.add_argument("--observe", type=Path, help="calibrate/evaluate: report directory of the observe phase")
     parser.add_argument("--sides", type=Path, help="calibrate/evaluate: JSON of saved court-side decisions based on reviewed ball annotations")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="calibrate/evaluate: association config YAML")
-    parser.add_argument("--players-per-side", type=int, default=1, help="calibrate/evaluate: 1 = singles (every Meiji 3cam clip), 2 = doubles")
+    parser.add_argument("--players-per-side", type=int, default=1, help="calibrate/evaluate: 1 = singles, 2 = doubles")
     parser.add_argument("--geometry-only", action="store_true", help="evaluate: ignore the appearance section of --config")
     parser.add_argument("--encoder", default="clipreid_vitb16_market1501", help="calibrate: appearance encoder")
     parser.add_argument("--min-shared-s", type=float, default=2., help="calibrate: shared observation time of a pseudo-labelled pair")

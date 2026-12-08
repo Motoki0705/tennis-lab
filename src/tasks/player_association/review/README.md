@@ -24,34 +24,12 @@ OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 切替frameからシークできる。URLの`clip/frame/camera/track/report`で表示条件を再現できる。
 画像取得は指定frameをCPU decodeするため、大きくシークした際は待ち時間がある。
 
-## 移行前の参照データ（2026-10-04調査）
+## 観測とラベルの対応
 
-| family / schema | 用途・入力 → 参照 | 出自・単位 | split / size・現物 | 現在の位置付け |
-|---|---|---|---|---|
-| Meiji dataset/clip manifest v2・labels v1 | 同期3cam RGB、観測box → 選手/除外対象/曖昧box | 既検出boxを目視した部分参照。boxはsource px、匿名IDはclip内 | 57clips・29,624 source clip frames。7 labelled clips・7,205frames・63,279boxesがローカルに存在 | 調査時は50クリップで対応ラベルが欠測 |
-| 初期dev参照4clips / person_tracks v3 | 旧観測runのraw tracks、mask → boxラベル | `i933-observe-v1-20260927`・目視review。tracker/model出力 | `000/000`, `000/007`, `001/001`, `002/013`。設計・評価に使用済み、未見testではない | 歴史的なraw入力として読める。main標準trackingの現行出力はv5 |
-| 追加raw参照3clips / person_tracks v5 | 全raw実観測 → 部分box参照 | `i964-unseen-r16-20261001`のrun18 Codex目視。`blind_to_association=true`、第2注釈者なし | `000/002`, `001/003`, `002/003`。事前予約clip、参照作成にassociation出力は使わず | 現行schemaの保存raw store。独立した人手の全人物GTではない |
-| classical保存評価 / evaluate v1 | CLIP-ReIDと足元 → 保存pair証拠・MILP診断 | 距離m、geometry/appearanceはLLR、cosineは外観類似度 | 旧full-v4 / geometry-v3各4clipsのreportが存在。採用尺度Aのrun14 dev証拠も存在 | **mainの現在の方式はclassical＋採用尺度A**。UIが比較する旧reportは歴史的尺度であり現在設定の再推論結果ではない |
-| learned view association研究 | 合成camera-local pose/ball/court → 合成人物ID | 合成truth、正規化2D・30fps格子 | 当時のPLCS/BLCS各1,000scenes（train800/val100/test100）というmanifest/検査記録、学習metrics/checkpointsは保存。旧multi_object入力の現物なし | 研究・歴史的artifact。main推論と区別する。削除済み形式を復活せず、RGBスクリーンショットの代用にしない |
-
-正本は[`dataset_labels.py`](../evaluation/dataset_labels.py)、[`labels.py`](../evaluation/labels.py)、
-[`metrics.py`](../evaluation/metrics.py)、[dataset/clip manifest reader](../../../tennis_scene/generate_dataset/manifest.py)、
-[store descriptor reader](../../../tennis_scene/pipeline/storage/scene_index.py)と
-[配列codec](../../../tennis_scene/pipeline/storage/codec.py)。main標準のschemaとraw/group IDの関係は
-[pipeline README](../../../tennis_scene/pipeline/README.md)に従う。
-
-当時の参照は明治3カメラの切り出し映像とクリップごとの `labels.json`・`review.yaml` です。
 各reviewの`observe_run`が指定する観測runだけを開き、候補directoryを探索して代替しない。
-初期runの`observe.json`は`stores/<clip>/scene.json`、追加参照の`person-execute.json`は
-`<clip>/store/scene.json`を指定する明示的なlayoutで読む。後者はラベルのreceipt checksumも照合する。
-旧footpointは保存court calibrationとreviewed-ball side、追加参照は保存court/side receiptに基づく。
-
-learned研究の根拠は既存`association-learning-recovery` worktreeの
-`src/tasks/{plcs,blcs}/configs/data/_association.yaml`、`src/tasks/base/data/association_dataset.py`と
-`outputs/association_analysis_20260922/training_dataset_feasibility.json`。
-[`846475313950672b281e1c3a0f716f9d6a8e671c`](https://github.com/Motoki0705/tennis-lab/commit/846475313950672b281e1c3a0f716f9d6a8e671c)が旧multi_object系とlearned入口を整理し、
-[`8ca20ee1bdf5fc31d236c2157bcad9f022e9c243`](https://github.com/Motoki0705/tennis-lab/commit/8ca20ee1bdf5fc31d236c2157bcad9f022e9c243)がclassical採用尺度Aを既定化した。
-ラベルのdataset移管は[`2c6e4b957c8e262b4ce9715352edeac9534b991a`](https://github.com/Motoki0705/tennis-lab/commit/2c6e4b957c8e262b4ce9715352edeac9534b991a)。
+足元は保存済みのコート校正と向き判定に基づく。raw ID と group ID の関係は
+[pipeline README](../../../tennis_scene/pipeline/README.md) を参照する。
+開発・未見評価で使った参照データと選定理由は [固定時の記録](../../../../knowledge/nodes/player_association/000006-run-i964-unseen-r16-20261001.md) にある。
 
 ## 読み取りと欠測の意味
 
@@ -79,7 +57,7 @@ CLIはtask-localにあり、共通のPathBoundary/inventory/package-data契約�
 
 ```bash
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  /home/kamimura/projects/tennis-lab/.venv/bin/python -m pytest -n 2 \
+  .venv/bin/python -m pytest -n 2 \
   tests/unit/tasks/player_association/review \
   tests/unit/tasks/player_association/test_dataset_labels.py \
   tests/unit/utils/configuration

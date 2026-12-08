@@ -248,10 +248,14 @@ def test_automatic_pipeline_rejects_invalid_operating_thresholds(tmp_path: Path,
 def test_visualize_tasks_defaults_to_automatic_reconstruction(
     tmp_path: Path,
 ) -> None:
-    runtime = parse_visualize_tasks_config(_visualize_tasks_config(tmp_path))
+    runtime = parse_visualize_tasks_config(_visualize_tasks_config(
+        tmp_path, "scene_path=review/scene.json", "video_paths=[match/clips/clip_000/media/cam0.mp4]",
+    ))
 
     assert "player_reconstruction" in runtime.tasks
     assert "ball_reconstruction" in runtime.tasks
+    assert runtime.scene_path == tmp_path / "outputs/review/scene.json"
+    assert runtime.video_paths == (tmp_path / "data/match/clips/clip_000/media/cam0.mp4",)
 
 
 def test_default_person_capacity_covers_doubles_with_buffer(tmp_path: Path) -> None:

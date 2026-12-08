@@ -1,8 +1,7 @@
 # Shared PLCS train-time keypoint augmentation.
 #
-# Human-keypoint noise is calibrated against real ViTPose tracks from
-# outputs/tennis_scene/tennis_clip_full (640x360 broadcast clip, 811 frames,
-# 2 players; measured 2026-07-05):
+# Human-keypoint noise is calibrated against ViTPose tracks from an
+# 811-frame, 640x360 broadcast clip with two players (2026-07-05).
 # - high-frequency jitter RMS 0.0021-0.0028 normalized (p95 0.0036-0.0056)
 # - post-threshold missing-joint rate ~4-14% (confidence<0.35-0.5)
 # - low-confidence joints keep hallucinated coordinates -> false positives

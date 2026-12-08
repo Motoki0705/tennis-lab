@@ -52,13 +52,13 @@ def external_hashes(root: Path) -> dict[str, str]:
             if p.is_file() and p.suffix in {'.py', '.cpp', '.cu', '.h', '.cuh'}}
 
 
-def freeze(repo: Path, report: Path, target: Path) -> None:
+def freeze(repo: Path, dataset: Path, report: Path, target: Path) -> None:
     if target.exists():
         raise FileExistsError('A freeze manifest is immutable')
     cfg = configuration(repo, report)
     runtime = PipelineRuntimeConfig.from_config(cfg, bind_inputs=False, bind_event_detection=False)
     selection = LinkingConfig(max_candidates=runtime.max_tracks_per_camera)
-    reservation = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset/annotations/player_association/unseen_protocol.json'
+    reservation = dataset / 'annotations/player_association/unseen_protocol.json'
     reserved = json.loads(reservation.read_text())  # metadata only, never a reserved clip
     if set(reserved['clips']) != set(CLIPS) or reserved['evaluation_attempts'] != 0:
         raise ValueError('Reservation differs or has already been evaluated')
@@ -155,7 +155,7 @@ def verify(manifest: dict[str, Any]) -> None:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('repo', 'report', 'target'):
+    for name in ('repo', 'dataset', 'report', 'target'):
         parser.add_argument(f'--{name}', type=Path, required=True)
     args = parser.parse_args()
-    freeze(args.repo.resolve(), args.report.resolve(), args.target.resolve())
+    freeze(args.repo.resolve(), args.dataset.resolve(), args.report.resolve(), args.target.resolve())

@@ -1,5 +1,9 @@
 # 実データの診断
 
+再構成済みの試合を読むときは `data/tennis_multiview/matches/<match_id>/` を使う。
+診断ごとに必要な保存済み観測や部分boxラベルは各コマンドへ明示する。
+[試合内の採用中の再構成](../../src/tennis_scene/README.md#試合内の採用中の再構成)
+
 通常の単体テストには含めない、実データ・固定bundleでの数値診断です。
 
 ## Ball Detection
@@ -9,7 +13,7 @@
 
 ## 人物対応の再較正準備
 
-`association_recalibration_features.py --phase plan --repo <main root> --report <new output>` は
+`association_recalibration_features.py --phase plan --repo <main root> --dataset <clip dataset> --report <new output>` は
 [run 12 protocol](../../knowledge/runs/run-i964-recalibration-r12-20260930/protocol.md)に従ってmetadataだけで
 無ラベルclipを選び、dev/予約未見との元動画区間の非重複と特徴/重みidentityを固定する。
 `association_recalibration_features.sh <main root> <output>` を共有queueの1job
@@ -153,7 +157,7 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   ラベルに無い予測をFPとせず、旧boxとの一致率・既知非選手への反応・未照合件数を分ける。指標の正本は
   [`partial_labels.py`](../../src/tasks/player_detection/evaluation/partial_labels.py)。chat-player-v1 valのAP比較は既存の
   [`player_detection.scripts.evaluate`](../../src/tasks/player_detection/README.md)を`evaluate.split=val`で実行する。
-  一括実行用のqueue入口は`player_detection_comparison.sh <元repo> <新しいreport directory>`。
+  一括実行用のqueue入口は`player_detection_comparison.sh <元repo> <ラベル付きdataset> <新しいreport directory>`。
   DINO拡張をrun内でbuildし、検出器の設定をpipeline.yamlから読んで両評価へ渡す。
 
 - `player_association_clips.py`: camera間の人物対応を、ラベル付きclipで評価するための観測。`observe`（GPU、共有training queue経由）は
@@ -161,14 +165,16 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   trackingが停止したcameraは停止理由と証跡を、完走したcameraは全trackの観測frame数を`observe.json`に残す。
   `--phase sheets`（CPU）は保存済みtrackから、camera別に全trackの等間隔crop（frame番号付き）を`--report/sheets/<clip>/<camera>.jpg`へ描く（ラベル作成の確認用）。
   `--phase labels`（CPU）はreview YAMLの人物割り当てを、trackerに依存しないboxラベルへ変換する（`--review`、保存先はdataset内）。
-  ラベルの形式・作成手順・Meiji 3cam のラベルは[player_association](../../src/tasks/player_association/README.md#評価ラベル)を参照。
+  ラベルの形式と作成手順は [player_association](../../src/tasks/player_association/README.md#評価ラベル) を参照。
 
   ```bash
-  R=/home/kamimura/projects/tennis-lab; OUT=$R/outputs/player_association/evaluate/meiji_clips/<run-id>
-  bash tests/benchmarks/build_dino_extension.sh $R $OUT/dino_extension && \
-  PYTHONPATH=.:$OUT/dino_extension/lib TENNIS_LAB_DINO_EXTENSION=$OUT/dino_extension/lib/MultiScaleDeformableAttention.so \
-  .venv/bin/python tests/benchmarks/player_association_clips.py --repo $R \
-      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --report $OUT --clip video_000/clip_000
+  R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+  DATASET="$R/data/example_association_dataset"
+  OUT="$R/outputs/player_association/evaluate/observations/example-run"
+  bash tests/benchmarks/build_dino_extension.sh "$R" "$OUT/dino_extension" && \
+  PYTHONPATH=".:$OUT/dino_extension/lib" TENNIS_LAB_DINO_EXTENSION="$OUT/dino_extension/lib/MultiScaleDeformableAttention.so" \
+  .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" \
+      --dataset "$DATASET" --report "$OUT" --clip video_000/clip_000
   ```
 
   `--phase calibrate`（CPU）は、ラベルの無い観測済みclipの擬似ラベル（camera間のtrackの組を足元距離で分ける）から、
@@ -178,28 +184,27 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   どちらも`--sides`で渡した注釈ballに基づく保存済みコート向き判定を読み、trackの外観を`--report/appearance`にcacheする。
 
   ```bash
-  R=/home/kamimura/projects/tennis-lab; OBS=$R/outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927
-  SIDES=$R/outputs/court_side/evaluate/meiji_clips/i932-detector-v1-20260927/decisions_v2.json
-  PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo $R --phase evaluate \
-      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --observe $OBS --sides $SIDES \
+  SIDES="$R/outputs/court_side/evaluate/observations/example-run/decisions_v2.json"
+  PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" --phase evaluate \
+      --dataset "$DATASET" --observe "$OUT" --sides "$SIDES" \
       --device cpu \
-      --report $R/outputs/player_association/evaluate/meiji_association/<run-id>
+      --report "$R/outputs/player_association/evaluate/association/example-run"
   ```
 
 - `player_detection_disagreements.py`（CPU）は保存済み`--comparison`とdataset内ラベルから、
   未一致の旧boxをIoU・box高・camera・近遠（画像内のbox下端順位）別に集計し、
   `--report`へ旧box/新検出の短い比較動画を書く。旧COCO box由来の偏りがあるため検出recallとは呼ばない。
 
-- `player_association_reserve.py --repo <元repo> --report <新規出力先>`（CPU）は、人物処理の設計・評価・
+- `player_association_reserve.py --repo <元repo> --dataset <ラベル付きdataset> --report <新規出力先>`（CPU）は、人物処理の設計・評価・
   擬似ラベル校正の履歴とclip metadataだけを読み、各動画から600frame以上の最長の未使用clipを予約する。
   datasetの`annotations/player_association/unseen_protocol.json`を更新し、旧予約・選定/除外理由・hashをreportへ保存する。
   映像をdecodeせず、ラベルを作らない。未ラベル・調整未完了・評価試行0の予約だけを変更できる。
 
-- `player_detection_far_diagnosis.py --phase preflight --repo <元repo> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
+- `player_detection_far_diagnosis.py --phase preflight --repo <元repo> --dataset <ラベル付きdataset> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
   はrun 3の履歴再現用。2026-09-29のユーザー判断でGPU jobは中止し、高解像度・tileの追加実行は行わない。
   新しいCPU比較は下記`person_selection_cpu.py`を使う。
   は、既存4開発clip・動画/ラベル/重みhash・固定court ROIと未見予約の非重複をCPUで確認する。
-  その後`player_detection_far_diagnosis.sh <元repo> <comparison.json> <report>`を1つのGPU queue jobで実行する。
+  その後`player_detection_far_diagnosis.sh <元repo> <同じdataset> <comparison.json> <report>`を1つのGPU queue jobで実行する。
   #937の既定resizeでscore 0.01まで保存し閾値曲線を作る。native 1080、1080/1440/1800/2160/2880/4320の
   probeで全3cameraを通った最大試行サイズ、画像上半分の重複tile＋既定、旧COCOのROI内小box（高さ64px以下）unionを比較する。
   最大値はこのGPU/float32での試行結果で、モデル固有の上限とは称さない。OOMはprobeの証拠として記録し、通常推論の失敗は停止する。
@@ -258,7 +263,7 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 
 ## 凍結後の人物未見評価
 
-`person_unseen_freeze.py --repo <main root> --report <唯一の出力先> --target <git内freeze.json>` は
+`person_unseen_freeze.py --repo <main root> --dataset <clip dataset> --report <唯一の出力先> --target <git内freeze.json>` は
 予約映像を開かず人物設定・全資産hashを固定する。manifestをcommit/pushした後だけ、
 `person_unseen.py --phase plan --freeze <freeze.json> --freeze-commit <commit> --report <出力先>` が
 指定3clipのmetadata/media hash・devと同じ注釈ball由来side・9 court/person nodeを検証する。

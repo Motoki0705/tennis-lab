@@ -45,18 +45,19 @@ hardlinkはD:内またはE:内で使い、D:/E:間では使わない。コピー
 
 ## 常駐入力と未管理のE:参照
 
-`resident_units` にACCAD・samples・smplh・smplxと、
-`data/tennis_multiview/{raw,processed}/meiji_4cam` の両方を宣言する。
-processedには `projects.json` を含む。`resident` 単位として既存の全件SHA-256による
-index・mirror・verify・hydrateを使うが、evictは常に保持し、日次cycleでも削除しない。
-payloadと祖先は実dirとし、他単位と同じsymlink・mount検査を行う。
-tennis_multiview全体のデータセット管理対象化は別タスクのままとする。
+`resident_units` はACCAD・samples・smplh・smplxと `data/tennis_multiview/matches/match_001`
+をD:に常駐させる。映像・注釈・再構成・チェックサムを含む試合全体が1単位で、
+常駐試合を追加するときは試合ディレクトリを宣言する。各単位にはSHA-256による
+index・mirror・verify・hydrateを使う。evictと日次cycleではD:に保持する。
+単位の実体と祖先は実ディレクトリとし、他の単位と同じmount検査を行う。
 
-`unmanaged_data_links` はD:に許すE:参照を明示列挙する。
-tennis_multiviewのraw/processedはD:の実コンテナにし、meiji_4cam以外の列挙した子だけをE:へlinkする。
-`meiji_3cam.tar` のファイル参照も許す。その他の旧トップレベルの対象を含め、正確な一覧は
-[config.toml](config.toml)を正本とする。dataset・常駐・参照の宣言の重複・包含は拒否する。
-新しい2キーを省略した旧custom configも引き続き使える。
+D:・E:ともに `data/tennis_multiview/` の直下は `matches/` のみとする。
+E:の試合は [`match_manifest verify`](../../../src/tennis_scene/README.md#試合内の採用中の再構成)
+で完全性を確認する。E:だけに置く保管映像はE:側のcheckout相当パスにある
+`archive/tennis-recordings/` に収める。この保管先はstorage-tierの走査範囲外になる。
+
+`unmanaged_data_links` はD:に許すE:参照を [config.toml](config.toml) に列挙する。
+dataset・常駐・参照の境界は互いに重複・包含できない。
 
 存在する参照は、link文字列が `Config.mirror / relative_path` の**絶対pathと完全一致**するsymlinkだけを許す。
 相対pathや別表記は拒否する。E:側の対象は存在する通常fileまたは実dirで、祖先のsymlink・入れ子mountも拒否する。
