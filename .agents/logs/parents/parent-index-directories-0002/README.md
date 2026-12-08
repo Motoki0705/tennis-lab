@@ -2,6 +2,7 @@
 
 [親一覧](../README.md) · [前のページ](../parent-index-directories-0001/README.md) · [次のページ](../parent-index-directories-0003/README.md)
 
+- [親issue &#35;2475](../parent-2475)
 - [親issue &#35;2492](../parent-2492)
 - [親issue &#35;2601](../parent-2601)
 - [親issue &#35;2602](../parent-2602)
@@ -41,4 +42,3 @@
 - [親issue &#35;3491](../parent-3491)
 - [親issue &#35;3524](../parent-3524)
 - [親issue &#35;3538](../parent-3538)
-- [親issue &#35;3700](../parent-3700)
