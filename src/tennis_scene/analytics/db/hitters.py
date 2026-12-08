@@ -74,7 +74,7 @@ def _make_clip_rows(
                 "source": "rule",
                 "clip_id": clip.clip_id,
                 "source_event_id": event_id,
-                "v4_manifest_sha256": manifest_sha256,
+                "match_manifest_sha256": manifest_sha256,
                 "scene_npz_sha256": clip.scene.sha256,
                 "event_component_sha256": component_sha256,
             }
@@ -138,7 +138,7 @@ def store_hitters(
         )
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto hitters are derived from the pinned observation stream at ingest")
-    ingest_pin = run["v4_manifest_sha256"]
+    ingest_pin = run["match_manifest_sha256"]
     if manifest_sha256 is not None and manifest_sha256 != ingest_pin:
         raise ValueError("The hitter manifest SHA-256 must match the ingest run")
     clip_rows = (
@@ -166,7 +166,7 @@ def store_hitters(
             events.c.owner_team_id == owner_team_id,
             events.c.clip_id.in_([row["id"] for row in clip_rows]),
             events.c.kind == "shot",
-            events.c.adopted_in_v4.is_(True),
+            events.c.adopted.is_(True),
         )
         .order_by(events.c.id)
         .with_for_update(read=True)

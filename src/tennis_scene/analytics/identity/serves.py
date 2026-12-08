@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 ATTEMPT_VERSION = "s3_serve_attempts.v2"
 ATTEMPT_VERSIONS = {"s3_serve_attempts.v1", ATTEMPT_VERSION}
-ATTEMPT_SOURCE = "derived_v4_score"
+ATTEMPT_SOURCE = "derived_annotation_score"
 
 
 @dataclass(frozen=True)

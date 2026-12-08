@@ -354,7 +354,7 @@ def persist_auto_ingest(
         "owner_team_id": owner,
         "dataset_id": release.dataset_id,
         "video_id": release.video_id,
-        "v4_manifest_sha256": release.manifest_sha256,
+        "match_manifest_sha256": release.manifest_sha256,
         "projects_json_sha256": None,
         "manual_supplement_sha256": None,
         "derived_inputs_sha256": digest_json(summary),

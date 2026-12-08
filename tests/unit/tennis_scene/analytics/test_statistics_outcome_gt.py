@@ -42,7 +42,7 @@ POLICIES["no_drafts"] = NO_DRAFTS
 def _cell(
     cells: list[Cell], metric_id: str, subject_id: str, **filters: Any
 ) -> MetricRecord:
-    return next(
+    record: MetricRecord = next(
         cell.record
         for cell in cells
         if (cell.record.metric_id, cell.record.subject_type, cell.record.subject_id)
@@ -61,6 +61,7 @@ def _cell(
         }
         == filters
     )
+    return record
 
 
 def _routes(record: MetricRecord) -> dict[str, Any]:
@@ -70,7 +71,7 @@ def _routes(record: MetricRecord) -> dict[str, Any]:
 
 def _derived(attempt: Row) -> Row:
     attempt.update(
-        source_kind="derived_v4_score",
+        source_kind="derived_annotation_score",
         evidence_json={"number_reason": "initial_or_transition_unconfirmed"},
     )
     return attempt
@@ -146,7 +147,7 @@ def _s3_attempt(
     number: int | None,
     result: str,
     *,
-    source: str = "derived_v4_score",
+    source: str = "derived_annotation_score",
     fault: str | None = None,
 ) -> Row:
     return {
@@ -231,7 +232,7 @@ def test_overlay_flags_conflicts_and_never_overrides_manual_review() -> None:
     manual = _s3_attempt(2, 102, 1, "fault", source="manual_confirmed")
     held = _s3_attempt(3, 201, 1, "unknown")
     rows, diagnostics = overlay_serve_attempts([derived, manual, held], gt)
-    assert rows[0]["source_kind"] == "derived_v4_score"
+    assert rows[0]["source_kind"] == "derived_annotation_score"
     assert rows[0]["evidence_json"]["outcome_gt_conflict"]["fields"] == ["serve_number"]
     assert rows[1:] == [manual, held]
     assert [(row["reason"], row.get("fields")) for row in diagnostics] == [
@@ -573,11 +574,11 @@ def test_gt_terminal_shot_is_outcome_dependent_even_with_observed_landing() -> N
 def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews() -> None:
     fixture = MatchFixture()
     cases = (
-        ("A", "A", "unknown", "derived_v4_score", "confirmed_start_and_transitions", "in"),
-        ("A", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "out_wide"),
+        ("A", "A", "unknown", "derived_annotation_score", "confirmed_start_and_transitions", "in"),
+        ("A", "B", "in", "derived_annotation_score", "confirmed_start_and_transitions", "out_wide"),
         ("A", "B", "in", "manual_confirmed", "manual_confirmed", "out_wide"),
-        ("B", "A", "fault", "derived_v4_score", "observed_fault_transition", "out_wide"),
-        ("B", "B", "in", "derived_v4_score", "confirmed_start_and_transitions", "uncertain"),
+        ("B", "A", "fault", "derived_annotation_score", "observed_fault_transition", "out_wide"),
+        ("B", "B", "in", "derived_annotation_score", "confirmed_start_and_transitions", "uncertain"),
     )
     for server, winner, prior, source, basis, call in cases:
         point = fixture.point(fixture.clip(), server=server, winner=winner)
@@ -610,7 +611,7 @@ def test_geometric_first_serve_requires_independent_numbering_and_keeps_reviews(
 
     fixture.tables["shot_geometry_features"][2]["landing_result"] = "uncertain"
     fixture.tables["serve_attempts"][2].update(
-        source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"},
+        source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"},
     )
     _, mixed_cells = fixture.aggregate(geometry_line_call_reference=True)
     mixed = _cell(mixed_cells, "serve.first_in_rate", "A")
@@ -656,7 +657,7 @@ def test_missing_landing_bounds_serve_and_shot_rates(missing: str) -> None:
         serve = fixture.event(point, 8, "serve_overhead", -1)
         fixture.attribute_to(serve, "A")
         attempt = fixture.attempt(point, serve, 1, "unknown")
-        attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+        attempt.update(source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
         fixture.geometry(serve, landing_source_kind="observed" if observed else None,
                          landing_result="in" if observed else None, landing_missing_reason=None if observed else missing,
                          quality_json={"landing_region": "service_box"})
@@ -695,7 +696,7 @@ def test_geometry_first_serve_holds_when_second_opportunity_is_confirmed() -> No
     for serve in (first, second):
         fixture.attribute_to(serve, "A")
     attempt = fixture.attempt(point, first, 1, "unknown")
-    attempt.update(source_kind="derived_v4_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
+    attempt.update(source_kind="derived_annotation_score", evidence_json={"number_reason": "confirmed_start_and_transitions"})
     confirmed = fixture.attempt(point, second, 2, "in")
     fixture.geometry(first, landing_source_kind="observed", landing_result="in",
                      landing_missing_reason=None, quality_json={"landing_region": "service_box"})
@@ -856,7 +857,7 @@ def test_a_gt_attempt_that_releases_an_s3_hold_marks_the_contact_on_fixed_routes
             line_margin_m=0.8,
         )
         fixture.attempt(point, serve, 1, "unknown").update(
-            source_kind="derived_v4_score",
+            source_kind="derived_annotation_score",
             evidence_json={"point_context_reason": reason} if reason else {},
         )
         if server == "A":
@@ -951,12 +952,12 @@ def test_geometry_candidate_rate_keeps_undecided_calls_unknown(
             "terminal_gt_conflicts_with_manual_cause",
         ),
         (
-            "derived_v4_score",
+            "derived_annotation_score",
             "net_error",
             CAUSE_SOURCES_CONFLICT,
             CAUSE_SOURCES_CONFLICT,
         ),
-        ("derived_v4_score", "out_long", None, None),
+        ("derived_annotation_score", "out_long", None, None),
     ],
     ids=["manual_kept", "derived_conflict", "derived_agrees"],
 )

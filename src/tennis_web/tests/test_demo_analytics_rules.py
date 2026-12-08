@@ -71,7 +71,7 @@ def build_contact(event_id: int, overrides: dict[str, Any]) -> Contact:
             "point_id": 1,
             "kind": "shot",
             "event_source": "annotation",
-            "adopted_in_v4": True,
+            "adopted": True,
             "in_point": True,
             "statistical_eligible": True,
         },

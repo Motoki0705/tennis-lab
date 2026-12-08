@@ -13,7 +13,7 @@ import pytest
 
 from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
-from src.tennis_scene.analytics.ingest.annotation import V4Release
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedMatch
 from src.tennis_scene.analytics.point_outcome.sequence import evaluate_confirmation
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__ import (
@@ -432,7 +432,7 @@ def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
         _clip(1, events, {20: (-2, 11, 2), 32: (2, -4, 0.04), 44: (2, -7, 0.04)}),
         clip_id="unreported-clip",
     )
-    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
+    release = AnnotatedMatch("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
     observed = MatchObservations(_match(first, later), release, {})
     empty = replace(_clip(1, (), {0: ORIGIN}), clip_id="unreported-clip")
     ref = ReferencePoint(

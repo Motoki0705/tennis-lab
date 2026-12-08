@@ -34,7 +34,7 @@ _EVENT_CONTENT = (
     "event_source",
     "statistical_eligible",
     "confidence",
-    "adopted_in_v4",
+    "adopted",
     "in_point",
     "excluded_reason",
     "provenance_json",

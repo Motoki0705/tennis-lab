@@ -12,7 +12,7 @@ import numpy as np
 
 from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
-from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Release
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
@@ -76,7 +76,7 @@ class Prediction:
 
 
 def infer_mode(
-    release: V4Release,
+    release: AnnotatedMatch,
     match_point_keys: Mapping[str, str | None],
     root: Path,
     manifest: Mapping[str, dict[str, Any]],
@@ -96,7 +96,7 @@ def infer_mode(
         )
         provenance: dict[str, Any] = {
             "code_commit": code_commit,
-            "v4_manifest_sha256": release.manifest_sha256,
+            "match_manifest_sha256": release.manifest_sha256,
             "scene_assembly_sha256": evidence.assembly_sha256,
             "clip_id": clip.clip_id,
             "profile": profile.to_record(),
@@ -107,12 +107,12 @@ def infer_mode(
             "net_plane_guard_m": DEFAULT_THRESHOLDS.net_plane_tolerance_m,
             "serve_lead_in_s": SERVE_LEAD_IN_S,
         }
-        if mode == "oracle_v4":
+        if mode == "annotation_oracle":
             events = oracle_events(clip)
             dead_ball_ids = frozenset(
                 event.source_event_id
                 for event in clip.events
-                if not event.adopted_in_v4
+                if not event.adopted
                 and event.kind != "unknown"
                 and event.evidence["old_in_point"] is False
             )
@@ -177,7 +177,7 @@ def _timeline(
     rows = []
     opening_slot = True
     for clip in video.clips:
-        clip_id, key = clip.v4.clip_id, clip.match_point_key
+        clip_id, key = clip.annotated_clip.clip_id, clip.match_point_key
         if key is not None:
             if key in seen:
                 rows.append(ScoreInput(clip_id, status="duplicate"))
@@ -236,7 +236,7 @@ def point_eligibility(video: ScoredVideo) -> dict[str, tuple[bool, bool]]:
         duplicate = key is not None and key in seen
         if key is not None:
             seen.add(key)
-        eligibility[clip.v4.clip_id] = (
+        eligibility[clip.annotated_clip.clip_id] = (
             key is not None and not duplicate,
             not duplicate and clip.score_status != "not_point",
         )
@@ -362,7 +362,7 @@ def _scoring_stats(
 def _reference_side(clip: ScoredClip) -> CourtEnd | None:
     sides = {
         event.court_side
-        for event in clip.v4.events
+        for event in clip.annotated_clip.events
         if event.in_point
         and event.status == "certain"
         and event.subtype in SERVE_SUBTYPES
@@ -378,7 +378,7 @@ def _reference(
 ) -> dict[str, Any]:
     score, after = clip.confirmed, clip.score_after
     before = score.before if score is not None else None
-    terminal = gt.points[clip.v4.clip_id] if gt is not None else None
+    terminal = gt.points[clip.annotated_clip.clip_id] if gt is not None else None
     return {
         "score_source": "projects_json" if score is not None else None,
         "before": count_to_dict(before) if before else None,
@@ -492,7 +492,7 @@ def evaluate(
     splits: Sequence[str],
     gt: GroundTruth | None,
 ) -> dict[str, Any]:
-    selected = {clip.v4.clip_id for clip in video.clips if clip.v4.split in splits}
+    selected = {clip.annotated_clip.clip_id for clip in video.clips if clip.annotated_clip.split in splits}
     if (
         not selected
         or not predictions
@@ -516,7 +516,7 @@ def evaluate(
     rows: list[dict[str, Any]] = []
     eligibility = point_eligibility(video)
     for clip in video.clips:
-        clip_id = clip.v4.clip_id
+        clip_id = clip.annotated_clip.clip_id
         key = clip.match_point_key
         score_eligible, outcome_eligible = eligibility[clip_id]
         available = clip_id in selected
@@ -553,7 +553,7 @@ def evaluate(
         rows.append(
             {
                 "clip_id": clip_id,
-                "split": clip.v4.split,
+                "split": clip.annotated_clip.split,
                 "point_key": POINT_KEY,
                 "match_point_key": key,
                 "score_eligible": score_eligible,

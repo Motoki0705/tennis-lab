@@ -61,7 +61,7 @@ def split_team_references(
         row["id"]: row
         for row in truth["ball_events"]
         if row.get("event_source") == "annotation"
-        and row.get("adopted_in_v4") is True
+        and row.get("adopted") is True
         and row.get("in_point") is True
         and row.get("status") == "certain"
         and row.get("subtype") in SERVE_SUBTYPES

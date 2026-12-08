@@ -61,7 +61,7 @@ def predict(
     knots: dict[int, XYZ],
     *,
     gap: slice | None = None,
-    mode: EvidenceMode = "oracle_v4",
+    mode: EvidenceMode = "annotation_oracle",
     dead_ball_ids: tuple[str, ...] = (),
 ) -> PointOutcome:
     return predict_point(
@@ -129,7 +129,7 @@ def test_bounded_clip_uses_observed_terminal_landing(
     result = predict_point(
         track(knots, gap=trajectory_gap),
         events,
-        mode="oracle_v4",
+        mode="annotation_oracle",
         profile=SOFT_TENNIS_STANDARD,
         match_format="doubles",
         one_point_per_clip=True,
@@ -402,7 +402,7 @@ def test_single_bounce_does_not_hide_possible_tail_contact(what: str) -> None:
     result = predict_point(
         replace(trajectory, event_coverage=coverage),
         [*_START, event(72, "bounce")],
-        mode="oracle_v4",
+        mode="annotation_oracle",
         profile=SOFT_TENNIS_STANDARD,
         match_format="doubles",
         one_point_per_clip=True,
@@ -468,7 +468,7 @@ def test_bounded_rule_does_not_restore_an_in_call_when_the_service_box_is_uncert
     result = predict_point(
         track({20: _START_POS[20], 36: _START_POS[36], 139: (-2, -6, 0.04)}),
         events,
-        mode="oracle_v4",
+        mode="annotation_oracle",
         profile=SOFT_TENNIS_STANDARD,
         match_format="doubles",
         one_point_per_clip=True,
@@ -701,7 +701,7 @@ def test_rally_cannot_advance_past_terminal_landing_or_gap(
 ) -> None:
     bounce = event(72, "bounce", "bounce")
     later_shot = event(98, "shot", "groundstroke_forehand", 1)
-    net = event(113, "net", "net_fault" if mode == "oracle_v4" else None)
+    net = event(113, "net", "net_fault" if mode == "annotation_oracle" else None)
     later_bounce = event(126, "bounce", "bounce")
     knots = {
         **_START_POS,
@@ -733,7 +733,7 @@ def test_rally_cannot_advance_past_terminal_landing_or_gap(
 
 @pytest.mark.parametrize("mode", get_args(InputMode))
 def test_net_in_and_second_bounce_establish_unreturned(mode: InputMode) -> None:
-    net = event(55, "net", "net_in" if mode == "oracle_v4" else None)
+    net = event(55, "net", "net_in" if mode == "annotation_oracle" else None)
     first, second = event(72, "bounce", "bounce"), event(94, "bounce", "bounce")
     events = [*_START, net, first, second]
     knots = {
@@ -771,7 +771,7 @@ def test_net_contact_requires_support_from_own_side_bounce_in_auto() -> None:
 
 @pytest.mark.parametrize(
     ("excluded_reason", "dead_ball_ids"),
-    [("dead_ball", ()), ("V4 exclusion annotation", ("e34",))],
+    [("dead_ball", ()), ("annotation exclusion annotation", ("e34",))],
     ids=["explicit-dead-ball", "source-outside-point"],
 )
 def test_first_fault_and_let_keep_separate_serve_numbers_across_dead_ball(
@@ -836,7 +836,7 @@ def test_second_serve_requires_continuity_from_the_first_fault(
     fault = event(36, "bounce", "bounce")
     dead = replace(event(44, "bounce"), in_point=False, excluded_reason="dead_ball")
     second = event(92, "shot", "serve_overhead", 1)
-    end = event(113, "net", "net_fault" if mode == "oracle_v4" else None)
+    end = event(113, "net", "net_fault" if mode == "annotation_oracle" else None)
     events = [_SERVE, fault, dead]
     if interruption is not None:
         events.append(interruption)
@@ -999,7 +999,7 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
         (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, False, True),
         (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, False, True),
         (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, True, True),
-        (-6.30, 0.16, True, None, "oracle_v4", False, False, False),
+        (-6.30, 0.16, True, None, "annotation_oracle", False, False, False),
         (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, False, False),
     ],
     ids=[
@@ -1009,7 +1009,7 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
         "missing-reply",
         "gap-before-reply",
         "bounded-gap-before-reply",
-        "oracle-v4-unchanged",
+        "annotation-oracle",
         "detailed-service-line-disabled",
     ],
 )

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { decodeRallyScene, SCENE_SCHEMA, type SceneDescriptor } from "../src/lib/scene-asset";
 
-const V6_MANIFEST_SHA256 = "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955";
+const MATCH_MANIFEST_SHA256 = "c3ee49b4fcc22caae339472cd7a9e4501a28c8de9e61eee981890a3e6a3d3f2a";
 
 /** Two frames, one player, two points: values chosen so every index is distinct. */
 function tiny(): { descriptor: SceneDescriptor; buffer: ArrayBuffer } {
@@ -67,7 +67,7 @@ test("the committed rally asset decodes and matches its recorded digest and sour
   const descriptor = JSON.parse(readFileSync(new URL("../public/scene/rally.json", import.meta.url), "utf8"));
   const bytes = readFileSync(new URL(`../public/scene/${descriptor.payload.file}`, import.meta.url));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), descriptor.payload.sha256);
-  assert.equal(descriptor.source.manifest_sha256, V6_MANIFEST_SHA256);
+  assert.equal(descriptor.source.manifest_sha256, MATCH_MANIFEST_SHA256);
   const scene = decodeRallyScene(descriptor, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   assert.equal(scene.bodies.length, scene.frameCount * scene.playerCount * scene.pointsPerBody * 3);
   assert.ok(scene.events.some((e) => e.kind === "bounce"));

@@ -574,7 +574,7 @@ def test_cli_reports_legacy_and_exits_nonzero(tmp_path: Path) -> None:
     assert report["stale_worktrees"] == []
     assert isinstance(report["unreadable_processes"], list)
     refused = subprocess.run(
-        dev_command("ops", "legacy", "dispatcher"),
+        dev_command("ops", "legacy", "cleanup"),
         cwd=repo,
         capture_output=True,
         text=True,

@@ -69,7 +69,7 @@ _GT = {
     "point_winner": ("projects_json",),
     "terminal_cause": (*_GT_TERMINAL, *GT_SOURCE_KINDS),
     "line_call": ("geometry", *_GT_TERMINAL, *GT_SOURCE_KINDS),
-    "serve_attempt": ("manual_confirmed", "derived_v4_score", *GT_SOURCE_KINDS),
+    "serve_attempt": ("manual_confirmed", "derived_annotation_score", *GT_SOURCE_KINDS),
 }
 # The point state machine decides the winner, terminal cause and serve
 # attempts. Score reconstruction is a separate estimator.

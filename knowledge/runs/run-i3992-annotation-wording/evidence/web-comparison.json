@@ -1,0 +1,290 @@
+{
+  "api_field_differences": {},
+  "metric_cells": {
+    "added": 0,
+    "changed_filter_provenance": {
+      "confirmation_evidence": 0,
+      "generation": 0,
+      "input_policy": 0
+    },
+    "changed_snapshot_fields": {
+      "bin_version": 0,
+      "denominator": 0,
+      "estimate_kind": 0,
+      "lower_bound": 0,
+      "numerator": 0,
+      "status": 0,
+      "upper_bound": 0,
+      "value": 0
+    },
+    "common": 3412,
+    "removed": 0,
+    "value_changes_by_metric": {}
+  },
+  "postgres_cleanup": {
+    "baseline": true,
+    "candidate": true
+  },
+  "provenance": {
+    "derived_pins": {
+      "c16_sha256": [
+        "d4466feffbe6e7a736d302bc10bad3ed4fee284c71101838e0a9656beef92e22",
+        "7c9724e85e2dc92aa29b00b2a51c470a630229d7f2b524402528fc55b10fd582"
+      ],
+      "match_checksums_sha256": [
+        "8f0b56697256bc0b7eb3d1cda4c99a64c1848e92cb37d64572d140248641d100",
+        "e73d4ce5b4ce3f08ea5de0cd0d951f2641c2ce80f343527f0f98ffcff95cd390"
+      ],
+      "projection_sha256": [
+        "8816d73122f9bfc52b8ad7ca8037a1cd08f779a06c2d37041c8e23b8ad10bd77",
+        "54495a5711946eb4e92e2c0f1ab228b55fb37cb9b2c80d58afa180969209f565"
+      ],
+      "sequence_input_sha256": [
+        "23d277e5bfdee2e6759cdb368ed76c03ae9f578cbcdb78bbed94b6f237d8a8fa",
+        "e95f2bad8af5ddb5e9870556807c3738d38217d6781dc8adffc391eb65565cb3"
+      ]
+    },
+    "publication": {
+      "content_fingerprint_changes": [
+        "ball_events",
+        "clips",
+        "event_streams",
+        "flight_arcs",
+        "ingest_runs",
+        "match_contexts",
+        "match_sequence_runs",
+        "metric_snapshots",
+        "player_identity_maps",
+        "player_position_samples",
+        "point_outcome_gt_labels",
+        "point_outcome_gt_releases",
+        "shot_geometry_features",
+        "shot_hitter_estimates",
+        "team_pair_assignments"
+      ],
+      "row_inventories_compared": 23,
+      "row_version_changes": [
+        "court_net_profiles",
+        "flight_arcs",
+        "net_plane_crossings",
+        "player_identity_maps",
+        "shot_geometry_features",
+        "team_pair_assignments"
+      ]
+    },
+    "scene": {
+      "clips_checked": 69,
+      "index_revision_increment": 2,
+      "recorded_legacy_hash_fields": [
+        "annotation_benchmark_sha256",
+        "annotation_schema_sha256",
+        "initial_annotation_sha256",
+        "source_annotation_sha256"
+      ]
+    }
+  },
+  "source_head": "259f5a4fffcb65d1ecedfbc5f70446b4c9176ad4",
+  "statistics_field_differences": {},
+  "tables": {
+    "public.alembic_version": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "public.ball_events": {
+      "count": 913,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.clips": {
+      "count": 69,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.court_net_profiles": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.event_streams": {
+      "count": 69,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.fact_test_score_receipts": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "public.flight_arcs": {
+      "count": 982,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.ingest_runs": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.match_contexts": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.match_sequence_options": {
+      "count": 485,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.match_sequence_points": {
+      "count": 69,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.match_sequence_runs": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.match_sequence_transitions": {
+      "count": 114,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.metric_snapshots": {
+      "count": 3412,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.net_plane_crossings": {
+      "count": 982,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.organizations": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.player_identity_maps": {
+      "count": 276,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.player_position_samples": {
+      "count": 1580,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.point_outcome_gt_labels": {
+      "count": 69,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.point_outcome_gt_releases": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.point_outcome_gt_serve_attempts": {
+      "count": 94,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.point_outcome_predictions": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "public.point_score_predictions": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "public.points": {
+      "count": 69,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.published_match_summaries": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.serve_attempts": {
+      "count": 94,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.shot_geometry_features": {
+      "count": 330,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.shot_hitter_estimates": {
+      "count": 330,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.team_memberships": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "public.team_pair_assignments": {
+      "count": 253,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.teams": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": true
+    },
+    "public.users": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.access_requests": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.account_players": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.accounts": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.alembic_version": {
+      "count": 1,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.match_grants": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.media_consents": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.player_profiles": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    },
+    "tennis_web.sessions": {
+      "count": 0,
+      "different_fields": {},
+      "row_ids_equal": null
+    }
+  }
+}

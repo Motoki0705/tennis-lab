@@ -220,7 +220,7 @@ def test_overlapping_clips_count_the_same_physical_prediction_once() -> None:
         ),
     )
     truth = choose_reference(
-        first.kind, (Witness("shot", "v4_contact", {}),), same_source=False
+        first.kind, (Witness("shot", "annotated_contact", {}),), same_source=False
     )
     refs = {row.id: truth for row in (first, second)}
     scope = Scope(1, 1, 1)
@@ -280,7 +280,7 @@ def test_autonomous_event_matching_does_not_use_the_answer_or_cross_clips() -> N
             "source_event_id": "e1",
             "frame": frame,
             "kind": kind,
-            "adopted_in_v4": True if annotation else None,
+            "adopted": True if annotation else None,
             "in_point": True,
             "event_source": "annotation" if annotation else "rule",
             "status": "certain",
@@ -546,7 +546,7 @@ def test_sequence_scoring_team_uses_split_local_project_anchors_as_shared_eviden
                 "frame_uncertainty": 1,
                 "court_side": -1,
                 "event_source": "annotation",
-                "adopted_in_v4": True,
+                "adopted": True,
                 "in_point": True,
                 "status": "certain",
                 "source_event_id": "e1",
@@ -677,7 +677,7 @@ def _annotated_event(row_id: int, source_id: str, frame: int, kind: str) -> Reco
         "kind": kind,
         "status": "certain",
         "event_source": "annotation",
-        "adopted_in_v4": True,
+        "adopted": True,
         "in_point": True,
     }
 
@@ -699,7 +699,7 @@ def test_court_side_reference_requires_a_known_side(
                 **annotation,
                 "id": 10,
                 "event_source": "rule",
-                "adopted_in_v4": None,
+                "adopted": None,
                 "court_side": 1,
             }
         ],
@@ -734,7 +734,7 @@ def _gt_serve(**updates: Any) -> Record:
     }
 
 
-def test_v4_return_witness_tracks_shared_events_across_ingests(
+def test_annotated_return_witness_tracks_shared_events_across_ingests(
     point_oracle: dict[str, list[Record]],
 ) -> None:
     events = [
@@ -758,7 +758,7 @@ def test_v4_return_witness_tracks_shared_events_across_ingests(
     fact = replace(
         fact,
         subject=replace(fact.subject, event_id=10),
-        source=FactSource("serve_attempts", 5, SourceKind.DERIVED_V4_SCORE, "result"),
+        source=FactSource("serve_attempts", 5, SourceKind.DERIVED_ANNOTATION_SCORE, "result"),
     )
     refs = References(target, point_oracle, {}, "c" * 64, _POLICY)
     assert refs.for_record(fact).status == ReferenceStatus.SAME_SOURCE

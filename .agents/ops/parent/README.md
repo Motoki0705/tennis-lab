@@ -136,7 +136,7 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 ## 引継ぎ時の運用通知
 
-`handoff --accept` は、対象親の進行・ワーカー結果・main CIの未対応分を受領側に引き継ぐ。元の配送キーと対応済みの記録を保持し、受領側の担当世代で提示・受領を照合する。`status` で `progression_notifications`、`worker_results`、`main_ci_pending` を確認できる。掲示板の投稿の寿命はセッションの名前割当に従う。[レビュー進行](../review/README.md#手動親への通知) · [main CI](../ci_watch/README.md)
+`handoff --accept` は、対象親の進行・ワーカー結果の未対応分を受領側に引き継ぐ。元の配送キーと対応済みの記録を保持し、受領側の担当世代で提示・受領を照合する。`status` で `progression_notifications`、`worker_results` を確認できる。掲示板の投稿の寿命はセッションの名前割当に従う。[レビュー進行](../review/README.md#手動親への通知)
 
 ## 計測（PARENT_METRICS_FILE）
 
@@ -246,7 +246,7 @@ agyの識別情報がある `status` は、ホスト祖先・会話ロック・t
 
 ## 改善提案の期限
 
-期限処理は日次jobとしてcheckoutを固定する。手元でhelpを読む場合も、repoのcheckoutで同じ入口を使う。
+期限処理の日次timerは撤去済みで、`tl parent improvement-expire` を手動で実行する（[撤去済みunit](../ops_control/README.md#撤去済みunit)）。
 
 ```bash
 tl parent improvement-expire --help
@@ -268,7 +268,7 @@ tl parent improvement-expire --help
 - `empathize` のJSONは `evidence` と `note`。投稿済みの親からの共感や自己共感は、記録済みのコメントURL付きで拒否する。追加と共感は現在期間のopenなIssueに限る。
 - `take` は選んだ項目を担当中の `issue:parent` へ結び付ける。open/closedどちらにも書き込める。別の親による取り組み先も保持する。
 
-書き込みは担当中のセッションと `--parent` を照合する。タイマーと親CLIはリポジトリごとの操作ロック、Issue作成receipt、コメント投稿の試行と確認結果を `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-feedback/` で共有する。
+書き込みは担当中のセッションと `--parent` を照合する。期間ローテーションの毎時timerは撤去済みで、`feedback-rotate` は手動で実行する（[撤去済みunit](../ops_control/README.md#撤去済みunit)）。`feedback-rotate` と親CLIはリポジトリごとの操作ロック、Issue作成receipt、コメント投稿の試行と確認結果を `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-feedback/` で共有する。
 イベントコメントのマーカーには、POST前に記録した一意の `nonce` が付く。投稿応答を失った場合は、認証アカウントのコメント一覧に同じマーカーが見つかった時点でコメントIDを確定する。
 `list` は照合を待っている `pending_comment_nonce` と、一覧にまだ現れない `pending_comment_ids` を返す。どちらかが残る間は、そのIssueへの追記・共感・取り組み先の記録を保留し、`snapshot` は `null` になる。
 書き込みごとにコメントから本文の一覧を再生成する。本文はUTF-8で48,000バイトを上限とし、共感数順に掲載できる項目を載せる。残りの件数と全項目を読むコマンドを本文に示す。

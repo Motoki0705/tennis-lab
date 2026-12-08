@@ -97,7 +97,7 @@ def point_moments(point: CanonicalPoint, clip_events: list[Row]) -> Iterator[Mom
     has_serve = False
     for shot in point.shots:
         # Contact rows come from the same canonical point as the Web shot list.
-        # In particular, an annotation rejected by V4 is not an extra contact.
+        # Excluded annotations do not contribute extra contacts.
         if shot.exclusion is not None:
             continue
         event = shot.views[0].event

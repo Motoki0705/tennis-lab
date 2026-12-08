@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, insert, select, update
 
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
-from src.tennis_scene.analytics.ingest.annotation import V4Clip
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.store import (
     _insert,
@@ -112,7 +112,7 @@ def _store_clip(
     owner: int,
     match_id: int,
     sequence_id: int,
-    clip: V4Clip,
+    clip: AnnotatedClip,
     projections: list[Row],
     options: list[Row],
     transitions: list[Row],
@@ -416,7 +416,7 @@ def persist_annotated_sequence(
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
         "video_id": release.video_id,
-        "v4_manifest_sha256": release.manifest_sha256,
+        "match_manifest_sha256": release.manifest_sha256,
         "projects_json_sha256": None,
         "manual_supplement_sha256": None,
         "derived_inputs_sha256": input_sha,
@@ -448,7 +448,7 @@ def persist_annotated_sequence(
         contacts = {
             event.source_event_id: event.frame
             for event in clips[clip_id].events
-            if event.adopted_in_v4
+            if event.adopted
         }
         timed_clip = resolve_clip_timing(views[clip_id]) if bounded else None
         for row in clip_options:

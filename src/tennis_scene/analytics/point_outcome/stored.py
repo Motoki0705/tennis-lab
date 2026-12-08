@@ -4,7 +4,7 @@ The evaluator reads the scope a statistics generation reads, rebuilds each
 stored rule outcome and scores winners, causes, terminal times and score
 chains with :func:`evaluate`. It adds the facts that only the stored stream
 has: point boundaries, matched serve attempts and the scoring teams mapped
-from court sides. References come from the frozen V4 projects and terminal
+from court sides. References come from the confirmed score ledger and terminal
 GT; they are read only here, after inference.
 """
 
@@ -195,7 +195,7 @@ def read_persisted_run(records: Rows) -> PersistedRun:
     if by_clip or len(clips) != len(records["clips"]):
         raise ValueError("Stored points must belong to unique run clips")
     return PersistedRun(
-        run["id"], run["v4_manifest_sha256"], boundaries, inference, clips
+        run["id"], run["match_manifest_sha256"], boundaries, inference, clips
     )
 
 
@@ -268,7 +268,7 @@ def _clip_row(
     boundaries: BoundaryKind,
     observations: ServeObservations | None,
 ) -> dict[str, Any]:
-    clip = scored.v4
+    clip = scored.annotated_clip
     gt = truth.points[clip.clip_id]
     events = {event.source_event_id: event for event in clip.events}
     serves = [
@@ -498,24 +498,24 @@ def evaluate_persisted(
     *, serve_observations: ServeObservations | None = None,
 ) -> dict[str, Any]:
     """Score one stored Auto stream on every split of the frozen reference."""
-    scored = {clip.v4.clip_id: clip for clip in video.clips}
+    scored = {clip.annotated_clip.clip_id: clip for clip in video.clips}
     if run.clips.keys() != scored.keys():
         raise ValueError("The Auto ingest and the reference cover different clips")
     if serve_observations is not None and not serve_observations.keys() <= scored.keys():
         raise ValueError("Serve observations refer to a clip outside the reference")
     for clip_id, stored in run.clips.items():
-        clip = scored[clip_id].v4
+        clip = scored[clip_id].annotated_clip
         if (stored.split, stored.fps, stored.num_frames) != (
             clip.split,
             clip.clip.fps,
             clip.clip.num_frames,
         ):
-            raise ValueError(f"{clip_id}: stored timebase or split differs from V4")
+            raise ValueError(f"{clip_id}: stored timebase or split differs from the match input")
     eligibility = point_eligibility(video)
     rows = [
-        _clip_row(clip, run.clips[clip.v4.clip_id], gt, run.boundaries, serve_observations)
+        _clip_row(clip, run.clips[clip.annotated_clip.clip_id], gt, run.boundaries, serve_observations)
         for clip in video.clips
-        if eligibility[clip.v4.clip_id][1]
+        if eligibility[clip.annotated_clip.clip_id][1]
     ]
     groups = {
         "overall": rows,

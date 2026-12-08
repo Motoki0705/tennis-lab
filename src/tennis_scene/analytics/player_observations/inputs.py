@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
 )
-from src.tennis_scene.analytics.ingest.annotation import V4Clip, V4Release
+from src.tennis_scene.analytics.ingest.annotation import AnnotatedClip, AnnotatedMatch
 from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.point_outcome.inputs import (
     read_observations,
@@ -50,7 +50,7 @@ class IdentityInput:
 
 @dataclass(frozen=True, slots=True)
 class FrozenWindow:
-    timeline: V4Clip
+    timeline: AnnotatedClip
     scene: HitterScene
     identities: list[IdentitySpan]
     placed: NDArray[np.bool_] | None
@@ -60,7 +60,7 @@ class FrozenWindow:
 @dataclass(frozen=True, slots=True)
 class FrozenInputs:
     inventory: MatchInventory
-    release: V4Release
+    release: AnnotatedMatch
 
     @property
     def root(self) -> Path:

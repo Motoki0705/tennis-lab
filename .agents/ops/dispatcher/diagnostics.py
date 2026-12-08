@@ -10,8 +10,8 @@ from lib.state_files import StateFileError
 from parent.state import RegistryStateError
 
 README = ".agents/ops/dispatcher/README.md"
-STOP = "Stop the dispatcher with `spin ops off dispatcher`."
-CHECK_STATE = "Check `spin ops status dispatcher` before restarting."
+STOP = "Stop the dispatcher with `tl dispatcher shutdown`."
+CHECK_STATE = "Check `tl dispatcher status` before restarting."
 RESTORE_STATE = (
     f"{STOP} Confirm writers have stopped. Inspect the entry without following links, "
     f"preserve it, and restore a verified backup. {CHECK_STATE}"

@@ -187,7 +187,7 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     ]
     shot = next(event for event in clip_events if event["kind"] == "shot")
     assert shot["event_stream_id"] == stream["id"]
-    assert shot["adopted_in_v4"] is None and shot["statistical_eligible"]
+    assert shot["adopted"] is None and shot["statistical_eligible"]
     assert 0 < shot["confidence"] < 1
     assert any(row["status"] == "crossed" for row in saved["net_plane_crossings"])
     attributed = next(

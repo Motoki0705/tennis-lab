@@ -216,10 +216,11 @@ def rule_stream(observed: ObservationClip) -> EventStream:
 def refined_rule_stream(
     observed: ObservationClip, profile: CourtNetProfile, *, match_format: MatchFormat = "doubles"
 ) -> EventStream:
-    return refine_contacts(
+    refined: EventStream = refine_contacts(
         observed, rule_stream(observed), profile,
         expected_players=2 if match_format == "singles" else 4,
     )
+    return refined
 
 
 def replay_contacts(
@@ -381,7 +382,7 @@ def stored_rule_contact_sha256(
             raise ValueError(f"Stored rule contact {row['id']} disagrees with its detector evidence")
         events.append(StreamEvent(
             contact,
-            eligible, adopted_in_v4=row["adopted_in_v4"], confidence=row["confidence"],
+            eligible, adopted=row["adopted"], confidence=row["confidence"],
             evidence=evidence,
         ))
     rebuilt = EventStream(

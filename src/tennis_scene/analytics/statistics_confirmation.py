@@ -336,8 +336,8 @@ CONFIRMATION_POLICIES: Mapping[str, ConfirmationPolicy] = MappingProxyType(
             "subject_losses_with_a_reviewed_or_rule_termination_classification",
             {**_REVIEWED_TERMINATION, R.GT_TERMINAL: _GT_POINT_REVIEW, **_RULE_TERMINAL_COUNT},
             {
-                R.NET_STOP: "The V4-only net route cannot classify other terminal causes.",
-                R.NET_DOUBLE_FAULT: "The V4-only fault sequence cannot classify other terminal causes.",
+                R.NET_STOP: "The annotation-only net route cannot classify other terminal causes.",
+                R.NET_DOUBLE_FAULT: "The annotation-only fault sequence cannot classify other terminal causes.",
                 R.REVIEWED_DF: "A reviewed second fault can supply the point's DF fact, but attempts alone cannot classify other terminal causes.",
             },
         ),

@@ -69,7 +69,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
     video = read_scores(release, fixture.match_directory, fixture.resolver())
     ingest = persist_ingest(postgres_db, owner, prepare_ingest(video, None, {}))
     run_id = ingest["ingest_run_id"]
-    clips = {clip.v4.clip_id: clip for clip in video.clips}
+    clips = {clip.annotated_clip.clip_id: clip for clip in video.clips}
     clip_id = next(iter(clips))
     point_table = Base.metadata.tables["points"]
     # 0005 adds the rule-point columns. Compare the columns that 0002 keeps.
@@ -78,6 +78,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
         for column in point_table.c
         if column.name not in ("outcome_prediction_id", "evidence_json")
     ]
+    assert main(["db", "downgrade", "0002"]) == 0
     with postgres_db.connect() as connection:
         before = connection.execute(select(*ledger).order_by(point_table.c.id)).all()
 
@@ -89,7 +90,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
             "point",
             clips[clip_id].match_point_key,
             "fixture-v1",
-            "oracle_v4",
+            "annotation_oracle",
             "1" * 64,
             {"source": "fixture"},
             PointOutcome(
@@ -103,9 +104,9 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
             ),
         )
     }
-    predictions: dict[InputMode, dict[str, Prediction]] = {"oracle_v4": by_clip}
+    predictions: dict[InputMode, dict[str, Prediction]] = {"annotation_oracle": by_clip}
     scores: dict[InputMode, dict[AnchorPolicy, ScoreChain]] = {
-        "oracle_v4": score_chains(video, {clip_id}, by_clip)
+        "annotation_oracle": score_chains(video, {clip_id}, by_clip)
     }
     args = (postgres_db, owner, run_id, video, predictions, scores)
     assert persist_predictions(*args, splits=("train",)) == {
@@ -197,7 +198,7 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
         for row in exported["ball_events"]
         if row["clip_id"] == clip["id"] and row["source_event_id"] == "e003"
     )
-    assert (event["adopted_in_v4"], event["in_point"], event["point_id"]) == (
+    assert (event["adopted"], event["in_point"], event["point_id"]) == (
         True,
         False,
         None,

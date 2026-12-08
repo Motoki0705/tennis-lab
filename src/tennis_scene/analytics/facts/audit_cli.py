@@ -102,7 +102,7 @@ def _read(
 def _validate_timeline(tables: Tables, benchmark: IdentityBenchmark) -> Record:
     runs: Sequence[Record] = tables["ingest_runs"]
     [run] = runs
-    if run["v4_manifest_sha256"] != benchmark.manifest_sha256:
+    if run["match_manifest_sha256"] != benchmark.manifest_sha256:
         raise ValueError("Audit scope differs from the requested benchmark SHA-256")
     if {row["clip_id"] for row in tables["clips"]} != benchmark.clips.keys():
         raise ValueError("Audit scope differs from the benchmark clip inventory")
@@ -130,7 +130,7 @@ def _select_gt(tables: Tables, sha: str) -> dict[str, list[Record]]:
     ]
     if len(releases) != 1:
         raise ValueError(
-            "Reference scope requires one stored outcome GT v2 release with this SHA-256"
+            "Reference scope requires one stored reviewed outcome reference with this SHA-256"
         )
     labels = [
         row
