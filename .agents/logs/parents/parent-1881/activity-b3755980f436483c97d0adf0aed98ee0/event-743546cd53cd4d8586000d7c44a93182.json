@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "90afbbca79ac4dba8a1947dbfb4ce1f5",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review_tools.ci_jobs; artifact=retrieval received receipt; content_sha256=33b1e18688f99d5b8b3f0c9a92e13d8d0642b61a459842ba3cbd604bfb730434; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "failure",
+      "summary": "review_tools.ci_jobs: failure; error=UNSUPPORTED_GH_VERSION",
+      "verifies": []
+    },
+    "id": "743546cd53cd4d8586000d7c44a93182",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b3755980f436483c97d0adf0aed98ee0",
+      "delegation": null,
+      "issue": null,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "c852a32e2ab441bea361e7903b9c9566"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T18:27:18.758165+00:00"
+      },
+      "recorded_at": "2026-11-12T18:27:18.758179+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

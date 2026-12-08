@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "3586a0763007e669c45506cd0b7667699917757e085fa532d40dc4809bea21ff",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3841"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ccf03d05e78f4682b489f1b90fc005c7",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3841"
+        }
+      ],
+      "reason": "子Issueにない文脈だけを書きます。\n\n- 受領と進行の現在の形は PR #3725・#3764・#3768・#3791（いずれもマージ済み）を参照してください。過去の完了通知が先に返る問題への対処は #3764 に入っています。\n- 対象の2本の進行は、親 #3700 の担当に登録されたレビュー進行のうち PR 3767 と PR 3791 を対象とするものです。実環境のstate（`[local path]`）は読み取り専用で、照合は写しで行ってください。2本とも親が進行を指定して受領済みなので、写しでは受領の記録を外して再現してください。\n- 定期回収タイマー（`parent-publications`）が5分ごとに動いています。停止や変更はしないでください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ad16bdc458da447287e5f513a60469b4",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=72a082ab9b11752190d8e024fb4917a3882f3f944a1bc8410a6afed52d3509cc; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7eb11975cb9747dfb4c653fe8df29833",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "1dc33de93d1149929451bd50679e3d8d",
+      "delegation": null,
+      "issue": 3841,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T23:46:01.000307+00:00"
+      },
+      "recorded_at": "2026-12-07T23:46:01.000327+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

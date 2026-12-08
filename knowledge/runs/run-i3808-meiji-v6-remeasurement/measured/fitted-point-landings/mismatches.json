@@ -1,0 +1,366 @@
+{
+  "annotated_sequence": [
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/249/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 525,
+          "start_frame": 0,
+          "stop_frame_exclusive": 272
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 526,
+          "start_frame": 272,
+          "stop_frame_exclusive": 276
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 528,
+          "start_frame": 277,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_04"
+    },
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/250/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 529,
+          "start_frame": 0,
+          "stop_frame_exclusive": 268
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 531,
+          "start_frame": 276,
+          "stop_frame_exclusive": 277
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 533,
+          "start_frame": 295,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_02"
+    },
+    {
+      "cause": "サーブ e001 への返球 e003 が in の参照を作る。同じ試行の GT v2 は unknown。旧版は in と out_long の両方を残した。今回の接地は e002 の145.518フレーム、Y=6.821 m、Y誤差±0.360 m。6.400 mのサービスラインにボール半径0.033 mを加えた境界から、誤差範囲の手前端が0.029 m外にある。",
+      "clip": "clip_026",
+      "fact_id": "shot_geometry_features/135/landing_result/landing_result",
+      "frame": 100,
+      "kind": "landing_result",
+      "new_in_after": true,
+      "proposed_action": "e002 の接地と最初のサーブ試行の扱いを複数視点で確認する。映像から確定できない場合は、返球だけで補った参照と当該着弾の採用を保留する。",
+      "reference": "in",
+      "reference_evidence": [
+        {
+          "detail": "serve",
+          "frame": 100,
+          "reference_event_id": 1183,
+          "source_event_id": "e001"
+        }
+      ],
+      "reference_source": "returned_in",
+      "split": "train",
+      "value": "out_long"
+    }
+  ],
+  "auto": [
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/249/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 525,
+          "start_frame": 0,
+          "stop_frame_exclusive": 272
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 526,
+          "start_frame": 272,
+          "stop_frame_exclusive": 276
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 528,
+          "start_frame": 277,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_04"
+    },
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/250/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 529,
+          "start_frame": 0,
+          "stop_frame_exclusive": 268
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 531,
+          "start_frame": 276,
+          "stop_frame_exclusive": 277
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 533,
+          "start_frame": 295,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_02"
+    },
+    {
+      "cause": "GT v2 は目視でレットを選んだ。Auto は83フレームのサーブから132フレームのバウンドまでにネット接触を保存せず、サービスボックス内の着弾から in と判定した。",
+      "clip": "clip_009",
+      "fact_id": "serve_attempts/11/result/serve_result",
+      "frame": 83,
+      "kind": "serve_result",
+      "new_in_after": false,
+      "proposed_action": "83〜132フレームのネット通過を映像と3Dの速度で照合し、接触を確認した場合はレットとして記録する。",
+      "reference": "let",
+      "reference_evidence": [
+        {
+          "evidence_ball_event_ids": [],
+          "frame": 85,
+          "gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+          "reference_event_id": 931,
+          "result_basis": "selected_visual_observation",
+          "result_evidence_reason": null,
+          "row_id": 11,
+          "table": "point_outcome_gt_serve_attempts"
+        }
+      ],
+      "reference_source": "outcome_gt_v2",
+      "split": "train",
+      "value": "in"
+    },
+    {
+      "cause": "GT v2 は目視でレットを選んだ。Auto は109フレームのサーブから153フレームの確定バウンドまでにネット接触を保存せず、サービスボックス内の着弾から in と判定した。",
+      "clip": "clip_012",
+      "fact_id": "serve_attempts/15/result/serve_result",
+      "frame": 109,
+      "kind": "serve_result",
+      "new_in_after": false,
+      "proposed_action": "109〜153フレームのネット通過を映像と3Dの速度で照合し、接触を確認した場合はレットとして記録する。",
+      "reference": "let",
+      "reference_evidence": [
+        {
+          "evidence_ball_event_ids": [],
+          "frame": 110,
+          "gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+          "reference_event_id": 988,
+          "result_basis": "selected_visual_observation",
+          "result_evidence_reason": null,
+          "row_id": 16,
+          "table": "point_outcome_gt_serve_attempts"
+        }
+      ],
+      "reference_source": "outcome_gt_v2",
+      "split": "val",
+      "value": "in"
+    },
+    {
+      "cause": "GT v2 は176フレームの試行を目視でレットとした。Auto の174フレームのサーブにはネット接触が結び付かず、331フレームのバウンドを使いワイドのフォールトを確定した。",
+      "clip": "clip_035",
+      "fact_id": "serve_attempts/42/result/serve_result",
+      "frame": 174,
+      "kind": "serve_result",
+      "new_in_after": false,
+      "proposed_action": "最初の試行でネット接触と最初の着弾を映像から対応づけ、その裏付けが取れるまで試行結果を保留する。",
+      "reference": "let",
+      "reference_evidence": [
+        {
+          "evidence_ball_event_ids": [],
+          "frame": 176,
+          "gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+          "reference_event_id": 1316,
+          "result_basis": "selected_visual_observation",
+          "result_evidence_reason": null,
+          "row_id": 50,
+          "table": "point_outcome_gt_serve_attempts"
+        }
+      ],
+      "reference_source": "outcome_gt_v2",
+      "split": "train",
+      "value": "fault"
+    },
+    {
+      "cause": "Auto は174フレームの前試行をフォールトとしたため試行番号を進めた。目視参照の前試行はレットで、1108フレームの再試行では1本目のまま。",
+      "clip": "clip_035",
+      "fact_id": "serve_attempts/43/serve_number/serve_number",
+      "frame": 1106,
+      "kind": "serve_number",
+      "new_in_after": false,
+      "proposed_action": "直前のレットを確認して同じ試行番号を引き継ぐ。前試行が保留なら後続番号も保留する。",
+      "reference": 1,
+      "reference_evidence": [
+        {
+          "evidence_ball_event_ids": [],
+          "frame": 1108,
+          "gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+          "reference_event_id": 1336,
+          "result_basis": "unknown",
+          "result_evidence_reason": "terminal_gt_visual_serve_result_unknown",
+          "row_id": 51,
+          "table": "point_outcome_gt_serve_attempts"
+        }
+      ],
+      "reference_source": "outcome_gt_v2",
+      "split": "train",
+      "value": 2
+    }
+  ],
+  "reviewed_sequence": [
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/249/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 525,
+          "start_frame": 0,
+          "stop_frame_exclusive": 272
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 526,
+          "start_frame": 272,
+          "stop_frame_exclusive": 276
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 528,
+          "start_frame": 277,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_04"
+    },
+    {
+      "cause": "確定した割当が区間内で切り替わる参照をまたいでいる",
+      "clip": "clip_062",
+      "fact_id": "player_identity_maps/250/global_player_id/player_identity",
+      "frame": 0,
+      "kind": "player_identity",
+      "new_in_after": false,
+      "proposed_action": "参照の切替フレームで区間を分け、再連結の裏付けがない区間を保留する",
+      "reference": [
+        "player_02",
+        "player_04"
+      ],
+      "reference_evidence": [
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 529,
+          "start_frame": 0,
+          "stop_frame_exclusive": 268
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 531,
+          "start_frame": 276,
+          "stop_frame_exclusive": 277
+        },
+        {
+          "identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+          "row_id": 533,
+          "start_frame": 295,
+          "stop_frame_exclusive": 430
+        }
+      ],
+      "reference_source": "annotation_identity",
+      "split": "train",
+      "value": "player_02"
+    },
+    {
+      "cause": "サーブ e001 への返球 e003 が in の参照を作る。同じ試行の GT v2 は unknown。旧版は in と out_long の両方を残した。今回の接地は e002 の145.518フレーム、Y=6.821 m、Y誤差±0.360 m。6.400 mのサービスラインにボール半径0.033 mを加えた境界から、誤差範囲の手前端が0.029 m外にある。",
+      "clip": "clip_026",
+      "fact_id": "shot_geometry_features/135/landing_result/landing_result",
+      "frame": 100,
+      "kind": "landing_result",
+      "new_in_after": true,
+      "proposed_action": "e002 の接地と最初のサーブ試行の扱いを複数視点で確認する。映像から確定できない場合は、返球だけで補った参照と当該着弾の採用を保留する。",
+      "reference": "in",
+      "reference_evidence": [
+        {
+          "detail": "serve",
+          "frame": 100,
+          "reference_event_id": 1183,
+          "source_event_id": "e001"
+        }
+      ],
+      "reference_source": "returned_in",
+      "split": "train",
+      "value": "out_long"
+    }
+  ]
+}

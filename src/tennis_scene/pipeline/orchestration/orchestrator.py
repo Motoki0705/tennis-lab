@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.tennis_scene.match_layout import MatchLayout, split_match_clip_id
 from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -145,9 +146,8 @@ class TennisSceneOrchestrator:
             if people_runtime.get(name) == {"batch_size": default}:
                 del people_runtime[name]
         event = event_config.settings()
-        if event_config.annotation_directory is not None:
-            event["annotation_directory"] = str(event_config.annotation_directory)
-            event["annotation_benchmark_manifest"] = str(event_config.annotation_benchmark_manifest)
+        if event_config.match_directory is not None:
+            event["match_directory"] = str(event_config.match_directory)
         identity = {"schema": "declared_component_pipeline_v1", "code_sha256": self.code_identity,
             "settings": settings, "execution": dict(cfg.component_sources),
             EVENT_DETECTION: event,
@@ -334,13 +334,26 @@ class TennisSceneOrchestrator:
                     completed = workflow.annotate(wait=self.annotation_wait, **options)
                 self.last_receipt["annotation"] = {"status": "complete", "receipt": str(workflow.directory / "annotations.json"),
                     "completion": completed.model_dump(mode="json")}
-                from src.tasks.ball_detection.annotation.video import read_annotation
                 from src.tennis_scene.evaluation.annotation_acceptance import (
                     summarize_video_annotations,
                 )
                 annotation_paths, expected_inputs = workflow.inputs(completed)
+                importer = BallAnnotationImporter(annotation_paths, expected_inputs)
+                try:
+                    match_id, clip_name = split_match_clip_id(source.clip_id)
+                except ValueError:
+                    match_id = None
+                if match_id is not None:
+                    layout = MatchLayout.under(self.config.resolver.roots.data_root, match_id)
+                    if layout.clip_json(clip_name).is_file():
+                        importer = importer.for_match(
+                            layout, source, created_by=workflow.request.configuration.campaign.agent_model,
+                        )
+                        self.last_receipt["annotation"]["ball_positions"] = layout.relative(
+                            layout.ball_positions_json(clip_name),
+                        )
                 counts = summarize_video_annotations(
-                    [read_annotation(p, expected_input=expected_inputs[c], require_complete=True) for c, p in annotation_paths.items()],
+                    [importer.saved_annotation(camera) for camera in source.camera_ids],
                     expected_inputs=tuple(expected_inputs.values()),
                 )
                 write_json_atomic(store.root / "annotation-summary.json", counts)
@@ -353,8 +366,6 @@ class TennisSceneOrchestrator:
                     archive = Path(str(saved["archive"]))
                     self.last_receipt["scene"] = saved
                 else:
-                    annotations, expected = workflow.inputs(completed)
-                    importer = BallAnnotationImporter(annotations, expected)
                     nodes = importer.bind_nodes(nodes)
                     importer.publish(nodes, store, source)
             else:

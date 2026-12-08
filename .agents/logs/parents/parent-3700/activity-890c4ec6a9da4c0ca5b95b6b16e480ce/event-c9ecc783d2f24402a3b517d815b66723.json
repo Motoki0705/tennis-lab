@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "73dd4d46be57f320488569ef88a34dd43d9b2a1049a2818639b21be0683420c0",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3790"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "93d319e0b589415cba336521b15471e0",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3790"
+        }
+      ],
+      "reason": "子Issueにない文脈だけを書きます。\n\n- 先行の子はマージ済みです。委任と受領は PR #3708、重大度の区分は #3712、blockerの直送は #3725・#3768、記録の自動化と受入の雛形は #3739、応答の案内・`inbox`・入力雛形は #3764 を参照してください。CLIの現在の応答とヘルプを実際に実行して確かめたうえで、文書から外せるものを決めてください。\n- 並行して #3755（定期回収の規模、PR #3767）と #3761 の続き（修正ループの上限、閉じたPRの進行終了）が動いています。競合したら取り込んでください。\n- 改訂前の文書の参照回数や親の操作の集計は、親Issue #3700 の本文にあります。\n- 「要点1枚だけを読んだ代理人の試験」は隔離環境で行ってください。実環境のstate（`[local path]`）は読み取り専用です。\n- 文書はこのrepoで働く全ての親（Claude・Codex・agy）が読みます。人間が読んでも分かる平易な日本語にしてください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "21546bb674674f9c8674d1db044fb15c",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=d53e6aa3f8ecac78499a708c4ee717ac8a8f7d3fd9d7db724ba9f907a4b98884; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c9ecc783d2f24402a3b517d815b66723",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "890c4ec6a9da4c0ca5b95b6b16e480ce",
+      "delegation": null,
+      "issue": 3790,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T14:45:00.887399+00:00"
+      },
+      "recorded_at": "2026-12-07T14:45:00.887416+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

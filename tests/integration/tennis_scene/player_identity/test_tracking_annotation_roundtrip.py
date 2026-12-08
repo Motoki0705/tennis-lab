@@ -10,12 +10,12 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
 from src.tennis_scene.analytics.identity.pairs import identity_spans
-from src.tennis_scene.player_identity.meiji_benchmark import (
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     GROUND_TRUTH_SHA256,
     IDENTITY_SCOPE,
     REGISTRY_IDS,
+    V5_MANIFEST_SHA256,
 )
-from src.tennis_scene.player_identity.meiji_tracking_inputs import V5_MANIFEST_SHA256
 from src.tennis_scene.player_identity.tracking_sidecars import (
     write_tracking_annotation_sidecars,
 )

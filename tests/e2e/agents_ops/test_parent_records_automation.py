@@ -252,6 +252,10 @@ raise SystemExit(cli_impl.main())
     assert review["publication_error"] == "publication_failed"
     wait_args = follow(review, "receive-worker")
     assert wait_args[:3] == ("receive-worker", "--run-id", review["review_run_id"])
+    assert any(
+        hint["command"] == "receive-worker" and hint["arguments"] == {"timeout": 300}
+        for hint in review["next_actions"]
+    )
     merged = json.loads(p.cli(*wait_args).stdout)
     merge = merged["event"]
     assert merge["kind"] == "completed" and merge["merges"][0]["head"] == head

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from math import isfinite
 from typing import Any
@@ -14,6 +14,13 @@ from src.tennis_scene.analytics.ingest.input_files import sha256_value
 
 STREAM_KINDS = ("annotation", "rule", "model")
 STREAM_STATUSES = ("complete", "partial", "unavailable")
+REFINED_SOURCE = "analytics.rule_contact_refinement.v2"
+
+
+def validate_contact_refinement_scope(editions: Iterable[tuple[object, object]]) -> None:
+    selected = set(editions)
+    if len(selected) > 1 and any(producer == REFINED_SOURCE for producer, _ in selected):
+        raise ValueError("An Auto ingest cannot mix contact refinement producers or versions")
 
 
 @dataclass(frozen=True, slots=True)

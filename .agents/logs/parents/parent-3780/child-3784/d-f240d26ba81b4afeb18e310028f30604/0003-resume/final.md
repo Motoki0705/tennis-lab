@@ -1,0 +1,7 @@
+`match_001` の69クリップを移行し、移行時の標準API読み込みは全件成功しました。採用中の2,771 componentを収め、選手ID以外の2,484配列は元のexportとSHA-256が一致しました。選手IDには自動連結276行を採用しました。
+
+試合ディレクトリ入力の単体テストは65件が11.60秒で通過しました。初回の旧配置対照DBは、固定基準と集計ポリシーの条件が異なり停止しました。固定基準と同じポリシー未指定の条件で対照DBを再構築しています。全件の再読み込み、マニフェスト、配置回帰、PostgreSQL取り込みの結果を受け取ってから、新配置のWeb用DBを基準と照合します。実装は分岐元 `2b0e7d45d29b208bf6b7c64520c83477de53348d` の作業ツリーにあり、コミットとPRは未作成です。
+
+旧ID対応表を削除するには、ボール再構成の独立テスト6本、イベントVLMの固定予測pack、学習時の評価データ除外の扱いについて親の判断が必要です。該当箇所と影響を子Issueに記録しました。[#3784](https://github.com/Motoki0705/tennis-lab/issues/3784)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T220106Z_23c86f6fdea3_scene-store-match-verification","20261207T220218Z_bdcd2b3c1d4a_scene-store-web-control-no-policy","20261207T221200Z_dd1d54560837_scene-store-affected-pipeline","20261207T223033Z_77acd1f8ceb4_scene-store-match-ingest-db"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"移行ジョブは終了値0。標準APIで69件、非ID配列2,484件のSHA-256一致を確認"},{"status":"passed","summary":"試合ディレクトリ入力の取り込み・スコア評価テスト65件が11.60秒で通過"},{"status":"failed","summary":"初回の旧配置対照DBは集計ポリシーと取り込み来歴の不一致で停止。固定基準と同じポリシー未指定の条件で再構築中"},{"status":"not_run","summary":"新配置のWeb用DBと固定基準の比較、最終pre-commit、push前規約テスト"}]}

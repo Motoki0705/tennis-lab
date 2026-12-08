@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "bc0056b586c54c0fb08f8626cdc0e90a",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge_gate.merge; artifact=evaluation; content_sha256=2af00a9837ee0e3f33be58cf0cab3fef4e425c09bdc9077c4781dff086f5f899; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "921184d2149a49fdb4e94119f68235d5",
+      "repeat": null,
+      "status": "rejected",
+      "summary": "merge_gate.evaluation: pr=1953; decision=blocked; action=blocked; status=None; reasons=('base_not_default_branch', 'pr_outside_review_targets', 'ci_python_missing', 'review_missing')",
+      "verifies": []
+    },
+    "id": "da0c56daa67b423ead9d2b47f6a51cf7",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "939a3c5a8bc14c5eb7dec9e9e0b99537",
+      "delegation": null,
+      "issue": null,
+      "parent": 1893,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-13T03:24:30.395084+00:00"
+      },
+      "recorded_at": "2026-11-13T03:24:30.395099+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

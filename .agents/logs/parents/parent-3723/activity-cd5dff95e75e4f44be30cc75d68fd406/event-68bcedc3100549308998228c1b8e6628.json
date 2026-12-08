@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "b6822972c2647f1ba59ee7f1862cf216ea357aaf6f370a4bf2e1255677d6ed64",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3723"
+        }
+      ],
+      "evaluation": "complete",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "2361f15a5a9a476cacefecc7bb879762",
+          "instruction": "Execute parent.release",
+          "operation": "handoff",
+          "summary": "parent.release",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3723"
+        }
+      ],
+      "reason": "agreement: met — 完了条件9項目をすべて、マージ後の稼働中の掲示板とmainのテストで確認した（各項目の根拠を参照）。子 #3734・#3735・#3736 はcompletedで閉じ、PR #3741・#3746・#3756 は正式レビューのblocker計8件を修正してマージ済み。人間が選んだ3点（「いま」の一覧、稼働していない担当は画面から外すだけ、未登録セッションはtennis-labの会話だけ）のとおりになっている。\nac-1: met — 変更前（調査時、担当中26親・子250件）: [local path] 99.8秒、タブ初回表示の取得55.4秒で、画面の15秒打ち切りにより表示されなかった。変更後（PR #3746・#3756 マージ後の稼働中の掲示板、担当中27親・子259件）: [local path] を5回連続で取得し 1.65〜1.88秒・約197KB・すべてHTTP 200。実ブラウザで実行状況タブを開き、初回表示と10秒更新（35秒間で3回、すべて200）がエラー表示なしで続いた。\nac-2: met — PR #3746 の tests/unit/agents_ops/test_worker_status_safety.py::test_guard_matches_linear_reference が、新しい照合と変更前の逐次の部分一致の合否が同じ入力で一致することを固定している。収集中に他の親へ追加された秘匿値も拒否する（test_worker_status.py::test_cli_rejects_secrets_added_to_an_excluded_parent_during_collection、test_board_web.py::test_execution_rejects_new_private_text_from_an_excluded_parent）。正式レビューのblocker（#3746 B1、#3756 B1）は修正済み。\nac-3: met — 稼働中の掲示板へ [local path] を4件同時に送ると、1件が200（2.09秒）、3件が即時の202（収集中）を返した。実ブラウザで応答を6秒遅らせると「実行状況の応答を待っています」と表示し、親4行・子6行の前回表示を保った。応答を500にすると「実行状況の取得に失敗しました…前回の表示を保持しています。前回取得 ローカル…」を表示し、30秒を超えると「更新が遅れています」を加え、復旧後の次の更新で消えた。\nac-4: met — PR #3756 マージ後の稼働中の掲示板（世代 000095-3d62640f8e8c）を実ブラウザで開き、Herdrで稼働を確認できた親4件が、名前・#番号・識別名・状態（作業中／待機中／完了）・最新の行動1行・時刻つきで並ぶことを確認した。最終更新は 22:16:36 → 22:17:00 → 22:17:29 と10秒周期で進み、親の最新の行動は直前の発言に追従した。\nac-5: met — 同じ画面で、親の下の子の行は6件（実行中5・失敗1）で、同時刻のAPI応答の実行中5・失敗1と一致した。残りは「ターン終了 33　未委任 3」の1行にまとまり、API応答の件数と一致した。開くと親の名前と#番号ごとの一覧になり、10秒更新後も開いたままだった。停止中・更新途絶の子は撮影時の実データになく、PR #3756 の board_execution.cjs が全状態からの表示集合を検証している。\nac-6: met — registryで担当中の親は27件で、実行状況の応答と画面に出るのはHerdrで稼働を確認できた4件。担当登録は変更していない（担当中は調査時の26件に本件を加えた27件）。応答待ちの要対応は5件から2件（人間宛て）、配送の問題は10件から0件になり、稼働していない親宛ての投稿は履歴に入った（PR #3741）。再開時に戻ることは test_board_web.py::test_attention_cursor_tracks_recipient_presence_without_writing、名簿の取得失敗時に稼働中の宛先を履歴に落とさないことは test_malformed_herdr_agent_list_keeps_live_recipient_open が固定している。\nac-7: met — 稼働中の画面の未登録セッションは1件で、調査時の10件（他repoの会話を含む）から減った。repo root・worktree・同名接頭辞の別ディレクトリ・repo外へのsymlink・削除済み・相対・不明の作業ディレクトリは test_board_web.py::test_execution_unregistered_sessions_require_a_repository_directory が検証し、作業ディレクトリは応答に出ない。\nac-8: met — 実データの画像を [local path] に保存した。変更前: before-execution-40s.png（表示されない状態）、3736-before-desktop.png（表示回復後の旧グラフ）。変更後（稼働中の掲示板）: live-final-desktop.png、live-final-groups.png、live-final-mobile.png、live-final-fetch-failure.png。詳細を開いた状態は 3736-final-desktop-detail.png。端末の題名などを含むためrepoには置かず、ローカルに保存した。\nac-9: met — .agents/ops/board/README.md と .agents/ops/worker_status/README.md、テスト（test_board_web.py、test_worker_status.py、board_execution.cjs、board_browser.cjs、test_worker_status_safety.py）を3つのPRで更新した。稼働中の世代の .agents/ops/board・worker_status を検索し、[local path]、「現在のエージェント」、旧グラフのクラス名、herdr=true の記述とコードが0件であることを確認した。[local path] は404を返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "5669b93468b3467bbae759a588024b06",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.release; artifact=operation judgement; content_sha256=4206490b60dbdad8cc3f8d19c5ac7ff2e732cdd8d73b01be8caef04684a7859c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "68bcedc3100549308998228c1b8e6628",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cd5dff95e75e4f44be30cc75d68fd406",
+      "delegation": null,
+      "issue": null,
+      "parent": 3723,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T13:19:39.388281+00:00"
+      },
+      "recorded_at": "2026-12-07T13:19:39.388296+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1,
+      "posix": 5
+    },
+    "replacements": 6,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "75f4737e11174268b1529376d036ba6d"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "標準経路のコードと既定の recipe は変えない。adapter だけで接続できなければ、止めて接続不可の理由を記録する。GPU は短い queue job に限る",
+          "expected_result": "各指摘への対処と証拠、HEAD、CI",
+          "id": "413279f2201d434c8dd7b61dc8c5e2c4",
+          "instruction": "028/cam3 で、TAQ PT16 の detections v2（ViTPose・CLIP・標準 tracker を通す）と native track の v7 を作り、既存の後段で受け付けられるかを確かめる。cpu-upstream.csv の必要な行を run に固定し、再採点がバイト単位で一致することを確かめる。commit・push し、PR 本文を更新する",
+          "operation": "continue_ai",
+          "summary": "primary: major 2件への対処（1視点の Tennis Scene 接続の実行、標準追跡の入力 CSV の固定）",
+          "target": "primary"
+        }
+      ],
+      "reason": "PR #3291 の正式レビュー（round 1、run [private identifier]）は major だった。採点・bootstrap・ID 集計・Pareto は再現され、指摘は2件。両方を採用する。(1) Issue C 節の『代表 clip での接続の試行』について、実行の証拠が無い。4視点から 3D までは見送ったまま、028/cam3 の1視点で、TAQ PT16 の検出置換と検出＋追跡置換を、既存の後段（契約の検査と選手選別）に通す。受入条件を変えて試行まで見送ることはしない。(2) 標準追跡の再採点が、main から辿れない #2460 の commit の CSV に依存している。必要な96行を run に固定し、main と PR だけで再現できるようにする。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=44f5aaf0f04ad5146c406de2d20787b22497821c83a4deb7143830e57112659d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3b6d276422ef487786124862d2052914",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "dca79519175f4e7e93ba26e831c16b13",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T02:39:15.193026+00:00"
+      },
+      "recorded_at": "2026-12-03T02:39:15.193043+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

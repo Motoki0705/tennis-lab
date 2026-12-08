@@ -25,6 +25,7 @@ class ServeEvidenceBasis(StrEnum):
     RETURNED = "returned_after_bounce"
     ACE = "visual_ace"
     VISUAL = "selected_visual_observation"
+    REVIEWED = "human_review_correction"
     UNKNOWN = "unknown"
 
 GroundTruthSource = Literal["ai_draft", "human_reviewed", "human_corrected"]

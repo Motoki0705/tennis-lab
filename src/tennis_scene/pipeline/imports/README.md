@@ -8,6 +8,11 @@ external fixed inputs. Both publish new immutable scene artifacts through
 `bind_import` / `publish_import`. Neither runs GPT, models, calibration, nor
 training-data publication. Workflow/CLI composition belongs to the caller.
 
+For a registered match clip, the annotation workflow writes the completed
+worker revisions to `ai_annotation/ball_positions/clip_NNN.json`. The scene
+import then reads that match document through the shared position reader and
+checks it against the pinned camera media and worker request.
+
 ## Contracts
 
 | Input | Scene artifact schema | Interpretation |
@@ -152,9 +157,11 @@ in frame, and `ball_rejection_code` distinguishes insufficient views (1) from
 a failed geometric solve (7). The immutable `external_ball_positions` component
 also records original pixels and the normalized source visibility.
 
+The command reads match-local `ai_annotation/ball_positions/clip_NNN.json`. Coordinates use half-open image bounds at their saved precision. The document retains reported visibility and confidence. [Format and writer](../../ball_positions.py)
+
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball publish \
-  --dataset "$DATASET" --video video_000 --positions "$POSITIONS" \
+  --match-directory "$MATCH_DIRECTORY" \
   --side-store "$SIDE_STORE" --side-digest "$SIDE_DIGEST" \
   --court-store "$COURT_STORE" --drift-store "$DRIFT_STORE" \
   --report "$REPORT" --clip clip_000 --clip clip_020
@@ -175,7 +182,7 @@ same source revision to finish the switch, or run `restore` as shown below.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.import_external_ball restore \
-  --dataset "$DATASET" --video video_000 --clip clip_000 --clip clip_020
+  --match-directory "$MATCH_DIRECTORY" --clip clip_000 --clip clip_020
 ```
 
 Restore writes the exact previous pointer bytes and removes the new marker

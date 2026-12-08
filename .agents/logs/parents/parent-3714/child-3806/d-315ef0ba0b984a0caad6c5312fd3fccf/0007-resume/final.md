@@ -1,0 +1,5 @@
+train 12点の最小差分を調べ、**11点で得点台帳と一致する変更を特定しました**。1変更が4点、2変更が6点、3変更が1点です。`clip_044` は2回目のバウンド509の後にある打球518を C3 の入力から外すと一致しました。`clip_026` は現 main では人手の列でも `service_box_side_unknown` で保留となり、探索上限までに台帳と一致する差分を見つけられませんでした。 [12点の表と再現手順](https://github.com/Motoki0705/tennis-lab/blob/bb65d0a7fb6590872e0cf3b487cb14f4db5ba308/outputs/issue-3806/minimal-changes-train/report.md)
+
+現行列を土台に、重複統合・種別補正・打球側補正・確度付け・終端後の扱いを個別に比較する train 47点のジョブを登録しました。候補版の単体・回帰134件が通過しました。val の照合は採用候補を固定した後に行います。 [#3806 の進捗](https://github.com/Motoki0705/tennis-lab/issues/3806#issuecomment-7493816992) · [記録専用 PR #3823](https://github.com/Motoki0705/tennis-lab/pull/3823)
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T193644Z_765dc510f474_i3806-refinement-train"]},"pr":3823,"head":"c0640b3644e301702dd03293f7fa8fa0f5db0063","verification":[{"status":"passed","summary":"train 12点の探索を完了。11点で台帳に一致する最小差分を確認し、clip_026の保留と探索範囲を記録"},{"status":"passed","summary":"補正候補と既存の得点判定の単体・回帰134件に合格"},{"status":"not_run","summary":"補正の個別効果を測るtrain 47点のジョブを登録。採用条件とvalの最終照合は未確認"}]}

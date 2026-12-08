@@ -1,0 +1,21 @@
+{
+  "container": "tennis-lab-3714-3773-current-v6",
+  "container_id": "c8c2350617251f714e4fc94b91c8a3f4f01beb280c1f9a43632a9e815e7dcfcc",
+  "port": 32834,
+  "reviewed_database": "tennis_web_dev",
+  "auto_database": "tennis_analytics",
+  "owner": "parent-3714",
+  "volume": "tennis-lab-3714-3773-current-v6",
+  "instance_labels_match": true,
+  "sql_cli_connections_match": true,
+  "existing_volume_probe": {
+    "volume": "tennis-lab-3714-3773-volume-probe-4d845a872990",
+    "invoked_exit_code": 1,
+    "unchanged_volume": true,
+    "container_created": false,
+    "diagnostic": "Provide a new container and volume name."
+  },
+  "inputs_prepared_at_head": "f903242d817412da5c357cc46b157a5869f05814",
+  "terminal_gt_sha256": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+  "preparation_wall_seconds": 1088.129
+}

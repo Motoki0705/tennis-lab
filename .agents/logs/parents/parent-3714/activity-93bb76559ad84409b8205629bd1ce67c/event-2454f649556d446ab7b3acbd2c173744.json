@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "f37ffb9ae9c3e6d16442d49f743c302dabdd0a362f0260a4b23641e5df252401",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3798"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "6ae9bed65a2d487bb8490e9059beb1bf",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3798"
+        }
+      ],
+      "reason": "# 子 #3798 への追加の文脈\n\n子 issue の本文と、下の共通の文脈に従って進める。進め方は任せる。\n\n## この子に固有の補足\n\n- 最初に、現行の規則が reviewed_sequence の train・val 58点のうちどの点を、どの段で止めているかを自分で再現し、親の調査の数（確定29点、保留29点）と合うことを確かめる。合わない場合は、その差を報告に書く。\n- 親の試作は「最後のサーブから始まるラリーの終端で決める」だけの単純な規則で、精度を保証する条件を持たない。本番の規則は、決める根拠（どの観測が、他の説明を排除したか）を証拠に残せる形にする。試作をそのまま移さない。\n- 設計の方向として、現行の「前から順に読み、最初の不確かさで全体を止める」形を、条件の追加で延命するより、点の構造（サーブの試行の列、ラリー、終端）の説明を列挙して、観測と矛盾しない説明が1つに絞れたら確定、絞れなければ保留と予測、という形に作り直すことを勧める。現行の規則の出力（確定29点）を回帰の基準にする。より良い設計があれば、そちらでよい。\n- clip_041（train。2本目のサーブがライン際で、フォールトの判定後も2打続いた。参照はダブルフォールト、信頼度 low）は、規則では確定させない点の基準例にする。clip_006（train。人間の確認と得点台帳が食い違う）も確定させない。\n- #3777 のワーカーの計測コードと結果（案 A・B・C）は、上の固定出力の場所にある。未コミットの成果物なので、必要な部分はこの子の実装と knowledge の記録に取り込む。\n- 試合系列（`point_outcome/sequence/`）の経路選択は、クリップ内の判定が増えれば確定が増える。系列の規則そのものは、保留の予測の順位づけ（子 issue の4）に必要な範囲で変える。\n- 長時間の再実行は `tl parent-local-jobs` を使う。GPU は使わない見込み。\n\n## 土台（共通）\n\n- main は `d65c4b697` 以降。事実台帳は `src/tennis_scene/analytics/facts/`、方針は `facts/policy.py`、3つの読み出しは `facts/readings.py`、監査は `facts audit`。`db_qa` は台帳の教師の読み出しから生成される（#3754、マージ済み）。\n- 進行中の別の子: #3752（統計の採否を台帳の読み出しに一本化。branch `codex/parent-3714-issue-3752-primary`。`statistics*.py`、`facts/`、Web の出典語彙を変更中）。同じファイルに触れる場合は、先にマージされた側を取り込んで競合を解消する。\n- 改善前の明治 V6 の固定出力（読み取り専用の比較基準）:\n  - 監査と場面: `[local path]`（`reviewed_sequence-*.json`、`auto-*.json`）。\n  - 方針と読み出し: `[local path]`。\n  - サーブのやり直しの計測: `[local path]`（`report.md`、`contact-window/report.md`）。\n  - knowledge: `knowledge/runs/run-i3718-meiji-v6-fact-hold-audit/`、`run-i3737-meiji-v6-fact-hold-policy/`、`run-i3754-meiji-v6-ledger-qa/`。新しい run はこれらを親にする。\n- 専用 DB（所有者ラベル `parent-3714`。**行を変えない**。書き込みが要る検証は、同じラベルで別のコンテナを自分で作り、終わったら報告に名前を書く）:\n  - `tennis-lab-3714-v6`（`127.0.0.1:55616`、DB `tennis_web_dev`、ユーザー `tennis_web_builder`）: reviewed_sequence。`owner_team_id=1`、`ingest_run_id=1`、`match_context_id=1`。\n  - `tennis-lab-3714-audit-v6`（`127.0.0.1:55618/tennis_analytics`）: Auto は `match_context_id=1`、GT 参照は `2`。\n- 本番 DB（`tennis-web-production-db`）と他の担当の `tennis-web-*` コンテナには触れない。\n- 親の調査の全文: https://github.com/Motoki0705/tennis-lab/issues/3714#issuecomment-7486877474\n- 親の試作（読み取り専用の参考。セッションの一時領域にあり、消える場合がある。本番のコードには使わない）: `[local path]`\n  - `proto.py`: イベント列と保存済みの着弾判定だけで、最後のサーブから始まるラリーの終端から勝者を決める試作。train・val 58点で43点を決め、42点が一致（現行と併せて46点、誤り1＝clip_041）。\n  - `points_r2.py`・`points_a.py`: 保留の点のイベント列と参照の一覧（reviewed、Auto）。\n  - `fit.py`・`fit_eval.py`: 着弾の前後を2次式で当てはめて接地点を求める粗い試作と、イン・アウトが分かっている173件の着弾での余白の比較。根が見つからない場合が多く、精度の確認には使えない。考え方の参考。\n  - `zone.py`: 打点ゾーンの保留と境界からの距離。\n  - 入力の DB の表は `[local path]` に書き出してある。\n\n## 進め方（共通）\n\n- ブランチとワークツリーは親 CLI が用意したものを使う。PR は main を base にし、本文に `Closes #<子issue>` を書く。PR 本文は日本語。knowledge の記録は別の記録専用 PR（`Refs #<子issue>, #<実装PR>`）にする。\n- PR CI は使わない。対象テスト、影響範囲の回帰、push 前の規約検査、Ruff、mypy を通してから push する。\n- **誤りを増やさないことを優先する**。新しく確定した事実は、独立な参照がある限り train・val で全件照合する。不一致は保留に戻すか、参照側の誤りの根拠を示して親に返す。\n- 規則の条件や閾値は train で決め、val で確かめる。**test split の正誤は見ない**（件数だけ）。1試合69点しかないので、個別の点に合わせた条件を足さない。条件は、物理かルールで説明できるものに限る。\n- 静かなフォールバックを作らない。決められない場合は、理由を持つ保留にする。\n- 意味のあるテストを設計してから書く（`tests/README.md`）。`src/utils` に置く部品は必須。\n- 受入条件・範囲の変更が要ると判断したら、`needs_parent` で観測結果と必要な判断を返す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "9cd7962ab73f4894890a2b12fb6be41b",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=02b106621e10c1973ff99dcf1c9c12e81452a1a0a6b27d359242c99ff789b937; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2454f649556d446ab7b3acbd2c173744",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "93bb76559ad84409b8205629bd1ce67c",
+      "delegation": null,
+      "issue": 3798,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T15:35:04.041625+00:00"
+      },
+      "recorded_at": "2026-12-07T15:35:04.041644+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "posix": 5
+    },
+    "replacements": 5,
+    "version": 2
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "4677624ede954cf5b363a7228df89abe",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=b7a9769f683738ad83c372cd6eef10f993a114a70ffe0d53cd72c8650947cb50; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "321f5a03b3ea4f019afacf30d75021bf",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; checkout_interrupted: checkout HEAD changed during wait (04ae9ce901793df8816fe33b7af14cd6ffb97164 -> 8ad1843392ec47e4f47c65bd077ccfd58bb8d828); restart the command",
+      "verifies": []
+    },
+    "id": "77384b67876f439ab0661132e5757fc1",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d87da446618949b8a9cb4002f8eb6e70",
+      "delegation": null,
+      "issue": null,
+      "parent": 2492,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f00b07ed7e3c4c00adb2eaae776dadb5"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-27T03:30:23.376196+00:00"
+      },
+      "recorded_at": "2026-11-27T03:30:23.376211+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

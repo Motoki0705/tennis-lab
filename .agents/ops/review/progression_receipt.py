@@ -49,6 +49,7 @@ def available(
     review_run: str | None,
     decisions_only: bool = False,
 ) -> Iterator[Receipt]:
+    """Read events from every registered progression owned by the assignment."""
     if worker not in {None, "primary"}:
         return
     repo, _, number = key.rpartition("#")
@@ -62,15 +63,8 @@ def available(
         identifiers = [review_run]
     if not identifiers:
         return
-    latest = row.get("latest_progression_id", identifiers[-1])
-    ordered = list(
-        dict.fromkeys(
-            [*([latest] if latest in identifiers else []), *reversed(identifiers)]
-        )
-    )
-    foreground = None
     owners = notification_owners.sources(row)
-    for run in ordered:
+    for run in dict.fromkeys(identifiers):
         state = read_progression_state(state_path(store, run))
         if not progression_notify.matches_run(state, run, repo, parent, owners):
             continue
@@ -78,8 +72,6 @@ def available(
             child in t["issues"] for t in state["targets"].values()
         ):
             continue
-        if foreground is None and state["status"] != "withdrawn":
-            foreground = run
         seen_decisions = set()
         for saved in reversed(state["events"]):
             shown = display_event(saved)
@@ -110,7 +102,6 @@ def available(
                 and (
                     shown["kind"] == "completed"
                     and state["status"] == "completed"
-                    and (review_run is not None or run == foreground)
                     or (shown["kind"] == "pr_withdrawn" and review_run is not None)
                     or (
                         shown["kind"] == "blockers_resolved"

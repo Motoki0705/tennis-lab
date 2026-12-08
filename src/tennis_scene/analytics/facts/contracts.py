@@ -143,6 +143,26 @@ class Candidate:
 
 
 @dataclass(frozen=True, slots=True)
+class PredictionSelection:
+    method: str
+    tied: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class HoldOrigin:
+    stage: str
+    rule: str
+    thresholds: dict[str, Any]
+    observations: dict[str, Any]
+    upstream_reason_codes: tuple[str, ...]
+    prediction_selection: PredictionSelection | None = None
+
+    def __post_init__(self) -> None:
+        if not (self.stage and self.rule and self.observations and self.upstream_reason_codes):
+            raise ValueError("A hold origin requires a stage, rule, observations and reason codes")
+
+
+@dataclass(frozen=True, slots=True)
 class FactRecord:
     kind: FactKind
     subject: FactSubject
@@ -158,6 +178,8 @@ class FactRecord:
     blocking_dependencies: tuple[str, ...] = ()
     chain: Chain | None = None
     metadata: dict[str, Any] | None = None
+    hold_origin: HoldOrigin | None = None
+    hold_origin_missing_reason: str | None = None
 
     @property
     def id(self) -> str:
@@ -183,6 +205,17 @@ class FactRecord:
             self.prediction_missing_reason, MissingPrediction
         ):
             raise ValueError(f"{self.id}: unknown prediction missing reason")
+        has_origin = self.hold_origin is not None
+        missing_origin = self.hold_origin_missing_reason is not None
+        if self.hold_origin_missing_reason == "":
+            raise ValueError(f"{self.id}: empty missing-origin reason")
+        if self.decision == Decision.HELD:
+            if has_origin == missing_origin:
+                raise ValueError(f"{self.id}: a hold needs an origin or a missing-origin reason")
+            if self.hold_origin is not None and self.prediction is not None and self.hold_origin.prediction_selection is None:
+                raise ValueError(f"{self.id}: a hold origin must explain its prediction")
+        elif has_origin or missing_origin:
+            raise ValueError(f"{self.id}: only a held fact can have a hold origin")
         if self.decision == Decision.CONFIRMED:
             if self.value is None or any(
                 (
@@ -229,6 +262,13 @@ class FactRecord:
         if not set(self.blocking_dependencies) <= set(self.dependencies):
             raise ValueError(f"{self.id}: blockers must be listed among dependencies")
 
+    def to_record(self, *, include_hold_origin: bool = True) -> dict[str, Any]:
+        result = {"id": self.id, **asdict(self)}
+        for key in ("hold_origin", "hold_origin_missing_reason"):
+            if result[key] is None or not include_hold_origin:
+                result.pop(key)
+        return result
+
 
 @dataclass(frozen=True, slots=True)
 class Scope:
@@ -264,12 +304,12 @@ class FactLedger:
             ).static_order()
         )
 
-    def to_record(self) -> dict[str, Any]:
+    def to_record(self, *, include_hold_origin: bool = True) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA_VERSION,
             "scope": asdict(self.scope),
             "records": [
-                {"id": record.id, **asdict(record)}
+                record.to_record(include_hold_origin=include_hold_origin)
                 for record in sorted(self.records, key=lambda item: item.id)
             ],
         }

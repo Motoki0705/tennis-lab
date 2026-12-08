@@ -30,13 +30,19 @@ def ledger_for_test_policy(
     digest = json_export_sha256(ledger.to_record())
     if pinned_sha256 is None or digest == pinned_sha256:
         return ledger, digest
+    # An origin is additional evidence for the same facts and decisions.
+    if json_export_sha256(ledger.to_record(include_hold_origin=False)) == pinned_sha256:
+        return ledger, pinned_sha256
     before_qa = replace(
         ledger,
         records=tuple(row for row in ledger.records if row.kind not in _QA_EXTENSION),
     )
-    before_qa_digest = json_export_sha256(before_qa.to_record())
-    if before_qa_digest == pinned_sha256:
-        return before_qa, before_qa_digest
+    for include_origin in (True, False):
+        before_qa_digest = json_export_sha256(
+            before_qa.to_record(include_hold_origin=include_origin)
+        )
+        if before_qa_digest == pinned_sha256:
+            return before_qa, before_qa_digest
     return ledger, digest
 
 

@@ -170,8 +170,8 @@ def make_annotations(inputs, uv, kinds, *, events=(), estimation_segments=()):
     )
 
 
-def make_inputs(frames: int = 4) -> MethodInput:
-    ids, size = ("right", "near", "far"), (320, 240)
+def make_inputs(frames: int = 4, *, camera_ids: tuple[str, ...] = ("right", "near", "far")) -> MethodInput:
+    size = (320, 240)
     centers = [(-2.0, -4.0, 8.0), (3.0, -2.0, 10.0), (1.0, 5.0, 9.0)]
     focal = [(120.0, 130.0), (170.0, 145.0), (155.0, 180.0)]
     rotation = np.diag([1.0, -1.0, -1.0])
@@ -183,7 +183,7 @@ def make_inputs(frames: int = 4) -> MethodInput:
         )
     )
     views = []
-    for i, camera_id in enumerate(ids):
+    for i, camera_id in enumerate(camera_ids):
         fx, fy = focal[i]
         center = np.array(centers[i])
         camera = PinholeCamera(
@@ -333,7 +333,7 @@ def make_store(
             else court_diagnostics_override,
         ),
         CalibrationSet(tuple(v.local_calibration for v in inputs.views), {}),
-        "right",
+        inputs.camera_ids[0],
         {},
     )
     cal = publish("court_calibration", calibration, "local_court_calibration")
@@ -347,7 +347,7 @@ def make_store(
     side = publish(
         "court_side",
         CourtSideOutput(
-            inputs.camera_ids, "right", turns, hypotheses, 0.1, inputs.num_frames
+            inputs.camera_ids, inputs.camera_ids[0], turns, hypotheses, 0.1, inputs.num_frames
         ),
         "court_side",
         3,
@@ -367,11 +367,11 @@ def make_store(
             inputs.camera_ids
         ),
         selected_views=records,
-        reference_camera_id="right",
+        reference_camera_id=inputs.camera_ids[0],
     )
     geometry = CameraGeometryResult(
         inputs.camera_ids,
-        "right",
+        inputs.camera_ids[0],
         turns,
         tuple(v.camera for v in inputs.views),
         selection,

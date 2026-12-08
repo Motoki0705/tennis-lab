@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "ef748e3a4f7c69fd5bc771c777c881f6fc5db02fe0577c51d431507d412079d5",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3721"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "d68acc46df234c298892368eb7d9afa3",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3721"
+        }
+      ],
+      "reason": "PR #3757 の正式レビュー（run [private identifier]、対象HEAD 2c12559bc2797bc284f1192e01a12dd10fdbcaf1）で blocker が2件ありました。加えて、この PR のレビューで直送そのものが動かない不具合を1件観測しました。同じPRで対応してください。\n\n## 直送が動かなかった件（親の観測、実環境）\n\n- blocker 2件の直送が `parent_wait`、理由 `blocker_repair_unavailable: worker continuation requires a unique open or merged PR on the reserved branch` で止まりました。\n- この子のbranch `codex/parent-3700-issue-3721-primary` には、マージ済みの PR #3725 と、続きの依頼で作った open の PR #3757 があります。マージ後の続きを同じワーカーに依頼すると必ずこの形になります。\n- 求める結果: レビュー対象のPRが特定できている場合、同じbranchにマージ済みの過去PRがあっても、対象PRの作成ワーカーへ直送できる。回帰テストにこの形（マージ済みPR＋同じbranchの新しいopen PR）を含める。\n\n## blocker 2件\n\n指摘ごとに、コードと実行で事実を確かめたうえで「修正した（commitと、筋書きを再現する回帰テスト）」または「異議あり（成り立たない根拠、またはマージを止める重さではない根拠）」を返してください。どちらも復旧経路の端の筋書きです。起きうる頻度と、起きたときに親が回避できるかを確かめて判断してください。\n\n### B1: 修正報告を復旧してマージしても、手動ワーカーの再開IDが出ない\n\n手動の自動修正が正常終了した直後、進行コントローラーが台帳を更新する前に停止すると、修正予約は `starting` に残ります。復旧した進行は保存済みの終了証拠と同一セッションの報告を読み、マージへ進めますが、予約の状態は更新しません。親が元の結果IDで再開すると最新ターンとの不一致で拒否され、案内された `worker-diagnostics` は終了を確認しても `ended` を要求するためIDを返しません。`receive-worker` も修正ターンを受領対象から外すため、修正を完了したセッションへ続きの指示を渡せません。静的根拠は `.agents/ops/parent/improvement_runtime.py:158`、`.agents/ops/lib/ops_review/progression_backend.py:535`、`.agents/ops/lib/ops_review/progression.py:808`、`.agents/ops/parent/manual_workers.py:221,1977,2126`、`.agents/ops/parent/worker_receipt.py:62` です。提出済みE2Eは起動元が `ended` を保存する経路を通っています。\n\n### B2: dispatcherが修正を起動前に取り消すと、直前のセッションへ戻れない\n\n修正予約の後に `needs-human` が付くと、dispatcherは実起動前に予約を取り消します。その制約を解消しても、`delegate --resume` は取り消された予約を最新ターンとして扱い、直前に実行されたターンのIDを拒否します。案内された `worker-diagnostics` は取消予約を返すだけで再開IDを出さず、取消予約自体もIDの解決対象から除外されています。保存済みの `resume_from` を辿る既存の復旧処理に到達できません。静的根拠は `.agents/ops/parent/delegation.py:198`、`.agents/ops/parent/development.py:475`、`.agents/ops/parent/worker_receipt.py:319`、`.agents/ops/dispatcher/supervisor.py:881` です。`tests/e2e/agents_ops/test_dispatcher_supervisor.py:1990` は起動前取消まで、同ファイルの3585行以降は正常終了した修正の照合までを検証しています。\n\n返してほしいもの: 指摘ごとの対応表、直送の件の対応、新しい完全HEAD、実stateの写しでの候補検査の再確認。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "01cd8a61657347fbab7e5712038b658e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=9d48fdc7c0a1b334b40167c0fc19e8d0eb40f6fa0f9d338354b06ae46018826a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c27d052887e8444fbec87e964cc01b8a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "6749e684b0624a66a5db7a6f148c6f57",
+      "delegation": {
+        "key": "d-00c8309e2b3d4336a3e1e29d23010ece",
+        "turn": 7
+      },
+      "issue": 3721,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:47:09.157825+00:00"
+      },
+      "recorded_at": "2026-12-07T12:47:09.157840+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

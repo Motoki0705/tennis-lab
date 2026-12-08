@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "82b0595ed106457b990d8b4b9269059b",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-continue; artifact=saved parent verification; content_sha256=463ad36e8f4b7d08e0f66a3ee5a21fe1a754c4f3560c4f9dad4349b84151bfaa; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=463ad36e8f4b7d08e0f66a3ee5a21fe1a754c4f3560c4f9dad4349b84151bfaa; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": "75e472d258884884a483fae51fb12c15",
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2470]; round 1（run [private identifier]）の指摘5件への対応。マージ順は #2450 → #2462 → #2470。前回レビュー以降、main に #2449・#2469・#2461・#2610（SceneResult v3、ball event）が入った。3PRとも main（826c0de7）を取り込み済みで、CI成功、MERGEABLE。",
+      "verifies": []
+    },
+    "id": "9c79932fdd1848baa4ad283e2b1d0fe1",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "af11797cb42b432bae07a8bae62cd745",
+      "delegation": null,
+      "issue": null,
+      "parent": 1739,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-26T16:33:38.470414+00:00"
+      },
+      "recorded_at": "2026-11-26T16:33:38.470432+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "record": {
+    "data": {
+      "decision_id": null,
+      "decision_missing_reason": "parent decision not recorded for this operation",
+      "operation": "merge",
+      "plan_id": null,
+      "previous_action_id": "5f5d94e7639140858d2f8c382c23be79",
+      "result_ids": [
+        "131f41112d7640c09500643ae3c6a34f",
+        "3f87d304a40e40948617c8e1eb1faf61"
+      ],
+      "state": "ended",
+      "summary": "Automatic merge and post-merge confirmation completed"
+    },
+    "id": "05b2b4b866de41c7ad444736a6849f02",
+    "kind": "action",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "c310cc5ea41b4e7c85ee6617d1721039",
+      "delegation": null,
+      "issue": null,
+      "parent": 2749,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "3879c120973f4ef2abd559b23f466e9b"
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-11-29T06:12:49.786469+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T06:12:49.786561+00:00"
+      },
+      "recorded_at": "2026-11-29T06:12:49.786567+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

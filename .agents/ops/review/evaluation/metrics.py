@@ -112,6 +112,7 @@ def findings(row: dict[str, Any]) -> list[dict[str, Any]]:
                 "severity": severity,
                 "title": f["title"],
                 "detail": f["detail"],
+                **{key: f[key] for key in ("trigger", "failure") if key in f},
                 "path": None,
                 "line": None,
             }

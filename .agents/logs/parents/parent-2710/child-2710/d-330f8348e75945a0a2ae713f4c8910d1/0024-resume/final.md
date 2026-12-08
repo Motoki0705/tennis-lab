@@ -1,0 +1,7 @@
+**リセット前の2,000更新では、上空Gaussianは公式設定228,776個、画面勾配のみ9,706個、`percent_dense=0.01`のみ83,040個、両方の変更で9,703個でした。** PSNR差は、学習429枚・holdout 62枚を評価する共有キュー4件の結果待ちです。 [測定表](https://github.com/Motoki0705/tennis-lab/blob/9f85ffe059c4ee21e172d783aa7625c214ff1e0b/knowledge/runs/run-court-weather-sun-r3dg/README.md#before-the-first-opacity-reset)
+
+30,000更新への継続は、同じ設定の6,000更新点を使う学習8段と、PSNR・直射v2・床面判定の計11ジョブをCPUで検証しました。本番投入は人間の判断待ちです。残り24,000更新は既存実測からの外挿で0.42〜0.65手元GPU時間です。 [ジョブ定義](https://github.com/Motoki0705/tennis-lab/blob/9f85ffe059c4ee21e172d783aa7625c214ff1e0b/knowledge/runs/run-court-weather-sun-r3dg/README.md#prepared-screen-gradient-only-geometry-continuation)
+
+Draft PRのHEADは `9f85ffe059c4ee21e172d783aa7625c214ff1e0b`、継続用forkは `50f4e49da2c69dc6a9bdbe569f29a55937081735` です。対象CPUテスト20件と規約テスト113件が通過し、CIの起動を確認しました。確認済みの累計は手元1.2730 GPU時間、A100は0時間です。 [PR #3231](https://github.com/Motoki0705/tennis-lab/pull/3231) · [fork](https://github.com/Motoki0705/Relightable3DGaussian/commit/50f4e49da2c69dc6a9bdbe569f29a55937081735)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203571528420797920_2026-12-04T23-54-31-579202079Z_221765_i2710-r3dg-prereset-reference.job","0-8203571528124214361_2026-12-04T23-54-31-875785638Z_221832_i2710-r3dg-prereset-screen-only.job","0-8203571527807485482_2026-12-04T23-54-32-192514517Z_221901_i2710-r3dg-prereset-dense-only.job","0-8203571527414353316_2026-12-04T23-54-32-585646683Z_221997_i2710-r3dg-prereset-screen-and-dense.job"]}}

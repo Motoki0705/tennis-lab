@@ -1,0 +1,7 @@
+`match_001` の全69クリップを標準APIで読み込めました。選手ID以外の2,484配列は元のexportとSHA-256が一致し、選手ID276行は自動連結サイドカーと一致しました。31,162ファイルを対象としたマニフェストの生成・検証はともに終了値0でした。
+
+固定基準v18と、旧配置を分岐元のv19で再構築した対照DBでは、対応する3,412セルのうち727セルの値が異なりました。69ポイントの得点側と終了原因は一致しました。**受入に同じv19での配置前後の比較を使えるか、親の判断が必要です。** 新配置のv19ビルドと残りの回帰テストは独立ジョブに投入しました。[子Issueの実測記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7498796095)
+
+取り込み・幾何・打者のDBテスト16件、ルールイベント・公開入口27件、ID・接触時刻48件と、変更ファイルのpre-commitが通りました。旧ID対応表を参照する学習系3箇所は扱いの判断待ちです。実装は `2b0e7d45d29b208bf6b7c64520c83477de53348d` を基点とする作業ツリーにあり、コミットとPRは未作成です。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261207T223414Z_550bca020129_scene-store-web-candidate","20261207T223626Z_41f666444515_scene-store-source-publication-regressions","20261207T224044Z_8a0b05153836_scene-store-auto-analytics-regressions","20261207T225003Z_033118f10b01_scene-store-identity-outcomes-db","20261207T225033Z_1e71e450ae85_scene-store-analytics-unit-and-pipeline-entry"]},"pr":null,"head":null,"verification":[{"status":"passed","summary":"標準APIで69クリップ、非ID配列2,484件、自動連結276行を照合。manifest生成と検証は31,162ファイルで終了値0"},{"status":"failed","summary":"固定基準v18と旧配置の分岐元v19で3,412セル中727セルの値が異なる。新配置のv19との比較は結果待ち"},{"status":"passed","summary":"PostgreSQL取り込み16件、イベントと公開入口27件、IDと接触時刻48件、変更ファイルのpre-commitが通過"},{"status":"not_run","summary":"コミット後のpush前規約テストと実装・記録PRの提出"}]}

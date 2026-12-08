@@ -31,10 +31,12 @@ from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.base.annotation.paths import AnnotationLayout
 from src.tasks.base.annotation.plan import ProductPlan
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
 from tests.support.tasks.local_annotation import local_configuration
 from tests.support.tennis_scene.ball_imports import ImportFixture, make_import_fixture
+from tests.support.tennis_scene.video_dataset import write_clip_metadata
 
 
 @dataclass
@@ -58,7 +60,7 @@ class DirectWorkflowFixture:
         }
 
 
-def direct_fixture(root: Path, *, publish: bool = True) -> DirectWorkflowFixture:
+def direct_fixture(root: Path, *, publish: bool = True, registered: bool = False) -> DirectWorkflowFixture:
     layout = AnnotationLayout.testing(root / "annotation")
     # Reuse resource/worker setup; its independent VFR media are not scene inputs.
     configuration = local_configuration(layout, review_timeout=5400)
@@ -87,8 +89,15 @@ def direct_fixture(root: Path, *, publish: bool = True) -> DirectWorkflowFixture
         }
     )
     videos = []
-    for view, camera in enumerate(("right", "near", "far")):
-        path = layout.repository / f"{camera}.mp4"
+    match = MatchLayout.under(root, "match_001")
+    clip_name = "clip_012"
+    clip_id = match.clip_id(clip_name) if registered else "tiny-scene"
+    camera_ids = ("cam0", "cam1", "cam2") if registered else ("right", "near", "far")
+    if registered:
+        write_clip_metadata(match.root, clip_id, frames=4, cameras=3, width=320, height=240)
+        match.clip_video(clip_name, "cam0").parent.mkdir()
+    for view, camera in enumerate(camera_ids):
+        path = match.clip_video(clip_name, camera) if registered else layout.repository / f"{camera}.mp4"
         frames = [
             av.VideoFrame.from_ndarray(
                 np.full((240, 320, 3), 30 + view * 50 + t * 5, np.uint8), format="rgb24"
@@ -139,7 +148,7 @@ def direct_fixture(root: Path, *, publish: bool = True) -> DirectWorkflowFixture
     source = build_clip_source(
         [Path(v.path) for v in videos],
         [v.annotation.source.camera_id for v in videos],
-        clip_id="tiny-scene",
+        clip_id=clip_id,
     )
     fixed = make_import_fixture(root, source=source, omit_court_arrays=True)
     policy = write_document(

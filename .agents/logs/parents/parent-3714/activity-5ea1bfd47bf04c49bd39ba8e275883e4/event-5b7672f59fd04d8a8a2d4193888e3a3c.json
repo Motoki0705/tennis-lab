@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "22455d7e2fbaa5d7fe741a20f432a2d8cf146e41b79e5e2ea33ede3eec6fa5f6",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3714"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "09f91c1e337744df9e48e863d42b3fb3",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3714, https://github.com/Motoki0705/tennis-lab/pull/3828"
+        }
+      ],
+      "reason": "PR #3828 B1 (request_fix) — 指摘は妥当。保留の由来が、規則が実際に比べた値と実際の判断の理由を正しく示すことが、この子の目的そのものなので修正する。ワーカーは修正を head 0f9026da3c359331e77f542a49ea27004c20f2f6 として push 済みで、修正後の版での明治 V6 の比較ジョブ（meiji-v6-3773-blocker-comparison）も正常終了している。比較の結果を記録 PR #3829 に反映し、B1〜B5 それぞれの修正と検証を報告すること。\nPR #3828 B2 (request_fix) — 指摘は妥当。保留の由来が、規則が実際に比べた値と実際の判断の理由を正しく示すことが、この子の目的そのものなので修正する。ワーカーは修正を head 0f9026da3c359331e77f542a49ea27004c20f2f6 として push 済みで、修正後の版での明治 V6 の比較ジョブ（meiji-v6-3773-blocker-comparison）も正常終了している。比較の結果を記録 PR #3829 に反映し、B1〜B5 それぞれの修正と検証を報告すること。\nPR #3828 B3 (request_fix) — 指摘は妥当。保留の由来が、規則が実際に比べた値と実際の判断の理由を正しく示すことが、この子の目的そのものなので修正する。ワーカーは修正を head 0f9026da3c359331e77f542a49ea27004c20f2f6 として push 済みで、修正後の版での明治 V6 の比較ジョブ（meiji-v6-3773-blocker-comparison）も正常終了している。比較の結果を記録 PR #3829 に反映し、B1〜B5 それぞれの修正と検証を報告すること。\nPR #3828 B4 (request_fix) — 指摘は妥当。保留の由来が、規則が実際に比べた値と実際の判断の理由を正しく示すことが、この子の目的そのものなので修正する。ワーカーは修正を head 0f9026da3c359331e77f542a49ea27004c20f2f6 として push 済みで、修正後の版での明治 V6 の比較ジョブ（meiji-v6-3773-blocker-comparison）も正常終了している。比較の結果を記録 PR #3829 に反映し、B1〜B5 それぞれの修正と検証を報告すること。\nPR #3828 B5 (request_fix) — 指摘は妥当。保留の由来が、規則が実際に比べた値と実際の判断の理由を正しく示すことが、この子の目的そのものなので修正する。ワーカーは修正を head 0f9026da3c359331e77f542a49ea27004c20f2f6 として push 済みで、修正後の版での明治 V6 の比較ジョブ（meiji-v6-3773-blocker-comparison）も正常終了している。比較の結果を記録 PR #3829 に反映し、B1〜B5 それぞれの修正と検証を報告すること。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b7bfb78b6a02477eb3b3c438617781fb",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=826321419218cc4a5fffc2f43e0f1183dd1674d2c404dc01b1833cc06a07b381; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5b7672f59fd04d8a8a2d4193888e3a3c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5ea1bfd47bf04c49bd39ba8e275883e4",
+      "delegation": null,
+      "issue": null,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T21:21:23.938059+00:00"
+      },
+      "recorded_at": "2026-12-07T21:21:23.938086+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

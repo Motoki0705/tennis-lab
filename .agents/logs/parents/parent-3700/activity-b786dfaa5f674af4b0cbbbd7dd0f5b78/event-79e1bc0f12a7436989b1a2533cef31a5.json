@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "703a25aa5700421fab4c8842e99fb919b1afc2ed14d6124f39d62ef9065a1710",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3700"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "0c1a5b735e4f424e81403e6215181513",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3700, https://github.com/Motoki0705/tennis-lab/pull/3764"
+        }
+      ],
+      "reason": "PR #3764 B1 (confirm_fix) — 作成ワーカーが 9fa4564f3・4ad35a327 で修正。通常受領・hook・レビュー依頼は現在の試行を参照し、旧結果は結果IDで取得する。 修正ループが上限で止まったため、親がワーカーを直接再開し、最終報告の対応表と検証を照合した。\nPR #3764 B2 (confirm_fix) — 作成ワーカーが 9fa4564f3 で修正。needs_parent が受領後も inbox に残り、次の試行で消える。 修正ループが上限で止まったため、親がワーカーを直接再開し、最終報告の対応表と検証を照合した。\nPR #3764 B3 (confirm_fix) — 作成ワーカーが 9fa4564f3 で修正。依存待ちのrunを指定して、マージ前に blockers_resolved の対応表を受領できる。 修正ループが上限で止まったため、親がワーカーを直接再開し、最終報告の対応表と検証を照合した。\nPR #3764 B4 (confirm_fix) — 作成ワーカーが 9fa4564f3 で修正。合意改訂後の拒否から、案内に沿って雛形を取得し再結合して同じrunを続行できる。 修正ループが上限で止まったため、親がワーカーを直接再開し、最終報告の対応表と検証を照合した。\nPR #3764 B5 (confirm_fix) — 作成ワーカーが 9fa4564f3 で修正。Projectの同一担当での競合は重複書き込みなしで完了し、担当変更時は適用済み範囲を返す。 修正ループが上限で止まったため、親がワーカーを直接再開し、最終報告の対応表と検証を照合した。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "7c764d05b64642689ea49b6e39e0a9dc",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=3720ee4f57f5f8008d6c65eea4ed154b3d6e9ddb9d4104fad961f8b02654b03f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "79e1bc0f12a7436989b1a2533cef31a5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b786dfaa5f674af4b0cbbbd7dd0f5b78",
+      "delegation": null,
+      "issue": null,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T14:41:12.074337+00:00"
+      },
+      "recorded_at": "2026-12-07T14:41:12.074358+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

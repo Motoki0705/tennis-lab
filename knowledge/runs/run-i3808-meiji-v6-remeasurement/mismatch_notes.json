@@ -1,0 +1,42 @@
+[
+  {
+    "kind": "landing_result",
+    "clip": "clip_026",
+    "frame": 100,
+    "reference_source": "returned_in",
+    "cause": "サーブ e001 への返球 e003 が in の参照を作る。同じ試行の GT v2 は unknown。旧版は in と out_long の両方を残した。今回の接地は e002 の145.518フレーム、Y=6.821 m、Y誤差±0.360 m。6.400 mのサービスラインにボール半径0.033 mを加えた境界から、誤差範囲の手前端が0.029 m外にある。",
+    "proposed_action": "e002 の接地と最初のサーブ試行の扱いを複数視点で確認する。映像から確定できない場合は、返球だけで補った参照と当該着弾の採用を保留する。"
+  },
+  {
+    "kind": "serve_result",
+    "clip": "clip_009",
+    "frame": 83,
+    "reference_source": "outcome_gt_v2",
+    "cause": "GT v2 は目視でレットを選んだ。Auto は83フレームのサーブから132フレームのバウンドまでにネット接触を保存せず、サービスボックス内の着弾から in と判定した。",
+    "proposed_action": "83〜132フレームのネット通過を映像と3Dの速度で照合し、接触を確認した場合はレットとして記録する。"
+  },
+  {
+    "kind": "serve_result",
+    "clip": "clip_012",
+    "frame": 109,
+    "reference_source": "outcome_gt_v2",
+    "cause": "GT v2 は目視でレットを選んだ。Auto は109フレームのサーブから153フレームの確定バウンドまでにネット接触を保存せず、サービスボックス内の着弾から in と判定した。",
+    "proposed_action": "109〜153フレームのネット通過を映像と3Dの速度で照合し、接触を確認した場合はレットとして記録する。"
+  },
+  {
+    "kind": "serve_result",
+    "clip": "clip_035",
+    "frame": 174,
+    "reference_source": "outcome_gt_v2",
+    "cause": "GT v2 は176フレームの試行を目視でレットとした。Auto の174フレームのサーブにはネット接触が結び付かず、331フレームのバウンドを使いワイドのフォールトを確定した。",
+    "proposed_action": "最初の試行でネット接触と最初の着弾を映像から対応づけ、その裏付けが取れるまで試行結果を保留する。"
+  },
+  {
+    "kind": "serve_number",
+    "clip": "clip_035",
+    "frame": 1106,
+    "reference_source": "outcome_gt_v2",
+    "cause": "Auto は174フレームの前試行をフォールトとしたため試行番号を進めた。目視参照の前試行はレットで、1108フレームの再試行では1本目のまま。",
+    "proposed_action": "直前のレットを確認して同じ試行番号を引き継ぐ。前試行が保留なら後続番号も保留する。"
+  }
+]

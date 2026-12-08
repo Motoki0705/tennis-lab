@@ -11,11 +11,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
-from src.tennis_scene.pipeline.components.events.event_detection import (
-    EVENT_DETECTION,
-    annotation_assets,
-    annotation_digests,
-)
+from src.tennis_scene.ball_events.annotation import annotation_path
+from src.tennis_scene.pipeline.components.events.event_detection import EVENT_DETECTION
 from src.tennis_scene.pipeline.orchestration.clip_inputs import DatasetClipInputs
 from src.tennis_scene.pipeline.provenance.appearance_media import (
     APPEARANCE_MEDIA,
@@ -32,7 +29,10 @@ from src.tennis_scene.pipeline.recipes.registry import (
     recipe_directory,
 )
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
-from src.tennis_scene.pipeline.runtime.model_assets import people_model_names
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    file_identity,
+    people_model_names,
+)
 from src.tennis_scene.pipeline.storage.clip_store import clip_store_lock
 from src.tennis_scene.pipeline.storage.scene_export import validate_scene_export
 from src.tennis_scene.pipeline.storage.scene_index import (
@@ -196,7 +196,7 @@ def _required_publication_components(inputs: DatasetClipInputs, identity: Mappin
             raise ValueError("Published event_detection implementation differs from its declared source identity")
         actual = event["identity"]["settings"]
         expected = {key: value for key, value in event_settings.items()
-                    if key not in {"annotation_directory", "annotation_benchmark_manifest"}}
+                    if key != "match_directory"}
         if (event["dependencies"].get("scene") != reference
                 or {key: value for key, value in actual.items() if key != "models"} != expected):
             raise ValueError("Published scene differs from its declared event_detection inputs or settings")
@@ -268,10 +268,9 @@ def _required_scene_components(inputs: DatasetClipInputs, identity: Mapping[str,
 
 def _clip_publication_identity(inputs: DatasetClipInputs, identity: Mapping[str, object]) -> Mapping[str, object]:
     event = identity.get(EVENT_DETECTION)
-    if isinstance(event, Mapping) and "annotation_directory" in event:
-        assets = annotation_assets(Path(event["annotation_directory"]), inputs.record.clip_id,
-                                   benchmark_manifest=Path(event["annotation_benchmark_manifest"]))
-        identity = {**identity, EVENT_DETECTION: {**event, **annotation_digests(assets)}}
+    if isinstance(event, Mapping) and "match_directory" in event:
+        annotation = annotation_path(Path(event["match_directory"]), inputs.record.clip_id)
+        identity = {**identity, EVENT_DETECTION: {**event, "annotation_sha256": file_identity(annotation)["sha256"]}}
     if identity.get("bind_appearance_media") is True:
         return {**identity, APPEARANCE_MEDIA: appearance_media_identity(inputs.camera_ids, inputs.video_paths)}
     return identity

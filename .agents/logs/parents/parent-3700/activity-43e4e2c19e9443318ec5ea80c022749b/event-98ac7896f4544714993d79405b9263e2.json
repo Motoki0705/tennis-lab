@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "e5a7fe371fea8a147084935a42846a41284a7e6ec7db0d5f3c22c4c295a7d955",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3761"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "eba448e36fb34819a85f04d0f404e6f9",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3761"
+        }
+      ],
+      "reason": "PR #3768 を受け取りました。レビューへ出す前に、同じ範囲（直送が行き止まりにならない）の観測を1件追加します。同じPRで対応してください。\n\n## 観測（2026-12-07、世代 000093-7ff074e11a37、PR #3764 の正式レビュー run [private identifier]）\n\n- blocker 5件の直送が `parent_wait`、理由 `blocker_repair_unavailable: parent registry changed or could not be revalidated; retry the command in a new transaction` で止まった。\n- 同じ時刻に、親は別の子の結果を待つ `receive-worker --child N` を複数、背景で実行していた。担当と世代は変わっていない。\n- 親が `merge-continue --blocker-decisions`（全件 `request_fix`）を出すと、同じ作成ワーカーへ届いて進行した。つまり一時的な競合で、再試行すれば通る状態だった。\n\n## 求める結果\n\n- 担当と世代が変わらない一時的な台帳の競合では、直送をCLI内で再試行し、親待ちに落とさない。再試行しても直送できない場合だけ、原因と通る操作を示して親待ちにする。\n- 親が複数の受領待ちを並行している状態での直送を回帰テストに含める。\n\n対応後の新しい完全HEADと検証結果を返してください。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "236f66c081b2439a92b0bbea763b04f6",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=6380c22eaa1fba67b23151459b9d26a96ec9deab7feebe75a4d0888a5fcf7c4a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "98ac7896f4544714993d79405b9263e2",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "43e4e2c19e9443318ec5ea80c022749b",
+      "delegation": {
+        "key": "d-a843d0c4e6114967bdcef5dd2ff0b21d",
+        "turn": 2
+      },
+      "issue": 3761,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T13:20:59.291030+00:00"
+      },
+      "recorded_at": "2026-12-07T13:20:59.291052+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

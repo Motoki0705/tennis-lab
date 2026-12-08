@@ -1,6 +1,7 @@
 """The GT remap reads only the exact archived scenes from the frozen releases."""
 
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,7 +10,6 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-import src.tennis_scene.player_identity.meiji_tracking_identity as identity
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import encode_value
@@ -19,6 +19,8 @@ from src.tennis_scene.player_identity.meiji_tracking_inputs import (
 )
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.io import json_value, write_json_atomic
+
+identity = import_module("knowledge.runs.run-i3114-meiji-t2-identity-review.tracking_identity")
 
 
 def _ref(root: Path, path: Path) -> dict[str, str]:

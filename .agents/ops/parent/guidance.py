@@ -160,12 +160,28 @@ class Scope:
         }
 
 
+def wait_for_assignment_events() -> dict[str, Any]:
+    return action(
+        "receive-worker",
+        "この担当のワーカー結果と、全レビュー・マージ進行の親待ち・異議・完了を待つ。",
+        timeout=300,
+    )
+
+
 def review_actions(run: Any, status: str | None) -> list[dict[str, Any]]:
     if status in {"completed", "withdrawn"}:
         return [action("acceptance-template")]
     if status in {"transferred", "parent_wait"}:
         return [action("merge-status", run_id=run), action("inbox")]
-    return [action("receive-worker", run_id=run, timeout=300)]
+    return [
+        action(
+            "receive-worker",
+            "この進行の出来事を待つ。進行中の指摘対応表とPR取り下げも受領できる。",
+            run_id=run,
+            timeout=300,
+        ),
+        wait_for_assignment_events(),
+    ]
 
 
 def success(args: argparse.Namespace, value: dict[str, Any]) -> list[dict[str, Any]]:
@@ -450,7 +466,7 @@ def response(
         and isinstance(event := value.get("event"), dict)
         and event.get("kind") == "completed"
     ):
-        suggestions = [action("acceptance-template")]
+        suggestions = [wait_for_assignment_events(), action("acceptance-template")]
     if suggestions is None:
         suggestions = success(args, value)
     if args.command in {"agree", "checking"} and not getattr(args, "details", False):

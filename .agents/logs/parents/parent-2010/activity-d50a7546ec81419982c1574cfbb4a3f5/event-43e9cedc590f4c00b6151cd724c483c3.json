@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "dce5ac943d6e4f47a801b9af91d03783",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=review.run; artifact=output.json; content_sha256=df3a94a855070f5308d7ef32583d75a7e9c823d332962cd7cbc8158f905d64ee; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "97883b316992434589407bd6d1e43095",
+      "repeat": null,
+      "status": "success",
+      "summary": "review.output.json: status=succeeded; verdict=request_changes; exception=True; previous_review_keys=['69a1a4795e0144c2a64e767e2c588b89', 'a6c4f1a18b7343209959a460bd8f95a7', 'df347fdaf1a14f1cad6659e8813448ee']; 固定HEAD f229a1333の差分・受入条件・mainとの整合を確認し、major 2件を検出しました。CI成功と添付の検証記録を証拠として使用しました。隔離CPUテストは無効、GitHub本文・CIログの追加取得はghの版制約により利用できませんでした。",
+      "verifies": []
+    },
+    "id": "43e9cedc590f4c00b6151cd724c483c3",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "d50a7546ec81419982c1574cfbb4a3f5",
+      "delegation": null,
+      "issue": null,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "18e17e6878c546b4a29222bbb751b873"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T02:24:49.880934+00:00"
+      },
+      "recorded_at": "2026-11-15T02:24:49.880944+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

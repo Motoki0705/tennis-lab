@@ -1,0 +1,1425 @@
+{
+  "configurations": {
+    "annotated_sequence": {
+      "points": [
+        {
+          "clip": "clip_000",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_001",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_002",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_003",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_005",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_006",
+          "local_check": "held",
+          "local_hold": "self_court_bounce",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_007",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_008",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_009",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_010",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_011",
+          "local_check": "held",
+          "local_hold": "serve_restart_tracking_gap",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_012",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_013",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_014",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_015",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_016",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_017",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_018",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_020",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_021",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_022",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_023",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_024",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_025",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_026",
+          "local_check": "held",
+          "local_hold": "service_box_side_unknown",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_029",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_030",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_031",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_032",
+          "local_check": "held",
+          "local_hold": "trajectory_residual_too_large",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_033",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_034",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_035",
+          "local_check": "held",
+          "local_hold": "same_side_or_unresolved_consecutive_contacts",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_036",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_038",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_039",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_041",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_042",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_044",
+          "local_check": "held",
+          "local_hold": "second_bounce_side_unresolved",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_045",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_046",
+          "local_check": "held",
+          "local_hold": "uncertain_contact",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_047",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_049",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_050",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_051",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_052",
+          "local_check": "held",
+          "local_hold": "uncertain_landing",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_054",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_055",
+          "local_check": "held",
+          "local_hold": "trajectory_ground_contact_unresolved",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_057",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_058",
+          "local_check": "held",
+          "local_hold": "serve_restart_tracking_gap",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_059",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_060",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_061",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_062",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_063",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_065",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_066",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_067",
+          "local_check": "held",
+          "local_hold": "uncertain_contact",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_068",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        }
+      ],
+      "test_counts": {
+        "clips": 11,
+        "local_winners": 8,
+        "series_winners": 9
+      }
+    },
+    "auto": {
+      "points": [
+        {
+          "clip": "clip_000",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_001",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_002",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_003",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_005",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_006",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_007",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_008",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_009",
+          "local_check": "held",
+          "local_hold": "same_side_or_unresolved_consecutive_contacts",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_010",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_011",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_012",
+          "local_check": "held",
+          "local_hold": "terminal_landing_followed_by_contact",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_013",
+          "local_check": "held",
+          "local_hold": "tracking_gap",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_014",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_015",
+          "local_check": "held",
+          "local_hold": "intercepted_before_bounce",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_016",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_017",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_018",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_020",
+          "local_check": "held",
+          "local_hold": "same_side_or_unresolved_consecutive_contacts",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_021",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_022",
+          "local_check": "held",
+          "local_hold": "terminal_landing_followed_by_contact",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_023",
+          "local_check": "held",
+          "local_hold": "intercepted_before_bounce",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_024",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_025",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_026",
+          "local_check": "held",
+          "local_hold": "intercepted_before_bounce",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_029",
+          "local_check": "held",
+          "local_hold": "second_bounce_side_unresolved",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_030",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_031",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_032",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_033",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_034",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_035",
+          "local_check": "held",
+          "local_hold": "service_fault_followed_by_return",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_036",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_038",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_039",
+          "local_check": "held",
+          "local_hold": "serve_not_observed",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_041",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_042",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_044",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_045",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_046",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_047",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_049",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_050",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_051",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_052",
+          "local_check": "held",
+          "local_hold": "uncertain_landing",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_054",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_055",
+          "local_check": "held",
+          "local_hold": "intercepted_before_bounce",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_057",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_058",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_059",
+          "local_check": "held",
+          "local_hold": "terminal_landing_followed_by_contact",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_060",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_061",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_062",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_063",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_065",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_066",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_067",
+          "local_check": "held",
+          "local_hold": "trajectory_ground_contact_unresolved",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_068",
+          "local_check": "held",
+          "local_hold": "contact_side_unknown",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        }
+      ],
+      "test_counts": {
+        "clips": 11,
+        "local_winners": 5,
+        "series_winners": 8
+      }
+    },
+    "reviewed_sequence": {
+      "points": [
+        {
+          "clip": "clip_000",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_001",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_002",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_003",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_005",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_006",
+          "local_check": "held",
+          "local_hold": "self_court_bounce",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_007",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_008",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_009",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_010",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_011",
+          "local_check": "held",
+          "local_hold": "serve_restart_tracking_gap",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_012",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_013",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_014",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_015",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_016",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_017",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_018",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_020",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_021",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_022",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_023",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_024",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "val"
+        },
+        {
+          "clip": "clip_025",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_026",
+          "local_check": "held",
+          "local_hold": "service_box_side_unknown",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_029",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_030",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_031",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_032",
+          "local_check": "held",
+          "local_hold": "trajectory_residual_too_large",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_033",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_034",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_035",
+          "local_check": "held",
+          "local_hold": "same_side_or_unresolved_consecutive_contacts",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_036",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_038",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_039",
+          "local_check": "held",
+          "local_hold": "flight_gap_contact_possible",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_041",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_042",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_044",
+          "local_check": "held",
+          "local_hold": "second_bounce_side_unresolved",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_045",
+          "local_check": "held",
+          "local_hold": "near_line",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_046",
+          "local_check": "held",
+          "local_hold": "uncertain_contact",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_047",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_049",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_050",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_051",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_052",
+          "local_check": "held",
+          "local_hold": "uncertain_landing",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_054",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_055",
+          "local_check": "held",
+          "local_hold": "trajectory_ground_contact_unresolved",
+          "local_winner": false,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_057",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_058",
+          "local_check": "held",
+          "local_hold": "serve_restart_tracking_gap",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_059",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_060",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_061",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_062",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_063",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "val"
+        },
+        {
+          "clip": "clip_065",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_066",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        },
+        {
+          "clip": "clip_067",
+          "local_check": "held",
+          "local_hold": "uncertain_contact",
+          "local_winner": false,
+          "series_winner": false,
+          "split": "train"
+        },
+        {
+          "clip": "clip_068",
+          "local_check": "correct",
+          "local_hold": null,
+          "local_winner": true,
+          "series_winner": true,
+          "split": "train"
+        }
+      ],
+      "test_counts": {
+        "clips": 11,
+        "local_winners": 8,
+        "series_winners": 9
+      }
+    }
+  },
+  "implementation_head": "5521b96c8a2a838f25a2d9a83a57890be0fb61db",
+  "source_sha256": "5e45d40e3f03382846c7c7e8e0481a665ab4c08a6e8ee2f1ec71dc014cac2451"
+}

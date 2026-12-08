@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "afe8680df2464f6c8f91dc305bbb2dbb",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.merge-knowledge; artifact=saved parent verification; content_sha256=72f79cb17809498ffa985d5b8e1005753cb3162678fe1ad78f1d61fc646fe73c; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=72f79cb17809498ffa985d5b8e1005753cb3162678fe1ad78f1d61fc646fe73c; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2448]; {\"schema_version\": 1, \"prs\": [{\"pr_number\": 2448, \"head_sha\": \"d6befcc6a1883198f85464de1967fb9257b02f44\", \"acceptance\": \"verified\", \"execution\": \"verified\", \"summary\": \"PR #2448 は knowledge/ 配下9ファイルだけの記録PRで、コード変更を含まない。#2442 の疑似正解ラベルは品質が低いとユーザーが判断し、人による抜き取り確認を行わずに棄却を決めた。その判断と生成手順・統計を記録している。親がHEAD d6befcc6 の worktree で kg_validate.py --check-summary --base-ref origin/main を再実行し、727ノード・エラー0・警告0・終了値0を確認した。origin/mainとの差分は9ファイル。CIは成功。\"}]}",
+      "verifies": [
+        "0c90d4524cb44337be0f8973c7643657"
+      ]
+    },
+    "id": "f9710737549d42b19a72f2a5ceac4562",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8341f749e073426c95892a5264c60568",
+      "delegation": null,
+      "issue": null,
+      "parent": 1739,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-24T04:04:23.750213+00:00"
+      },
+      "recorded_at": "2026-11-24T04:04:23.750227+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

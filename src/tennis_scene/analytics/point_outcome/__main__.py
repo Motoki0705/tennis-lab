@@ -16,13 +16,16 @@ from src.tennis_scene.analytics.export import export_records, write_csv, write_j
 from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
 from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
 from src.tennis_scene.analytics.ingest.score_adapter import (
+    ScoredVideo,
     read_scores,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
-from src.tennis_scene.analytics.outcome_gt.serve_evidence import read_serve_observations
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.point_outcome.evaluation import evaluate, infer_mode
-from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
+from src.tennis_scene.analytics.point_outcome.ground_truth import (
+    MatchGroundTruth,
+    load_match_ground_truth,
+    scored_clip_timeline,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import (
     auto_event_provenance,
     generate_automatic_rows,
@@ -35,6 +38,7 @@ from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import (
     BoundaryPathField,
@@ -68,22 +72,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             must_exist=True,
         ),
         BoundaryPathField(
-            "terminal_gt",
-            PathRole.DATA,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            required=False,
-            must_exist=True,
-        ),
-        BoundaryPathField(
-            "serve_observations",
-            PathRole.DATA,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            required=False,
-            must_exist=True,
-        ),
-        BoundaryPathField(
             "rows_csv",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -99,22 +87,15 @@ def _evaluate(
 ) -> None:
     if (args.ingest_run is None) != (args.owner_team is None):
         raise ValueError("--ingest-run and --owner-team must be supplied together")
-    if args.scope == "full" and args.terminal_gt is None:
-        raise ValueError("Full evaluation requires the frozen --terminal-gt")
-    if args.terminal_gt is None and args.terminal_gt_sha256 is not None:
-        raise ValueError("--terminal-gt-sha256 requires --terminal-gt")
-    _check_gt_pin(args)
     if args.rows_csv is not None and args.rows_csv.exists():
         raise FileExistsError(f"CSV destination already exists: {args.rows_csv}")
     release = read_v4(benchmark, verify_scene_exports=False)
     video = read_scores(
         release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
-    gt = (
-        load_ground_truth(args.terminal_gt, video)
-        if args.terminal_gt is not None
-        else None
-    )
+    gt = None
+    if args.scope == "full" or args.terminal_gt_sha256 is not None:
+        gt = _match_references(args, video).reference
     profile = resolve_profile(
         dataset_id=release.dataset_id,
         sport_type=video.match.rules.sport,
@@ -188,26 +169,25 @@ def _evaluate(
     )
 
 
-def _check_gt_pin(args: argparse.Namespace) -> None:
-    if (
-        args.terminal_gt_sha256 is not None
-        and args.terminal_gt_sha256 != TERMINAL_GT_SHA256
-    ):
-        raise ValueError("--terminal-gt-sha256 differs from the frozen Meiji pin")
+def _match_references(args: argparse.Namespace, video: ScoredVideo) -> MatchGroundTruth:
+    reference = load_match_ground_truth(
+        MatchLayout(args.match_directory), (scored_clip_timeline(clip) for clip in video.clips),
+        release_dataset_id=video.release.dataset_id,
+    )
+    if args.terminal_gt_sha256 is not None and args.terminal_gt_sha256 != reference.reference.sha256:
+        raise ValueError("--terminal-gt-sha256 differs from the composed match outcomes")
+    return reference
 
 
 def _evaluate_stored(args: argparse.Namespace, resolver: PathResolver) -> None:
     """Score the rule points one Auto ingest persisted against the V4 reference."""
-    _check_gt_pin(args)
     release = read_v4(args.benchmark, verify_scene_exports=False)
     video = read_scores(
         release, args.match_directory, resolver, annotation_sha256=args.annotation_sha256
     )
-    gt = load_ground_truth(args.terminal_gt, video)
-    serve_observations, serve_pin = read_serve_observations(
-        args.serve_observations, args.serve_observations_sha256,
-        gt_sha256=gt.sha256, video_id=release.video_id,
-    )
+    reference = _match_references(args, video)
+    gt = reference.reference
+    serve_observations, serve_pin = reference.serve_observations, reference.serve_observations_sha256
     engine = analytics_engine()
     try:
         with engine.connect() as connection:
@@ -263,20 +243,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         command.add_argument("--terminal-gt-sha256")
     run.add_argument("--scope", choices=("development", "full"), default="development")
     run.add_argument("--mode", choices=(*MODES, "both"), default="both")
-    run.add_argument("--terminal-gt", type=Path)
     run.add_argument("--rows-csv", type=Path)
     run.add_argument("--ingest-run", type=int)
     run.add_argument("--owner-team", type=int)
-    stored.add_argument("--terminal-gt", required=True, type=Path)
-    stored.add_argument("--serve-observations", type=Path)
-    stored.add_argument("--serve-observations-sha256")
     stored.add_argument("--ingest-run", required=True, type=int)
     stored.add_argument("--owner-team", required=True, type=int)
     args = parser.parse_args(argv)
     try:
         values = {
             name: path.expanduser().resolve()
-            for name in ("benchmark", "match_directory", "terminal_gt", "serve_observations", "rows_csv")
+            for name in ("benchmark", "match_directory", "rows_csv")
             if (path := getattr(args, name, None)) is not None
         }
         roots = RuntimePathRoots(

@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "handoff",
+      "inputs": [
+        "14ced4fb47154615a3617e46aed152df"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "元親の必須作業ではないことを確認する。",
+          "expected_result": "人間判断待ちの改善提案Issue。",
+          "id": "3d3567f3cacb477fabfc9b8e3e4b9caa",
+          "instruction": "記録済み候補を改善提案Issueへ列挙する。",
+          "operation": "publish",
+          "summary": "改善提案Issueへ列挙して人間判断へ渡す",
+          "target": "I-1990-tennis-multiview-units"
+        }
+      ],
+      "reason": "See existing improvement reason in referenced evidence",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "6775bbe32dda4faa93ca3b985333d4be",
+        "evidence": [
+          {
+            "content_sha256": "da515e192c9ad80102d1fd3f3ff3fdd4116c93590cd345c5d4a98b7f94bf54c4",
+            "kind": "public",
+            "revision": null,
+            "url": "https://github.com/motoki0705/tennis-lab/issues/1992#issuecomment-6894041846"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "95d7250e5da04937b0f7f369c8591311",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "809cb2da420a46c985b2a77c8d5cfa5b",
+      "delegation": null,
+      "issue": null,
+      "parent": 1990,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T12:05:08.088215+00:00"
+      },
+      "recorded_at": "2026-11-15T12:05:08.088232+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

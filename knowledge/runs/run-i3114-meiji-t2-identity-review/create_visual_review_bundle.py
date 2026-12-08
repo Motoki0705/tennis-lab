@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -22,15 +23,9 @@ from src.tennis_scene.pipeline.components.people.person_features import (
     require_alignment,
 )
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.player_identity.meiji_benchmark import (
-    GROUND_TRUTH_PATH,
+from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     GROUND_TRUTH_SHA256,
     REGISTRY_IDS,
-)
-from src.tennis_scene.player_identity.meiji_tracking_identity import (
-    build_tracking_annotations,
-)
-from src.tennis_scene.player_identity.meiji_tracking_inputs import (
     MeijiTrackingClip,
     load_meiji_tracking_clips,
     read_tracking_manifest,
@@ -289,7 +284,10 @@ def main() -> None:
         "output",
     ):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--source-gt", type=Path, default=GROUND_TRUTH_PATH)
+    parser.add_argument(
+        "--source-gt", type=Path,
+        default=Path("knowledge/runs/run-i2746-cross-clip-player-id-ablation/gt_cross_clip.json"),
+    )
     args = parser.parse_args()
     output = separate_identity_output(
         args.output,
@@ -312,7 +310,9 @@ def main() -> None:
     cv2.setNumThreads(1)
     clips = load_meiji_tracking_clips(args.v5, args.observations)
     refs = read_tracking_manifest(args.tracking / "tracking_manifest.json")
-    overlap = build_tracking_annotations(
+    overlap = import_module(
+        "knowledge.runs.run-i3114-meiji-t2-identity-review.tracking_identity",
+    ).build_tracking_annotations(
         clips,
         args.tracking,
         refs,

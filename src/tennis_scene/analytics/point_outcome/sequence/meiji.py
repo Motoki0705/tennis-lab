@@ -7,8 +7,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.identity.pairs import ASSIGNMENT_VERSION
 from src.tennis_scene.analytics.ingest.auto import read_auto_identities
@@ -18,22 +16,15 @@ from src.tennis_scene.analytics.ingest.published_clip import (
 )
 from src.tennis_scene.analytics.ingest.score_adapter import (
     ScoredVideo,
-    read_scores,
+    read_evaluation_scores,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import (
-    MEIJI_V4_MANIFEST_SHA256,
     V4Release,
     read_annotation_components,
-    read_v4,
 )
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     ServeObservations,
     classify_serve_attempts,
-    read_serve_observations,
-)
-from src.tennis_scene.analytics.outcome_gt.vocabulary import (
-    GT_VERSION,
-    TERMINAL_GT_SHA256,
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
@@ -42,7 +33,7 @@ from src.tennis_scene.analytics.point_outcome.flight_bounds import (
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
-    load_ground_truth,
+    load_match_ground_truth,
     scored_clip_timeline,
 )
 from src.tennis_scene.analytics.point_outcome.inputs import read_observations
@@ -218,33 +209,6 @@ def read_meiji_observations(
     )
 
 
-def _check_reference_timeline(v4: V4Release, v6: V4Release) -> None:
-    for old, current in zip(v4.clips, v6.clips, strict=True):
-        if (
-            (
-                old.clip_id,
-                old.split,
-                old.clip.num_frames,
-                old.clip.fps,
-                old.global_start_sec,
-                old.global_end_sec,
-            )
-            != (
-                current.clip_id,
-                current.split,
-                current.clip.num_frames,
-                current.clip.fps,
-                current.global_start_sec,
-                current.global_end_sec,
-            )
-            or old.events != current.events
-            or not np.array_equal(old.coverage, current.coverage)
-        ):
-            raise ValueError(
-                f"{current.clip_id}: V6 annotation or timeline differs from the frozen V4 reference"
-            )
-
-
 def _reference_points(
     video: ScoredVideo,
     ground_truth: GroundTruth,
@@ -373,71 +337,39 @@ def _swap_score_teams(count: ScoreCount) -> ScoreCount:
 
 
 def read_meiji_references(
-    root: Path,
+    _root: Path,
     loaded: MeijiObservations,
     *,
     resolver: PathResolver,
-    terminal_reference: tuple[Path, str] | None = None,
+    terminal_reference_sha256: str | None = None,
+    through_review: int | None = None,
     first_server_is_a: bool = False,
 ) -> References:
-    v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
-    _check_reference_timeline(v4, loaded.release)
-    video = read_scores(
-        v4, MatchLayout.under(resolver.roots.data_root, MATCH_ID).root, resolver,
+    layout = MatchLayout.under(resolver.roots.data_root, MATCH_ID)
+    video, split_pin = read_evaluation_scores(
+        loaded.release, layout, resolver,
         annotation_sha256=MATCH_ANNOTATION_SHA256,
     )
-    gt_root = root / "point_outcome_gt"
-    original_path = gt_root / "terminal_cause_gt.v1.json"
-    path, expected_sha256 = terminal_reference or (original_path, TERMINAL_GT_SHA256)
-    cause_reference = load_ground_truth(
-        path, video, expected_sha256=expected_sha256, accepted_versions=(GT_VERSION, 2)
+    timelines = tuple(scored_clip_timeline(clip) for clip in video.clips)
+    native = load_match_ground_truth(
+        layout, timelines, release_dataset_id=loaded.release.dataset_id, through_review=through_review,
     )
-    gt = (
-        cause_reference if cause_reference.sha256 == TERMINAL_GT_SHA256
-        else load_ground_truth(original_path, video)
-    )
-    serves, serve_pin = read_serve_observations(
-        gt_root / "observations_v1" / "serves.tsv",
-        None,
-        gt_sha256=gt.sha256,
-        video_id=v4.video_id,
-    )
-    assert serves is not None and serve_pin is not None
-    reviewed = cause_reference.version == 2
-    if reviewed:
-        # Only reviewed changes replace the C1 visual observations of service.
-        serves.update({
-            clip_id: {
-                attempt.source_event_id: (attempt.result, attempt.fault_cause)
-                for attempt in label.serve_attempts
-                if attempt.source_event_id is not None
-            }
-            for clip_id, label in cause_reference.points.items()
-            if label.serve_attempts != gt.points[clip_id].serve_attempts
-        })
+    cause_reference = native.reference
+    if terminal_reference_sha256 is not None and cause_reference.sha256 != terminal_reference_sha256:
+        raise ValueError("Composed point outcome SHA-256 differs from the requested reference")
     points = _reference_points(
-        video, cause_reference if reviewed else gt, serves, loaded.match.setup,
+        video, cause_reference, native.serve_observations, loaded.match.setup,
         first_server_is_a=first_server_is_a,
     )
-    if cause_reference is not gt and not reviewed:
-        updated = []
-        for point in points:
-            label = cause_reference.points[point.clip_id]
-            updated.append(replace(
-                point,
-                terminal_cause=None if label.terminal_cause == "unknown" else label.terminal_cause,
-                provenance=label.provenance,
-                confidence=label.confidence,
-            ))
-        points = tuple(updated)
     attempts = [attempt for point in points for attempt in point.attempts]
     return References(
         points,
         {
-            "v4_manifest_sha256": MEIJI_V4_MANIFEST_SHA256,
+            "reconstruction_manifest_sha256": loaded.release.manifest_sha256,
+            "evaluation_splits_sha256": split_pin,
             "projects_sha256": video.projects_sha256,
             "terminal_gt_sha256": cause_reference.sha256,
-            "serve_observations_sha256": serve_pin,
+            "serve_observations_sha256": native.serve_observations_sha256,
             "ledger_points": len(points),
             "ledger_score_links": video.chain_links,
             "complete_match": video.match_complete,
@@ -466,7 +398,7 @@ def read_meiji_references(
                     for clip_id, label in cause_reference.points.items()
                     if label.terminal_cause == "unknown"
                 }
-            } if terminal_reference is not None else {}),
+            } if through_review is None else {}),
             "serve_attempts": len(attempts),
             "known_serve_numbers": sum(
                 attempt.number is not None for attempt in attempts

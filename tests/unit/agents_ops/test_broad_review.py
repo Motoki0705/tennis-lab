@@ -11,9 +11,18 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / ".agents/ops"))
+OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
+sys.path.insert(0, str(OPS))
 policy = importlib.import_module("lib.ops_review.parent_review_policy")
 marker, parse_output, records = policy.marker, policy.parse_output, policy.records
+
+
+def finding() -> dict:
+    return {
+        "prs": [11, 12],
+        "title": "Incorrect result",
+        "detail": "File:1 shows the cause",
+    }
 
 
 def output() -> dict:
@@ -21,9 +30,9 @@ def output() -> dict:
         "summary": "Fix required",
         "blockers": [
             {
-                "prs": [11, 12],
-                "title": "Incorrect result",
-                "detail": "Static analysis shows an invalid result",
+                **finding(),
+                "trigger": "A change is accepted after updating the target HEAD",
+                "failure": "Acceptance succeeds silently with stale verification",
             }
         ],
         "minors": [],
@@ -67,9 +76,9 @@ def test_invalid_review_output_is_rejected(mutation: str) -> None:
     elif mutation == "finding_keys":
         value["blockers"][0]["severity"] = "minor"
     elif mutation == "unknown_minor_pr":
-        value["minors"] = [{**value["blockers"][0], "prs": [13]}]
+        value["minors"] = [{**finding(), "prs": [13]}]
     elif mutation == "too_many_minors":
-        value["minors"] = value["blockers"] * 4
+        value["minors"] = [finding()] * 4
     elif mutation == "empty_unchecked":
         value["unchecked"] = [" "]
     elif mutation == "unchecked_is_list":
@@ -78,12 +87,23 @@ def test_invalid_review_output_is_rejected(mutation: str) -> None:
         parse_output(json.dumps(value), [11, 12])
 
 
+@pytest.mark.parametrize("field", ["trigger", "failure"])
+def test_blocker_evidence_is_required(field: str) -> None:
+    value = output()
+    value["blockers"][0][field] = " "
+    with pytest.raises(ValueError, match=field):
+        parse_output(json.dumps(value), [11, 12])
+    del value["blockers"][0][field]
+    with pytest.raises(ValueError, match=field):
+        parse_output(json.dumps(value), [11, 12])
+
+
 def test_output_keeps_minor_and_unchecked_items_and_rejects_duplicate_keys() -> None:
     assert parse_output(json.dumps(output()), [11, 12]) == output()
     value = {
         **output(),
         "blockers": [],
-        "minors": output()["blockers"] * 3,
+        "minors": [finding()] * 3,
         "unchecked": ["CI log was unavailable"],
     }
     assert parse_output(json.dumps(value), [11, 12]) == value
@@ -99,10 +119,11 @@ def test_cross_finding_keeps_reviewed_prs_and_deduplicates_references(
     field: str,
 ) -> None:
     value = output()
-    value[field] = [{**value["blockers"][0], "prs": [13, 12, 15, 13, 11, 15]}]
-    finding = parse_output(json.dumps(value), [11, 12])[field][0]
-    assert finding == {
-        **output()["blockers"][0],
+    original = value["blockers"][0] if field == "blockers" else finding()
+    value[field] = [{**original, "prs": [13, 12, 15, 13, 11, 15]}]
+    parsed = parse_output(json.dumps(value), [11, 12])[field][0]
+    assert parsed == {
+        **original,
         "prs": [12, 11],
         "related_prs": [13, 15],
     }
@@ -130,21 +151,53 @@ def test_historical_records_are_display_only(kind: str) -> None:
     assert value == before
 
 
-def test_runner_schema_matches_the_review_fields_and_minor_cap() -> None:
-    path = Path(__file__).resolve().parents[3] / ".agents/ops/review/result_schema.json"
-    schema = json.loads(path.read_text())
+def test_runner_schema_matches_the_review_fields_and_minor_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(OPS / "lib"))
+    validator = importlib.import_module("lib.agent_output").OutputSchema(
+        OPS / "review/result_schema.json", agent="codex"
+    )
+    schema = validator.validator.schema
     assert set(schema["required"]) == {"summary", "blockers", "minors", "unchecked"}
     assert schema["additionalProperties"] is False
     assert schema["properties"]["minors"]["maxItems"] == 3
     assert schema["definitions"]["finding"]["additionalProperties"] is False
-    assert (
-        schema["properties"]["minors"]["items"]
-        == schema["properties"]["blockers"]["items"]
+    value = {**output(), "minors": [finding()]}
+    validator.validate(value)
+    for field in ("trigger", "failure"):
+        incomplete = copy.deepcopy(value)
+        del incomplete["blockers"][0][field]
+        with pytest.raises(ValueError, match=field):
+            validator.validate(incomplete)
+
+
+def test_formal_prompt_includes_the_severity_and_evidence_contract() -> None:
+    build_prompt = importlib.import_module(
+        "lib.ops_review.review_workspace"
+    ).build_prompt
+    prompt = build_prompt(
+        {"parent_issue": 1, "review_run_id": "test", "prs": [{"number": 11}]},
+        {},
+        {},
+        (OPS / "review/prompt_template.md").read_text(),
     )
+    assert "### 標準の経路" in prompt and "### 障害が重なったときの分類" in prompt
+    assert "$findings" not in prompt
+    assert "`trigger`" in prompt and "`failure`" in prompt
 
 
+def test_review_readme_output_example_matches_the_parser() -> None:
+    doc = (OPS / "review/README.md").read_text()
+    section = doc.split("## 正式レビュー結果", 1)[1].split("## ", 1)[0]
+    example = section.split("```json\n", 1)[1].split("```", 1)[0]
+    (blocker,) = parse_output(example, [1250])["blockers"]
+    assert blocker["trigger"] and blocker["failure"]
+
+
+@pytest.mark.parametrize("archived_verdict", [True, False])
 def test_archived_final_requires_the_schema_pinned_by_its_runner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archived_verdict: bool
 ) -> None:
     from tests.support.agents_ops.review_evaluation import runner_evidence
 
@@ -155,14 +208,20 @@ def test_archived_final_requires_the_schema_pinned_by_its_runner(
     archived = {
         "verdict": "major",
         "summary": "Archived review",
-        "major": output()["blockers"],
+        "major": [finding()],
     }
+    if not archived_verdict:
+        archived = {**output(), "blockers": [finding()]}
     record = runner_evidence(tmp_path, "gpt-6.2-sol", output=json.dumps(archived))
     schema = tmp_path / "agent-runtime/output-schema.json"
     archived_schema = b'{"required":["verdict","summary","major"]}'
     archived_digest = hashlib.sha256(archived_schema).hexdigest()
     record["contract"]["json_schema_sha256"] = archived_digest
-    monkeypatch.setattr(review, "ARCHIVED_SCHEMA_DIGESTS", {archived_digest})
+    if archived_verdict:
+        monkeypatch.setattr(review, "ARCHIVED_SCHEMA_DIGESTS", {archived_digest})
+    else:
+        monkeypatch.setattr(review, "LEGACY_BLOCKER_SCHEMA_DIGEST", archived_digest)
+        monkeypatch.setattr(policy, "LEGACY_BLOCKER_SCHEMA_DIGEST", archived_digest)
     monkeypatch.setattr(review, "require_matching_runtime", lambda *args: None)
     materials = {"prs": [{"number": 11, "head_sha": "a" * 40}]}
     with pytest.raises(ValueError, match="archived review schema differs"):
@@ -170,7 +229,7 @@ def test_archived_final_requires_the_schema_pinned_by_its_runner(
     schema.write_bytes(archived_schema)
     result = review.completed_result(tmp_path, tmp_path, materials, record)
     assert result["blockers"] == [
-        {**archived["major"][0], "prs": [11], "related_prs": [12]},
+        {**finding(), "prs": [11], "related_prs": [12]},
     ]
     assert result["minors"] == result["unchecked"] == []
 
