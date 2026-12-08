@@ -4,7 +4,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 : "${OUT:?Output directory}" "${DATA_ROOT:?Meiji data root}"
 implementation=248b8de0c2ee88146e278577cd62e27fc0b24c86
-test "$(git rev-parse HEAD)" = "$implementation"
+if [[ $(git rev-parse HEAD) != "$implementation" ]]; then
+    cat >&2 <<'CHECKOUT'
+Run this record in a dedicated checkout at the measured revision.
+git checkout 248b8de0c2ee88146e278577cd62e27fc0b24c86
+CHECKOUT
+    exit 1
+fi
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1

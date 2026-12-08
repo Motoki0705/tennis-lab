@@ -1,0 +1,41 @@
+{
+  "cell_keys_common": 3412,
+  "changed_cell_fields": {
+    "bin_version": 2742,
+    "denominator": 1044,
+    "estimate_kind": 217,
+    "lower_bound": 178,
+    "numerator": 476,
+    "status": 222,
+    "upper_bound": 391,
+    "value": 727
+  },
+  "changed_provenance_fields": {
+    "confirmation_evidence": 3412,
+    "generation": 3412,
+    "input_policy": 3412
+  },
+  "keys_only_v18": 0,
+  "keys_only_v19": 0,
+  "value_changes_by_metric": {
+    "conditional.landing_geometry_out_rate": 121,
+    "conditional.landing_point_win_rate": 47,
+    "conditional.point_win_rate": 59,
+    "point.terminal_cause_count": 1,
+    "position.zone_share": 68,
+    "serve.course_share": 13,
+    "serve.mean_speed": 24,
+    "serve.type_share": 4,
+    "shot.count": 4,
+    "shot.mean_contact_height": 128,
+    "shot.mean_speed": 128,
+    "shot.miss_rate": 20,
+    "shot.net_error_rate": 20,
+    "shot.out_both_rate": 20,
+    "shot.out_long_rate": 20,
+    "shot.out_wide_rate": 20,
+    "shot.type_share": 28,
+    "shot.unreturned_point_count": 2
+  },
+  "winner_or_cause_rows_changed": 0
+}
