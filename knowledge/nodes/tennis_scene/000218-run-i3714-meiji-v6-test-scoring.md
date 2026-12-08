@@ -8,6 +8,7 @@ title: 固定した保留方針による明治 V6 の test の1回限りの採�
 issue: 3714
 provider: claude
 status: done
+summary_impact: updated
 config:
   dataset: meiji_4cam/video_000
   manifest_sha256: 24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955

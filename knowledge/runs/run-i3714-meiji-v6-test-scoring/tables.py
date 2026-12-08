@@ -17,7 +17,7 @@ def main(measured: Path) -> None:
     summary: dict[str, object] = {}
     kind_rows, group_rows = [], []
     for mode in MODES:
-        audit = json.loads((measured / f"{mode}-audit.json").read_text())
+        audit = json.loads((measured / f"{mode}-audit-groups.json").read_text())
         comparison = json.loads((measured / f"{mode}-policy-comparison.json").read_text())
         policy = json.loads((measured / f"{mode}-policy.json").read_text())
         if set(audit["scored_splits"]) != set(SPLITS):

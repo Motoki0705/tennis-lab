@@ -64,4 +64,4 @@ test の11点の勝者は、`reviewed_sequence` で9点が確定（9点とも得
 bash knowledge/runs/run-i3714-meiji-v6-test-scoring/repro.sh
 ```
 
-場面データ（`scenes.json`、各約40 MB）は bundle に含めず、SHA-256 を [記録](measured/scenes-SHA256SUMS.txt) した。
+監査の全文（約1 MB）と場面データ（`scenes.json`、各約40 MB）は bundle に含めず、SHA-256 を [記録](measured/full-outputs-SHA256SUMS.txt) した。監査の SHA-256 は DB の受領記録の値と一致する。bundle には、監査のうち集計に使う群の表を [構成ごとに](measured/reviewed_sequence-audit-groups.json) 収めた。
