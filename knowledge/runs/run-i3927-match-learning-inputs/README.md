@@ -12,7 +12,7 @@
 | `match_001/clip_027` | 19,624 | 3.2868×10⁻⁵ |
 | `match_001/clip_043` | 51,256 | 4.0014×10⁻⁵ |
 
-3本とも球の位置、有効mask、選手のroot・SMPL有効mask、選手枠のIDは一致した。現在の試合注釈と #2600 当時の注釈の比較では、3本のcoverageは一致し、採用イベントの行は異なった。現在の準備入口は試合注釈を読むため、この注釈差はシーン入力の切り替えより前に生じている。固定済み学習配列を保存した試合内の入力から再現するか、採用中シーンで準備する新しい条件を設けるかは親判断とする。
+3本とも球の位置、有効mask、選手のroot・SMPL有効mask、選手枠のIDは一致した。現在の試合注釈と #2600 当時の注釈の比較では、3本のcoverageは一致し、採用イベントの行は異なった。
 
 ## 独立採点ラベル
 
@@ -61,7 +61,9 @@ SFTの入口を変更する前に、main `eca20f6efe3ba9e176d3d5486b1022db38439d
 | 選手枠のID | 63/69 |
 | 選手特徴・イベント教師（未知イベントを含む） | 各0/69 |
 
-最新公開版を対照にした `clip_000`、`clip_027`、`clip_043` では、選手特徴・ボール・有効マスクの全配列と選手枠のID、イベント教師が試合内の準備結果と一致した。3本の選手特徴は学習時の保存配列とそれぞれ30,301、19,624、51,256要素が異なる。学習時の有効マスク・選手枠・イベント教師との差を受入条件で扱う判断は親に返す。
+イベント教師が全69本で異なるのは、#2600 で固定した学習当時の注釈と、現行の準備が `ai_annotation/ball_events/` から読む採用注釈の版が異なるため。採点対象範囲は両方の注釈で全69本が一致した。
+
+最新公開版を対照にした `clip_000`、`clip_027`、`clip_043` では、選手特徴・ボール・有効マスクの全配列と選手枠のID、イベント教師が試合内の準備結果と一致した。3本の選手特徴は学習時の保存配列とそれぞれ30,301、19,624、51,256要素が異なる。親は、最新公開版と試合内シーンの一致と、固定の準備70ファイル・重み9件の保存場所を根拠に、#2600 の学習時との差を試合入力の版更新として受け入れた。今後の準備には採用中の試合入力を使い、#2600 の再現には固定の準備配列と重みを使う。
 
 短窓を2本生成した。`clip_000` で14候補、`clip_027` で8候補を得た。試合内IDに対応させた候補の属性、照合行、見逃し行、リプレイ予測のSHA-256は固定短窓と一致した。候補の比較ではカメラ映像の資産参照を省いた。SFTは試合内のRAW 4本から再計算したハッシュを公開目録へ反映して再シリアライズし、既存目録とのバイト一致を確かめた。CPUジョブの終了値は0、所要は291.784秒、出力は約430 MBだった。 [生成と照合の実行記録](evidence/consumer-migration.json)
 
@@ -95,4 +97,13 @@ export PYTHONPATH="$PWD"
   --frozen-prepared "$TRAINING_PREPARED" --weights "$TRAINING_RUNS" \
   --latest-scenes "$LATEST_PUBLISHED_SCENES" --fixed-windows "$FIXED_WINDOWS" \
   --fixed-sft "$FIXED_SFT" --output "$VALIDATION_OUTPUT"
+```
+
+全69本の追加比較は、前回の実行が生成した `prepared` を再利用する。最新公開版のアーカイブをクリップ単位で検証・抽出し、配列をメモリ上でハッシュ化する。実装PRのチェックアウトで実行し、`RECORD_CHECKOUT` に記録PRのチェックアウトを指定する。
+
+```bash
+export PYTHONPATH="$PWD"
+.venv/bin/python "$RECORD_CHECKOUT/knowledge/runs/run-i3927-match-learning-inputs/compare_latest_scenes.py" \
+  --prepared "$VALIDATION_OUTPUT/prepared" --latest-scenes "$LATEST_PUBLISHED_SCENES" \
+  --smplx "$SMPLX_MODEL" --output "$ARRAY_COMPARISON_JSON"
 ```

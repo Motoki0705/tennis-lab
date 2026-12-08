@@ -15,6 +15,7 @@ import numpy as np
 from src.tasks.event_vlm.frozen_meiji import frozen_clip_id
 
 from src.tasks.ball_refiner_3d.post_training.dataset import (
+    Clip,
     PreparedDataset,
     sha256_file,
     verify_file,
@@ -52,6 +53,37 @@ def _annotations(labels: Annotations) -> dict[str, Any]:
         "events_and_unknown_sha256": sha256(events).hexdigest(),
         "coverage_sha256": sha256(labels.coverage.tobytes()).hexdigest(),
         "events": len(labels.events),
+    }
+
+
+def compare_latest_clip(
+    selected: Clip, latest: Path, exports: dict[str, Any], skeleton: BodySkeleton
+) -> dict[str, Any]:
+    archive, sidecar = (exports[f"scene/{role}"] for role in ("scene", "metadata"))
+    verify_file(latest / archive["path"], archive["sha256"])
+    verify_file(latest / sidecar["path"], sidecar["sha256"])
+    scene = load_scene_result(latest / archive["path"])
+    latest_motion = extract_motion(scene, skeleton)
+    arrays = {}
+    for key in ARRAY_NAMES:
+        current, original = getattr(selected.motion, key), getattr(latest_motion, key)
+        current_sha = sha256(current.tobytes()).hexdigest()
+        latest_sha = sha256(original.tobytes()).hexdigest()
+        arrays[key] = {
+            "equal": (current.dtype, current.shape, current_sha)
+            == (original.dtype, original.shape, latest_sha),
+            "current_sha256": current_sha,
+            "latest_sha256": latest_sha,
+        }
+    current_labels = _annotations(selected.labels)
+    latest_labels = _annotations(Annotations.from_scene(scene))
+    return {
+        "latest_arrays": arrays,
+        "latest_fps_equal": selected.fps == scene.fps,
+        "latest_track_ids_equal": selected.motion.track_ids == latest_motion.track_ids,
+        "latest_labels_equal": current_labels == latest_labels,
+        "current_labels": current_labels,
+        "latest_labels": latest_labels,
     }
 
 
@@ -96,22 +128,8 @@ def _compare_prepared(
             references[clip_id] = {"current": selected_ref, "archived": original_ref, "equal": selected_ref == original_ref}
         if clip_id in MOTION_SAMPLES:
             exports = latest_clips[old_id]["exports"]
-            archive, sidecar = (exports[f"scene/{role}"] for role in ("scene", "metadata"))
-            verify_file(latest / archive["path"], archive["sha256"])
-            verify_file(latest / sidecar["path"], sidecar["sha256"])
-            resolved = load_scene_result(latest / archive["path"])
-            latest_motion = extract_motion(resolved, skeleton)
             sample[clip_id] = {
-                "latest_arrays": {
-                    key: {
-                        "equal": _equal_array(getattr(selected.motion, key), getattr(latest_motion, key)),
-                        "current_sha256": sha256(getattr(selected.motion, key).tobytes()).hexdigest(),
-                        "latest_sha256": sha256(getattr(latest_motion, key).tobytes()).hexdigest(),
-                    }
-                    for key in ARRAY_NAMES
-                },
-                "latest_track_ids_equal": selected.motion.track_ids == latest_motion.track_ids,
-                "latest_labels_equal": _annotations(Annotations.from_scene(resolved)) == new_labels,
+                **compare_latest_clip(selected, latest, exports, skeleton),
                 "archived_player_different_elements": int(np.count_nonzero(selected.motion.players != original.motion.players)),
             }
     return {
