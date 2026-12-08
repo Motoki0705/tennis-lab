@@ -112,7 +112,7 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     [clip] = observed.release.clips
     serve = clip.events[0]
     clip_events = clip.events if ambiguous else (serve,)
-    fixture = make_ingest_fixture(tmp_path / "ledger")
+    fixture = make_ingest_fixture(tmp_path / "ledger", only_clip=clip.clip.clip_name)
     project = read_fixture_annotation(fixture.match_directory)
     project["match"]["rules"]["match_games"] = 9
     project["sources"] = [{"camera_id": "cam0", "path": "raw/cam0.mp4", "offset_sec": 1.0}]

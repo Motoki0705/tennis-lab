@@ -376,6 +376,7 @@ def make_ingest_fixture(
     duplicate_split: str = "train",
     full_match: bool = False,
     clip_002_coverage: bool = False,
+    only_clip: str | None = None,
 ) -> IngestFixture:
     from tests.support.tennis_scene.match_scene_fixture import place_scene
 
@@ -486,6 +487,8 @@ def make_ingest_fixture(
     for i, (name, start, events, omitted, gaps) in enumerate(
         zip(names, times, point_events, excluded, unlabelable, strict=True)
     ):
+        if only_clip is not None and name != only_clip:
+            continue
         frames = 1516 if clip_002_coverage and i == 0 else 36
         clips.append(
             _create_clip(scene_seed, name, start, events, omitted, gaps, num_frames=frames)
