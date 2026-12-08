@@ -360,6 +360,8 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
                     {
                         "prs": [999, *numbers, 999],
                         "title": "誤動作",
+                        "trigger": "HEADを更新して受入を実行する。",
+                        "failure": "検証していない版を警告なしで受理する。",
                         "detail": "修正して確認する。",
                     }
                 ],
@@ -391,12 +393,16 @@ def test_public_blocker_receipt_handoff_hold_and_withdraw(
     assert [entry["title"] for entry in status["review"]["result"]["minors"]] == ["整理候補"]
     assert status["review"]["result"]["unchecked"] == ["任意のローカル計測は未実施。"]
     assert finding["prs"] == numbers and finding["related_prs"] == [999]
+    assert finding["trigger"] == "HEADを更新して受入を実行する。"
+    assert finding["failure"] == "検証していない版を警告なしで受理する。"
     saved = json.loads(
         (progression_path(p, result).parent / "review-1/result.json").read_text()
     )
     assert saved["blockers"] == [finding]
     comment = p.comments(numbers[0])[0]["body"]
     assert "\n### Blocker\n\n- 誤動作" in comment
+    assert f"**発生条件** {finding['trigger']}" in comment
+    assert f"**失敗の現れ方** {finding['failure']}" in comment
     assert "\n### Minor\n\n- 整理候補" in comment
     assert f"対象 PR #{numbers[0]}。参照 PR #999。" in comment
     assert p.comments(999) == []
@@ -540,7 +546,13 @@ def test_abandon_closed_followup_keeps_blockers_and_accepts_the_merged_pr(
             {
                 "summary": "Unresolved follow-up finding",
                 "blockers": [
-                    {"prs": [followup], "title": "Defect", "detail": "Test fails."}
+                    {
+                        "prs": [followup],
+                        "title": "Defect",
+                        "trigger": "Run the updated workflow",
+                        "failure": "The command reports the wrong result",
+                        "detail": "Test fails.",
+                    }
                 ],
                 "minors": [],
                 "unchecked": [],
@@ -1308,7 +1320,15 @@ def test_saved_terminal_review_recovers_after_controller_error(
                 "minors": [],
                 "unchecked": [],
                 "summary": "fix",
-                "blockers": [{"prs": numbers, "title": "problem", "detail": "verify fix"}],
+                "blockers": [
+                    {
+                        "prs": numbers,
+                        "title": "problem",
+                        "trigger": "Submit a valid result",
+                        "failure": "The accepted data is discarded",
+                        "detail": "verify fix",
+                    }
+                ],
             }
         )
     )
@@ -1422,6 +1442,8 @@ def test_withdraw_one_pr_and_recover_remaining_review(
                         {
                             "prs": [first],
                             "title": "Defect in A",
+                            "trigger": "Run A with valid input",
+                            "failure": "A returns an incorrect result without warning",
                             "detail": "Fails the A contract.",
                         }
                     ],
