@@ -10,9 +10,9 @@ from pathlib import Path
 import torch
 
 from src.tasks.ball_refiner_3d.post_training.dataset import (
-    MeijiBenchmark,
+    MatchTrainingInputs,
     PreparedDataset,
-    prepare_benchmark,
+    prepare_match,
     sha256_file,
 )
 from src.tasks.ball_refiner_3d.post_training.fusion import FUSION_MODES
@@ -42,6 +42,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.DIRECTORY,
             must_exist=True,
             allow_role_root=True,
+            required=False,
         ),
         BoundaryPathField(
             "match_directory",
@@ -69,24 +70,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             required=False,
         ),
         BoundaryPathField(
-            "reference_labels",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.DIRECTORY,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
-            "reference_pins",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
-        ),
-        BoundaryPathField(
             "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.DIRECTORY
         ),
     ),
@@ -101,14 +84,12 @@ def main(argv: list[str] | None = None) -> None:
         "run", help="Fit one fusion configuration or evaluate the ball-only reference"
     )
     for command in (prepare, run):
-        command.add_argument("--dataset", type=Path, required=True)
         command.add_argument("--manifest-sha256", required=True)
         command.add_argument("--output", type=Path, required=True)
     prepare.add_argument("--match-directory", type=Path, required=True)
+    prepare.add_argument("--checksums-sha256", required=True)
     prepare.add_argument("--smplx", type=Path, required=True)
-    prepare.add_argument("--reference-labels", type=Path, required=True)
-    prepare.add_argument("--reference-pins", type=Path, required=True)
-    prepare.add_argument("--reference-pins-sha256", required=True)
+    run.add_argument("--dataset", type=Path, required=True)
     run.add_argument("--prepared-sha256", required=True)
     run.add_argument("--checkpoint", type=Path, required=True)
     run.add_argument("--checkpoint-sha256", required=True)
@@ -122,41 +103,30 @@ def main(argv: list[str] | None = None) -> None:
     values = {
         name: value for name, value in vars(args).items() if isinstance(value, Path)
     }
-    weights = args.smplx if args.command == "prepare" else args.checkpoint
+    preparing = args.command == "prepare"
+    input_field = "match_directory" if preparing else "dataset"
+    weights = args.smplx if preparing else args.checkpoint
     if not all(path.is_absolute() for path in values.values()):
         parser.error("All file and directory paths must be absolute")
-    data_inputs = [args.dataset.resolve()]
-    if args.command == "prepare":
-        data_inputs.append(args.match_directory.resolve())
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=Path(os.path.commonpath(data_inputs)),
+        data_root=values[input_field].resolve(),
         checkpoint_root=weights.parent.resolve(),
         output_root=args.output.parent.resolve(),
         artifact_root=PROJECT_ROOT,
         cache_root=PROJECT_ROOT,
         external_asset_root=PROJECT_ROOT,
     )
-    paths = PATH_BOUNDARY.validate(
-        values,
-        resolver=PathResolver(roots),
-        independent_artifact_inputs=True,
-    )
-    dataset_path = paths.declared("dataset").path
+    paths = PATH_BOUNDARY.validate(values, resolver=PathResolver(roots))
+    dataset_path = paths.declared(input_field).path
     output = paths.declared("output").path
     if output.is_relative_to(dataset_path):
         parser.error("The output must be separate from the input dataset")
     torch.set_num_threads(2)
-    if args.command == "prepare":
-        prepared = prepare_benchmark(
-            MeijiBenchmark.load(
-                dataset_path, args.manifest_sha256,
-                match_directory=paths.declared("match_directory").path,
-            ),
+    if preparing:
+        prepared = prepare_match(
+            MatchTrainingInputs.load(dataset_path, args.manifest_sha256, args.checksums_sha256),
             paths.declared("smplx").path,
-            paths.declared("reference_labels").path,
-            paths.declared("reference_pins").path,
-            args.reference_pins_sha256,
             output,
         )
         print(f"{sha256_file(prepared)}  {prepared}")

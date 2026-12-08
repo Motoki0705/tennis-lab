@@ -24,6 +24,7 @@ from src.tasks.event_vlm.vlm_inputs import (
     VlmInputs,
     load_inputs,
 )
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.video.reader import RandomAccessVideoReader
 
 pytestmark = pytest.mark.local_data
@@ -60,9 +61,7 @@ def pinned_inputs(request: pytest.FixtureRequest) -> tuple[str, VlmInputs]:
 
 @pytest.fixture(scope="module")
 def real_video() -> VideoFrames:
-    path = Path(
-        "data/tennis_multiview/matches/match_001/clips/clip_000/media/cam0.mp4"
-    )
+    path = MatchLayout.under(Path("data"), "match_001").clip_video("clip_000", "cam0")
     frames = []
     with RandomAccessVideoReader(path) as reader:
         for index in (102, 117, 132, 147):

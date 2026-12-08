@@ -80,6 +80,8 @@ WINDOW_DATA=outputs/event_vlm/short_windows
 
 `generate` は新しい版ディレクトリへ書く。版を再生成するときは新規パスを渡す。映像で小さく試す場合は `--clip-id match_001/clip_027` を指定する。生成した版のmanifestは `pilot` と記録される。完全版の `upstream/manifest.json` と全予測を使えば、同じSHA-256を指定して再生成できる。
 
+#2750 が比較に使う固定リプレイ・短窓・教師・SFTは保存時のクリップIDを持つ。リプレイの読み取りと評価除外は、対象の試合とクリップを明示した対応表を使う。この例外は #2750 の比較が完了し、固定成果物を作り直すときに解除する。
+
 ```bash
 .venv/bin/python -m src.tasks.event_vlm sheet \
   --dataset "$WINDOW_DATA" --manifest-sha256 "$WINDOW_MANIFEST_SHA256" \
