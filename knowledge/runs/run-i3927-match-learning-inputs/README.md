@@ -37,7 +37,17 @@
 
 ## 旧IDと旧配置の検索
 
-実装PRのHEADで `rg -n 'published_clip|video_000|multiview-v[0-9]|benchmarks/multiview' src scripts tests` は134行に一致した。後処理準備、リプレイ、評価除外、対応モジュールとその契約テストは親判断の対象。人物追跡・選手検出の明治3カメラ入力や独立したベンチマーク、テスト内の仮ID、注釈から旧名を拒否する規則、`unpublished_clips` の統計名にも一致した。実プロセッサテストの旧公開版へのパスは実装PRで試合内の素材に切り替え、同じSHA-256の4フレームを読んだ。 [検索結果](evidence/legacy-path-scan.txt)
+初回の実装 `d7727bc9377f25f11964dd5070b4de35c6db1340` では `rg -n 'published_clip|video_000|multiview-v[0-9]|benchmarks/multiview' src scripts tests` は134行に一致した。後処理準備、リプレイ、評価除外、対応モジュールとその契約テストは当時の親判断の対象。人物追跡・選手検出の明治3カメラ入力や独立したベンチマーク、テスト内の仮ID、注釈から旧名を拒否する規則、`unpublished_clips` の統計名にも一致した。実プロセッサテストの旧公開版へのパスは実装PRで試合内の素材に切り替え、同じSHA-256の4フレームを読んだ。 [検索結果](evidence/legacy-path-scan.txt)
+
+試合ディレクトリへの切り替え後の実装 `d6a65b79ebdeb17d486c91aa175be94344158452` では同じ検索に124行が一致し、旧公開版と旧RAW配置を読む入口は0件だった。 [切り替え後の検索結果](evidence/post-migration-legacy-scan.txt)
+
+| 種類 | 残った箇所 |
+| --- | --- |
+| 固定Event VLM成果物 | `frozen_meiji.py` が固定リプレイ・SFTと評価除外で使う録画IDを定義する。`sft/statistics.py` の `unpublished_clips` は保存済みSFT統計のフィールド名で、検索に部分一致する。 |
+| 他のデータセット | 人物追跡・選手検出の明治3カメラ入力、その可視化・関連文書、独立した比較ベンチマークの動画ID。 |
+| 合成fixture・例・検証規則 | `tests` と `src/tennis_web` の契約テスト、入力例の動画ID、注釈文に旧来歴を残さない検証規則。旧4カメラのRAWと処理済みパスを明記する `test_storage_resident_data.py` は一時ディレクトリにデータを作って保存規約を検証する。 |
+
+SFTの入口を変更する前に、main `eca20f6efe3ba9e176d3d5486b1022db38439d37` と #2750 の作業ブランチ `cacbb20e13798cc16068a2d60a4cb5e2024a1c7f` のマージベースから `sft/release.py` の差分を確認した。該当ファイルの変更は0件だった。
 
 ## 再現
 
@@ -57,4 +67,14 @@ export PYTHONPATH="$PWD"
 .venv/bin/python knowledge/runs/run-i3927-match-learning-inputs/audit_event_inputs.py \
   --match "$MATCH_DIRECTORY" --event-root "$EVENT_VLM_ROOT" \
   --replay-manifest "$REPLAY_MANIFEST" --corpus-root "$CORPUS_ROOT"
+```
+
+試合ディレクトリへの切り替え後は下記のコマンドでCPU準備、短窓の試験生成、固定SFT目録のRAWハッシュ照合を行う。出力には新規ディレクトリを指定する。
+
+```bash
+.venv/bin/python knowledge/runs/run-i3927-match-learning-inputs/verify_match_consumers.py \
+  --match "$MATCH_DIRECTORY" --smplx "$SMPLX_MODEL" \
+  --frozen-prepared "$TRAINING_PREPARED" --weights "$TRAINING_RUNS" \
+  --latest-scenes "$LATEST_PUBLISHED_SCENES" --fixed-windows "$FIXED_WINDOWS" \
+  --fixed-sft "$FIXED_SFT" --output "$VALIDATION_OUTPUT"
 ```
