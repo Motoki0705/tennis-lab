@@ -1,4 +1,4 @@
-"""Pinned audit retrieval, page boundaries, GET-only authority and durable evidence."""
+"""Pinned review retrieval, page boundaries, GET-only authority and durable evidence."""
 
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / ".agents/ops"
 sys.path.insert(0, str(PACKAGE))
-retrieval: Any = importlib.import_module("opsreport.retrieval")
-server: Any = importlib.import_module("opsreport.mcp_server_impl")
+retrieval: Any = importlib.import_module("lib.review_tools.retrieval")
+server: Any = importlib.import_module("lib.review_tools.mcp_server_impl")
 
 FAKE_GH = r"""
 import json, os, sys, time
@@ -195,9 +195,6 @@ def scenario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
         "model.py": "needle = 1\nneedle = 2\nlast = 3\n",
         "odd: name.py": "needle = 4\n",
         "knowledge/finding.md": "pinned knowledge\n",
-        ".agents/memory/SUMMARY.md": "pinned shared memory\n",
-        ".agents/memory/decision/index.md": "decision index\n",
-        ".agents/memory/ops-report/SUMMARY.md": "old dedicated memory\n",
         "binary.bin": "binary\0source",
         "long.txt": "長" * 25000 + "\n",
     }.items():
@@ -209,9 +206,7 @@ def scenario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
     git(repo, "commit", "-qm", "base")
     base = git(repo, "rev-parse", "HEAD")
     (repo / "model.py").write_text("newer code\n")
-    (repo / ".agents/memory/ops-report/SUMMARY.md").write_text(
-        "new pinned dedicated memory\n"
-    )
+    (repo / "knowledge/finding.md").write_text("later knowledge\n")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "later")
     later = git(repo, "rev-parse", "HEAD")
@@ -229,9 +224,7 @@ def scenario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scenario:
     monkeypatch.setenv("RETRIEVAL_GH_STATE", str(state))
     monkeypatch.setenv("RETRIEVAL_GH_CALLS", str(calls))
     journal = tmp_path / "round" / "receipts"
-    client = retrieval.Retrieval(
-        repo, base, "o/r", "round-1", journal, ops_memory_sha=later
-    )
+    client = retrieval.Retrieval(repo, base, "o/r", "round-1", journal)
     return Scenario(repo, base, later, state, calls, journal, client)
 
 
@@ -304,32 +297,19 @@ def test_git_replace_and_external_diff_do_not_change_source(scenario: Scenario) 
     )
 
 
-def test_records_use_scope_and_separate_memory_sha(scenario: Scenario) -> None:
-    assert (
-        ok(scenario, "record_file", scope="knowledge", path="finding.md")["data"][
-            "text"
-        ]
-        == "pinned knowledge\n"
-    )
-    assert (
-        ok(scenario, "record_file", scope="memory", path="SUMMARY.md")["data"]["text"]
-        == "pinned shared memory\n"
-    )
-    dedicated = ok(scenario, "record_file", scope="ops_memory", path="SUMMARY.md")
-    assert dedicated["sources"][0]["sha"] == scenario.later
-    assert dedicated["data"]["text"] == "new pinned dedicated memory\n"
-    shared = ok(scenario, "record_paths", scope="memory")
-    assert all("ops-report/" not in row["path"] for row in shared["data"])
-    assert ok(scenario, "record_paths", scope="ops_memory")["data"][0]["path"].endswith(
-        "ops-report/SUMMARY.md"
-    )
-    error(
-        scenario,
-        "record_file",
-        "INVALID_ARGUMENT",
-        scope="memory",
-        path="ops-report/SUMMARY.md",
-    )
+def test_records_read_the_knowledge_scope_at_the_base_commit(
+    scenario: Scenario,
+) -> None:
+    record = ok(scenario, "record_file", scope="knowledge", path="finding.md")
+    assert record["sources"][0]["sha"] == scenario.base
+    assert record["data"]["text"] == "pinned knowledge\n"
+    paths = ok(scenario, "record_paths", scope="knowledge")["data"]
+    assert [row["path"] for row in paths] == ["knowledge/finding.md"]
+    for name, arguments in [
+        ("record_paths", {"scope": "memory"}),
+        ("record_file", {"scope": "memory", "path": "SUMMARY.md"}),
+    ]:
+        error(scenario, name, "INVALID_ARGUMENT", **arguments)
 
 
 @pytest.mark.parametrize(
@@ -1210,7 +1190,7 @@ def test_real_stdio_server_processes_share_append_only_journal(
     argv = [
         sys.executable,
         "-m",
-        "opsreport.mcp_server",
+        "lib.review_tools.mcp_server",
         "--repo",
         str(scenario.repo),
         "--base-sha",
@@ -1219,8 +1199,6 @@ def test_real_stdio_server_processes_share_append_only_journal(
         "o/r",
         "--round-id",
         "round-1",
-        "--ops-memory-sha",
-        scenario.later,
         "--journal-dir",
         str(scenario.journal),
     ]

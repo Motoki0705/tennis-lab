@@ -7,7 +7,6 @@ All subprocess fixtures and locks live under pytest's temporary directory.
 from __future__ import annotations
 
 import importlib
-import io
 import json
 import os
 import re
@@ -23,19 +22,15 @@ from typing import Any
 
 import pytest
 
-from tests.e2e.agents_ops.fake_managed_audit_cli import pidfd_open
-
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / ".agents/ops"
 sys.path.insert(0, str(PACKAGE))
-repro: Any = importlib.import_module("opsreport.reproduction")
-isolation: Any = importlib.import_module("opsreport.repro_isolation")
-linux: Any = importlib.import_module("opsreport.repro_linux")
-ledger: Any = importlib.import_module("opsreport.ledger")
-server: Any = importlib.import_module("opsreport.reproduction_server_impl")
-transport: Any = importlib.import_module("opsreport.mcp_server_impl")
+repro: Any = importlib.import_module("lib.review_tools.reproduction")
+isolation: Any = importlib.import_module("lib.review_tools.repro_isolation")
+linux: Any = importlib.import_module("lib.review_tools.repro_linux")
+records: Any = importlib.import_module("lib.review_tools.records")
+pidfd_open = importlib.import_module("lib.opsproc").pidfd_open
 SLOT = "20261024"
-AT = "2026-10-24T00:00:00+00:00"
 NODE = "tests/test_cpu.py::test_truth"
 
 
@@ -103,7 +98,7 @@ class Scenario:
     repo: Path
     base: str
     path: Path
-    book: Path
+    recorder: Any
     lock: Path
     runner: FakeRunner
     client: Any
@@ -111,8 +106,12 @@ class Scenario:
     def manifests(self) -> list[dict[str, Any]]:
         return [json.loads(p.read_bytes()) for p in self.path.glob("*/result.json")]
 
-    def book_now(self) -> Any:
-        return ledger.Ledger.load(self.book, slot=SLOT, base_sha=self.base)
+    def recorded(self) -> list[dict[str, Any]]:
+        rows = [
+            json.loads(line)
+            for line in self.recorder.journal.path.read_text().splitlines()
+        ]
+        return [row for row in rows if row["event"] == "cpu-test"]
 
 
 @pytest.fixture
@@ -160,47 +159,14 @@ def scenario(tmp_path: Path) -> Scenario:
     (repo / "untracked.txt").write_text("preserve\n")
     state = tmp_path / "private"
     state.mkdir(mode=0o700)
-    book_path = state / "ledger.json"
-    book = ledger.Ledger.create(
-        book_path, slot=SLOT, base_sha=base, goal="investigate", at=AT
-    )
-    book.record_task(
-        {
-            "id": "task",
-            "question": "Can the suspicion be reproduced?",
-            "scope": ["tests"],
-            "origin": {"kind": "goal", "id": SLOT},
-            "agent_id": None,
-            "status": "planned",
-            "started_at": None,
-            "finished_at": None,
-            "conclusion": "",
-            "evidence": [],
-            "next_questions": [],
-            "unconfirmed": [],
-        },
-        at=AT,
-    )
-    book.record_finding(
-        {
-            "id": "finding",
-            "task_id": "task",
-            "kind": "ops",
-            "status": "suspected",
-            "conclusion": "A suspicion requiring an isolated test",
-            "evidence": [],
-            "counterevidence": [],
-            "details": {},
-        },
-        at=AT,
-    )
+    recorder = records.JournalRecorder(state / "evidence", SLOT, base)
     runner = FakeRunner()
     runs = state / "runs"
     lock = state / "pytest.lock"
     client = repro.Reproduction(
-        repo, base, SLOT, runs, book_path, [NODE], runner=runner, execution_lock=lock
+        repo, base, SLOT, runs, recorder, [NODE], runner=runner, execution_lock=lock
     )
-    return Scenario(repo, base, runs, book_path, lock, runner, client)
+    return Scenario(repo, base, runs, recorder, lock, runner, client)
 
 
 def request(client: Any, **extra: Any) -> Any:
@@ -223,12 +189,13 @@ def test_pinned_clone_log_evidence_and_clean_removal(scenario: Scenario) -> None
     assert "PYTEST_LOCK" not in job.env
     assert job.env["TL_REVIEW_ISOLATED_PYTEST"] == "1"
     assert "-n" not in job.argv and "--numprocesses" not in job.argv
-    evidence = scenario.book_now().snapshot["evidence"][result.data["evidence_id"]]
-    assert evidence["reference"] == result.data["reference"]
-    assert evidence["target_version"] == scenario.base
-    finding = scenario.book_now().snapshot["findings"]["finding"]
-    assert finding["status"] == "suspected"
-    assert finding["evidence"] == [result.data["evidence_id"]]
+    assert scenario.recorded() == [
+        {
+            "event": "cpu-test",
+            "run_id": result.data["run_id"],
+            "reference": result.data["reference"],
+        }
+    ]
     log = scenario.client.log(result.data["run_id"], line_count=1)
     assert log.pagination["has_more"]
     assert "fake CPU test" in log.data["log"]["text"]
@@ -257,7 +224,7 @@ def test_dirty_checkout_is_retained(scenario: Scenario, dirty: str) -> None:
     manifest = scenario.manifests()[0]
     assert manifest["cleanup"] == "retained-dirty-or-head-changed"
     assert Path(manifest["checkout"]).is_dir()
-    assert scenario.book_now().snapshot["evidence"]
+    assert [row["run_id"] for row in scenario.recorded()] == [manifest["run_id"]]
 
 
 @pytest.mark.parametrize(
@@ -271,7 +238,6 @@ def test_failure_is_not_problem_confirmation(
     assert result.data["status"] == "failed"
     assert result.data["disposition"] == "needs-reproduction"
     assert result.data["cleanup"] == "removed-clean"
-    assert scenario.book_now().snapshot["findings"]["finding"]["status"] == "suspected"
 
 
 def test_runner_failure_preserves_partial_log_and_evidence(scenario: Scenario) -> None:
@@ -310,14 +276,14 @@ def test_runner_failure_preserves_partial_log_and_evidence(scenario: Scenario) -
         {"nodeids": []},
     ],
 )
-def test_scope_refusals_are_ledger_evidence(
+def test_scope_refusals_are_recorded_evidence(
     scenario: Scenario, arguments: dict[str, Any]
 ) -> None:
     with pytest.raises(repro.RetrievalError) as failure:
         request(scenario.client, **arguments)
     assert failure.value.code == "FORBIDDEN_REQUEST", failure.value.details
     assert scenario.runner.jobs == []
-    assert len(scenario.book_now().snapshot["evidence"]) == 1
+    assert len(scenario.recorded()) == 1
     manifest = scenario.manifests()[0]
     assert manifest["disposition"] == "needs-reproduction"
     assert manifest["checkout"] is None
@@ -342,7 +308,7 @@ def test_host_allowlist_must_name_committed_regular_tests(
             scenario.base,
             SLOT,
             scenario.path,
-            scenario.book,
+            scenario.recorder,
             nodeids,
             execution_lock=scenario.lock,
         )
@@ -358,7 +324,7 @@ def test_same_host_lock_serializes_independent_clients(scenario: Scenario) -> No
         scenario.base,
         SLOT,
         scenario.path,
-        scenario.book,
+        scenario.recorder,
         [NODE],
         runner=scenario.runner,
         execution_lock=scenario.lock,
@@ -403,141 +369,6 @@ def test_environment_is_constructed_without_credentials(
     assert result.data["environment"]["CUDA_VISIBLE_DEVICES"] == ""
 
 
-def test_default_server_never_advertises_unverified_execution(
-    scenario: Scenario, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("AUDIT_REPRODUCTION_ENABLED", "1")
-    client = server.ReproductionServer(
-        scenario.repo,
-        scenario.base,
-        "o/r",
-        SLOT,
-        scenario.path.parent / "retrieval",
-        scenario.book,
-        [NODE],
-        execution_lock=scenario.lock,
-    )
-    listed = transport.dispatch(
-        client, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-    )
-    names = {tool["name"] for tool in listed["result"]["tools"]}
-    assert {"code_file", "cpu_test_status", "cpu_test_log"} <= names
-    assert "cpu_tests" not in names
-    status = client.call("cpu_test_status", {})
-    assert status["data"]["enabled"] is False
-    assert {
-        "aggregate_memory",
-        "gpu",
-        "credential_files",
-        "network",
-        "descendants",
-    } <= set(status["data"]["unverified"])
-    refusal = client.call("cpu_tests", {"finding_id": "finding", "nodeids": [NODE]})
-    assert not refusal["ok"]
-    assert refusal["error"]["code"] == "ISOLATION_UNAVAILABLE"
-    assert refusal["sources"][0]["disposition"] == "needs-reproduction"
-    assert scenario.book_now().snapshot["evidence"]
-    assert not list(client.reproduction.state_dir.glob("*/checkout"))
-    records = [
-        json.loads(line) for line in client.journal.path.read_text().splitlines()
-    ]
-    assert any(
-        row.get("receipt") == refusal["receipt"] and row.get("event") == "received"
-        for row in records
-    )
-
-
-def test_server_can_record_simulated_run_via_real_stdio_transport(
-    scenario: Scenario,
-) -> None:
-    client = server.ReproductionServer(
-        scenario.repo,
-        scenario.base,
-        "o/r",
-        SLOT,
-        scenario.path.parent / "retrieval",
-        scenario.book,
-        [NODE],
-        runner=scenario.runner,
-        execution_lock=scenario.lock,
-    )
-    source = io.BytesIO(
-        (
-            json.dumps(
-                {
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "cpu_tests",
-                        "arguments": {"finding_id": "finding", "nodeids": [NODE]},
-                    },
-                }
-            )
-            + "\n"
-        ).encode()
-    )
-    target = io.BytesIO()
-    transport.serve(client, source, target)
-    message = json.loads(target.getvalue())
-    response = json.loads(message["result"]["content"][0]["text"])
-    assert not message["result"]["isError"] and response["ok"]
-    assert response["data"]["isolation"]["simulated"]
-
-
-def test_real_server_process_keeps_cpu_execution_disabled(scenario: Scenario) -> None:
-    allowlist = scenario.path.parent / "cpu-tests.json"
-    allowlist.write_text(json.dumps({"base_sha": scenario.base, "nodeids": [NODE]}))
-    messages = [
-        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-        {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/call",
-            "params": {
-                "name": "cpu_tests",
-                "arguments": {"finding_id": "finding", "nodeids": [NODE]},
-            },
-        },
-    ]
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            "-m",
-            "opsreport.reproduction_server",
-            "serve",
-            "--repo",
-            str(scenario.repo),
-            "--base-sha",
-            scenario.base,
-            "--repository",
-            "o/r",
-            "--round-id",
-            SLOT,
-            "--journal-dir",
-            str(scenario.path.parent / "process-retrieval"),
-            "--ledger",
-            str(scenario.book),
-            "--cpu-tests-file",
-            str(allowlist),
-        ],
-        input="".join(json.dumps(message) + "\n" for message in messages),
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=False,
-        env={**os.environ, "PYTHONPATH": str(PACKAGE)},
-    )
-    assert result.returncode == 0, result.stderr
-    listed, called = [json.loads(line) for line in result.stdout.splitlines()]
-    assert "cpu_tests" not in {tool["name"] for tool in listed["result"]["tools"]}
-    assert called["result"]["isError"] is True
-    response = json.loads(called["result"]["content"][0]["text"])
-    assert response["error"]["code"] == "ISOLATION_UNAVAILABLE"
-    assert len(scenario.book_now().snapshot["evidence"]) == 1
-
-
 @pytest.mark.parametrize("tamper", ["log", "manifest"])
 def test_evidence_tampering_is_not_read_as_valid(
     scenario: Scenario, tamper: str
@@ -560,14 +391,14 @@ def test_recording_failure_does_not_return_a_successful_run(
     scenario: Scenario, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail(*args: Any, **kwargs: Any) -> None:
-        raise ledger.LedgerConflictError("concurrent ledger writer")
+        raise ValueError("journal context mismatch")
 
-    monkeypatch.setattr(ledger.Ledger, "record_evidence", fail)
+    monkeypatch.setattr(scenario.recorder.journal, "append", fail)
     with pytest.raises(repro.RetrievalError) as failure:
         request(scenario.client)
     assert failure.value.code == "RECORDING_FAILED"
     assert len(scenario.manifests()) == 1
-    assert not scenario.book_now().snapshot["evidence"]
+    assert not scenario.recorded()
 
 
 def test_missing_log_is_an_explicit_incomplete_record(scenario: Scenario) -> None:
@@ -576,28 +407,6 @@ def test_missing_log_is_an_explicit_incomplete_record(scenario: Scenario) -> Non
     with pytest.raises(repro.RetrievalError) as failure:
         scenario.client.log(result.data["run_id"])
     assert failure.value.code == "MISSING_RECORD"
-
-
-def test_evidence_and_observation_use_the_same_timestamp(
-    scenario: Scenario, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A wall-clock correction after acquisition must not make that acquisition
-    # appear to be in the future relative to its own ledger event.
-    times = iter(
-        [
-            "2026-10-24T01:00:00+00:00",
-            "2026-10-24T01:01:00+00:00",
-            "2026-10-24T00:59:00+00:00",
-        ]
-    )
-    monkeypatch.setattr(
-        importlib.import_module("lib.review_tools.reproduction"),
-        "now",
-        lambda: next(times),
-    )
-    result = request(scenario.client)
-    evidence = scenario.book_now().snapshot["evidence"][result.data["evidence_id"]]
-    assert evidence["acquired_at"] == result.data["finished_at"]
 
 
 @pytest.mark.parametrize("close_output", [False, True])

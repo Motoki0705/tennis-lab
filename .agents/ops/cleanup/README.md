@@ -172,7 +172,7 @@ worktree は clean なものしか消さないので、復元は `git worktree a
 
 ## レポート JSON（schema_version 2）
 
-運用レポート（#1057）はこの形式を読む。互換性のない変更では `schema_version` を上げる
+互換性のない変更では `schema_version` を上げる
 （v2: worktree を独立 entry にし `kind` を追加、reason kind に `block` を追加、
 `worktree_state` の disposable を1つに統合）。
 
