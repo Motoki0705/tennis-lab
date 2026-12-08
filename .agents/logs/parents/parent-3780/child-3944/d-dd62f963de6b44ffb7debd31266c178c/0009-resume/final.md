@@ -1,0 +1,1 @@
+{"schema_version":2,"repair_id":"[private identifier]","pr":3965,"head_sha":"e629c8a0df2e6fde4e9fab95b67449097f4a433c","responses":[],"wait":{"kind":"local","job_ids":["20261208T082903Z_36b9dbd89fbf_i3944-qa-contract"]}}
