@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "2cceb451dc2c455d92c0cc6bdeb1b619",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=35e722603efdf3f97f6977f97de69b56a4a8f8a00e08c72b7df52ae5b4b43817; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=35e722603efdf3f97f6977f97de69b56a4a8f8a00e08c72b7df52ae5b4b43817; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[2056]; #2031 の worker が PR #2056 の正式レビュー指摘（run [private identifier]、major 2件）を修正した。branch `codex/dispatcher-triage-io`、HEAD 8e892cae2bf041937a079ce4c2239e3830323323、最新 main へ rebase 済み。",
+      "verifies": [
+        "24513248d85e452896b2f0361b41ba5e"
+      ]
+    },
+    "id": "d6a3f850134a45f4819df11a84e223ac",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "217b1a520da541c9b266e055aa3f3225",
+      "delegation": null,
+      "issue": null,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "25d5a5e7933243529b001ba4cacb6601"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-15T02:37:18.091034+00:00"
+      },
+      "recorded_at": "2026-11-15T02:37:18.091050+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}
