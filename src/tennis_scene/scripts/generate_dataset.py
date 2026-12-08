@@ -20,6 +20,7 @@ from hydra import compose
 from omegaconf import DictConfig, OmegaConf
 
 from src.tennis_scene.configuration.dataset import validate_generate_dataset_boundary
+from src.tennis_scene.match_layout import MatchLayout
 from src.utils.configuration import PathRole
 from src.utils.hydra import hydra_main, register_boundary_validator
 
@@ -74,9 +75,6 @@ def main(cfg: DictConfig) -> int:
     from src.tennis_scene.generate_dataset.pseudo_annotation import (
         generate_pseudo_annotations,
     )
-    from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-        ANNOTATION_RELATIVE_DIR,
-    )
     from src.tennis_scene.pipeline.orchestration.orchestrator import (
         TennisSceneOrchestrator,
     )
@@ -86,6 +84,8 @@ def main(cfg: DictConfig) -> int:
     pipeline_cfg, pipeline_runtime = _compose_pipeline_config(runtime)
     pipeline_yaml = OmegaConf.to_yaml(pipeline_cfg, resolve=True)
     orchestrator = TennisSceneOrchestrator.from_runtime_config(pipeline_runtime)
+    match = MatchLayout(runtime.match_directory)
+    orchestrator.require_match_shared_stores(match)
 
     def run_clip(video_paths: Sequence[Path], camera_ids: Sequence[str], clip_directory: Path) -> SceneResult:
         from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -94,9 +94,10 @@ def main(cfg: DictConfig) -> int:
             video_paths=video_paths,
             video_role=PathRole.DATA,
             camera_ids=camera_ids,
-            store_root=clip_directory / ANNOTATION_RELATIVE_DIR,
+            store_root=match.clip_scene_dir(clip_directory.name),
             clip_id=ClipManifest.load(clip_directory).clip_id,
             max_frames=pipeline_runtime.max_frames,
+            match=match,
         )
         return result
 

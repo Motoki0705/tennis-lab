@@ -9,9 +9,9 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.ingest.input_files import decode_json, json_object
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY, ScoredClip
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
     TERMINAL_CAUSES_BY_SOURCE,
     ErrorAssessment,

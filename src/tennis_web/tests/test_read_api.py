@@ -46,7 +46,7 @@ from src.tennis_scene.analytics.facts.policy import derive_policy
 from src.tennis_scene.analytics.geometry import (
     LEGACY_BIN_VERSION,
 )
-from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.geometry_inputs import geometry_provenance
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
@@ -74,15 +74,13 @@ from tests.integration.tennis_scene.analytics.test_auto_postgres import (
     _call as _analytics_cli,
 )
 from tests.integration.tennis_scene.analytics.test_auto_postgres import (
-    _observations as _auto_observations,
-)
-from tests.integration.tennis_scene.analytics.test_auto_postgres import (
     _owner as _auto_owner,
 )
 from tests.support.tennis_scene.analytics_ingest import (
     IngestFixture,
     make_ingest_fixture,
 )
+from tests.support.tennis_scene.auto_match import auto_observations
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 _SCOPE = "fixture/match"
@@ -242,7 +240,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                 BallEvent.source_event_id.in_(("e006", "e095")),
             )
         ):
-            if event.source_event_id == "e006" and clip.clip_id != "video_000/clip_009":
+            if event.source_event_id == "e006" and clip.clip_id != "match_001/clip_009":
                 continue
             result[event.source_event_id] = event.id
             session.add(
@@ -292,18 +290,18 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fixture = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test"
+        tmp_path, duplicate="ambiguous", duplicate_split="test",
     )
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     with Session(postgres_db) as session, session.begin():
         duplicate = session.scalars(
             select(Point)
             .join(Clip, Clip.id == Point.clip_id)
-            .where(Clip.clip_id == "video_000/clip_010")
+            .where(Clip.clip_id == "match_001/clip_010")
         ).one()
         assert duplicate.match_point_key is None
         assert (duplicate.score_status, duplicate.winner_team) == ("confirmed", "A")
-        # The ambiguous fixture leaves the V4 events probable. Supply a reviewed
+        # The ambiguous fixture leaves the annotated events probable. Supply a reviewed
         # local cause to isolate the unresolved cross-clip identity.
         duplicate.terminal_cause = "net_error"
         duplicate.terminal_cause_source = "manual_confirmed"
@@ -362,6 +360,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert response.headers["content-encoding"] == "gzip"
         assert "accept-encoding" in response.headers["vary"].lower()
         detail = response.json()
+        assert detail["title"] == "match_001"
         uncompressed = client.get(route, headers={"Accept-Encoding": "identity"})
         assert "content-encoding" not in uncompressed.headers
         assert uncompressed.json() == detail
@@ -438,7 +437,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         duplicate_detail = next(
             point
             for point in detail["points"]
-            if point["media"]["clipId"] == "video_000/clip_010"
+            if point["media"]["clipId"] == "match_001/clip_010"
         )
         assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed", "source": "projects_json"}
         assert duplicate_detail["terminalCause"] == "net_error"
@@ -587,11 +586,9 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             "coordinateSystem": "court_pair_a_negative_y",
             "input": {
                 "sceneSchemaVersion": 4,
-                "sceneSha256": next(
-                    clip["exports"]["scene/scene"]["sha256"]
-                    for clip in json.loads((fixture.root / "manifest.json").read_text())["clips"]
-                    if clip["clip_id"] == "video_000/clip_009"
-                ),
+                "sceneSha256": json.loads(
+                    (fixture.layout.clip_scene_dir("clip_009") / "scene.json").read_bytes()
+                )["exports"]["scene"]["files"]["scene"]["sha256"],
                 "geometryVersion": "s4_geometry.v4",
                 "observationSha256": None,
             },
@@ -682,10 +679,12 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert updated["fact_policy_sha256"] == sha256(fact_policy).hexdigest()
         [previous] = client.get("/v0/matches").raise_for_status().json()
         assert previous["metricsStatus"] == "stale"
+        assert previous["title"] == "match_001"
         assert previous["source"]["generation"] == report["generation"]
         assert web_admin(["publish-match-list", str(match_id)], url=postgres_db.url, schema=schema) == 0
         [published] = client.get("/v0/matches").raise_for_status().json()
         assert published["metricsStatus"] == "current"
+        assert published["title"] == "match_001"
         assert published["source"]["generation"] == updated["generation"]
         estimated = client.get(
             f"{route}/shots", params={"stroke": "backhand", "zone": "service_line"},
@@ -1289,7 +1288,7 @@ def test_read_api_rejects_stale_auto_generation(
 ) -> None:
     _analytics_cli(capsys, "db", "upgrade")
     owner = _auto_owner(postgres_db)
-    root, pin, _, links, links_pin, settings = _auto_observations(tmp_path)
+    root, pin, _, _, _, settings = auto_observations(tmp_path)
     receipt = _analytics_cli(
         capsys,
         "ingest",
@@ -1297,16 +1296,12 @@ def test_read_api_rejects_stale_auto_generation(
         "auto",
         "--owner-team",
         owner,
-        "--release-root",
+        "--match-directory",
         str(root),
         "--manifest-sha256",
         pin,
         "--match-settings",
         str(settings),
-        "--auto-identity-dir",
-        str(links),
-        "--identity-links-sha256",
-        links_pin,
         "--clip-boundaries",
         "observed",
     )

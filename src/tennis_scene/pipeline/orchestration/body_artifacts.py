@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodyViewSelectionOutput,
@@ -16,17 +16,17 @@ from src.tennis_scene.pipeline.components.body.fasthmr import (
 )
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRInput
 from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesOutput
-from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.recipes.registry import (
     FASTHMR_RECIPE,
     STANDARD_RECIPE,
     RecipeName,
 )
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, restore_type
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import (
     assert_current_component_lineage,
     read_component_descriptor,
 )
+from src.tennis_scene.pipeline.storage.scene_source import read_scene_source
 
 
 def require_current_body_artifacts(
@@ -49,7 +49,8 @@ def require_current_body_artifacts(
             raise ValueError(f'Scene requires {node}: {schema} v{version}')
         if artifacts.get(node) != reference:
             raise ValueError(f'Scene body dependency is not the active {node}')
-        return cast(dict[str, Any], read_component_descriptor(root, reference, node=node, source_sha256=document['source_sha256']))
+        artifact: dict[str, Any] = read_component_descriptor(root, reference, node=node, source_sha256=document['source_sha256'])
+        return artifact
 
     scene = read('scene_assembly', dict(scene_reference), 'scene_result', 2)
     placement_ref = scene['dependencies'].get('placement')
@@ -69,7 +70,7 @@ def require_current_body_artifacts(
         selected = ArtifactCodec(BodyViewSelectionOutput).load(
             selection['payload'], (root / selection_ref['path']).parent, selection['arrays'],
         )
-        source = cast(ClipSource, restore_type(document['source'], ClipSource))
+        source = read_scene_source(root, document['source'])
         body.validate_selection(FastHMRInput(source, selected))
         return {'body_placement': placement_ref, FASTHMR_RECIPE: recovered_ref, 'body_view_selection': selection_ref}
     recovered = read('gvhmr', recovered_ref, 'body_parameters', 2)
@@ -83,6 +84,6 @@ def require_current_body_artifacts(
     # clip/person/segment/frame correspondence already required by GVHMR.
     images = ArtifactCodec(HMR2FeaturesOutput).load(features['payload'], (root / features_ref['path']).parent, features['arrays'])
     selected = ArtifactCodec(BodyViewSelectionOutput).load(selection['payload'], (root / selection_ref['path']).parent, selection['arrays'])
-    source = cast(ClipSource, restore_type(document['source'], ClipSource))
+    source = read_scene_source(root, document['source'])
     GVHMRInput(source, selected, images).validate()
     return {'body_placement': placement_ref, 'gvhmr': recovered_ref, 'hmr2_features': features_ref, 'body_view_selection': selection_ref}

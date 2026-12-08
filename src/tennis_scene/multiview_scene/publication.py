@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, RECIPE
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     scene_array_manifest,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -210,7 +210,7 @@ def change_publication(
 ) -> None:
     selected: list[tuple[Path, StoreReader | None]] = []
     for record in records:
-        root = (dataset / record.path / ANNOTATION_RELATIVE_DIR).resolve(strict=True)
+        root = MatchLayout(dataset).clip_scene_dir(record.clip_name).resolve(strict=True)
         candidate = None
         if not restore:
             candidate = StoreReader(output / record.clip_id / "scene.json")

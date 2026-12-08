@@ -8,14 +8,11 @@ from dataclasses import dataclass, field, replace
 from math import isclose, isfinite
 from typing import Any, Protocol, cast, get_args
 
-from src.tennis_scene.analytics.ingest.published_clip import (
-    match_clip_key,
-)
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES
 from src.tennis_scene.analytics.ingest.score_adapter import (
     POINT_KEY,
     ScoredClip,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_CONFIDENCES,
@@ -136,6 +133,8 @@ def load_match_ground_truth(
     through_review: int | None = None,
 ) -> MatchGroundTruth:
     """Compose the point labels and bind them to the selected reconstruction timeline."""
+    if release_dataset_id != layout.match_id:
+        raise ValueError("The reconstruction and point references must belong to the same match")
     outcome = read_match_point_outcomes(layout)
     rows = outcome.points
     version = 2
@@ -155,10 +154,8 @@ def load_match_ground_truth(
     checked = set()
     for timeline in clips:
         clip_id = timeline.clip_id
-        native = clip_id if clip_id in rows else layout.clip_id(
-            match_clip_key(release_dataset_id, clip_id, match_id=layout.match_id)
-        )
-        annotation = outcome.annotations[native]
+        layout.clip_name(clip_id)
+        annotation = outcome.annotations[clip_id]
         if (annotation.num_frames, annotation.fps, set(annotation.media_sha256)) != (
             timeline.num_frames, timeline.fps, set(timeline.camera_ids),
         ):
@@ -173,10 +170,10 @@ def load_match_ground_truth(
             for event in timeline.adopted_events
         }:
             raise ValueError(f"Point estimates and ingested contacts differ: {clip_id}")
-        if native in checked:
+        if clip_id in checked:
             raise ValueError(f"Duplicate outcome timeline: {clip_id}")
-        checked.add(native)
-        row = rows[native]
+        checked.add(clip_id)
+        row = rows[clip_id]
         try:
             point = _read_point(row, timeline, reviewed_v2=version == 2, check_score_binding=check_score_binding)
             if (conflict := row.get("review_conflict")) is not None:
@@ -188,11 +185,11 @@ def load_match_ground_truth(
                 conflicts[clip_id] = _text(conflict.get("reason"), "review conflict reason")
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"Invalid match point {clip_id}: {error}") from error
-        points[clip_id] = replace(point, reviewed_serves=reviewed_serves.get(native, {}))
-        if native in observations:
-            if not observations[native].keys() <= contacts.keys():
+        points[clip_id] = replace(point, reviewed_serves=reviewed_serves.get(clip_id, {}))
+        if clip_id in observations:
+            if not observations[clip_id].keys() <= contacts.keys():
                 raise ValueError(f"Serve observations cite an unknown contact: {clip_id}")
-            published_observations[clip_id] = observations[native]
+            published_observations[clip_id] = observations[clip_id]
     if checked != rows.keys():
         raise ValueError("Require exactly one point estimate per ingested clip")
     digest = outcome.digest(rows, reviewed_serves)

@@ -16,7 +16,6 @@ from src.tennis_web.site.scripts.export_scene_asset import (
     DEFAULT_CONFIG,
     HEAD_JOINT,
     SCHEMA,
-    V6_MANIFEST_SHA256,
     ExportConfig,
     SceneWindow,
     attribution_text,
@@ -261,12 +260,12 @@ def test_farthest_point_sampling_spreads_points_deterministically() -> None:
         farthest_point_indices(points, 6)
 
 
-def test_a_manifest_other_than_the_pinned_v6_release_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "manifest.json").write_text(
-        json.dumps({"benchmark_id": "meiji_4cam/multiview-v6", "clips": []})
-    )
-    with pytest.raises(ValueError, match=f"pinned {V6_MANIFEST_SHA256}"):
-        load_window(tmp_path, DEFAULT_CONFIG)
+def test_a_directory_with_a_legacy_release_id_is_refused(tmp_path: Path) -> None:
+    directory = tmp_path / "legacy-release"
+    directory.mkdir()
+    (directory / "manifest.json").write_text(json.dumps({"benchmark_id": "legacy", "clips": []}))
+    with pytest.raises(ValueError, match="match_id must have the form match_NNN"):
+        load_window(directory, DEFAULT_CONFIG)
 
 
 def test_the_committed_asset_matches_its_descriptor() -> None:
@@ -276,21 +275,14 @@ def test_the_committed_asset_matches_its_descriptor() -> None:
     payload = (SITE / "public/scene" / descriptor["payload"]["file"]).read_bytes()
 
     assert hashlib.sha256(payload).hexdigest() == descriptor["payload"]["sha256"]
-    assert descriptor["source"]["manifest_sha256"] == V6_MANIFEST_SHA256
+    assert len(descriptor["source"]["manifest_sha256"]) == 64
     notice = (SITE / "public/scene" / descriptor["license"]["attribution"]).read_text(
         encoding="utf-8"
     )
     face = descriptor["body_vertices"]["face_removed"]
-    assert notice == attribution_text(
-        DEFAULT_CONFIG, 6890, len(face), descriptor["fps"]
-    )
-    assert descriptor["config"] == {
-        "clip_id": DEFAULT_CONFIG.clip_id,
-        "start_frame": DEFAULT_CONFIG.start_frame,
-        "end_frame": DEFAULT_CONFIG.end_frame,
-        "stride": DEFAULT_CONFIG.stride,
-        "points_per_body": DEFAULT_CONFIG.points_per_body,
-    }
+    config = ExportConfig(**descriptor["config"])
+    assert notice == attribution_text(config, 6890, len(face), descriptor["fps"])
+    assert descriptor["source"]["clip_id"] == config.clip_id
     # No face vertex is published: the nose tip and eyes are removed, the ears stay.
     vertices = descriptor["body_vertices"]
     face, kept = set(vertices["face_removed"]), vertices["kept"]

@@ -6,7 +6,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from sqlalchemy import Connection, RowMapping, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -16,7 +15,6 @@ from src.tennis_scene.analytics.hitter import (
     HitterScene,
     estimate_hitter,
 )
-from src.tennis_scene.analytics.hitter_v4 import V4Benchmark, V4Clip, V4Shot
 from src.tennis_scene.analytics.identity.benchmark import (
     IdentityBenchmark,
     IdentityClip,
@@ -27,66 +25,35 @@ _KEY_FIELDS = ("owner_team_id", "ball_event_id", "rule_version")
 
 
 def _make_clip_rows(
-    clip: V4Clip | IdentityClip,
+    clip: IdentityClip,
     events: dict[str, RowMapping],
     owner_team_id: int,
     manifest_sha256: str,
 ) -> list[dict[str, Any]]:
-    if isinstance(clip, IdentityClip):
-        with clip.open_archive() as archive:
-            shots = [
-                V4Shot(event_id, frame, subtype, status, uncertainty, side)
-                for event_id, frame, kind, subtype, status, uncertainty, side in clip.event_signatures(
-                    archive
-                )
-                if kind == "shot"
-            ]
-            scene = HitterScene.from_archive(archive)
-    else:
-        with np.load(clip.scene.verify(), allow_pickle=False) as archive:
-            shots = clip.shots(archive)
-            scene = HitterScene.from_archive(archive)
-    return _rows_from_scene(clip, scene, shots, events, owner_team_id, manifest_sha256)
-
-
-def _rows_from_scene(
-    clip: V4Clip | IdentityClip,
-    scene: HitterScene,
-    shots: list[V4Shot],
-    events: dict[str, RowMapping],
-    owner_team_id: int,
-    manifest_sha256: str,
-) -> list[dict[str, Any]]:
-    if isinstance(clip, IdentityClip):
-        source_version = "v5"
-        component_sha256 = clip.component.sha256
-    else:
-        source_version = "V4"
-        component_sha256 = clip.event_component.sha256
-    if len(scene.ball) != clip.frames or events.keys() != {
-        shot.source_event_id for shot in shots
-    }:
-        raise ValueError(
-            f"{clip.clip_id}: ingested shot IDs or scene timeline disagree with {source_version}"
-        )
+    with clip.open_archive() as archive:
+        shots = [event for event in clip.event_signatures(archive) if event[2] == "shot"]
+        scene = HitterScene.from_archive(archive)
+    component_sha256 = clip.component.sha256
+    if len(scene.ball) != clip.frames or events.keys() != {shot[0] for shot in shots}:
+        raise ValueError(f"{clip.clip_id}: ingested shot IDs or timeline differ from the adopted scene")
     rows = []
-    for shot in shots:
-        event = events[shot.source_event_id]
-        source = f"{clip.clip_id}/{shot.source_event_id}"
+    for event_id, frame, _, subtype, status, uncertainty, side in shots:
+        event = events[event_id]
+        source = f"{clip.clip_id}/{event_id}"
         expected = {
-            "frame": shot.frame,
+            "frame": frame,
             "kind": "shot",
-            "subtype": shot.subtype,
-            "status": shot.status,
-            "frame_uncertainty": shot.frame_uncertainty,
-            "court_side": shot.court_side,
+            "subtype": subtype,
+            "status": status,
+            "frame_uncertainty": uncertainty,
+            "court_side": side,
         }
         mismatches = [
             field for field, value in expected.items() if event[field] != value
         ]
         if mismatches:
             raise ValueError(
-                f"{source}: ingested shot differs from {source_version}: {', '.join(mismatches)}"
+                f"{source}: ingested shot differs from adopted scene: {', '.join(mismatches)}"
             )
         provenance = event["provenance_json"]
         if (
@@ -94,19 +61,19 @@ def _rows_from_scene(
             and provenance["event_component_sha256"] != component_sha256
         ):
             raise ValueError(
-                f"{source}: ingested shot event component SHA-256 differs from {source_version}"
+                f"{source}: ingested shot event component SHA-256 differs from adopted scene"
             )
         estimate = estimate_hitter(
             scene,
-            frame=shot.frame,
-            frame_uncertainty=shot.frame_uncertainty,
-            court_side=shot.court_side,
+            frame=frame,
+            frame_uncertainty=uncertainty,
+            court_side=side,
         ).to_record()
         estimate["evidence_json"].update(
             {
                 "source": "rule",
                 "clip_id": clip.clip_id,
-                "source_event_id": shot.source_event_id,
+                "source_event_id": event_id,
                 "v4_manifest_sha256": manifest_sha256,
                 "scene_npz_sha256": clip.scene.sha256,
                 "event_component_sha256": component_sha256,
@@ -174,7 +141,6 @@ def store_hitters(
     ingest_pin = run["v4_manifest_sha256"]
     if manifest_sha256 is not None and manifest_sha256 != ingest_pin:
         raise ValueError("The hitter manifest SHA-256 must match the ingest run")
-    video_id = run["video_id"]
     clip_rows = (
         connection.execute(
             select(clips)
@@ -189,38 +155,11 @@ def store_hitters(
         .mappings()
         .all()
     )
-    versions = {row["scene_schema_version"] for row in clip_rows}
-    clips_by_name: dict[str, V4Clip | IdentityClip]
-    if versions == {5}:
-        if manifest_sha256 is None:
-            raise ValueError(
-                "SceneResult v5 hitter requires an explicit --manifest-sha256"
-            )
-        identity = IdentityBenchmark.load(benchmark_root, ingest_pin)
-        dataset_id = identity.dataset_id
-        clips_by_name = dict(identity.clips)
-    else:
-        benchmark = V4Benchmark.load(benchmark_root, ingest_pin)
-        dataset_id = benchmark.benchmark_id.split("/")[0]
-        clips_by_name = dict(benchmark.clips)
-    if dataset_id != run["dataset_id"]:
-        raise ValueError("Ingest run and hitter manifest have different dataset IDs")
-    expected_clips = {
-        clip_id: clip
-        for clip_id, clip in clips_by_name.items()
-        if clip_id.split("/")[0] == video_id
-    }
-    if not expected_clips:
-        raise ValueError(f"Hitter manifest has no clips for video {video_id!r}")
-    actual_clips = {row["clip_id"] for row in clip_rows}
-    if len(actual_clips) != len(clip_rows):
-        raise ValueError("An ingest run must have distinct V4 clip IDs")
-    if actual_clips != expected_clips.keys():
-        missing = sorted(expected_clips.keys() - actual_clips)
-        extra = sorted(actual_clips - expected_clips.keys())
-        raise ValueError(
-            f"Ingested clips differ from V4 for {video_id!r}: missing={missing}, extra={extra}"
-        )
+    identity = IdentityBenchmark.load(benchmark_root, ingest_pin)
+    if identity.dataset_id != run["dataset_id"] or identity.dataset_id != run["video_id"]:
+        raise ValueError("Ingest and hitters must belong to the same match")
+    if len(clip_rows) != len(identity.clips) or {row["clip_id"] for row in clip_rows} != identity.clips.keys():
+        raise ValueError("Ingest clips differ from the match hitter inventory")
     shot_rows = connection.execute(
         select(events)
         .where(
@@ -239,38 +178,9 @@ def store_hitters(
     rows = []
     for row in clip_rows:
         clip_id = row["clip_id"]
-        clip = expected_clips[clip_id]
-        if isinstance(clip, IdentityClip):
-            clip.validate_ingest(row)
-            rows.extend(
-                _make_clip_rows(clip, by_clip[row["id"]], owner_team_id, ingest_pin)
-            )
-            continue
-        if (
-            row["scene_schema_version"],
-            row["scene_npz_sha256"],
-            row["annotation_sha256"],
-        ) != (4, clip.scene.sha256, clip.annotation_sha256) or (
-            row["num_frames"],
-            row["fps"],
-            row["split"],
-        ) != (clip.frames, clip.fps, clip.split):
-            raise ValueError(
-                f"{clip_id}: ingested clip does not match the pinned V4 manifest"
-            )
-        metadata = row["metadata_json"]
-        if "event_detection" in metadata:
-            component = metadata["event_detection"]
-            if (
-                not isinstance(component, dict)
-                or component.get("sha256") != clip.event_component.sha256
-            ):
-                raise ValueError(
-                    f"{clip_id}: ingested clip event component SHA-256 differs from V4"
-                )
-        rows.extend(
-            _make_clip_rows(clip, by_clip[row["id"]], owner_team_id, ingest_pin)
-        )
+        clip = identity.clips[clip_id]
+        clip.validate_ingest(row)
+        rows.extend(_make_clip_rows(clip, by_clip[row["id"]], owner_team_id, ingest_pin))
 
     changed = _upsert(connection, rows)
     counts = Counter(row["resolution_status"] for row in rows)

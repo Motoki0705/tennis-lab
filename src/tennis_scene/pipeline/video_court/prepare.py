@@ -103,7 +103,7 @@ def prepare_video_court(config: VideoArtifactConfig, resolver: PathResolver, *, 
             estimated = estimate_camera(camera=camera, size_wh=size, sources=source_by_camera[camera], paths=paths_by_camera[camera],
                                         seeds_path=seeds_path, seeds_sha256=ref['sha256'], seed_metadata=frozen['provenance'],
                                         dataset_id=config.dataset_id, video_id=config.video_id, request=request)
-            camera_result = {'schema': 'video_court_camera_v1', 'dataset_id': config.dataset_id, 'video_id': config.video_id,
+            camera_result = {'schema': 'video_court_camera', 'schema_version': 1, 'dataset_id': config.dataset_id, 'video_id': config.video_id,
                              'camera_id': camera, 'size_wh': list(size), 'identity': identity, 'sources': source_by_camera[camera], **estimated}
             used_paths = set(paths_by_camera[camera].values())
             current_files = {path: digest for snapshot in snapshots for path, digest in snapshot.files

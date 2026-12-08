@@ -1,1 +1,1 @@
-"""Player observations on frozen Meiji V6 point windows."""
+"""Player observations on reconstructed match point windows."""

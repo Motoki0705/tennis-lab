@@ -13,14 +13,14 @@ from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.generate_dataset.pseudo_annotation import (
     generate_pseudo_annotations,
 )
-from src.tennis_scene.match_layout import split_match_clip_id
-from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
-)
+from src.tennis_scene.match_layout import SCENE_DIRECTORY, split_match_clip_id
+from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SceneResult
+from src.utils.checksum import dual_sha256
+from src.utils.io import json_value
 
 FIXTURE_PIPELINE_CONFIG_YAML = "fixture: tests.support.tennis_scene.annotations\n"
 FIXTURE_PUBLICATION_IDENTITY: Mapping[str, object] = {"fixture": "tests.support.tennis_scene.annotations"}
@@ -32,7 +32,12 @@ def publish_scene_to_clip_store(clip_dir: Path, clip_id: str, scene: SceneResult
     This is the state the declared pipeline leaves behind before
     ``generate_pseudo_annotations`` publishes the completion marker.
     """
-    store = ClipStore(clip_dir / ANNOTATION_RELATIVE_DIR, {"clip_id": clip_id})
+    clip = ClipManifest.load(clip_dir)
+    videos = []
+    for camera in clip.camera_ids:
+        media = clip.media_path(camera)
+        videos.append(SourceVideo(camera, media, dual_sha256(media), clip.num_frames, clip.fps, clip.width, clip.height))
+    store = ClipStore(clip_dir / SCENE_DIRECTORY, json_value(ClipSource(clip_id, tuple(videos))))
     name = "event_detection" if scene.schema_version in (3, 4) else "scene_assembly"
     reference = store.publish(name, scene, ArtifactCodec(SceneResult), schema="scene_result", version=scene.schema_version,
         identity={"fixture": clip_id}, dependencies={}, provenance={"origin": "test_fixture"})

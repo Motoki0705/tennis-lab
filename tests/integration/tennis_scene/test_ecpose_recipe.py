@@ -14,6 +14,7 @@ import torch
 from src.submodules.models.ecpose.releases import RELEASES
 from src.submodules.models.ecpose.runtime import ECPoseConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.components.body import ecpose
 from src.tennis_scene.pipeline.components.people import person_features
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
@@ -27,7 +28,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     select_dataset_clips,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    annotation_root,
     completed_annotation,
     publish_annotation,
 )
@@ -166,12 +166,7 @@ def test_one_joint_pass_supplies_both_compatible_feature_artifacts(
     loads, batches = model_calls
     orchestrator = TennisSceneOrchestrator(cfg)
     identity = orchestrator.publication_identity()
-    root = annotation_root(tmp_path, identity)
-    assert root == tmp_path / "annotations/tennis_scene/recipes/ecpose"
-    assert (
-        annotation_root(tmp_path, {**identity, "recipe": "standard"})
-        == tmp_path / "annotations/tennis_scene"
-    )
+    root = tmp_path / "store"
     assert set(identity["models"]["ecpose"]) == {"ecpose"}
     assert (
         identity["models"]["person_detection"]
@@ -333,9 +328,9 @@ def test_dataset_publication_binds_ecpose_to_the_scene_backend_and_release(
         for name, component in stages.items()
         if not name.startswith(("person_detection/", "person_pose_features/"))
     }
-    dataset = tmp_path / "dataset"
-    clip = add_clip(dataset, "video_000/clip_000")
-    record = select_dataset_clips(dataset, ("video_000/clip_000",))[0]
+    dataset = tmp_path / "match_001"
+    add_clip(dataset, "match_001/clip_000")
+    record = select_dataset_clips(dataset, ("match_001/clip_000",))[0]
     inputs = resolve_dataset_clip(dataset, record)
     image = np.zeros((record.height, record.width, 3), np.uint8)
     frames = [
@@ -351,13 +346,15 @@ def test_dataset_publication_binds_ecpose_to_the_scene_backend_and_release(
         inputs.video_paths,
         video_role=PathRole.DATA,
         camera_ids=inputs.camera_ids,
-        store_root=annotation_root(clip, {}),
+        store_root=inputs.scene_dir,
         clip_id=record.clip_id,
+        match=MatchLayout(dataset),
     )
     config_yaml = "recipe: ecpose\n"
     marker = publish_annotation(
         inputs, scene, pipeline_config_yaml=config_yaml, publication_identity=identity
     )
+    assert marker == dataset / "clips/clip_000/scene/annotation.json"
     assert completed_annotation(inputs, identity) == marker
     marker_bytes = marker.read_bytes()
 

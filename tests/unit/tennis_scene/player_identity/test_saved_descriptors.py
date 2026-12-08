@@ -17,10 +17,10 @@ from src.tennis_scene.pipeline.components.people.person_features import (
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.player_identity.frozen_release import (
+from src.tennis_scene.player_identity.remap_tracking import SelectedTrackRows
+from src.tennis_scene.player_identity.saved_descriptors import (
     tracked_observation_descriptors,
 )
-from src.tennis_scene.player_identity.remap_tracking import SelectedTrackRows
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.io import json_value
 

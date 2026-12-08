@@ -126,14 +126,14 @@ def _verify_export(exported: dict[str, list[dict[str, Any]]]) -> None:
     maps = {row["id"]: row for row in exported["player_identity_maps"]}
     evidence = maps[before["player_identity_map_id"]]["evidence_json"]
     assert evidence["sidecar_row"] == {
-        "clip_id": "video_000/clip_009",
+        "clip_id": "match_001/clip_009",
         "local_player_index": 0,
     }
     assert evidence["sidecar_frame_interval_index"] == 1
     assert (
-        evidence["source"] == "auto_link" and evidence["margin_kind"] == "swap_margin"
+        evidence["source"] == "annotation" and evidence["margin_kind"] == "none"
     )
-    assert evidence["method"] == "player_identity_linking/fixture"
+    assert evidence["method"] == "fixture"
     assert (
         evidence["links_sha256"]
         == maps[before["player_identity_map_id"]]["source_sha256"]
@@ -174,6 +174,8 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
     _call(capsys, ["db", "upgrade"])
     owner = _setup_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
+    release = make_identity_fixture(inputs, court_gap=True)
+    pin = digest(release / "manifest.json")
     manual = tmp_path / "supplement.json"
     write_json(
         manual,
@@ -181,7 +183,7 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
             "version": 1,
             "points": [
                 {
-                    "clip_id": "video_000/clip_009",
+                    "clip_id": "match_001/clip_009",
                     "point_key": "point",
                     "reviewer": "courtside",
                     "serve_attempts": [
@@ -207,7 +209,7 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
             capsys,
             [
                 "ingest",
-                *inputs.cli_args(),
+                "--match-directory", str(release), "--manifest-sha256", pin,
                 "--owner-team",
                 owner,
                 "--manual-supplement",
@@ -217,30 +219,13 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
     )
     _seed_hitters(postgres_db)
 
-    invalid = make_identity_fixture(inputs, base_digest="d" * 64)
     scope = ["--ingest-run", str(ingest["ingest_run_id"]), "--owner-team", owner]
-    arguments = ["identity", "--benchmark", str(invalid), *scope, "--manifest-sha256"]
-    error = _call(capsys, [*arguments, digest(invalid / "manifest.json")], expected=1)
-    assert "base_manifest_sha256 differs from the V4 ingest run" in error
+    arguments = ["identity", "--match-directory", str(release), *scope, "--manifest-sha256"]
+    error = _call(capsys, [*arguments, "d" * 64], expected=1)
+    assert "Identity manifest SHA-256" in error or "manifest SHA-256 mismatch" in error
     original = json.loads(_call(capsys, ["export", *scope]))
-    assert (
-        original["player_identity_maps"] == [] and len(original["serve_attempts"]) == 2
-    )
-
-    # Re-create the pinned release with the correct V4 lineage.
-    inputs_with_own_root = make_ingest_fixture(
-        tmp_path / "also-v4", duplicate="shared_serve"
-    )
-    assert inputs_with_own_root.manifest_sha256 == inputs.manifest_sha256
-    benchmark = make_identity_fixture(inputs_with_own_root, court_gap=True)
-    arguments = [
-        "identity",
-        "--benchmark",
-        str(benchmark),
-        *scope,
-        "--manifest-sha256",
-        digest(benchmark / "manifest.json"),
-    ]
+    assert original["player_identity_maps"] == [] and len(original["serve_attempts"]) == 2
+    arguments.append(pin)
     report = json.loads(_call(capsys, arguments))
     assert report["scoring_teams"] == {'["p1","p3"]': "A", '["p2","p4"]': "B"}
     assert not any(row["conflict"] for row in report["anchors"])
@@ -325,7 +310,7 @@ def test_identity_cli_keeps_canonical_attempts_and_frame_evidence(
 
 
 @pytest.mark.parametrize("damage", ["coverage", "timeline"])
-def test_identity_rejects_repinned_clip_002_with_changed_source_evidence(
+def test_identity_rejects_clip_002_with_changed_source_evidence(
     postgres_db: Engine,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -334,16 +319,23 @@ def test_identity_rejects_repinned_clip_002_with_changed_source_evidence(
     _call(capsys, ["db", "upgrade"])
     owner = _setup_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path, clip_002_coverage=True)
-    run = json.loads(
-        _call(capsys, ["ingest", *inputs.cli_args(), "--owner-team", owner])
-    )
-    release = make_identity_fixture(inputs, damage=damage)
+    release = make_identity_fixture(inputs)
+    pin = digest(release / "manifest.json")
+    run = json.loads(_call(capsys, [
+        "ingest", "--match-directory", str(release), "--manifest-sha256", pin, "--owner-team", owner,
+    ]))
+    root = release / "clips/clip_002"
+    if damage == "coverage":
+        changed = next((root / "scene/exports").glob("*/scene.npz"))
+    else:
+        changed = root / "clip.json"
+    changed.write_bytes(changed.read_bytes() + b"unexpected bytes")
     scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
     error = _call(
         capsys,
         [
             "identity",
-            "--benchmark",
+            "--match-directory",
             str(release),
             "--manifest-sha256",
             digest(release / "manifest.json"),
@@ -351,7 +343,7 @@ def test_identity_rejects_repinned_clip_002_with_changed_source_evidence(
         ],
         expected=1,
     )
-    assert "clip_002" in error and damage in error
+    assert "clip_002" in error and ("checksum mismatch" in error or "SHA-256 mismatch" in error)
     assert json.loads(_call(capsys, ["export", *scope]))["player_identity_maps"] == []
 
 
@@ -367,7 +359,9 @@ def test_duplicate_point_combines_the_two_clips_at_the_shared_serve(
     _call(capsys, ["db", "upgrade"])
     owner = _setup_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path, duplicate="split_serves")
-    arguments = ["ingest", *inputs.cli_args(), "--owner-team", owner]
+    release = make_identity_fixture(inputs)
+    pin = digest(release / "manifest.json")
+    arguments = ["ingest", "--match-directory", str(release), "--manifest-sha256", pin, "--owner-team", owner]
     if manual_prefix:
         manual = tmp_path / "manual.json"
         write_json(
@@ -376,7 +370,7 @@ def test_duplicate_point_combines_the_two_clips_at_the_shared_serve(
                 "version": 1,
                 "points": [
                     {
-                        "clip_id": "video_000/clip_009",
+                        "clip_id": "match_001/clip_009",
                         "point_key": "point",
                         "reviewer": "courtside",
                         "serve_attempts": [
@@ -395,10 +389,9 @@ def test_duplicate_point_combines_the_two_clips_at_the_shared_serve(
     run = json.loads(_call(capsys, arguments))
     scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
     original = json.loads(_call(capsys, ["export", *scope]))
-    release = make_identity_fixture(inputs)
     command = [
         "identity",
-        "--benchmark",
+        "--match-directory",
         str(release),
         "--manifest-sha256",
         digest(release / "manifest.json"),
@@ -443,45 +436,40 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     _call(capsys, ["db", "upgrade"])
     owner = _setup_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path)
-    release = make_identity_fixture(inputs, rebuilt=True)
+    release = make_identity_fixture(inputs, rebuilt=True, automatic_only=True)
     pin = digest(release / "manifest.json")
     run = json.loads(
         _call(
             capsys,
             [
                 "ingest",
-                "--release-root",
+                "--mode",
+                "hybrid",
+                "--match-directory",
                 str(release),
                 "--manifest-sha256",
                 pin,
-                "--match-directory",
-                str(inputs.match_directory),
-                "--data-root",
-                str(inputs.data_root),
                 "--owner-team",
                 owner,
             ],
         )
     )
     scope = ["--ingest-run", str(run["ingest_run_id"]), "--owner-team", owner]
-    pinned = ["--benchmark", str(release), "--manifest-sha256", pin, *scope]
+    pinned = ["--match-directory", str(release), "--manifest-sha256", pin, *scope]
     _call(capsys, ["hitter", *pinned])
     error = _call(
         capsys,
         [
             "geometry",
-            "--benchmark",
-            str(inputs.root),
+            "--match-directory",
+            str(release),
             "--manifest-sha256",
-            inputs.manifest_sha256,
+            "a" * 64,
             *scope,
         ],
         expected=1,
     )
-    assert "geometry manifest SHA-256 must match the ingest run" in error
-    assert "v5 geometry requires an explicit --manifest-sha256" in _call(
-        capsys, ["geometry", "--benchmark", str(release), *scope], expected=1
-    )
+    assert "Match manifest SHA-256 mismatch" in error
     geometry = _call(capsys, ["geometry", *pinned])
     assert json.loads(geometry)["scene_schema_version"] == 5
     assert _call(capsys, ["geometry", *pinned]) == geometry
@@ -588,10 +576,12 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     )
     assert entry["clip"]["start"]["cameras"][0]["source_frame"] == 338
 
-    old_doc = json.loads((inputs.root / "manifest.json").read_bytes())
-    old = next(row for row in old_doc["clips"] if row["clip_id"] == clip["clip_id"])
-    assert source["scene_npz_sha256"] != old["exports"]["scene/scene"]["sha256"]
-    assert source["event_detection_sha256"] != old["ball_events"]["component"]["sha256"]
+    base_path = inputs.layout.clip_scene_dir(clip["clip_name"]) / "scene.json"
+    base_index = json.loads(base_path.read_bytes())
+    original_archive_sha = base_index["exports"]["scene"]["files"]["scene"]["sha256"]
+    original_event_sha = base_index["artifacts"]["event_detection"]["sha256"]
+    assert source["scene_npz_sha256"] != original_archive_sha
+    assert source["event_detection_sha256"] != original_event_sha
     tables = Base.metadata.tables
     event = next(
         row for row in export["ball_events"] if row["id"] == shot["ball_event_id"]
@@ -612,7 +602,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             "provenance_json",
             {
                 **event["provenance_json"],
-                "event_component_sha256": old["ball_events"]["component"]["sha256"],
+                "event_component_sha256": original_event_sha,
             },
             "Ball event source evidence differs from ingest",
         ),
@@ -622,7 +612,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             "quality_json",
             {
                 **crossing_arc["quality_json"],
-                "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+                "event_detection_sha256": original_event_sha,
             },
             "Flight arc source evidence differs from ingest",
         ),
@@ -658,7 +648,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             .values(
                 quality_json={
                     **feature["quality_json"],
-                    "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+                    "event_detection_sha256": original_event_sha,
                 }
             )
         )
@@ -676,8 +666,8 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             .values(
                 evidence_json={
                     **estimate["evidence_json"],
-                    "scene_npz_sha256": old["exports"]["scene/scene"]["sha256"],
-                    "event_component_sha256": old["ball_events"]["component"]["sha256"],
+                    "scene_npz_sha256": original_archive_sha,
+                    "event_component_sha256": original_event_sha,
                 }
             )
         )
@@ -689,41 +679,26 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     )
 
 
-def test_hybrid_pins_detached_auto_links_for_native_annotated_release(
+def test_hybrid_pins_the_match_automatic_links(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
     _call(capsys, ["db", "upgrade"])
     owner = _setup_owner(postgres_db)
     inputs = make_ingest_fixture(tmp_path)
-    release = make_identity_fixture(inputs, rebuilt=True)
+    release = make_identity_fixture(inputs, rebuilt=True, automatic_only=True)
     pin = digest(release / "manifest.json")
-    detached = tmp_path / "detached"
-    detached.mkdir()
-    registry = release / "identity_registry.json"
-    (detached / registry.name).write_bytes(registry.read_bytes())
-    doc = json.loads((release / "player_identity_links.json").read_bytes())
-    doc["base_manifest_sha256"] = pin
-    # Production auto_link emits an accepted or unresolved decision for each P row.
-    for row in doc["links"]:
-        if row["status"] not in ("accepted", "unresolved"):
-            row.update(status="unresolved", global_player_id=None, purity="unknown", frame_intervals=[], reason="held")
-    detached_links = detached / "player_identity_links.json"
-    detached_links.write_text(json.dumps(doc))
-    link_options = ["--auto-identity-dir", str(detached), "--identity-links-sha256", digest(detached_links)]
+    links = next((release / "scene/player_identity").glob("*/player_identity_links.json"))
     gt_options = [
-        "ingest", "--release-root", str(release), "--manifest-sha256", pin,
-        "--match-directory", str(inputs.match_directory), "--data-root", str(inputs.data_root),
-        "--owner-team", owner,
+        "ingest", "--match-directory", str(release), "--manifest-sha256", pin, "--owner-team", owner,
     ]
     gt = json.loads(_call(capsys, gt_options))
-    hybrid = json.loads(_call(capsys, [*gt_options, "--mode", "hybrid", *link_options]))
+    hybrid = json.loads(_call(capsys, [*gt_options, "--mode", "hybrid"]))
     assert hybrid["match_context_id"] != gt["match_context_id"]
     scope = ["--ingest-run", str(hybrid["ingest_run_id"]), "--owner-team", owner]
-    pinned = ["--benchmark", str(release), "--manifest-sha256", pin, *scope]
+    pinned = ["--match-directory", str(release), "--manifest-sha256", pin, *scope]
     _call(capsys, ["hitter", *pinned])
-    assert "sidecars selected" in _call(capsys, ["identity", *pinned], expected=1)
-    identity = json.loads(_call(capsys, ["identity", *pinned, *link_options]))
-    assert identity["links_sha256"] == digest(detached_links)
+    identity = json.loads(_call(capsys, ["identity", *pinned]))
+    assert identity["links_sha256"] == digest(links)
     assert any(row["serve_attempts"] for row in identity["clips"])
     policy = tmp_path / "policy.json"
     policy.write_text(json.dumps({

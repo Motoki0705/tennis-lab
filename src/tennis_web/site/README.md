@@ -47,12 +47,13 @@ npm run test:e2e:app   # 1440px・390px、スクリーンショットは test-re
 
 ## 3D資産
 
-`public/scene/rally.json`（配置と入力の記録）と `public/scene/rally.bin`（int16ミリメートルの座標）は、固定したV6リリースの1クリップから [scripts/export_scene_asset.py](scripts/export_scene_asset.py) で書き出す。
+`public/scene/rally.json`（配置と入力の記録）と `public/scene/rally.bin`（int16ミリメートルの座標）は、試合ディレクトリ内の1クリップから [scripts/export_scene_asset.py](scripts/export_scene_asset.py) で書き出す。
 
 ```bash
 # リポジトリルートで。パスは絶対パスで渡す
 .venv/bin/python -m src.tennis_web.site.scripts.export_scene_asset \
-  --v6-root "$PWD/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6" \
+  --match-directory "$PWD/data/tennis_multiview/matches/match_001" \
+  --clip match_001/clip_002 \
   --joint-regressor "$PWD/ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt" \
   --body-model "$PWD/ckpt/body_models/smplh/neutral/model.npz" \
   --out-dir "$PWD/src/tennis_web/site/public/scene"
@@ -60,13 +61,10 @@ npm run test:e2e:app   # 1440px・390px、スクリーンショットは test-re
 
 | 入力 | SHA-256 |
 |---|---|
-| V6 `manifest.json` | `24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955` |
-| `video_000/clip_002` の `scene.npz` | `087fab056d34283bb1abe684ea0056b099fb17523257bf44714badfebc807a78` |
-| 同 `scene.metadata.json` | `bc174c80c8ad2d12f279ccb21e98c892541f7eba791e6c1721b1cb476d24628d` |
 | SMPL関節回帰行列（ルート関節と頭の関節の位置だけに使う） | `70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf` |
 | SMPL+H neutral `model.npz`（顔の頂点を決める静止姿勢と skinning weights だけに使う） | `a60a7e29d33f09ef1a6352907e2f485e161f471330ca40592764374063e751df` |
 
-スクリプトはmanifestのSHA-256を固定値と、`scene.npz` とsidecarをmanifestの記録と照合してから読む。区間は source frame 855〜1274（約7秒、7打・3バウンド）を2フレームおきに使い、29.97fpsの210フレームにする。4人の体と、ボールの3D位置がこの区間で全フレーム有効であることを要求し、欠けていれば止まる。
+スクリプトは採用中の `scene.npz` とメタデータを試合の `SHA256SUMS` と照合してから読む。区間は source frame 855〜1274（約7秒、7打・3バウンド）を2フレームおきに使い、29.97fpsの210フレームにする。4人の体と、ボールの3D位置がこの区間で全フレーム有効であることを要求し、欠けていれば止まる。
 体の配置は [smpl_court.py](../../tennis_scene/visualization/rendering/smpl_court.py) の `smpl_vertices_to_court` を使う。出力は `rally.bin` 2,581,740 bytes（SHA-256 `708653a4…`、`rally.json` に全桁）で、同じ入力からバイト単位で再現する。
 
 体はモデルの面（faces）・パラメータ・ファイルを含めず、配置済みSMPL頂点のうち最遠点サンプリングで選んだ512点の位置だけを書き出す。

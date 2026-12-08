@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import Connection, RowMapping, Table, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from src.tennis_scene.analytics import geometry_v4
+from src.tennis_scene.analytics import geometry_inputs
 from src.tennis_scene.analytics.db.models import (
     VISIBILITIES,
     BallEvent,
@@ -44,9 +44,9 @@ from src.tennis_scene.analytics.geometry import (
     ShotGeometry,
     extract_geometry,
 )
-from src.tennis_scene.analytics.geometry_v4 import GeometryClip
+from src.tennis_scene.analytics.geometry_inputs import GeometryClip
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.ingest.v4_reader import validate_annotation_coverage
+from src.tennis_scene.analytics.ingest.annotation import validate_annotation_coverage
 from src.tennis_scene.analytics.profiles import CourtNetProfile, resolve_profile
 
 _S4_DEFINITIONS = ("s4_geometry.v1", *READABLE_DEFINITION_VERSIONS)
@@ -583,7 +583,7 @@ def persist_observed_geometry(
     _store_geometry_result(
         connection, result, event_ids,
         common={"owner_team_id": clip["owner_team_id"], "clip_id": clip["id"], "visibility": clip["visibility"]},
-        source=geometry_v4.geometry_provenance(clip, manifest_sha256),
+        source=geometry_inputs.geometry_provenance(clip, manifest_sha256),
         profile_id=profile_id, profile_visibility="team",
         profile_source_kind=profile.source_kind, fps=trajectory.fps,
     )
@@ -680,35 +680,18 @@ def store_geometry(
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto geometry is derived from its observation stream at ingest")
-    native = rows[0]["scene_schema_version"] == 5
-    if native and manifest_sha256 is None:
-        raise ValueError(
-            "SceneResult v5 geometry requires an explicit --manifest-sha256"
-        )
-    pin = (
-        manifest_sha256
-        if manifest_sha256 is not None
-        else geometry_v4.MEIJI_V4_MANIFEST_SHA256
-    )
+    pin = manifest_sha256 if manifest_sha256 is not None else run["v4_manifest_sha256"]
     if run["v4_manifest_sha256"] != pin:
-        raise ValueError("The geometry manifest SHA-256 must match the ingest run")
-    if native:
-        benchmark = IdentityBenchmark.load(benchmark_root, pin)
-        if benchmark.dataset_id != run["dataset_id"]:
-            raise ValueError("Geometry and ingest have different dataset IDs")
-        expected = {
-            name for name in benchmark.clips if name.split("/")[0] == run["video_id"]
-        }
-        if expected != {row["clip_id"] for row in rows}:
-            raise ValueError("Geometry requires the complete pinned video clip set")
-        clips = tuple(
-            geometry_v4.read_native_geometry(benchmark.clips[row["clip_id"]])
-            for row in rows
-        )
-    else:
-        if run["dataset_id"] != "meiji_4cam":
-            raise ValueError("The frozen V4 geometry reader requires Meiji V4")
-        clips = geometry_v4.read_frozen_v4(benchmark_root, pin)
+        raise ValueError("Geometry manifest SHA-256 must match the ingest run")
+    benchmark = IdentityBenchmark.load(benchmark_root, pin)
+    if benchmark.dataset_id != run["dataset_id"] or benchmark.dataset_id != run["video_id"]:
+        raise ValueError("Geometry and ingest must belong to the same match")
+    if {row["clip_id"] for row in rows} != benchmark.clips.keys():
+        raise ValueError("Ingest clips differ from the match geometry inventory")
+    clips = tuple(
+        geometry_inputs.read_native_geometry(benchmark.clips[row["clip_id"]])
+        for row in rows
+    )
     results = _persist_run(
         connection,
         rows,
@@ -721,7 +704,7 @@ def store_geometry(
     return clips, results
 
 
-def persist_v4_geometry(
+def persist_geometry_observations(
     connection: Connection,
     *,
     owner_team_id: int,
@@ -731,14 +714,10 @@ def persist_v4_geometry(
     profile: CourtNetProfile | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> dict[str, GeometryResult]:
-    """Write already loaded frozen V4 geometry inputs."""
+    """Write preloaded geometry inputs in the scope of their ingest."""
     run, rows = _run_scope(connection, owner_team_id, ingest_run_id)
-    if (
-        rows[0]["scene_schema_version"] != 4
-        or run["dataset_id"] != "meiji_4cam"
-        or run["v4_manifest_sha256"] != manifest_sha256
-    ):
-        raise ValueError("Ingest run belongs to a different V4 release")
+    if run["v4_manifest_sha256"] != manifest_sha256:
+        raise ValueError("Geometry manifest SHA-256 must match the ingest run")
     return _persist_run(
         connection,
         rows,

@@ -79,7 +79,7 @@ def prepare_fixture(checkout: Path, root: Path, patch: Any) -> dict[str, Any]:
         shutil.copyfile(path, media / path.name)
     paths = tuple(media / path.name for path in paths)
     return {"pipeline": pipeline, "paths": paths, "stages": stages, "dataset": dataset, "clip": clip,
-            "store": clip / "annotations/tennis_scene"}
+            "store": clip / "scene"}
 
 
 def _code_provenance(checkout: Path, revision: str) -> dict[str, Any]:

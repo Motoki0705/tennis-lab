@@ -26,7 +26,11 @@ from src.tennis_scene.pipeline.components.people.person_features import (
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_index import (
+    has_scene_index_schema,
+    read_component_descriptor,
+)
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 
 _FEATURES = "person_appearance_features"
 _FEATURE_VERSION = 4
@@ -130,9 +134,9 @@ def read_appearance(
     """Load checked v4 artifacts from the clip's original observations store."""
     root = root.resolve()
     index = json.loads((root / "scene.json").read_text())
-    source_key = document_digest(source)
+    source_key = document_digest(scene_source_document(root, source))
     if (
-        index.get("schema") != "tennis_scene_index_v1"
+        not has_scene_index_schema(index)
         or index.get("source_sha256") != source_key
         or document_digest(index["source"]) != source_key
     ):

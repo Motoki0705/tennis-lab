@@ -80,7 +80,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
             for path in paths
         ),
     )
-    old = ClipStore(clip / "annotations/tennis_scene", json_value(source))
+    old = ClipStore(clip / "scene", json_value(source))
     alignment = publish(
         old,
         "external_ball_camera_geometry",
@@ -147,7 +147,7 @@ def adopted_clip(tmp_path: Path, v2_scene: SceneResult):
         )
     )
     output = tmp_path / "new"
-    new = ClipStore(output / CLIP_ID, json_value(source))
+    new = ClipStore(output / CLIP_ID, old.source)
     frozen = publish(
         new,
         INPUT_NODE,
@@ -211,7 +211,7 @@ def test_report_reads_the_saved_legacy_generation_after_publication(
 ) -> None:
     dataset, progress, _, old, output, new_ref = adopted_clip
     before = read_pointers(old.root)
-    clip = ClipManifest.load(old.root.parents[1])
+    clip = ClipManifest.load(old.root.parent)
     journal = old.root / "updates" / "multiview_scene" / f"{new_ref.artifact_id}.json"
     common = ("--dataset", dataset, "--progress", progress, "--clip", CLIP_ID)
     scene_args = (*common, "--players-per-side", 1)

@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# -lt 1 || $# -gt 2 || (${2:-} != "" && ${2:-} != --prepare) ]]; then
+  printf '%s\n' 'Usage: build-match.sh MATCH_DIRECTORY [--prepare]' >&2
+  exit 2
+fi
+match_directory=$(realpath --no-symlinks "$1")
+phase=${2:-statistics}
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-case "$*" in
-  '') phase=statistics ;;
-  --prepare) phase=prepare ;;
-  *) printf '%s\n' 'Usage: build-v6.sh [--prepare]' >&2; exit 2 ;;
-esac
-: "${DATA_ROOT:?Set DATA_ROOT to the directory containing tennis_multiview}" \
-  "${C16_PLAYER:?Set C16_PLAYER to the pinned match-default.json}" \
-  "${OUT:?Set OUT to a directory for the build receipts}" \
+:   "${OUT:?Set OUT to a directory for the build receipts}" \
   "${TENNIS_WEB_DB_CONTAINER:?Set TENNIS_WEB_DB_CONTAINER to a dedicated PostgreSQL container}" \
   "${TENNIS_WEB_DB_OWNER:?Set TENNIS_WEB_DB_OWNER to the dedicated database owner label value}" \
   "${TENNIS_WEB_DB_VOLUME:?Set TENNIS_WEB_DB_VOLUME to the dedicated PostgreSQL volume}" \
   "${TENNIS_WEB_DB_PORT:?Set TENNIS_WEB_DB_PORT to the dedicated loopback port}"
+match_directory=$(realpath --no-symlinks --relative-to="$PWD" "$match_directory")
+OUT=$(realpath --no-symlinks --relative-to="$PWD" -m "$OUT")
 
 if [[ $phase == statistics ]]; then
-  : "${V6_FACT_POLICY:?Set V6_FACT_POLICY to the audited reviewed_sequence fact policy}"
-  policy_sha=$(.venv/bin/python - "$V6_FACT_POLICY" <<'PY'
+  : "${FACT_POLICY:?Set FACT_POLICY to the audited reviewed_sequence fact policy}"
+  FACT_POLICY=$(realpath --no-symlinks --relative-to="$PWD" "$FACT_POLICY")
+  policy_sha=$(.venv/bin/python - "$FACT_POLICY" <<'PY'
 import sys
 from pathlib import Path
 
@@ -26,7 +28,7 @@ from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 
 policy = FactPolicy.load(Path(sys.argv[1]).read_bytes())
 if policy.statistics_mode != REVIEWED_SEQUENCE:
-    raise SystemExit("The V6 build requires a reviewed_sequence fact policy")
+    raise SystemExit("The match build requires a reviewed_sequence fact policy")
 print(policy.sha256)
 PY
 )
@@ -34,11 +36,11 @@ fi
 
 case "$TENNIS_WEB_DB_CONTAINER" in
   tennis-web-dev|tennis-web-dev-*|tennis-lab-3523-pg|tennis-lab-3523-pg-*)
-    printf '%s\n' 'The V6 build requires a dedicated database. Shared databases are refused.' >&2
+    printf '%s\n' 'The match build requires a dedicated database. Shared databases are refused.' >&2
     exit 1
     ;;
 esac
-owner_label='org.tennis-lab.tennis-web.v6-owner'
+owner_label='org.tennis-lab.tennis-web.owner'
 if ! container_id=$(docker container inspect "${TENNIS_WEB_DB_CONTAINER_ID:-$TENNIS_WEB_DB_CONTAINER}" | jq -er \
   --arg name "/$TENNIS_WEB_DB_CONTAINER" --arg volume "$TENNIS_WEB_DB_VOLUME" \
   --arg port "$TENNIS_WEB_DB_PORT" --arg label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" '
@@ -58,21 +60,15 @@ if ! docker volume inspect "$TENNIS_WEB_DB_VOLUME" | jq -e \
   exit 1
 fi
 
-meiji="$DATA_ROOT/tennis_multiview/processed/meiji_4cam"
-release="$meiji/benchmarks/multiview-v6"
-match_directory="$DATA_ROOT/tennis_multiview/matches/match_001"
-test -r "$release/manifest.json"
-test -r "$C16_PLAYER"
-test -r "$match_directory/human_annotation/point_outcome_review.json"
+read -r match_id manifest clip_count < <(.venv/bin/python - "$match_directory" <<'PYCODE'
+import sys
+from pathlib import Path
 
-read -r manifest links observations annotation < <(.venv/bin/python - <<'PY'
-from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_IDENTITY_LINKS, V6_MANIFEST
-from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
+from src.tennis_scene.match_manifest import read_match_inventory
 
-print(V6_MANIFEST, V6_IDENTITY_LINKS, PLAYER_PINS["match_default"],
-      MATCH_ANNOTATION_SHA256)
-PY
+inventory = read_match_inventory(Path(sys.argv[1]))
+print(inventory.layout.match_id, inventory.manifest_sha256, len(inventory.clips))
+PYCODE
 )
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
@@ -118,60 +114,46 @@ WHERE v4_manifest_sha256 IS DISTINCT FROM :'manifest'
     OR summary_json ? 'comparison_estimator';
 SQL
 ) != 0 ]]; then
-  printf '%s\n' 'Select an empty Web DB project and port to rebuild the reviewed V6 match.' >&2
+  printf '%s\n' 'Select an empty Web DB project and port for the selected match.' >&2
   exit 1
 fi
 "${psql[@]}" -q -f - <src/tennis_web/deployment/init-reader.sql
 run upgrade db upgrade
 run schema db check
-OWNER=$("${psql[@]}" -Atq <<'SQL'
+OWNER=$("${psql[@]}" -Atq -v match_id="$match_id" <<'SQL'
 INSERT INTO organizations (slug, name) VALUES ('tennis-web-dev', 'Tennis Web Development')
     ON CONFLICT (slug) DO NOTHING;
 INSERT INTO teams (organization_id, slug, name)
-    SELECT id, 'meiji-v6', 'Meiji V6' FROM organizations WHERE slug = 'tennis-web-dev'
+    SELECT id, :'match_id', :'match_id' FROM organizations WHERE slug = 'tennis-web-dev'
     ON CONFLICT (organization_id, slug) DO NOTHING;
 SELECT teams.id FROM teams JOIN organizations ON teams.organization_id = organizations.id
-    WHERE organizations.slug = 'tennis-web-dev' AND teams.slug = 'meiji-v6';
+    WHERE organizations.slug = 'tennis-web-dev' AND teams.slug = :'match_id';
 SQL
 )
 run ingest ingest --mode annotated_sequence --owner-team "$OWNER" \
-  --release-root "$release" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --match-directory "$match_directory" --manifest-sha256 "$manifest" --clip-boundaries observed \
   --sequence-terminal-mode unconstrained --sequence-rules bounded_single_point \
-  --sequence-identity match_default --sequence-player-observations "$C16_PLAYER" \
-  --sequence-player-observations-sha256 "$observations"
-scope=(--owner-team "$OWNER" --benchmark "$release" --manifest-sha256 "$manifest"
+  --sequence-identity match_default --sequence-player-output "$OUT/player-observations.json"
+scope=(--owner-team "$OWNER" --match-directory "$match_directory" --manifest-sha256 "$manifest"
   --ingest-run "$(jq -er .ingest_run_id "$OUT/ingest.json")")
 run hitter hitter "${scope[@]}"
 run geometry geometry "${scope[@]}"
-run identity identity "${scope[@]}" \
-  --auto-identity-dir "$meiji/benchmarks/multiview-v6-identity/$manifest/match_default" \
-  --identity-links-sha256 "$links"
-run outcome-gt outcome-gt store "${scope[@]}" \
-  --match-directory "$match_directory" --annotation-sha256 "$annotation" --data-root "$DATA_ROOT"
+run identity identity "${scope[@]}"
+run outcome-gt outcome-gt store "${scope[@]}"
 terminal_gt=$(jq -er .gt_sha256 "$OUT/outcome-gt.json")
 match=(--owner-team "$OWNER" --match-context "$(jq -er .match_context_id "$OUT/ingest.json")"
   --manifest-sha256 "$manifest")
 reviewed_gt=(--terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected
   --terminal-gt-min-confidence high)
-run positioning positioning --benchmark "$release" "${match[@]}" "${reviewed_gt[@]}"
-jq -e '.coverage.rows == 1580 and (.by_phase | map_values(.rows))
-  == {serve_contact:360, shot_contact:944, point_end:276}' "$OUT/positioning.json" > /dev/null || {
-  printf '%s\n' 'The fixed V6 build must save 1,580 position rows with the expected counts by phase.' >&2
-  exit 1
-}
-if [[ $phase == prepare ]]; then
+run positioning positioning --match-directory "$match_directory" "${match[@]}" "${reviewed_gt[@]}"
+if [[ $phase == --prepare ]]; then
   jq --argjson owner "$OWNER" '{owner_team_id: $owner, match_context_id, ingest_run_id}' \
     "$OUT/ingest.json" | tee "$OUT/prepared-scope.json"
   exit 0
 fi
 run statistics metrics generate --mode reviewed_sequence "${match[@]}" \
-  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}" --fact-policy "$V6_FACT_POLICY"
-jq -e --arg policy_sha "$policy_sha" '.mode == "reviewed_sequence" and .fact_policy_sha256 == $policy_sha
-  and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
-  and (.point_outcomes | length) == 69
-  and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69
-  and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26
-  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share" and .subject_type == "team")] | length) == 36
-  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share" and .subject_type == "player")] | length) == 72' \
-  "$OUT/statistics.json" > /dev/null
+  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}" --fact-policy "$FACT_POLICY"
+jq -e --arg policy_sha "$policy_sha" --argjson clips "$clip_count" '.mode == "reviewed_sequence"
+  and .fact_policy_sha256 == $policy_sha and .clip_count == $clips
+  and (.point_outcomes | length) == $clips' "$OUT/statistics.json" >/dev/null
 jq '{clip_count, mode, statistics_version, snapshot_count: (.metric_snapshots | length)}' "$OUT/statistics.json"

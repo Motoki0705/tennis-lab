@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.tennis_scene.analytics.export import write_json
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -24,7 +25,7 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.geometry",
     fields=(
         BoundaryPathField(
-            "benchmark",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -47,13 +48,13 @@ def add_geometry_arguments(
     parser: argparse.ArgumentParser,
     positive_int: Callable[[str], int],
 ) -> None:
-    parser.add_argument("--benchmark", type=Path, required=True)
+    parser.add_argument("--match-directory", type=Path, required=True)
     parser.add_argument(
-        "--manifest-sha256", help="expected SHA-256 (defaults to frozen Meiji V4)"
+        "--manifest-sha256", help="expected match manifest SHA-256"
     )
     parser.add_argument(
         "--profile",
-        help="standard profile key (Meiji defaults to soft_tennis_standard)",
+        help="standard profile key (defaults to the match's sport)",
     )
     parser.add_argument(
         "--profile-overrides",
@@ -74,16 +75,16 @@ def run_geometry_command(args: argparse.Namespace) -> None:
     from src.tennis_scene.analytics.db.connection import analytics_engine
     from src.tennis_scene.analytics.db.geometry import store_geometry
     from src.tennis_scene.analytics.geometry import extract_geometry
-    from src.tennis_scene.analytics.geometry_v4 import (
-        MEIJI_V4_MANIFEST_SHA256,
+    from src.tennis_scene.analytics.geometry_inputs import (
         audit_geometry,
-        read_frozen_v4,
+        read_native_geometry,
     )
+    from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
     from src.tennis_scene.analytics.profiles import resolve_profile
 
     if (args.ingest_run is None) != (args.owner_team is None):
         raise ValueError("--ingest-run and --owner-team must be supplied together")
-    benchmark = args.benchmark.expanduser().resolve()
+    match_directory = args.match_directory.expanduser().resolve()
     override_path = (
         args.profile_overrides.expanduser().resolve()
         if args.profile_overrides is not None
@@ -91,7 +92,7 @@ def run_geometry_command(args: argparse.Namespace) -> None:
     )
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=benchmark,
+        data_root=match_directory,
         checkpoint_root=PROJECT_ROOT,
         artifact_root=PROJECT_ROOT,
         output_root=PROJECT_ROOT,
@@ -100,7 +101,7 @@ def run_geometry_command(args: argparse.Namespace) -> None:
         if override_path is None
         else override_path.parent,
     )
-    inputs = {"benchmark": benchmark}
+    inputs = {"match_directory": match_directory}
     if override_path is not None:
         inputs["profile_overrides"] = override_path
     paths = PATH_BOUNDARY.validate(inputs, resolver=PathResolver(roots))
@@ -111,21 +112,24 @@ def run_geometry_command(args: argparse.Namespace) -> None:
         )
         if not isinstance(overrides, dict):
             raise ValueError("Profile overrides must be a JSON object")
-    manifest_sha256 = (
-        MEIJI_V4_MANIFEST_SHA256
-        if args.manifest_sha256 is None
-        else args.manifest_sha256
+    inventory = read_match_inventory(
+        paths.declared("match_directory").path, manifest_sha256=args.manifest_sha256
     )
+    manifest_sha256 = inventory.manifest_sha256
     profile = (
         resolve_profile(
-            dataset_id="meiji_4cam", profile_key=args.profile, overrides=overrides
+            dataset_id=inventory.layout.match_id,
+            sport_type=inventory.read_json(inventory.layout.match_json)["rules"]["type"],
+            profile_key=args.profile,
+            overrides=overrides,
         )
         if args.ingest_run is None or args.profile is not None
         else None
     )
     if args.ingest_run is None:
         assert profile is not None
-        clips = read_frozen_v4(paths.declared("benchmark").path, manifest_sha256)
+        match = IdentityBenchmark.load(inventory.layout.root, manifest_sha256)
+        clips = tuple(read_native_geometry(clip) for clip in match.clips.values())
         results = {
             clip.clip_id: extract_geometry(
                 clip.trajectory,
@@ -141,10 +145,10 @@ def run_geometry_command(args: argparse.Namespace) -> None:
             with engine.begin() as connection:
                 clips, results = store_geometry(
                     connection,
-                    paths.declared("benchmark").path,
+                    paths.declared("match_directory").path,
                     owner_team_id=args.owner_team,
                     ingest_run_id=args.ingest_run,
-                    manifest_sha256=args.manifest_sha256,
+                    manifest_sha256=manifest_sha256,
                     profile=profile,
                     overrides=overrides if profile is None else None,
                 )

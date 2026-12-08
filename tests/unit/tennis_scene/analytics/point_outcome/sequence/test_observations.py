@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.identity.benchmark import IdentityBenchmark
-from src.tennis_scene.analytics.ingest.v4_reader import V4Event
+from src.tennis_scene.analytics.ingest.annotation import V4Event
 from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -28,7 +28,7 @@ from tests.support.tennis_scene.analytics_ingest import digest, make_ingest_fixt
 def test_sequence_roster_covers_a_serve_window_through_a_short_gap(tmp_path: Path) -> None:
     root = make_identity_fixture(make_ingest_fixture(tmp_path), court_gap=True)
     benchmark = IdentityBenchmark.load(root, digest(root / "manifest.json"))
-    clip_id = "video_000/clip_012"
+    clip_id = "match_001/clip_012"
     scene, _ = benchmark.clips[clip_id].read_scene(benchmark.sidecars)
     valid: NDArray[np.bool_] = np.ones(36, dtype=np.bool_)
     ball: NDArray[np.float32] = np.zeros((36, 3), dtype=np.float32)

@@ -9,14 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.ingest.published_clip import (
-    annotation_digest_for_review,
-)
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredVideo
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SCHEMA,
     GT_VERSION,
-    TERMINAL_GT_SHA256,
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     ClipTimeline,
@@ -127,10 +123,10 @@ def write_match_outcome_fixture(
             payload = f"{name}/{camera}".encode()
             if not video_path.exists():
                 video_path.write_bytes(payload)
-            media[camera] = sha256(payload).hexdigest()
+            media[camera] = sha256(video_path.read_bytes()).hexdigest()
         point = {key: value for key, value in row.items()
                  if key not in {"clip_id", "reviewer", "provenance", "review_conflict"}}
-        contacts = [
+        contacts: list[dict[str, Any]] = [
             {"id": event.source_event_id, "kind": event.kind, "subtype": event.subtype,
              "frame": event.frame, "frame_uncertainty": 1, "status": event.status,
              "cameras": [], "evidence": "Fixture contact."}
@@ -229,7 +225,7 @@ def parse_ground_truth(
 
 
 def load_ground_truth(
-    path: Path, video: ScoredVideo, *, expected_sha256: str = TERMINAL_GT_SHA256,
+    path: Path, video: ScoredVideo, *, expected_sha256: str = "a" * 64,
     accepted_versions: tuple[int, ...] = (GT_VERSION,),
 ) -> GroundTruth:
     """Read a pinned reference with one row for every clip and validate against V4."""
@@ -244,7 +240,7 @@ def load_ground_truth(
         parsed.dataset_id != video.release.dataset_id
         or parsed.video_id != video.release.video_id
         or parsed.annotation_manifest_sha256 != video.release.manifest_sha256
-        or annotation_digest_for_review(parsed.dataset_id, parsed.video_id, parsed.projects_sha256) != video.projects_sha256
+        or parsed.projects_sha256 != video.projects_sha256
     ):
         raise ValueError("Terminal GT schema, version, or input pins differ")
     return parsed.reference

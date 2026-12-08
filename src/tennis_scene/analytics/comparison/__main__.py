@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 from sqlalchemy import Connection
@@ -15,7 +16,6 @@ from src.tennis_scene.analytics.db.statistics import (
 )
 from src.tennis_scene.analytics.export import write_json
 from src.tennis_scene.analytics.facts.reader import statistics_ledger
-from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.auto import read_settings
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy
@@ -34,7 +34,8 @@ from src.tennis_scene.analytics.statistics import (
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
-from src.tennis_scene.analytics.visual_labels import read_visual_labels
+from src.tennis_scene.analytics.visual_labels import read_match_visual_labels
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -58,8 +59,6 @@ from .components import (
 from .hitter import common_test_hitters, compare_hitters
 from .inputs import (
     CONTACT_TOLERANCE_FRAMES,
-    DATASET,
-    VIDEO,
     FrozenRelease,
     match_contacts,
     validate_match_format,
@@ -79,15 +78,11 @@ PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.comparison",
     fields=(
         BoundaryPathField(
-            "release_root", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.DIRECTORY,
+            "match_directory", PathRole.DATA, PathDirection.INPUT, PathKind.DIRECTORY,
             must_exist=True, allow_role_root=True,
         ),
         BoundaryPathField(
             "match_settings", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
-            must_exist=True, allow_role_root=True,
-        ),
-        BoundaryPathField(
-            "hitter_reference", PathRole.ARTIFACT, PathDirection.INPUT, PathKind.FILE,
             must_exist=True, allow_role_root=True,
         ),
     ),
@@ -132,10 +127,11 @@ def _scope(
 def _scope_statistics(
     tables: Tables, policy: InputPolicy, generation: str,
 ) -> tuple[StatisticsInput, list[Cell]]:
-    return aggregate_statistics(
+    result: tuple[StatisticsInput, list[Cell]] = aggregate_statistics(
         tables, generation=generation, input_policy=policy,
         ledger=statistics_ledger(tables, policy),
     )
+    return result
 
 
 def _benchmark_observed(
@@ -152,8 +148,8 @@ def _benchmark_observed(
         oracle=False,
     )
     return {
-        "dataset_id": DATASET,
-        "video_id": VIDEO,
+        "dataset_id": run["dataset_id"],
+        "video_id": run["video_id"],
         "manifest_sha256": run["v4_manifest_sha256"],
         "clip_count": len(observed["clips"]),
         "input_policy": policy.to_record(),
@@ -321,13 +317,10 @@ def run(
             before = index
         paths[direction] = path
 
-    labels, label_pin = read_visual_labels(
-        args.hitter_reference, {key: row[0] for key, row in release.timeline.items()}
+    inventory = read_match_inventory(release.root, manifest_sha256=release.manifest_sha256)
+    labels, label_pin = read_match_visual_labels(
+        inventory, {key: row[0] for key, row in release.timeline.items()}
     )
-    if label_pin != sha256_value(
-        args.hitter_reference_sha256, "hitter-reference-sha256"
-    ):
-        raise ValueError("Hitter reference SHA-256 mismatch")
     line_refs, _ = line_call_references(gt, outcome_gt)
     labeled_shots = bind_hitter_labels(gt, labels)
     gt_hitters, auto_hitters, eligible = common_test_hitters(labeled_shots, matches)
@@ -335,8 +328,8 @@ def run(
         "report_version": "analytics.comparison.v3",
         "statistics_version": STATISTICS_VERSION,
         "oracle": {
-            "dataset_id": DATASET,
-            "video_id": VIDEO,
+            "dataset_id": gt_run["dataset_id"],
+            "video_id": gt_run["video_id"],
             "manifest_sha256": release.manifest_sha256,
             "match_settings_sha256": settings_pin,
             "match_format": settings.match_format,
@@ -349,7 +342,7 @@ def run(
                 {metric: indexes["auto"][metric] for metric in SCORE_METRICS}
             ),
             "clip_count": len(release.timeline),
-            "splits": SPLIT_COUNTS,
+            "splits": dict(Counter(row[0] for row in release.timeline.values())),
             "inputs": {
                 mode: policy.to_record() for mode, (_, policy) in mode_inputs.items()
             },
@@ -405,7 +398,6 @@ def main() -> None:
     for arg in (
         "manifest-sha256",
         "match-settings-sha256",
-        "hitter-reference-sha256",
         "terminal-gt-sha256",
     ):
         parser.add_argument(f"--{arg}", required=True)
@@ -420,7 +412,7 @@ def main() -> None:
     args = parser.parse_args()
     roots = RuntimePathRoots(
         project_root=PROJECT_ROOT,
-        data_root=PROJECT_ROOT,
+        data_root=args.match_directory.expanduser().resolve().parent,
         checkpoint_root=PROJECT_ROOT,
         artifact_root=PROJECT_ROOT,
         output_root=PROJECT_ROOT,
@@ -437,7 +429,7 @@ def main() -> None:
     )
     for field in PATH_BOUNDARY.fields:
         setattr(args, field.name, paths.declared(field.name).path)
-    release = FrozenRelease.read(args.release_root, args.manifest_sha256)
+    release = FrozenRelease.read(args.match_directory, args.manifest_sha256)
     engine = analytics_engine()
     try:
         with engine.connect() as connection:

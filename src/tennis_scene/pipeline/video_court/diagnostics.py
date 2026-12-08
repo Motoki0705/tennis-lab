@@ -32,8 +32,8 @@ class DriftReference:
 
 
 def _validate_camera(document: dict[str, Any], base: VideoCourtArtifact, camera: str) -> None:
-    if (set(document) != {'schema', 'base_camera_digest', 'camera_id', 'protocol', 'clips'}
-            or document['schema'] != 'video_court_drift_camera_v1' or document['camera_id'] != camera
+    if (set(document) != {'schema', 'schema_version', 'base_camera_digest', 'camera_id', 'protocol', 'clips'}
+            or document['schema'] != 'video_court_drift_camera' or document['schema_version'] != 1 or document['camera_id'] != camera
             or document['base_camera_digest'] != base.manifest['cameras'][camera]):
         raise ValueError('Drift camera identity/schema does not match shared H')
     profile = DriftConfig(**document['protocol']['settings'])
@@ -70,8 +70,9 @@ class DiagnosedVideoCourt(VideoCourtArtifact):
         super().verify()
         if load_document(self.drift.directory, self.drift.digest) != self.drift_manifest:
             raise ValueError('Drift manifest changed in memory')
-        if (set(self.drift_manifest) != {'schema', 'base_bundle_digest', 'cameras'}
-                or self.drift_manifest['schema'] != 'video_court_drift_bundle_v1'
+        if (set(self.drift_manifest) != {'schema', 'schema_version', 'base_bundle_digest', 'cameras'}
+                or self.drift_manifest['schema'] != 'video_court_drift_bundle'
+                or self.drift_manifest['schema_version'] != 1
                 or self.drift_manifest['base_bundle_digest'] != self.digest
                 or set(self.drift_manifest['cameras']) != set(self.manifest['cameras'])):
             raise ValueError('Drift bundle does not match shared H')
@@ -100,12 +101,13 @@ def publish_video_drift(base: VideoCourtArtifact, directory: Path, *, protocol: 
     references = {}
     with VideoCourtStore(directory).lock():
         for camera, clips in sorted(reports.items()):
-            document = {'schema': 'video_court_drift_camera_v1', 'base_camera_digest': base.manifest['cameras'][camera],
+            document = {'schema': 'video_court_drift_camera', 'schema_version': 1, 'base_camera_digest': base.manifest['cameras'][camera],
                         'camera_id': camera, 'protocol': protocol, 'clips': clips}
             _validate_camera(document, base, camera)
             references[camera] = publish_document(directory, document)
         base.verify()
-        digest = publish_document(directory, {'schema': 'video_court_drift_bundle_v1', 'base_bundle_digest': base.digest, 'cameras': references})
+        digest = publish_document(directory, {'schema': 'video_court_drift_bundle', 'schema_version': 1,
+                                             'base_bundle_digest': base.digest, 'cameras': references})
     return load_video_drift(base, DriftReference(directory, digest))
 
 

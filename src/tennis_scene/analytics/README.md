@@ -34,22 +34,20 @@ The metric dictionary defines counting units, applicable subjects, filters and c
 
 Each definition lists the count relation and required numerator and denominator evidence keys. For a positive denominator, both groups in `source_ids` contain unique IDs matching their respective counts. A confirmed zero numerator has an empty numerator group. For point counts and rates, use one representative persisted point row per canonical match point. Deduplicate `MatchPointId` values by subject and bin before selecting those rows. Rally length uses contacts as numerator evidence and points as denominator evidence. `insert_metric_snapshot()`, ORM inserts and updates, and CLI reads all apply `MetricRecord` validation. [Snapshot writer](db/snapshots.py)
 
-## Frozen V4 audit and ingest
+## Audit and ingest a match
 
 ```bash
-data_root="$PWD/data"
-meiji="$data_root/tennis_multiview/processed/meiji_4cam"
-inputs=(--data-root "$data_root" --release-root "$meiji/benchmarks/multiview-v4" --match-directory "$data_root/tennis_multiview/matches/match_001")
-
-.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" > v4-audit.json
-.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" --format csv > v4-audit.csv
+match="$PWD/data/tennis_multiview/matches/match_001"
+inputs=(--match-directory "$match")
+.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" > match-audit.json
+.venv/bin/python -m src.tennis_scene.analytics audit "${inputs[@]}" --format csv > match-audit.csv
 .venv/bin/python -m src.tennis_scene.analytics ingest "${inputs[@]}" --owner-team 1
 ```
 
-`audit` can run without a configured `DATABASE_URL`. `ingest` requires a migrated database and an existing owner team. It returns the ingest-run and match-context database IDs. Both commands default to the pinned Meiji V4 manifest and SHA256SUMS. Pass `--release-root` and the release's `--manifest-sha256` for an alternate V4 or SceneResult v5 release with detailed V4 annotations. The existing `v4_manifest_sha256` field stores the pinned annotation release and `clips.scene_schema_version` identifies the exported scene format. Use `--annotation-sha256` to pin the four match annotation files. The audit records the input digests, the SHA256SUMS digest and the manual supplement digest when supplied.
+`audit` runs without a configured `DATABASE_URL`. `ingest` requires a migrated database and an owner team and returns the ingest-run and match-context IDs. Pass `--manifest-sha256` to pin the match manifest and `--annotation-sha256` to pin the four match annotation files. The existing database field `v4_manifest_sha256` holds the match manifest digest. `clips.scene_schema_version` identifies the exported scene format.
 
-- S1 verifies the manifest, each `clip.json`, the adopted scene index, its NPZ and metadata, and the event component descriptor and sparse arrays against the release's SHA256SUMS. Camera media references are checked against the manifest, scene index and checksum inventory. `checksum_verification` reports how many files were read and hashed. Clip metadata retains release-relative paths and digests for the verified scene and event component.
-- The selected Human Annotation video must contain the same clip IDs, camera origins and clip bounds as V4. Time and camera-offset comparisons use an absolute tolerance of 1 ns for floating-point representation. Confirmed points use the existing scoring rules and service order. Unconfirmed score statuses stay visible in the audit and in clip metadata. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
+- Ingest checks the clip metadata, adopted scene index, original event labels and the corresponding component arrays. The media and export references agree with the match inventory. Run `python -m src.tennis_scene.match_manifest verify "$match"` to hash the complete match and verify the adopted dependency chains before admitting the data.
+- The score ledger must name the same clips, camera origins and clip bounds as the reconstruction. Time and camera-offset comparisons use an absolute tolerance of 1 ns. Confirmed points use the match scoring rules and service order. A missing, auto, unknown or multiple-point score breaks the chain. A confirmed clip after such a break needs an anchor. A `not_point` clip passes the previous score through.
 - Equal source intervals or overlapping intervals with a matching certain in-point event identify duplicate confirmed clips. A shared bounce or rally contact can identify a clip that starts after the serve. The event labels and source times must agree within the combined half-frame sampling tolerance. The saved scores must agree. The first source interval supplies the shared match point key and the score advances once. The audit lists canonical points observed in multiple splits under `cross_split_point_keys`.
 - An overlapping clip with the same before-count and insufficient shared evidence retains its clip-local confirmed score. Its canonical point key is NULL, and `point_identity_hold` records the reason and candidate clips. Such clips are listed in `pending_point_identity_clip_ids`. A confirmed clip supplies a point association for eligible events. Point boundaries stay unresolved when the input provides only clip bounds.
 - The audit reports `reached_match_end` when a confirmed score reaches the end under the scoring rules. `match_complete` requires a continuous ledger from the opening score, with connected points, resolved identities and a confirmed final score.
@@ -66,7 +64,7 @@ Pass `--manual-supplement` to `audit` or `ingest`. JSON uses `{"version": 1, "po
   "version": 1,
   "points": [
     {
-      "clip_id": "video_000/clip_000",
+      "clip_id": "match_001/clip_000",
       "point_key": "point",
       "reviewer": "reviewer-id",
       "terminal_cause": "out_wide",
@@ -206,13 +204,13 @@ A timing fit rejection records `timing_comparison` inside the saved contact or f
 
 #### Audit the fact ledger
 
-Run against a pinned SceneResult v5 benchmark. `DATABASE_URL` selects the target scope. For a separate GT match, pass `--reference-match-context`; set `FACTS_REFERENCE_DATABASE_URL` when its scope lives in a different database. Auto requires known clip boundaries and a separate GT scope on the same clip timeline. The GT scope needs the stored outcome GT v2 release. Its annotated contact, score and identity records remain independently addressable. An annotated sequence can also use its own stored V4 and GT v2 observations and the benchmark's annotated identity spans.
+Run against a match with a pinned reconstruction. `DATABASE_URL` selects the target scope. For a separate GT match, pass `--reference-match-context`; set `FACTS_REFERENCE_DATABASE_URL` when its scope lives in a different database. Auto requires known clip boundaries and a separate GT scope on the same clip timeline. The GT scope needs the stored outcome GT v2 release. Its annotated contact, score and identity records remain independently addressable. An annotated sequence can also use its own stored V4 and GT v2 observations and the independent identity intervals under `evaluation/`.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics facts audit --match-context "$MATCH" --owner-team "$OWNER" \
-  --reference-match-context "$GT_MATCH" --benchmark "$RELEASE" --manifest-sha256 "$MANIFEST_SHA256" \
+  --reference-match-context "$GT_MATCH" --match-directory "$match" --manifest-sha256 "$MANIFEST_SHA256" \
   --terminal-gt-sha256 "$GT_SHA256" --hitter-reference "$HITTER_CSV" --hitter-reference-sha256 "$HITTER_SHA256" \
-  --data-root "$DATA_ROOT" --scenes-output scenes.json > audit.json
+  --scenes-output scenes.json > audit.json
 ```
 
 The JSON records the input pins, explicit reference mapping by fact kind, and counts by kind, decision, reason and split. `reference_available` counts independent references. The held prediction numerator is `held_prediction_correct`, and `held_prediction_evaluated` counts cases with both a prediction and independent reference. `held_without_prediction_with_reference` measures the remaining coverage gap. Confirmed values use `confirmed_correct`, `confirmed_wrong` and `confirmed_evaluated`. Missing, same-source and unresolved references have separate counters. Train and val have scores by default. Test entries have counts.
@@ -226,7 +224,14 @@ The JSON records the input pins, explicit reference mapping by fact kind, and co
 - `--scenes-output` writes held facts and independently incorrect confirmed facts by ledger ID. `records[id]` gives the clip, times and half-open frame window. `clips[clip_id]` gives the shared ball and player XYZ arrays in court metres, event frames and DATA_ROOT-relative video paths at the clip frame origin. Invalid coordinates are `null`. Each held scene carries its origin or missing-origin code. A scene's `score_sequence_point_id` links to `score_sequence_points`, whose entries give the saved score-before, score-after and winner states and link to adjacent points within the same series. The `previous_point_ids` and `next_point_ids` lists include each hypothesis for the adjacent point. The singular links are set for a unique neighbor. Exclusive starts within a one-point-per-clip sequence share a slot and link through `alternative_point_ids`. An Auto clip without a point has a `clips/<id>` entry with the saved reason in the same index. Scoring fields are absent from count-only split scenes. Both output hashes cover the exact UTF-8 bytes, including the newline.
 
 
-To prepare fresh Meiji V6 inputs, run [prepare_meiji_v6_analytics.sh](../../../scripts/prepare_meiji_v6_analytics.sh) from the repository root. Supply `DATA_ROOT`, the pinned `C16_PLAYER`, `OUT`, and a new `TENNIS_WEB_DB_CONTAINER` name with its `TENNIS_WEB_DB_OWNER` label. The script writes the dynamically allocated loopback port, database names and ingest scope receipts under `OUT`. It checks the prepared volume before starting PostgreSQL, uses the created container ID for Docker operations, and checks the PostgreSQL instance when database connections open. Add `--complete` to derive the train-based policy for each of `reviewed_sequence`, `annotated_sequence` and `auto`, then export the ledger readings, audit scenes, statistics and train/val QA. For this option, choose a new path for `OUT` on each attempt. The script records input pins, commands and elapsed time, and publishes `outputs.sha256` when all stages succeed.
+Run [prepare_match_analytics.sh](../../../scripts/prepare_match_analytics.sh) from the repository root with the match directory, the Auto scoring settings JSON, and its SHA-256. Set `OUT`, a new `TENNIS_WEB_DB_CONTAINER` name and its `TENNIS_WEB_DB_OWNER` label. The script builds the reviewed sequence from the match store and prepares Auto and independent GT scopes in a separate database. It records the loopback port and database scopes under `OUT` and leaves the container available for comparisons.
+The script saves the pinned Auto settings bytes under `OUT` and verifies their SHA-256 when ingest reads them.
+
+Add `--complete` to derive the train-based policy for `reviewed_sequence`, `annotated_sequence` and `auto` and export their ledgers, readings, audit scenes, statistics and train/val QA. Use a new directory for `OUT` on each complete run. Receipts record the input hashes, commands and elapsed time. `outputs.sha256` is written after all stages succeed.
+
+```bash
+bash scripts/prepare_match_analytics.sh "$MATCH_DIRECTORY" "$AUTO_SETTINGS" "$AUTO_SETTINGS_SHA256" --complete
+```
 
 #### Freeze a hold policy and read facts
 
@@ -265,9 +270,8 @@ Test scoring requires analytics migration `0015_fact_test_score_receipts` and a 
 After ingest, run the hitter rule for the selected team and run.
 
 ```bash
-benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
 .venv/bin/python -m src.tennis_scene.analytics hitter \
-  --benchmark "$benchmark" --ingest-run 1 --owner-team 1
+  --match-directory "$match" --ingest-run 1 --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics query shot_hitter_estimates --owner-team 1
 ```
 
@@ -277,41 +281,24 @@ The rule scores each player's root and COCO17 wrists over the uncertainty window
 
 The [rule version and thresholds](hitter.py) are tied to the [V4 visual audit and evaluation](../../../knowledge/runs/run-i2759-v4-hitter-rule-eval/README.md). Update the rule revision when changing the scoring or decision logic.
 
-For a SceneResult v5 release, set `identity_manifest_sha256` to its expected manifest hash. Each stage uses the annotation timeline, scene and event component verified at ingest. Set `ingest_run_id` and `match_context_id` from the ingest response.
-
-```bash
-identity_benchmark="$meiji/benchmarks/multiview-v5"
-.venv/bin/python -m src.tennis_scene.analytics ingest \
-  --release-root "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --data-root "$data_root" --match-directory "$data_root/tennis_multiview/matches/match_001" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics hitter \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics geometry \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics identity \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run "$ingest_run_id" --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics metrics generate \
-  --manifest-sha256 "$identity_manifest_sha256" --identity-manifest-sha256 "$identity_manifest_sha256" \
-  --match-context "$match_context_id" --owner-team 1
-```
-
 ## Resolve identities, pairs and serve attempts
 
-For an identity-only promotion sharing the adopted V4 event component, run V4 ingest and hitter with the V4 release. Set `identity_manifest_sha256` to the expected SHA-256 of the identity release's manifest.
+Run the hitter and geometry writers against the ingest before resolving identities.
+Set `ingest_run_id` and `match_context_id` from the ingest response.
 
 ```bash
-identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5
-.venv/bin/python -m src.tennis_scene.analytics identity \
-  --benchmark "$identity_benchmark" --manifest-sha256 "$identity_manifest_sha256" \
-  --ingest-run 1 --owner-team 1
-.venv/bin/python -m src.tennis_scene.analytics attributions --ingest-run 1 --owner-team 1 --format csv
+identity_manifest_sha256=$(sha256sum "$match/manifest.json" | cut -d' ' -f1)
+scope=(--match-directory "$match" --manifest-sha256 "$identity_manifest_sha256" --ingest-run "$ingest_run_id" --owner-team 1)
+analytics=(.venv/bin/python -m src.tennis_scene.analytics)
+"${analytics[@]}" hitter "${scope[@]}"
+"${analytics[@]}" geometry "${scope[@]}"
+"${analytics[@]}" identity "${scope[@]}"
+"${analytics[@]}" attributions --ingest-run "$ingest_run_id" --owner-team 1
+"${analytics[@]}" metrics generate --manifest-sha256 "$identity_manifest_sha256" \
+  --identity-manifest-sha256 "$identity_manifest_sha256" --match-context "$match_context_id" --owner-team 1
 ```
 
-- The identity command checks the pinned manifest, both video sidecars, the adopted scene index, metadata and NPZ for each clip. An identity-only promotion uses the V4 ingest named by `base_manifest_sha256`. A rebuilt release uses its own ingest pin and exact scene and event component digests. Clip inventory, split, source time bounds, FPS, frame count, annotation hash, coverage mask and original event IDs and labels must agree with the selected ingest. Source `annotation` and source `auto_link` use the same SceneResult v5 contract.
+- Identity verifies the automatic player links selected by the clip completion markers, the identity registry, and each adopted scene or annotated identity interval used by the selected ingest condition.
 - `player_identity_maps.local_player_id` is `player_track_id`. The evidence records the P-axis index, identity scope, original sidecar row and interval, source, method, margin kind and input hashes. Bounds are half-open in clip frames. Mixed tracks retain each annotated span and any intervening unassigned spans. Unassigned frame IDs have a NULL global ID.
 - `team_pair_assignments` covers the clip with half-open intervals. An observed doubles roster requires two distinct global IDs on each side with valid 3D roots at least 0.35 m from the net for a continuous 0.25 s and at least two frames. The pair key is a compact JSON array of the two global IDs in sorted order. Singles uses one player per side and the player's global ID as the key. Interpret these keys within their identity scope. Court changes preserve the keys.
 - `s3_court_pairs.v2` joins a doubles gap of at most 0.25 s between observed stable rosters with the same four identity maps on the same ends. The elapsed time between the bounding frames must be too short for any of the four players to reach the net and return at 12 m/s, using the [player-root speed limit](../pipeline/components/body/reconstruction.py). Each available root in the gap must agree with the roster outside the net deadband. The row records the filled half-open ranges in `evidence_json.bridged_gaps`. The `court_pair` and `scoring_team` facts carry the same ranges in their metadata. Unbridged gaps retain a NULL pair key and their hold reason. Attribution, exports, facts and statistics use the v2 generation for each clip that has it and read v1 for clips still on v1.
@@ -322,16 +309,15 @@ identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multivi
 
 Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve_attempts`. The writer replaces the run's derived evidence in one transaction and retains the IDs and timestamps of unchanged rows on identical retries. `identity --format csv` reports the same match summary and clip diagnostics as JSON.
 
-### Meiji V6 player observations
+### Player observations
 
-Run `python -m src.tennis_scene.analytics.player_observations` with a pinned
-`--benchmark` and its `--manifest-sha256`. Pass the known `--opening-a-end`
-and one `--identity` to `generate`. Use `gt_id` for the release's annotation links and
-`match_default` with `--auto-binding-sha256` for the detached automatic
-links. Each invocation writes one JSON document to stdout. The generator reads
-V6 court-space roots, available wrists and ball observations, along with the
-detailed event times, types, statuses and coverage. It anchors A/B through the
-stable roster at the first serve and the supplied opening end.
+Run `python -m src.tennis_scene.analytics.player_observations --match-directory "$match"`.
+Pass the known `--opening-a-end` and one `--identity` to `generate`.
+`match_default` uses the reconstructed automatic links.
+For evaluation, `gt_id` uses the identity intervals under `evaluation/`.
+The generator writes one JSON document with court-space roots, wrist and ball
+observations and contact candidates. It anchors A/B through the stable roster
+at the first serve and the supplied opening end.
 
 The document's schema is `tennis_scene.player_observations.v1`. Check its
 `dataset_id`, `video_id`, `input_sha256` and scoped `identity` before joining.
@@ -380,9 +366,8 @@ The join uses S2's local player index and track ID at the nominal V4 event frame
 ## Extract and audit shot geometry
 
 ```bash
-benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4
-.venv/bin/python -m src.tennis_scene.analytics geometry --benchmark "$benchmark" > v4-geometry.json
-.venv/bin/python -m src.tennis_scene.analytics geometry --benchmark "$benchmark" --ingest-run 1 --owner-team 1
+.venv/bin/python -m src.tennis_scene.analytics geometry --match-directory "$match" > match-geometry.json
+.venv/bin/python -m src.tennis_scene.analytics geometry --match-directory "$match" --ingest-run 1 --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics query shot_geometry_features --owner-team 1 --format csv
 ```
 
@@ -445,7 +430,7 @@ Each refined ingest uses one producer and configuration digest, including clips 
 Use `metrics generate --mode gt|hybrid|auto|annotated_sequence|reviewed_sequence` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
 
 - **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
-- **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--match-directory`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
+- **Hybrid** requires `--input-policy` with all eight facts specified. `ingest --mode hybrid` uses the match's annotation stream, confirmed scores and automatic identities. After ingest, run `hitter`, `geometry` and `identity` for the generated scope. Winner, terminal cause and serve-attempt policies using `point_rule` require a rule stream.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source is `auto_score` with anchor policy `P0`, and `outcome_gt` is null.
 - **Annotated sequence** uses detailed event annotations, reconstructed ball and player observations, and one pinned identity condition. Its `match_sequence` results depend on the supplied labels. Select Auto when the detailed labels are unavailable.
 - **Reviewed sequence** generates statistics from a bounded sequence scope with confirmed ledger scores and a selected point outcome GT release. The [reviewed outcome import](#bind-reviewed-outcomes-to-a-bounded-sequence) keeps the underlying sequence and its observations available independently.
@@ -469,30 +454,31 @@ Save this JSON as the Hybrid policy for the current producers.
 
 ### Store and inspect an annotated match sequence
 
-Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Human Annotation scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Supply the match directory. The reader constructs player candidates from the match and chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Human Annotation scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
 
-The [read-only C16 court end projection](player_observations/court_ends.py) selects the C16 document by the SHA-256 in `match_sequence_runs.input_pins`. It uses resolved evidence from the serve attempt whose clip, source event ID and frame equal the persisted point's opening anchor. When a legacy ingest leaves the team labels unanchored, the C16 opening roster supplies display labels. A bounded run can align those labels using the same measured opening serve or persisted scoring-pair assignments. The projection provides display-side labels, court ends, and reasons for withheld positions, including an unregistered SHA-256.
+The [court end projection](player_observations/court_ends.py) verifies the candidate document against the SHA-256 in `match_sequence_runs.input_pins`. It uses resolved evidence from the serve attempt whose clip, source event ID and frame equal the persisted point's opening anchor. When a legacy ingest leaves the team labels unanchored, the observed opening roster supplies display labels. A bounded run can align those labels using the same measured opening serve or persisted scoring-pair assignments. The projection provides display-side labels, court ends, and reasons for withheld positions, including an unregistered SHA-256.
 
 ```bash
 analytics=(.venv/bin/python -m src.tennis_scene.analytics)
 "${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
-  --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --match-directory "$match" --manifest-sha256 "$manifest" --clip-boundaries observed \
   --sequence-terminal-mode unconstrained \
   --sequence-rules bounded_single_point \
-  --sequence-identity match_default --sequence-player-observations "$player_observations" \
-  --sequence-player-observations-sha256 "$player_observations_sha256"
+  --sequence-identity match_default --sequence-player-output "$player_observations"
 
-scope=(--benchmark "$v6_root" --manifest-sha256 "$manifest" --owner-team "$owner" --ingest-run "$ingest_id")
+scope=(--match-directory "$match" --manifest-sha256 "$manifest" --owner-team "$owner" --ingest-run "$ingest_id")
 "${analytics[@]}" hitter "${scope[@]}"
 "${analytics[@]}" geometry "${scope[@]}"
-"${analytics[@]}" identity "${scope[@]}" --auto-identity-dir "$auto_links_dir" \
-  --identity-links-sha256 "$auto_links_sha256"
+"${analytics[@]}" identity "${scope[@]}"
 "${analytics[@]}" metrics generate --mode annotated_sequence --owner-team "$owner" \
   --match-context "$match_id" --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest"
 "${analytics[@]}" metrics evidence --owner-team "$owner" --id "$snapshot_id"
 ```
 
-For the GT ID diagnostic use `--sequence-identity gt_id` with its corresponding candidate file and digest. Run `identity` with the native annotation sidecars from the release. Each condition has its own match and output digest. Attempts already projected from the sequence retain their recorded source when identity spans are written. [C16 candidate inputs](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現)
+For the GT ID diagnostic, pass `--sequence-identity gt_id`. It reads the identity
+reference under `evaluation/`. Each condition has its own match context and
+output digest. Attempts projected from the sequence keep their recorded source
+when identity spans are written.
 
 - `match_sequence_runs` identifies the inference version, settings, input hashes and result digest. `match_sequence_points` stores the observed opening or uncovered interval, each field's confirmed value, candidates, score bounds and holds, plus the source contacts and possible attempts.
 - `match_sequence_options` records local point, service and boundary alternatives, including unsupported choices and the reason. `match_sequence_transitions` keeps the connected minimum-rejection edges, ordered states and evidence charges. It preserves the association between the score, winner, service context and game boundary on each edge.
@@ -506,23 +492,22 @@ Downgrading to `0008` requires a database without annotated sequence data.
 
 ### Build the Auto graph
 
-Pin the Meiji observation release with `--manifest-sha256`. The reader opens the pinned clip timeline, camera lineage and selected `scene_assembly` arrays for ball and local player tracks. For pipeline output, include the original clip manifests and the active `scene_assembly` and `player_identity_features` references and descriptors. Pass the registry and links emitted by the production linker unchanged. Ingest checks the feature descriptor's assembly dependency and recomputes the sidecar digest of the clip manifests and feature references. [Production player identity linker](../README.md#動画内の匿名選手id連結)
-
-Frozen multiview-v5 uses a detached pair of sidecars bound to the release manifest. Prepare the descriptors with `tracked_release_descriptors` using the frozen detector rows and their cached appearance data, then link them with `link_players` and save to a separate directory with `write_identity_outputs(..., base_manifest_sha256=release_pin)`. Both inputs require `source=auto_link`, the observed video scope, the same clip inventory and the original local track IDs in P-axis order.
+The reader takes the match's `scene_assembly` arrays for ball and local player
+tracks. It checks the selected automatic identity links against the match
+inventory and aligns the link rows to the observed player axis.
+[Production player identity linker](../README.md#動画内の匿名選手id連結)
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics ingest --mode auto \
-  --release-root "$release" --manifest-sha256 "$release_pin" \
-  --clip-boundaries oracle --match-settings "$match_settings" \
-  --auto-identity-dir "$identity_dir" --identity-links-sha256 "$links_pin" --owner-team 1
+  --match-directory "$match" --manifest-sha256 "$manifest" \
+  --clip-boundaries oracle --match-settings "$match_settings" --owner-team 1
 .venv/bin/python -m src.tennis_scene.analytics metrics generate --mode auto \
   --owner-team 1 --match-context "$auto_match_context_id" \
-  --manifest-sha256 "$release_pin" --identity-manifest-sha256 "$release_pin"
+  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest"
 ```
 
-Use `--clip-boundaries oracle` when evaluating the benchmark's given point boundaries. Use `--clip-boundaries observed` to infer points within the supplied timeline. The persisted flag distinguishes the two. These settings reproduce the Meiji doubles match.
-
-For a saved `tennis_scene_auto_windows_v1` release, use `--clip-boundaries observed` and the manifest and identity links SHA-256 values from its release receipt. These clips have unassigned splits and require SceneResult v2 assemblies and identity features with component execution provenance.
+Use `--clip-boundaries oracle` to use the existing clip boundaries, or
+`--clip-boundaries observed` to infer points within the supplied timeline.
 
 ```json
 {
@@ -656,7 +641,7 @@ The composed match outcome reference labels each point's terminal cause, decidin
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics outcome-gt store \
   --match-directory "$match_directory" \
-  --benchmark "$release" --manifest-sha256 "$manifest_sha256" \
+  --match-directory "$match" --manifest-sha256 "$manifest_sha256" \
   --ingest-run 1 --owner-team 1
 gt_policy=(--terminal-gt-sha256 "$terminal_gt_sha256" \
   --terminal-gt-sources ai_draft,human_reviewed,human_corrected --terminal-gt-min-confidence high)
@@ -686,7 +671,7 @@ Supply all three flags to select outcome GT. GT mode allows the selected label s
 
 ### Bind reviewed outcomes to a bounded sequence
 
-Upgrade to revision `0010`. After storing the `bounded_single_point` sequence, use `outcome-gt store` with the pinned V6 benchmark and `--match-directory`, `--annotation-sha256` and `--data-root`. This validates the Human Annotation score ledger and the GT file against the same timeline. Each release is stored independently by version. The [Tennis Web V6 build](../../tennis_web/deployment/build-v6.sh) shows the pinned v2 command and uses v1's visual serve observations with the v2 reviewed double-fault calls. A reviewed cause may cite a contact excluded from the original annotation stream. The original contact eligibility is preserved.
+Upgrade to revision `0010`. After storing the `bounded_single_point` sequence, use `outcome-gt store` with `--match-directory`, `--manifest-sha256` and the score ledger pin. This validates the Human Annotation score ledger and the GT file against the same timeline. Each release is stored independently by version. The [Tennis Web build](../../tennis_web/deployment/build-match.sh) reads the AI outcomes and human reviews together. A reviewed cause may cite a contact excluded from the original annotation stream. The original contact eligibility is preserved.
 
 The store binds one point per `clip_id` using the observed opening serve. The first serving team is A, and its opening court end must agree with the stored observation. The label keeps the matched sequence projection, confirmed scores before and after the point, and any hold reason. An unresolved point or a score conflict with the ledger holds its winner and ending. A cause-only conflict holds the cause while the matched ledger still provides the winner. This includes a GT winner end that disagrees with the end implied by the ledger and the observed serve, and the pending human review in [GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md).
 
@@ -705,7 +690,7 @@ manifest, owner, match and outcome GT policy as `metrics generate`.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics positioning \
-  --benchmark "$V6_ROOT" --manifest-sha256 "$V6_MANIFEST_SHA256" \
+  --match-directory "$match" --manifest-sha256 "$manifest" \
   --owner-team "$OWNER_TEAM_ID" --match-context "$MATCH_CONTEXT_ID" \
   --terminal-gt-sha256 "$TERMINAL_GT_SHA256" \
   --terminal-gt-sources human_reviewed,human_corrected \
@@ -781,11 +766,14 @@ With the option, the generation JSON includes `geometry_line_call_comparison`. I
 
 For each source it gives the confusion matrix, out precision, recall and F1 among decisive calls, coverage, counts by split and detail, and errors by `|line_margin_m|` band. Scores with a zero denominator are null. Pooled scores compare GT terminal out with GT terminal in, GT terminal out with returned-in, and GT serve faults with GT serve ins. The report also compares returned-in landings with other observed landings and lists every observed landing by margin band. GT out references exist only for terminal shots and serve faults, so near-line accuracy for rally shots needs a separate landing reference.
 
-## Compare the fixed Meiji inputs
+## Compare input conditions on a match
 
-Run `python -m src.tennis_scene.analytics.comparison --help` for the evaluation command. Prepare separate GT, Hybrid and oracle-boundary Auto match contexts with the same pinned Meiji release and 47/11/11 split. Hybrid uses annotated contacts, the confirmed ledger and detached `auto_link` identities. Auto uses the same detached identities and explicit match settings. Every scope's S3 assignments must agree with the specified singles or doubles format. Store the selected outcome GT in the GT and Hybrid scopes. The comparison uses minimum confidence `high` and the independent visual hitter labels for val and test.
-
-The frozen multiview-v5 ball trajectory is triangulated from annotated 2D observations. The benchmark's Auto column applies the V3 rule event detector, point state machine, and `auto_link` identities with that ball input. The same trajectory is used in the benchmark substitutions.
+Run `python -m src.tennis_scene.analytics.comparison --help` for the evaluation command.
+Prepare GT, Hybrid and oracle-boundary Auto contexts from the same match.
+Hybrid uses annotated contacts, the confirmed ledger and automatic links.
+Auto uses the same automatic links with explicit match settings.
+The comparison holds the ball trajectory fixed, checks the selected outcome GT
+in GT and Hybrid and uses the independent hitter labels under `evaluation/`.
 
 The main table uses the intersection by metric, subject, filters and bin version for the 31 statistics. It includes the geometry line-call diagnostic separately. Each cell retains its value or interval, status, estimate kind, counts, reasons and confirmation evidence, including the source counts and IDs of units that adopted an AI draft. The companion table gives the scopes where each non-common cell exists and why other scopes omitted it. Player and pair labels use one identity assignment from train. Component scores hold the thresholds fixed and report train, val and test. Same-kind contacts match within two frames of the annotation in the same clip, with at most one match per contact.
 

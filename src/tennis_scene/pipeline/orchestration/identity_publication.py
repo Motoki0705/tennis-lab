@@ -16,7 +16,6 @@ from src.tennis_scene.pipeline.components.people.player_identity_features import
 )
 from src.tennis_scene.pipeline.orchestration.clip_inputs import PreparedDatasetClip
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    _failure_path,
     annotation_document,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
@@ -275,7 +274,7 @@ def publish_linked_video(
             clip.inputs.snapshot.assert_unchanged()
         _switch_video(directory, changes)
         for clip in clips.values():
-            _failure_path(clip.inputs.clip_dir, identity).unlink(missing_ok=True)
+            (clip.inputs.scene_dir / "failure.json").unlink(missing_ok=True)
 
     plan.exports.update({clip_id: update.archive for clip_id, update in changes.items()})
     return {
@@ -317,5 +316,5 @@ def publish_unlinked_video(
             clip.inputs.snapshot.assert_unchanged()
         _switch_video(directory, changes)
         for clip in clips.values():
-            _failure_path(clip.inputs.clip_dir, identity).unlink(missing_ok=True)
+            (clip.inputs.scene_dir / "failure.json").unlink(missing_ok=True)
     return {clip_id: update.root / "annotation.json" for clip_id, update in changes.items()}

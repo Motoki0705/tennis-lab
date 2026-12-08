@@ -19,7 +19,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
     stable_court_spans,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Event
 from src.tennis_scene.analytics.point_outcome.contact_timing import (
     ContactProposal,
     ContactTiming,

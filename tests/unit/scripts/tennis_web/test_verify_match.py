@@ -6,14 +6,13 @@ from typing import Any, get_args
 
 import pytest
 
-from scripts.tennis_web.verify_v6 import (
+from scripts.tennis_web.verify_match import (
     _compare_point_outcomes,
     _compare_position_point_ends,
     _compare_serve_analysis,
     _require_serve_inventory,
 )
-from scripts.tennis_web.verify_v6_positions import _require_position_page
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
+from scripts.tennis_web.verify_match_positions import _require_position_page
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
@@ -28,7 +27,7 @@ from src.utils.tennis_scoring import ScoreCount
 
 
 @pytest.mark.parametrize("missing", ["all", "one_phase_replaced"])
-def test_verifier_requires_all_v6_position_zone_cells(missing: str) -> None:
+def test_verifier_requires_all_match_position_zone_cells(missing: str) -> None:
     cells = [
         {
             "metricId": POSITION_METRIC, "side": side,
@@ -42,7 +41,7 @@ def test_verifier_requires_all_v6_position_zone_cells(missing: str) -> None:
         cells.clear()
     else:
         cells[0] = cells[len(get_args(PositionOutcome)) * len(get_args(PositionZone))]
-    with pytest.raises(ValueError, match="Expected all 36 V6 position zone cells"):
+    with pytest.raises(ValueError, match="Expected all position zone cells"):
         _compare_position_point_ends({"metrics": cells, "points": []})
 
 
@@ -75,7 +74,7 @@ def test_verifier_accepts_the_exact_serve_inventory_and_trajectory_holds(
     _require_serve_inventory(*serve_inventory)
 
 
-@pytest.mark.parametrize("change", ["no_rows", "different_shot", "no_trajectories", "different_hold"])
+@pytest.mark.parametrize("change", ["no_rows", "different_shot", "no_trajectory_or_reason", "reason_for_existing_trajectory"])
 def test_verifier_rejects_serve_or_trajectory_loss(
     serve_inventory: tuple[list[dict[str, Any]], dict[int, int]],
     change: str,
@@ -88,12 +87,14 @@ def test_verifier_rejects_serve_or_trajectory_loss(
         case "different_shot":
             rows[0]["shotId"] = "s-100"
             rows[0]["evidence"]["ballEventIds"] = [100]
-        case "no_trajectories":
-            for row in rows:
-                row.update(trajectory=None, trajectoryMissingReason="contact_coordinates_missing")
-        case "different_hold":
-            rows[-1]["trajectoryMissingReason"] = "contact_coordinates_missing"
-    message = "Serve API inventory" if change in ("no_rows", "different_shot") else "Expected 91"
+        case "no_trajectory_or_reason":
+            rows[0]["trajectory"] = None
+        case "reason_for_existing_trajectory":
+            rows[0]["trajectoryMissingReason"] = "contact_coordinates_missing"
+    message = (
+        "Serve API inventory" if change in ("no_rows", "different_shot")
+        else "Serve trajectories and their missing reasons"
+    )
     # A matching metric inventory could survive shared row or trajectory loss.
     cells = [{"metricId": "serve.mean_speed"}] * 48
     with pytest.raises(ValueError, match=message):
@@ -107,7 +108,7 @@ def test_verifier_rejects_serve_or_trajectory_loss(
 def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
     missing: str,
 ) -> None:
-    clip = "video_000/clip_000"
+    clip = "match_001/clip_000"
     reference = References(
         (
             ReferencePoint(
@@ -121,7 +122,7 @@ def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
                 confidence="high",
             ),
         ),
-        {"terminal_cause_exclusions": {}},
+        {"terminal_cause_review_conflicts": []},
     )
     no_winner = missing == "winner_and_cause"
     score = None if no_winner else {"games": [0, 0], "points": [1, 0]}
@@ -139,7 +140,7 @@ def test_verifier_rejects_missing_outcomes_even_when_api_and_receipt_agree(
         "terminal_cause_source": None,
         "terminal_cause_hold": "terminal_gt_label_missing",
         "gt_version": 2,
-        "gt_sha256": TERMINAL_GT_V2_SHA256,
+        "gt_sha256": "a" * 64,
         "label_source_kind": "human_reviewed",
         "confidence": "high",
     }

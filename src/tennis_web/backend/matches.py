@@ -52,6 +52,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
     Contact,
     StatisticsInput,
+    align_practical_contacts,
     practical_input,
     shot_analysis_coverage,
     statistics_input,
@@ -251,6 +252,10 @@ def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
     return _matches_with_metrics().where(visible_match(account_id))
 
 
+def _match_title(dataset_id: str, video_id: str) -> str:
+    return video_id if dataset_id == video_id else f"{dataset_id} / {video_id}"
+
+
 def list_matches(
     connection: Connection, account_id: UUID, reads: MatchListReads
 ) -> list[MatchSummary]:
@@ -284,7 +289,7 @@ def list_matches(
         summary: MatchSummary = MatchSummary.model_validate(row["summary"])
         if not reads.is_current(connection, snapshot, match, summary.source.input_policy):
             summary = summary.model_copy(update={
-                "title": f"{row['dataset_id']} / {row['video_id']}",
+                "title": _match_title(row["dataset_id"], row["video_id"]),
                 "metrics_status": "stale",
             })
         summaries.append((match, summary))
@@ -566,16 +571,10 @@ class _MatchInputs:
 
     @cached_property
     def practical_contacts(self) -> dict[int, Contact]:
-        strict = {view.id: contact for contact in self.data.contacts for view in contact.views}
-        by_row: dict[int, Contact] = {}
-        for contact in self.practical_data.contacts:
-            aliases = [strict[view.id] for view in contact.views if view.id in strict]
-            matched = next((row for row in aliases if row.id == contact.id), aliases[0] if aliases else None)
-            key = matched.id if matched is not None else contact.id
-            if key in by_row:
-                raise ValueError("The ledger readings group a contact into incompatible Web rows")
-            by_row[key] = contact
-        return by_row
+        contacts: dict[int, Contact] = align_practical_contacts(
+            self.data.contacts, self.practical_data.contacts,
+        )
+        return contacts
 
     @cached_property
     def shot_candidates(self) -> tuple[tuple[Contact, bool], ...]:
@@ -718,7 +717,7 @@ def _project_match(inputs: _MatchInputs) -> _MatchProjection:
     unresolved = sum(not point.local and bool(point.sequence_point_ids) for point in inputs.data.points)
     summary = MatchSummary(
         id=f"m-{match['id']}",
-        title=f"{match['dataset_id']} / {match['video_id']}",
+        title=_match_title(match["dataset_id"], match["video_id"]),
         played_on=None,
         imported_at=match["created_at"],
         venue=None,

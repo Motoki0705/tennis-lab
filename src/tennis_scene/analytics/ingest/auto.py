@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -18,33 +17,24 @@ from src.tennis_scene.analytics.events import (
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent, MatchFormat
 from src.tennis_scene.analytics.ingest.input_files import json_object, sha256_value
-from src.tennis_scene.analytics.ingest.published_clip import PublishedClipManifest
-from src.tennis_scene.analytics.ingest.v4_reader import (
-    _BenchmarkFiles,
-    _clip_timeline,
-    _splits,
-)
 from src.tennis_scene.analytics.point_outcome.auto_point import refined_rule_stream
 from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
     read_unlabeled_observations,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.generate_dataset.manifest import (
-    AUTO_WINDOW_RELEASE_SCHEMA,
-    split_clip_id,
+    ClipManifest,
 )
 from src.tennis_scene.human_annotation.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
 )
+from src.tennis_scene.match_manifest import MatchInventory
 from src.tennis_scene.player_identity.sidecars import (
-    IDENTITY_FEATURES_NODE,
     PlayerIdentitySidecars,
-    identity_feature_reference,
-    load_player_identity_sidecars,
-    pipeline_identity_inputs_digest,
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.tennis_scoring import validate_before
@@ -61,8 +51,11 @@ class AutoSettings:
     sha256: str
 
 
-def read_settings(path: Path) -> AutoSettings:
+def read_settings(path: Path, *, expected_sha256: str | None = None) -> AutoSettings:
     raw = path.read_bytes()
+    digest = sha256(raw).hexdigest()
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise ValueError("Automatic scoring settings SHA-256 mismatch")
     settings = json_object(raw, "automatic match settings")
     required = {"rules", "match_format", "first_server", "initial_score"}
     if required - settings.keys() or settings.keys() - (
@@ -87,13 +80,13 @@ def read_settings(path: Path) -> AutoSettings:
     if match_format not in ("singles", "doubles"):
         raise ValueError("match_format must be singles or doubles")
     return AutoSettings(
-        match, match_format, side, count_to_dict(initial), sha256(raw).hexdigest()
+        match, match_format, side, count_to_dict(initial), digest
     )
 
 
 @dataclass(frozen=True)
 class AutoClip:
-    clip: PublishedClipManifest
+    clip: ClipManifest
     split: str
     start: float
     end: float
@@ -210,49 +203,17 @@ class ModelEvents:
         )
 
 
-def read_auto_identities(
-    directory: Path, pin: str, release_pin: str | None = None
-) -> PlayerIdentitySidecars:
-    links = directory / "player_identity_links.json"
-    raw = links.read_bytes()
-    if sha256(raw).hexdigest() != sha256_value(pin, "identity links"):
-        raise ValueError("Identity links SHA-256 mismatch")
-    doc = json_object(raw, "identity links")
-    if doc.get("source") != "auto_link" or "annotation_sha256" in doc:
-        raise ValueError("Auto requires source=auto_link player identities")
-    if release_pin is not None and doc["base_manifest_sha256"] != release_pin:
-        raise ValueError("Auto identity links must bind the pinned release manifest")
-    return load_player_identity_sidecars(
-        directory / "identity_registry.json",
-        links,
-        registry_sha256=doc["identity_registry_sha256"],
-        links_sha256=pin,
-    )
-
-
-def _load_clip(
-    files: _BenchmarkFiles,
-    row: dict[str, Any],
+def _auto_clip(
+    clip: ClipManifest,
+    observed: ObservationClip,
     split: str,
-    dataset_id: str,
+    start: float,
+    end: float,
     sidecars: PlayerIdentitySidecars,
     settings: AutoSettings,
     model: ModelEvents | None,
-    *,
-    pipeline_inputs: bool,
-    windowed: bool,
+    provenance: dict[str, Any],
 ) -> AutoClip:
-    clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
-    identity_provenance = {}
-    if pipeline_inputs:
-        identity_provenance[IDENTITY_FEATURES_NODE] = identity_feature_reference(
-            files.path(index_path).parent, index, require_component_origin=windowed
-        )
-    observed = read_unlabeled_observations(
-        files.root, row, extra_columns=_SCENE_COLUMNS,
-        required_scene_version=2 if windowed else None,
-        read_ball_support=model is None,
-    )
     links = sidecars.per_clip[clip.clip_id]
     arrays = observed.arrays
     track_ids = arrays["player_track_ids"]
@@ -286,7 +247,9 @@ def _load_clip(
         observed.hitter_scene()
         stream = model.stream(observed)
     else:
-        profile = resolve_profile(dataset_id=dataset_id, sport_type=settings.match.to_dict()["rules"]["type"])
+        profile = resolve_profile(
+            dataset_id=clip.match_id, sport_type=settings.match.to_dict()["rules"]["type"],
+        )
         stream = refined_rule_stream(observed, profile, match_format=settings.match_format)
     return AutoClip(
         clip,
@@ -297,11 +260,7 @@ def _load_clip(
         observed,
         stream,
         {
-            **identity_provenance,
-            "clip_json": row["clip_json"],
-            "scene_index": row["scene"],
-            "scene_assembly": index["artifacts"]["scene_assembly"],
-            "source_media": row["cameras"],
+            **provenance,
             "camera_origins": [
                 {
                     key: camera[key]
@@ -324,94 +283,60 @@ def _load_clip(
     )
 
 
-def read_auto_release(
-    root: Path,
-    manifest_pin: str,
+def read_auto_match(
+    inventory: MatchInventory,
     settings: AutoSettings,
     sidecars: PlayerIdentitySidecars,
     model: ModelEvents | None = None,
-    *,
-    project: Callable[[AutoClip], AutoClip] | None = None,
-    development: bool = False,
 ) -> AutoRelease:
-    pin = sha256_value(manifest_pin, "release manifest")
-    if sidecars.links["source"] != "auto_link" or "annotation_sha256" in sidecars.links:
-        raise ValueError("Auto requires source=auto_link player identities")
-    files = _BenchmarkFiles(root, (root / "SHA256SUMS").read_bytes())
-    files.check(Path("manifest.json"), pin)
-    manifest = files.json(Path("manifest.json"))
-    dataset_id, _ = split_clip_id(manifest["benchmark_id"])
-    version = manifest["scene_schema_version"]
-    windowed = manifest["schema"] == AUTO_WINDOW_RELEASE_SCHEMA
+    layout = inventory.layout
+    split_document, splits_sha = read_match_splits(layout)
     if (
-        dataset_id != "meiji_4cam"
-        or windowed and (version != 2 or "splits" in manifest)
-        or not windowed and (manifest["schema"] != "tennis_multiview_benchmark_v1" or version not in (4, 5))
+        inventory.reference(layout.evaluation_splits_json)["sha256"] != splits_sha
+        or model is not None and model.clips.keys() != inventory.clips.keys()
     ):
-        raise ValueError("Auto ingest requires a pinned Meiji multiview release")
-    rows = manifest["clips"]
-    ids = {row["clip_id"] for row in rows}
-    videos = {split_clip_id(clip_id)[0] for clip_id in ids}
-    if (
-        not ids
-        or len(videos) != 1
-        or len(ids) != len(rows)
-        or len(ids) != manifest["totals"]["clips"]
-    ):
-        raise ValueError("Auto ingest requires the complete release for a single video")
-    splits = dict.fromkeys(ids, "unassigned") if windowed else _splits(manifest, ids)
-    if sidecars.per_clip.keys() != ids or (
-        model is not None and model.clips.keys() != ids
-    ):
-        raise ValueError(
-            "Auto identity and event inputs must cover the same clip inventory"
+        raise ValueError("Automatic input inventory differs from the match")
+    splits = split_document.assignments()
+    clips = []
+    versions = set()
+    for clip_id in inventory.clips:
+        clip = inventory.clip_manifest(clip_id)
+        clip_record = inventory.reference(clip.manifest_path)
+        timeline = inventory.read_json(clip.manifest_path)
+        base, index = inventory.scene_index(clip_id)
+        assembly = index["artifacts"]["scene_assembly"]
+        versions.add(assembly["version"])
+        index_record = {
+            **inventory.reference(base / "scene.json"),
+            "source_sha256": index["source_sha256"],
+            "revision": index["revision"],
+        }
+        observed = read_unlabeled_observations(
+            layout.root,
+            {"clip_id": clip_id, "frames": clip.num_frames, "fps": clip.fps, "scene": index_record},
+            extra_columns=_SCENE_COLUMNS,
+            read_ball_support=model is None,
         )
-    video_id = next(iter(videos))
-    if sidecars.links["identity_scope"] != f"{dataset_id}/{video_id}":
-        raise ValueError("Auto identity scope differs from the observed video")
-    base_pin = sidecars.links["base_manifest_sha256"]
-    pipeline_inputs = base_pin != pin
-    if windowed and not pipeline_inputs:
-        raise ValueError("Detector windows require pipeline identity feature lineage")
-    if (development or project is not None) and (
-        windowed or pipeline_inputs or model is not None
-    ):
-        raise ValueError("Observation replay requires an ordinary benchmark with detached identities")
-    score_gap = None
-    if development:
-        first_test = min(
-            row["source_range"]["global_start_sec"]
-            for row in rows if splits[row["clip_id"]] == "test"
+        media = [
+            {
+                **inventory.reference(clip.media_path(camera)), "camera_id": camera,
+                "fps": clip.fps, "num_frames": clip.num_frames,
+            }
+            for camera in clip.camera_ids
+        ]
+        clips.append(
+            _auto_clip(
+                clip, observed, splits[clip.clip_name], timeline["global_start_sec"],
+                timeline["global_end_sec"], sidecars, settings, model,
+                {
+                    "clip_json": clip_record,
+                    "scene_index": index_record,
+                    "scene_assembly": assembly,
+                    "source_media": media,
+                },
+            )
         )
-        rows = [row for row in rows if splits[row["clip_id"]] != "test"]
-        following = min(
-            (row for row in rows if row["source_range"]["global_start_sec"] >= first_test),
-            key=lambda row: row["source_range"]["global_start_sec"],
-            default=None,
-        )
-        score_gap = following["clip_id"] if following is not None else None
-    clips = {
-        row["clip_id"]: _load_clip(
-            files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model,
-            pipeline_inputs=pipeline_inputs,
-            windowed=windowed,
-        )
-        for row in rows
-    }
-    if pipeline_inputs and base_pin != pipeline_identity_inputs_digest(
-        (
-            clip_id, clips[clip_id].provenance["clip_json"]["sha256"],
-            clips[clip_id].provenance[IDENTITY_FEATURES_NODE],
-        )
-        for clip_id in sidecars.per_clip
-    ):
-        raise ValueError("Auto identity inputs digest differs from the observed clip manifests and features")
-    ordered = tuple(sorted(clips.values(), key=lambda item: (item.start, item.end, item.clip.clip_id)))
-    if windowed and (
-        any(not clip.clip.clip_name.startswith("window_") for clip in ordered)
-        or any(a.end > b.start for a, b in zip(ordered, ordered[1:], strict=False))
-    ):
-        raise ValueError("Detector window release requires disjoint SceneResult v2 windows")
-    if project is not None:
-        ordered = tuple(project(clip) for clip in ordered)
-    return AutoRelease(pin, dataset_id, video_id, version, ordered, windowed, score_gap)
+    if len(versions) != 1:
+        raise ValueError("Automatic observations require a consistent scene assembly schema")
+    ordered = tuple(sorted(clips, key=lambda item: (item.start, item.end, item.clip.clip_id)))
+    return AutoRelease(inventory.manifest_sha256, layout.match_id, layout.match_id, versions.pop(), ordered)

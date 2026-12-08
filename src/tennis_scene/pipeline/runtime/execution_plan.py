@@ -14,6 +14,7 @@ from src.tennis_scene.pipeline.contracts import (
     InputAssembler,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.saved_configuration import portable_settings
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     model_identities,
@@ -21,6 +22,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
 from src.tennis_scene.pipeline.runtime.model_assets import asset_hashes
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
+from src.tennis_scene.pipeline.storage.scene_source import match_for_scene
 from src.utils.inference_recording import measured
 from src.utils.io import json_value
 
@@ -295,10 +297,12 @@ class ExecutionPlan:
                 if json_value(model_identities(specs, bound)) != json_value(expected):
                     raise ValueError(f'Inference model declaration differs from bound node identity: {key}')
         dependencies = {port: self.references[parent] for port, parent in self.dependencies[key].items()}
+        layout = match_for_scene(clip.store.root)
+        settings = node.settings if layout is None else portable_settings(node.settings, layout.root)
         identity = {"component": node.io.name, "schema": node.io.output_schema, "version": node.io.version,
             "implementation": node.implementation, "component_class": f"{type(node.component).__module__}.{type(node.component).__qualname__}",
             "assembler": f"{type(node.assembler).__module__}.{type(node.assembler).__qualname__}",
-            "assembler_version": node.assembler.version, "settings": json_value(node.settings),
+            "assembler_version": node.assembler.version, "settings": json_value(settings),
             "dependencies": json_value(dependencies), "scope": node.context.camera_id,
             "source_sha256": clip.store.source_key}
         reference = clip.store.active(key[1])

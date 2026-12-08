@@ -233,6 +233,21 @@ class TennisSceneOrchestrator:
         self.video_court.verify()
         return self.video_court
 
+    def require_match_shared_stores(self, match: MatchLayout) -> None:
+        for configured, target in (
+            (self.config.video_court, match.court_store),
+            (self.config.video_court_side, match.court_side_store),
+        ):
+            if configured is None:
+                continue
+            if (configured.dataset_id, configured.video_id) != (match.match_id, match.match_id):
+                raise ValueError("Shared geometry belongs to another dataset/video")
+            if configured.directory != target.resolve():
+                raise ValueError(f"Shared geometry requires {match.relative(target)} under the match")
+        drift = self.config.video_court_drift
+        if drift is not None and drift.directory != match.court_drift_store.resolve():
+            raise ValueError("Shared court drift requires scene/court_drift under the match")
+
     def completed_scene_export(self) -> Path:
         """The exact export produced by the last run, before another writer acts."""
         if self._scene_export is None:
@@ -266,14 +281,12 @@ class TennisSceneOrchestrator:
         return self.video_court_side
 
     def run(self, video_paths: Sequence[Path], *, video_role: PathRole, camera_ids: Sequence[str],
-            store_root: Path | None, max_frames: int | None = None, clip_id: str | None = None) -> SceneResult:
+            store_root: Path | None, max_frames: int | None = None, clip_id: str | None = None,
+            match: MatchLayout | None = None) -> SceneResult:
         """Run the selected recipe into an explicitly chosen component store.
 
-        ``store_root`` is the clip-owned store (structured datasets keep it at
-        ``<clip>/annotations/tennis_scene``); ``None`` selects
-        ``cache.directory/<source digest>``. The store is never inferred from
-        the shape of the video paths. The recipe and people models determine
-        the store within that root.
+        A registered match uses its canonical clip-owned store. Standalone
+        runs keep recipe and model selection in their cache directory.
         """
         if self.config.player_identity_linking is not None:
             raise ValueError("player_identity_linking requires run_video_batch")
@@ -285,13 +298,22 @@ class TennisSceneOrchestrator:
         if self.config.camera_geometry.reference_camera is not None and self.config.camera_geometry.reference_camera not in source.camera_ids:
             raise ValueError("Reference camera is not a source camera")
         source_document = json_value(source)
-        root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
-        store = ClipStore(recipe_directory(root, self.config.recipe, people_models=self.config.people.selection), source_document)
+        if match is None:
+            root = self.config.cache_directory / document_digest(source_document)[:20] if store_root is None else store_root
+            root = recipe_directory(root, self.config.recipe, people_models=self.config.people.selection)
+        else:
+            self.require_match_shared_stores(match)
+            registered_match_id, clip_name = split_match_clip_id(source.clip_id)
+            root = match.clip_scene_dir(clip_name)
+            if registered_match_id != match.match_id or root != store_root:
+                raise ValueError("Match reconstruction requires its registered clip scene directory")
+            match.relative(root)
+        store = ClipStore(root, source_document)
         runner = None
         scene: SceneResult
         self.last_runner, self.last_store = None, store
         self.last_receipt = {"schema": "tennis_scene_run_v3", "status": "running", "clip_id": source.clip_id,
-            "source": source_document, "scene_index": str(store.index_path)}
+            "source": store.source, "scene_index": str(store.index_path)}
         try:
             shared = self.prepare_video_court()
             if shared is not None:

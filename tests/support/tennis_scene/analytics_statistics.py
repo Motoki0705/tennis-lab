@@ -18,7 +18,7 @@ from src.tennis_scene.analytics.facts.reader import project_facts
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
 from src.tennis_scene.analytics.statistics import Cell, aggregate_statistics
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
@@ -28,6 +28,9 @@ from src.tennis_scene.analytics.statistics_inputs import (
 )
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.utils.tennis_scoring import Side
+
+FIXTURE_GT_SHA256 = "a" * 64
+FIXTURE_GT_POLICY = OutcomeGtPolicy(FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "high")
 
 
 def shot_attribution_row(
@@ -284,7 +287,7 @@ class MatchFixture:
             },
         )
 
-    def gt_release(self, *, sha256: str = TERMINAL_GT_SHA256) -> Row:
+    def gt_release(self, *, sha256: str = FIXTURE_GT_SHA256) -> Row:
         return self.add(
             "point_outcome_gt_releases",
             owner_team_id=1,

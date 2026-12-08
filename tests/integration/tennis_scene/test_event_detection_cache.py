@@ -28,7 +28,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     select_dataset_clips,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     completed_annotation,
     publish_annotation,
 )
@@ -121,7 +120,7 @@ def test_event_cache_tracks_sources_and_settings_and_keeps_computation_commit(
     add_clip(dataset, clip_id)
     record, = select_dataset_clips(dataset)
     bound = resolve_dataset_clip(dataset, record)
-    store_root = bound.clip_dir / ANNOTATION_RELATIVE_DIR
+    store_root = bound.scene_dir
     event_config = _event_config(method, fixture.config, bound, tmp_path, monkeypatch)
     config = replace(fixture.config, event_detection=event_config)
     materialize_assets(enabled_model_assets(config).values(), tmp_path, court=config.court_kp)

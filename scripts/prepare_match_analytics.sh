@@ -1,56 +1,74 @@
 #!/usr/bin/env bash
-# Prepare the Meiji V6 analytics scopes in a fresh local PostgreSQL container.
+# Prepare sequence, Auto and independent GT inputs in a fresh local PostgreSQL container.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-case "$*" in
-    '') complete=false ;;
-    --complete) complete=true ;;
-    *) printf '%s\n' 'Usage: prepare_meiji_v6_analytics.sh [--complete]' >&2; exit 2 ;;
-esac
-: "${DATA_ROOT:?Path to the data root}" "${C16_PLAYER:?Path to the pinned match-default.json}" \
-  "${OUT:?Directory for receipts}" "${TENNIS_WEB_DB_CONTAINER:?New dedicated container name}" \
+
+if [[ $# -lt 3 || $# -gt 4 || ($# -eq 4 && $4 != --complete) ]]; then
+    printf '%s\n' 'Usage: prepare_match_analytics.sh MATCH_DIRECTORY AUTO_SETTINGS AUTO_SETTINGS_SHA256 [--complete]' >&2
+    exit 2
+fi
+complete=${4:-}
+: "${OUT:?Directory for receipts}" "${TENNIS_WEB_DB_CONTAINER:?New dedicated container name}" \
   "${TENNIS_WEB_DB_OWNER:?Owner label for the dedicated container and data volume}"
 
-export DATA_ROOT C16_PLAYER TENNIS_WEB_DB_CONTAINER TENNIS_WEB_DB_OWNER
-DATA_ROOT=$(realpath "$DATA_ROOT")
-C16_PLAYER=$(realpath "$C16_PLAYER")
-receipts=$(realpath -m "$OUT")
+match_directory=$(realpath --no-symlinks --relative-to="$PWD" "$1")
+settings=$(realpath --no-symlinks --relative-to="$PWD" "$2")
+settings_pin=$3
+receipts=$(realpath --no-symlinks --relative-to="$PWD" -m "$OUT")
+if [[ ! $settings_pin =~ ^[0-9a-f]{64}$ ]]; then
+    printf '%s\n' 'AUTO_SETTINGS_SHA256 must be a lowercase SHA-256.' >&2
+    exit 2
+fi
+if ! printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status; then
+    printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
+    exit 1
+fi
+if [[ $complete == --complete ]]; then
+    mkdir -p -- "$(dirname -- "$receipts")"
+    if ! mkdir -- "$receipts"; then
+        printf '%s\n' 'Provide a new output directory for --complete.' >&2
+        exit 1
+    fi
+fi
+mkdir -p -- "$receipts"
+pinned_settings="$receipts/auto-settings-$settings_pin.json"
+if [[ ! -f $pinned_settings ]]; then
+    (set -o noclobber; cat -- "$settings" > "$pinned_settings")
+fi
+if ! printf '%s  %s\n' "$settings_pin" "$pinned_settings" | sha256sum --check --status; then
+    printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
+    exit 1
+fi
+
+export TENNIS_WEB_DB_CONTAINER TENNIS_WEB_DB_OWNER
 export TENNIS_WEB_DB_VOLUME="$TENNIS_WEB_DB_CONTAINER"
 if docker container inspect "$TENNIS_WEB_DB_CONTAINER" >/dev/null 2>&1 ||
     docker volume inspect "$TENNIS_WEB_DB_VOLUME" >/dev/null 2>&1; then
     echo 'Provide a new container and volume name.' >&2
     exit 1
 fi
-if "$complete"; then
-    mkdir -p -- "$(dirname -- "$receipts")"
-    if ! mkdir -- "$receipts"; then
-        printf 'Provide a new output directory for --complete: %s\n' "$receipts" >&2
-        exit 1
-    fi
-fi
 
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-read -r manifest links annotation < <(.venv/bin/python - <<'PY'
-from src.tennis_scene.analytics.ingest.published_clip import MATCH_ANNOTATION_SHA256
-from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_IDENTITY_LINKS, V6_MANIFEST
+read -r match_id manifest links annotation < <(.venv/bin/python - "$match_directory" <<'PY'
+import sys
+from pathlib import Path
 
-print(V6_MANIFEST, V6_IDENTITY_LINKS, MATCH_ANNOTATION_SHA256)
+from src.tennis_scene.human_annotation.storage import load_annotation
+from src.tennis_scene.match_manifest import read_match_inventory
+from src.tennis_scene.player_identity.sidecars import read_match_identity_sidecars
+
+inventory = read_match_inventory(Path(sys.argv[1]))
+_, annotation = load_annotation(inventory.layout)
+links = read_match_identity_sidecars(inventory)
+print(inventory.layout.match_id, inventory.manifest_sha256, links.links_sha256, annotation)
 PY
 )
-meiji="$DATA_ROOT/tennis_multiview/processed/meiji_4cam"
-release="$meiji/benchmarks/multiview-v6"
-identity="$meiji/benchmarks/multiview-v6-identity/$manifest/match_default"
-match_directory="$DATA_ROOT/tennis_multiview/matches/match_001"
-settings="knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json"
-settings_pin=278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79
-printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status
 
-if ! "$complete"; then
-    mkdir -p -- "$receipts"
-fi
-owner_label="org.tennis-lab.tennis-web.v6-owner"
-instance_label="org.tennis-lab.tennis-web.v6-instance"
+mkdir -p "$receipts"
+git rev-parse HEAD > "$receipts/implementation-head"
+owner_label="org.tennis-lab.tennis-web.owner"
+instance_label="org.tennis-lab.tennis-web.instance"
 instance=$(.venv/bin/python -c 'from secrets import token_hex; print(token_hex(16))')
 labels=(--label "$owner_label=$TENNIS_WEB_DB_OWNER" --label "$instance_label=$instance")
 docker volume create "${labels[@]}" "$TENNIS_WEB_DB_VOLUME" >/dev/null
@@ -78,10 +96,11 @@ jq -n --arg container "$TENNIS_WEB_DB_CONTAINER" --arg id "$container_id" --argj
     > "$receipts/database.json"
 timeout 60 bash -c 'until docker exec "$1" pg_isready -q -h 127.0.0.1 -U tennis_web_builder -d tennis_web_dev; do sleep 1; done' _ "$container_id"
 
-printf '%q ' bash src/tennis_web/deployment/build-v6.sh --prepare > "$receipts/commands.sh"
+printf 'OUT=%q ' "$receipts/reviewed" > "$receipts/commands.sh"
+printf '%q ' bash src/tennis_web/deployment/build-match.sh "$match_directory" --prepare >> "$receipts/commands.sh"
 printf '\n' >> "$receipts/commands.sh"
 OUT="$receipts/reviewed" /usr/bin/time -f '%e' -o "$receipts/reviewed-prepare.seconds" \
-    bash src/tennis_web/deployment/build-v6.sh --prepare
+    bash src/tennis_web/deployment/build-match.sh "$match_directory" --prepare
 psql=(docker exec -i "$container_id" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder)
 "${psql[@]}" -d tennis_web_dev -q -c 'CREATE DATABASE tennis_analytics'
 export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_analytics"
@@ -101,46 +120,51 @@ run() {
 }
 run auto-gt-upgrade db upgrade
 run auto-gt-schema db check
-auto_owner=$("${psql[@]}" -d tennis_analytics -Atq <<'SQL'
-INSERT INTO organizations (slug, name) VALUES ('meiji-v6', 'Meiji V6');
+auto_owner=$("${psql[@]}" -d tennis_analytics -Atq -v match_id="$match_id" <<'SQL'
+INSERT INTO organizations (slug, name) VALUES ('tennis-analytics', 'Tennis Analytics');
 INSERT INTO teams (organization_id, slug, name)
-    SELECT id, 'meiji-v6', 'Meiji V6' FROM organizations WHERE slug = 'meiji-v6'
+    SELECT id, :'match_id', :'match_id' FROM organizations WHERE slug = 'tennis-analytics'
     RETURNING id;
 SQL
 )
-common=(--manifest-sha256 "$manifest" --owner-team "$auto_owner")
-run auto-ingest ingest --mode auto --clip-boundaries oracle --match-settings "$settings" \
-    --release-root "$release" "${common[@]}" \
-    --auto-identity-dir "$identity" --identity-links-sha256 "$links"
-run gt-ingest ingest --mode gt --release-root "$release" "${common[@]}" \
-    --data-root "$DATA_ROOT" --match-directory "$match_directory" --annotation-sha256 "$annotation"
-gt_scope=(--benchmark "$release" "${common[@]}" --ingest-run "$(jq -er .ingest_run_id "$receipts/gt-ingest.json")")
+common=(--match-directory "$match_directory" --manifest-sha256 "$manifest" --owner-team "$auto_owner")
+run auto-ingest ingest --mode auto --clip-boundaries oracle --match-settings "$pinned_settings" \
+    --match-settings-sha256 "$settings_pin" "${common[@]}"
+run gt-ingest ingest --mode gt "${common[@]}" --annotation-sha256 "$annotation"
+gt_scope=("${common[@]}" --ingest-run "$(jq -er .ingest_run_id "$receipts/gt-ingest.json")")
 for stage in hitter geometry identity; do
     run "gt-$stage" "$stage" "${gt_scope[@]}"
 done
-run gt-outcome-gt outcome-gt store "${gt_scope[@]}" --match-directory "$match_directory" \
-    --terminal-gt-sha256 "$(jq -er .gt_sha256 "$receipts/reviewed/outcome-gt.json")"
+run gt-outcome-gt outcome-gt store "${gt_scope[@]}" --annotation-sha256 "$annotation"
+terminal_gt=$(jq -er .gt_sha256 "$receipts/gt-outcome-gt.json")
+test "$terminal_gt" = "$(jq -er .gt_sha256 "$receipts/reviewed/outcome-gt.json")" || {
+    printf '%s\n' 'The GT and sequence databases selected different outcome references.' >&2
+    exit 1
+}
 
-if ! "$complete"; then
+if [[ $complete != --complete ]]; then
     exit 0
 fi
 
 auto_database=$DATABASE_URL
 reviewed_database="${DATABASE_URL%/*}/tennis_web_dev"
-terminal_gt=$(jq -er .gt_sha256 "$receipts/gt-outcome-gt.json")
 gt_match=$(jq -er .match_context_id "$receipts/gt-ingest.json")
-hitter=knowledge/runs/run-i3276-meiji-v6-analytics/hitter-reference-v6.csv
-hitter_pin=6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2
-printf '%s  %s\n' "$hitter_pin" "$hitter" | sha256sum --check --status
-sha256sum "$release/manifest.json" "$identity"/*.json "$C16_PLAYER" "$settings" "$hitter" \
+visual="$match_directory/evaluation/visual_hitters.json"
+if ! printf '%s  %s\n' "$settings_pin" "$pinned_settings" | sha256sum --check --status; then
+    printf '%s\n' 'Automatic scoring settings SHA-256 mismatch.' >&2
+    exit 1
+fi
+sha256sum "$match_directory/manifest.json" "$match_directory/SHA256SUMS" "$visual" \
     > "$receipts/inputs.sha256"
+printf '%s  %s\n' "$settings_pin" "$pinned_settings" >> "$receipts/inputs.sha256"
+read -r visual_sha _ < <(sha256sum "$visual")
 jq -n --arg manifest "$manifest" --arg links "$links" --arg annotation "$annotation" \
-    --arg terminal_gt "$terminal_gt" --arg hitter "$hitter_pin" \
+    --arg terminal_gt "$terminal_gt" --arg visual "$visual_sha" --arg settings "$settings_pin" \
     '{manifest:$manifest, identity_links:$links, match_annotations:$annotation, outcome_gt:$terminal_gt,
-      visual_hitter:$hitter}' > "$receipts/input-pins.json"
+      visual_hitter:$visual, auto_settings:$settings}' > "$receipts/input-pins.json"
 for mode in reviewed_sequence annotated_sequence auto; do
-    mkdir -p "$receipts/$mode"
     stem="$receipts/$mode"
+    mkdir -p "$stem"
     statistics_gt=()
     if [[ $mode == auto ]]; then
         export DATABASE_URL="$auto_database"
@@ -162,9 +186,8 @@ for mode in reviewed_sequence annotated_sequence auto; do
     fi
     scope=(--owner-team "$owner" --match-context "$match")
     printf '# %s\n' "$mode" >> "$receipts/commands.sh"
-    audits=("${scope[@]}" "${fact_mode[@]}" --reference-match-context "$gt_match" --benchmark "$release"
-        --manifest-sha256 "$manifest" --data-root "$DATA_ROOT" --terminal-gt-sha256 "$terminal_gt"
-        --hitter-reference "$hitter" --hitter-reference-sha256 "$hitter_pin")
+    audits=("${scope[@]}" "${fact_mode[@]}" --reference-match-context "$gt_match"
+        --match-directory "$match_directory" --manifest-sha256 "$manifest" --terminal-gt-sha256 "$terminal_gt")
     run "$mode/facts" facts export "${scope[@]}" "${fact_mode[@]}" --terminal-gt-sha256 "$terminal_gt"
     run "$mode/audit" facts audit "${audits[@]}"
     run "$mode/derive-policy" facts policy derive --audit "$stem/audit.json" --output "$stem/policy.json"
