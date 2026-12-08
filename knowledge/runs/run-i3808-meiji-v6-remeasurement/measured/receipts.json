@@ -1,0 +1,280 @@
+{
+  "after_outputs_manifest_sha256": "1c911d73f6975a6b148e9701c8325f0f3089866d1e56c3a1f506b463b1bc5793",
+  "before_artifacts_sha256": {
+    "annotated_sequence/audit.json": "04a3d7daeec03e8940ab089a888fd049477ff8125faab9debcc2b9a32d2ab02b",
+    "annotated_sequence/comparison.json": "e90859ebea51fecefa345268c2a3ccf01319e77aae529e39b210f9845887b620",
+    "annotated_sequence/facts.json": "833c7a77bc549f4607b25d7c366b86bcb157dc164a76f541d6b8c8d40e15d8a0",
+    "annotated_sequence/policy.json": "63ba103a8c72ee791cf9c37adc25b5d7507a290e341d5a3713561d7de955e1d2",
+    "annotated_sequence/practical.json": "683625498ed08e9dd3bfd534f5e5a1386267c3503c0c365d16fcbd30acafc779",
+    "annotated_sequence/qa/manifest.json": "145f15105f0d3eaf4ddcc5e9b3b41a82422363aea011feda70e71da968fe2e61",
+    "annotated_sequence/qa/sampling_report.json": "15931d124cabfe21ac46ea025bcc15d2269481ac7fd9190055c2a28fb059cb09",
+    "annotated_sequence/qa/train.jsonl": "82360b0d835f2d667975048d9c5ed3043e8c411a2a1e9dd3e71d954b18f7b247",
+    "annotated_sequence/qa/train_balanced.jsonl": "be16d9368a1cbe18134a67d8ce5a4179cf7ce2d668b907d5b2be51c178d662f2",
+    "annotated_sequence/qa/val.jsonl": "95ac5eaebe0ed710ea3ca6205d2f4c1c19ad7f7f39ca42b7c65f31a0e83f9b6f",
+    "annotated_sequence/scenes.json": "46ce0f6b9d59e4b477c330d415fdbb6bdc62693dd25b6e8f8c0dd2086cfc2feb",
+    "annotated_sequence/snapshot.json": "8ccc8f7446bc5b9d587e7cec02acad018da5dafe96554f68aaec184b04dd5414",
+    "annotated_sequence/statistics.json": "a6ae62b7d7eb872f0539e4e04117bab8fb766baaf87d8f5549ce42a16b25265a",
+    "annotated_sequence/strict.json": "c75619cef10042b97ca915c5b2120264c0f16ad336ff5ef6334c87eae9c9a4c6",
+    "annotated_sequence/teacher.json": "80159d57413829eaa52c33574f84a2000eb583b13fc1c36f1d317cd8cb9504b6",
+    "auto/audit.json": "b1815032327fbc2c3ddccb33c6ac560b3c605b0394cdb7d7a5d43b9b59243576",
+    "auto/comparison.json": "497be7528c7b18f0d9aca01bf7a1852b4aba56ceca09e6981f1ec237b100f8d5",
+    "auto/facts.json": "338a3d3a35df69ce6bce17355f17d8096da9efdfc366a09b38a5ed360c5fd6ed",
+    "auto/policy.json": "3cfbc5acc059dddfb22a2ac51add23e9d984ae30e3948b663533f1136dab6571",
+    "auto/practical.json": "5d9a2408668a947ad9449099848af81bdddea7e2c45ff22ce8974da6368fc3eb",
+    "auto/qa/manifest.json": "9fb8ae325e7e260a29e47c3f6969e97c28695e7152d13fc0ab4d37d34491aecb",
+    "auto/qa/sampling_report.json": "2f8cbed622e664590646cef8b02387003f74f8871e8f31ed3c25ceb432106ad8",
+    "auto/qa/train.jsonl": "9cc24254f7c0deba7609d3db9f6dc0caa947c5920c6ee03ad496c814ed0a15dd",
+    "auto/qa/train_balanced.jsonl": "a1a70be9a0be30d0f4d14dd84469b8311be68a0b80ea33cb5c3830739517f0b7",
+    "auto/qa/val.jsonl": "6d1cb6f1cf4c59b8cf6ac2b8ab11c5aca3e213be2fcd8c452cb6222c14909e60",
+    "auto/scenes.json": "a9c92245a5754bf1359098b080f9ec9b8bd2b910dd599f66bc236d43226eb75e",
+    "auto/snapshot.json": "4810078d917a6baafd9fb6792838d73f6c9e48aebdc67990b9f2d00dc22f0cd7",
+    "auto/statistics.json": "ce83d7a2fdde21c905716f3686159a02869614cf8a3ff4010f1ae491709e3660",
+    "auto/strict.json": "a9039a0aa1d185e47f81f7a876e558c816e3b3a9c7f3e046fbb4a975ab5540af",
+    "auto/teacher.json": "963d13e9fbf7d28868e98eeb55a2011353e8601784dc5917b83596c6a54efbee",
+    "reviewed_sequence/audit.json": "a14d3602a37bcc0e5a9e2d71aacd4fe5ac1667e846dbe9731a4caac12f4321ec",
+    "reviewed_sequence/comparison.json": "c238406594cd6e78a48cd0656c8f0db11eb9e114af9877113b2f791e0e80af74",
+    "reviewed_sequence/facts.json": "83c20a845e1b80edc66549c07bbd94d94fd6f6bc3bf6bdba4143998d46d871d6",
+    "reviewed_sequence/policy.json": "23e9979941f0a7320b00a43457067a3d1d160ca8df5003805e6cc8af5019ffe8",
+    "reviewed_sequence/practical.json": "d9b18cc7035d8768f54b71c6eaadd0166e64bd02f48e02f23e88886f5afc3ae6",
+    "reviewed_sequence/scenes.json": "ff586f4113f310630fba015252d0743c2239a7ed72db7cb6dffd3629c4535c7a",
+    "reviewed_sequence/snapshot.json": "8ccc8f7446bc5b9d587e7cec02acad018da5dafe96554f68aaec184b04dd5414",
+    "reviewed_sequence/statistics.json": "f22ad9a04b2b313a4958c4e2c19e72f7bd1a3d667d9bcdc9fed5ee8b9d24e3dd",
+    "reviewed_sequence/strict.json": "999e6bcbe87c0019bed3022c40d8c808cacbba635779800cc299df2b33fa93e1",
+    "reviewed_sequence/teacher.json": "09d1f1732b415909e9de67f72d22f787082d6568b8d235b1a426dcb64f2c5339",
+    "truth/snapshot.json": "6dbb955100bd5c1415c07a5ddd5819c9d09fd7b5ec6c99c36c0a4c6bc1ca50b9"
+  },
+  "commands": {
+    "comparison": "bash \"$RUN_DIR/repro.sh\" --compare-only",
+    "remeasurement": "bash scripts/prepare_meiji_v6_analytics.sh --complete"
+  },
+  "comparison_sha256": {
+    "before_after.json": "39796431dd9098ff64a8d6536023f606d3fe99902e1a95f1455621af58a72fb6",
+    "facts.csv": "bb1c67540a598a35ad6f648a4e6ca5f795fc7ca6d47b7044e96b01405150ac47",
+    "line_review.json": "d267d831d10444f1069350ee3f64c606024f9bcbec8b960a8aac2b04afaa66cf",
+    "point-comparison.csv": "fa356f19e2cfa19311b2b13469272bf7225f50976925666b6ec71f14a6b1e4cb",
+    "reference-snapshot.json": "9f417862c4f712644a2bae82b665a3d4a82c30010b5b12f6e03b08a90548e2aa",
+    "report.md": "94edf4be41e48c35892d5b4948a15ba798b7f117c0c308a884c6b9fe3a543070",
+    "statistics_changed.json": "ab0e5c7cda9552a0e22f75ad380934096f745b0859cf35da4cd83cfd53ff0da6"
+  },
+  "configurations": {
+    "annotated_sequence": {
+      "clips_by_split": {
+        "test": 11,
+        "train": 47,
+        "val": 11
+      },
+      "held_scenes_with_origins": 1124,
+      "policy_sha256": "ed7a5eb5836f37da8ac065cefb51cf4799ec93b24b84d766af8bce4a2a7ab4d0",
+      "qa_counts": {
+        "train": 1494,
+        "val": 400
+      },
+      "scenes": 1127,
+      "scenes_sha256": "f7e35db9a2fa65a382eca8e2123d21999170164d91db79099194bbe7746d1689"
+    },
+    "auto": {
+      "clips_by_split": {
+        "test": 11,
+        "train": 47,
+        "val": 11
+      },
+      "held_scenes_with_origins": 3015,
+      "policy_sha256": "6948d5a1cee6442b212740f8ce948738227e2ef1dcd64d4db023cc8a1c2a250b",
+      "qa_counts": {
+        "train": 807,
+        "val": 224
+      },
+      "scenes": 3021,
+      "scenes_sha256": "3ffd6b0908328bab80de6048e8910ef6ff4fbabbd7d51d9c7cdc2c3c6e7b603e"
+    },
+    "reviewed_sequence": {
+      "clips_by_split": {
+        "test": 11,
+        "train": 47,
+        "val": 11
+      },
+      "held_scenes_with_origins": 1246,
+      "policy_sha256": "ba007ffac10110cd597a6a843cd5b8a85748513eb9a748d97e828b9d18e93baa",
+      "qa_counts": {
+        "train": 1494,
+        "val": 400
+      },
+      "scenes": 1249,
+      "scenes_sha256": "5c7d2d689d8c579081c616b21ca2e368f83e5b75963a0b08bf3ebb90dbdb43a5"
+    }
+  },
+  "database": {
+    "auto_database": "tennis_analytics",
+    "container": "tennis-lab-3714-3808-main-rules-v6",
+    "container_id": "10e43bbfbd8c20a8a0f2a47b397d9405e5c80644940ab51775db644d74021e76",
+    "port": 32846,
+    "reviewed_database": "tennis_web_dev"
+  },
+  "elapsed_seconds": {
+    "comparison": 24.91,
+    "remeasurement": 953.04,
+    "stages": {
+      "annotated_sequence/audit": 11.51,
+      "annotated_sequence/audit-with-policy": 26.92,
+      "annotated_sequence/derive-policy": 3.25,
+      "annotated_sequence/facts": 5.57,
+      "annotated_sequence/practical": 5.53,
+      "annotated_sequence/qa-generation": 11.39,
+      "annotated_sequence/qa-snapshot": 9.35,
+      "annotated_sequence/statistics": 37.95,
+      "annotated_sequence/strict": 5.22,
+      "annotated_sequence/teacher": 5.22,
+      "auto-gt-schema": 3.78,
+      "auto-gt-upgrade": 3.89,
+      "auto-ingest": 20.55,
+      "auto/audit": 11.52,
+      "auto/audit-with-policy": 27.75,
+      "auto/derive-policy": 3.31,
+      "auto/facts": 5.88,
+      "auto/practical": 5.1,
+      "auto/qa-generation": 11.05,
+      "auto/qa-snapshot": 9.2,
+      "auto/statistics": 31.7,
+      "auto/strict": 4.73,
+      "auto/teacher": 4.98,
+      "gt-geometry": 25.79,
+      "gt-hitter": 29.46,
+      "gt-identity": 20.78,
+      "gt-ingest": 25.14,
+      "gt-outcome-gt": 19.76,
+      "reviewed-prepare": 428.56,
+      "reviewed/geometry": 107.0,
+      "reviewed/hitter": 96.83,
+      "reviewed/identity": 102.25,
+      "reviewed/ingest": 23.25,
+      "reviewed/outcome-gt": 25.62,
+      "reviewed/positioning": 56.14,
+      "reviewed/schema": 4.32,
+      "reviewed/upgrade": 4.72,
+      "reviewed_sequence/audit": 12.41,
+      "reviewed_sequence/audit-with-policy": 26.91,
+      "reviewed_sequence/derive-policy": 3.15,
+      "reviewed_sequence/facts": 5.64,
+      "reviewed_sequence/practical": 5.48,
+      "reviewed_sequence/qa-generation": 11.28,
+      "reviewed_sequence/qa-snapshot": 9.61,
+      "reviewed_sequence/statistics": 40.14,
+      "reviewed_sequence/strict": 5.34,
+      "reviewed_sequence/teacher": 5.47
+    }
+  },
+  "implementation_head": "248b8de0c2ee88146e278577cd62e27fc0b24c86",
+  "inputs_sha256": {
+    "auto_link_inputs.json": "009da84a81243b0f78e4e612ff67916fa50267fd36fffcb967879f9b656b6bc4",
+    "binding.json": "d61bd7538591d4904108aec00341568b654673d3206b2bd2b1d7091d934f72bd",
+    "hitter-reference-v6.csv": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+    "identity_gallery.json": "bbc08f0966a45cdf5b9f74b79c318a1042493439c717e59c175da6df82e6306e",
+    "identity_registry.json": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+    "manifest.json": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match-default.json": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+    "match-settings.json": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "player_identity_links.json": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10"
+  },
+  "manifest": {
+    "identity_links": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+    "manifest": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match_annotations": "202507f5b69b650c63ab240da76a51805bb06e161503bcccd26d41e9db2d3ab1",
+    "outcome_gt": "3fec98d7a49e0edf210e150301591d6e222fc931be975e03e670e9644b3742a5",
+    "visual_hitter": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2"
+  },
+  "point_counts_and_parent_comparison": {
+    "configurations": {
+      "annotated_sequence": {
+        "confirmed_wrong": {
+          "after": 3,
+          "before": 2
+        },
+        "local_check": {
+          "after": {
+            "correct": 43,
+            "held": 15
+          },
+          "before": {
+            "correct": 29,
+            "held": 29
+          }
+        },
+        "local_winner": {
+          "after": 43,
+          "before": 29
+        },
+        "qa": {
+          "after": 1894,
+          "before": 1895
+        },
+        "series_winner": {
+          "after": 50,
+          "before": 39
+        }
+      },
+      "auto": {
+        "confirmed_wrong": {
+          "after": 6,
+          "before": 6
+        },
+        "local_check": {
+          "after": {
+            "correct": 31,
+            "held": 27
+          },
+          "before": {
+            "correct": 30,
+            "held": 28
+          }
+        },
+        "local_winner": {
+          "after": 31,
+          "before": 30
+        },
+        "qa": {
+          "after": 1031,
+          "before": 1043
+        },
+        "series_winner": {
+          "after": 36,
+          "before": 36
+        }
+      },
+      "reviewed_sequence": {
+        "confirmed_wrong": {
+          "after": 3,
+          "before": 2
+        },
+        "local_check": {
+          "after": {
+            "correct": 43,
+            "held": 15
+          },
+          "before": {
+            "correct": 29,
+            "held": 29
+          }
+        },
+        "local_winner": {
+          "after": 43,
+          "before": 29
+        },
+        "qa": {
+          "after": 1894,
+          "before": 1892
+        },
+        "series_winner": {
+          "after": 50,
+          "before": 39
+        }
+      }
+    },
+    "fixed_line_reference": {
+      "confirmed_after": 161,
+      "confirmed_before": 162,
+      "population": 173,
+      "wrong_after": 0
+    },
+    "point_differences_from_parent": []
+  }
+}
