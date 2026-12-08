@@ -123,12 +123,12 @@ def test_comparison_accepts_explicit_version_equal_to_legacy_rules(tmp_path: Pat
 def test_comparison_rejects_mismatched_pin_and_overlapping_clip_boundaries(
     tmp_path: Path,
 ) -> None:
-    inputs = make_ingest_fixture(tmp_path / "disjoint", native=True)
+    inputs = make_ingest_fixture(tmp_path / "disjoint")
     release = FrozenRelease.read(inputs.root, inputs.manifest_sha256)
     assert release.timeline["match_001/clip_030"] == ("test", 30, 36, 30, 31.2)
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         FrozenRelease.read(inputs.root, "a" * 64)
-    overlap = make_ingest_fixture(tmp_path / "overlap", duplicate="shared_serve", native=True)
+    overlap = make_ingest_fixture(tmp_path / "overlap", duplicate="shared_serve")
     with pytest.raises(ValueError, match="disjoint source intervals"):
         FrozenRelease.read(overlap.root, overlap.manifest_sha256)
 

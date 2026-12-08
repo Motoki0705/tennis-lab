@@ -290,7 +290,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fixture = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test", native=True,
+        tmp_path, duplicate="ambiguous", duplicate_split="test",
     )
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     with Session(postgres_db) as session, session.begin():
@@ -875,7 +875,7 @@ def test_invitation_and_scoped_point_and_media_access(
     postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fixture = make_ingest_fixture(tmp_path, native=True)
+    fixture = make_ingest_fixture(tmp_path)
     media_root = tmp_path / "point-videos"
     media_root.mkdir()
     monkeypatch.setenv("TENNIS_WEB_MEDIA_ROOT", str(media_root))
@@ -1238,7 +1238,7 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     capsys: pytest.CaptureFixture[str],
     mode: str,
 ) -> None:
-    fixture = make_ingest_fixture(tmp_path, native=True)
+    fixture = make_ingest_fixture(tmp_path)
     owner, match_id = _ingest_match(postgres_db, fixture, capsys)
     shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
     generation = generate_statistics(

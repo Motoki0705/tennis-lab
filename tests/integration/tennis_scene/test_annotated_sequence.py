@@ -104,7 +104,7 @@ def _attach_observations(release: Path, row: dict[str, Any]) -> None:
         "sha256": digest(assembly),
     }
     index["artifacts"]["scene_assembly"] = base
-    event_ref = row["ball_events"]["component"]
+    event_ref = row["event_component"]
     event_path = index_path.parent / event_ref["path"]
     event = json.loads(event_path.read_bytes())
     event["dependencies"] = {"scene": base}

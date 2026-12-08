@@ -64,7 +64,7 @@ def test_predictions_replay_and_downgrade_leave_confirmed_ledger_intact(
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
-    fixture = make_ingest_fixture(tmp_path, native=True)
+    fixture = make_ingest_fixture(tmp_path)
     release = read_annotated_match(fixture.root, manifest_sha256=fixture.manifest_sha256)
     video = read_scores(release, fixture.match_directory, fixture.resolver())
     ingest = persist_ingest(postgres_db, owner, prepare_ingest(video, None, {}))
@@ -156,7 +156,7 @@ def test_cli_ingest_query_export_and_replay_in_postgres(
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
     ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
     original = _cli(capsys, ingest)
     run = json.loads(original)
@@ -291,7 +291,7 @@ def test_concurrent_identical_ingests_share_one_graph(
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     batch = prepare_ingest(
         read_scores(release, inputs.match_directory, inputs.resolver()), None, {}
@@ -326,7 +326,7 @@ def test_ingest_rejects_contradictory_manual_rows_before_any_insert(
 ) -> None:
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     manual = tmp_path / "contradiction.json"
     write_json(
         manual,
@@ -382,7 +382,7 @@ def test_ingest_persists_unresolved_identity_with_clip_local_score(
     assert main(["db", "upgrade"]) == 0
     owner = _create_owner(postgres_db)
     inputs = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test", native=True
+        tmp_path, duplicate="ambiguous", duplicate_split="test"
     )
     ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
     result = _cli(capsys, ingest)

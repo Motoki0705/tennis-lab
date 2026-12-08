@@ -39,7 +39,7 @@ from tests.support.tennis_scene.analytics_outcome_gt import (
 
 @pytest.fixture
 def match_reference(tmp_path: Path) -> tuple[MatchLayout, str, tuple[ClipTimeline, ...]]:
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     video = read_scores(release, inputs.match_directory, inputs.resolver())
     write_match_outcome_fixture(
@@ -111,7 +111,7 @@ def test_match_reference_rejects_replaced_event_evidence(
 
 
 def test_evaluation_scores_use_match_split_instead_of_release_split(tmp_path: Path) -> None:
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     video = read_scores(release, inputs.match_directory, inputs.resolver())
     write_match_outcome_fixture(inputs.layout, video, outcome_gt_document(video))
@@ -124,7 +124,7 @@ def test_evaluation_scores_use_match_split_instead_of_release_split(tmp_path: Pa
 
 
 def test_match_reference_scores_and_rejects_wrong_digest(tmp_path: Path) -> None:
-    inputs = make_ingest_fixture(tmp_path, full_match=True, native=True)
+    inputs = make_ingest_fixture(tmp_path, full_match=True)
     release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     video = read_scores(release, inputs.match_directory, inputs.resolver())
     write_match_outcome_fixture(inputs.layout, video, outcome_gt_document(video))

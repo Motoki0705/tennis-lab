@@ -376,7 +376,7 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
     ids = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
     _, attribution_rows = _persist_fixture_attribution(postgres_db, owner, inputs.manifest_sha256)
     with Session(postgres_db) as session, session.begin():
@@ -440,7 +440,7 @@ def test_statistics_cli_replays_counts_and_retraces_source_frames(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, other = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
@@ -677,7 +677,7 @@ def test_legacy_annotation_and_snapshots_survive_upgrade_and_regenerated_export(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     ids = json.loads(
         _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     )
@@ -825,7 +825,7 @@ def test_revision_0007_archives_and_restores_a_0006_score_snapshot(
 ) -> None:
     _cli(capsys, "db", "upgrade", "0006")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     scope = json.loads(_cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner)))
     table = Base.metadata.tables["metric_snapshots"]
     filters = {"mode": "gt", "input_policy": InputPolicy.for_mode("gt").to_record()}
@@ -856,7 +856,7 @@ def test_unprovable_legacy_events_require_a_new_ingest(
 ) -> None:
     _cli(capsys, "db", "upgrade")
     owner, _ = _owners(postgres_db)
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     ingest = ["ingest", *inputs.cli_args(), "--owner-team", str(owner)]
     old = json.loads(_cli(capsys, *ingest))
     _cli(capsys, "db", "downgrade", "0004")

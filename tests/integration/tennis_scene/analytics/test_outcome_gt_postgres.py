@@ -126,7 +126,7 @@ def stored(
         session.add(team)
         session.flush()
         owner = team.id
-    inputs = make_ingest_fixture(tmp_path, native=True)
+    inputs = make_ingest_fixture(tmp_path)
     ids = _cli(capsys, "ingest", *inputs.cli_args(), "--owner-team", str(owner))
     release = read_annotated_match(inputs.root, manifest_sha256=inputs.manifest_sha256)
     video = read_scores(release, inputs.match_directory, inputs.resolver())

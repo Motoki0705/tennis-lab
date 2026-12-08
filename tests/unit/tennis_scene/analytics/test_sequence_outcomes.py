@@ -28,7 +28,7 @@ from tests.support.tennis_scene.analytics_outcome_gt import (
 def reviewed_point(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[ScoredClip, GroundTruthPoint]:
-    fixture = make_ingest_fixture(tmp_path_factory.mktemp("reviewed-point"), native=True)
+    fixture = make_ingest_fixture(tmp_path_factory.mktemp("reviewed-point"))
     release = read_annotated_match(
         fixture.root, manifest_sha256=fixture.manifest_sha256
     )

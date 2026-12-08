@@ -576,10 +576,12 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
     )
     assert entry["clip"]["start"]["cameras"][0]["source_frame"] == 338
 
-    old_doc = json.loads((inputs.root / "manifest.json").read_bytes())
-    old = next(row for row in old_doc["clips"] if row["clip_id"].split("/")[1] == clip["clip_name"])
-    assert source["scene_npz_sha256"] != old["exports"]["scene/scene"]["sha256"]
-    assert source["event_detection_sha256"] != old["ball_events"]["component"]["sha256"]
+    base_path = inputs.layout.clip_scene_dir(clip["clip_name"]) / "scene.json"
+    base_index = json.loads(base_path.read_bytes())
+    original_archive_sha = base_index["exports"]["scene"]["files"]["scene"]["sha256"]
+    original_event_sha = base_index["artifacts"]["event_detection"]["sha256"]
+    assert source["scene_npz_sha256"] != original_archive_sha
+    assert source["event_detection_sha256"] != original_event_sha
     tables = Base.metadata.tables
     event = next(
         row for row in export["ball_events"] if row["id"] == shot["ball_event_id"]
@@ -600,7 +602,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             "provenance_json",
             {
                 **event["provenance_json"],
-                "event_component_sha256": old["ball_events"]["component"]["sha256"],
+                "event_component_sha256": original_event_sha,
             },
             "Ball event source evidence differs from ingest",
         ),
@@ -610,7 +612,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             "quality_json",
             {
                 **crossing_arc["quality_json"],
-                "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+                "event_detection_sha256": original_event_sha,
             },
             "Flight arc source evidence differs from ingest",
         ),
@@ -646,7 +648,7 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             .values(
                 quality_json={
                     **feature["quality_json"],
-                    "event_detection_sha256": old["ball_events"]["component"]["sha256"],
+                    "event_detection_sha256": original_event_sha,
                 }
             )
         )
@@ -664,8 +666,8 @@ def test_rebuilt_auto_link_uses_public_analytics_pipeline(
             .values(
                 evidence_json={
                     **estimate["evidence_json"],
-                    "scene_npz_sha256": old["exports"]["scene/scene"]["sha256"],
-                    "event_component_sha256": old["ball_events"]["component"]["sha256"],
+                    "scene_npz_sha256": original_archive_sha,
+                    "event_component_sha256": original_event_sha,
                 }
             )
         )

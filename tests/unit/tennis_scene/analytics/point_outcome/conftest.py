@@ -15,7 +15,7 @@ from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
 
 @pytest.fixture
 def gt_inputs(tmp_path: Path) -> tuple[ScoredVideo, dict[str, Any]]:
-    fixture = make_ingest_fixture(tmp_path, native=True)
+    fixture = make_ingest_fixture(tmp_path)
     release = read_annotated_match(fixture.root, manifest_sha256=fixture.manifest_sha256)
     video = read_scores(release, fixture.match_directory, fixture.resolver())
     return video, outcome_gt_document(video)

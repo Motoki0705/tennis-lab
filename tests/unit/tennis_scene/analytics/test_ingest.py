@@ -30,7 +30,7 @@ from tests.support.tennis_scene.analytics_ingest import (
 
 @pytest.fixture
 def inputs(tmp_path: Path) -> IngestFixture:
-    return make_ingest_fixture(tmp_path, native=True)
+    return make_ingest_fixture(tmp_path)
 
 
 def _scores(inputs: IngestFixture) -> ScoredVideo:
@@ -233,7 +233,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
 def test_terminal_score_and_complete_match_ledger_are_independent(
     tmp_path: Path, missing: tuple[int, ...], links: int, opens: bool
 ) -> None:
-    inputs = make_ingest_fixture(tmp_path, full_match=True, native=True)
+    inputs = make_ingest_fixture(tmp_path, full_match=True)
     document, _, clips = _project_clips(inputs)
     for index in missing:
         clips[index]["score"] = None
@@ -307,7 +307,7 @@ def test_unconfirmed_clips_are_audited_without_inventing_a_point(
 def test_overlap_deduplicates_the_point_without_advancing_the_score_twice(
     tmp_path: Path,
 ) -> None:
-    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve", native=True)
+    inputs = make_ingest_fixture(tmp_path, duplicate="shared_serve")
     video = _scores(inputs)
     primary, duplicate, following, _ = video.clips
     assert primary.match_point_key == duplicate.match_point_key
@@ -331,7 +331,7 @@ def test_overlap_after_serve_matches_source_events_and_reports_cross_split(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     inputs = make_ingest_fixture(
-        tmp_path, duplicate="after_serve", duplicate_split="test", native=True
+        tmp_path, duplicate="after_serve", duplicate_split="test"
     )
     scored = _scores(inputs)
     original, duplicate = scored.clips[:2]
@@ -362,7 +362,7 @@ def test_overlap_without_certain_shared_events_reports_pending_point_identity(
     tmp_path: Path,
 ) -> None:
     inputs = make_ingest_fixture(
-        tmp_path, duplicate="ambiguous", duplicate_split="test", native=True
+        tmp_path, duplicate="ambiguous", duplicate_split="test"
     )
     report = audit_report(prepare_ingest(_scores(inputs), None, {}))
     duplicate = report["clips"][1]

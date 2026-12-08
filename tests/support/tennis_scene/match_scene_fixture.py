@@ -25,7 +25,7 @@ def place_scene(
 ) -> None:
     """Use the fixture's event arrays in a match-scoped index and publication marker."""
     clip_data = json.loads((seed / row["clip_json"]["path"]).read_bytes())
-    name = clip_data["clip_name"]
+    name = clip_data["clip_id"].rsplit("/", 1)[1]
     clip_id = layout.clip_id(name)
     videos = []
     for camera in clip_data["cameras"]:
@@ -40,10 +40,8 @@ def place_scene(
         })
         camera["video"] = layout.relative(media)
         camera["source_path"] = layout.relative(layout.raw_video(camera_id))
-    for field in ("version", "dataset_id", "video_id", "clip_name", "sync_source"):
-        clip_data.pop(field)
     clip_data.update(
-        schema_version=1, created_by="human", clip_id=clip_id,
+        clip_id=clip_id,
         video_paths=[video["path"] for video in videos],
     )
     clip_path = layout.clip_json(name)
