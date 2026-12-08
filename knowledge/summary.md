@@ -1,6 +1,6 @@
 # Tennis Lab Knowledge Summary
 
-更新日: 2026-12-06
+更新日: 2026-12-08
 
 研究トピックごとの**現在の判断**（採用中の構成とその根拠、未解決の課題、次の実験）をまとめた入口です。数値・条件・考察の正本は各[ノード](nodes/)、再現手順は[runs](runs/)にあります。2026-11-05までの日付順の記録は、[凍結アーカイブ](history/summary-2026-11-05.md)に原文のまま残しています。
 
@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [M2のA0・A1比較](nodes/event_vlm/000043-group-i3585-m2-a0-a1-val848.md)でM2 A1 LoRA（`epoch-03`・非思考）がval 848件で大分類82.60%・詳細66.79%（macro-F1 36.94%、ラベル違反0）となり、M2/M4/M5の未学習A0（詳細4.04〜23.90%）を大きく上回った。希少クラス改善・データ拡張・test評価が未完 |
+| Event VLM | [M2 Mixed SFT と Baseline A1 比較](nodes/event_vlm/000048-group-i3696-m2-mixed-sft-vs-baseline.md)で、A1 3,349 件に分析 DB 由来 2〜4 カメラ QA 1,698 件を混合した M2 LoRA（`epoch-03`・非思考）が val 848 件で大分類 83.58%（macro-F1 72.07%）・詳細 67.03%（macro-F1 39.47%）、DB QA val 419 件で 62.53%（Baseline 32.22%）となり、A1 のみ Baseline（[M2のA0・A1比較](nodes/event_vlm/000043-group-i3585-m2-a0-a1-val848.md)、詳細 66.79%・macro-F1 36.94%）を全全体指標で上回った。一方 pass@16 の到達上限は `mixed epoch-01`（詳細 86.15%・大分類 95.34%）で最大となり後半 epoch で収縮した。希少サブタイプ改善・思考付き GRPO 初期方策の比較・複数試合拡張・test 評価が未完 |
