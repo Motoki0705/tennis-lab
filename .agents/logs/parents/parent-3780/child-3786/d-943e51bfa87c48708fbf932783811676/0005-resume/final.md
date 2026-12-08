@@ -1,0 +1,5 @@
+[PR #3989](https://github.com/Motoki0705/tennis-lab/pull/3989) を `33522df18fed688e51cae4e6dd20cf3abc92b1ad` に更新しました。pre-commit、push前の規約テスト278件（238.25秒）、影響範囲の回帰テスト102件（52.68秒）が通りました。
+
+`match_001` の `clip_000`・`clip_001`・`clip_033` を別の出力先に生成するジョブを共有training queueに登録しました。終了後に目録とチェックサム、ファイル構成とスキーマ、Codexの利用量、既存注釈とのイベント・終了原因の一致を確認し、記録専用PRにまとめます。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203271845089041474_2026-12-08T11-09-14-910958525Z_1773452_i3786-match001-court-seeds.job"]},"pr":3989,"head":"33522df18fed688e51cae4e6dd20cf3abc92b1ad","verification":[{"status":"passed","summary":"PR HEADでpre-commitとpush前の規約テスト278件に合格。pytest 238.25秒、prepush 242.75秒"},{"status":"passed","summary":"影響範囲の回帰テスト102件に合格。pytest 52.68秒"},{"status":"passed","summary":"実データ3クリップのフレーム数、解像度、FPS、全4視点の切り出し境界が既存出力と一致"},{"status":"not_run","summary":"修正版の実データ再構成、Codex注釈、目録・形式・既存注釈の比較は共有queueの結果待ち"}]}
