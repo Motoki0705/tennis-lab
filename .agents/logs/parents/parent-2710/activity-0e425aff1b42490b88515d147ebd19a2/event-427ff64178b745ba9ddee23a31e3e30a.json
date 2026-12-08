@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "adopt",
+      "inputs": [
+        "8338d549ca1643928f0aa9b9d5f0f82f"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "PR CI完了前でもready PRなら依頼可",
+          "expected_result": "approveまたはmajor指摘",
+          "id": "2d8048db66a64664bc5618e2f75120a5",
+          "instruction": "review-request でSolの正式レビューを1回依頼し、PR CIと並行して進める",
+          "operation": "review",
+          "summary": "共通基盤PR #3188（2,048視点・1,024編集ID・A0公開・appearance_manifest・速度計測）を正式レビューに出す",
+          "target": "PR #3188"
+        }
+      ],
+      "reason": "A0の100更新計測（定常1.102秒/更新、最遅ブロック1.357秒/更新、予約11.17 GiB、起動386.5秒、実val全件約433秒・test約424秒）から、5条件の下流学習＋評価を `5×(2478.14+U×更新秒)` と見積もった。固定費2,478秒はfit中の実val全件と別プロセスのval/test評価を両方含む保守的な値。Issueの範囲1,000〜5,000更新と下流6 GPU時間の上限から、全5条件共通のU=1,200（warmup 120、validationとexact checkpointはU時点で1回、compile無効、seed 42）を学習開始前に固定する。平均5.28時間、最遅ブロック換算5.70時間で上限内。U=2,000は同じ式で6.5時間となり上限を超える。valは確認用、testは最終報告専用で、Uの選択には使っていない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=34deb75802cbad9ce3b373c7dd108d4619a827aa72e5e20441e7efe6f0aca5f1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "427ff64178b745ba9ddee23a31e3e30a",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0e425aff1b42490b88515d147ebd19a2",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T18:07:50.387325+00:00"
+      },
+      "recorded_at": "2026-12-01T18:07:50.387347+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

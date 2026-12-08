@@ -1,0 +1,44 @@
+{
+  "record": {
+    "data": {
+      "decision_id": null,
+      "decision_missing_reason": "parent decision not recorded for this operation",
+      "operation": "start_ai",
+      "plan_id": null,
+      "previous_action_id": "ceacdff81d024c8681dfe199f3dd4efa",
+      "result_ids": [
+        "9bb0e81fa86244edbc73f28798781fad",
+        "e4de4afb1a7b413f8567701ff3729260"
+      ],
+      "state": "ended",
+      "summary": "runner.result: ended; completed"
+    },
+    "id": "93f24b52165e4d8789defeacdabe0a25",
+    "kind": "action",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7bae4f9aa75b4152bfe9b993be331c04",
+      "delegation": null,
+      "issue": 2710,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:03:35.593689+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:03:35.628880+00:00"
+      },
+      "recorded_at": "2026-12-01T17:03:35.628891+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

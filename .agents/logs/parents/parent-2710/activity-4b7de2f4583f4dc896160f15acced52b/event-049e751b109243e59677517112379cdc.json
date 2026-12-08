@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "8c91d99722264b85aa0ecc427cf812ff"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "集計はCPU。不足する計測だけ1 job 10分以内・合計15分以内でtraining queue経由、GPU 13 GiB以内、ホストRSS 8 GiB以下。本番準備・32視点QA・1,024枚生成は投入しない。opacity・scaleのしきい値による選別は親の承認なしに追加しない",
+          "expected_result": "#3193更新、可視率の比較表と影の照合、合否、更新した費用表、S1のGPU消費累計",
+          "id": "398b30fff8054ee687ffd9b518d78cab",
+          "instruction": "2,000/4,500/7,000更新×caster箱なし/ありで高度45°・75°のコート面可視率と受光点の値を表にし、ネット・支柱の影の向きと長さを照合して合否を出す。不合格なら遮蔽成分の統計を返して止まる。費用表を7,000更新までの実測で更新し、READMEとPR本文に反映してpushする",
+          "operation": "continue_ai",
+          "summary": "sun担当が完了済みjobの出力から直射の比較表と合否、費用表をまとめ、#3193へ反映する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1の天候箱caster規則の接続と、2,000→4,500→7,000更新の再開学習・shadow_probeの2 jobが両方doneで終わった。自動再開の上限に達しているため親が手動で再開し、4通り（更新段階×箱の有無）の可視率、影の照合、合否、7,000更新までの実測で更新した費用表を回収させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=47600ab7c8bfa9825c0d1889696db9073bf4e43400665de5cb9cb454b2fafe08; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "049e751b109243e59677517112379cdc",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4b7de2f4583f4dc896160f15acced52b",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T12:29:00.517393+00:00"
+      },
+      "recorded_at": "2026-12-02T12:29:00.517418+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

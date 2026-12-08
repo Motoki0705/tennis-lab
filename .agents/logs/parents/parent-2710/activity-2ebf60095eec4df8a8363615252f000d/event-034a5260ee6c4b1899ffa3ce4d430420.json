@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "3b906fc5fa344550a03afd89cb1ceebd"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "QAしきい値は変えない。照合が成り立たなければQAへ進まず返す。生成は投入しない",
+          "expected_result": "A4の合否・欠損数・プレー面の編集割合、#3193更新",
+          "id": "764168def941467390972a5549069099",
+          "instruction": "増加した床点がv2で偽側の点だけかを照合、A4を採点しA1・A3と比較、生成定義は準備のまま",
+          "operation": "continue_ai",
+          "summary": "sun担当が増えた実在遮蔽の由来を照合し、A4を32視点で採点する",
+          "target": "helper sun"
+        }
+      ],
+      "reason": "A4の影mapで偽側の遮蔽は0%、支柱影も合格。実在側の面積が最大+0.161ポイント増えたのは、v2の分類が光線上で最初の遮蔽Gaussianで決まるため、偽の遮蔽を外すと奥の実在遮蔽物に届くことによる想定内の差。増えた床点がv2で偽側だった点だけであることを照合したうえで、32視点QAへ進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=c0886826cb164f0de7d75fc2d838edc2f9a26697094e0cda5ac1cd7d9539e334; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "034a5260ee6c4b1899ffa3ce4d430420",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2ebf60095eec4df8a8363615252f000d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T02:22:43.115343+00:00"
+      },
+      "recorded_at": "2026-12-05T02:22:43.115365+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "b8d2d6f5ee12411cae72569e141dcc8f"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計30分以内、1 job 15分以内、GPU 13 GiB以内、ターン内で完了を待つ。量子化・解像度・frame数・SDSの省略や簡略化はしない。ホストメモリはCogVideoX読込jobのみMemoryMax=18G、他は8 GiB以下。本番準備・天候QA・1,024枚生成は投入しない",
+          "expected_result": "#3233更新、対策別VRAMと秒/更新、同等性の数値、床の比較表、W2総費用の表",
+          "id": "0d766835c89c47d0b79fca7b896b4326",
+          "instruction": "VAE encoderのgradient checkpointing、overlap付き分割encode、CPU退避で9 frame・720×480の雨・霧SDSを3更新以上通し、VRAMと秒/更新を出す。分割の同等性を小型形状で示す。床画素でTSDFメッシュとNHT参照をコート平面と比べる。W2全体の残りGPU時間をp10/p50/p90で出す",
+          "operation": "continue_ai",
+          "summary": "w2担当が条件を変えないメモリ対策で本番形状SDSを測り、床の精度とW2総費用を出す",
+          "target": "helper w2 (draft PR #3233)"
+        }
+      ],
+      "reason": "W2は本番形状（9 frame・720×480）の雨SDS初回更新で、VAE conv3dが20.02 GiBの追加確保を要求してOOMになった。共通天候箱のTSDFメッシュ（SHA 3f85120c…）は床で命中率22〜87%、NHT参照より約0.21 m手前、ネットはほぼ欠損。静的部分の残りはp50 2.126 GPU時間で、W2配分2.5時間を消費分込みで超え、SDSを含む総費用は未算出。人間へ予算を報告する前に、条件を変えないメモリ対策で本番形状のVRAMと秒/更新を測り、床の精度とW2の総費用を出させる。量子化・解像度・frame数の変更は人間の判断事項として残す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=1a2c5f7794c28e0fb49a0c961d6fe7ee71c6b707c4b54600873e467c245f0097; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "4fc6aaad4d8b4474bafc81e7e75f0def",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2b80589dcdba48639e244c9c2cd47ead",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T13:27:15.362601+00:00"
+      },
+      "recorded_at": "2026-12-02T13:27:15.362625+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

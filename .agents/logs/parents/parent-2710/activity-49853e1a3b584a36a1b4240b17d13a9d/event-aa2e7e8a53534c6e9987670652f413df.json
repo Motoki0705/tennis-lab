@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "afb7d858601144ccabe15bd566492131"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは合計45分以内・1 job 15分以内。密度設定・学習・フィルタを変えない。S1・W2の成果物は読み取りだけ",
+          "expected_result": "床の層だけのv2判定と支柱影、3つのgeometryの比較表と図、原因の切り分け、合格時は投入したjob、不合格時は選択肢",
+          "id": "f1417ffa40bf4fdcae045e9d0f146bcd",
+          "instruction": "深さで床の層に限った真上・固定カメラの可視率でv2と支柱影を判定する。3つのgeometryの上空成分・RGB・holdout PSNRを同じスクリプトで比べ、checkpoint別に浮遊成分の増え方と密度設定の関係を集計する。合格なら材質学習・QA・生成を投入し、不合格なら選択肢を返して止まる",
+          "operation": "continue_ai",
+          "summary": "r3dg担当が床の層だけで直射v2を測り直し、上空の浮遊成分をS1・W2と同じ指標で比べて原因を切り分ける",
+          "target": "helper r3dg (draft PR #3231)"
+        }
+      ],
+      "reason": "公式の可視性経路にすると偽の遮蔽は95〜98%から13〜48%へ下がったが、まだ5%を超える。主因は床から1.5〜4.4 mの上空にある約2.2万個の成分で、撮影画像では樹冠に投影されており、背景が浅い奥行きでコート上空に復元された疑いがある。S2は公式R3DGの密度設定（percent_dense 0.001など）で、S1・W2と異なる。真上・固定カメラの合成には前景の浮遊成分が混ざり、支柱は画角外だったので、床の層だけで測り直し、浮遊成分をS1・W2と同じ指標で比べる。不合格なら密度設定の変更は人間の判断事項なので、数値と選択肢を返させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=242b0a603f956c50e294e318ad8e06b343a341e2a63b10258ae7ac539d88b43b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "aa2e7e8a53534c6e9987670652f413df",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "49853e1a3b584a36a1b4240b17d13a9d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T16:53:56.906565+00:00"
+      },
+      "recorded_at": "2026-12-04T16:53:56.906588+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

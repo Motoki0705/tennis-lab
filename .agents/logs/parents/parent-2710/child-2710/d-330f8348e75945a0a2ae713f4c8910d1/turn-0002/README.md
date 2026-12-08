@@ -2,28 +2,32 @@
 
 結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
 
-反映範囲: このHEADの記録集合 0 件。記録時刻 記録なし。
+反映範囲: このHEADの記録集合 6 件。記録時刻 2026-12-02T01:34:35.697317+00:00 〜 2026-12-08T00:15:30.618532+00:00。
 
 公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
 
 [上の階層](../README.md) · [親一覧](../../../../README.md)
 
-0 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 0 件。親の確認未記録: 0 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
+6 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
 
-公開workerログ: 1 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 1 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
 
 対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
 
-直近の観測（受入の判定とは別）: 結果・行動の記録なし
+直近の観測（受入の判定とは別）: [結果 1075](../../../activity-1656a599390f40aa97c66010e815dd63/README.md#record-53cb44c03cd6450a9678ef00b505cf45) success / machine: worker&#95;logs.publish: delegation&#95;key=d-330f8348e75945a0a2ae713f4c8910d1 / ターン: 2 / 状態: merged<br>[行動 1076](../../../activity-1656a599390f40aa97c66010e815dd63/README.md#record-56902af88a104d87a082bb6defff3895) 公開 / 終了（成果受入とは別）
+
+## 活動別の結果と判断
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [worker&#95;logs.receive / 担当issue &#35;2710](../../../activity-2eff6800439c496c9ab35ab32a071a63/README.md)<br>2026-12-02T01:34:35.697317+00:00 〜 2026-12-02T01:34:35.988559+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 143](../../../activity-2eff6800439c496c9ab35ab32a071a63/README.md#record-8e9205a0cacf432cb5dec711b52839ee) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-330f8348e75945a0a2ae713f4c8910d1 / ターン: 2 / 状態: ready<br>[行動 144](../../../activity-2eff6800439c496c9ab35ab32a071a63/README.md#record-cc83bb0f0c3246ab90498aa44fa2a3f3) 記録 / 終了（成果受入とは別） |
+| [worker&#95;logs.publish / 担当issue &#35;2710](../../../activity-1656a599390f40aa97c66010e815dd63/README.md)<br>2026-12-08T00:15:29.676798+00:00 〜 2026-12-08T00:15:30.618532+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 1075](../../../activity-1656a599390f40aa97c66010e815dd63/README.md#record-53cb44c03cd6450a9678ef00b505cf45) success / machine: worker&#95;logs.publish: delegation&#95;key=d-330f8348e75945a0a2ae713f4c8910d1 / ターン: 2 / 状態: merged<br>[行動 1076](../../../activity-1656a599390f40aa97c66010e815dd63/README.md#record-56902af88a104d87a082bb6defff3895) 公開 / 終了（成果受入とは別） |
 
 [既存workerログのフォルダー](../0002-resume/README.md)
 
 | 実行（観測時点） | 最終報告 | 公開の所在 | 根拠 |
 | --- | --- | --- | --- |
-| 終了確認 | 最終報告あり | main / このHEADに公開3ファイルを確認 | このHEADの公開workerファイルと記録本文を参照 |
-
-対応イベントなし: [既存の指示](../0002-resume/instruction.md) · [既存の最終報告](../0002-resume/final.md)
-このHEADに新形式の対応記録なし。導入時期・未捕捉・捕捉失敗・未公開の区別は未確認。
+| 終了確認 | 最終報告あり | main / このHEADに公開3ファイルを確認<br>[公開PR](https://github.com/Motoki0705/tennis-lab/pull/3858)<br>[PR HEAD](https://github.com/motoki0705/tennis-lab/commit/910318a17053230c67e75d171fa6d9392a0580f7)<br>[照合先main（観測時点）](https://github.com/motoki0705/tennis-lab/commit/79d0144ac5ab3278c2f0be6944497513a4d97fb2) | 根拠非公開・記録不足: capture&#95;source=worker&#95;logs.observation; artifact=fixed worker journal snapshot; content&#95;sha256=8fdc34df6853b72cc83d1ac775c70e0a4879f938911736169a20a8a474ce59f1; private evidence<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.receive; artifact=fixed final receipt; content&#95;sha256=506e9f63ea570faa2bcbb36abbfaab025495a09998e33b4d5c27a63a5e2b9918; private evidence<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.observation; artifact=fixed worker journal snapshot; content&#95;sha256=7335fc8690384de8884ee558a24605b64019b889f1b33adf736b4806da02ae4d; private evidence<br>[根拠](https://github.com/Motoki0705/tennis-lab/blob/910318a17053230c67e75d171fa6d9392a0580f7/.agents/logs/parents/parent-2710/child-2710/d-330f8348e75945a0a2ae713f4c8910d1/0002-resume/final.md)（固定版）<br>ほか1件の根拠は記録本文を参照 |
 
 [instruction.md](../0002-resume/instruction.md)
 
