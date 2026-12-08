@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "7d5862d0d61e49f7a948ec1fcfbaddf6",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=a220b4ab78f269c8e8cd323edc352b99b0ca0a0391586e0196ed34f4e3565700; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=a220b4ab78f269c8e8cd323edc352b99b0ca0a0391586e0196ed34f4e3565700; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3637]; HEAD d5d554b314526dac372fbf21f592ae8b4bf37617。Reveal・選手視点・標準の身体配置を含む CPU テスト184件、prepush 296件、pre-commit が成功（ワーカー報告）。削除対象の識別子は現行コード・文書では廃止モジュールの規約登録12件のみ。親が差分を確認: 30ファイル、+35/-11486、変更は配置ショット・光線ショットとその書き出し・CLI・YAML・設定・テスト・GIF・README・設定台帳・境界登録。Blender の実映像描画は未検証。",
+      "verifies": []
+    },
+    "id": "b88889010c6d4a66b12b082195704cca",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "949423f368fb4bb08c35b98d118bb921",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "a0931df32950445fa6ecb0000a7ca8ae"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T13:58:36.453450+00:00"
+      },
+      "recorded_at": "2026-12-05T13:58:36.453465+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

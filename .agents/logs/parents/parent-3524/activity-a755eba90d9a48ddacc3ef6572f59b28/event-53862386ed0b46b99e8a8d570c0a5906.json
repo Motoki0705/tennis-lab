@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "7eb5d7056ca24ae6938c1917401e475c",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=27ae686fed1202730f7533a5be41bf8df7651ae38c6a3755d530324b6d2e58a7; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=27ae686fed1202730f7533a5be41bf8df7651ae38c6a3755d530324b6d2e58a7; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3620]; HEAD b77a88eb70101768025d01a8f79de7aba9c2468c。関連回帰227件、PostgreSQL 17 を含む analytics 727件、prepush 440件、pre-commit の Ruff・mypy が成功（ワーカー報告）。固定 V6 の `clip_000` は356フレームを読み込め、保存観測と公開 SceneResult v5 の10配列が一致。TensorRT は CPU 上で宣言とエンジンプロファイルを検証（実GPU推論は未実施）。親が差分を確認: 29ファイル、+120/-185。",
+      "verifies": []
+    },
+    "id": "53862386ed0b46b99e8a8d570c0a5906",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a755eba90d9a48ddacc3ef6572f59b28",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "d0b6d9157d2e429a8edac551d2837e52"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T12:58:14.468065+00:00"
+      },
+      "recorded_at": "2026-12-05T12:58:14.468081+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
