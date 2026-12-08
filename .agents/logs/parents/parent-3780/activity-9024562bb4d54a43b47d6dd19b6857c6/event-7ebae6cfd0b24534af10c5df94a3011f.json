@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "8be52501e931f7440b6f4df55a68decbcd5c990f76f5884e90ccc96d1702d591",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "ec148ea966264d1eaf207ac86122ed59",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3992"
+        }
+      ],
+      "reason": "# 親からの補足（#3992）\n\n- 人間の判断（2026-12-08、親 #3780 の会話）: 版名はコードにも出力にも残さない。親は人間に「AI注釈のメモ欄の文言は、書き換えと同時に、人のレビュー側のハッシュを機械的に付け替える（レビューの内容は変えない）」と説明済み。\n- 経緯: 子 #3784 の作業中に、同じ文言の書き換え（「元v1注釈」→「元の注釈」、「元v1の」→「元の注釈の」、「[v2再注釈]」→「[再注釈]」、「V4注釈」→「移行元の注釈」）が69ファイルに入り、人のレビューの紐付け（`src/tennis_scene/point_outcomes.py` の `review_input_sha256`）が切れてWeb用DBの構築が `Point review refers to different input` で止まった。親が69ファイルを元のバイト列に戻した。今回は紐付けの付け替えと一緒に行う。\n- 親が数えた現在の件数（目安）: 「元v1注釈で…」249か所、「[v2再注釈]」69か所、「V4注釈」7か所、「元v1の…」1か所。69ファイルすべてに1か所以上ある。正式な洗い出しはやり直し、これ以外の版を指す文言（英字の版表記、収録名、旧公開版名、旧クリップID）が無いかも確かめる。\n- 現在の `match_001` は36,605ファイルで、`match_manifest verify` が通る。子 #3927 が `evaluation/independent_ball_events/` に独立採点6本を追加済み。保管ディスク側へ完全なコピーを作成中で、その後に旧配置の削除（第2段）を親が行う。**`match_001` と保管ディスク側のコピーを書き換えない。** 変換結果は作業用の出力ディレクトリに作る。\n- 親 #2750 の固定の成果物（`src/tasks/event_vlm` の固定リプレイ・短窓・教師・SFT・動画QA）は変換しない。これらが注釈のバイト列やハッシュに結び付いていたら、止めて `needs_parent` で返す。\n- 分析DBとWebの比較は、作業開始時点の main の変更なしcheckoutで、現在の `match_001` から作った対照を基準にする。自分で作ったコンテナとボリュームだけを使い、終了時に片付ける。名前が `tennis-lab-3714` で始まるコンテナとボリュームに触れない。\n- 変換後の試合ディレクトリを別の場所に組み立てるときは、変更の無いファイルをハードリンクで再利用し（同じファイルシステム内）、新しく書くのは変更するファイルと目録だけにする。物理 D: の空きは約 32 GiB、しきい値は 20 GiB。D: への新規の書き込みが 2 GB を超える作業はしない。\n- 公開リポジトリなので、選手名・ペア名、メールアドレス、ホームディレクトリを含む絶対パスを、PR・コメント・記録・コミットに書かない。注釈のメモ欄の本文を公開の場所に引用するときは、選手名・ペア名が含まれないことを確かめる。\n- コードの変更が無い場合は、記録専用PRだけでよい（本文1行目は `Refs #3992`）。コードの変更がある場合は、実装PRの本文1行目を `Closes #3992`、記録専用PRを `Refs #3992, #<実装PR番号>` にする。記録にはknowledgeのノード文書と採番を含める。本文に「未確認」「未実施」「未検証」「未完了」「未着手」「未実行」や unverified / incomplete を書かない（親の適用は「親が確認後に適用する」のように条件で書く）。\n- 待機を宣言した後にpushしない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "2f3da9f5769c45acab45cb9c06bcfa56",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=28207be3739dee30803fb6bf8c4c50bb671d754212650142e8949ec53b3b5e74; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7ebae6cfd0b24534af10c5df94a3011f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "9024562bb4d54a43b47d6dd19b6857c6",
+      "delegation": null,
+      "issue": 3992,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T08:48:43.463158+00:00"
+      },
+      "recorded_at": "2026-12-08T08:48:43.463178+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
