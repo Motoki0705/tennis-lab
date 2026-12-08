@@ -5,10 +5,12 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import secrets
 import subprocess
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from hydra import compose, initialize_config_dir
@@ -27,6 +29,73 @@ from src.utils.schema.court import HALF_DOUBLES_WIDTH
 CODE = Path(__file__).resolve().parents[2]
 CLIPS = ('video_000/clip_002', 'video_001/clip_003', 'video_002/clip_003')
 CAMERAS = ('cam0', 'cam1', 'cam2')
+LEGACY_SCHEMA = 'i964_person_freeze_v1'
+PUBLIC_SCHEMA = 'i964_person_freeze_v2'
+
+
+def _digest(document: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def _logical_identity(record: dict[str, Any], name: str) -> dict[str, str]:
+    return {'path': name, 'sha256': record['sha256']}
+
+
+def _require_public_paths(value: object) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _require_public_paths(key)
+            _require_public_paths(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _require_public_paths(item)
+    elif isinstance(value, str) and (
+        value.startswith(('/', '~', '\\')) or PureWindowsPath(value).drive
+    ):
+        raise ValueError('Public freeze contains a local path')
+
+
+def public_freeze(local: dict[str, Any]) -> dict[str, Any]:
+    """Publish logical input names with the content and local-binding digests."""
+    public = deepcopy(local)
+    code_root = Path(public.pop('code_root'))
+    for key in ('repo', 'report', 'binding_nonce'):
+        public.pop(key)
+    public['schema'] = PUBLIC_SCHEMA
+    public['binding_sha256'] = _digest(local)
+    public['reservation'] = _logical_identity(
+        public['reservation'], 'annotations/player_association/unseen_protocol.json',
+    )
+    public['assets'] = {name: _logical_identity(record, name) for name, record in public['assets'].items()}
+    for record in (*public['environment_files'], public['person']['association_config'], public['generator']):
+        record['path'] = Path(record['path']).relative_to(code_root).as_posix()
+    public['dino_source']['root'] = 'third_party/DINO'
+    public['pipeline_config']['paths'] = {
+        'project_root': 'code', 'data_root': 'data', 'checkpoint_root': 'ckpt',
+        'external_asset_root': 'third_party', 'output_root': 'report',
+        'artifact_root': 'report', 'cache_root': 'report/cache',
+    }
+    _require_public_paths(public)
+    return public
+
+
+def _local_binding_path(public: dict[str, Any]) -> Path:
+    common = subprocess.check_output(
+        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=CODE, text=True,
+    ).strip()
+    return Path(common) / 'person-unseen-freezes' / f'{_digest(public)}.json'
+
+
+def bind_local_freeze(public: dict[str, Any]) -> dict[str, Any]:
+    if public['schema'] == LEGACY_SCHEMA:
+        return public
+    try:
+        local = json.loads(_local_binding_path(public).read_bytes())
+    except FileNotFoundError as exc:
+        raise ValueError('Freeze requires its private local Git binding') from exc
+    if not isinstance(local, dict) or _digest(public_freeze(local)) != _digest(public):
+        raise ValueError('Private local freeze binding differs from the published freeze')
+    return local
 
 
 def configuration(repo: Path, report: Path) -> DictConfig:
@@ -64,7 +133,8 @@ def freeze(repo: Path, dataset: Path, report: Path, target: Path) -> None:
         raise ValueError('Reservation differs or has already been evaluated')
     dino = repo / 'third_party/DINO'
     manifest = {
-        'schema': 'i964_person_freeze_v1', 'created_at': datetime.now(UTC).isoformat(),
+        'schema': LEGACY_SCHEMA, 'created_at': datetime.now(UTC).isoformat(),
+        'binding_nonce': secrets.token_hex(32),
         'default_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=CODE, text=True).strip(),
         'repo': str(repo), 'code_root': str(CODE), 'report': str(report),
         'unseen_clips': CLIPS, 'cameras': CAMERAS, 'reservation': file_identity(reservation),
@@ -120,7 +190,9 @@ def freeze(repo: Path, dataset: Path, report: Path, target: Path) -> None:
                    'outer_timeout_seconds': 7190, 'kill_after_seconds': 10,
                    'cpu_threads': 4, 'build_jobs': 2, 'minimum_available_ram_bytes': 6 * 1024**3},
     }
-    write_json_atomic(target, manifest)
+    public = public_freeze(manifest)
+    write_json_atomic(_local_binding_path(public), manifest)
+    write_json_atomic(target, public)
 
 
 def require_pushed(path: Path, commit: str, *, root: Path = CODE,
@@ -131,7 +203,7 @@ def require_pushed(path: Path, commit: str, *, root: Path = CODE,
     if hashlib.sha256(blob).hexdigest() != dual_sha256(path):
         raise ValueError('Freeze manifest changed since the pushed commit')
     manifest: dict[str, Any] = json.loads(blob)
-    if manifest['schema'] != 'i964_person_freeze_v1' or manifest['unseen_media_opened'] \
+    if manifest['schema'] not in {LEGACY_SCHEMA, PUBLIC_SCHEMA} or manifest['unseen_media_opened'] \
             or manifest['unseen_labels_opened'] or manifest['scoring_batches'] != 0:
         raise ValueError('Require the pre-opening freeze')
     return manifest

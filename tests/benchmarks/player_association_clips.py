@@ -503,7 +503,7 @@ def _summary(results: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True, help="Root holding data/, ckpt/ and third_party/")
-    parser.add_argument("--dataset", type=Path, required=True, help="Structured dataset directory (dataset.json)")
+    parser.add_argument("--dataset", type=Path, required=True, help="Match directory (match.json and clips/)")
     parser.add_argument("--report", type=Path, required=True, help="Run-owned directory: player_association/evaluate/<experiment>/<run-id>")
     parser.add_argument("--phase", choices=("observe", "sheets", "labels", "calibrate", "evaluate"), default="observe")
     parser.add_argument("--review", type=Path, help="labels: reviewed track assignment (YAML)")

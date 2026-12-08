@@ -20,7 +20,10 @@ from src.tennis_scene.configuration.human_annotation import (
     parse_human_annotation_config,
 )
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.configuration.visualization import parse_visualize_tasks_config
+from src.tennis_scene.configuration.visualization import (
+    parse_visualization_config,
+    parse_visualize_tasks_config,
+)
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.recipes.assets import standard_model_components
 from src.utils.configuration import (
@@ -256,6 +259,23 @@ def test_visualize_tasks_defaults_to_automatic_reconstruction(
     assert "ball_reconstruction" in runtime.tasks
     assert runtime.scene_path == tmp_path / "outputs/review/scene.json"
     assert runtime.video_paths == (tmp_path / "data/match/clips/clip_000/media/cam0.mp4",)
+
+
+def test_visualization_requires_an_explicit_input(tmp_path: Path) -> None:
+    with _composed("visualization", [f"paths.project_root={tmp_path}"]) as config:
+        with pytest.raises(ValueError, match="input must be specified"):
+            parse_visualization_config(config)
+        config.input = "review/scene.json"
+        assert parse_visualization_config(config).input_path == tmp_path / "outputs/review/scene.json"
+
+
+@pytest.mark.parametrize(("missing", "override"), [
+    ("scene_path", "video_paths=[clip/media/cam0.mp4]"),
+    ("video_paths", "scene_path=review/scene.json"),
+])
+def test_visualize_tasks_requires_each_input(tmp_path: Path, missing: str, override: str) -> None:
+    with pytest.raises(ValueError, match=f"{missing} must be specified"):
+        parse_visualize_tasks_config(_visualize_tasks_config(tmp_path, override))
 
 
 def test_default_person_capacity_covers_doubles_with_buffer(tmp_path: Path) -> None:

@@ -154,6 +154,8 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 - `coco17_placement.py`: 身体配置の数値診断。入力と使い方は[motion_alignment](../../src/tennis_scene/motion_alignment/README.md#保存済みデータでの確認)を参照。
 - `player_detection_clips.py`: 標準pipelineのcourt ROI付き人物検出を、既定の選手重みと明示したCOCO重みで比較する（GPU、共有training queue経由）。
   `--repo`・`--dataset`・`--report`を必須とし、両variantのcomponent storeと`comparison.json`を出力する。
+  `--dataset` には注釈付きの試合ディレクトリを指定する。ラベルの保存先は試合内の
+  `clips/<clip>/annotations/player_association/labels.json`。
   ラベルに無い予測をFPとせず、旧boxとの一致率・既知非選手への反応・未照合件数を分ける。指標の正本は
   [`partial_labels.py`](../../src/tasks/player_detection/evaluation/partial_labels.py)。chat-player-v1 valのAP比較は既存の
   [`player_detection.scripts.evaluate`](../../src/tasks/player_detection/README.md)を`evaluate.split=val`で実行する。
@@ -169,12 +171,12 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 
   ```bash
   R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-  DATASET="$R/data/example_association_dataset"
+  DATASET="$R/data/tennis_multiview/matches/match_001"
   OUT="$R/outputs/player_association/evaluate/observations/example-run"
   bash tests/benchmarks/build_dino_extension.sh "$R" "$OUT/dino_extension" && \
   PYTHONPATH=".:$OUT/dino_extension/lib" TENNIS_LAB_DINO_EXTENSION="$OUT/dino_extension/lib/MultiScaleDeformableAttention.so" \
   .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" \
-      --dataset "$DATASET" --report "$OUT" --clip video_000/clip_000
+      --dataset "$DATASET" --report "$OUT" --clip match_001/clip_000
   ```
 
   `--phase calibrate`（CPU）は、ラベルの無い観測済みclipの擬似ラベル（camera間のtrackの組を足元距離で分ける）から、
@@ -182,12 +184,13 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   `--phase evaluate`（CPU）は、ラベル付きclipを`--config`（既定は[player_association README](../../src/tasks/player_association/README.md)の候補A、
   `--geometry-only`で外観なし）で対応付けて採点し、`evaluate.json`とclipごとのコート平面の図（`figures/<clip>.png`）を書く。
   どちらも`--sides`で渡した注釈ballに基づく保存済みコート向き判定を読み、trackの外観を`--report/appearance`にcacheする。
+  `SIDES`には観測した試合clip ID（例では`match_001/clip_000`）の判定を含むJSONを指定する。
 
   ```bash
   SIDES="$R/outputs/court_side/evaluate/observations/example-run/decisions_v2.json"
   PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo "$R" --phase evaluate \
       --dataset "$DATASET" --observe "$OUT" --sides "$SIDES" \
-      --device cpu \
+      --device cpu --players-per-side 2 --clip match_001/clip_000 \
       --report "$R/outputs/player_association/evaluate/association/example-run"
   ```
 
@@ -200,20 +203,10 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
   datasetの`annotations/player_association/unseen_protocol.json`を更新し、旧予約・選定/除外理由・hashをreportへ保存する。
   映像をdecodeせず、ラベルを作らない。未ラベル・調整未完了・評価試行0の予約だけを変更できる。
 
-- `player_detection_far_diagnosis.py --phase preflight --repo <元repo> --dataset <ラベル付きdataset> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
-  はrun 3の履歴再現用。2026-09-29のユーザー判断でGPU jobは中止し、高解像度・tileの追加実行は行わない。
-  新しいCPU比較は下記`person_selection_cpu.py`を使う。
-  は、既存4開発clip・動画/ラベル/重みhash・固定court ROIと未見予約の非重複をCPUで確認する。
-  その後`player_detection_far_diagnosis.sh <元repo> <同じdataset> <comparison.json> <report>`を1つのGPU queue jobで実行する。
-  #937の既定resizeでscore 0.01まで保存し閾値曲線を作る。native 1080、1080/1440/1800/2160/2880/4320の
-  probeで全3cameraを通った最大試行サイズ、画像上半分の重複tile＋既定、旧COCOのROI内小box（高さ64px以下）unionを比較する。
-  最大値はこのGPU/float32での試行結果で、モデル固有の上限とは称さない。OOMはprobeの証拠として記録し、通常推論の失敗は停止する。
-  `diagnosis.{json,csv,md}`にcamera×近遠×variantの旧box一致率・追加既知非選手単位・hit率・ms/frame、
-  `missed_old_scores.jsonl.gz`に全未一致選手単位の最高score（IoU≥0.3、ROI前後）、
-  `old_vs_best_variants.mp4`に旧boxと開発一致率上位2条件の24秒比較を出す。
-  `--phase summarize`は全raw archiveのhashを検証しCPUだけで再集計する（出力済みrunは別directoryへ複製してから使う）。
-  ms/frameはscore 0.01の共通forward＋ROI/unionで、動画decode/load/warmup/保存は除く。未ラベル予測数も別記する。
-  pipeline設定・重み・既定thresholdの変更、方式の最終比較、未見clipの評価は行わない。
+- `player_detection_far_diagnosis.py` は run 3 の履歴再現用。旧clip IDと当時のデータ配置に対応する
+  固定版 `18cd8ea2f3154dfc57180ec161709f772f9389ed`、入力、停止記録は
+  [run 3の記録](../../knowledge/nodes/player_detection/000005-run-i964-far-r3-20260929.md) を参照。
+  2026-09-29の判断で高解像度・tileのGPU jobを中止した。保存済み出力のCPU比較は下記`person_selection_cpu.py`を使う。
 
 - `person_coco_fullframe.py --phase preflight --repo <元repo> --comparison <run1/meiji/comparison.json> --report <新規出力先>`
   は4 dev clip × 3cameraだけをhash検証する。`timeout 5400 bash tests/benchmarks/person_coco_fullframe.sh <元repo> <comparison.json> <report>`
@@ -264,7 +257,9 @@ PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/detection_holdout.
 ## 凍結後の人物未見評価
 
 `person_unseen_freeze.py --repo <main root> --dataset <clip dataset> --report <唯一の出力先> --target <git内freeze.json>` は
-予約映像を開かず人物設定・全資産hashを固定する。manifestをcommit/pushした後だけ、
+予約映像を開かず人物設定・全資産hashを固定する。公開する `freeze.json` は論理名とハッシュを保持する。
+ローカルパスは生成時にGit共通ディレクトリの `person-unseen-freezes/` に保存される。
+実行はそのローカル記録を使えるcheckoutで行う。公開manifestをcommit/pushした後だけ、
 `person_unseen.py --phase plan --freeze <freeze.json> --freeze-commit <commit> --report <出力先>` が
 指定3clipのmetadata/media hash・devと同じ注釈ball由来side・9 court/person nodeを検証する。
 run17では[execution addendum](../../knowledge/runs/run-i964-unseen-r16-20261001/execution-addendum-r17.json)を

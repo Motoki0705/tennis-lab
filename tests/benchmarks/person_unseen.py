@@ -21,6 +21,7 @@ from person_unseen_freeze import (  # type: ignore[import-not-found]
     CAMERAS,
     CLIPS,
     CODE,
+    bind_local_freeze,
     require_pushed,
     verify,
 )
@@ -110,7 +111,7 @@ def selected_sides(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def plan(freeze: Path, commit: str, report: Path, *, addendum: Path | None = None,
          addendum_commit: str | None = None, preparation_addendum: Path | None = None,
          preparation_commit: str | None = None) -> None:
-    frozen = require_pushed(freeze, commit)
+    frozen = bind_local_freeze(require_pushed(freeze, commit))
     if report != Path(frozen['report']):
         raise ValueError('Use the one frozen output directory')
     verify(frozen)
@@ -343,7 +344,7 @@ def run_person_and_court(nodes: list[ComponentNode], store: ClipStore, source: C
 def execute(report: Path) -> None:
     from omegaconf import OmegaConf
     plan_doc = json.loads((report / 'plan.json').read_text())
-    frozen = require_pushed(checked(plan_doc['freeze']), plan_doc['freeze_commit'])
+    frozen = bind_local_freeze(require_pushed(checked(plan_doc['freeze']), plan_doc['freeze_commit']))
     if report != Path(frozen['report']) or plan_doc['schema'] != 'i964_unseen_plan_v2':
         raise ValueError('Unexpected unseen plan')
     verify(frozen)
