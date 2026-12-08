@@ -8,7 +8,7 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 from alembic.util import CommandError
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 revision = "0017_annotation_names"
 down_revision = "0016_outcome_gt_generations"
@@ -167,7 +167,9 @@ def _restore_fact_policies(bind: sa.Connection, history: dict[str, Any]) -> None
             (entry["document_rows"], {"fact_policy": entry["document"]}),
         ):
             bind.execute(
-                _SNAPSHOTS.update().where(_SNAPSHOTS.c.id.in_(ids))
+                _SNAPSHOTS.update().where(
+                    _SNAPSHOTS.c.id == sa.any_(sa.literal(ids, ARRAY(sa.BigInteger())))
+                )
                 .values(filters=filters.op("||")(sa.cast(values, JSONB)))
             )
 
