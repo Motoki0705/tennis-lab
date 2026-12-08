@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "1d50affcb6360a6600d0cf68d6a140272374880b58dffae78637e9b079d506eb",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/1881#issuecomment-6830037290"
+        }
+      ],
+      "evaluation": "request_changes",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "同じsession・gpt-6.1-sol / max、同じbranch/PR",
+          "expected_result": "修正commitと回帰テスト、対象HEADのCI成功",
+          "id": "3fa9bc42cdf54cd5bbf2892022875c0b",
+          "instruction": "3件を修正し、新媒体の経路を通す回帰テストを追加",
+          "operation": "continue_ai",
+          "summary": "再レビュー指摘pr-1927-1/2/3を同じworkerで修正",
+          "target": "#1881 PR #1927"
+        }
+      ],
+      "reason": "再レビュー run [private identifier]（HEAD 73242cc4）は前回2件の修正を確認し、#1883統合に伴うmajor 3件を指摘した（dispatcherのsource_urlから証拠用Issueを作業対象に渡す、improvementのreason_ref URLが親Issue番号のまま、完了後の再承認でも進捗概要が完了済み表示）。親は3件とも妥当と判断し、同じsol workerに修正させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "b03386e074b143c290eb807dc63c8162",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=7125212d44746e1aac9f5ed008d5058ce0af810303e88829b7259535d690dcda; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9db19b0b9b61445e9ad8ee5cbf6f2bf7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ad6b09541359408886a791938ef27251",
+      "delegation": null,
+      "issue": null,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T16:52:41.871602+00:00"
+      },
+      "recorded_at": "2026-11-12T16:52:41.871627+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

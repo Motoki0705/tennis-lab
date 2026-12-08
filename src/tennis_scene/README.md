@@ -58,7 +58,7 @@ dataset生成は実clipから入力を束縛し、設定中のサンプル動画
 storeの採用済みartifactは読み取り専用のHTML galleryで確認できます。
 
 ```bash
-.venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/annotations/tennis_scene --output <dir> [--videos]
+.venv/bin/python -m src.tennis_scene.scripts.visualize_component_store --store <clip>/scene --output <dir> [--videos]
 ```
 
 source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認する画面と、
@@ -136,7 +136,7 @@ meiji_4camでは、同じoverridesへ`people_models.runtime.dino_detector.precis
 実行中に登録されたclipは次回の対象になります。
 
 clipの全nodeが完成すると、共通のexportとdataset publisherがそのclipの
-`annotation.json`を[人物モデルの組合せに対応するstore](pipeline/README.md#成果物)に公開します。`continue_on_error=true`では、
+`annotation.json`を[クリップ内のscene store](pipeline/README.md#成果物)に公開します。`continue_on_error=true`では、
 `clip_too_long`などの入力・再構成失敗を記録し、そのclipの未完了nodeをblockedにして
 他のclipを続けます。共有モデルの読込・解放失敗、CUDA/deviceエラー、中断は実行を停止します。
 失敗が残ると終了コードは非0です。`continue_on_error=false`で最初の失敗時に停止できます。
@@ -208,9 +208,8 @@ CLIP は `person_appearance_features` の1280次元特徴を使います。上�
 連結は `clip.json` の `global_start_sec` 順に照合します。
 入力が欠けた場合は理由を `progress.json` に記録して、動画の連結結果の公開を止めます。
 完了時は各クリップで [SceneResult v5](#sceneresult-v5) を採用し、`source=auto_link` を記録します。
-動画の `annotations/tennis_scene/player_identity/<links SHA-256>/` に
+試合の `scene/player_identity/<links SHA-256>/` に
 `player_identity_links.json`、`identity_registry.json`、`identity_gallery.json` を置きます。
-recipe や人物モデルを選んだ場合は対応するサブディレクトリ内に保存します。
 `progress.json` の `player_identity_linking` には出力パス、ハッシュ、各クリップの結果が入ります。
 閾値を通過した行は `accepted`、照合を保留した行は `unresolved` です。
 公開の切替が中断された場合は、同じ動画の全クリップを指定して `run_video_batch` を再実行します。
@@ -339,30 +338,27 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 打球を選手へ帰属する際は、打者のローカルインデックスと元フレームで `player_frame_global_id_index[p, t]` を引き、
 `-1` の場合は集計を保留します。グローバル ID を照合する範囲は `identity_scope` です。
 
-### 明治4カメラの公開済み multiview-v6
+### 試合内の採用中の再構成
 
-公開版は `data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6` にあります。
-`manifest.json` の各クリップの `scene.path` を公開ルートから解決し、[`load_scene_result`](archive.py) で
-SceneResult v5 を読み込めます。選手観測の読み込みと集計は [analytics の手順](analytics/README.md#meiji-v6-player-observations) を参照してください。
+`data/tennis_multiview/matches/match_001/` の各 `clips/clip_NNN/scene/` を
+[`load_scene_result`](archive.py) に渡すと、採用中の再構成を読み込めます。
+`scene.json` は採用中のexportと、上流の追跡、検出、pose、校正、ボールなどの
+componentをSHA-256で結びます。試合全体を確認するときは
+`.venv/bin/python -m src.tennis_scene.match_manifest verify MATCH_DIRECTORY` を実行します。
 
-SceneResult v5 は GT を `source=annotation` として保持します。manifest と各 scene は同じ標準リンク文書の SHA-256 を参照します。
-[GT 文書と標準サイドカーの仕様](player_identity/README.md)
+自動連結のレジストリとリンクは `scene/player_identity/<links-sha256>/` に置きます。
+各クリップの完成マーカーが採用中のリンクのSHA-256を記録します。
+評価用の人物IDは `evaluation/player_identity.json` に置きます。
+[選手観測と集計](analytics/README.md#player-observations) · [リンク仕様](player_identity/README.md)
 
-各クリップの `scene/components/multiview_tracking/` には T2 の記述子と全トラックの配列を含めます。
-manifest の `tracking.path` は公開ルートからの相対パスです。`SHA256SUMS` と標準リンクが参照する
-`player_identities.tracking_annotation` の GT 文書から、公開物の追跡と選手 ID の対応を照合できます。
-上流の観測、骨格候補、校正・時刻合わせは SHA-256 参照で記録します。
-
-公開済みの `match_default` は `benchmarks/multiview-v6-identity/<manifest-sha256>/match_default/` にあります。
-
-| `videos/video_000/` のファイル | `schema` | フィールド |
+| ファイル | `schema` | フィールド |
 |---|---|---|
-| `identity_registry.json` | `tennis_scene.identity_registry.v1` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
-| `player_identity_links.json` | `tennis_scene.player_identity_links.v1` | 同じレジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`annotation_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
+| `identity_registry.json` | `tennis_scene.identity_registry` | `identity_scope`、`registry_version`、番号順の `registry_ids` |
+| `player_identity_links.json` | `tennis_scene.player_identity_links` | レジストリの3フィールド、`identity_registry_sha256`、`base_manifest_sha256`、`source`、`method`、`margin_kind`、`statuses`、`links` |
 
 `links` の各行は `clip_id` と、上記 `per_player` と同じフィールドを持ちます。
 クリップごとに `local_player_index` の順に並び、打者推定の `local_player_id` は `player_track_id` で照合します。
-[`load_player_identity_sidecars`](player_identity/sidecars.py) に manifest の2つの SHA-256 を渡すと、
+[`load_player_identity_sidecars`](player_identity/sidecars.py) に試合内のチェックサムを渡すと、
 ファイルとレジストリ参照、各クリップのリンク行を検証できます。`validate_scene(clip_id, scene)` はシーンの
 レジストリ、リンクファイルのハッシュ、P 軸順の行を照合します。
 

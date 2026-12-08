@@ -1,0 +1,177 @@
+{
+  "current_head": "5b4147ffde7e2e713bf4a0617fab685cb83b3c66",
+  "current_input_sha256": "6ffe1ac1b7091f8bd0e43d4186421afc9c4fc43a49a9d0cfaa6bd023f553a440",
+  "definitions": {},
+  "historical": {
+    "a00d8fbfbe2e17401d19716933912056106aa126": {
+      "observed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+      "recomputed_sha256": "eb0e2c77300511ebc693fcd1dd29dbfa44ffbe332aed6c3f8a8b3781589a539c",
+      "sequence_table_sha256": "a53bce50bf74f2291c1fb005a73218f0529fb8f7ef1f9822a677b73907f8398e"
+    },
+    "c42183e2ff2ba05252255431180e2531573b8149": {
+      "observed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+      "recomputed_sha256": "25a275abc0dd1ffc2360019643143b2ecbad1e48495c405fe4bd57405a652ae1",
+      "sequence_table_sha256": "32ab6724e090f81ac8afa5219cc75b48de3177ca3aa5b564dd51220352ded87e"
+    }
+  },
+  "input_policy": {
+    "mode": "reviewed_sequence",
+    "oracle_clip_boundaries": false,
+    "outcome_gt": {
+      "gt_sha256": "75eb7ed7bf7e40d06e5f569708783d1d186022165e45a30b17cf8913c3b47ed6",
+      "min_confidence": "high",
+      "sources": [
+        "human_reviewed",
+        "human_corrected"
+      ]
+    },
+    "sources": {
+      "events": [
+        "annotation"
+      ],
+      "hitter": [
+        "rule"
+      ],
+      "line_call": [
+        "geometry"
+      ],
+      "player_id": [
+        "auto_link"
+      ],
+      "point_winner": [
+        "projects_json"
+      ],
+      "score": [
+        "projects_json"
+      ],
+      "serve_attempt": [
+        "human_corrected",
+        "human_reviewed",
+        "match_sequence"
+      ],
+      "terminal_cause": [
+        "human_corrected",
+        "human_reviewed"
+      ]
+    }
+  },
+  "inputs": {
+    "ball_events": {
+      "byte_identical_across_heads": true,
+      "rows": 913,
+      "sha256": "5a264437e90ccdff7d5a5c21f950dd72352226bdbfd362ff6f0398bf80e4a52a"
+    },
+    "clips": {
+      "byte_identical_across_heads": true,
+      "rows": 69,
+      "sha256": "a5f132756295b4363323389b20e078bdcf497ce1fa465b94f2ff0054e1807788"
+    },
+    "court_net_profiles": {
+      "byte_identical_across_heads": true,
+      "rows": 1,
+      "sha256": "ec8aac0297c741d189962d27a59122b603d3805dc8f519751e5004e17194eecd"
+    },
+    "event_streams": {
+      "byte_identical_across_heads": true,
+      "rows": 69,
+      "sha256": "a4818899bfd2b0d33698dcda26884ebd4521c1d03d64fdbe7cf921eedbfca012"
+    },
+    "flight_arcs": {
+      "byte_identical_across_heads": true,
+      "rows": 982,
+      "sha256": "c3a18f520cc0ec3fbcb30944e17e44ca6caf4445b4e1704b9c48048f66cecf75"
+    },
+    "ingest_runs": {
+      "byte_identical_across_heads": true,
+      "rows": 1,
+      "sha256": "0ba5ddfa1ab25ae162cdd4a20a0238472127785293996b2ef32f62a54e12334d"
+    },
+    "match_contexts": {
+      "byte_identical_across_heads": true,
+      "rows": 1,
+      "sha256": "c89ec6330ca1881747df062877a765d29ba645c31423c77b03570e589c968740"
+    },
+    "match_sequence_options": {
+      "byte_identical_across_heads": true,
+      "rows": 485,
+      "sha256": "fe6dba2b93b7d0a4a1364befa35d052bc7afe1db0954345924bebf817229ac51"
+    },
+    "match_sequence_points": {
+      "byte_identical_across_heads": true,
+      "rows": 69,
+      "sha256": "e0bb32e653261f387d42a1a61e1875d64ec529801140f226e3ec8a697520dd3d"
+    },
+    "match_sequence_runs": {
+      "byte_identical_across_heads": false,
+      "rows": 1,
+      "sha256": "53885fb9cd40f18140072f1cc59afb037681c977d1a01decda88c1406a1f9407"
+    },
+    "match_sequence_transitions": {
+      "byte_identical_across_heads": true,
+      "rows": 159,
+      "sha256": "54f4fc4210215e5f078ecf39f1ebdb5cbef84475c0e48740723241c4b8057bde"
+    },
+    "net_plane_crossings": {
+      "byte_identical_across_heads": true,
+      "rows": 982,
+      "sha256": "25906685155d97001a6e3bff5f4223e4a31bd380dd11febcead87bd8097d1035"
+    },
+    "player_identity_maps": {
+      "byte_identical_across_heads": true,
+      "rows": 276,
+      "sha256": "559657f02fec6d650f081b51def60a1689d5c0af5e04596b284bdc99bda21dc9"
+    },
+    "point_outcome_gt_labels": {
+      "byte_identical_across_heads": true,
+      "rows": 69,
+      "sha256": "bab7327b5677f763b0129b357f3734347ff28c9746ecfe1ef5c4da80b11186e8"
+    },
+    "point_outcome_gt_releases": {
+      "byte_identical_across_heads": true,
+      "rows": 1,
+      "sha256": "10515eb3e114364043e8a2cf7532d874b0b19100861978befeed72e576889e23"
+    },
+    "point_outcome_gt_serve_attempts": {
+      "byte_identical_across_heads": true,
+      "rows": 94,
+      "sha256": "31ee982e4c555b98ba04fcfdef7e549f755f5efe1da7c561203d8a4fc3aaf75c"
+    },
+    "point_outcome_predictions": {
+      "byte_identical_across_heads": true,
+      "rows": 0,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "points": {
+      "byte_identical_across_heads": true,
+      "rows": 69,
+      "sha256": "cd0affbbd277d7303f222d33f0e5dd843f58c035220a880d1920af7e0f642429"
+    },
+    "serve_attempts": {
+      "byte_identical_across_heads": true,
+      "rows": 94,
+      "sha256": "2ffd14ddb5450c42c36fdc966578dee80a82c9e4188532038a8e76a088e12134"
+    },
+    "shot_attributions": {
+      "byte_identical_across_heads": true,
+      "rows": 330,
+      "sha256": "f19196bc4486bc904438f0852e1e1aebf8013b233b3f27d84749130c9c5239cd"
+    },
+    "shot_geometry_features": {
+      "byte_identical_across_heads": true,
+      "rows": 330,
+      "sha256": "86d691ca6d0bcb8429ace37f9adb8c6dace5cbce0ed8da9c9717a06176206355"
+    },
+    "shot_hitter_estimates": {
+      "byte_identical_across_heads": true,
+      "rows": 330,
+      "sha256": "aa7af770111c99992d10925b8cca40e35046a8fdd1cfe3df75d9b1e7de562757"
+    },
+    "team_pair_assignments": {
+      "byte_identical_across_heads": true,
+      "rows": 421,
+      "sha256": "9645c6bfd1f06512e1b71057a7e03208049db0fe4db2f4c654498546aedda342"
+    }
+  },
+  "only_changed_field": "match_sequence_runs.source_head",
+  "positioning_version": "player_position.v1/player_position_zone.v1"
+}

@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "66c6087aa665406e95aa57aa0742cba9",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.worker-log-status; artifact=command response; content_sha256=9260a21bc65c6daefb43463c420617a5f9c2c824971f40d0fec9d26d8cb0b3cd; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.worker-log-status: success; {\n  \"child\": 2010\n}",
+      "verifies": []
+    },
+    "id": "b438128eabb8462e98f92a2b4e37d2e5",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a56eb6cad20547a69c91f140f841ab73",
+      "delegation": null,
+      "issue": 2010,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T10:04:45.007085+00:00"
+      },
+      "recorded_at": "2026-11-14T10:04:45.007101+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -22,7 +22,7 @@ from src.tennis_scene.player_identity_schema import (
 )
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
-GALLERY_SCHEMA = "tennis_scene.player_identity_gallery.v1"
+GALLERY_SCHEMA = "tennis_scene.player_identity_gallery"
 Prototype = tuple[NDArray[np.float64], NDArray[np.bool_]]
 
 

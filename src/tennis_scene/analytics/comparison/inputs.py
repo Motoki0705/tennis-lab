@@ -1,4 +1,4 @@
-"""Pin the benchmark and align the validated analytics scopes by clip."""
+"""Pin the match inventory and align the validated analytics scopes by clip."""
 
 from __future__ import annotations
 
@@ -12,17 +12,14 @@ import numpy as np
 
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.geometry import MatchFormat
-from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
-from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.evaluation.match import read_match_splits
 from src.tennis_scene.human_annotation.project import MatchSettings
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.utils.physics.ball.events import match_event_pairs
 
-DATASET = "meiji_4cam"
-VIDEO = "video_000"
-# Same tolerance in frames as the frozen Meiji contact detector benchmark.
+# Match simultaneous contact labels to within two source frames.
 CONTACT_TOLERANCE_FRAMES = 2
 CONTACT_KINDS = ("shot", "bounce", "net")
 
@@ -36,74 +33,37 @@ class FrozenRelease:
 
     @classmethod
     def read(cls, root: Path, manifest_sha256: str) -> FrozenRelease:
-        pin = sha256_value(manifest_sha256, "manifest-sha256")
-        manifest = read_pinned_json(root / "manifest.json", pin)
-        entries = manifest["clips"]
-        rows = {row["clip_id"]: row for row in entries}
-        if len(rows) != len(entries) or not manifest["benchmark_id"].startswith(
-            f"{DATASET}/"
-        ):
-            raise ValueError("Expected one fixed Meiji 4-camera release")
-        splits = {
-            clip_id: split
-            for split in SPLIT_COUNTS
-            for clip_id in manifest["splits"][split]["clip_ids"]
-        }
-        if (
-            splits.keys() != rows.keys()
-            or Counter(splits.values()) != SPLIT_COUNTS
-            or any(
-                len(manifest["splits"][split]["clip_ids"]) != count
-                for split, count in SPLIT_COUNTS.items()
-            )
-        ):
-            raise ValueError("Expected the fixed disjoint 47/11/11 split")
+        inventory = read_match_inventory(root, manifest_sha256=manifest_sha256)
+        layout = inventory.layout
+        splits, digest = read_match_splits(layout)
+        if digest != inventory.reference(layout.evaluation_splits_json)["sha256"]:
+            raise ValueError("Evaluation splits differ from the match checksums")
+        assignments = splits.assignments()
+        rows = dict(inventory.clips)
         timeline = {}
-        for clip_id, row in rows.items():
-            ref = row["clip_json"]
-            clip_path = (root / ref["path"]).resolve(strict=True)
-            if not clip_path.is_relative_to(root.resolve()):
-                raise ValueError("Clip manifest escapes the release root")
-            clip = read_pinned_json(clip_path, ref["sha256"])
-            if (
-                clip["dataset_id"],
-                clip["video_id"],
-                clip["clip_id"],
-                clip["fps"],
-                clip["num_frames"],
-            ) != (
-                DATASET,
-                VIDEO,
-                clip_id,
-                row["fps"],
-                row["frames"],
-            ):
-                raise ValueError(
-                    f"Clip manifest identity differs from release: {clip_id}"
-                )
+        for clip_id in rows:
+            clip = inventory.clip_manifest(clip_id)
+            clock = inventory.read_json(clip.manifest_path)
             timeline[clip_id] = (
-                splits[clip_id],
-                row["fps"],
-                row["frames"],
-                clip["global_start_sec"],
-                clip["global_end_sec"],
+                assignments[clip.clip_name], clip.fps, clip.num_frames,
+                clock["global_start_sec"], clock["global_end_sec"],
             )
         spans = sorted((t[3], t[4]) for t in timeline.values())
         if any(start >= end for start, end in spans) or any(
             left[1] > right[0] for left, right in zip(spans, spans[1:], strict=False)
         ):
             raise ValueError("Oracle comparison requires disjoint source intervals")
-        return cls(root, pin, rows, timeline)
+        return cls(layout.root, inventory.manifest_sha256, rows, timeline)
 
     def validate(self, tables: Tables, policy: InputPolicy, *, oracle: bool) -> None:
         [run] = tables["ingest_runs"]
         if (run["dataset_id"], run["video_id"], run["v4_manifest_sha256"]) != (
-            DATASET,
-            VIDEO,
+            self.root.name,
+            self.root.name,
             self.manifest_sha256,
         ) or policy.oracle_clip_boundaries != oracle:
             raise ValueError(
-                "Analytics scope differs from the pinned release or requested boundaries"
+                "Analytics scope differs from the pinned match or requested boundaries"
             )
         rows = tables["clips"]
         inventory = {
@@ -117,12 +77,12 @@ class FrozenRelease:
             for row in rows
         }
         if len(rows) != len(self.timeline) or inventory != self.timeline:
-            raise ValueError("Analytics clip timeline differs from the pinned release")
+            raise ValueError("Analytics clip timeline differs from the pinned match")
         if oracle and Counter(point["clip_id"] for point in tables["points"]) != {
             clip["id"]: 1 for clip in rows
         }:
             raise ValueError(
-                "Oracle comparison requires one stored point per benchmark clip"
+                "Oracle comparison requires one stored point per match clip"
             )
         if Counter(stream["clip_id"] for stream in tables["event_streams"]) != {
             clip["id"]: 1 for clip in rows
@@ -131,11 +91,11 @@ class FrozenRelease:
         for clip in rows:
             pinned = self.rows[clip["clip_id"]]
             metadata = clip["metadata_json"]
-            if metadata["clip_json"]["sha256"] != pinned["clip_json"]["sha256"] or (
+            if metadata["clip_json"]["sha256"] != pinned["clip"]["sha256"] or (
                 metadata["scene_index"]["sha256"] != pinned["scene"]["sha256"]
             ):
                 raise ValueError(
-                    f"Analytics clip pins differ from release: {clip['clip_id']}"
+                    f"Analytics clip pins differ from match: {clip['clip_id']}"
                 )
 
 

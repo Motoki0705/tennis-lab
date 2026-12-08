@@ -1,4 +1,4 @@
-"""Pinned SceneResult v5 identity inputs for an existing V4 ingest."""
+"""Identity and event observations from a reconstructed match."""
 
 from __future__ import annotations
 
@@ -6,16 +6,15 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import file_digest
-from math import isclose, isfinite
+from math import isclose
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from src.tennis_scene.analytics.hitter_v4 import FileRef
-from src.tennis_scene.analytics.ingest.input_files import sha256_value
+from src.tennis_scene.analytics.ingest.input_files import FileRef
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import TIME_TOLERANCE_SEC
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_STATUS,
@@ -25,10 +24,10 @@ from src.tennis_scene.ball_event_schema import (
     BALL_EVENT_FIELDS,
     validate_ball_event_columns,
 )
-from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.tennis_scene.player_identity.sidecars import (
     PlayerIdentitySidecars,
-    load_player_identity_sidecars,
+    read_match_identity_sidecars,
 )
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.schema import SceneResult
@@ -207,105 +206,27 @@ class IdentityBenchmark:
         cls, root: Path, manifest_sha256: str, *,
         sidecars: PlayerIdentitySidecars | None = None,
     ) -> IdentityBenchmark:
-        root = root.resolve()
-        pin = sha256_value(manifest_sha256, "identity benchmark manifest")
-        manifest = FileRef(root / "manifest.json", pin).read_json()
-        if (
-            manifest["schema"] != "tennis_multiview_benchmark_v1"
-            or manifest["scene_schema_version"] != 5
-        ):
-            raise ValueError("Expected a SceneResult v5 benchmark manifest")
-
+        inventory = read_match_inventory(root, manifest_sha256=manifest_sha256)
+        release = read_annotated_match(root, manifest_sha256=manifest_sha256)
+        if release.scene_schema_version != 5:
+            raise ValueError("Identity reads require the adopted scene to include player IDs")
         if sidecars is None:
-            identity = manifest["player_identities"]
-            registry = FileRef.from_manifest(root, identity["identity_registry"])
-            links = FileRef.from_manifest(root, identity["player_identity_links"])
-            sidecars = load_player_identity_sidecars(
-                registry.path,
-                links.path,
-                registry_sha256=registry.sha256,
-                links_sha256=links.sha256,
-            )
-
-        splits: dict[str, str] = {}
-        for split in SPLITS:
-            section = manifest["splits"][split]
-            if len(section["clip_ids"]) != section["clips"]:
-                raise ValueError(
-                    f"Identity benchmark has an inconsistent {split} clip count"
-                )
-            for clip_id in section["clip_ids"]:
-                if clip_id in splits:
-                    raise ValueError(
-                        f"Duplicate identity benchmark split entry: {clip_id}"
-                    )
-                splits[clip_id] = split
+            sidecars = read_match_identity_sidecars(inventory)
+        if sidecars.registry["identity_scope"] != inventory.layout.match_id:
+            raise ValueError("Identity links belong to a different match")
 
         clips = {}
-        for row in manifest["clips"]:
-            clip = _clip(root, row, splits)
-            if clip.clip_id in clips:
-                raise ValueError(f"Duplicate identity benchmark clip: {clip.clip_id}")
-            clips[clip.clip_id] = clip
-        if clips.keys() != splits.keys() or clips.keys() != sidecars.per_clip.keys():
-            raise ValueError(
-                "Identity benchmark clips differ from the split or sidecar inventory"
+        for clip in release.clips:
+            provenance = clip.provenance
+            clips[clip.clip_id] = IdentityClip(
+                clip.clip_id, clip.split, clip.clip.num_frames, clip.clip.fps,
+                clip.global_start_sec, clip.global_end_sec,
+                FileRef.from_manifest(inventory.layout.root, provenance["scene_index"]),
+                FileRef.from_manifest(inventory.layout.root, provenance["scene_npz"]),
+                FileRef.from_manifest(inventory.layout.root, provenance["scene_metadata"]),
+                FileRef.from_manifest(inventory.layout.root, provenance["event_detection"]),
+                provenance["annotation_provenance"]["annotation_sha256"],
             )
-        return cls(manifest["benchmark_id"].split("/")[0], pin, sidecars, clips)
-
-
-def _clip(root: Path, row: dict[str, Any], splits: dict[str, str]) -> IdentityClip:
-    clip_id, frames, fps = row["clip_id"], row["frames"], row["fps"]
-    split_clip_id(clip_id)
-    if type(frames) is not int or frames < 1 or not isfinite(fps) or fps <= 0:
-        raise ValueError(f"{clip_id}: invalid identity benchmark clip timeline")
-    source = FileRef.from_manifest(root, row["clip_json"]).read_json()
-    start, end = source["global_start_sec"], source["global_end_sec"]
-    if (
-        (source["clip_id"], source["num_frames"], source["fps"])
-        != (clip_id, frames, fps)
-        or any(
-            type(value) not in (int, float) or not isfinite(value)
-            for value in (start, end)
-        )
-        or not 0 <= start < end
-    ):
-        raise ValueError(f"{clip_id}: invalid clip.json source timeline")
-    index = FileRef.from_manifest(root, row["scene"])
-    index_doc = index.read_json()
-    export = index_doc["exports"]["scene"]
-    index_root = index.path.parent
-    if (
-        index.path.name != "scene.json"
-        or index_doc["schema"] != "tennis_scene_index_v1"
-        or index_doc["source"]["clip_id"] != clip_id
-        or index_doc["artifacts"]["event_detection"] != row["ball_events"]["component"]
-        or export["inputs"]["event_detection"] != row["ball_events"]["component"]
-    ):
-        raise ValueError(f"{clip_id}: invalid v5 scene index lineage")
-    exports = []
-    for role in ("scene", "metadata"):
-        reference = FileRef.from_manifest(
-            root, row["exports"][f"scene/{role}"], within=index_root
-        )
-        if reference != FileRef.from_manifest(index_root, export["files"][role]):
-            raise ValueError(f"{clip_id}: scene index and manifest disagree on {role}")
-        exports.append(reference)
-    scene, metadata = exports
-    if scene.path.suffix != ".npz" or metadata.path != scene.path.with_suffix(
-        ".metadata.json"
-    ):
-        raise ValueError(f"{clip_id}: invalid v5 archive and metadata paths")
-    return IdentityClip(
-        clip_id,
-        splits[clip_id],
-        frames,
-        fps,
-        float(start),
-        float(end),
-        index,
-        scene,
-        metadata,
-        FileRef.from_manifest(index_root, row["ball_events"]["component"], within=root),
-        sha256_value(row["ball_events"]["annotation_sha256"], "annotation_sha256"),
-    )
+        if clips.keys() != sidecars.per_clip.keys():
+            raise ValueError("Identity links and reconstructed clips have different inventories")
+        return cls(inventory.layout.match_id, inventory.manifest_sha256, sidecars, clips)

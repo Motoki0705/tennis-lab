@@ -1,0 +1,76 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "959567149eae9a31b9fa4fba9ce4b7380e7b8ca3c0ae1542c8b4f24b5d626d67",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/1881#issuecomment-6818440539"
+        }
+      ],
+      "evaluation": "adopt",
+      "inputs": [
+        "8e10e235e42141c6ba1aea91e855d541"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "新しい委任・gpt-6.1-sol / max、同じworktree/branchを再利用",
+          "expected_result": "CI成功のPR 1と、受入条件の証拠・未確認事項の報告",
+          "id": "12e6798c0af74fed8030fd90c9eb00ac",
+          "instruction": "証拠用Issueの作成・特定・検証、旧親コメントと証拠Issueを読む共通reader、Issue列挙ツールからの除外を実装し、writerは従来経路のままPRを作る",
+          "operation": "start_ai",
+          "summary": "PR 1（証拠用Issueの保存・共通reader・旧コメント読取互換）をsol workerで実装する",
+          "target": "#1881 codex/parent-comment-curation"
+        }
+      ],
+      "reason": "planning報告の棚卸し・読取互換・2PR分割を採用する。証拠の保存先は、人間の選択により、worker推奨の専用Git ref＋証拠PR receiptではなく、親ごとの証拠専用Issueへ機械マーカーコメントを置く方式とする（既存の同publisher検証を再利用でき変更が小さい）。実装workerのモデルは人間の指示で既定のgpt-6.1-sol / maxとし、新しい委任で起動する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [
+        "tmp/1881-plan の棚卸し・対応表・テスト計画・取得済みコメント資料"
+      ],
+      "source": {
+        "actor_key": "b03386e074b143c290eb807dc63c8162",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=7528dd8c26008c9f5ffcdd5b087f113cbadd1c9de274aa38ea45ec48a9dd87a5; private evidence"
+          }
+        ],
+        "kind": "human_instruction"
+      },
+      "unresolved": [
+        "6件・320コメントの意味分類と適用後の投稿数（PR 2で確定）"
+      ]
+    },
+    "id": "8a7f7338a64a4895b1ae6d76061d937f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cc15d1ee8b534abfa90efdb2336f8b79",
+      "delegation": null,
+      "issue": null,
+      "parent": 1881,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-12T09:29:39.061496+00:00"
+      },
+      "recorded_at": "2026-11-12T09:29:39.061532+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -401,13 +401,18 @@ def observe(directory: Path, slot: dict[str, Any]) -> dict[str, Any]:
         from lib.agent_output import OutputSchema
 
         final = directory / "agent-runtime/final.md"
-        OutputSchema(
+        schema = OutputSchema(
             directory / "agent-runtime/output-schema.json", agent="codex"
-        ).validate(read(final))
+        )
+        if schema.sha256 != runtime["contract"].get("json_schema_sha256"):
+            raise ValueError("review schema differs from the completed launch")
         raw = read(final)
+        schema.validate(raw)
         targets = [int(slot["case_id"].removeprefix("pr-"))]
         if "blockers" in raw:
-            candidate = parse_output(final.read_text(), targets)
+            candidate = parse_output(
+                final.read_text(), targets, schema_digest=schema.sha256
+            )
         elif "major" in raw:
             # Reproduce the original observation digest after PR normalization.
             archived = parse_archived_output(final.read_text(), targets)

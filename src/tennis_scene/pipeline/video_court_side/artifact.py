@@ -35,8 +35,9 @@ from src.tennis_scene.pipeline.video_court.policy import (
 from src.tennis_scene.pipeline.video_court.store import VideoCourtArtifact
 from src.utils.io import json_value
 
-SCHEMA = "video_court_side_v1"
-DIAGNOSTICS_SCHEMA = "video_court_side_diagnostics_v1"
+SCHEMA = "video_court_side"
+SCHEMA_VERSION = 1
+DIAGNOSTICS_SCHEMA = "video_court_side_diagnostics"
 
 
 def shared_calibration_digest(source: ClipSource, calibration: CourtCalibrationOutput, court: VideoCourtArtifact) -> str:
@@ -96,6 +97,7 @@ class ClipMeasurement:
 @dataclass(frozen=True)
 class VideoSideDecision:
     schema: str
+    schema_version: int
     dataset_id: str
     video_id: str
     court_digest: str
@@ -114,7 +116,7 @@ class VideoSideDecision:
 
     def document(self) -> dict[str, Any]:
         value: dict[str, Any] = json_value(self)
-        # Legacy v1 documents imply ball evidence and keep their original digest.
+        # The schema's default evidence is the ball trajectory.
         if self.evidence == "ball":
             del value["evidence"]
         return value
@@ -131,11 +133,17 @@ class VideoCourtSideArtifact:
     def load(cls, directory: Path, digest: str) -> VideoCourtSideArtifact:
         directory = directory.resolve()
         raw = load_document(directory, digest)
+        if raw.get("schema") != SCHEMA or raw.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError("Unknown shared court side artifact schema")
         decision: VideoSideDecision = restore_type({"evidence": "ball", **raw}, VideoSideDecision)
-        if decision.schema != SCHEMA or raw != decision.document():
+        if raw != decision.document():
             raise ValueError("Unknown shared court side artifact schema")
         diagnostics = load_document(directory, decision.diagnostics_digest)
-        if set(diagnostics) != {"schema", "clips"} or diagnostics["schema"] != DIAGNOSTICS_SCHEMA:
+        if (
+            set(diagnostics) != {"schema", "schema_version", "clips"}
+            or diagnostics["schema"] != DIAGNOSTICS_SCHEMA
+            or diagnostics["schema_version"] != SCHEMA_VERSION
+        ):
             raise ValueError("Invalid standalone court side diagnostics")
         clips: dict[str, ClipMeasurement] = restore_type(diagnostics["clips"], dict[str, ClipMeasurement])
         members = set(clips)
@@ -151,7 +159,7 @@ class VideoCourtSideArtifact:
         if load_document(self.directory, self.digest) != self.decision.document():
             raise ValueError("Shared court side decision changed")
         diagnostics = load_document(self.directory, self.decision.diagnostics_digest)
-        if diagnostics != {"schema": DIAGNOSTICS_SCHEMA, "clips": json_value(self.clips)}:
+        if diagnostics != {"schema": DIAGNOSTICS_SCHEMA, "schema_version": SCHEMA_VERSION, "clips": json_value(self.clips)}:
             raise ValueError("Standalone court side diagnostics changed")
 
     def check_court(self, court: VideoCourtArtifact, court_policy: str) -> None:

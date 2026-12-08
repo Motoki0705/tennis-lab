@@ -92,6 +92,7 @@ def _sidecar_spans(
                 else row["frame_intervals"][index]["global_player_id"]
             )
             evidence: dict[str, Any] = {
+                "local_player_index": p,
                 "sidecar_row": {"clip_id": clip_id, "local_player_index": p},
                 "identity_status": row["status"],
                 "purity": row["purity"],
@@ -102,8 +103,6 @@ def _sidecar_spans(
             }
             if include_frame_intervals:
                 evidence["sidecar_frame_interval_index"] = index
-            else:
-                evidence["local_player_index"] = p
             spans.append(IdentitySpan(p, track, start, end, gid, evidence))
     return spans
 

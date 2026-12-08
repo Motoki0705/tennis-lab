@@ -37,6 +37,7 @@ from src.utils.io import json_value, write_json_atomic
 from .artifact import (
     DIAGNOSTICS_SCHEMA,
     SCHEMA,
+    SCHEMA_VERSION,
     ClipMeasurement,
     SideAssessment,
     VideoCourtSideArtifact,
@@ -105,7 +106,7 @@ def build_video_court_side(
         if pin.evidence != kind:
             raise ValueError(f"Pinned court side evidence differs from the build settings: {clip}")
         court.check_source(pin.source)
-    identity: dict[str, Any] = dict(schema=SCHEMA, dataset_id=court.manifest["dataset_id"], video_id=court.manifest["video_id"],
+    identity: dict[str, Any] = dict(schema=SCHEMA, schema_version=SCHEMA_VERSION, dataset_id=court.manifest["dataset_id"], video_id=court.manifest["video_id"],
                     court_digest=court.digest, court_drift_digest=drift_identity(court).get("artifact_digest"),
                     thresholds=json_value(thresholds), max_frames=max_frames,
                     implementation=code_identity, input_revisions={clip: pin.digest for clip, pin in stores.items()},
@@ -137,7 +138,10 @@ def build_video_court_side(
         court.verify()
         for pin in stores.values():
             pin.assert_current()
-        diagnostics = publish_document(directory, {"schema": DIAGNOSTICS_SCHEMA, "clips": json_value(per_clip)}, repair=rebuild)
+        diagnostics = publish_document(
+            directory, {"schema": DIAGNOSTICS_SCHEMA, "schema_version": SCHEMA_VERSION, "clips": json_value(per_clip)},
+            repair=rebuild,
+        )
         decision = VideoSideDecision(**identity, calibration_digest=geometry, camera_ids=pooled.camera_ids,
                                      reference_camera=pooled.reference_camera, shared=SideAssessment.judge(pooled, thresholds),
                                      diagnostics_digest=diagnostics)

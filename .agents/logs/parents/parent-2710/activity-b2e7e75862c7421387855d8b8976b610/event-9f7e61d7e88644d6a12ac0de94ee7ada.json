@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "0a741f402b6349e5baaf972eb3ffee19"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "CPU中心。生成は投入しない。GPU jobは必要な分だけ約60分以内",
+          "expected_result": "欠損を横切る影の実在／偽の割合、#3193更新",
+          "id": "aeb130f6486646f9ade073af84a7c94c",
+          "instruction": "A3の欠損16点・A1の欠損4点・対照の交点で影境界の遮蔽源を分類し、拡大図を作る",
+          "operation": "continue_ai",
+          "summary": "sun担当が欠損交点を横切る影の遮蔽源を直射v2と同じ分類で特定する",
+          "target": "helper sun"
+        }
+      ],
+      "reason": "A3はプレー面の89.66%を編集できたが欠損16/88で不合格。対応点の変位p95は0.183 pxで、欠損の主因は白線を横切る影の境界と読める。人間に影を含む編集のQAの扱いを判断してもらう前に、その影が実在の物の影か偽の影かを分類する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=51d19355434c99437682362b5c50cd94d412a692879b9b90dd4dbac38ccd58ff; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9f7e61d7e88644d6a12ac0de94ee7ada",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b2e7e75862c7421387855d8b8976b610",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T01:44:35.027728+00:00"
+      },
+      "recorded_at": "2026-12-05T01:44:35.027758+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

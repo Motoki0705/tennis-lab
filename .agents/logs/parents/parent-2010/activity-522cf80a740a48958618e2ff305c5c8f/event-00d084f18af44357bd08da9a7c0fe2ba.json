@@ -1,0 +1,82 @@
+{
+  "record": {
+    "data": {
+      "action_id": "01de51001c2a4af48f2e1cc46065196b",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.delegate; artifact=command response; content_sha256=c4a72db79a3078d2431c9ed4cb1d3256ed929a592f1e3534437da809fc217204; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.delegate: success; {\n  \"action\": \"launch\",\n  \"agent\": \"codex\",\n  \"branch\": \"codex/registry-lock-io\",\n  \"child\": 2010,\n  \"delegated\": true,\n  \"parent\": 2010\n}",
+      "verifies": []
+    },
+    "id": "00d084f18af44357bd08da9a7c0fe2ba",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "522cf80a740a48958618e2ff305c5c8f",
+      "delegation": {
+        "key": "d-86098866fadd44f7848dd9646d38a789",
+        "turn": 1
+      },
+      "issue": 2010,
+      "parent": 2010,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-14T09:19:12.603278+00:00"
+      },
+      "recorded_at": "2026-11-14T09:19:12.603299+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

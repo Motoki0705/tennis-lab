@@ -1,0 +1,72 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "69c541c2209dbc69cb9ac8906245e80c0deee34a5ed632010e19b47935a18303",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3755"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "c2285a789f9a463c94a089ef01ee7137",
+          "instruction": "Execute parent.delegate",
+          "operation": "start_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3755"
+        }
+      ],
+      "reason": "子Issueにない文脈だけを書きます。\n\n- 実環境のstateは `[local path]` 配下です。読み取り専用で扱い、計測には写しを使ってください。実環境の定期回収unitは親が止めています。有効化・実行はしないでください。\n- 並行して #3743（親CLIの応答による案内）のワーカーが親CLI全体の応答を変更しています。競合したら取り込んでください。\n- worktreeのコードは `tl --dev <worktree> <entry>` で試せます。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0ee91482b77544a0b752cdad1874750b",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=4828acc2ff42a9adfc628bd58795a5d2497f7f2fc9ec4cabb363953ac160ffb9; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "2eefacb42cbc4acb9968b5722bab06d5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "db7c1645e18143eda4e7c6b9b644f82b",
+      "delegation": null,
+      "issue": 3755,
+      "parent": 3700,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T12:17:05.819534+00:00"
+      },
+      "recorded_at": "2026-12-07T12:17:05.819551+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {
+      "home": 1
+    },
+    "replacements": 1,
+    "version": 2
+  }
+}

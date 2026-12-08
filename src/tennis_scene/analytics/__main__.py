@@ -171,7 +171,7 @@ def _parser() -> argparse.ArgumentParser:
     positioning = commands.add_parser(
         "positioning", help="store positions from a pinned reviewed doubles sequence"
     )
-    positioning.add_argument("--benchmark", required=True, type=Path)
+    positioning.add_argument("--match-directory", required=True, type=Path)
     positioning.add_argument("--manifest-sha256", required=True)
     positioning.add_argument("--match-context", required=True, type=_positive_int)
     positioning.add_argument("--owner-team", required=True, type=_positive_int)
@@ -258,14 +258,11 @@ def _parser() -> argparse.ArgumentParser:
     for fact_command in (fact_export, fact_read):
         fact_command.add_argument("--terminal-gt-sha256", help="select the reviewed sequence binding")
     fact_audit.add_argument("--reference-match-context", type=_positive_int)
-    fact_audit.add_argument("--benchmark", type=Path, required=True)
+    fact_audit.add_argument("--match-directory", type=Path, required=True)
     fact_audit.add_argument("--manifest-sha256", required=True)
-    fact_audit.add_argument("--data-root", type=Path, required=True)
     fact_audit.add_argument("--terminal-gt-sha256", required=True)
     fact_audit.add_argument("--terminal-gt-sources", default="human_reviewed,human_corrected")
     fact_audit.add_argument("--terminal-gt-min-confidence", choices=("high", "medium", "low"), default="high")
-    fact_audit.add_argument("--hitter-reference", type=Path, required=True)
-    fact_audit.add_argument("--hitter-reference-sha256", required=True)
     fact_audit.add_argument("--scenes-output", type=Path)
     fact_audit.add_argument("--policy", type=Path)
     fact_audit.add_argument("--comparison-output", type=Path)
@@ -295,10 +292,8 @@ def _parser() -> argparse.ArgumentParser:
     hitter = commands.add_parser(
         "hitter", help="store hitter estimates for a pinned ingest"
     )
-    hitter.add_argument("--benchmark", required=True, type=Path)
-    hitter.add_argument(
-        "--manifest-sha256", help="required for an ingested SceneResult v5 release"
-    )
+    hitter.add_argument("--match-directory", required=True, type=Path)
+    hitter.add_argument("--manifest-sha256", help="expected match manifest SHA-256")
     hitter.add_argument("--ingest-run", required=True, type=_positive_int)
     hitter.add_argument("--owner-team", required=True, type=_positive_int)
 
@@ -311,18 +306,11 @@ def _parser() -> argparse.ArgumentParser:
     store.add_argument(
         "--terminal-gt-sha256", help="expected digest of the composed match outcomes",
     )
-    store.add_argument(
-        "--benchmark",
-        required=True,
-        type=Path,
-        help="the ingested release, whose manifest pins the GT's annotation lineage",
-    )
     store.add_argument("--manifest-sha256", required=True)
     store.add_argument("--ingest-run", required=True, type=_positive_int)
     store.add_argument("--owner-team", required=True, type=_positive_int)
     store.add_argument("--match-directory", required=True, type=Path, help="Match with AI estimates and human reviews")
     store.add_argument("--annotation-sha256", help="SHA-256 of the four match annotation files")
-    store.add_argument("--data-root", type=Path, help="Root of the ledger's source paths")
     line_calls = gt_commands.add_parser(
         "line-calls",
         help="evaluate geometric line calls by reference source under a GT policy",
@@ -334,10 +322,8 @@ def _parser() -> argparse.ArgumentParser:
     identity = commands.add_parser(
         "identity", help="store v5 identities, court pairs and confirmed serve attempts"
     )
-    identity.add_argument("--benchmark", required=True, type=Path)
+    identity.add_argument("--match-directory", required=True, type=Path)
     identity.add_argument("--manifest-sha256", required=True)
-    identity.add_argument("--auto-identity-dir", type=Path)
-    identity.add_argument("--identity-links-sha256")
     identity.add_argument("--ingest-run", required=True, type=_positive_int)
     identity.add_argument("--owner-team", required=True, type=_positive_int)
     _format_arg(identity)
@@ -480,25 +466,19 @@ def _run(args: argparse.Namespace) -> None:
             policy = _outcome_gt_policy(args)
             assert policy is not None
             write_json(sys.stdout, store_positioning(
-                engine, args.benchmark, owner_team_id=args.owner_team,
+                engine, args.match_directory, owner_team_id=args.owner_team,
                 match_context_id=args.match_context, manifest_sha256=args.manifest_sha256,
                 outcome_gt=policy,
             ))
             return
         if args.command == "identity":
             from src.tennis_scene.analytics.db.identity import store_identity
-            from src.tennis_scene.analytics.ingest.auto import read_auto_identities
 
-            if (args.auto_identity_dir is None) != (args.identity_links_sha256 is None):
-                raise ValueError("Supply both --auto-identity-dir and --identity-links-sha256")
-            sidecars = None if args.auto_identity_dir is None else read_auto_identities(
-                args.auto_identity_dir, args.identity_links_sha256, args.manifest_sha256
-            )
             with engine.begin() as transaction:
                 report = store_identity(
-                    transaction, args.benchmark,
+                    transaction, args.match_directory,
                     manifest_sha256=args.manifest_sha256, ingest_run_id=args.ingest_run,
-                    owner_team_id=args.owner_team, external_sidecars=sidecars,
+                    owner_team_id=args.owner_team,
                 )
             if args.format == "json":
                 write_json(sys.stdout, report)
@@ -539,12 +519,10 @@ def _run(args: argparse.Namespace) -> None:
                     transaction,
                     args.match_directory,
                     gt_sha256=args.terminal_gt_sha256,
-                    benchmark=args.benchmark,
                     manifest_sha256=args.manifest_sha256,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
                     annotation_sha256=args.annotation_sha256,
-                    data_root=args.data_root,
                 )
             write_json(sys.stdout, report)
             return
@@ -554,7 +532,7 @@ def _run(args: argparse.Namespace) -> None:
             with engine.begin() as transaction:
                 report = store_hitters(
                     transaction,
-                    args.benchmark,
+                    args.match_directory,
                     ingest_run_id=args.ingest_run,
                     owner_team_id=args.owner_team,
                     manifest_sha256=args.manifest_sha256,

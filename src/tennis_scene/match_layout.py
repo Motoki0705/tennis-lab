@@ -12,6 +12,7 @@ from pathlib import Path
 
 MATCHES_DIRECTORY = Path("tennis_multiview", "matches")
 CLIP_MANIFEST_FILENAME = "clip.json"
+SCENE_DIRECTORY = "scene"
 HUMAN_AUTHOR = "human"
 _MATCH_ID = re.compile(r"match_[0-9]{3,}")
 _CLIP_NAME = re.compile(r"clip_[0-9]{3,}")
@@ -65,6 +66,14 @@ class MatchLayout:
     @property
     def match_json(self) -> Path:
         return self.root / "match.json"
+
+    @property
+    def manifest_json(self) -> Path:
+        return self.root / "manifest.json"
+
+    @property
+    def checksums(self) -> Path:
+        return self.root / "SHA256SUMS"
 
     @property
     def raw_dir(self) -> Path:
@@ -147,8 +156,37 @@ class MatchLayout:
     def clip_id(self, name: str) -> str:
         return f"{self.match_id}/{validate_clip_name(name)}"
 
+    def clip_name(self, clip_id: str) -> str:
+        match_id, name = split_match_clip_id(clip_id)
+        if match_id != self.match_id:
+            raise ValueError(f"{clip_id}: clip ID does not belong to {self.match_id}")
+        return name
+
     def clip_json(self, name: str) -> Path:
         return self.clip_dir(name) / CLIP_MANIFEST_FILENAME
+
+    def clip_scene_dir(self, name: str) -> Path:
+        return self.clip_dir(name) / SCENE_DIRECTORY
+
+    @property
+    def shared_scene_dir(self) -> Path:
+        return self.root / SCENE_DIRECTORY
+
+    @property
+    def court_store(self) -> Path:
+        return self.shared_scene_dir / "court"
+
+    @property
+    def court_side_store(self) -> Path:
+        return self.shared_scene_dir / "court_side"
+
+    @property
+    def court_drift_store(self) -> Path:
+        return self.shared_scene_dir / "court_drift"
+
+    @property
+    def player_identity_store(self) -> Path:
+        return self.shared_scene_dir / "player_identity"
 
     def clip_video(self, name: str, camera_id: str) -> Path:
         return self.clip_dir(name) / "media" / camera_filename(camera_id)

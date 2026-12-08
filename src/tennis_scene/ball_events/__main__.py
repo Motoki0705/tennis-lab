@@ -1,16 +1,12 @@
-"""Run the rules on every scene in a pinned multiview benchmark."""
+"""Run the event rules on the adopted scenes of a reconstructed match."""
 
 from __future__ import annotations
 
 import argparse
-import json
-import re
 import subprocess
 from dataclasses import asdict, dataclass
 from hashlib import sha256
-from math import isfinite
 from pathlib import Path
-from typing import Any
 from zipfile import BadZipFile
 
 import numpy as np
@@ -23,6 +19,7 @@ from src.tennis_scene.ball_events.rules import (
     BallEvent,
     RuleThresholds,
 )
+from src.tennis_scene.match_manifest import read_match_inventory
 from src.utils.checksum import FileIntegrityError
 from src.utils.configuration import (
     BoundaryPathField,
@@ -37,14 +34,11 @@ from src.utils.configuration.output_layout import new_run_id, task_output_path
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-_SHA256 = re.compile(r"[0-9a-f]{64}")
-_CLIP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
-
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.rule_ball_events",
     fields=(
         BoundaryPathField(
-            "benchmark",
+            "match_directory",
             PathRole.DATA,
             PathDirection.INPUT,
             PathKind.DIRECTORY,
@@ -71,62 +65,20 @@ class _Clip:
     scene_sha256: str
 
 
-def _read_benchmark(
-    root: Path, manifest_sha256: str, clip_ids: list[str] | None
-) -> tuple[str, list[_Clip]]:
-    data = (root / "manifest.json").read_bytes()
-    if sha256(data).hexdigest() != manifest_sha256:
-        raise ValueError("Benchmark manifest SHA-256 mismatch")
-    document = json.loads(data)
-    if (
-        not isinstance(document, dict)
-        or document.get("schema") != "tennis_multiview_benchmark_v1"
-        or not isinstance(document.get("benchmark_id"), str)
-        or not isinstance(document.get("clips"), list)
-        or not isinstance(document.get("totals"), dict)
-        or len(document["clips"]) != document["totals"].get("clips")
-        or not document["clips"]
-    ):
-        raise ValueError("Invalid multiview benchmark manifest")
-    clips: dict[str, _Clip] = {}
-    for row in document["clips"]:
-        clip = _clip_from_row(root, row)
-        if clip.clip_id in clips:
-            raise ValueError(f"Duplicate clip ID: {clip.clip_id}")
-        clips[clip.clip_id] = clip
-    if clip_ids is None:
-        return str(document["benchmark_id"]), list(clips.values())
-    if len(set(clip_ids)) != len(clip_ids) or not set(clip_ids) <= clips.keys():
-        raise ValueError("Unknown or duplicate benchmark clip IDs")
-    return str(document["benchmark_id"]), [clips[clip] for clip in clip_ids]
-
-
-def _clip_from_row(root: Path, row: Any) -> _Clip:
-    clip_id, frames, fps = row["clip_id"], row["frames"], row["fps"]
-    location = Path(row["scene"]["path"])
-    scene_sha256 = row["scene"]["sha256"]
-    if (
-        not isinstance(clip_id, str)
-        or _CLIP_ID.fullmatch(clip_id) is None
-        or type(frames) is not int
-        or frames < 1
-        or type(fps) not in (int, float)
-        or not isfinite(fps)
-        or fps <= 0
-        or not isinstance(scene_sha256, str)
-        or _SHA256.fullmatch(scene_sha256) is None
-    ):
-        raise ValueError(
-            f"Invalid clip ID, timeline or scene checksum in manifest: {clip_id!r}"
-        )
-    scene_path = (root / location).resolve()
-    if (
-        location.is_absolute()
-        or location.name != "scene.json"
-        or not scene_path.is_relative_to(root)
-    ):
-        raise ValueError(f"Invalid scene index path in manifest: {location}")
-    return _Clip(clip_id, frames, float(fps), scene_path, scene_sha256)
+def _selected(inputs: Path, manifest_sha256: str, clip_ids: list[str] | None) -> tuple[str, list[_Clip]]:
+    inventory = read_match_inventory(inputs, manifest_sha256=manifest_sha256)
+    selected = list(inventory.clips) if clip_ids is None else clip_ids
+    if len(set(selected)) != len(selected) or not set(selected) <= inventory.clips.keys():
+        raise ValueError("Unknown or duplicate match clip IDs")
+    clips = []
+    for clip_id in selected:
+        clip = inventory.clip_manifest(clip_id)
+        scene = inventory.clips[clip_id]["scene"]
+        clips.append(_Clip(
+            clip_id, clip.num_frames, clip.fps,
+            inventory.layout.root / scene["path"], scene["sha256"],
+        ))
+    return inventory.layout.match_id, clips
 
 
 def _predict(clip: _Clip, thresholds: RuleThresholds) -> tuple[list[BallEvent], int]:
@@ -134,7 +86,7 @@ def _predict(clip: _Clip, thresholds: RuleThresholds) -> tuple[list[BallEvent], 
         raise ValueError("Scene index SHA-256 mismatch")
     scene = load_scene_result(clip.scene_path)
     if (scene.num_frames, scene.fps) != (clip.frames, clip.fps):
-        raise ValueError("Scene timeline disagrees with benchmark manifest")
+        raise ValueError("Scene timeline disagrees with match clip metadata")
     events = detect_scene_events(scene, thresholds=thresholds)
     valid_frames = int(np.count_nonzero(scene.ball_3d_valid))
     if valid_frames < 3:
@@ -144,8 +96,8 @@ def _predict(clip: _Clip, thresholds: RuleThresholds) -> tuple[list[BallEvent], 
     return events, valid_frames
 
 
-def run_benchmark(
-    benchmark: Path,
+def run_match(
+    match_directory: Path,
     manifest_sha256: str,
     output: Path,
     *,
@@ -153,17 +105,17 @@ def run_benchmark(
     clip_ids: list[str] | None = None,
 ) -> bool:
     """Write one prediction per input plus an atomic progress receipt."""
-    benchmark = benchmark.resolve()
-    benchmark_id, clips = _read_benchmark(benchmark, manifest_sha256, clip_ids)
+    match_directory = match_directory.resolve()
+    match_id, clips = _selected(match_directory, manifest_sha256, clip_ids)
     output = output.resolve()
-    if output.is_relative_to(benchmark):
-        raise ValueError("Output must be outside the read-only benchmark")
+    if output.is_relative_to(match_directory):
+        raise ValueError("Output must be outside the match directory")
     output.mkdir(parents=True, exist_ok=False)
     thresholds = DEFAULT_THRESHOLDS
     rows: dict[str, dict[str, object]] = {}
     summary: dict[str, object] = {
         "schema": "ball_event_prediction_progress.v1",
-        "benchmark_id": benchmark_id,
+        "match_id": match_id,
         "manifest_sha256": manifest_sha256,
         "method": "rule",
         "method_version": method_version,
@@ -244,7 +196,7 @@ def run_benchmark(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--benchmark", type=Path, required=True)
+    parser.add_argument("--match-directory", type=Path, required=True)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--output-root", type=Path, default=Path("outputs"))
     parser.add_argument("--run-id", default=new_run_id())
@@ -252,12 +204,12 @@ def main(argv: list[str] | None = None) -> int:
         "--clip-id", action="append", help="Select a clip. Repeat to select multiple."
     )
     args = parser.parse_args(argv)
-    benchmark = args.benchmark.expanduser().resolve()
+    match_directory = args.match_directory.expanduser().resolve()
     output_root = args.output_root.expanduser().resolve()
     resolver = PathResolver(
         RuntimePathRoots(
             project_root=PROJECT_ROOT,
-            data_root=benchmark,
+            data_root=match_directory,
             checkpoint_root=PROJECT_ROOT,
             artifact_root=PROJECT_ROOT,
             output_root=output_root,
@@ -266,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     paths = PATH_BOUNDARY.validate(
-        {"benchmark": benchmark, "output_root": output_root}, resolver=resolver
+        {"match_directory": match_directory, "output_root": output_root}, resolver=resolver
     )
     run_path = task_output_path(
         "tennis_scene", "analyze", "rule_ball_events", args.run_id
@@ -279,8 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     ).strip()
     return (
         0
-        if run_benchmark(
-            paths.declared("benchmark").path,
+        if run_match(
+            paths.declared("match_directory").path,
             args.manifest_sha256,
             output,
             method_version=commit,

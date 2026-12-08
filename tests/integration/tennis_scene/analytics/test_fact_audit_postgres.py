@@ -44,12 +44,12 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     command.upgrade(migration_config(), "head")
     table = FactTestScoreReceipt.__table__
     assert table.name not in DOMAIN_TABLES
-    benchmark_path = tmp_path / "benchmark"
-    benchmark_path.mkdir()
+    match_directory = tmp_path / "match_001"
+    match_directory.mkdir()
     clips: list[Record] = [
         {
             "id": i,
-            "clip_id": f"video/clip_{i:03}",
+            "clip_id": f"match_001/clip_{i:03}",
             "split": split,
             "match_context_id": 1,
             "fps": 10.0,
@@ -63,11 +63,9 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     manifest = json.dumps(
         {"clips": [{"clip_id": clip["clip_id"], "cameras": []} for clip in clips]}
     ).encode()
-    (benchmark_path / "manifest.json").write_bytes(manifest)
+    (match_directory / "manifest.json").write_bytes(manifest)
     manifest_sha = sha256(manifest).hexdigest()
     gt_sha = "a" * 64
-    labels = tmp_path / "visual.csv"
-    labels.write_text("clip_id,source_event_id\n", encoding="utf-8")
     archive = {
         "player_track_ids": np.arange(4),
         "player_position": np.zeros((4, 12, 3), dtype=np.float32),
@@ -154,7 +152,20 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
     monkeypatch.setattr(
         audit_cli, "_read", lambda *_: (target, Scope(1, 1, 1), truth, Scope(1, 1, 2))
     )
+    monkeypatch.setattr(
+        audit_cli, "read_match_inventory", lambda *_, **__: SimpleNamespace(
+            layout=SimpleNamespace(root=match_directory),
+            manifest_sha256=manifest_sha,
+            scene_index=lambda _: (None, {"source": {"videos": []}}),
+        ),
+    )
     monkeypatch.setattr(audit_cli.IdentityBenchmark, "load", lambda *_: benchmark)
+    monkeypatch.setattr(
+        audit_cli.FrozenInputs, "read", lambda *_: SimpleNamespace(
+            identity=lambda _: SimpleNamespace(sidecars=benchmark.sidecars),
+        ),
+    )
+    monkeypatch.setattr(audit_cli, "read_match_visual_labels", lambda *_: ({}, "b" * 64))
     monkeypatch.setattr(
         audit_cli,
         "_native_identity_reference",
@@ -171,18 +182,12 @@ def test_audit_cli_scores_test_once_only_for_the_pinned_policy(
         "1",
         "--reference-match-context",
         "2",
-        "--benchmark",
-        str(benchmark_path),
+        "--match-directory",
+        str(match_directory),
         "--manifest-sha256",
         manifest_sha,
-        "--data-root",
-        str(tmp_path),
         "--terminal-gt-sha256",
         gt_sha,
-        "--hitter-reference",
-        str(labels),
-        "--hitter-reference-sha256",
-        sha256(labels.read_bytes()).hexdigest(),
         "--scenes-output",
         str(scene_path),
     ]

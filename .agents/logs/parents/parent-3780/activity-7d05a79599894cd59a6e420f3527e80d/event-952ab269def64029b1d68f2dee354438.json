@@ -1,0 +1,133 @@
+{
+  "record": {
+    "data": {
+      "action_id": "44cf1498339a4dde9e94b66849e6bee8",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=worker_logs.publish; artifact=worker-log journal publication view; content_sha256=5589cf1db417f0f7b65de249d89410dcb2bd944518432964c3d28337b0578c3d; private evidence"
+        },
+        {
+          "content_sha256": "0f09afd34415e52e9e4ee92f4ef8efa73f32df9f0798f9c9e0e3bb5074b172eb",
+          "kind": "public",
+          "revision": "cb6d60b1e3927200e2cca198d54a166f0f23318d",
+          "url": "https://github.com/Motoki0705/tennis-lab/blob/cb6d60b1e3927200e2cca198d54a166f0f23318d/.agents/logs/parents/parent-3780/child-3784/d-f240d26ba81b4afeb18e310028f30604/0016-resume/meta.json"
+        }
+      ],
+      "final_report": {
+        "status": "observed",
+        "value": {
+          "content_sha256": "aeac2112d0774e8f76eb690d6269d06597eb95a7ffbb1b7c72c39f6a7dec05de",
+          "kind": "public",
+          "revision": "cb6d60b1e3927200e2cca198d54a166f0f23318d",
+          "url": "https://github.com/Motoki0705/tennis-lab/blob/cb6d60b1e3927200e2cca198d54a166f0f23318d/.agents/logs/parents/parent-3780/child-3784/d-f240d26ba81b4afeb18e310028f30604/0016-resume/final.md"
+        }
+      },
+      "observation": {
+        "execution": {
+          "evidence": [
+            {
+              "kind": "unavailable",
+              "reason": "capture_source=worker_logs.observation; artifact=fixed worker journal snapshot; content_sha256=401ca4a0e92f93e6bee853a0534f8b4b8f335875d7cad1ff941d088c0799db28; private evidence"
+            }
+          ],
+          "state": "ended"
+        },
+        "final": {
+          "evidence": [
+            {
+              "content_sha256": "aeac2112d0774e8f76eb690d6269d06597eb95a7ffbb1b7c72c39f6a7dec05de",
+              "kind": "public",
+              "revision": "cb6d60b1e3927200e2cca198d54a166f0f23318d",
+              "url": "https://github.com/Motoki0705/tennis-lab/blob/cb6d60b1e3927200e2cca198d54a166f0f23318d/.agents/logs/parents/parent-3780/child-3784/d-f240d26ba81b4afeb18e310028f30604/0016-resume/final.md"
+            }
+          ],
+          "state": "present"
+        },
+        "kind": "worker_turn",
+        "publication": {
+          "error": null,
+          "evidence": [
+            {
+              "content_sha256": "0f09afd34415e52e9e4ee92f4ef8efa73f32df9f0798f9c9e0e3bb5074b172eb",
+              "kind": "public",
+              "revision": "cb6d60b1e3927200e2cca198d54a166f0f23318d",
+              "url": "https://github.com/Motoki0705/tennis-lab/blob/cb6d60b1e3927200e2cca198d54a166f0f23318d/.agents/logs/parents/parent-3780/child-3784/d-f240d26ba81b4afeb18e310028f30604/0016-resume/meta.json"
+            }
+          ],
+          "main_revision": "24d0e91de993616e4264e0d113682ff63cf8b59d",
+          "pr_head": "cb6d60b1e3927200e2cca198d54a166f0f23318d",
+          "pr_url": "https://github.com/Motoki0705/tennis-lab/pull/3915",
+          "stage": "merged",
+          "state": "main"
+        },
+        "version": 1
+      },
+      "observer": "machine",
+      "previous_result_id": "bb7101f3e75a480fa4419dff7800f286",
+      "repeat": null,
+      "status": "success",
+      "summary": "worker_logs.publish: delegation_key=d-f240d26ba81b4afeb18e310028f30604; turn=16; state=merged; stage=merged; saved_to_main=True; error=None",
+      "verifies": []
+    },
+    "id": "952ab269def64029b1d68f2dee354438",
+    "kind": "result",
+    "schema_version": 2,
+    "scope": {
+      "activity_key": "7d05a79599894cd59a6e420f3527e80d",
+      "delegation": {
+        "key": "d-f240d26ba81b4afeb18e310028f30604",
+        "turn": 16
+      },
+      "issue": 3784,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T03:45:26.302056+00:00"
+      },
+      "recorded_at": "2026-12-08T03:45:26.302072+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

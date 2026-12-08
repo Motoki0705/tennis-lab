@@ -23,6 +23,7 @@ from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.tennis_scene.pipeline.storage.scene_source import scene_source_document
 
 _Output = TypeVar("_Output")
 
@@ -67,7 +68,7 @@ def load_reprojection_views(
     provenance: dict[str, Any],
 ) -> ReprojectionViews:
     root = root.resolve()
-    source_key = document_digest(source)
+    source_key = document_digest(scene_source_document(root, source))
     refs, side = provenance.get("observations"), provenance.get("court_side")
     if not isinstance(refs, dict) or not isinstance(side, dict):
         raise ValueError("Frame pose v1 has no pinned observations or court gauge")

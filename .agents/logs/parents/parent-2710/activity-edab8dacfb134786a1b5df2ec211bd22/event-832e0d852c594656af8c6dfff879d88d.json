@@ -1,0 +1,80 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "e4de4afb1a7b413f8567701ff3729260",
+        "8d4332b3346d4e2e9725e60a0fc0233d"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "公式コードの取得・GPU使用なし",
+          "expected_result": "CPUテスト合格のdraft PRとHEAD",
+          "id": "08263a93299c43e1a869800bf53eae1c",
+          "instruction": "knowledge/runs/run-court-weather-sun-scene に実装し、PR #3188のbranchに積んだdraft PRを返す",
+          "operation": "continue_ai",
+          "summary": "sun担当を再開し、B00のCOLMAP export・合成カメラexport・共通の太陽天空光・表示変換をCPUで実装",
+          "target": "worker sun"
+        },
+        {
+          "actor": "worker",
+          "conditions": "公式コードの取得・GPU使用なし",
+          "expected_result": "CPUテスト合格のdraft PRとHEAD",
+          "id": "12e9667f9e814f4596d135d5e7c2dac1",
+          "instruction": "knowledge/runs/run-court-weather-sun-generation に実装し、PR #3188のbranchに積んだdraft PRを返す",
+          "operation": "continue_ai",
+          "summary": "weather担当を再開し、32視点QAの基準・計測器、生成shardのreceipt・再開、天候合成式をCPUで実装",
+          "target": "worker weather"
+        }
+      ],
+      "reason": "調査結果: 4手法とも公式コードの取得・ビルド・改変はライセンス質問とW2範囲質問の回答待ち。tennis-lab側のライセンス非依存部分（B00のCOLMAP形式export、共通の太陽・天空光と表示変換、32視点QAの基準と計測器、生成shardのreceipt・再開、天候合成式）はCPUで先に実装でき、回答A/B/Cのいずれでも必要。人間の指示は本番GPU直前まで実装を進めること。W2固有の実装とGPU smokeは回答後に回す。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=eddc0a991d93a9903abf4bcdcfe65ddf3b466211027c4c7b49397dc44788f2e5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": [
+        "ライセンス・改変コードの置き場所（board質問）",
+        "W2霧のVideo-SDS派生範囲（board質問）",
+        "生成4手法の6 GPU時間超過（smoke実測後に質問）"
+      ]
+    },
+    "id": "832e0d852c594656af8c6dfff879d88d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "edab8dacfb134786a1b5df2ec211bd22",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:17:48.430810+00:00"
+      },
+      "recorded_at": "2026-12-01T17:17:48.430839+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

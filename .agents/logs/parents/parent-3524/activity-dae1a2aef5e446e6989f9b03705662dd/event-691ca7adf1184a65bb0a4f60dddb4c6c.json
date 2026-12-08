@@ -1,0 +1,85 @@
+{
+  "record": {
+    "data": {
+      "action_id": "c8ba14ba2efe4973a9ab6c3c0a39f1e7",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=9c8c87e89662c23f2b7d178c8808eed7b2db04eb5c1143c9a1f16159201de1f2; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=9c8c87e89662c23f2b7d178c8808eed7b2db04eb5c1143c9a1f16159201de1f2; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3650]; HEAD 0e2436413814a1128a6398259994a51fbeadb0ea。関連pytest 89件、PostgreSQL 17 を含む analytics 747件、prepush 440件、Ruff・mypy が成功（ワーカー報告）。固定 V6 `clip_000` の356フレームで保存観測と公開 SceneResult v5 の10配列が一致、4視点の再三角測量と選手IDを照合。合成の球観測 v5 で `track_start`・時刻・理由コードの復元と、Hydra が旧方法と設定欄を拒否することを確認。親が差分を確認: 44ファイル、+97/-6358。",
+      "verifies": [
+        "802f09519e3845bfa6aec27341fe6438"
+      ]
+    },
+    "id": "691ca7adf1184a65bb0a4f60dddb4c6c",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "dae1a2aef5e446e6989f9b03705662dd",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "f825f5df69bb4ddfaf0571cc757d77dc"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T15:30:14.327203+00:00"
+      },
+      "recorded_at": "2026-12-05T15:30:14.327214+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

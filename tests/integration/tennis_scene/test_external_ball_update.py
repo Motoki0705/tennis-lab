@@ -48,7 +48,6 @@ from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.tennis_scene.pipeline.orchestration.clip_inputs import resolve_dataset_clip
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
     completed_annotation,
     publish_annotation,
 )
@@ -103,7 +102,7 @@ def _saved_clip(tmp_path, monkeypatch, mode):
         dataset, source.clip_id, cameras=len(source.camera_ids), frames=source.num_frames,
         fps=source.fps, width=source.size[0], height=source.size[1],
     )
-    store = ClipStore(clip / ANNOTATION_RELATIVE_DIR, json_value(source))
+    store = ClipStore(clip / "scene", json_value(source))
     cal_ref = store.publish(
         "court_calibration",
         cal,
@@ -160,7 +159,7 @@ def _saved_clip(tmp_path, monkeypatch, mode):
     )
     if mode == "fallback":
         write_json_atomic(
-            clip / "annotations/tennis_scene.failure.json",
+            clip / "scene/failure.json",
             {
                 "clip_id": record.clip_id,
                 "error": "ReconstructionUnavailable: side evidence insufficient",

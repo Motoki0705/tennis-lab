@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "09bb9e138f41415f9d2166a08dd8a148"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは合計30分以内・1 job 15分以内、training queue経由、caster規則を変えて本番を投入しない",
+          "expected_result": "図のパス、距離と寄与の統計、判断と根拠、規則案の表、#3193更新",
+          "id": "7fcd04cb8af34764a161e0c42a518e69",
+          "instruction": "遮蔽成分とカメラ中心の距離、全429撮影視点での描画寄与の最大値、実写真への重ね描き・上面図・側面図・影mapの図を作り、実在構造物・未観測成分・区別不能のどれかを根拠付きで返す。規則案はしきい値ごとの8条件の可視率表まで",
+          "operation": "continue_ai",
+          "summary": "sun担当が方位0°・高度45°の遮蔽成分の正体を画像と撮影視点ごとの寄与で調べる",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1は30,000更新でも方位0°・高度45°だけ直射基準に落ちた（床面可視率中央値0.0）。遮蔽成分は天候箱の+X側・高さ約8 mに集まり opacity が高い。caster規則を変えるかは、この成分が実在する構造物か未観測の浮遊成分かで決まるため、規則を変えずに画像と撮影視点ごとの寄与で判断材料を作らせる。本番の段は投入しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=ee30975e3bf1968e64b358972d088152008fe8f616b8ce7d19c11c780ea0d893; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "ad84c544405240e4bd62a76417e5eb28",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cc368fcf8f794e28a691afec352ed189",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T13:37:24.852309+00:00"
+      },
+      "recorded_at": "2026-12-04T13:37:24.852329+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

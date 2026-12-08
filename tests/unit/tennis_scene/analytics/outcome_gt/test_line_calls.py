@@ -13,17 +13,19 @@ from src.tennis_scene.analytics.outcome_gt.line_calls import (
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SOURCE_KINDS,
-    TERMINAL_GT_SHA256,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_outcome_gt import (
     BELOW_MIN_CONFIDENCE,
-    DEFAULT_OUTCOME_GT_POLICY,
     OutcomeGtPolicy,
 )
-from tests.support.tennis_scene.analytics_statistics import MatchFixture
+from tests.support.tennis_scene.analytics_statistics import (
+    FIXTURE_GT_POLICY,
+    FIXTURE_GT_SHA256,
+    MatchFixture,
+)
 
-LOW = OutcomeGtPolicy(TERMINAL_GT_SHA256, GT_SOURCE_KINDS, "low")
+LOW = OutcomeGtPolicy(FIXTURE_GT_SHA256, GT_SOURCE_KINDS, "low")
 
 
 def _observed(result: str, margin: float | None) -> dict[str, Any]:
@@ -145,7 +147,7 @@ def _evaluation_fixture() -> tuple[MatchFixture, dict[str, Row]]:
 
 def test_each_reference_source_reports_its_own_confusion_and_bands() -> None:
     fixture, _ = _evaluation_fixture()
-    report = evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+    report = evaluate_line_calls(fixture.tables, FIXTURE_GT_POLICY)
     sources = report["sources"]
     assert sources["gt_terminal_out"]["confusion"] == {"out_long": {"out_long": 1}}
     assert sources["gt_terminal_out"]["margin_bands"] == {
@@ -211,7 +213,7 @@ def test_out_f1_is_zero_when_an_out_reference_is_called_in() -> None:
         if geometry["ball_event_id"] == rows["long_return"]["id"]
     )
     landing["landing_result"] = "in"
-    report = evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+    report = evaluate_line_calls(fixture.tables, FIXTURE_GT_POLICY)
     for out in (
         report["sources"]["gt_terminal_out"],
         report["pooled_out_calls"]["gt_terminal"],
@@ -246,7 +248,7 @@ def test_returned_in_reference_membership_depends_on_v4_order() -> None:
         contacts[order] = shot["id"]
 
     def run() -> Row:
-        return evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)
+        return evaluate_line_calls(fixture.tables, FIXTURE_GT_POLICY)
 
     first = run()
     expected = {"after_bounce": 1, "before_bounce": 1, "order_unknown": 1}
@@ -270,7 +272,7 @@ def test_returned_in_reference_membership_depends_on_v4_order() -> None:
 
 def test_selection_bias_separates_returned_landings_from_other_observed_ones() -> None:
     fixture, _ = _evaluation_fixture()
-    bias = evaluate_line_calls(fixture.tables, DEFAULT_OUTCOME_GT_POLICY)[
+    bias = evaluate_line_calls(fixture.tables, FIXTURE_GT_POLICY)[
         "selection_bias"
     ]
     assert (bias["returned_in"]["landings"], bias["returned_in"]["out_call_rate"]) == (

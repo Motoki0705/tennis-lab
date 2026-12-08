@@ -1,4 +1,4 @@
-"""Read the pinned C16 observations without adopting their A/B assignment."""
+"""Read player observations without adopting their A/B assignment."""
 
 from __future__ import annotations
 
@@ -124,12 +124,13 @@ def project_player_evidence(
     pins = document["input_sha256"]
     if (
         document["schema"] != SCHEMA
+        or document.get("schema_version") != 1
         or document["dataset_id"] != dataset
         or document["video_id"] != video
-        or pins["benchmark_manifest"] != manifest
-        or pins["benchmark_sha256sums"] != sums
+        or pins["match_manifest"] != manifest
+        or pins["match_checksums"] != sums
         or identity["condition"] != condition
-        or identity["scope"] != f"{dataset}/{video}"
+        or not identity["scope"] == dataset == video
         or (condition, identity["source"])
         not in (("gt_id", "annotation"), ("match_default", "auto_link"))
     ):

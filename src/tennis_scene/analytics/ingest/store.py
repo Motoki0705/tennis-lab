@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.events import (
     coverage_intervals,
 )
 from src.tennis_scene.analytics.geometry import GeometryEvent
+from src.tennis_scene.analytics.ingest.annotation import V4Clip
 from src.tennis_scene.analytics.ingest.audit import (
     INGEST_DEFINITION_VERSION,
     PreparedClip,
@@ -24,7 +25,6 @@ from src.tennis_scene.analytics.ingest.audit import (
     audit_report,
 )
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
-from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.human_annotation.project import count_to_dict
 
 _TABLES = Base.metadata.tables

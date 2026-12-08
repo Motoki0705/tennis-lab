@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "292ec81d881a4ef6b37ee121154c39ce"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは合計30分以内。QA規則・しきい値・出力の作り方を変えない",
+          "expected_result": "4種類のQA比較表、欠損交点の分類と図、原因段の結論、必要時の選択肢",
+          "id": "d2a004ec8ef8428eb8d0ee8f6aa82918",
+          "instruction": "保存済み画像を同じQA規則で測り、欠損交点を段ごとに分類し拡大図を作る。SH描画で既に欠けるなら出力の作り方の案と見積もりを返して止まり、材質・直射の接続誤りなら直してQAと生成を再投入する",
+          "operation": "continue_ai",
+          "summary": "sun担当がA0・SH・PBR対照・再照明を同じ32視点QAで比べ、欠損の原因段を特定する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1の正式32視点QAは88点中40点が欠損して不合格（変位p95は1.129 pxで基準内）。欠損理由は線のフィット相関不足・コントラスト不足が大半。A0はNHT描画でS1はGS-IRの描画なので、再照明の前から描画品質の差で線が崩れている可能性がある。欠測扱いにする前に、A0・SH描画・PBR対照・再照明を同じQAで並べて、欠損が生じる段を特定させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=524f13a718d8cdbd6a43335ed71b26aa7f87836e947b7aac6dfee44ed1ca5084; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "60516c49e29441268896d5402a3818ef",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "52c995ee414342e0931d9b3d17ad1c1c",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T17:35:26.935712+00:00"
+      },
+      "recorded_at": "2026-12-04T17:35:26.935734+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

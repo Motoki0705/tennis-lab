@@ -15,6 +15,7 @@ from dispatcher.runtime import Runtime, alive, capacity_refusal, gate
 from lib.agent_events import runtime_errors_failed
 from lib.d_capacity import CapacityError
 from lib.ops_review.parent_review_policy import (
+    LEGACY_BLOCKER_SCHEMA_DIGEST,
     marker,
     parse_archived_output,
     parse_output,
@@ -401,13 +402,15 @@ def completed_result(
     final = (runtime / "final.md").read_text()
     numbers = [entry["number"] for entry in materials["prs"]]
     schema_digest = record["contract"].get("json_schema_sha256")
-    if schema_digest in ARCHIVED_SCHEMA_DIGESTS:
+    archived_verdict = schema_digest in ARCHIVED_SCHEMA_DIGESTS
+    if archived_verdict or schema_digest == LEGACY_BLOCKER_SCHEMA_DIGEST:
         archived_schema = (runtime / "output-schema.json").read_bytes()
         if hashlib.sha256(archived_schema).hexdigest() != schema_digest:
             raise ValueError("archived review schema differs from the completed launch")
+    if archived_verdict:
         result = parse_archived_output(final, numbers)
     else:
-        result = parse_output(final, numbers)
+        result = parse_output(final, numbers, schema_digest=schema_digest)
     result.update(
         reviewed_heads={
             str(entry["number"]): entry["head_sha"] for entry in materials["prs"]
@@ -748,9 +751,13 @@ def publish_result(
             continue
         body += f"\n\n### {heading}\n"
         for finding in result[field]:
-            body += "\n- " + neutralize_markers(
-                finding["title"] + "。 " + finding["detail"]
-            )
+            detail = finding["detail"]
+            if "trigger" in finding:
+                detail = (
+                    f"**発生条件** {finding['trigger']} "
+                    f"**失敗の現れ方** {finding['failure']} **根拠** {detail}"
+                )
+            body += "\n- " + neutralize_markers(finding["title"] + "。 " + detail)
             if related := finding.get("related_prs"):
                 targets = ", ".join(f"#{n}" for n in finding["prs"])
                 references = ", ".join(f"#{n}" for n in related)

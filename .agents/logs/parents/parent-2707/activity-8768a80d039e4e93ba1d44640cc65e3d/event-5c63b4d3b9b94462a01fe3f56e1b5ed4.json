@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "bd913932af644d58af06ff111b540555"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "標準経路のコードは変えない。番号が重複したら、この PR の側を振り直す",
+          "expected_result": "major への対処の証拠、kg_validate の結果、HEAD と CI",
+          "id": "d7c332638f3644638f1a3ef929f58329",
+          "instruction": "接続 job の結果（受け付けたか、選別後に残った選手、交差前後の box と ID）を記録する。最新の main を取り込み、kg_validate --check-summary --base-ref origin/main を通して push する。PR 本文を更新する",
+          "operation": "continue_ai",
+          "summary": "primary: 接続の結果の記録、main の取り込みと kg_validate、push、PR 本文の更新",
+          "target": "primary"
+        }
+      ],
+      "reason": "major 2 は、96行の固定 CSV を明示的な入力にし、元の commit を含まない環境で再採点してバイト単位で一致した。major 1 の接続 job は done で、028/cam3 と 004/cam3 の両区間で、特徴計算、追跡、両経路の変換、overlay まで完了した。worker は queue を待つ間に自動再開の上限で止まったので、親が再開する。結果の反映と記録をさせる。main で knowledge ノード番号の重複事故があった（board 000661b1bfb75545a4d47e8fabc2397b）ので、最新の main を取り込み、kg_validate で番号を確かめてから push させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=7d2e3bb76619012cd6a1f836ae5e600dcf40f53a5feb16fa9df1592fc46a207c; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "5c63b4d3b9b94462a01fe3f56e1b5ed4",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8768a80d039e4e93ba1d44640cc65e3d",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T03:21:27.154457+00:00"
+      },
+      "recorded_at": "2026-12-03T03:21:27.154475+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

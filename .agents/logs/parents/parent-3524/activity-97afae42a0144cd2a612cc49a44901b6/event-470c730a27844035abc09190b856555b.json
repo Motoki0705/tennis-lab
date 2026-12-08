@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "6411cd06d7e04158b170526deea2da5f",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=6506c69b908dc43aa548acaffc76960d71c2162c8952a509a448fedc50af758a; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=6506c69b908dc43aa548acaffc76960d71c2162c8952a509a448fedc50af758a; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3570]; HEAD 177b9e3950d5b5d221a484f243e67a46470576dc。固定シーンの読込・照合を含む analytics 727件（PostgreSQL 17.12）、現行キーでの保存・load・公開スキップを含む関連回帰105件、pre-commit、prepush 440件が成功（ワーカー報告、https://github.com/Motoki0705/tennis-lab/issues/3561#issuecomment-7434684120）。共有memory の旧観察は PR #3569 で削除済み。親が差分を確認: 31ファイル、+223/-2000。互換専用テストを削除し、現行キーの契約は test_pipeline_cache.py（+183）に移設。未実施: 固定クリップのGPU再計算。",
+      "verifies": []
+    },
+    "id": "470c730a27844035abc09190b856555b",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "97afae42a0144cd2a612cc49a44901b6",
+      "delegation": null,
+      "issue": null,
+      "parent": 3524,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "d74f9a6ae3584d2d9e201357623b0733"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T08:20:02.457802+00:00"
+      },
+      "recorded_at": "2026-12-05T08:20:02.457816+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

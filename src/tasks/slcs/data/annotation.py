@@ -22,7 +22,7 @@ from src.tennis_scene.generate_dataset.manifest import (
     UnsupportedDatasetVersionError,
     load_match_clips,
 )
-from src.tennis_scene.match_layout import MatchLayout
+from src.tennis_scene.match_layout import SCENE_DIRECTORY, MatchLayout
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     ANNOTATION_SCHEMA_VERSION,
 )
@@ -32,7 +32,6 @@ from src.tennis_scene.schema import SceneResult
 from src.utils.io import load_json
 
 SLCS_ANNOTATION_FILENAME = "annotation.json"
-_SLCS_ANNOTATION_RELATIVE_DIR = Path("annotations") / "tennis_scene"
 
 # SceneResult arrays without which SLCS training has no defined input/target.
 REQUIRED_SCENE_ARRAYS: tuple[str, ...] = (
@@ -83,7 +82,7 @@ class SLCSDataIndex:
 
 def slcs_annotation_dir(clip_dir: Path) -> Path:
     """Return the SLCS-consumed tennis-scene annotation directory."""
-    return clip_dir / _SLCS_ANNOTATION_RELATIVE_DIR
+    return clip_dir / SCENE_DIRECTORY
 
 
 def has_slcs_annotation(clip_dir: Path) -> bool:

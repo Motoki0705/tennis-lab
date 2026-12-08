@@ -9,7 +9,7 @@ from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
-from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
+from src.tennis_scene.analytics.ingest.annotation import SPLITS
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
 from src.tennis_scene.analytics.point_outcome.scoring import team_for_side

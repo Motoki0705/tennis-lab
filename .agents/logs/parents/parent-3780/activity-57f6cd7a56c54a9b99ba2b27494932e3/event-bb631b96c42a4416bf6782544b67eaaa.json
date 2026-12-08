@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "df47302b69de09818ed31fdaf7b7ac02ed5dd73c9232468823771fb9d905a761",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "1aaf38d3e4e841e9a079848fb8aff2f9",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "reason": "{\n  \"schema_version\": 1,\n  \"prs\": [\n    {\n      \"pr_number\": 3821,\n      \"head_sha\": \"580a07d6fd2c526e68857488b56653bd3703a0ab\",\n      \"acceptance\": \"verified\",\n      \"execution\": \"verified\",\n      \"summary\": \"親が前のHEAD f95560ac を最新mainに統合した完全なcheckoutで kg_validate（エラー0）と kg_repro_paths（欠落0）を実行し、記録の repro.sh を実装HEAD b7719747 のcheckoutに対して実行して終了値0を確認した。現HEAD 580a07d6 は main の取り込みと記録番号の212から217への変更だけで、記録ディレクトリは前のHEADとバイト一致、ノード文書の差分は sequence の1行であることを親が git diff で確認した。親は別途、ボール2D 184,912行と終了原因69ポイントを独立に照合し不一致0件、再起動後も試合内の注釈69件が変換結果のハッシュと一致することを確認している。\"\n    }\n  ]\n}",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "22ea507fd62c4d18a70ca71d2ef47954",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=6548b34972a0673e044c5ad35a9365831d4b9683c2a9cf7231035d7af68e919d; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "bb631b96c42a4416bf6782544b67eaaa",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "57f6cd7a56c54a9b99ba2b27494932e3",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T02:49:04.712435+00:00"
+      },
+      "recorded_at": "2026-12-08T02:49:04.712456+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

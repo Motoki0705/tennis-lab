@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "3d0f567cb8e34e3c8bc6bbb3cde735fe"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "4手法の実測見積もりが揃った時点",
+          "expected_result": "人間の予算判断（上限の引上げ、配分、条件変更の可否）",
+          "id": "2f82cb2931f848f897cebfd0387a0c82",
+          "instruction": "S1 GS-IRとW2の実測を待ち、W1約0.1、S2 2.67〜4.01 GPU時間と合わせて掲示板で人間に質問する",
+          "operation": "continue_ai",
+          "summary": "S1・W2の実測見積もりを受け取り、4手法の生成費用を合算して人間に予算を確認する",
+          "target": "Issue #2710 の生成予算"
+        }
+      ],
+      "reason": "S2はCUDA 13環境でfixtureとB00 smokeを通過し、消費0.126 GPU時間、GPU最大2.45 GiB、ホストRSS最大2.53 GiBだった。残りの見積もりは2.67〜4.01 GPU時間（中央3.01、材質学習10,000 stepが約1.9時間で最大）で、S2の暫定配分1.5 GPU時間を超える。生成上限はIssueの6 GPU時間で、超える場合は大量生成の前に理由と必要費用を人間へ示す。S1とW2の実測見積もりがまだ揃っていないので、4手法の合算を揃えてから人間に一度で予算を確認する。それまでS2の本番学習・32視点QA・1,024枚生成は投入しない。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "人間が生成予算とS2の配分を回答した"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=6034880b48e4a8b46752fe69885798dfa4a0b4d1bc6f1dfb74deeec1f4c389c9; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "3e436387cda64b81adbb4072cf01a128",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "96e5ffd90a454386bffa9a16f1e672b1",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:09:28.013534+00:00"
+      },
+      "recorded_at": "2026-12-02T06:09:28.013556+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -15,10 +15,6 @@ from src.tennis_scene.analytics.metrics import TerminalCause
 GT_SCHEMA = "tennis_point_outcome_gt"
 GT_VERSION = 1
 GT_VERSIONS = (GT_VERSION, 2)
-# Raw-byte SHA-256 of the frozen Meiji v1 reference (run-i2753-terminal-cause-gt).
-TERMINAL_GT_SHA256 = "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02"
-TERMINAL_GT_V2_SHA256 = "897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654"
-MEIJI_SERVE_OBSERVATIONS_SHA256 = "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1"
 
 
 class ServeEvidenceBasis(StrEnum):

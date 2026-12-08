@@ -1,0 +1,66 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "7958cc63e590499bbc93a468edf4c33a",
+        "3d9ec522310c4817b83e40e60b61a291"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "実重みを新たに動かさず、queue にも投入しない。PR はまだ作らない",
+          "expected_result": "統合HEAD、テスト結果、条件一覧と見積もり、速度の差の原因と計測手順の案",
+          "id": "545594f0724848bb98cfac83e648a646",
+          "instruction": "assets の 8318f9af を merge し、逐次runner と native 検出・native track の採点、ID 診断、全件の精度・速度ジョブのスクリプトを作る。単フレーム対照の速度の差を切り分け、公平な計測手順を提案する",
+          "operation": "continue_ai",
+          "summary": "primary: assets 統合、逐次runner、採点と ID 診断、全件ジョブのスクリプト、速度の差の切り分け",
+          "target": "primary"
+        }
+      ],
+      "reason": "primary は評価基盤（e32943fe）、単フレーム対照8条件の時間診断、連続区間の速度計測（f6a65386）を終えた。assets は adapter と ONNX の準備を終えた（8318f9af）。次に primary が assets を統合し、逐次runner・2条件の採点・ID診断・全件ジョブのスクリプトを用意する。人間の回答待ちのあいだ、実重みのGPU実行はしない。連続区間の速度が既存の96画像の値より遅く、P95も大きい。CPU競合の可能性があるので、時系列モデルとの公平な比較のため原因を切り分け、同じjob・同じ時間帯で続けて測る手順を決める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "0a32d038825949da866944b14abef33e",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=2013f9f8bbff00298221276eb80cbaf7c0e27f80571afb0d596c877f96200be5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b207740cb07d4dc38f1672739aa8c767",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "62810683dbab4c299925b497bed40341",
+      "delegation": null,
+      "issue": null,
+      "parent": 2707,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T18:53:59.218332+00:00"
+      },
+      "recorded_at": "2026-12-01T18:53:59.218352+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

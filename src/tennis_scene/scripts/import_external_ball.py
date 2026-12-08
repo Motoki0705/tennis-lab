@@ -15,9 +15,6 @@ from src.tennis_scene.pipeline.imports.external_ball_publication import (
 )
 from src.tennis_scene.pipeline.imports.external_ball_update import update_clip
 from src.tennis_scene.pipeline.orchestration.clip_inputs import select_dataset_clips
-from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    ANNOTATION_RELATIVE_DIR,
-)
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.utils.checksum import FileIntegrityError, dual_sha256
@@ -142,9 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     records = select_dataset_clips(dataset, requested)
     if args.command == "restore":
         for record in records:
-            restored = restore_publication(
-                (dataset / record.path / ANNOTATION_RELATIVE_DIR).resolve()
-            )
+            root = MatchLayout(dataset).clip_scene_dir(record.clip_name)
+            restored = restore_publication(root.resolve())
             print(
                 f"{record.clip_id} {'restored' if restored else 'unchanged'}",
                 flush=True,

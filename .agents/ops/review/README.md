@@ -33,7 +33,24 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 ## 正式レビュー結果
 
-[結果schema](result_schema.json) は `summary`、`blockers`、`minors`、`unchecked` を受け付ける。指摘の重大度と根拠の定義は [レビュアーへの指示](finding_instructions.md) に置く。各指摘は対象PRを `prs` に持ち、対象外PRは保存時に `related_prs` へ移す。minorは最大3件。未確認事項は理由付きのテキストで保存する。
+[結果schema](result_schema.json) は `summary`、`blockers`、`minors`、`unchecked` を受け付ける。指摘の重大度と根拠の定義は [レビュアーへの指示](finding_instructions.md) に置く。各指摘は対象PRを `prs` に持ち、対象外PRは保存時に `related_prs` へ移す。blockerには `trigger` と `failure` が必須で、PRコメントと作成ワーカーへの指摘に含める。minorは最大3件。未確認事項は理由付きのテキストで保存する。
+
+```json
+{
+  "summary": "未検証の変更が受理される経路がある。",
+  "blockers": [
+    {
+      "prs": [1250],
+      "title": "以前の検証結果で変更後の版を受理できる",
+      "trigger": "検証後にPRを更新し、対象HEADを付け替えて受入を実行する。追加の障害や競合は不要。",
+      "failure": "旧HEADの検証を使って成功を返す。未検証であることは表示されず、利用者は受入後に照合をやり直す必要がある。",
+      "detail": "例の completion.py:84 は保存した検証結果の有無だけを調べ、現在のHEADと比較していない。"
+    }
+  ],
+  "minors": [],
+  "unchecked": []
+}
+```
 
 結果をPRに記録し、blockerがあれば対象PRごとの自動修正に進む。PRコメントには指摘と未確認事項が見出し付きで載る。minorへの対応は任意とする。
 

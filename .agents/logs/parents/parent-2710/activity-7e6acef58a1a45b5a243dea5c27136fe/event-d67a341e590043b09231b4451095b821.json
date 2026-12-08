@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "da38f57859e54f3791fb65144bf4e027"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "手元GPUはtraining queue経由・1 job 60分程度・13 GiB以内。A100では計算を変えない。caster範囲・光線の始点オフセットなどを自分で変えない",
+          "expected_result": "投入したjob、各段のGaussian数とメモリ、v2判定、#3231更新",
+          "id": "9c81de70f2b347a899056e6744957b19",
+          "instruction": "geometry 3,000→30,000とvisibility bakeを依存順に投入して待つ。待つ間にmeiji-iaにR3DGを用意する。再開後にv2基準で直射を判定し、合格なら材質学習（A100）、32視点QA、1,024枚生成へ進む。不合格なら偽の遮蔽の内訳を返して止まる",
+          "operation": "continue_ai",
+          "summary": "r3dg担当がgeometryを30,000更新までまとめて投入し、v2基準で直射を判定して、合格なら材質学習をA100で進める",
+          "target": "helper r3dg (draft PR #3231)"
+        }
+      ],
+      "reason": "公式実写レシピへの修正後、S2は3,000更新で1,048,354 Gaussian・ピーク4.23 GiBとなり、geometryは手元の13 GiBに収まる見込み（7.9〜14.0 GiB）。材質学習と描画は13 GiBを超える見込みなので、W2のSDSと同じくmeiji-iaのA100で計算を変えずに実行させる。S1の診断で方位0°・高度45°の遮蔽が実在の樹冠と判明したため、直射の旧基準を廃止し、コート上の偽の遮蔽の割合で判定するv2基準をS1・S2共通で使う。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=6a67d13bde76f5d4b4acd05b5db81fb22b76f90b16995e174e1afc03dbc52d26; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d67a341e590043b09231b4451095b821",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7e6acef58a1a45b5a243dea5c27136fe",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T14:33:05.676322+00:00"
+      },
+      "recorded_at": "2026-12-04T14:33:05.676344+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

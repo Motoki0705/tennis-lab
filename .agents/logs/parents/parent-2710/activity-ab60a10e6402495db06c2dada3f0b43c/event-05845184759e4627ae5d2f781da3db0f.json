@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "50912d35c9bd410c8f950347f88613e9"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "depth biasは全段で2 texel。条件変更をしない。QA不合格なら生成せずに返す",
+          "expected_result": "投入したjob ID、QA結果、1,024枚の公開物と照合結果、#3193更新",
+          "id": "b8ae592e852446b087477f9479c47e75",
+          "instruction": "最初に4段を依存付きでqueueへ投入し、生成jobは入口でQA合格receiptを照合する。投入後に記録をpushし、生成後はprimaryの入口照合に合う形で公開物を置く",
+          "operation": "continue_ai",
+          "summary": "sun担当が2 texelで確定し、AO bake→材質分解→32視点QA→合格時のみ1,024枚生成を依存付きでまとめて投入する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1は直射v2に2 texel相当のdepth biasで合格した（偽の遮蔽0.15〜3.71%、支柱影の終端差最大0.089 m）。1 texelは4条件で5%超、8 texelは支柱影の終端が欠測するので、2 texelが規則どおりの最小合格値。GS-IRの材質分解は完成済みAO volumeを入力にするため、前回の指示の順序は親の誤記で、実装の依存順で本番を進める。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=f492b0591ee697d9eedbeac197a3ac5300ac227ce8508971867253bbb0ee2493; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "05845184759e4627ae5d2f781da3db0f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ab60a10e6402495db06c2dada3f0b43c",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T15:46:47.774108+00:00"
+      },
+      "recorded_at": "2026-12-04T15:46:47.774140+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

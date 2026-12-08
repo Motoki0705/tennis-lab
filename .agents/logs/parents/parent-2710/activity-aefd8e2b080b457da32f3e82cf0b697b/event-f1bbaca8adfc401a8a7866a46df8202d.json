@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "83a4ab44161f4d9783b21f807f0ccd60"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1 job 60分程度まで、GPU 13 GiB以内、ホストRSSの上限を守る。GPU時間の上限は人間の指示で撤廃。閾値による選別・条件変更・手法差し替えは人間または親の判断事項",
+          "expected_result": "#3193更新、30,000更新の直射の表と合否、本番段のjobと結果",
+          "id": "d2e4f91c5d584d96835b137ac8a7ff4d",
+          "instruction": "7,000更新から30,000更新まで再開学習し、同じ8光条件・基準で直射を判定する。合格なら材質分解・bake・32視点QA・1,024枚生成を順に投入し、不合格なら遮蔽成分の統計を返して止まる",
+          "operation": "continue_ai",
+          "summary": "sun担当が30,000更新のgeometryと直射の再判定を行い、合格なら本番段を順に投入する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "人間がGPU時間の上限を撤廃した（会話 2026-12-04 21:30「GPUを使用してください。GPUは無制限に使用して構いません。」）。S1は7,000更新で方位0°・高度45°だけ直射未達。本番の30,000更新まで学習して同じ基準で再判定し、合格なら材質分解・bake・32視点QA・1,024枚生成へ進ませる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=75a3828366220b05ed54d967f8af26616dd23560b87dce82c8c2b5497ca168f5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f1bbaca8adfc401a8a7866a46df8202d",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "aefd8e2b080b457da32f3e82cf0b697b",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T12:33:00.710484+00:00"
+      },
+      "recorded_at": "2026-12-04T12:33:00.710506+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

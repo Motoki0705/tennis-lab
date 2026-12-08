@@ -69,7 +69,7 @@ def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: P
                               "OPENBLAS_NUM_THREADS": "1"},
         text=True, capture_output=True, check=False, timeout=30)
     assert result.returncode == int(failed), result.stderr
-    assert (clip / "annotations/tennis_scene/annotation.json").is_file() == (not failed)
+    assert (clip / "scene/annotation.json").is_file() == (not failed)
     receipt = json.loads(next((tmp_path / "outputs/progress").rglob("progress.json")).read_text())
     assert receipt["status"] == ("failed" if failed else "complete")
     assert len(receipt["targets"]) == 1

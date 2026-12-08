@@ -1,0 +1,73 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "b5c14a47796018aecbee6e4cd6b3352a771ab7909890d7813ecc21bb5627f47d",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3802"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "40126b52ae7d4687a02d992717cb783f",
+          "instruction": "Execute parent.delegate",
+          "operation": "continue_ai",
+          "summary": "parent.delegate",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3802"
+        }
+      ],
+      "reason": "# 正式レビューの指摘 B2（PR #3811）の仕上げ\n\nHEAD `9a23b52d9da3f6ce93c71ff3ae4b8f95fa7bcc98` の追加検証を受け取った。レビュー進行は PR HEAD の変化で止まり、親が各指摘の修正を確認して渡す形になったので、この指示で続ける。\n\n## 受け入れること\n\n- val の初回照合は33件確定・誤り1件（clip_045 打点185）で、val は開発データとして記録する。\n- 合成軌道で浅い入射角の誤確定（69件）が見つかり、高さの誤差を水平の移動に換算する項を加えて、開発用と別の seed の両方で誤り0件になった。\n- 実データでの独立した確認は、親の1回限りの test 採点に残す。test の正誤は見ない。\n\n## 残る問題\n\nこの項が前後の飛行の傾きの大きい方を使うため、明らかに決まる着弾が保留になっている。train の clip_010 フレーム452（余白 −3.98 m。参照はアウト）と clip_044 フレーム389（余白 +0.57 m。参照はイン、保留理由は `opponent_half_ambiguous`）。4 m 外の球を保留にする規則は採用しない。確定は旧版の162件を下回らない条件も満たしていない（161件）。\n\n## 直すこと（この1点だけ）\n\n1. 接地点は前の飛行と後の飛行の両方の上にある1点なので、各飛行が独立に与える接地点の区間（接地高さへの投影位置 ± 高さの誤差 × その飛行の傾き）の共通部分を、ライン判定の位置の区間にする。2つの区間が重ならない場合は、理由つきで保留にする。片方の飛行の傾きが極端に大きい（鉛直速度がほぼ0）場合でも、もう片方の区間が判定を決める。軸ごとの下限0.15 m と、既存の誤差（探索端への切り詰めを含む）は残す。\n2. 合成軌道の格子に、前後で傾きが大きく違う着弾（鉛直の反発係数が低い、後の飛行が短い、後の飛行の鉛直速度がほぼ0）を加える。条件は V6 の個別の着弾に合わせず、反発係数と摩擦の範囲で作る。開発用の seed と、未使用の別の seed で、確定の誤りが0件であることを確かめる。誤りが出る場合は共通部分の規則を採用せず、現在の規則（大きい方）に戻して、その結果を報告する。\n3. V6 を再計測し、train の確定数・誤り数、上の2件の扱い、val（開発データ）の結果、打点ゾーンと深さの保留を報告する。clip_010・clip_044 を個別に扱う条件は入れない。\n4. main に #3809（ペアの欠落）と #3815（得点の判定。`point_outcome/rules.py`・`point_outcome/geometry.py`・`evidence.py`・`whole_clip.py` に変更あり）がマージされた。main を取り込み、衝突を解消する。#3815 のレビュー指摘 B5（当てはめ後の保留を従来のサーブ判定で上書きしない）の修正が、取り込み後も効いていることを確かめる。\n5. 記録 PR #3814 を最終の HEAD に合わせて更新する（main の取り込み後、ノード番号が重複していれば振り直す。main の最新は 209）。\n\n報告には、B1〜B6 の指摘ごとの修正と、最終の PR HEAD で通った検証を1つずつ書く。最後に実装 PR と記録 PR の完全な HEAD を書く。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "ff9af39aa56a43099a541652e66ece48",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.delegate; artifact=operation judgement; content_sha256=14ef9615b034b1f3660977cbc15a216b36105a7127eba09dd1b6d7da327de300; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "f21567e97ea94b5daa31896a22857aea",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e6a8f8f3065d46af9a1a48fef1971825",
+      "delegation": {
+        "key": "d-69873ced3e4f45bc96d2d59e29991438",
+        "turn": 9
+      },
+      "issue": 3802,
+      "parent": 3714,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-07T17:30:42.977209+00:00"
+      },
+      "recorded_at": "2026-12-07T17:30:42.977228+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "b177a94df2ae4291887c4864b43cafba"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1 job 15分以内、W1暫定配分の残り約28分以内、GPU 13 GiB以内、ホストRSS 8 GiB以下。弱/中は凍結しない",
+          "expected_result": "#3194更新、既知移動の検証表と凍結規則、強度段の表と図、proxy変換の実装とテスト",
+          "id": "21c09f5e017146caa2644b39f872bf57",
+          "instruction": "交点検出の欠測原因を段ごとに特定し、A0検出位置を中心とする組比較へ直す。既知移動0・±1・±2・±3 pxで検証して規則を凍結する。霧5〜7段・雨3〜5段を校正用視点で測る。mesh→カメラZのproxy変換を合成meshのCPUテスト付きで実装する",
+          "operation": "continue_ai",
+          "summary": "weather担当が共通の幾何QA規則を直して凍結し、雨・霧の強度を段で測り、遮蔽proxy変換をCPUで用意する",
+          "target": "helper weather (draft PR #3194)"
+        }
+      ],
+      "reason": "W1のGPU smokeは0.0306 GPU時間で終わり、雨・霧の描画、既知平面の投影誤差0.00184 px、GPU総使用量の最大4,929 MiBを確認した。霧の2候補はコート線をほぼ全面で隠したので、薄い側の段が必要。既知2 px移動の探索試験では、A0中心・8 px窓でも29点中12点が欠測した。幾何QA規則は4手法の共通の合否条件なので、全量生成の前に直して凍結する。正式な遮蔽proxyは設計(b)のとおりw2の2DGS mesh由来とし、meshはw2、カメラZへの変換はweatherが担当する。弱/中の凍結はW2の分布を待つ。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=d62334c54bafddfcbf47e32d26db557d86d9bf8b7e4a5df192846ddc395247e7; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "442cabae6c7549fa9209adc805c8d8c9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "51f89a9062cc40f9a4eb9e2a3c377cff",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:01:46.662273+00:00"
+      },
+      "recorded_at": "2026-12-02T06:01:46.662297+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

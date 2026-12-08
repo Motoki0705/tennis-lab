@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "16422bf1ddd24e9b8fc01fa512140f81",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=e8fed7b82e1a9f62d0f6b8bbaceb3c014452737e720f1bf915487caa7f9d90aa; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "2b951da60497431a846b92f4e020d4b2",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; 旧ベースを保持する run `[private identifier]` の扱いと既存レビューの引継ぎ可否を判断し、PR #2798 の現行 HEAD と `main` を対象に進行を再設定してください。通常の `merge-continue` は保存済みベースを維持し、`review-request` の再送は既存 run を返すため、進行側での復旧が必要です。",
+      "verifies": []
+    },
+    "id": "938188db1ac04e7c8f03c04b76d388cb",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "5f4adb98fb064e73856b0913a50bbf0a",
+      "delegation": null,
+      "issue": null,
+      "parent": 2756,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "1aa445383746443aa1250f95e3dd3d11"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-11-29T04:29:20.927099+00:00"
+      },
+      "recorded_at": "2026-11-29T04:29:20.927116+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}

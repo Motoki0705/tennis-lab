@@ -12,6 +12,10 @@ from parent.state import unique_object
 PREFIX = "<!-- parent-review:v1 "
 RESULT_FIELDS = {"summary", "blockers", "minors", "unchecked"}
 FINDING_FIELDS = {"prs", "title", "detail"}
+BLOCKER_EVIDENCE = {"trigger", "failure"}
+LEGACY_BLOCKER_SCHEMA_DIGEST = (
+    "86e605f0117c07edaa92da32bc45fa7dae42057f72ed2acf584d748c332cc3a1"
+)
 RESULT_METADATA = {"reviewed_heads", "runtime", "publication_errors"}
 MINOR_LIMIT = 3
 
@@ -26,8 +30,31 @@ def _pr_numbers(value: Any) -> list[int]:
     return value
 
 
+def _validate_finding(
+    finding: dict[str, Any], numbers: set[int] | None, required_fields: set[str]
+) -> None:
+    related_field = {"related_prs"} if numbers is None else set()
+    if set(finding) - related_field != required_fields:
+        raise ValueError(f"finding requires {', '.join(sorted(required_fields))}")
+    for field in sorted(required_fields - {"prs"}):
+        nonempty(finding[field], f"finding {field}")
+    prs = _pr_numbers(finding["prs"])
+    covered = prs if numbers is None else [n for n in prs if n in numbers]
+    if not covered or len(set(covered)) != len(covered):
+        raise ValueError("finding must identify unique reviewed PRs")
+    if numbers is None:
+        related = _pr_numbers(finding.get("related_prs", []))
+        if len(set(related)) != len(related) or set(related).intersection(prs):
+            raise ValueError("finding has invalid related PRs")
+    else:
+        finding["prs"] = covered
+        related = list(dict.fromkeys(n for n in prs if n not in numbers))
+        if related:
+            finding["related_prs"] = related
+
+
 def _validate_result(
-    result: dict[str, Any], numbers: set[int] | None
+    result: dict[str, Any], numbers: set[int] | None, *, require_blocker_evidence: bool
 ) -> dict[str, Any]:
     # A saved result already has normalized PR references and can carry runtime
     # evidence. The reviewer's wire format cannot supply either of those fields.
@@ -42,33 +69,27 @@ def _validate_result(
         raise ValueError(f"review can include at most {MINOR_LIMIT} minor findings")
     for entry in result["unchecked"]:
         nonempty(entry, "unchecked item")
-    for finding in [*result["blockers"], *result["minors"]]:
-        finding = object_value(finding)
-        related_field = {"related_prs"} if numbers is None else set()
-        if set(finding) - related_field != FINDING_FIELDS:
-            raise ValueError("finding requires prs, title and detail")
-        prs = _pr_numbers(finding["prs"])
-        covered = prs if numbers is None else [n for n in prs if n in numbers]
-        if not covered or len(set(covered)) != len(covered):
-            raise ValueError("finding must identify unique reviewed PRs")
-        nonempty(finding["title"], "finding title")
-        nonempty(finding["detail"], "finding detail")
-        if numbers is None:
-            related = _pr_numbers(finding.get("related_prs", []))
-            if len(set(related)) != len(related) or set(related).intersection(prs):
-                raise ValueError("finding has invalid related PRs")
-        else:
-            finding["prs"] = covered
-            related = list(dict.fromkeys(n for n in prs if n not in numbers))
-            if related:
-                finding["related_prs"] = related
+    for entry in result["blockers"]:
+        finding = object_value(entry)
+        required_fields = FINDING_FIELDS
+        if require_blocker_evidence or BLOCKER_EVIDENCE.intersection(finding):
+            required_fields = required_fields | BLOCKER_EVIDENCE
+        _validate_finding(finding, numbers, required_fields)
+    for entry in result["minors"]:
+        _validate_finding(object_value(entry), numbers, FINDING_FIELDS)
     if "reviewed_heads" in result:
         object_value(result["reviewed_heads"])
     return result
 
 
-def parse_output(text: str, numbers: Sequence[int]) -> dict[str, Any]:
-    return _validate_result(object_value(load_json(text)), set(numbers))
+def parse_output(
+    text: str, numbers: Sequence[int], *, schema_digest: str | None = None
+) -> dict[str, Any]:
+    return _validate_result(
+        object_value(load_json(text)),
+        set(numbers),
+        require_blocker_evidence=schema_digest != LEGACY_BLOCKER_SCHEMA_DIGEST,
+    )
 
 
 def _archived_result(result: dict[str, Any]) -> dict[str, Any]:
@@ -96,13 +117,15 @@ def saved_result(result: dict[str, Any]) -> dict[str, Any]:
     """Keep every historical merge hold when reading results from disk."""
     if "verdict" in result or "major" in result:
         result = _archived_result(result)
-    return _validate_result(result, None)
+    return _validate_result(result, None, require_blocker_evidence=False)
 
 
 def parse_archived_output(text: str, numbers: Sequence[int]) -> dict[str, Any]:
     """Decode a final whose completed runner was pinned to the archived schema."""
     return _validate_result(
-        _archived_result(object_value(load_json(text))), set(numbers)
+        _archived_result(object_value(load_json(text))),
+        set(numbers),
+        require_blocker_evidence=False,
     )
 
 

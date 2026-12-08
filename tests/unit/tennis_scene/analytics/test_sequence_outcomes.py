@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
+from src.tennis_scene.analytics.ingest.match_reader import read_annotated_match
 from src.tennis_scene.analytics.ingest.score_adapter import ScoredClip, read_scores
-from src.tennis_scene.analytics.ingest.v4_reader import read_annotation_components
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
@@ -29,7 +29,7 @@ def reviewed_point(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[ScoredClip, GroundTruthPoint]:
     fixture = make_ingest_fixture(tmp_path_factory.mktemp("reviewed-point"))
-    release = read_annotation_components(
+    release = read_annotated_match(
         fixture.root, manifest_sha256=fixture.manifest_sha256
     )
     video = read_scores(release, fixture.match_directory, fixture.resolver())

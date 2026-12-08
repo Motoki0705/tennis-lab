@@ -1,0 +1,7 @@
+main `e58e4c47162b631d6cc82d473b1b897a36b57d5e` の旧配置対照と実装 `b614c9fc6cd9cf76d1373061775d900ecad9ef1f` の新配置で、統計3,412セル、主要14表の行数と行ID、公開一覧の23入力テーブルの有無と行IDが一致しました。Web API照合は終了値0で、一覧タイトルは `match_001` です。固定v18との差727セルも旧配置対照で再現しました。 [照合の記録](https://github.com/Motoki0705/tennis-lab/issues/3784#issuecomment-7500496066)
+
+Autoの試合ID参照と、push前検査で指摘されたCLIの検証境界・文書参照を修正し、`6bc31cf3ee90581dea6619111135ac6506827738` にコミットしました。対象テスト29件とpre-commitが通過しました。manifestの生成・検証処理は移行時のコードと一致しています。
+
+修正後のWeb照合、3構成の実データ生成、PostgreSQL回帰、push前検査を独立ジョブに登録しました。実装PRと記録専用PRは検証結果待ちです。
+
+PARENT_RESULT {"schema_version":2,"state":"waiting","wait":{"kind":"local","job_ids":["20261208T001558Z_2d35de7f265d_scene-store-final-web-candidate","20261208T001558Z_947ff9cbebc7_scene-store-final-three-configurations","20261208T001558Z_b7a8817699d2_scene-store-final-postgres-regressions","20261208T001558Z_dfc95ec802b5_scene-store-final-committed-prepush"]},"pr":null,"head":"6bc31cf3ee90581dea6619111135ac6506827738","verification":[{"status":"passed","summary":"b614c9fc6で同一v19対照と統計3412セル、主要14表の行ID、公開一覧23入力テーブルの有無と行IDが一致。Web API照合は終了値0"},{"status":"passed","summary":"6bc31cf3で単体と構成検査27件、AutoのPostgreSQL回帰2件、pre-commitに合格"},{"status":"passed","summary":"manifestの生成・検証ライブラリの構文木と実データのmanifest SHA-256は移行時の証拠と一致"}]}

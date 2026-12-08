@@ -21,7 +21,6 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_video_inputs,
 )
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
-    annotation_root,
     completed_annotation,
     has_linked_annotation,
     publish_annotation,
@@ -29,7 +28,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.recipes.registry import recipe_directory
 from src.tennis_scene.pipeline.recipes.standard import (
     standard_definition,
     standard_scene_node,
@@ -211,10 +209,12 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
     if linking is not None and not (cfg.enabled["person_observations"] and cfg.enabled["player_reconstruction"]):
         raise ValueError("player_identity_linking requires person observations and player reconstruction")
     cfg.resolver.validate(PathRole.DATA, match_directory)
-    video_id = MatchLayout(match_directory).match_id
-    video_root = recipe_directory(match_directory / "annotations" / "tennis_scene", cfg.recipe,
-                                  people_models=cfg.people.selection)
-    publication_directory = video_root / "player_identity"
+    match = MatchLayout(match_directory)
+    orchestrator.require_match_shared_stores(match)
+    video_id = match.match_id
+    video_root = match.shared_scene_dir
+    match.relative(video_root)
+    publication_directory = match.player_identity_store
     directory = video_root / "batch" if progress_directory is None else progress_directory
     progress = VideoBatchProgress(directory, video_id, pipeline_config_yaml,
         overwrite=overwrite, continue_on_error=continue_on_error, recording_devices=recording_devices, batching=batching,
@@ -229,7 +229,7 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
 
     def failed(clip_id: str, error: Exception) -> None:
         clip = bound[clip_id]
-        message = record_annotation_failure(clip.inputs.clip_dir, clip_id, error, publication_identity=identity)
+        message = record_annotation_failure(clip.inputs.clip_dir, clip_id, error)
         progress.outcome(VideoClipOutcome(clip_id, "failed", error=message))
         if linking is not None:
             link_state["clips"][clip_id] = {"status": "failed", "error": message}
@@ -306,7 +306,7 @@ def run_video_batch(match_directory: Path, orchestrator: TennisSceneOrchestrator
                     }
             with span("measurement", operation="publication_identity"):
                 identity = orchestrator.publication_identity()
-            roots = {key: annotation_root(clip.inputs.clip_dir, identity) for key, clip in bound.items()}
+            roots = {key: clip.inputs.scene_dir for key, clip in bound.items()}
             replace_linked = False
             if publication_directory.is_dir():
                 from src.tennis_scene.pipeline.orchestration.identity_publication import (

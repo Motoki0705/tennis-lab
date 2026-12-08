@@ -18,10 +18,6 @@ from src.tennis_scene.analytics.geometry import (
     FittedRacketContact,
     GeometryEvent,
 )
-from src.tennis_scene.analytics.geometry_v4 import (
-    MEIJI_V4_MANIFEST_SHA256,
-    SPLIT_COUNTS,
-)
 from src.tennis_scene.analytics.hitter import (
     DEFAULT_THRESHOLDS as HITTER_THRESHOLDS,
 )
@@ -30,7 +26,7 @@ from src.tennis_scene.analytics.hitter import (
     estimate_hitter,
     fitted_court_side,
 )
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Clip
+from src.tennis_scene.analytics.ingest.annotation import SERVE_SUBTYPES, V4Clip
 from src.tennis_scene.analytics.point_outcome.sequence_settings import (
     CONTACT_TIME_GUARD_FRAMES,
 )
@@ -42,6 +38,8 @@ from src.tennis_scene.ball_events.rules import (
     BallEvent,
     analyze_ball_events,
 )
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from src.tennis_scene.match_manifest import MatchInventory
 from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.utils.inference_benchmark_inputs import read_pinned_json
@@ -68,6 +66,25 @@ _PLAYER_COLUMNS = (
 def digest_json(value: Any) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return sha256(encoded.encode()).hexdigest()
+
+
+def reconstruction_row(clip: V4Clip) -> dict[str, Any]:
+    """Select the scene index, event component and frame grid for an observation."""
+    sources = clip.provenance
+    index = sources["scene_index"]
+    event = sources["event_detection"]
+    relative = Path(event["path"]).relative_to(Path(index["path"]).parent)
+    return {
+        "clip_id": clip.clip_id,
+        "frames": clip.clip.num_frames,
+        "fps": clip.clip.fps,
+        "clip_json": sources["clip_json"],
+        "scene": index,
+        "ball_events": {
+            "component": {**event, "path": relative.as_posix()},
+            "annotation_sha256": sources["annotation_provenance"]["annotation_sha256"],
+        },
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,18 +117,18 @@ class ObservationClip:
         )
 
 
-def manifest_rows(root: Path) -> dict[str, dict[str, Any]]:
-    document = read_pinned_json(root / "manifest.json", MEIJI_V4_MANIFEST_SHA256)
-    assignments: dict[str, str] = {}
-    for split, count in SPLIT_COUNTS.items():
-        ids = document["splits"][split]["clip_ids"]
-        if len(ids) != count or len(set(ids)) != count or assignments.keys() & set(ids):
-            raise ValueError("Require the fixed, disjoint Meiji V4 split")
-        assignments.update(dict.fromkeys(ids, split))
-    rows = {row["clip_id"]: row for row in document["clips"]}
-    if len(document["clips"]) != len(rows) or rows.keys() != assignments.keys():
-        raise ValueError("Meiji V4 clip inventory disagrees with its split")
-    return rows
+def unlabeled_match_row(inventory: MatchInventory, clip: ClipManifest) -> dict[str, Any]:
+    directory, index = inventory.scene_index(clip.clip_id)
+    return {
+        "clip_id": clip.clip_id,
+        "frames": clip.num_frames,
+        "fps": clip.fps,
+        "scene": {
+            **inventory.reference(directory / "scene.json"),
+            "source_sha256": index["source_sha256"],
+            "revision": index["revision"],
+        },
+    }
 
 
 def _read_assembly(
@@ -229,7 +246,7 @@ def read_observations(
         for name in names
     ):
         raise ValueError(
-            f"{row['clip_id']}: V4 observation lineage differs from scene assembly"
+            f"{row['clip_id']}: event observation lineage differs from scene assembly"
         )
     return _decode_observations(directory, index, base, row, names)
 
@@ -289,7 +306,8 @@ def _shot_side(
         contact_fit=None if fitted is None else fitted.fit,
     )
     if fitted is not None:
-        return fitted_court_side(hitter, fitted.fit)
+        fitted_side: int = fitted_court_side(hitter, fitted.fit)
+        return fitted_side
     if hitter.resolution_status == "resolved":
         side = int(hitter.evidence_json["best_contact"]["player_side"])
         if side:
@@ -390,9 +408,11 @@ def auto_geometry_events(
     return AutomaticPointEvents(tuple(result), frozenset(retries))
 
 
-def generate_automatic_rows(root: Path) -> Iterator[dict[str, Any]]:
-    for clip_id, row in manifest_rows(root).items():
-        observed = read_observations(root, row, with_players=True)
+def generate_automatic_rows(inventory: MatchInventory) -> Iterator[dict[str, Any]]:
+    for clip_id in inventory.clips:
+        clip = inventory.clip_manifest(clip_id)
+        row = unlabeled_match_row(inventory, clip)
+        observed = read_unlabeled_observations(inventory.layout.root, row)
         automatic = detect_events(observed.hitter_scene())
         yield {
             "clip_id": clip_id,

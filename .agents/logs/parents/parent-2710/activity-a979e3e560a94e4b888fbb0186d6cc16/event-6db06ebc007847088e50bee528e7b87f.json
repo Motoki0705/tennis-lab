@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "ad83e71e4ec54867acba03907fd3e1be"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1 job 15分以内、W1暫定配分の残りの範囲。弱/中は凍結しない",
+          "expected_result": "#3194更新、強度の段の表と図、W1のGPU消費累計",
+          "id": "16bc2270d6d04da88b6a5b17f70f95cd",
+          "instruction": "i2710-w1-ladder-v1の出力から、段ごとのコート面1−T_w、線のコントラスト保持率、交点の再検出率、tile overlap、GPU総使用量、ホストRSS、ms/枚を表と図にする。霧の段が0.05〜0.6を覆わなければ追加の段を1回だけ投入してよい",
+          "operation": "continue_ai",
+          "summary": "weather担当が強度の段の計測結果を回収し、表と図にまとめて#3194へpushする",
+          "target": "helper weather (draft PR #3194)"
+        }
+      ],
+      "reason": "weatherのターン4は最終メッセージまで完了し（HEAD 5e685770、共通の幾何QA規則を凍結、proxy変換をCPUで実装）、強度の段のqueue job i2710-w1-ladder-v1 を投入して待機を宣言した。runは作業完了後の通信切断でruntime_failedと記録され、自動再開されなかった。queue jobはdoneで終わったので、同じ担当を手動で再開して段の計測結果を回収させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=1e8d7e03477bb2f8dc6f1a6c29d5c3bfc4933350275ad25a178aa1c2610472b9; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6db06ebc007847088e50bee528e7b87f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a979e3e560a94e4b888fbb0186d6cc16",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T06:32:25.460743+00:00"
+      },
+      "recorded_at": "2026-12-02T06:32:25.460765+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

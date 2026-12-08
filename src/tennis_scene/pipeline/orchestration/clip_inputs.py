@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.tennis_scene.match_layout import MatchLayout
 from src.tennis_scene.pipeline.contracts import ClipSource
 from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.checksum import dual_sha256
@@ -50,6 +51,13 @@ class DatasetClipInputs:
     @property
     def clip_dir(self) -> Path:
         return self.manifest_path.parent
+
+    @property
+    def scene_dir(self) -> Path:
+        layout = MatchLayout(self.clip_dir.parent.parent)
+        root = layout.clip_scene_dir(self.record.clip_name)
+        layout.relative(root)
+        return root
 
 
 @dataclass(frozen=True)

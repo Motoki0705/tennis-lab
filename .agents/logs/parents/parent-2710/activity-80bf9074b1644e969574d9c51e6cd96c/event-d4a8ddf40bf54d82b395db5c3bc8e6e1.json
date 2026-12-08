@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "d56630971a924787b66351214f0b987c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "QAしきい値・規則は変えない。生成は投入しない",
+          "expected_result": "A2の合否と編集割合、#3193更新",
+          "id": "5cf515dcb6d34271baedb92ee9aba0ea",
+          "instruction": "NHT深度jobを直して再投入し、A2を採点、A1と比較、生成定義を準備（投入しない）",
+          "operation": "continue_ai",
+          "summary": "sun担当がA2の実装と32視点の採点を続ける",
+          "target": "helper sun"
+        }
+      ],
+      "reason": "sun担当のA2実装ターンが再起動で途中終了した。NHT深度jobはPYTHONPATHで失敗していた。前ターンの指示のまま続ける。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=9a30bb2cf93099a3d4bde3e5bb56b9d0ec83d6e512929c32ebc065a913d3831b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d4a8ddf40bf54d82b395db5c3bc8e6e1",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "80bf9074b1644e969574d9c51e6cd96c",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T23:52:10.907052+00:00"
+      },
+      "recorded_at": "2026-12-04T23:52:10.907075+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

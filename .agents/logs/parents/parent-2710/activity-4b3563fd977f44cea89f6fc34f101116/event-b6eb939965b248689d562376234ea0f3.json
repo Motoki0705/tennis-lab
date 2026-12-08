@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "d486191d436c4f8785cfd35eb456ce4a"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUは使わない。ホストRSS 8 GiB以下。弱・中の確定と正式32視点QAは行わない",
+          "expected_result": "#3194更新、共有proxyのファイルとSHA、32視点の指標、W1の霧深度の変化の要約",
+          "id": "533b519d7fc74a89b0ee0faf0b496cf8",
+          "instruction": "解析床z=0と床より上のTSDF（ネット帯を除く）でproxyを作り、SHA・しきい値・面数を記録する。32視点で床誤差・欠測率・支柱とフェンスの命中率を出し、W1の深度・遮蔽をこのproxyで再計算する。欠測画素の扱いをテストで固定する",
+          "operation": "continue_ai",
+          "summary": "weather担当がW1・W2共有の天候proxyをCPUで作り、W1の変換を切り替える",
+          "target": "helper weather (draft PR #3194)"
+        }
+      ],
+      "reason": "W2のTSDFメッシュ（SHA 3f85120c…）と床の検証が揃った。床はTSDFがalignment平面に対しp50 −0.167 m、命中率65.5%で偏りと欠測があり、ネットはほぼ欠損。共有proxyは、床を解析平面z=0、床より上の構造物をTSDF、ネットは遮蔽物から外す定義に決めた。生成予算は人間の回答待ちなので、どの案でも必要なproxyの作成とW1の切替をCPUだけで進めさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=8cb9c4ee7a817870083132696a4ca0201869f5a4fdf6c88062ee1870c8304f2a; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "b6eb939965b248689d562376234ea0f3",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "4b3563fd977f44cea89f6fc34f101116",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T02:53:58.895952+00:00"
+      },
+      "recorded_at": "2026-12-03T02:53:58.895969+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
