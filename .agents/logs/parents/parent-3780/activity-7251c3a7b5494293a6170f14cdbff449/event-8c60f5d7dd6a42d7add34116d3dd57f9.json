@@ -1,0 +1,70 @@
+{
+  "record": {
+    "data": {
+      "basis": [
+        {
+          "content_sha256": "7653d8cc3525657415b99037e4fb6dfb4802fdebf3cb6827fbde2c1da08a8672",
+          "kind": "public",
+          "revision": null,
+          "url": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "evaluation": "continue",
+      "inputs": [],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "Current assignment and operation checks",
+          "expected_result": "Record the operation outcome",
+          "id": "2eb7afd99a304c4682178cfb400f38cd",
+          "instruction": "Execute parent.merge-continue",
+          "operation": "resume",
+          "summary": "parent.merge-continue",
+          "target": "https://github.com/Motoki0705/tennis-lab/issues/3780"
+        }
+      ],
+      "reason": "# 正式レビューの観点（PR #3936、記録専用PR #3938 を参照）\n\n子issue #3927 の受入チェックと、親issue #3780 の合意（後方互換を残さない、静かなフォールバックを置かない、旧公開版・旧配置を読むコードをなくす）に照らして確認する。\n\n## 親の判断（レビューの前提）\n\n- 後処理学習の準備（`post_train prepare`）は、試合ディレクトリを入力にする。採用中の試合シーンを今後の前処理条件とする。学習時の固定準備との一致は受入条件にしない。差（選手root有効マスク56/69、SMPL有効マスク55/69、選手枠ID63/69、イベント教師0/69、選手特徴0/69）は入力の版の更新として受け入れた。根拠は、旧配置の最新公開版と試合内のシーンが、同じ抽出器で全69本とも配列・選手枠ID・イベント教師が一致したこと。固定の準備ファイルと重みは旧公開版のツリーの外にあり、作り直さない。\n- `event_vlm` の固定リプレイ・短窓・教師・SFT（親 #2750 が比較に使用中）は変換しない。保存時のクリップIDは `src/tasks/event_vlm/frozen_meiji.py` の明示的な対応に閉じ込め、評価除外では旧IDを維持する。`src/tennis_scene/analytics/ingest/published_clip.py` は削除する。この例外は #2750 の比較の完了後に解除する。\n- 独立採点6クリップのラベルは `match_001/evaluation/independent_ball_events/` に追加済みで、試合の目録は36,605件で検証が通っている。\n\n## 重点的に見てほしい点\n\n1. **後処理学習の準備の切り替え**: 試合ディレクトリの読み込みが標準APIを通り、欠落・不一致でエラーになるか。旧公開版の目録・シーンを読む経路や、それを前提にした分岐・既定値が残っていないか。分割と独立採点クリップが試合内の評価用入力から決まり、評価用クリップが学習側に混ざらないか。\n2. **評価除外**: `evaluation_exclusion.py` が、試合内のIDと保存時のIDの両方を除外集合に入れ続けるか。固定SFT評価444行の遮断が保たれることをテストが確かめているか。対応表の対象外の試合・クリップでエラーになるか。\n3. **SFTの公開生成**: `--meiji-raw` から試合ディレクトリ入力への切り替えで、目録のバイト列が変わらないことの確認が妥当か。試合IDが対象外のときにエラーになるか。\n4. **広域コーパスの評価入力**: `scripts/analysis/wide_domain_corpus.py` の入力の切り替えで、旧設定の指定がエラーになるか。\n5. **テストの置き換え**: `test_motion_post_training.py` の大きな書き換えで、削除したテストが守っていた挙動が新しいテストで守られているか。\n6. **旧参照の残り**: `rg -n 'published_clip|video_000|multiview-v[0-9]|benchmarks/multiview' src scripts tests` の残りが、(a) `event_vlm` の固定の成果物の対応、(b) 他のデータセットの汎用の動画ID、(c) テスト用の合成データ、のいずれかに分類できるか。旧公開版・旧配置のツリーを読むコードが残っていないか。\n7. **公開リポジトリの注意**: 差分・PR本文・記録に、選手名・ペア名、メールアドレス、ホームディレクトリを含む絶対パスが無いか。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "d9d8645112614d63b76e9561e2e8ca18",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.merge-continue; artifact=operation judgement; content_sha256=bab66f33dda98858ac84d7b5871f656dc125d3471e7d50a021a73214a0105ac6; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "8c60f5d7dd6a42d7add34116d3dd57f9",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "7251c3a7b5494293a6170f14cdbff449",
+      "delegation": null,
+      "issue": null,
+      "parent": 3780,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-08T07:13:20.942226+00:00"
+      },
+      "recorded_at": "2026-12-08T07:13:20.942241+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
