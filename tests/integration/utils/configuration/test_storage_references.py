@@ -162,7 +162,7 @@ def test_existing_physical_input_and_declared_file_alias_keep_logical_names(
     assert resolver.relative(PathRole.DATA, physical) == Path(
         "synthetic_data_generation/raw/B00.mp4"
     )
-    relative = "data/tennis_multiview/processed/meiji_3cam.tar"
+    relative = "data/tennis_multiview/processed/external_recording.tar"
     (mirror / relative).parent.mkdir(parents=True, exist_ok=True)
     (repo / relative).parent.mkdir(parents=True, exist_ok=True)
     (mirror / relative).write_bytes(b"known archive")

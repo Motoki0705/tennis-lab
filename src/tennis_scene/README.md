@@ -86,7 +86,7 @@ source・採用artifactの依存・欠損区間・同frameのRGB/2D/3Dを確認�
 人物対応での保存CLIP再利用は共通の`player_association.reuse_clip_embeddings`を
 同じoverridesで指定できます。既定は`false`で、benchmarkの比較時に明示して切り替えます。
 
-meiji_4camの例です。
+`match_001` の例です。
 この動画はダブルスなので、`player_association.players_per_side=2`も明示します。
 人物数の既定値は各side 1人です。
 `court_kp.mode=clip`を選ぶ例です。
@@ -340,11 +340,23 @@ P 軸は既存の行順で、`player_track_ids[p]` はその行のクリップ�
 
 ### 試合内の採用中の再構成
 
+`data/tennis_multiview/` には `matches/` を置きます。各試合は `match.json`、
+元の映像・音声 `raw/`、人手の同期・区間・スコア・レビュー `human_annotation/`、
+AI注釈 `ai_annotation/`、評価参照 `evaluation/`、切り出し `clips/` を持ちます。
+[保存先の配置規約](../../.agents/ops/storage_tier/README.ja.md#常駐入力と未管理のe参照)
+
 `data/tennis_multiview/matches/match_001/` の各 `clips/clip_NNN/scene/` を
 [`load_scene_result`](archive.py) に渡すと、採用中の再構成を読み込めます。
 `scene.json` は採用中のexportと、上流の追跡、検出、pose、校正、ボールなどの
 componentをSHA-256で結びます。試合全体を確認するときは
-`.venv/bin/python -m src.tennis_scene.match_manifest verify MATCH_DIRECTORY` を実行します。
+次のコマンドで `manifest.json` と `SHA256SUMS` を検証します。
+
+```bash
+match=data/tennis_multiview/matches/match_001
+.venv/bin/python -m src.tennis_scene.match_manifest verify "$match"
+.venv/bin/python -m src.tennis_scene.scripts.visualization \
+  "paths.artifact_root=$PWD/$match" input=clips/clip_000/scene/scene.json
+```
 
 自動連結のレジストリとリンクは `scene/player_identity/<links-sha256>/` に置きます。
 各クリップの完成マーカーが採用中のリンクのSHA-256を記録します。
