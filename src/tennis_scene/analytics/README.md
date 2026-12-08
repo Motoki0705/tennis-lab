@@ -20,7 +20,7 @@ The CLI also accepts `db upgrade [revision]` and `db downgrade [revision]`, with
 
 ## Schema and writes
 
-Revision `0017_annotation_names` renames the annotation vocabulary in place and preserves row IDs, annotation evidence, and the separate Web access schema. After upgrading a populated database, regenerate positioning and statistics for each served match and republish its summary. The input fingerprints include the renamed fields. [Web deployment procedure](../../tennis_web/deployment/README.md#既存-db-の分析スキーマを更新する)
+Revision `0017_annotation_names` renames the annotation vocabulary in place and preserves row IDs, annotation evidence, and the separate Web access schema. Applied revisions retain their original column names and values as the migration history for deployed databases. After upgrading a populated database, regenerate positioning and statistics for each served match and republish its summary. The input fingerprints include the renamed fields. [Web deployment procedure](../../tennis_web/deployment/README.md#既存-db-の分析スキーマを更新する)
 
 Use the SQLAlchemy models and the shared `analytics_engine()` to read and write rows. The models set `updated_at` on SQLAlchemy updates. Set it explicitly for direct SQL updates. Commit a new Alembic revision for schema changes. The initial revision records its own DDL so it can replay independently of future model edits. [Models](db/models.py) · [Connection settings](db/connection.py)
 

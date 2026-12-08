@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from psycopg import Error
-from sqlalchemy import Connection, Engine, Table, inspect, select, update
+from sqlalchemy import Connection, Engine, MetaData, Table, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -543,16 +543,52 @@ def test_annotation_rename_migrates_stored_provenance_and_keeps_row_ids(
         before = {name: _row(connection, TABLES[name], key) for name, key in graph.items()}
 
     command.downgrade(config, predecessor)
-    assert "adopted" not in {column["name"] for column in inspect(migrated_db).get_columns("ball_events")}
+    predecessor_metadata = MetaData()
+    with migrated_db.connect() as connection:
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == predecessor
+        predecessor_metadata.reflect(connection, only=tuple(graph), resolve_fks=False)
+        predecessor_rows = {
+            name: _row(connection, predecessor_metadata.tables[name], key)
+            for name, key in graph.items()
+        }
+    assert "adopted" not in predecessor_rows["ball_events"]
+    assert "match_manifest_sha256" not in predecessor_rows["ingest_runs"]
+    assert predecessor_rows["points"]["terminal_cause_source"] != "derived_annotation_score"
+    assert predecessor_rows["point_outcome_predictions"]["input_mode"] != "annotation_oracle"
+
     command.upgrade(config, "head")
     assert main(["db", "check"]) == 0
     with migrated_db.connect() as connection:
         assert {name: _row(connection, TABLES[name], key) for name, key in graph.items()} == before
-        points = TABLES["points"]
-        with pytest.raises(IntegrityError, match="terminal_cause_provenance"):
-            connection.execute(
-                points.update().where(points.c.id == graph["points"]).values(terminal_cause="out_wide")
-            )
+        for name, constraint, changes in (
+            ("ingest_runs", "ck_ingest_runs_match_manifest_sha256", {"match_manifest_sha256": "bad digest"}),
+            ("ball_events", "ck_ball_events_adoption_source", {"adopted": None}),
+            ("ball_events", "ck_ball_events_annotation_resolution", {"subtype": None}),
+            ("ball_events", "ck_ball_events_exclusion", {"excluded_reason": "contradictory exclusion"}),
+            ("points", "ck_points_terminal_cause_provenance", {"terminal_cause": "out_wide"}),
+            ("points", "ck_points_rule_point", {"terminal_cause_source": "point_rule"}),
+            ("point_outcome_predictions", "ck_point_outcome_predictions_input_mode", {"input_mode": "unsupported"}),
+            ("point_outcome_predictions", "ck_point_outcome_predictions_stream_input", {"event_stream_id": graph["event_streams"]}),
+            ("metric_snapshots", "ck_metric_snapshots_new_snapshots_active", {"archived": True}),
+        ):
+            assert _rejected(connection, name, graph[name], "23514", **changes) == constraint
+
+        for name, constraint in (
+            ("ingest_runs", "uq_ingest_runs_inputs"),
+            ("point_outcome_predictions", "uq_point_outcome_predictions_inputs"),
+        ):
+            duplicate = {field: value for field, value in before[name].items() if field != "id"}
+            with pytest.raises(IntegrityError) as error, connection.begin_nested():
+                connection.execute(TABLES[name].insert().values(**duplicate))
+            assert isinstance(error.value.orig, Error)
+            assert error.value.orig.diag.constraint_name == constraint
+
+    command.downgrade(config, predecessor)
+    with migrated_db.connect() as connection:
+        assert {
+            name: _row(connection, predecessor_metadata.tables[name], key)
+            for name, key in graph.items()
+        } == predecessor_rows
 
 
 def test_positioning_upgrade_from_0012_preserves_existing_analytics_rows(
@@ -693,12 +729,14 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
 
 def _rejected(
     connection: Connection, table_name: str, row_id: int, sqlstate: str, **changes: Any
-) -> None:
+) -> str | None:
     table = TABLES[table_name]
     with pytest.raises(IntegrityError) as error, connection.begin_nested():
         connection.execute(table.update().where(table.c.id == row_id).values(**changes))
     assert isinstance(error.value.orig, Error)
     assert error.value.orig.sqlstate == sqlstate
+    constraint_name: str | None = error.value.orig.diag.constraint_name
+    return constraint_name
 
 
 def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
