@@ -115,7 +115,13 @@ def load_mixed_reward_targets(
         stripped = line.strip()
         if not stripped:
             continue
-        rec = DbQaRecord.model_validate(json.loads(stripped))
+        row_obj = json.loads(stripped)
+        payload = (
+            row_obj["record"]
+            if isinstance(row_obj, dict) and "record" in row_obj
+            else row_obj
+        )
+        rec = DbQaRecord.model_validate(payload)
         require_training_split(rec.split)
         eid = f"dbqa:{line_idx:05d}:{rec.variant_id}"
         db_qa_by_id[eid] = rec
