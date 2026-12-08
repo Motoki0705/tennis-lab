@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "b1c45dd3535c4aa9ad64aac0c96bdb43"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "人間の回答が届いた時点",
+          "expected_result": "W1の強度と正式QAの計画",
+          "id": "e10515ce83ae4f84bda385920c25d2a9",
+          "instruction": "回答の原文を記録し、W2のSDSの扱いに合わせてweather担当に弱・中の確定と32視点QAを指示する",
+          "operation": "continue_ai",
+          "summary": "人間の回答を受けてW1の強度確定と正式QAの進め方を決める",
+          "target": "Issue #2710 のW1・W2共同校正"
+        }
+      ],
+      "reason": "W1・W2共有の遮蔽proxy（721,328面、SHA 6bf532ad…）を#3194（HEAD 4388f119）にpushした。床は全5,888,224画素が命中し解析平面との誤差p95 0.00118 mm、ネット帯への構造物命中0件、W1とW2のレイキャストのhit/missは全画素一致。霧で有限の遮蔽上限を持つ画素は55.28%から72.93%に増えた。弱・中の強度確定と正式32視点QAはW2のSDSの扱いで変わるため、掲示板の予算質問（000661b1daa7a62811902621d0903e27）への人間の回答を待つ。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "人間が掲示板の質問000661b1daa7a62811902621d0903e27に回答した"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=09faf28a47a2bd15b7313d160a0182ee793f2c827448fabb330fe8a65267a6cf; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "7027757b50774f4484df6aa7dafea3e5",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "97df9d9f490845e59a4e5d6ac619143f",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T03:20:31.434689+00:00"
+      },
+      "recorded_at": "2026-12-03T03:20:31.434714+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

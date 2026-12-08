@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "61ef1f8491c540168e6ef985197a5014"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、1 job 60分程度まで、GPU 13 GiB以内、ホストRSSの上限を守る。しきい値やcaster範囲の変更を自分で足さない",
+          "expected_result": "#3193更新、30,000更新の直射の表と合否、投入したjob",
+          "id": "fd979788c8ed43ab81e40e0d675083bf",
+          "instruction": "shadow-30000の出力で8光条件の直射を判定し、7,000更新と比較する。合格なら材質分解・bake・32視点QA・1,024枚生成を依存を検証して順に投入し、QA不合格なら生成が走らない構成にする。不合格なら遮蔽成分の統計を返して止まる",
+          "operation": "continue_ai",
+          "summary": "sun担当が30,000更新の直射を判定し、合格なら本番の残りの段をまとめて投入する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1のgeometry 7,000→30,000更新の8件と30,000更新の直射probeがすべてdoneで終わった（Gaussian 1,288,835）。自動再開の上限に達しているため親が手動で再開し、同じ基準で直射を判定させ、合格なら材質分解・bake・32視点QA・1,024枚生成をまとめて投入させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=75de9aad0b31ec118d2e06b4fb8b8aefabdf6b47bd1505e00f52b2cf1057b4e8; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "238d2303132a4c5aa5b9e1c3fbc5abb7",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "eee5f667961a474bbb06c1aa3d3acbf8",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T13:23:38.360104+00:00"
+      },
+      "recorded_at": "2026-12-04T13:23:38.360128+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

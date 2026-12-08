@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "da10baa9772e4834901300c1d6898b97"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "1 jobのホストメモリ8 GiB・GPU 13 GiBの上限を変えない。学習の条件・評価手順を変えない。保存済みcheckpointは残してハッシュを比べる",
+          "expected_result": "原因と修正、投入したjob ID、再実行のfit・val結果、旧checkpointとの重みハッシュ比較、#3188更新",
+          "id": "fc45c2502aa4473ba3ecc30ce67124ee",
+          "instruction": "anon・file_mapped・プロセス別RSSを分けて原因を特定し、数値を変えない修正だけを入れる。初期重みとdraw順の実測ハッシュをrun中に記録し、他の4条件も同じ経路にする。fitとvalを依存付きで投入し、#3188へpushする",
+          "operation": "continue_ai",
+          "summary": "primary担当が最終validationのメモリ増の原因を特定・修正し、ハッシュ記録付きでA0のfitとvalを再投入する",
+          "target": "helper primary (draft PR #3188)"
+        }
+      ],
+      "reason": "A0は1,200更新とcheckpoint保存まで済んだが、最終validation中にjob scopeのホストメモリが8.16 GiBに達して自前のguardが止め、初期重みとdraw順の実測ハッシュも欠けた。5条件を同じ経路で作ることを優先し、保存済みcheckpointからのvalは回収せず、A0を最初から再実行する。資源の上限は変えず、計算を変えない修正で最終validationのピークを下げさせる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=04003f1c56dd68cdd28ba7e09033119be6ba690bbbbc81338577990b16e563df; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "d0cb4cb3ebfa4ff29abf890416b1ff5c",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "8b03c936dfb44c50b4b8ba7ac7bd66fb",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T16:41:19.137195+00:00"
+      },
+      "recorded_at": "2026-12-04T16:41:19.137236+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

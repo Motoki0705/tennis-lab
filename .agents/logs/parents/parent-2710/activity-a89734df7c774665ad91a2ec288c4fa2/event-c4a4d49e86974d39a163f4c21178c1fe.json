@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "3e81e85fda0c4fa392ede91fdea1c2ad"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "8 GiB・13 GiBの上限を変えない。学習の条件・評価手順を変えない。全5条件で同じ保存方式を使う",
+          "expected_result": "投入したjob ID、比較結果、A0のfit・val結果、#3188更新",
+          "id": "b9bf32ece67748e195da17988bb2ce01",
+          "instruction": "保存内容の一致をCPUで確かめ、比較2件→本番fit→実valをまとめて投入する。本番fitは比較の指標一致と上限内の完走を入口で照合し、4 workerで収まるならそのままにする",
+          "operation": "continue_ai",
+          "summary": "primary担当がcheckpointの直接保存に切り替え、worker数の比較・A0本番fit・実valを依存付きで再投入する",
+          "target": "helper primary (draft PR #3188)"
+        }
+      ],
+      "reason": "4 workerの短縮計測はvalidationの前、checkpoint保存中にホストメモリ8.025 GiBで止まった。Lightningがcheckpoint全体をメモリに保持して書き出すためで、一時ファイルへ直接保存するとテンソル値とstepが一致し、保存時の増加が132 MiBから3 MiBに下がる。保存内容と計算を変えない修正なので採用し、上限は変えずに比較・本番fit・valを依存付きで再投入させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=b2d89c13320d917b838f1fa365c4a7a0cfa94b5ab013c39963c68dc704f51046; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "c4a4d49e86974d39a163f4c21178c1fe",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "a89734df7c774665ad91a2ec288c4fa2",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T17:33:14.649469+00:00"
+      },
+      "recorded_at": "2026-12-04T17:33:14.649491+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

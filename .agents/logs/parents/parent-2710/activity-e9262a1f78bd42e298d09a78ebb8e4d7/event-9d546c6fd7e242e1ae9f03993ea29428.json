@@ -1,0 +1,67 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "wait",
+      "inputs": [
+        "49d8f51be8ba43dea07b05e8aaf4712d"
+      ],
+      "next_actions": [
+        {
+          "actor": "parent",
+          "conditions": "W2の本番分布が同じ指標関数で出た時点",
+          "expected_result": "W1の編集1,024枚とQA付き公開receipt、下流学習の入口照合",
+          "id": "6e69f6e94da6483d81ecb998f79bd4e1",
+          "instruction": "W2の分布をW1の段別表（10–20 mの減衰、遮蔽率、コントラスト保持）と同じ指標で比べ、雨・霧それぞれ弱・中の段を決める。weather担当に編集1,024枚の組み立てと公開を指示する",
+          "operation": "continue_ai",
+          "summary": "W2本番の強度分布が出たら、W1の雨・霧の弱・中を合格段から指定してweather担当を再開する",
+          "target": "helper weather (draft PR #3194)"
+        }
+      ],
+      "reason": "W1の強度候補は雨・霧とも6段中5段が32視点の幾何QAに合格し（最強段は交点欠測で除外）、合格10段の各512枚を先行描画・照合済み（W1累計0.6108 GPU時間）。弱・中の段は、W2本番を同じ校正視点・共通ROI・共有proxyで測った分布に合わせて親が決める設計なので、W2のA100本番とその分布を待つ。合格段から選べれば追加GPUは0で1,024枚を組み立てられる。",
+      "recheck_scope": [],
+      "resume_conditions": [
+        "W2本番の強度分布が出たら、親が弱・中の段を決めてweather担当を再開する"
+      ],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=d956276918a94755dbd3515d760b2060540a401b50885b17f6ed414477dcada5; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "9d546c6fd7e242e1ae9f03993ea29428",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "e9262a1f78bd42e298d09a78ebb8e4d7",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T16:16:11.396747+00:00"
+      },
+      "recorded_at": "2026-12-04T16:16:11.396784+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

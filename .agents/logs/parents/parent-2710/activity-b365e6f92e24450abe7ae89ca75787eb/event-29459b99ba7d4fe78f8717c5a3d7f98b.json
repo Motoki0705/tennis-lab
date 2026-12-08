@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "8a849ed497574c7ab8c25219545f47ee"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "QAのしきい値を変えない。調整値を変えて合否を探らない。GPUは使っても15分以内",
+          "expected_result": "方式の規則と根拠、32視点のQA表、編集しない画素の割合、残る欠損の分類と図、未投入の生成job",
+          "id": "1736aa5b338948f99577f2f260aed021",
+          "instruction": "比・分母の下限・マスク・平滑化の規則を1つに定めてCPUテストを書き、保存済み32視点で正式QAと同じ採点をする。残る欠損を分類し、生成jobは作るが投入しない",
+          "operation": "continue_ai",
+          "summary": "sun担当が線形輝度の比・床の一致マスク・編集しない画素の記録を一意に定めた輝度比方式を実装し、32視点で採点する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "32視点QAの欠損はA0 0・SH 13・PBR 40・再照明 73点で、GS-IRの再構成描画そのものが白線を崩している。天候と同じくA0画像に効果を載せる輝度比方式はCPU試算で欠損5点・p95 0.031 pxだが、試算には調整値が多く、静かに倍率1にする画素もある。方式の採用は人間に質問中なので、規則を一意に定めた正式な実装で採点し、編集しない画素を数えるところまで進める。生成は投入しない。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=86d0789dc8dd9224f94d255427a56d7f5cc5a2d36fdca030b92d1efc15a3a9ed; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "29459b99ba7d4fe78f8717c5a3d7f98b",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b365e6f92e24450abe7ae89ca75787eb",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T17:49:48.554326+00:00"
+      },
+      "recorded_at": "2026-12-04T17:49:48.554361+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

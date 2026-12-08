@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "db6815484032453fb14764f65756ebd1"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "論文設定・seedは変えない。固定128の場合のscale変更は本番に使わない",
+          "expected_result": "公開版のloss scaling方式、雨の扱い、霧の生成と強度分布、#3233更新",
+          "id": "88b3891c0e6f4822802acfffcb404c9e",
+          "instruction": "公開版のloss scalingを確認し、動的なら公開版の挙動に戻して雨をstep 2から再開、固定なら64は診断のみ。霧分の生成を手元queueに投入し強度分布を集計",
+          "operation": "continue_ai",
+          "summary": "w2担当が公開版のloss scaling方式を確認して雨の扱いを決め、霧分の生成を投入する",
+          "target": "helper w2"
+        }
+      ],
+      "reason": "雨の3更新目のInfはVAE encoderのconv_in入力勾配で、FP16のloss scale 128による溢れと読める。loss scaleの変更が計算の変更かどうかは、公開版が動的loss scalingか固定値かで決まるので、まず公式コードを確認させる。動的なら公開版の挙動に戻して再開してよく、固定なら64は診断のみ。霧は完了したので、空いている手元GPUで霧分の生成を先に投入する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=bb2f476ff57ba30781f73ef48936b8a083173a9a60bbee5d4540e09554c29b1f; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "fb84f4dd68444881aaacc1774088c70f",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "3c9965a236bc448b964165e7421b6353",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T01:35:46.421299+00:00"
+      },
+      "recorded_at": "2026-12-05T01:35:46.421318+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "b1c45dd3535c4aa9ad64aac0c96bdb43"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由・1 job 60分程度・13 GiB以内。弱・中の最終選択はしない",
+          "expected_result": "格子ごとのQA・指標、描画済みの段、共通指標の実装、#3194更新",
+          "id": "573b7cc0e51249e0906e5f5e3eacdf2f",
+          "instruction": "雨・霧の強度格子で32校正視点の描画・幾何QA・校正指標をまとめて投入し、QA合格の段で1,024枚を先に描画する。校正指標はW2も使えるよう関数として切り出してpushする",
+          "operation": "continue_ai",
+          "summary": "weather担当がW1の強度格子で32視点QA・校正指標・1,024枚の描画を先に投入する",
+          "target": "helper weather (draft PR #3194)"
+        }
+      ],
+      "reason": "人間から、GPUを止めずに使い続け、次の実験の準備はGPUが終わるまでに終えるよう指示があった（2026-12-04の会話）。W1の弱・中の選択はW2の強度分布待ちだが、強度の格子で32視点QA・校正指標・1,024枚の描画を先に済ませれば、分布が出た時点でCPUの選択だけで済む。W1は軽いのでGPUの空きを埋められる。校正指標はW2と共通にするため、W1側で関数として切り出させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=e662b83e8d59a8f46462bf7d13ba040f62780a8638f11377ae718585068e5c5b; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "98633daff6e24c628f0a947ec02619f4",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "78094c47c0ec4514b1299252efb82945",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T14:50:45.672541+00:00"
+      },
+      "recorded_at": "2026-12-04T14:50:45.672568+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "84a43fbac6244d4a876ab77ba9e9768c"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由、このターン合計30分以内、1 job 15分以内、GPU 13 GiB以内、ホストRSS 8 GiB以下。opacity・scaleのしきい値による選別は親の承認なしに追加しない。本番準備・32視点QA・1,024枚生成は投入しない",
+          "expected_result": "#3193更新、4通りの可視率表と影の照合、S1の費用表",
+          "id": "e308c375ce474ab190c640dad1717f93",
+          "instruction": "2,000更新から7,000更新まで再開学習し、2,000/7,000更新×caster規則なし/天候箱の4通りで高度45°・75°のコート面可視率を出す。ネット・支柱の影の向きと長さを照合する。appearance-timingの結果とgeometry 0.097〜0.125秒/更新からp10/p50/p90の残りGPU時間を出す",
+          "operation": "continue_ai",
+          "summary": "sun担当が7,000更新のgeometryと天候箱のcaster規則で直射を確かめ、定常速度の費用を回収する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1は影mapの範囲をコートと地面に絞り0.027〜0.037 m/texelまで改善したが、2,000更新後もコート面の太陽可視率中央値は0だった。遮蔽の原因は、約111 m先の長軸σ約57 mの背景Gaussianと、コート上空4〜5 mの浮遊成分。2,000更新はopacityリセット（3,000）とprune（3,100）の前で、本番の30,000更新とは異なる段階。遮蔽側は共通の天候箱の中のGaussianに限る規則とし、S2にも同じ規則を後で適用する。自動再開の上限に達したため手動で再開し、7,000更新と箱の規則の4通りで直射を確かめ、完了済みのappearance-timingから費用を回収させる。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=993cab7953c97f3b1d030d8a79aaaeb7403365b57ea4fef7f91311f2f75d7f41; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "6652467179e74250bc3639d0344555b6",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "ea2ce38d2b0a4f2cb452b427e039e198",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-02T07:10:07.109207+00:00"
+      },
+      "recorded_at": "2026-12-02T07:10:07.109241+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

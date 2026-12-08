@@ -1,0 +1,65 @@
+{
+  "record": {
+    "data": {
+      "basis": [],
+      "evaluation": "continue",
+      "inputs": [
+        "b8dea466bc99487caac1e9dbcd45260f"
+      ],
+      "next_actions": [
+        {
+          "actor": "worker",
+          "conditions": "GPUはtraining queue経由・1 job 60分程度・13 GiB以内。caster範囲を変えない。opacity・scale・位置での除外をしない",
+          "expected_result": "v2判定の表、biasの走査と決定値（必要な場合）、投入したjob、#3193更新",
+          "id": "7259243715e641d78430d2edbdce9e38",
+          "instruction": "8光条件で偽の遮蔽・実在の遮蔽物の割合と内訳を表にする。合格なら材質分解・bake・32視点QA・1,024枚生成を投入する。自己遮蔽が主因ならdepth biasの候補列から最小の合格値を採って再判定する。浮遊成分が主因なら統計と図を返して止まる",
+          "operation": "continue_ai",
+          "summary": "sun担当がv2基準で直射を判定し、自己遮蔽が多ければdepth biasを規則で決めて、合格なら本番の残りの段をまとめて投入する",
+          "target": "helper sun (draft PR #3193)"
+        }
+      ],
+      "reason": "S1の診断で、方位0°・高度45°の遮蔽は撮影画像に写る+X側の樹冠（高さ5 m以上、全成分が撮影視点で描画寄与あり）と判明した。実在の樹木の影は正しい物理なので、開けたコートを前提にした旧基準（可視率中央値0.9）を廃止し、コート上の偽の遮蔽の割合（5%以下）で判定するv2基準に置き換える。高度75°でも床の約17%が可視率0.9未満で、床の自己遮蔽が疑われるため、主因が自己遮蔽ならshadow mapのdepth biasを規則で1つに決めることを承認する。",
+      "recheck_scope": [],
+      "resume_conditions": [],
+      "reuse_scope": [],
+      "source": {
+        "actor_key": "c50d0be67dee4e19b8bb87e431f8ba5d",
+        "evidence": [
+          {
+            "kind": "unavailable",
+            "reason": "capture_source=parent.decide; artifact=decision spec; content_sha256=32e97916774a32ef7c291b40df400716aaab2865cace0c8033c7f72759d740b1; private evidence"
+          }
+        ],
+        "kind": "parent_choice"
+      },
+      "unresolved": []
+    },
+    "id": "cda453326fb04ae2aa491d69a7c78529",
+    "kind": "decision",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "924b4596c4df4a5db6072d3e62c52e10",
+      "delegation": null,
+      "issue": null,
+      "parent": 2710,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": null
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-04T14:34:34.015750+00:00"
+      },
+      "recorded_at": "2026-12-04T14:34:34.015770+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}
