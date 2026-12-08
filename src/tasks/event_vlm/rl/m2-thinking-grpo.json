@@ -3,7 +3,7 @@
   "rank": 16,
   "alpha": 32,
   "dropout": 0.0,
-  "learning_rate": 0.00001,
+  "learning_rate": 0.00002,
   "warmup_ratio": 0.05,
   "weight_decay": 0.0,
   "grad_clip": 1.0,
@@ -26,8 +26,8 @@
   "adv_eps": 0.0001,
   "zero_var_eps": 0.000001,
   "prompts_per_round": 256,
-  "ref_mini_batch_size": 4,
-  "log_mini_batch_size": 2,
+  "ref_mini_batch_size": 8,
+  "log_mini_batch_size": 4,
   "checkpoint_every_steps": 50,
   "checkpoint_every_seconds": 1200
 }
