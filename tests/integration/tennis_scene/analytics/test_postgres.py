@@ -663,7 +663,7 @@ def test_annotation_rename_roundtrips_exact_fact_policy_bytes(migrated_db: Engin
             "held_prediction_correct": 10, "held_prediction_wrong": 0, "held_prediction_evaluated": 10,
         }],
     }))
-    compact = json.dumps(json.loads(canonical), separators=(",", ":")).encode().replace(
+    compact = b"\xef\xbb\xbf" + json.dumps(json.loads(canonical), separators=(",", ":")).encode().replace(
         b"derived_v4_score", rb"derived_\u00764_score",
     )
     predecessor_filters = {}

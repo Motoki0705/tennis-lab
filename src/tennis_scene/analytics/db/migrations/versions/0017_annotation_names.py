@@ -134,11 +134,12 @@ def _rename_fact_policies(
     payload = filters["fact_policy"].astext
     history = {}
     for original in bind.scalars(sa.select(payload).where(payload.is_not(None)).distinct()):
-        previous = json.loads(original)
+        original_bytes = original.encode("utf-8")
+        previous = json.loads(original_bytes)
         renamed = _rename_json(previous, names, subtype_prefix)
         if renamed == previous:
             continue
-        old_sha = sha256(original.encode()).hexdigest()
+        old_sha = sha256(original_bytes).hexdigest()
         encoded = json.dumps(renamed, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
         new_sha = sha256(encoded.encode()).hexdigest()
         digest_rows = bind.scalars(
