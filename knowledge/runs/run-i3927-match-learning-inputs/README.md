@@ -41,6 +41,8 @@
 
 試合ディレクトリへの切り替え後の実装 `d6a65b79ebdeb17d486c91aa175be94344158452` では同じ検索に124行が一致し、旧公開版と旧RAW配置を読む入口は0件だった。 [切り替え後の検索結果](evidence/post-migration-legacy-scan.txt)
 
+ストレージ移行の #3932 を取り込んだ `e571db6fce3d50a47fb42d995f9e6b0479c2a098` では121行が一致し、旧公開版と旧RAW配置の読込口は0件だった。検索件数の差は別の3カメラデータセットを参照していた文書の3行。 [統合後の検索結果](evidence/post-integration-legacy-scan.txt)
+
 | 種類 | 残った箇所 |
 | --- | --- |
 | 固定Event VLM成果物 | `frozen_meiji.py` が固定リプレイ・SFTと評価除外で使う録画IDを定義する。`sft/statistics.py` の `unpublished_clips` は保存済みSFT統計のフィールド名で、検索に部分一致する。 |
