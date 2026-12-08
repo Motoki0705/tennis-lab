@@ -503,3 +503,22 @@ def test_accumulate_group_gradients_cpu_end_to_end() -> None:
     assert float(model.model.lora.weight.grad.abs().sum().item()) > 0.0
     # Frozen weights must stay untouched
     assert model.lm_head.weight.grad is None
+
+
+def test_db_qa_eval_vllm_thinking_extraction() -> None:
+    from src.tasks.event_vlm.db_qa.eval_vllm import (
+        extract_contact_tool_answer,
+        strip_thinking_prefix,
+    )
+
+    raw_plain = "Analyzing trajectory...</think>\n\ninside_window<|im_end|>"
+    assert strip_thinking_prefix(raw_plain, enable_thinking=True) == "inside_window"
+    assert strip_thinking_prefix("unclosed thought", enable_thinking=True) == ""
+
+    raw_tool = f"Ball hits racket.</think>\n\n{_tool_xml('resolved', 'shot', 'smash')}<|im_end|>"
+    assert (
+        extract_contact_tool_answer(raw_tool, enable_thinking=True)
+        == '{"status":"resolved","kind":"shot","subtype":"smash"}'
+    )
+    assert extract_contact_tool_answer("unclosed thought", enable_thinking=True) == ""
+

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.tasks.event_vlm.contact_tool import (
+    THINK_END,
     ContactToolError,
     contact_template_options,
     parse_contact_tool,
@@ -46,10 +47,23 @@ def build_vllm_qa_messages(
     ]
 
 
-def extract_contact_tool_answer(raw_text: str) -> str:
+def strip_thinking_prefix(raw_text: str, *, enable_thinking: bool) -> str:
+    """Strip `<think>...</think>` prefix when evaluating thinking-mode checkpoints."""
+    cleaned = raw_text.replace("<|im_end|>", "").replace("<|endoftext|>", "")
+    if not enable_thinking:
+        return cleaned.strip()
+    if THINK_END not in cleaned:
+        return ""
+    return cleaned.split(THINK_END, 1)[1].strip()
+
+
+def extract_contact_tool_answer(raw_text: str, *, enable_thinking: bool = False) -> str:
     """Extract JSON arguments from a submit_contact tool call (XML or JSON)."""
+    body = strip_thinking_prefix(raw_text, enable_thinking=enable_thinking)
+    if not body:
+        return ""
     try:
-        parsed = json.loads(parse_contact_tool(raw_text))
+        parsed = json.loads(parse_contact_tool(body))
         if isinstance(parsed, dict):
             return json.dumps(
                 {
@@ -62,16 +76,16 @@ def extract_contact_tool_answer(raw_text: str) -> str:
             )
     except (ContactToolError, json.JSONDecodeError, ValueError):
         pass
-    match = _TOOL_CALL_RE.search(raw_text)
+    match = _TOOL_CALL_RE.search(body)
     if match is None:
-        return raw_text.strip()
+        return body.strip()
     try:
         payload = json.loads(match.group(1))
     except (json.JSONDecodeError, ValueError):
-        return raw_text.strip()
+        return body.strip()
     if isinstance(payload, dict) and isinstance(payload.get("arguments"), dict):
         return json.dumps(payload["arguments"], ensure_ascii=False, separators=(",", ":"))
-    return raw_text.strip()
+    return body.strip()
 
 
 def load_val_records(jsonl_path: Path) -> list[DbQaRecord]:
@@ -105,6 +119,7 @@ def evaluate_db_qa_vllm(
     max_length: int = 8192,
     max_new_tokens: int = 256,
     max_num_batched_tokens: int = 32768,
+    enable_thinking: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic vLLM inference on DB QA val records and score all 12 types."""
     from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
@@ -117,7 +132,7 @@ def evaluate_db_qa_vllm(
     snapshot = model_snapshot(cache, model)
     source = model_source(snapshot, checkpoint, model=model)
     adapter = ModelAdapter.load(model, cache, contact_tool=True)
-    tool_options = contact_template_options(enable_thinking=False, model=model)
+    tool_options = contact_template_options(enable_thinking=enable_thinking, model=model)
     contact_tools = tool_options.pop("tools")
     chat_template = adapter.inputs.processor.chat_template
 
@@ -136,7 +151,11 @@ def evaluate_db_qa_vllm(
         mm_processor_cache_gb=0,
         media_io_kwargs={"video": {"video_backend": VIDEO_LOADER, "num_frames": -1}},
     )
-    sampling_plain = SamplingParams(temperature=0.0, max_tokens=max_new_tokens)
+    sampling_plain = SamplingParams(
+        temperature=0.0,
+        max_tokens=max_new_tokens,
+        skip_special_tokens=not enable_thinking,
+    )
     sampling_tool = SamplingParams(
         temperature=0.0, max_tokens=max_new_tokens, skip_special_tokens=False
     )
@@ -158,7 +177,7 @@ def evaluate_db_qa_vllm(
             ]
             chat_kwargs: dict[str, Any] = {
                 "sampling_params": sampling_tool if use_tool else sampling_plain,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "chat_template_kwargs": {"enable_thinking": enable_thinking},
                 "use_tqdm": False,
             }
             if use_tool:
@@ -167,7 +186,11 @@ def evaluate_db_qa_vllm(
             outputs = llm.chat(batch_messages, **chat_kwargs)
             for rec, out in zip(chunk, outputs, strict=True):
                 raw_text = out.outputs[0].text if out.outputs else ""
-                pred = extract_contact_tool_answer(raw_text) if use_tool else raw_text.strip()
+                pred = (
+                    extract_contact_tool_answer(raw_text, enable_thinking=enable_thinking)
+                    if use_tool
+                    else strip_thinking_prefix(raw_text, enable_thinking=enable_thinking)
+                )
                 predictions[rec.question_id] = pred
                 raw_outputs.append(
                     {
@@ -187,6 +210,7 @@ def evaluate_db_qa_vllm(
     summary["checkpoint"] = str(checkpoint) if checkpoint is not None else "base"
     summary["val_jsonl"] = str(val_jsonl)
     summary["bundle_sha256"] = bundle_sha256
+    summary["enable_thinking"] = enable_thinking
 
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "predictions.jsonl").write_text(
