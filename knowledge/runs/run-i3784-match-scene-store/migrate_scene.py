@@ -29,6 +29,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     scene_array_manifest,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.saved_configuration import pipeline_config_bytes
 from src.tennis_scene.pipeline.storage.scene_index import (
     COMPONENT_SCHEMA,
     COMPONENT_VERSION,
@@ -37,7 +38,7 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 )
 from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
-from src.utils.atomic_rename import RENAME_EXCHANGE, renameat2
+from src.utils.atomic_rename import RENAME_EXCHANGE, RENAME_NOREPLACE, renameat2
 from src.utils.io import sync_directory, write_json_atomic
 
 RETIRED_BASES = {"legacy_scene", "previous_scene_assembly", "previous_scene_export"}
@@ -617,8 +618,31 @@ def footprint(root):
     return dict(totals)
 
 
+def evidence_destination(args, match):
+    requested = args.evidence
+    target = requested.resolve()
+    input_dirs = (
+        match.root, args.release, args.observations, args.candidates,
+        args.court, args.court_drift, args.automatic_links,
+    )
+    if any(target.is_relative_to(directory.resolve()) for directory in input_dirs):
+        raise ValueError("Migration evidence must be outside the match and source directories")
+    if requested.is_symlink() or target.exists():
+        raise FileExistsError("Migration evidence requires a new output file")
+    return target
+
+
+def write_evidence(target, value):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as directory:
+        staged = Path(directory) / "evidence.json"
+        write_json_atomic(staged, value)
+        renameat2(staged, target, flags=RENAME_NOREPLACE)
+
+
 def run(args):
     original = MatchLayout(args.match.resolve(strict=True))
+    output = evidence_destination(args, original)
     release = pinned_json(args.release / "manifest.json", args.manifest_sha256)
     sources = Sources(args.release, args.observations, args.candidates, json.loads(args.source_inventory.read_bytes()))
     clips = {row["clip_id"].split("/")[1]: row for row in release["clips"]}
@@ -650,7 +674,7 @@ def run(args):
                                          or file_sha(original.checksums) != previous.checksums_sha256):
                 raise ValueError("The match pin changed while preparing relocation")
         temporary = Path(stack.enter_context(TemporaryDirectory(
-            prefix=".scene-relocation-", dir=original.root.parent if args.apply else args.evidence.parent,
+            prefix=".scene-relocation-", dir=original.root.parent if args.apply else output.parent,
         )))
         layout = MatchLayout(temporary / original.match_id) if args.apply else original
         if args.apply:
@@ -688,12 +712,11 @@ def run(args):
             evidence[clip_id] = proof
             if copies.preview and previous is None:
                 continue
-            config = {
-                "schema_version": 1,
+            settings = {
                 "source_manifest_sha256": args.manifest_sha256,
-                "settings": {key: desc["identity"].get("settings", {}) for key, desc in sorted(worker.descriptors.items())},
+                "components": {key: desc["identity"].get("settings", {}) for key, desc in sorted(worker.descriptors.items())},
             }
-            config_bytes = encoded(config)
+            config_bytes = pipeline_config_bytes(settings, ("match",))
             config_path = Path("configs") / f"{sha256(config_bytes).hexdigest()}.yaml"
             copies.bytes(worker.work / config_path, config_bytes)
             export_id = document_digest({"event_detection": worker.nodes["event_detection"], "player_identities": links.links_sha256})
@@ -736,7 +759,7 @@ def run(args):
                 "media_sha256": {video["camera_id"]: video["sha256"] for video in worker.source["videos"]},
                 "arrays": scene_arrays, "result_status": metadata["status"],
                 "validity_statistics": metadata["validity_statistics"],
-                "publication_identity_sha256": document_digest(config),
+                "publication_identity_sha256": document_digest(json.loads(config_bytes)),
                 "player_identity_links_sha256": links.links_sha256,
             }
             copies.json(worker.work / "annotation.json", marker)
@@ -765,7 +788,7 @@ def run(args):
                 sync_directory(original.root.parent)
     after_storage = footprint(original.root) if args.apply else None
     added = {"files": dict(copies.new_files), "bytes": dict(copies.new_bytes)}
-    write_json_atomic(args.evidence, {
+    write_evidence(output, {
         "clips": evidence, "copies": dict(copies.counts), "applied": args.apply, "manifest": manifest,
         "store_audit": store_audit,
         "writes": added, "storage_before": before_storage, "storage_after": after_storage,

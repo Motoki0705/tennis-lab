@@ -178,6 +178,11 @@ def audit(match):
         index_path = inventory.layout.root / row["scene"]["path"]
         root = index_path.parent
         index = inventory.read_json(index_path)
+        marker = inventory.read_json(root / "annotation.json")
+        config = inventory.read_json(root / marker["pipeline_config"])
+        if (set(config) != {"schema", "schema_version", "path_roots", "settings"}
+                or config["schema"] != "tennis_scene.pipeline_config" or config["schema_version"] != 1):
+            raise ValueError(f"{clip_id}: pipeline configuration differs from the current writer")
         name = inventory.layout.clip_name(clip_id)
         annotation_sha = inventory.verify_file(inventory.layout.ball_events_json(name))
         metadata_path = root / index["exports"]["scene"]["files"]["metadata"]["path"]
@@ -238,6 +243,7 @@ def audit(match):
     return {
         **scan_documents(match),
         "multiview_inputs_matching": pins_count,
+        "pipeline_configs_matching": len(inventory.clips),
         "pin_keys": sorted(pins_keys),
         "writer_descriptor_keys": sorted(envelope),
         "components": dict(outputs),

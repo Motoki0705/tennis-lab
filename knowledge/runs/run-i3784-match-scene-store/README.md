@@ -65,7 +65,12 @@ AI注釈138、人の注釈4、評価3ファイルのSHA-256が作業前後で一
 344記述と5,024配列で、採用済みexportは各クリップ1本だった。記録した再構成のJSON・YAML 3,407件で旧収録名・公開版名・旧ID・絶対パスの該当は0。
 componentの外側とpayloadのキーも現行の型に合った。来歴の差は、移行元のartifact IDとハッシュ、試合内で参照をたどるため
 pose・trackingのidentityに追加した依存、当時の外部ボール取り込みが参照した生成世代をハッシュで記録する項目である。
-[入力参照の対応](evidence/restored-input-pins.csv) · [記述の検査と来歴の差](evidence/restored-store-audit.json)
+レビュー修正では、見積もり27,268,433バイトに対して設定69件、完成マーカー69件、目録2件の
+合計140ファイル・18,413,963バイトを書き込んだ。総ファイル数は作業前後とも36,600で、保存済みの配列と採用済みNPZを再利用した。
+69クリップの展開済み設定は現行writerと同じスキーマで、元シーンから上流配列までの参照を通常の目録生成・検証で照合した。
+注釈と評価の145ファイルは前回記録したSHA-256と再び一致した。
+`--evidence` は試合・移行元の外にある新規パスを指定する。既存ファイルや別名経由で入力を指すパスは拒否する。
+[入力参照の対応](evidence/restored-input-pins.csv) · [記述の検査と来歴の差](evidence/restored-store-audit.json) · [レビュー修正の実測](evidence/review-repair.json)
 
 ## Web統計の基準
 
@@ -132,8 +137,8 @@ mainの `17e6ea2d4` と `69386f0ad` は事実台帳からの統計を導入し�
 ## mainを取り込んだ後の照合
 
 `e58e4c47162b631d6cc82d473b1b897a36b57d5e` の変更なしcheckoutで旧配置の対照を構築した。
-復旧した注釈を固定した `37e4e181622669c6ca3cf8730cb44cada7244024` の新配置と、統計3,412セルの値・区間・分子・分母・状態・推定区分・bin版・確認根拠、
-主要14表の行数と行ID、公開一覧の入力テーブル23件の有無と行IDが一致した。対照は266.579秒、ストアの作り直し・検証・新配置のAPI照合を含むjobは2,446.36秒だった。両方の終了値は0だった。
+復旧した注釈を固定した `2730804f487ee2f7573cdba2ba6d561ad34a36e9` の新配置と、統計3,412セルの値・区間・分子・分母・状態・推定区分・bin版・確認根拠、
+主要14表の行数と行ID、公開一覧の入力テーブル23件の有無と行IDが一致した。対照は266.579秒、ストア更新・検証、新配置のAPI照合と3構成のQA生成を含むジョブは3,120.179秒だった。両方の終了値は0だった。
 公開一覧のタイトルは `match_001`。APIで得点側の一致69件、終了原因の一致26件と保留43件、サーブ94試行、位置1,580行を確認した。
 位置推定の入力23表のうち9表はバイト単位で一致し、14表で参照先や来歴が変わった。
 `match_sequence_runs.source_head`、入力ピン、入力・結果ハッシュおよび23表を項目ごとに照合した。
@@ -141,8 +146,9 @@ mainの `17e6ea2d4` と `69386f0ad` は事実台帳からの統計を導入し�
 固定v18基準との差727セルも、このmainの旧配置対照で再現した。
 [同一mainの比較](evidence/web-latest-verified-vs-control.json) · [固定基準との差](evidence/web-after-main-control-vs-fixed.json) · [API照合](evidence/web-latest-verified.json)
 
-保存・読込コードは移行時の実装と照合した。試合マニフェストのコマンド入口を分けた後も、生成・検証のライブラリの構文木は一致した。
-初回移行と今回のデータのmanifest SHA-256はそれぞれ記録した。 [storeの照合](evidence/store-code-parity.json)
+レビュー前の実装 `37e4e181622669c6ca3cf8730cb44cada7244024` では、移行時の実装と保存・読込コードを照合した。
+試合目録のコマンド入口を分けた後も、当時の生成・検証ライブラリの構文木は一致した。
+レビュー修正後は更新した目録で生成・検証を実行した。 [レビュー前のstore照合](evidence/store-code-parity.json) · [更新後の目録](evidence/manifest-verify.json)
 
 ### Web用DBと3構成の再現
 
@@ -163,9 +169,9 @@ VERIFY_MATCH_API=1 bash "$run/rebuild_web.sh" . "$match" "$receipt/web-candidate
 開発依存は `uv.lock` で同期済みの環境を使う。PostgreSQLは試行ごとに専用コンテナを作る。
 
 `prepare_match_analytics.sh --complete` の実データ実行は
-`6bc31cf3ee90581dea6619111135ac6506827738` で666.694秒、終了値0だった。
-すべての構成で69クリップを処理し、生成内容は `outputs.sha256` に照合した。
-その後の受入版では、取り込みの無効なオプションを入力パスより先に検証するようにした。
+`2730804f487ee2f7573cdba2ba6d561ad34a36e9` で終了値0だった。
+すべての構成で69クリップを処理し、生成内容を `outputs.sha256` に照合した。
+Auto設定は固定したコピーを使用し、コピー、入力ピン、Auto監査、方針、統計の来歴のSHA-256が一致した。
 
 | 構成 | 統計セル | train QA | val QA |
 | --- | ---: | ---: | ---: |
@@ -180,10 +186,13 @@ VERIFY_MATCH_API=1 bash "$run/rebuild_web.sh" . "$match" "$receipt/web-candidate
 
 ## 受入版の回帰テスト
 
-試合形式のfixtureに統一した版でPostgreSQLとWeb APIの回帰38件が190.51秒で合格した。
+レビュー前の `37e4e181622669c6ca3cf8730cb44cada7244024` では、試合形式のfixtureでPostgreSQLとWeb APIの回帰38件が190.51秒で合格した。
 対象は `test_identity_postgres.py`、`test_ingest_postgres.py`、`test_outcome_gt_postgres.py`、
 `test_statistics_postgres.py`、`test_read_api.py`、`test_sequence_api.py`。コミット時のpre-commitも通った。
-開発依存を含む環境で独立jobとして実施した `.venv/bin/python -m scripts.ci_metrics.prepush` は425件が合格し、終了値0、所要266.36秒だった。
+レビュー修正の `2730804f487ee2f7573cdba2ba6d561ad34a36e9` では、目録・準備スクリプト・固定幾何・パイプラインキャッシュ・
+Blender出力・擬似注釈・注釈付き時系列・マルチビューCLIの51件が21.51秒で合格した。
+変換時の証跡出力を検査する `PYTHONPATH=. .venv/bin/python "$run/test_migrate_evidence.py"` の2件が0.018秒で合格した。
+開発依存を含む環境で独立ジョブとして実施した `.venv/bin/python -m scripts.ci_metrics.prepush` は425件が合格し、終了値0、所要272.05秒だった。
 
 [版名・旧パスの検索結果](evidence/legacy-path-scan.txt) · [残る行の用途](evidence/legacy-path-explanations.md)
 

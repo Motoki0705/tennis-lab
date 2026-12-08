@@ -24,12 +24,12 @@ def require(condition: bool, message: str) -> None:
 def main() -> None:
     source = read("verified-bytes.json")
     require(not source["errors"] and source["unique_files"] == 35791, "Source file evidence differs")
-    store = read("store-code-parity.json")
+    review = read("review-repair.json")
     manifest = read("manifest-verify.json")
     require(
         manifest == read("manifest-generate.json")
         and (manifest["match_id"], manifest["clips"], manifest["files"]) == ("match_001", 69, 36599)
-        and manifest["manifest_sha256"] == store["match_manifest_sha256"],
+        and manifest["manifest_sha256"] == review["match_manifest_sha256"],
         "Match manifest evidence differs",
     )
     scene = read("migrated-scenes-verified.json")
@@ -37,7 +37,8 @@ def main() -> None:
 
     audit = read("restored-store-audit.json")
     require(
-        audit["multiview_inputs_matching"] == 69 and audit["legacy_entries"] == 0
+        audit["multiview_inputs_matching"] == audit["pipeline_configs_matching"] == 69
+        and audit["legacy_entries"] == 0
         and sum(audit["document_counts"].values()) == 3407
         and not any(row["section"] in {"descriptor", "payload"} for row in audit["writer_key_differences"]),
         "Scene audit differs",
@@ -64,6 +65,14 @@ def main() -> None:
         and sum(storage["actual_writes"]["bytes"].values()) <= sum(storage["planned_writes"]["bytes"].values()) <= 5_000_000_000
         and storage["prior_growth"]["counts"]["adopted_exports"] == 69,
         "Relocation write evidence differs",
+    )
+
+    require(
+        review["storage_before"]["files"] == review["storage_after"]["files"] == manifest["files"] + 1
+        and sum(review["actual_writes"]["files"].values()) == 140
+        and sum(review["actual_writes"]["bytes"].values()) == 18_413_963
+        and sum(review["actual_writes"]["bytes"].values()) <= sum(review["planned_writes"]["bytes"].values()) <= 5_000_000_000,
+        "Review write evidence differs",
     )
 
     member_counts: Counter[str] = Counter()
@@ -122,7 +131,7 @@ def main() -> None:
     )
     web = read("web-latest-verified.json")
     require(
-        web["candidate_head"] == store["current_code_commit"]
+        web["candidate_head"] == review["implementation_head"]
         and web["candidate_exit_code"] == web["control_exit_code"] == 0
         and (web["clips"], web["metric_cells"], web["match_list_title"]) == (69, 3412, "match_001"),
         "Web API evidence differs",
@@ -134,8 +143,14 @@ def main() -> None:
 
     three = read("web-three-configurations.json")
     modes = three["modes"]
+    pin = three["inputs"]["auto_settings"]
     require(
         three["exit_code"] == 0 and set(modes) == {"reviewed_sequence", "annotated_sequence", "auto"}
+        and three["implementation_head"] == review["implementation_head"]
+        and three["inputs"]["manifest"] == manifest["manifest_sha256"]
+        and three["auto_settings_snapshot_sha256"] == pin
+        and set(three["auto_settings_observed"]) == {"audit.json", "policy.json", "statistics.json fact_policy"}
+        and set(three["auto_settings_observed"].values()) == {pin}
         and all(row["clips"] == 69 and row["cells"] > 0
                 and row["qa_train"] > 0 and row["qa_val"] > 0 for row in modes.values()),
         "Analytics and QA coverage differs",
