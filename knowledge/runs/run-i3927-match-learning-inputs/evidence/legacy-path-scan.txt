@@ -1,0 +1,134 @@
+src/tennis_web/tests/test_site_scene_asset.py:92:    config = ExportConfig("video_000/clip_x", 100, 105, stride=2, points_per_body=4)
+src/tennis_web/tests/test_site_scene_asset.py:97:        {"clip_id": "video_000/clip_x"},
+src/tennis_web/tests/test_site_scene_asset.py:122:    config = ExportConfig("video_000/clip_x", 100, 105, stride=2, points_per_body=3)
+src/tennis_web/tests/test_site_scene_asset.py:150:    config = ExportConfig("video_000/clip_x", 100, 105, stride=2, points_per_body=3)
+src/tennis_scene/evaluation/player_pose/README.md:18:    FrameKey("video_000/clip_003", "cam0", 120): Predictions(
+src/tennis_scene/analytics/ingest/published_clip.py:6:PUBLISHED_VIDEO_ID = "video_000"
+src/tennis_scene/analytics/ingest/published_clip.py:9:def published_clip_id(clip_id: str) -> str:
+src/tennis_scene/ball_events/annotation.py:30:LEGACY_NOTE_SOURCE = re.compile(r"multiview-v[0-9]+|video_000|meiji(?:[_ -]?4cam)?|明治", re.IGNORECASE)
+tests/unit/utils/test_inference_recording.py:42:    with pytest.raises(ValueError, match="prediction failed"), InferenceRecorder(output) as recorder, recording_context(clip_id="video_000/clip_002", camera_id="cam3", node="pose/cam3"):
+tests/unit/utils/test_inference_recording.py:62:    assert inference["attributes"]["clip_id"] == "video_000/clip_002"
+src/tennis_web/frontend/tests/navigation.test.tsx:127:    { id: "m-1", title: "v6 / video_000", playedOn: null, importedAt: "2026-12-05T08:04:56.168332Z" },
+tests/unit/tasks/player_association/calibration/conftest.py:17:    def make(key: str = 'video_000/clip_010', frames: int = 24) -> CalibrationClip:
+tests/unit/tasks/player_association/calibration/test_samples.py:72:            replace(pair, clip='video_000/clip_011'),
+src/utils/inference_recording.md:15:    with recording_context(clip_id="video_000/clip_000", camera_id="cam0", node="detector/cam0"):
+tests/unit/tennis_scene/evaluation/player_pose/test_temporal_detection_run.py:67:        f"video_000/clip_{clip}",
+tests/unit/tennis_scene/evaluation/player_pose/test_temporal_detection_run.py:145:        (f"video_000/clip_{clip}", f"{component}/{camera}")
+tests/unit/tennis_scene/evaluation/player_pose/test_temporal_detection_run.py:475:                    "clip": "video_000/clip_003",
+src/tasks/player_association/README.md:64:- 3本の動画にまたがる4 clip: `video_000/clip_000`（人手の対応が既にある clip）、`video_000/clip_007`、`video_001/clip_001`、`video_002/clip_013`。
+tests/unit/tennis_scene/evaluation/player_pose/test_model_comparison.py:27:    FrameKey("video_000/clip_003", "cam3", 120),
+tests/unit/tennis_scene/evaluation/player_pose/test_model_comparison.py:28:    FrameKey("video_000/clip_003", "cam0", 122),
+tests/unit/tennis_scene/player_identity/test_saved_descriptors.py:32:        "video_000/clip_027",
+tests/unit/tasks/ball_refiner_3d/post_training/test_motion.py:125:        "video_000/clip_001",
+tests/unit/tasks/ball_refiner_3d/test_scene_inference.py:83:        clip_id="video_000/clip_000",
+tests/unit/tennis_scene/test_scene_result_v5.py:34:                "identity_scope": "fixture/video_000",
+tests/unit/tennis_scene/multiview_pose/test_reconstruct.py:93:        ClipSource("video_000/clip_000", tuple(videos)),
+src/tennis_scene/pipeline/video_court_side/README.md:47:      "directory": "match/dataset/videos/video_000/clips/clip_000/annotations/tennis_scene",
+tests/unit/tennis_scene/multiview_tracking/test_tracking.py:529:        "video_000/clip_000",
+tests/unit/tennis_scene/multiview_tracking/test_tracking.py:669:        "video_000/clip_000",
+tests/e2e/tasks/court_side/dataset_review_browser.cjs:37:    assert.equal(catalog.cases[0].clip, 'video_000/clip_000');
+tests/e2e/tasks/court_side/dataset_review_browser.cjs:38:    assert.equal(catalog.cases[1].clip, 'video_000/clip_000');
+src/tennis_scene/pipeline/video_court_side/README.ja.md:38:      "directory": "match/dataset/videos/video_000/clips/clip_000/annotations/tennis_scene",
+tests/unit/tasks/event_vlm/test_db_qa.py:86:                "video_id": "video_000",
+tests/unit/tasks/event_vlm/test_db_qa.py:93:                "clip_id": "video_000/clip_000",
+tests/unit/tasks/event_vlm/test_db_qa.py:106:                "clip_id": "video_000/clip_001",
+tests/unit/tasks/event_vlm/test_db_qa.py:119:                "clip_id": "video_000/clip_002",
+tests/unit/tasks/event_vlm/test_db_qa.py:557:    assert all(r.clip_id != "video_000/clip_002" for r in recs_a)
+tests/unit/tasks/event_vlm/test_db_qa.py:1100:            "clip_id": "video_000/clip_000",
+tests/e2e/tasks/detection/dataset_review_browser.cjs:9:  { name: "interpolated", clip: "meiji/video_000/clip_000/cam0", frame: 21, state: "interpolated", supervision: "reference" },
+tests/e2e/tasks/detection/dataset_review_browser.cjs:10:  { name: "unresolved", clip: "meiji/video_000/clip_000/cam0", frame: 86, state: "unresolved", supervision: "reference" },
+tests/e2e/tasks/detection/dataset_review_browser.cjs:73:    await page.waitForFunction(() => document.getElementById("view").dataset.scene?.includes("::meiji/video_000/") && document.getElementById("frame-point-kinds").textContent.includes("位置不明"), null, {timeout: 60000});
+tests/unit/tennis_scene/analytics/test_player_observations.py:148:    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, (timeline,))
+tests/unit/tasks/event_vlm/domain_corpus/test_curation_input.py:41:        frozenset({"video_000/clip_041"}),
+tests/unit/tasks/event_vlm/domain_corpus/test_curation_input.py:52:            "Use video_000%2Fclip_041 for the replay.",
+src/tennis_scene/pipeline/video_court_side/README.zh-CN.md:38:      "directory": "match/dataset/videos/video_000/clips/clip_000/annotations/tennis_scene",
+tests/unit/tasks/event_vlm/test_schema.py:321:    clip_id = f"video_000/{clip}"
+tests/unit/tasks/event_vlm/test_upstream.py:66:        "splits": {"train": ["video_000/clip_000"], "val": [], "test": ["video_000/clip_002"]},
+tests/unit/tasks/event_vlm/test_upstream.py:68:            "video_000/clip_000": {"path": "scores/000.npz", "sha256": "a" * 64},
+tests/unit/tasks/event_vlm/test_upstream.py:69:            "video_000/clip_002": {"path": "scores/002.npz", "sha256": "b" * 64},
+tests/unit/tasks/event_vlm/test_upstream.py:71:        "archived_test_peak_replay_max_abs_delta": {"video_000/clip_002": 0.0},
+tests/unit/tennis_scene/analytics/point_outcome/test_auto_point.py:52:    return ObservationClip("video_000/clip_000", FRAMES, FPS, "a" * 64, ace_arrays())
+tests/unit/tennis_scene/analytics/point_outcome/sequence/test_baseline.py:435:    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
+tests/unit/tennis_scene/pipeline/components/test_event_detection.py:158:@pytest.mark.parametrize("name", ["multiview-v2", "video_000", "明治4cam"])
+tests/unit/tennis_scene/analytics/comparison/test_comparison.py:250:    clip_id = "video_000/clip_000"
+tests/unit/tennis_scene/analytics/comparison/test_contact_edits.py:31:    return ObservationClip("video_000/clip_000", FRAMES, FPS, "b" * 64, ace_arrays())
+tests/unit/tennis_scene/analytics/comparison/test_contact_alignment.py:25:    return ObservationClip("video_000/clip_000", FRAMES, FPS, "a" * 64, ace_arrays())
+tests/unit/tennis_scene/analytics/test_auto_points.py:163:            "id": clip_id, "clip_id": "video_000/clip_000",
+tests/unit/tennis_scene/analytics/test_auto_points.py:337:        with pytest.raises(ValueError, match="video_000/clip_000: Unsupported rule stream producer"):
+tests/unit/tennis_scene/analytics/test_identity_anchors.py:77:        row={"clip_id": "video_000/clip_026", "num_frames": 1262},
+tests/unit/tennis_scene/analytics/test_identity_anchors.py:98:                    "row": {**clip.row, "clip_id": "video_000/control"},
+tests/e2e/tennis_scene/test_video_court_cli.py:48:               'court_kp.video_shared.dataset_id=fixture', 'court_kp.video_shared.video_id=video_000',
+tests/benchmarks/README.md:171:      --dataset $R/data/tennis_multiview/processed/meiji_3cam/dataset --report $OUT --clip video_000/clip_000
+tests/benchmarks/court_side_clip000_diagnosis.py:1:"""CPU-only, unpublished ball-evidence diagnostics for video_000/clip_000.
+tests/benchmarks/court_side_clip000_diagnosis.py:113:    if source.clip_id != 'video_000/clip_000' or source.camera_ids != ('cam0', 'cam1', 'cam2'):
+tests/benchmarks/person_selection_cpu.py:247:    variant, clip = 'union_0.30', 'video_000/clip_000'
+tests/benchmarks/person_selection_cpu.py:290:            cv2.putText(canvas, 'DEV video_000/clip_000 | FT>=0.3 + saved ROI COCO | grey: all available persons | colour: court dwell + CLIP association',
+tests/benchmarks/association_recalibration_features.py:45:DEV = frozenset(('video_000/clip_000', 'video_000/clip_007', 'video_001/clip_001', 'video_002/clip_013'))
+tests/benchmarks/association_recalibration_features.py:65:    if videos != ['video_000', 'video_001', 'video_002']:
+tests/benchmarks/people_model_parity.py:36:CLIP = "video_000/clip_003"
+tests/unit/tasks/person_tracking/review/test_review.py:368:    write_meiji(tmp_path / "data/meiji", videos=("video_000",))
+tests/unit/tasks/person_tracking/review/test_review.py:369:    media = tmp_path / "data/meiji/videos/video_000/clips/clip_000/media/cam0.mp4"
+tests/unit/tasks/person_tracking/review/test_review.py:371:        "clip_id": "video_000/clip_000",
+tests/unit/tasks/person_tracking/review/test_review.py:536:        "video_000/clip_000",
+tests/unit/tasks/person_tracking/test_court_candidates.py:65:    labels = ClipLabels('video_000/clip_000', 2,
+tests/unit/tasks/person_tracking/test_court_candidates.py:172:    labels = ClipLabels('video_000/clip_000', 4,
+tests/unit/tasks/person_tracking/test_court_candidates.py:219:    labels = ClipLabels('video_000/clip_000', 2, (LabelledPerson('A', 'player', ''),),
+tests/benchmarks/person_kpr_parity.py:136:    record = manifest['records']['clipreid_vitb16_market1501']['video_000/clip_000/cam0']
+tests/unit/tasks/player_detection/evaluation/test_person_sources.py:51:@pytest.mark.parametrize('missing', [None, 'video_000/clip_000/cam0'])
+tests/unit/tasks/player_detection/evaluation/test_person_sources.py:54:    reservation.write_text(json.dumps({'clips': ['video_000/clip_002']}))
+tests/benchmarks/pipeline_stop_collection.py:128:            or run['source']['clip_id'] != 'video_000/clip_000' or executed['imported_nodes'] \
+tests/unit/knowledge/test_edgecrafter_parity.py:97:            "clip_id": "video_000/clip_003",
+tests/unit/knowledge/test_rfdetr_comparison.py:115:    key = FrameKey("video_000/clip_003", "cam0", 120)
+tests/unit/knowledge/test_rfdetr_comparison.py:123:        "clip_id": "video_000/clip_003",
+tests/benchmarks/player_detection_far_diagnosis.py:43:DEV_CLIPS = ('video_000/clip_000', 'video_000/clip_007', 'video_001/clip_001', 'video_002/clip_013')
+tests/benchmarks/person_unseen_freeze.py:28:CLIPS = ('video_000/clip_002', 'video_001/clip_003', 'video_002/clip_003')
+tests/benchmarks/person_selection_failure_video.py:72:        for clip, start in (('video_000/clip_000', 750), ('video_001/clip_001', 60)):
+src/tasks/ball_refiner_3d/README.md:145:パスは絶対パス、出力は新規ディレクトリを指定する。`prepare` は試合の47/11/11分割を使い、公開アーカイブのsceneと試合注釈の映像SHA-256・元動画区間・FPSを照合する。元動画区間の分割間重複はエラーになる。独立ラベルは #2542 のrun bundleの `inputs.json` と採点6本の `video_000/clip_NNN/labels.json` を指定する。`prepare` が出力する `inputs.json` のSHA-256が `PREPARED_SHA`。
+tests/benchmarks/association_recalibration_dev_tracks.py:31:_CHANGED = {'video_000/clip_000/cam1': 1, 'video_001/clip_001/cam0': 8}
+src/tasks/ball_refiner_3d/post_training/dataset.py:21:from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
+src/tasks/ball_refiner_3d/post_training/dataset.py:91:            clip_id: published_clip_id(clip_id)
+src/tasks/ball_refiner_3d/post_training/dataset.py:278:    ] != benchmark.base_sha256 or not {published_clip_id(clip) for clip in INDEPENDENT_TEST}.issubset(pins["label_sha256"]):
+tests/unit/tasks/ball_detection/visualization/test_orchestrator.py:204:    clip_id = "meiji/video_000/clip_000/cam2"
+tests/integration/tasks/ball_refiner_3d/test_motion_post_training.py:221:        clip_id = "video_000/" + name
+tests/integration/tasks/ball_refiner_3d/test_motion_post_training.py:229:        clip_dir = root / "videos" / "video_000" / "clips" / f"clip_{idx:03d}"
+tests/integration/tasks/ball_refiner_3d/test_motion_post_training.py:236:                    "video_id": "video_000",
+tests/integration/tasks/court_detection/fixtures/acceptance/README.md:7:- `supported`: video_000/clip_004/cam0の領域4。線と点の支持がある推定。
+tests/integration/tasks/court_detection/fixtures/acceptance/README.md:8:- `partial_unstable`: video_000/clip_013/cam3の領域6。境界の2点を除外しても
+tests/integration/tasks/event_vlm/test_cli.py:104:    candidate_id = "video_000/clip_043/upstream_pred/242-shot"
+tests/integration/tasks/event_vlm/test_cli.py:109:        clip_id="video_000/clip_043",
+src/tasks/ball_detection/visualization/README.md:166:`visualization.clip_id=meiji/video_000/clip_000/cam1 visualization.start_frame=200 visualization.max_frames=100`
+src/tasks/ball_detection/visualization/README.md:181:  visualization.layout=overlay visualization.clip_id=meiji/video_000/clip_000/cam2 \
+tests/integration/tasks/person_tracking/test_far_diagnosis.py:24:    clip = 'video_000/clip_000'
+tests/integration/tasks/person_tracking/test_recalibration_features.py:30:    reserved = {'video_000/clip_001', 'video_001/clip_002', 'video_002/clip_000'}
+tests/integration/tasks/person_tracking/test_recalibration_features.py:31:    labelled = {'video_000/clip_002', 'video_002/clip_001'}
+tests/integration/tasks/person_tracking/test_recalibration_features.py:33:    assert selected == ['video_000/clip_003', 'video_000/clip_004',
+tests/integration/tasks/person_tracking/test_recalibration_features.py:40:        benchmark.select_clips(metadata, reserved | set(selected), labelled | {'video_000/clip_005', 'video_000/clip_006'})
+tests/integration/tasks/person_tracking/test_unseen.py:46:    clip = data / 'dataset/videos/video_000/clips/clip_002'
+tests/integration/tasks/person_tracking/test_unseen.py:51:    assert list(cfg.video_paths) == [f'dataset/videos/video_000/clips/clip_002/media/{c}.mp4' for c in unseen.CAMERAS]
+tests/integration/tasks/person_tracking/test_recalibration_resume.py:134:    plan.update(selected_clips=['video_000/clip_003'], dataset=str(tmp_path),
+tests/integration/tasks/person_tracking/test_unseen_labels.py:22:    clip = 'video_000/clip_002'
+tests/integration/tasks/person_tracking/test_reservation.py:20:    candidates = [{'clip_id': 'video_000/clip_000', 'num_frames': 1900},
+tests/integration/tasks/person_tracking/test_reservation.py:21:                  {'clip_id': 'video_000/clip_002', 'num_frames': 1355},
+tests/integration/tasks/person_tracking/test_reservation.py:22:                  {'clip_id': 'video_000/clip_009', 'num_frames': 744},
+tests/integration/tasks/person_tracking/test_reservation.py:25:    selected, audit = benchmark().select_clips(candidates, {'video_000/clip_000'})
+tests/integration/tasks/person_tracking/test_reservation.py:26:    assert selected == ['video_000/clip_002', 'video_001/clip_003']
+tests/integration/tasks/person_tracking/test_reservation.py:30:        benchmark().select_clips(candidates, {'video_000/clip_000', 'video_001/clip_003'})
+tests/integration/tasks/person_tracking/test_coco_fullframe.py:48:            'clip': 'video_000/clip_000', 'camera': 'cam0', 'roi': [[0, 0], [4, 0], [4, 4]],
+tests/integration/tasks/person_tracking/test_coco_fullframe.py:51:    saved = plan['archives']['coco_fullframe_0.01']['video_000/clip_000/cam0']
+src/tasks/event_vlm/dataset.py:56:from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
+src/tasks/event_vlm/dataset.py:101:        clip_id=published_clip_id(clip.clip_id),
+src/tasks/event_vlm/dataset.py:371:        clip_id: published_clip_id(clip_id) for ids in splits.values() for clip_id in ids
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:15:from src.tennis_scene.analytics.ingest.published_clip import published_clip_id
+src/tasks/event_vlm/domain_corpus/evaluation_exclusion.py:187:        frozenset(clip_ids | {published_clip_id(clip) for clip in clip_ids}),
+src/tasks/event_vlm/sft/statistics.py:62:            "unpublished_clips": Counter(
+src/tasks/event_vlm/sft/statistics.py:345:                        stats["web_exclusions"][split]["unpublished_clips"].get(
+tests/integration/tennis_scene/test_cross_source_batching.py:602:    progress = VideoBatchProgress(tmp_path / "progress", "video_000", "fixture: x3d\n",
+tests/integration/tennis_scene/test_ecpose_recipe.py:110:        "video_000/clip_003",
+tests/integration/tennis_scene/test_recipe_graphs.py:66:        "video_000/clip_003",
+tests/integration/tennis_scene/analytics/test_sequence_postgres.py:180:        "identity_scope": "fixture/video_000",
+tests/integration/tennis_scene/test_inference_recording.py:221:    progress = VideoBatchProgress(tmp_path / "progress", "video_000", "fixture: x3d\n",
+src/tasks/player_detection/evaluation/person_sources.py:35:DEV_CLIPS = ('video_000/clip_000', 'video_000/clip_007', 'video_001/clip_001', 'video_002/clip_013')
+src/tasks/person_tracking/selection_metrics.py:27:    ('video_000/clip_000', 'X1'): 'adjacent_court',
+src/tasks/person_tracking/selection_metrics.py:28:    ('video_000/clip_007', 'X1'): 'off_court',
+src/tasks/person_tracking/selection_metrics.py:29:    ('video_000/clip_007', 'X2'): 'nonperson',
+src/tasks/person_tracking/review/README.md:19:  --reference "$ROOT/data/tennis_multiview/processed/meiji_3cam/dataset/videos/video_000/clips/clip_000/annotations/player_association/labels.json" \

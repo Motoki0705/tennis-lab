@@ -1,0 +1,60 @@
+# 試合内の学習入力と独立採点ラベルの照合
+
+実装PRでは広域コーパスの評価入力とプロセッサのテスト映像を試合ディレクトリへ移した。後処理学習の準備と詳細イベントの固定SFT入力には、下記の比較で入力の差と参照の連鎖が見つかった。 [#3927](https://github.com/Motoki0705/tennis-lab/issues/3927) · [実装PR #3936](https://github.com/Motoki0705/tennis-lab/pull/3936)
+
+## モーション特徴
+
+同じCPU抽出コードと固定SMPL-Xを使い、採用中の試合シーン、旧公開版シーン、#2600で固定した準備済み配列を3本で比較した。旧公開版を読む現行準備入口の分割は47/11/11。比較した全ての配列で旧公開版シーンからの抽出結果は固定済み配列とバイト一致した。 [配列ごとのSHA-256](evidence/motion-comparison.json)
+
+| 試合内のクリップ | 選手特徴の不一致要素数 | 特徴の最大絶対差 |
+| --- | ---: | ---: |
+| `match_001/clip_000` | 30,301 | 4.1440×10⁻⁵ |
+| `match_001/clip_027` | 19,624 | 3.2868×10⁻⁵ |
+| `match_001/clip_043` | 51,256 | 4.0014×10⁻⁵ |
+
+3本とも球の位置、有効mask、選手のroot・SMPL有効mask、選手枠のIDは一致した。現在の試合注釈と #2600 当時の注釈の比較では、3本のcoverageは一致し、採用イベントの行は異なった。現在の準備入口は試合注釈を読むため、この注釈差はシーン入力の切り替えより前に生じている。固定済み学習配列を保存した試合内の入力から再現するか、採用中シーンで準備する新しい条件を設けるかは親判断とする。
+
+## 独立採点ラベル
+
+#2542 で GPT-6.2 Sol が元の4視点映像を使って独立に採点したAIラベル。6本の旧ラベル、旧目録、試合内クリップをSHA-256で結び、同じFPS、フレーム数、4視点の媒体を確認した。試合内の保存先は `evaluation/independent_ball_events/clip_NNN.json`。採点イベント・区間・根拠を保ち、出所を `source: ai`、クリップIDを試合形式で記録した。 [採点の実行記録](../run-i2542-meiji-ball-events/inputs.json) · [ラベル変換](migrate_independent_labels.py)
+
+変換後の6ラベルは計43,574バイト。再生成した `SHA256SUMS` から追加6件を除いた36,599行は #3784 の照合済みファイルとバイト一致した。`manifest.json` と既存の評価ファイル3件もバイト一致した。 [ラベルの変換前後と目録のSHA-256](evidence/scoring-labels.json) · [#3784 の目録](../run-i3784-match-scene-store/evidence/post-merge-main.json)
+
+## 詳細イベントの固定入力と評価除外
+
+固定リプレイは #3135 のGPU成果で、69予測と目録を合わせて923,338バイト。#3135の短窓はリプレイのmanifest、#3142の教師は短窓のmanifest、#3144のSFTは短窓と教師の両manifestを固定する。実ファイルのSHA-256と目録の参照を照合した。#2750 はこのSFTのvalを継続評価に使用している。 [#3135の実行記録](../../reports/meiji-v4-event-vlm-inputs.md) · [#2750の評価計画](https://github.com/Motoki0705/tennis-lab/issues/2750#issuecomment-7504913532) · [入力のSHA-256と走査件数](evidence/event-inputs.json)
+
+| 固定済みデータ | 旧IDを含む行 | 試合の評価ID判定で遮断する行数（旧IDあり → 試合IDのみ） |
+| --- | ---: | ---: |
+| #3135 短窓候補 | 1,347 | 444 → 0 |
+| #3142 教師候補 | 40 | 0 → 0 |
+| #3142 採用教師 | 22 | 0 → 0 |
+| #3144 SFT train | 903 | 0 → 0 |
+| #3144 SFT val | 240 | 240 → 0 |
+| #3144 SFT test | 204 | 204 → 0 |
+
+この比較は行に対するクリップID判定を数えた。ハッシュ、URL、文言による照合は実装上の別条件である。#3146の固定計画が参照する119ソースに対する `blocked_source` の対象は、どちらの条件でも0件。#3146と#3275の既存計画の外部教師リストは空。広域コーパスの実装PRでは現在の試合の22評価注釈と固定SFTの評価1,512行を読めることを確かめた。
+
+## 旧IDと旧配置の検索
+
+実装PRのHEADで `rg -n 'published_clip|video_000|multiview-v[0-9]|benchmarks/multiview' src scripts tests` は134行に一致した。後処理準備、リプレイ、評価除外、対応モジュールとその契約テストは親判断の対象。人物追跡・選手検出の明治3カメラ入力や独立したベンチマーク、テスト内の仮ID、注釈から旧名を拒否する規則、`unpublished_clips` の統計名にも一致した。実プロセッサテストの旧公開版へのパスは実装PRで試合内の素材に切り替え、同じSHA-256の4フレームを読んだ。 [検索結果](evidence/legacy-path-scan.txt)
+
+## 再現
+
+`repro.sh` は6本分をメモリで変換して元と変換後のSHA-256を出力する。`--apply` を付けると試合内に公開し、`match_manifest generate`、`match_manifest verify` を実行する。既存ラベルが変換後のバイトと一致する場合は再実行できる。入力の配置は `SCORING_MATCH`、`SCORING_BENCHMARK`、`SCORING_REFERENCES` で指定できる。
+
+```bash
+bash knowledge/runs/run-i3927-match-learning-inputs/repro.sh
+```
+
+`compare_motion.py` は旧公開版を読む準備入口を保持したソース版 `a63a889585a45bfa114aefb9b73ff0be54702dae` のコードを使う。旧シーンの目録と準備済み配列の実体は [#2600の照合記録](../group-i2600-motion-fusion/verified-inputs.json) に従う。`audit_event_inputs.py` にはローカルまたは正本ミラーの `event_vlm` ディレクトリと、#3135 の固定リプレイ目録を渡す。
+
+```bash
+export PYTHONPATH="$PWD"
+.venv/bin/python knowledge/runs/run-i3927-match-learning-inputs/compare_motion.py \
+  --match "$MATCH_DIRECTORY" --benchmark "$TRAINING_SCENES" \
+  --prepared "$TRAINING_PREPARED" --smplx "$SMPLX_MODEL"
+.venv/bin/python knowledge/runs/run-i3927-match-learning-inputs/audit_event_inputs.py \
+  --match "$MATCH_DIRECTORY" --event-root "$EVENT_VLM_ROOT" \
+  --replay-manifest "$REPLAY_MANIFEST" --corpus-root "$CORPUS_ROOT"
+```

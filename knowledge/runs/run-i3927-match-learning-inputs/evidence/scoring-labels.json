@@ -1,0 +1,48 @@
+{
+  "inventory": {
+    "added_checksum_entries": 6,
+    "checksums_sha256": "8f0b56697256bc0b7eb3d1cda4c99a64c1848e92cb37d64572d140248641d100",
+    "existing_checksum_entries": 36599,
+    "manifest_sha256": "da5fda32774e7668c3976230e737b2911572c994a5a331704d1383529cc6bf6d",
+    "previous_checksums_sha256": "ddd00dbbee2e75d523a9ac14191031133680d6fb9b146f6c8146f33ac0a9c9fe"
+  },
+  "label_bytes": 43574,
+  "labels": {
+    "match_001/clip_027": {
+      "events": 4,
+      "match_label_sha256": "73eafbdfabfa107a7b73d8c8106388094f18945742c2f463db99abd44a57d167",
+      "scored_frames": 235,
+      "source_label_sha256": "203147a15d5955eb4c12ecea44d465102e04c972703fa47e7d780af8896cc629"
+    },
+    "match_001/clip_028": {
+      "events": 32,
+      "match_label_sha256": "a414fc5606113ed2806585864799a14fc7eb1278e3c45215676ea3cf78a5b480",
+      "scored_frames": 1260,
+      "source_label_sha256": "0e69da265a82685b0577f60d71ef89bbaafb8f96d3cba5a36eab5f4fb558e9aa"
+    },
+    "match_001/clip_040": {
+      "events": 9,
+      "match_label_sha256": "cb67ebfe6205c408c90ee90cd59f8b226b66af5f4385de42e53797db07094c7a",
+      "scored_frames": 417,
+      "source_label_sha256": "3f627d697c7af03774862687968054bbf1bd7a19111b6e370fc812e82a18eaf8"
+    },
+    "match_001/clip_043": {
+      "events": 16,
+      "match_label_sha256": "2b7b33282d585911d190c26e62ca6021587672263cca6a6e75d1436c3b2a28a0",
+      "scored_frames": 704,
+      "source_label_sha256": "7cd296b7b68e9c37c52dbcddeeea25f694ee65ca9f31b838fcc8706cfd7be034"
+    },
+    "match_001/clip_056": {
+      "events": 13,
+      "match_label_sha256": "e01466ac054e438b2964735cfb507d7f848e48aab1cfb9327b0ee2d5e641606f",
+      "scored_frames": 763,
+      "source_label_sha256": "f4c696c3d9b6fb6df805dd05225527a22ea880df33f52066fb79e015b311a7cd"
+    },
+    "match_001/clip_064": {
+      "events": 16,
+      "match_label_sha256": "2daf2a0c70e3faf4d3017911a7ed7f8fd47a19357e459697fff978635c2c0be6",
+      "scored_frames": 1018,
+      "source_label_sha256": "725166b2340212d4b72b1ef9485a1e73611914c58cd9e2b848910c83ee00e167"
+    }
+  }
+}
