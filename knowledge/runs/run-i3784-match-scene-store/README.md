@@ -4,7 +4,7 @@
 上流・採用中export・切り出し動画の35,791ファイルを移行前に照合した。
 移行先の69クリップの読み込みに成功し、選手ID以外の2,484配列のSHA-256が一致した。
 選手ID276行は自動連結のサイドカーと照合した。
-試合内の31,162ファイルに対するmanifestおよびSHA256SUMSの生成と照合が成功した。
+試合内の36,599ファイルに対するmanifestおよびSHA256SUMSの生成と照合が成功した。
 
 ## 再現の入力
 
@@ -32,7 +32,40 @@ bash "$run/run_migration.sh" --apply
 .venv/bin/python -m src.tennis_scene.match_manifest verify "$match"
 .venv/bin/python "$run/verify_migration.py" "$match" \
   "$receipt/migration-result.json" "$receipt/identity-scores.json"
+.venv/bin/python "$run/audit_migrated_store.py" "$match"
 ```
+
+### 既存の試合ストアの作り直し
+
+現在の試合manifestのSHA-256を `PREVIOUS_MATCH_MANIFEST_SHA256` に指定する。
+最初のコマンドで書き込み量を見積もる。作り直しは5 GBを上限とし、保存済みの配列・動画・採用済みNPZをハードリンクで再利用する。
+試合形式の注釈・評価は入力として扱う。作成するストアにはディスク上のイベント注釈のSHA-256を記録する。
+
+```bash
+bash "$run/run_migration.sh" --replace-manifest-sha256 "$PREVIOUS_MATCH_MANIFEST_SHA256" \
+  --evidence "$receipt/relocation-plan.json"
+bash "$run/run_migration.sh" --replace-manifest-sha256 "$PREVIOUS_MATCH_MANIFEST_SHA256" \
+  --apply --evidence "$receipt/relocation-result.json"
+.venv/bin/python -m src.tennis_scene.match_manifest verify "$match"
+.venv/bin/python "$run/verify_migration.py" "$match" \
+  "$receipt/relocation-result.json" "$receipt/identity-scores.json"
+.venv/bin/python "$run/audit_migrated_store.py" "$match"
+```
+
+新規書き込みは見積もり74,539,605バイトに対して65,685,135バイト、1,003ファイルだった。
+`SHA256SUMS` を含む試合の総ファイル数は36,531から36,600、見かけの合計は145,835,053,672から145,835,271,805バイト、
+リンク数1のバイト合計は38,622,877,383から38,622,971,536になった。
+今回増えた69パスは、2D位置注釈の座標の有無を現行の読み手で取り出した配列である。既存の座標・状態・可視性の配列は
+69クリップで現在の入力と照合し、既存ファイルからそのまま再利用した。有無の配列は同一内容を共有したため物理ファイルは20個だった。
+AI注釈138、人の注釈4、評価3ファイルのSHA-256が作業前後で一致した。前回の受入DBに記録したイベント注釈69件のハッシュとも一致した。
+[容量の実績](evidence/restored-storage.json) · [注釈と評価のSHA-256](evidence/restored-input-sha256.json)
+
+`multiview_scene_inputs` の両方の `pins` は69クリップで現行の生成キーと一致した。固定済みの元インデックスから
+`legacy_scene` を復元し、対応するcomponentと依存鎖をたどれるようにした。初回から増えた5,368ファイルはこの参照鎖のための
+344記述と5,024配列で、採用済みexportは各クリップ1本だった。記録した再構成のJSON・YAML 3,407件で旧収録名・公開版名・旧ID・絶対パスの該当は0。
+componentの外側とpayloadのキーも現行の型に合った。来歴の差は、移行元のartifact IDとハッシュ、試合内で参照をたどるため
+pose・trackingのidentityに追加した依存、当時の外部ボール取り込みが参照した生成世代をハッシュで記録する項目である。
+[入力参照の対応](evidence/restored-input-pins.csv) · [記述の検査と来歴の差](evidence/restored-store-audit.json)
 
 ## Web統計の基準
 
@@ -99,8 +132,8 @@ mainの `17e6ea2d4` と `69386f0ad` は事実台帳からの統計を導入し�
 ## mainを取り込んだ後の照合
 
 `e58e4c47162b631d6cc82d473b1b897a36b57d5e` の変更なしcheckoutで旧配置の対照を構築した。
-`18c9edd3476779e6901220aa08c9aa49174213a3` の新配置と、統計3,412セルの値・区間・分子・分母・状態・推定区分・bin版・確認根拠、
-主要14表の行数と行ID、公開一覧の入力テーブル23件の有無と行IDが一致した。対照は266.579秒、新配置のAPI照合までは244.129秒で、両方の終了値は0だった。
+復旧した注釈を固定した `37e4e181622669c6ca3cf8730cb44cada7244024` の新配置と、統計3,412セルの値・区間・分子・分母・状態・推定区分・bin版・確認根拠、
+主要14表の行数と行ID、公開一覧の入力テーブル23件の有無と行IDが一致した。対照は266.579秒、ストアの作り直し・検証・新配置のAPI照合を含むjobは2,446.36秒だった。両方の終了値は0だった。
 公開一覧のタイトルは `match_001`。APIで得点側の一致69件、終了原因の一致26件と保留43件、サーブ94試行、位置1,580行を確認した。
 位置推定の入力23表のうち9表はバイト単位で一致し、14表で参照先や来歴が変わった。
 `match_sequence_runs.source_head`、入力ピン、入力・結果ハッシュおよび23表を項目ごとに照合した。
@@ -108,8 +141,8 @@ mainの `17e6ea2d4` と `69386f0ad` は事実台帳からの統計を導入し�
 固定v18基準との差727セルも、このmainの旧配置対照で再現した。
 [同一mainの比較](evidence/web-latest-verified-vs-control.json) · [固定基準との差](evidence/web-after-main-control-vs-fixed.json) · [API照合](evidence/web-latest-verified.json)
 
-保存・読込コードは移行時の実装と照合した。試合マニフェストのコマンド入口を分けた後も、生成・検証のライブラリの構文木と
-実データのmanifest SHA-256は一致した。 [storeの照合](evidence/store-code-parity.json)
+保存・読込コードは移行時の実装と照合した。試合マニフェストのコマンド入口を分けた後も、生成・検証のライブラリの構文木は一致した。
+初回移行と今回のデータのmanifest SHA-256はそれぞれ記録した。 [storeの照合](evidence/store-code-parity.json)
 
 ### Web用DBと3構成の再現
 
@@ -147,10 +180,10 @@ VERIFY_MATCH_API=1 bash "$run/rebuild_web.sh" . "$match" "$receipt/web-candidate
 
 ## 受入版の回帰テスト
 
-受入版でPostgreSQLとWeb APIの回帰47件が158.28秒で合格した。
-対象は `test_sequence_postgres.py`、`test_auto_postgres.py`、`test_ingest_postgres.py`、
-`test_read_api.py`、`test_sequence_api.py`。コミット時のpre-commitと、独立jobで実施した
-`.venv/bin/python -m scripts.ci_metrics.prepush` も通った。後者は425件が合格し、終了値0、所要256.25秒だった。
+試合形式のfixtureに統一した版でPostgreSQLとWeb APIの回帰38件が190.51秒で合格した。
+対象は `test_identity_postgres.py`、`test_ingest_postgres.py`、`test_outcome_gt_postgres.py`、
+`test_statistics_postgres.py`、`test_read_api.py`、`test_sequence_api.py`。コミット時のpre-commitも通った。
+開発依存を含む環境で独立jobとして実施した `.venv/bin/python -m scripts.ci_metrics.prepush` は425件が合格し、終了値0、所要266.36秒だった。
 
 [版名・旧パスの検索結果](evidence/legacy-path-scan.txt) · [残る行の用途](evidence/legacy-path-explanations.md)
 

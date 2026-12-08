@@ -28,12 +28,43 @@ def main() -> None:
     manifest = read("manifest-verify.json")
     require(
         manifest == read("manifest-generate.json")
-        and (manifest["match_id"], manifest["clips"], manifest["files"]) == ("match_001", 69, 31162)
+        and (manifest["match_id"], manifest["clips"], manifest["files"]) == ("match_001", 69, 36599)
         and manifest["manifest_sha256"] == store["match_manifest_sha256"],
         "Match manifest evidence differs",
     )
     scene = read("migrated-scenes-verified.json")
     require(scene["clips_loaded"] == 69 and scene["automatic_identity_rows"] == 276, "Scene coverage differs")
+
+    audit = read("restored-store-audit.json")
+    require(
+        audit["multiview_inputs_matching"] == 69 and audit["legacy_entries"] == 0
+        and sum(audit["document_counts"].values()) == 3407
+        and not any(row["section"] in {"descriptor", "payload"} for row in audit["writer_key_differences"]),
+        "Scene audit differs",
+    )
+    with (EVIDENCE / "restored-input-pins.csv").open(encoding="utf-8", newline="") as stream:
+        pin_rows = list(csv.DictReader(stream))
+    require(
+        len(pin_rows) == len({row["clip_id"] for row in pin_rows}) == 69
+        and all(fullmatch(r"[0-9a-f]{64}", value) is not None
+                for row in pin_rows for key, value in row.items() if key != "clip_id"),
+        "Fixed scene input references differ",
+    )
+    annotations = read("restored-input-sha256.json")
+    require(
+        annotations["unchanged_files"] == {"ai_annotation": 138, "human_annotation": 4, "evaluation": 3}
+        and Counter(path.split("/", 1)[0] for path in annotations["files"]) == annotations["unchanged_files"]
+        and all(fullmatch(r"[0-9a-f]{64}", value) is not None for value in annotations["files"].values())
+        and annotations["previous_web_event_pins_matching"] == 69,
+        "Match input checksums differ",
+    )
+    storage = read("restored-storage.json")
+    require(
+        storage["before"]["files"] == 36531 and storage["after"]["files"] == manifest["files"] + 1
+        and sum(storage["actual_writes"]["bytes"].values()) <= sum(storage["planned_writes"]["bytes"].values()) <= 5_000_000_000
+        and storage["prior_growth"]["counts"]["adopted_exports"] == 69,
+        "Relocation write evidence differs",
+    )
 
     member_counts: Counter[str] = Counter()
     compared = set()
@@ -116,6 +147,8 @@ def main() -> None:
         "automatic_identity_rows": scene["automatic_identity_rows"],
         "web_cells": web["metric_cells"],
         "web_tables": len(tables),
+        "unchanged_input_files": len(annotations["files"]),
+        "audited_scene_documents": sum(audit["document_counts"].values()),
         "qa_rows": {mode: row["qa_train"] + row["qa_val"] for mode, row in modes.items()},
     }, sort_keys=True))
 

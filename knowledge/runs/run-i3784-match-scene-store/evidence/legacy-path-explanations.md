@@ -19,7 +19,6 @@
 - `tests/benchmarks/association_recalibration_features.sh:11` 再構成ストアから独立したテストディレクトリのパス。
 - `tests/benchmarks/association_recalibration_features.sh:14` 再構成ストアから独立したテストディレクトリのパス。
 - `tests/benchmarks/association_recalibration_features.sh:15` 再構成ストアから独立したテストディレクトリのパス。
-- `tests/support/tennis_scene/analytics_ingest.py:543` 旧形式も検査するテスト用合成fixtureの識別子。
 - `scripts/ci_metrics/prepush.py:58` CIでテスト用ベンチマークのパスを選ぶ設定とそのテスト。
 - `tests/unit/scripts/ci_metrics/test_lanes.py:42` CIでテスト用ベンチマークのパスを選ぶ設定とそのテスト。
 - `tests/unit/scripts/ci_metrics/test_lanes.py:133` CIでテスト用ベンチマークのパスを選ぶ設定とそのテスト。

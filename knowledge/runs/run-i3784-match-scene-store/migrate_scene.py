@@ -8,16 +8,23 @@ import os
 import re
 import shutil
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import cached_property
 from hashlib import file_digest, sha256
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
+from audit_migrated_store import audit
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.ball_positions import read_ball_positions
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.match_layout import MatchLayout, match_lock
+from src.tennis_scene.match_manifest import generate_match_manifest, read_match_inventory
 from src.tennis_scene.pipeline.orchestration.dataset_publication import (
     scene_array_manifest,
 )
@@ -30,12 +37,20 @@ from src.tennis_scene.pipeline.storage.scene_index import (
 )
 from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
-from src.utils.io import write_json_atomic
+from src.utils.atomic_rename import RENAME_EXCHANGE, renameat2
+from src.utils.io import sync_directory, write_json_atomic
 
 RETIRED_BASES = {"legacy_scene", "previous_scene_assembly", "previous_scene_export"}
 REF_FIELDS = {"artifact_id", "execution_key", "path", "schema", "sha256", "version"}
-RELEASE_NAME = re.compile(r"multiview-v[0-9]+(?:-identity)?|\b[vV][1-6]\b")
+RELEASE_NAME = re.compile(r"multiview-v[0-9]+(?:-identity)?")
 CLIP_MEDIA = re.compile(r"(?:^|/)clips/(clip_[0-9]+)/media/(cam[0-9]+\.mp4)$")
+INPUT_PINS = frozenset({
+    "recipe", "source_sha256", "legacy_index_sha256", "legacy_scene", "alignment", "ball", "calibration",
+    "tracking", "candidates", "observations", "external_ball", "players_per_side",
+})
+RETIRED_PIN = "meiji_v6_binding_version"
+REPLACEMENT_WRITE_LIMIT = 5_000_000_000
+INVENTORY_WRITE_ALLOWANCE = 16_000_000
 
 
 def file_sha(path):
@@ -74,6 +89,25 @@ class Sources:
     candidates: Path
     index: dict
 
+    def observation_store(self, name, video):
+        return self.observations / video / "clips" / name / "annotations/tennis_scene"
+
+    def verify_legacy_scene(self, name, video, pins):
+        store = self.observation_store(name, video)
+        adopted = json.loads((store / "scene.json").read_bytes())
+        revision = adopted["multiview_scene_publication"]
+        if not re.fullmatch(r"[0-9a-f]{64}", revision):
+            raise ValueError(f"{name}: invalid historical publication identifier")
+        receipt = json.loads((store / "updates/multiview_scene" / f"{revision}.json").read_bytes())
+        before_raw = receipt["before"]["scene.json"].encode()
+        before = json.loads(before_raw)
+        ref = pins["legacy_scene"]
+        if (sha256(before_raw).hexdigest() != pins["legacy_index_sha256"]
+                or before["source_sha256"] != pins["source_sha256"]
+                or before["artifacts"]["scene_assembly"] != ref
+                or before["exports"]["scene"]["inputs"] != {"scene_assembly": ref}):
+            raise ValueError(f"{name}: historical scene input is not proven by the publication receipt")
+
     def descriptor(self, name, video, release_scene, ref):
         relative = relative_component(ref)
         origin, digest = self.index[f"{name}/{relative}"]
@@ -82,7 +116,7 @@ class Sources:
         if origin == "release":
             base = release_scene
         elif origin == "observations":
-            base = self.observations / video / "clips" / name / "annotations/tennis_scene"
+            base = self.observation_store(name, video)
         elif origin.startswith("candidates:"):
             base = self.candidates / origin.split(":", 1)[1] / video / name
         else:
@@ -92,29 +126,61 @@ class Sources:
 
 
 class CopyAssets:
-    def __init__(self, preview):
+    def __init__(self, preview, destinations, device, write_limit):
         self.preview = preview
-        self.destinations = {}
+        self.destinations = destinations
+        self.device = device
+        self.write_limit = write_limit
         self.counts = Counter()
+        self.new_files = Counter()
+        self.new_bytes = Counter()
+
+    def charge(self, kind, size, count=1):
+        if self.write_limit is not None and sum(self.new_bytes.values()) + size > self.write_limit:
+            raise ValueError("The planned store writes exceed the replacement byte limit")
+        self.new_files[kind] += count
+        self.new_bytes[kind] += size
+
+    def bytes(self, target, raw, *, preview_file=False):
+        digest = sha256(raw).hexdigest()
+        other = self.destinations.get(digest)
+        if other is None:
+            self.charge(target.suffix, len(raw))
+        else:
+            self.counts["reused_documents"] += 1
+        if not self.preview or preview_file:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not self.preview and other is not None:
+                os.link(other, target)
+            else:
+                target.write_bytes(raw)
+        self.destinations[digest] = target
+        return digest
+
+    def json(self, target, data, *, preview_file=False):
+        return self.bytes(target, encoded(data), preview_file=preview_file)
 
     def put(self, source, target, digest):
         if not source.is_file() or source.is_symlink():
-            raise ValueError(f"Missing regular source array: {source.name}")
-        if self.preview:
-            self.counts["planned"] += 1
-            return
+            raise ValueError(f"Missing regular source data: {source.name}")
         other = self.destinations.get(digest)
+        source_stat = source.stat()
+        if not self.preview:
+            target.parent.mkdir(parents=True, exist_ok=True)
         if other is not None:
-            os.link(other, target)
+            if not self.preview:
+                os.link(other, target)
             self.counts["deduplicated"] += 1
-        elif source.stat().st_dev == target.parent.stat().st_dev:
-            os.link(source, target)
+        elif source_stat.st_dev == self.device:
+            if not self.preview:
+                os.link(source, target)
             self.counts["same_device"] += 1
         else:
-            expected_size = source.stat().st_size
-            shutil.copyfile(source, target)
-            if target.stat().st_size != expected_size or file_sha(target) != digest:
-                raise ValueError(f"Copied bytes changed for {target.name}")
+            self.charge(target.suffix, source_stat.st_size)
+            if not self.preview:
+                shutil.copyfile(source, target)
+                if target.stat().st_size != source_stat.st_size or file_sha(target) != digest:
+                    raise ValueError(f"Copied bytes changed for {target.name}")
             self.counts["copied"] += 1
         self.destinations[digest] = target
 
@@ -146,8 +212,10 @@ class ClipConversion:
         self.source_sha = document_digest(self.source)
         self.nodes = {}
         self.refs = {}
+        self.by_path = {}
         self.descriptors = {}
         self.visiting = set()
+        self.input_proof = None
 
     def text(self, value):
         media = CLIP_MEDIA.search(value)
@@ -201,6 +269,60 @@ class ClipConversion:
                 provenance["initial_annotation_sha256"] = provenance.pop("source_v1_annotation_sha256")
         return metadata
 
+    def input_pins(self, old, relocated):
+        original = old["identity"]["pins"]
+        if (old["payload"]["pins"] != original or original.keys() != INPUT_PINS | {RETIRED_PIN}
+                or original[RETIRED_PIN] != 1):
+            raise ValueError(f"{self.name}: unsupported original pins")
+        self.sources.verify_legacy_scene(self.name, self.video, original)
+        pins = {key: relocated["payload"]["pins"][key] for key in sorted(INPUT_PINS - {"legacy_scene"})}
+        pins["source_sha256"] = self.source_sha
+        pins["legacy_scene"] = self.component(original["legacy_scene"])
+        relocated["identity"] = {
+            "recipe": pins["recipe"], "pins": pins,
+            "adapter_settings": relocated["identity"]["adapter_settings"],
+        }
+        relocated["payload"]["pins"] = pins
+        self.input_proof = {
+            "verified_historical_index_sha256": original["legacy_index_sha256"],
+            "legacy_scene_sha256_before": original["legacy_scene"]["sha256"],
+            "legacy_scene_after": pins["legacy_scene"],
+            "original_pins": sorted(original), "match_pins": sorted(pins),
+        }
+        return pins
+
+    @cached_property
+    def ball_positions(self):
+        return read_ball_positions(
+            self.layout.ball_positions_json(self.name),
+            ClipManifest.load(self.layout.clip_dir(self.name)),
+            media_sha256={video["camera_id"]: video["sha256"] for video in self.source["videos"]},
+        )
+
+    def recover_position_mask(self, directory, descriptor):
+        """Materialize the saved annotation's position-presence field without replacing existing arrays."""
+        positions = self.ball_positions
+        payload = descriptor["payload"]
+        for field in ("camera_ids", "image_size", "input_files"):
+            if payload[field] != list(getattr(positions, field)):
+                raise ValueError(f"{self.name}: saved ball positions differ in {field}")
+        for field in ("uv_px", "status", "reported_visibility"):
+            saved = np.load(directory / payload[field]["array"], allow_pickle=False)
+            current = getattr(positions, field)
+            if saved.dtype != current.dtype or not np.array_equal(saved, current):
+                raise ValueError(f"{self.name}: saved ball position array differs in {field}")
+        name = f"array_{len(descriptor['arrays']):04d}.npy"
+        mask = positions.position_present
+        content = BytesIO()
+        np.save(content, mask, allow_pickle=False)
+        raw = content.getvalue()
+        descriptor["arrays"][name] = {
+            "shape": list(mask.shape), "dtype": str(mask.dtype), "sha256": sha256(raw).hexdigest(),
+        }
+        payload.update(position_present={"array": name}, sha256=positions.sha256)
+        descriptor["output_schema"] = "match_ball_positions"
+        return name, raw
+
     def component(self, ref):
         key = (relative_component(ref), ref["sha256"])
         if key in self.refs:
@@ -210,8 +332,6 @@ class ClipConversion:
         self.visiting.add(key)
         path, incoming = self.sources.descriptor(self.name, self.video, self.release_scene, ref)
         node = incoming["node"]
-        if node in self.nodes:
-            raise ValueError(f"{self.name}: multiple active artifacts for {node}")
         old = dict(incoming)
         old.pop("artifact_id")
         old.pop("execution_key")
@@ -220,7 +340,7 @@ class ClipConversion:
         out["schema_version"] = COMPONENT_VERSION
         out["source_sha256"] = self.source_sha
         if node == "multiview_scene_inputs":
-            pins = out["payload"]["pins"]
+            pins = self.input_pins(old, out)
             out["dependencies"].update({
                 **self.relocate(self.row["upstream"]["observations"]),
                 **self.relocate(self.row["upstream"]["appearance"]),
@@ -230,7 +350,11 @@ class ClipConversion:
             out["dependencies"].update(out["provenance"]["observations"])
         if node == "multiview_tracking":
             out["dependencies"]["candidates"] = out["provenance"]["frame_pose_candidates"]
-        out["identity"].update(source_sha256=self.source_sha, dependencies=out["dependencies"])
+        if out["identity"].get("schema") == "external_ball_update_v1":
+            out["identity"]["external_positions_sha256"] = self.ball_positions.sha256
+        added_array = self.recover_position_mask(path.parent, out) if node == "external_ball_positions" else None
+        if node != "multiview_scene_inputs":
+            out["identity"].update(source_sha256=self.source_sha, dependencies=out["dependencies"])
         out["provenance"]["original_artifact_sha256"] = ref["sha256"]
         out["provenance"]["original_artifact_id"] = ref["artifact_id"]
         payload = out["payload"]
@@ -253,28 +377,41 @@ class ClipConversion:
         component = node.split("/")[0]
         relative = Path("components") / component / artifact_id / f"{component}.json"
         target = self.work / relative
-        raw = encoded(out)
-        if not self.copies.preview:
-            target.parent.mkdir(parents=True)
-            target.write_bytes(raw)
-        for name, info in out["arrays"].items():
+        digest = self.copies.bytes(target, encoded(out))
+        for name, info in old["arrays"].items():
             if Path(name).name != name:
                 raise ValueError(f"{self.name}: invalid array filename")
             self.copies.put(path.parent / name, target.parent / name, info["sha256"])
+        if added_array is not None:
+            name, raw = added_array
+            self.copies.bytes(target.parent / name, raw)
         reference = {
-            "artifact_id": artifact_id, "path": relative.as_posix(), "sha256": sha256(raw).hexdigest(),
+            "artifact_id": artifact_id, "path": relative.as_posix(), "sha256": digest,
             "schema": out["output_schema"], "version": out["output_version"],
             "execution_key": out["execution_key"],
         }
-        self.nodes[node] = reference
-        self.descriptors[node] = out
+        self.by_path[reference["path"]] = out
         self.refs[(relative_component(ref), ref["sha256"])] = reference
         self.visiting.remove((relative_component(ref), ref["sha256"]))
+        if node == "multiview_scene_inputs":
+            self.input_proof.update(original_component_sha256=ref["sha256"], match_component=reference)
         return reference
+
+    def adopt(self, ref):
+        descriptor = self.by_path[ref["path"]]
+        node = descriptor["node"]
+        if node in self.nodes:
+            if self.nodes[node] != ref:
+                raise ValueError(f"{self.name}: competing active components for {node}")
+            return
+        self.nodes[node] = ref
+        self.descriptors[node] = descriptor
+        for dependency in descriptor["dependencies"].values():
+            self.adopt(dependency)
 
     def inventory(self):
         for ref in self.release_index["artifacts"].values():
-            self.component(ref)
+            self.adopt(self.component(ref))
         adopted = self.release_index["exports"]["scene"]["files"]
         metadata = pinned_json(self.release_scene / adopted["metadata"]["path"], adopted["metadata"]["sha256"])
         metadata.pop("player_identities")
@@ -286,7 +423,7 @@ class ClipConversion:
         )
 
 
-def shared_court(layout, args, folder):
+def shared_court(layout, args, folder, copies):
     """Relocate the published court bundle and drift inputs without re-estimation."""
     old, drift = args.court, args.court_drift
     manifest = pinned_object(old, args.court_digest)
@@ -302,7 +439,7 @@ def shared_court(layout, args, folder):
         value["schema_version"] = 1
         digest = document_digest(value)
         relocated[original] = digest
-        write_json_atomic(target / "objects" / f"{digest}.json", value)
+        copies.json(target / "objects" / f"{digest}.json", value, preview_file=True)
         return digest
 
     for camera, old_digest in manifest["cameras"].items():
@@ -320,9 +457,9 @@ def shared_court(layout, args, folder):
     )
     from src.tennis_scene.pipeline.video_court.store import VideoCourtStore
     load_video_drift(VideoCourtStore(court_dir).load(current), DriftReference(drift_dir, drift_digest))
-    write_json_atomic(folder / "court.json", {
+    copies.json(folder / "court.json", {
         "schema_version": 1, "court": current, "drift": drift_digest,
-    })
+    }, preview_file=True)
     return relocated
 
 
@@ -333,7 +470,7 @@ def pinned_object(root, digest):
     return document
 
 
-def copy_export(source, target, scene_ids, rows, scores, frames, metadata):
+def copy_export(source, target, scene_ids, rows, scores, frames):
     """Copy non-identity NPY members as bytes and record both sides' digests."""
     target.parent.mkdir(parents=True)
     fields = set(PLAYER_IDENTITY_FIELDS)
@@ -372,11 +509,28 @@ def copy_export(source, target, scene_ids, rows, scores, frames, metadata):
                 proof["relocated_sha256"] = file_digest(stream, "sha256").hexdigest()
             if proof["relocated_sha256"] != proof["published_sha256"]:
                 raise ValueError(f"Export member changed: {member}")
-    target.with_suffix(".metadata.json").write_bytes(encoded({**metadata, "player_identities": scene_ids}))
     return evidence
 
 
-def sidecars(args, layout, folder):
+def compare_export_members(source, target):
+    evidence = {}
+    with ZipFile(source) as before, ZipFile(target) as after:
+        names = before.namelist()
+        if len(names) != len(set(names)) or sorted(names) != sorted(after.namelist()):
+            raise ValueError("The existing and published export inventories differ")
+        for name in names:
+            if name.removesuffix(".npy") in PLAYER_IDENTITY_FIELDS:
+                continue
+            with before.open(name) as source_stream, after.open(name) as target_stream:
+                original = file_digest(source_stream, "sha256").hexdigest()
+                relocated = file_digest(target_stream, "sha256").hexdigest()
+            if original != relocated:
+                raise ValueError(f"Reused export member changed: {name}")
+            evidence[name] = {"published_sha256": original, "relocated_sha256": relocated}
+    return evidence
+
+
+def sidecars(args, layout, folder, copies):
     links = pinned_json(args.automatic_links / "player_identity_links.json", args.links_sha256)
     registry = pinned_json(args.automatic_links / "identity_registry.json", links["identity_registry_sha256"])
     gallery = pinned_json(args.automatic_links / "identity_gallery.json", links["identity_gallery_sha256"])
@@ -405,9 +559,8 @@ def sidecars(args, layout, folder):
     links["decision_scores_sha256"] = document_digest(scores)
     digest = sha256(encoded(links)).hexdigest()
     sidecar_path = folder / "player_identity" / digest
-    sidecar_path.mkdir(parents=True)
     for name, data in (("identity_registry", registry), ("identity_gallery", gallery), ("player_identity_links", links)):
-        (sidecar_path / f"{name}.json").write_bytes(encoded(data))
+        copies.json(sidecar_path / f"{name}.json", data, preview_file=True)
     loaded = load_player_identity_sidecars(
         sidecar_path / "identity_registry.json", sidecar_path / "player_identity_links.json",
         registry_sha256=links["identity_registry_sha256"], links_sha256=digest,
@@ -422,29 +575,92 @@ def parse_args():
         parser.add_argument(f"--{name}", type=Path, required=True)
     for name in ("manifest-sha256", "court-digest", "drift-digest", "links-sha256"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--replace-manifest-sha256")
     parser.add_argument("--apply", action="store_true")
     return parser.parse_args()
 
 
+def stage_inputs(original, target):
+    def ignore(directory, names):
+        relative = Path(directory).relative_to(original.root)
+        if relative == Path("."):
+            return {"scene", "manifest.json", "SHA256SUMS"}.intersection(names)
+        return {"scene"}.intersection(names) if relative.parent == Path("clips") else set()
+
+    shutil.copytree(original.root, target.root, copy_function=os.link, ignore=ignore)
+
+
+def input_hashes(layout):
+    return {
+        layout.relative(path): file_sha(path)
+        for directory in ("ai_annotation", "human_annotation", "evaluation")
+        for path in sorted((layout.root / directory).rglob("*")) if path.is_file()
+    }
+
+
+def footprint(root):
+    totals = Counter()
+    inodes = set()
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        status = path.stat()
+        totals["files"] += 1
+        totals["logical_bytes"] += status.st_size
+        if status.st_nlink == 1:
+            totals["single_link_files"] += 1
+            totals["single_link_bytes"] += status.st_size
+        inode = (status.st_dev, status.st_ino)
+        if inode not in inodes:
+            totals["unique_inode_bytes"] += status.st_size
+            inodes.add(inode)
+    return dict(totals)
+
+
 def run(args):
-    layout = MatchLayout(args.match.resolve(strict=True))
+    original = MatchLayout(args.match.resolve(strict=True))
     release = pinned_json(args.release / "manifest.json", args.manifest_sha256)
     sources = Sources(args.release, args.observations, args.candidates, json.loads(args.source_inventory.read_bytes()))
     clips = {row["clip_id"].split("/")[1]: row for row in release["clips"]}
-    if set(clips) != set(layout.clip_names()):
+    if set(clips) != set(original.clip_names()):
         raise ValueError("Published and match clip inventories differ")
-    if layout.shared_scene_dir.exists() or any(layout.clip_scene_dir(name).exists() for name in clips):
+    existing = original.shared_scene_dir.exists() or any(original.clip_scene_dir(name).exists() for name in clips)
+    if existing != bool(args.replace_manifest_sha256):
         raise FileExistsError("Use a match with no adopted scene store")
-    copies = CopyAssets(preview=not args.apply)
+    previous = (read_match_inventory(original.root, manifest_sha256=args.replace_manifest_sha256)
+                if existing else None)
+    reusable = {} if previous is None else {
+        digest: original.root / path for path, digest in previous.checksums.items()
+        if "scene" in Path(path).parts
+    }
+    copies = CopyAssets(
+        preview=not args.apply, destinations=reusable, device=original.root.stat().st_dev,
+        write_limit=REPLACEMENT_WRITE_LIMIT if existing else None,
+    )
+    before_storage = footprint(original.root)
+    original_inputs = input_hashes(original)
     evidence = {}
     court_sides = {}
-    with TemporaryDirectory(dir=layout.root if args.apply else args.evidence.parent) as directory:
-        stage = Path(directory)
-        shared_dir = stage / "shared"
-        shared = shared_court(layout, args, shared_dir)
-        links, scores = sidecars(args, layout, shared_dir)
+    manifest = None
+    store_audit = None
+    with ExitStack() as stack:
+        if args.apply:
+            stack.enter_context(match_lock(original))
+            if previous is not None and (file_sha(original.manifest_json) != previous.manifest_sha256
+                                         or file_sha(original.checksums) != previous.checksums_sha256):
+                raise ValueError("The match pin changed while preparing relocation")
+        temporary = Path(stack.enter_context(TemporaryDirectory(
+            prefix=".scene-relocation-", dir=original.root.parent if args.apply else args.evidence.parent,
+        )))
+        layout = MatchLayout(temporary / original.match_id) if args.apply else original
+        if args.apply:
+            stage_inputs(original, layout)
+        shared_dir = layout.shared_scene_dir if args.apply else temporary / "shared"
+        shared = shared_court(layout, args, shared_dir, copies)
+        links, scores = sidecars(args, layout, shared_dir, copies)
         for name, row in clips.items():
-            worker = ClipConversion(layout, row, sources, stage / name, copies, shared)
+            clip_store = layout.clip_scene_dir(name) if args.apply else temporary / name
+            worker = ClipConversion(layout, row, sources, clip_store, copies, shared)
             index, metadata, archive = worker.inventory()
             clip_id = worker.clip_id
             court_sides[clip_id] = {
@@ -457,8 +673,20 @@ def run(args):
                 ("identity_scope", "registry_version", "registry_ids", "source", "method", "margin_kind", "statuses")
             }
             scene_ids.update(version=1, per_player=scene_rows, links_manifest_sha256=links.links_sha256)
-            if copies.preview:
-                evidence[clip_id] = {"active_components": len(index["artifacts"])}
+            proof = {
+                "active_components": len(index["artifacts"]), "stored_descriptors": len(worker.by_path),
+                "input_pins": worker.input_proof,
+            }
+            if previous is not None:
+                current_path = original.clip_scene_dir(name) / "scene.json"
+                current_index = previous.read_json(current_path)
+                current = current_index["artifacts"]
+                proof["changed_active_components"] = {
+                    key: {"before": current.get(key), "after": new}
+                    for key, new in index["artifacts"].items() if current.get(key) != new
+                }
+            evidence[clip_id] = proof
+            if copies.preview and previous is None:
                 continue
             config = {
                 "schema_version": 1,
@@ -467,56 +695,84 @@ def run(args):
             }
             config_bytes = encoded(config)
             config_path = Path("configs") / f"{sha256(config_bytes).hexdigest()}.yaml"
-            (worker.work / config_path).parent.mkdir()
-            (worker.work / config_path).write_bytes(config_bytes)
+            copies.bytes(worker.work / config_path, config_bytes)
             export_id = document_digest({"event_detection": worker.nodes["event_detection"], "player_identities": links.links_sha256})
             destination = worker.work / "exports" / export_id / "scene.npz"
-            arrays = copy_export(
-                archive, destination, scene_ids, scene_rows, scores[clip_id], worker.clip["num_frames"], metadata,
-            )
-            files = {"scene": destination, "metadata": destination.with_suffix(".metadata.json")}
+            if previous is None:
+                arrays = copy_export(archive, destination, scene_ids, scene_rows, scores[clip_id], worker.clip["num_frames"])
+                archive_sha = file_sha(destination)
+            else:
+                prior = current_index["exports"]["scene"]["files"]["scene"]
+                existing_archive = current_path.parent / prior["path"]
+                if previous.reference(existing_archive)["sha256"] != prior["sha256"]:
+                    raise ValueError(f"{clip_id}: selected archive differs from the existing match manifest")
+                archive_sha = prior["sha256"]
+                copies.put(existing_archive, destination, archive_sha)
+                arrays = {} if copies.preview else compare_export_members(archive, destination)
+            sidecar = destination.with_suffix(".metadata.json")
+            metadata_sha = copies.json(sidecar, {**metadata, "player_identities": scene_ids})
             index["exports"] = {"scene": {
                 "inputs": {"event_detection": worker.nodes["event_detection"]},
-                "files": {key: {"path": path.relative_to(worker.work).as_posix(), "sha256": file_sha(path)}
-                          for key, path in files.items()},
+                "files": {
+                    "scene": {"path": destination.relative_to(worker.work).as_posix(), "sha256": archive_sha},
+                    "metadata": {"path": sidecar.relative_to(worker.work).as_posix(), "sha256": metadata_sha},
+                },
             }}
-            write_json_atomic(worker.work / "scene.json", index)
-            result = load_scene_result(worker.work)
-            links.validate_scene(clip_id, result)
+            copies.json(worker.work / "scene.json", index)
+            if copies.preview:
+                prior_marker = previous.read_json(current_path.parent / "annotation.json")
+                scene_version = prior_marker["scene_schema_version"]
+                scene_arrays = prior_marker["arrays"]
+            else:
+                result = load_scene_result(worker.work)
+                links.validate_scene(clip_id, result)
+                scene_version = result.schema_version
+                scene_arrays = scene_array_manifest(result)
             marker = {
                 "version": 1, "clip_id": clip_id, "generator": "src.tennis_scene",
                 "scene_index": "scene.json", "scene_result": destination.relative_to(worker.work).as_posix(),
-                "pipeline_config": config_path.as_posix(), "scene_schema_version": result.schema_version,
+                "pipeline_config": config_path.as_posix(), "scene_schema_version": scene_version,
                 "clip_manifest_sha256": file_sha(layout.clip_json(name)),
                 "media_sha256": {video["camera_id"]: video["sha256"] for video in worker.source["videos"]},
-                "arrays": scene_array_manifest(result), "result_status": metadata["status"],
+                "arrays": scene_arrays, "result_status": metadata["status"],
                 "validity_statistics": metadata["validity_statistics"],
                 "publication_identity_sha256": document_digest(config),
                 "player_identity_links_sha256": links.links_sha256,
             }
-            write_json_atomic(worker.work / "annotation.json", marker)
-            evidence[clip_id] = {"active_components": len(index["artifacts"]), "arrays": arrays, "identity_rows": len(scene_rows)}
-            print(f"Verified {clip_id}", flush=True)
+            copies.json(worker.work / "annotation.json", marker)
+            if not copies.preview:
+                proof.update(arrays=arrays, identity_rows=len(scene_rows))
+                print(f"Verified {clip_id}", flush=True)
+        copies.json(shared_dir / "court_side.json", {
+            "schema": "tennis_scene.match_court_side", "schema_version": 1, "clips": court_sides,
+        })
+        if existing:
+            copies.charge("match_inventory_upper_bound", INVENTORY_WRITE_ALLOWANCE, 2)
         if args.apply:
-            write_json_atomic(shared_dir / "court_side.json", {
-                "schema": "tennis_scene.match_court_side", "schema_version": 1, "clips": court_sides,
-            })
+            manifest = generate_match_manifest(layout.root)
+            if existing:
+                inventory_bytes = layout.manifest_json.stat().st_size + layout.checksums.stat().st_size
+                if inventory_bytes > INVENTORY_WRITE_ALLOWANCE:
+                    raise ValueError("Match inventory exceeds its write allowance")
+                copies.new_files["match_inventory"] = copies.new_files.pop("match_inventory_upper_bound")
+                copies.new_bytes.pop("match_inventory_upper_bound")
+                copies.new_bytes["match_inventory"] = inventory_bytes
+            if input_hashes(layout) != original_inputs or input_hashes(original) != original_inputs:
+                raise ValueError("AI, human or evaluation inputs changed during migration")
+            store_audit = audit(layout.root)
             with match_lock(layout):
-                destinations = {stage / name: layout.clip_scene_dir(name) for name in clips}
-                destinations[shared_dir] = layout.shared_scene_dir
-                if any(path.exists() for path in destinations.values()):
-                    raise FileExistsError("A scene store appeared during migration")
-                published = []
-                try:
-                    for source, target in destinations.items():
-                        source.rename(target)
-                        published.append((target, source))
-                except BaseException:
-                    for target, source in reversed(published):
-                        target.rename(source)
-                    raise
-    write_json_atomic(args.evidence, {"clips": evidence, "copies": dict(copies.counts), "applied": args.apply})
-    print(json.dumps({"clips": len(evidence), "copies": copies.counts, "applied": args.apply}))
+                renameat2(layout.root, original.root, flags=RENAME_EXCHANGE)
+                sync_directory(original.root.parent)
+    after_storage = footprint(original.root) if args.apply else None
+    added = {"files": dict(copies.new_files), "bytes": dict(copies.new_bytes)}
+    write_json_atomic(args.evidence, {
+        "clips": evidence, "copies": dict(copies.counts), "applied": args.apply, "manifest": manifest,
+        "store_audit": store_audit,
+        "writes": added, "storage_before": before_storage, "storage_after": after_storage,
+        "input_hashes": original_inputs,
+    })
+    print(json.dumps({"clips": len(evidence), "copies": copies.counts, "applied": args.apply, "writes": added,
+                      "storage_before": before_storage, "storage_after": after_storage}))
 
 
 if __name__ == "__main__":

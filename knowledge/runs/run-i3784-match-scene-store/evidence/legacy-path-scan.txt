@@ -6,42 +6,43 @@ tests/benchmarks/README.md:170:  .venv/bin/python tests/benchmarks/player_associ
 tests/benchmarks/README.md:183:  PYTHONPATH=. .venv/bin/python tests/benchmarks/player_association_clips.py --repo $R --phase evaluate \
 tests/benchmarks/README.md:214:  は4 dev clip × 3cameraだけをhash検証する。`timeout 5400 bash tests/benchmarks/person_coco_fullframe.sh <元repo> <comparison.json> <report>`
 tests/benchmarks/README.md:272:`timeout -k 10s 10790s bash tests/benchmarks/person_unseen.sh <main root> <出力先>` を
+tests/benchmarks/association_recalibration_features.sh:11:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$1" "$2/dino_extension"
+tests/benchmarks/association_recalibration_features.sh:14:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_feature_guard.py" --report "$2" -- \
+tests/benchmarks/association_recalibration_features.sh:15:    "$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_recalibration_features.py" \
+tests/unit/scripts/ci_metrics/test_lanes.py:42:        "tests/benchmarks/ball_detection/detection_holdout.py",
+tests/unit/scripts/ci_metrics/test_lanes.py:133:        "tests/benchmarks/pipeline_qualification.py",
+tests/unit/scripts/ci_metrics/test_lanes.py:134:        "tests/benchmarks/pipeline_stop_collection.py",
+tests/unit/scripts/ci_metrics/test_lanes.py:138:        "tests/benchmarks/person_unseen.py",
+tests/unit/scripts/ci_metrics/test_lanes.py:139:        "tests/benchmarks/association_recalibration_dev.py",
 tests/e2e/skills/test_training_queue.py:3911:            str(ROOT / "tests/benchmarks/pipeline_stop_collection.py"),
+tests/benchmarks/player_detection_far_diagnosis.sh:13:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$asset_root" "$report/dino_extension"
+tests/benchmarks/player_detection_far_diagnosis.sh:16:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/player_detection_far_diagnosis.py" \
+tests/benchmarks/ball_detection/README.md:21:PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/training.py --help
 tests/benchmarks/pipeline_qualification.sh:13:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_feature_guard.py" --report "$2" -- \
 tests/benchmarks/pipeline_qualification.sh:15:        bash "$1/tests/benchmarks/build_dino_extension.sh" "$2" "$3/dino_extension"
 tests/benchmarks/pipeline_qualification.sh:17:        "$1/.venv/bin/python" "$1/tests/benchmarks/pipeline_qualification.py" --phase execute --report "$3"
 tests/benchmarks/pipeline_qualification.sh:18:        CUDA_VISIBLE_DEVICES="" "$1/.venv/bin/python" "$1/tests/benchmarks/pipeline_qualification.py" --phase validate --report "$3"
-tests/benchmarks/association_recalibration_features.sh:11:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$1" "$2/dino_extension"
-tests/benchmarks/association_recalibration_features.sh:14:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_feature_guard.py" --report "$2" -- \
-tests/benchmarks/association_recalibration_features.sh:15:    "$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_recalibration_features.py" \
-scripts/ci_metrics/lanes.json:177:        "tests/benchmarks/ball_detection/detection_holdout.py"
-scripts/ci_metrics/lanes.json:684:        "tests/benchmarks/**",
-scripts/ci_metrics/lanes.json:734:        "tests/benchmarks/**",
 tests/benchmarks/person_unseen.sh:12:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/association_feature_guard.py" --report "$2" -- \
 tests/benchmarks/person_unseen.sh:14:        bash "$1/tests/benchmarks/build_dino_extension.sh" "$2" "$3/dino_extension"
 tests/benchmarks/person_unseen.sh:16:        exec "$1/.venv/bin/python" "$1/tests/benchmarks/person_unseen.py" --phase execute --report "$3"
-tests/benchmarks/player_detection_far_diagnosis.sh:13:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$asset_root" "$report/dino_extension"
-tests/benchmarks/player_detection_far_diagnosis.sh:16:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/player_detection_far_diagnosis.py" \
-scripts/ci_metrics/prepush.py:58:            "tests/benchmarks/**",
-tests/benchmarks/ball_detection/README.md:21:PYTHONPATH=. .venv/bin/python tests/benchmarks/ball_detection/training.py --help
 tests/benchmarks/ball_detection/detection_holdout.py:3:See tests/benchmarks/README.md. Inputs and pose stores are read-only.
+tests/e2e/development/test_architecture_boundaries.py:2709:        "tests/benchmarks/probe.py",
+tests/e2e/development/test_architecture_boundaries.py:2742:            "tests/benchmarks/probe.py",
+tests/e2e/development/test_architecture_boundaries.py:2750:        tmp_path / "tests/benchmarks/probe.py",
 tests/benchmarks/association_recalibration_resume.py:85:    plan['benchmark'] = file_identity(CODE / 'tests/benchmarks/association_recalibration_features.py')
 tests/benchmarks/person_coco_fullframe.sh:10:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$1" "$3/dino_extension"
 tests/benchmarks/person_coco_fullframe.sh:13:"$code_root/.venv/bin/python" "$code_root/tests/benchmarks/person_coco_fullframe.py" \
-src/tasks/player_association/README.md:26:（`tests/benchmarks/player_association_clips.py --phase calibrate`。評価ラベルの clip は使わない）。
-src/tasks/player_association/README.md:45:1. `tests/benchmarks/player_association_clips.py` の `observe`（GPU、training queue 経由）で、clip ごとに人物検出・tracking を実行する。
+scripts/ci_metrics/lanes.json:177:        "tests/benchmarks/ball_detection/detection_holdout.py"
+scripts/ci_metrics/lanes.json:684:        "tests/benchmarks/**",
+scripts/ci_metrics/lanes.json:734:        "tests/benchmarks/**",
 tests/benchmarks/agents_ops/parent_profile.py:29:    .venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
 tests/benchmarks/agents_ops/parent_profile.py:31:    .venv/bin/python tests/benchmarks/agents_ops/parent_profile.py \
 tests/benchmarks/agents_ops/parent_http.py:11:    .venv/bin/python tests/benchmarks/agents_ops/parent_http.py \
 tests/benchmarks/agents_ops/parent_http.py:13:    .venv/bin/python tests/benchmarks/agents_ops/parent_http.py \
 tests/benchmarks/player_detection_comparison.sh:15:bash "$code_root/tests/benchmarks/build_dino_extension.sh" "$asset_root" "$report/dino_extension"
 tests/benchmarks/player_detection_comparison.sh:46:"$python" "$code_root/tests/benchmarks/player_detection_clips.py" \
-tests/unit/scripts/ci_metrics/test_lanes.py:42:        "tests/benchmarks/ball_detection/detection_holdout.py",
-tests/unit/scripts/ci_metrics/test_lanes.py:133:        "tests/benchmarks/pipeline_qualification.py",
-tests/unit/scripts/ci_metrics/test_lanes.py:134:        "tests/benchmarks/pipeline_stop_collection.py",
-tests/unit/scripts/ci_metrics/test_lanes.py:138:        "tests/benchmarks/person_unseen.py",
-tests/unit/scripts/ci_metrics/test_lanes.py:139:        "tests/benchmarks/association_recalibration_dev.py",
-src/tasks/player_association/configs/association.yaml:5:# `tests/benchmarks/player_association_clips.py --phase calibrate` on unlabelled Meiji clips.
+scripts/ci_metrics/prepush.py:58:            "tests/benchmarks/**",
+tests/unit/tennis_scene/pipeline/components/test_event_detection.py:158:@pytest.mark.parametrize("name", ["multiview-v2", "video_000", "明治4cam"])
 tests/integration/tasks/event_vlm/test_pinned_processors.py:64:        "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/"
 tests/integration/tasks/person_tracking/test_feature_guard.py:14:    spec = importlib.util.spec_from_file_location('feature_guard', PROJECT_ROOT / 'tests/benchmarks/association_feature_guard.py')
 tests/integration/tasks/person_tracking/test_reservation.py:12:    spec = importlib.util.spec_from_file_location('reserve', PROJECT_ROOT / 'tests/benchmarks/player_association_reserve.py')
@@ -49,20 +50,18 @@ tests/integration/tasks/person_tracking/test_recalibration_features.py:19:    sp
 tests/integration/tasks/person_tracking/test_feature_benchmark.py:16:    spec = importlib.util.spec_from_file_location("feature_benchmark", PROJECT_ROOT / "tests/benchmarks/person_tracking_features.py")
 tests/integration/agents_ops/test_parent_profile.py:23:SCRIPT = ROOT / "tests/benchmarks/agents_ops/parent_profile.py"
 tests/integration/agents_ops/test_parent_profile.py:171:    assert summary["driver"]["path"] == "tests/benchmarks/agents_ops/parent_profile.py"
-src/tennis_scene/motion_alignment/README.md:139:`tests/benchmarks/coco17_placement.py`は、保存した三角測量・GVHMRの固定bundleから
-tests/support/tennis_scene/analytics_ingest.py:543:            "benchmark_id": "meiji_4cam/multiview-v4",
-tests/unit/tennis_scene/pipeline/components/test_event_detection.py:158:@pytest.mark.parametrize("name", ["multiview-v2", "video_000", "明治4cam"])
-tests/e2e/development/test_architecture_boundaries.py:2709:        "tests/benchmarks/probe.py",
-tests/e2e/development/test_architecture_boundaries.py:2742:            "tests/benchmarks/probe.py",
-tests/e2e/development/test_architecture_boundaries.py:2750:        tmp_path / "tests/benchmarks/probe.py",
-src/tasks/base/annotation/README.md:29:固定した並列条件と実workerの生存・資源・usageの比較証跡は [benchmarks](benchmarks/README.md) を参照する。
-src/tasks/ball_detection/README.md:70:汎用性のある速度・復号・数値検証は[benchmarks](../../../tests/benchmarks/ball_detection/README.md)から実行する。
-src/tasks/base/annotation/benchmarks/README.md:26:観測は `campaigns/<benchmark>/reports/benchmarks/<condition>/observations/` に連番で保存する。
-src/tasks/event_vlm/vlm_inputs/README.md:100:integration test requires all four cached revisions and the multiview-v4
+src/tasks/player_association/README.md:26:（`tests/benchmarks/player_association_clips.py --phase calibrate`。評価ラベルの clip は使わない）。
+src/tasks/player_association/README.md:45:1. `tests/benchmarks/player_association_clips.py` の `observe`（GPU、training queue 経由）で、clip ごとに人物検出・tracking を実行する。
+src/tasks/player_association/configs/association.yaml:5:# `tests/benchmarks/player_association_clips.py --phase calibrate` on unlabelled Meiji clips.
 src/tasks/annotation/README.md:292:[並列条件の観測](../base/annotation/benchmarks/README.md)を参照する。
+src/tasks/base/annotation/README.md:29:固定した並列条件と実workerの生存・資源・usageの比較証跡は [benchmarks](benchmarks/README.md) を参照する。
+src/tasks/annotation/benchmark/README.md:13:入力・条件・測定の契約は[共通benchmark](../../base/annotation/benchmarks/README.md)が正本。
+src/tasks/base/annotation/benchmarks/README.md:26:観測は `campaigns/<benchmark>/reports/benchmarks/<condition>/observations/` に連番で保存する。
+src/tasks/player_detection/review/README.md:12:| Meiji clip配下の`annotations/player_association/labels.json` | 検出器・source比較の評価用部分ラベル | 旧COCO trackerのboxをreviewしたperson単位の参照。未ラベル予測は未知でありFPとは限らない | 学習storeのsplitとは別。固定dev / unseenは保存protocolに従う。この画面へ混ぜず、既存[benchmark](../../../../tests/benchmarks/README.md)と評価readerを使う |
+src/tasks/player_detection/review/README.md:30:以前の`tests/benchmarks/fixtures/player_association`配置は過去の配置であり、現行の不足データとして復活させません。
 src/tasks/person_tracking/README.md:55:他のtrackerは`methods.build_tracker`と`tests/benchmarks/person_tracking_*.py`の比較入口で使用する。
 src/tasks/person_tracking/README.md:95:単独の実データ実行は`tests/benchmarks/person_tracking_features.py`。GPUでの特徴生成は共有training queueを使う。
 src/tasks/person_tracking/sequence.py:37:                             'other methods use tests/benchmarks/person_tracking_features.py')
-src/tasks/annotation/benchmark/README.md:13:入力・条件・測定の契約は[共通benchmark](../../base/annotation/benchmarks/README.md)が正本。
-src/tasks/player_detection/review/README.md:12:| Meiji clip配下の`annotations/player_association/labels.json` | 検出器・source比較の評価用部分ラベル | 旧COCO trackerのboxをreviewしたperson単位の参照。未ラベル予測は未知でありFPとは限らない | 学習storeのsplitとは別。固定dev / unseenは保存protocolに従う。この画面へ混ぜず、既存[benchmark](../../../../tests/benchmarks/README.md)と評価readerを使う |
-src/tasks/player_detection/review/README.md:30:以前の`tests/benchmarks/fixtures/player_association`配置は過去の配置であり、現行の不足データとして復活させません。
+src/tennis_scene/motion_alignment/README.md:139:`tests/benchmarks/coco17_placement.py`は、保存した三角測量・GVHMRの固定bundleから
+src/tasks/event_vlm/vlm_inputs/README.md:100:integration test requires all four cached revisions and the multiview-v4
+src/tasks/ball_detection/README.md:70:汎用性のある速度・復号・数値検証は[benchmarks](../../../tests/benchmarks/ball_detection/README.md)から実行する。
